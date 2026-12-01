@@ -1178,12 +1178,12 @@ pub fn app() -> NodeHandle {
                                 select {
                                     class: "select",
                                     oninput: move |v: String| status.set(v),
-                                    for entry in api::STATUSES.iter().copied() {
+                                    for (value, label) in api::STATUSES.iter().copied() {
                                         option {
-                                            key: entry.0,
-                                            value: entry.0,
-                                            selected: {move || status.get() == entry.0},
-                                            {entry.1}
+                                            key: value,
+                                            value: value,
+                                            selected: {move || status.get() == value},
+                                            {label}
                                         }
                                     }
                                 }
