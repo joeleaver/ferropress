@@ -52,8 +52,11 @@ pub struct SearchParams {
     k: Option<usize>,
 }
 
-/// One search result. `score` is the backend similarity score (higher = closer);
-/// it is surfaced so the island can show / debug ranking.
+/// One search result, in the order the store ranked it. `distance` is the
+/// vector distance to the query (LOWER = closer); `rerank_score` is present only
+/// when the store's cross-encoder ran for this hit (HIGHER = more relevant, on a
+/// scale unrelated to `distance`). Both are surfaced so the island can show or
+/// debug ranking; the array order is the ranking, never re-sort by either.
 #[derive(Serialize)]
 pub struct SearchHit {
     id: u64,
@@ -61,7 +64,9 @@ pub struct SearchHit {
     title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     excerpt: String,
-    score: f32,
+    distance: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rerank_score: Option<f32>,
 }
 
 /// `GET /api/search?q=…` — semantic search over published posts, ranked by vector
@@ -93,7 +98,7 @@ pub async fn search(
             query_text: query_text.to_owned(),
             k,
             ef: SEARCH_EF,
-            rerank: false,
+            exact_rescore: false,
             restrict: None,
         })
         .await?;
@@ -126,7 +131,8 @@ pub async fn search(
                 slug: string_field(obj, "slug").unwrap_or_default(),
                 title: string_field(obj, "title").unwrap_or_default(),
                 excerpt: string_field(obj, "excerpt").unwrap_or_default(),
-                score: scored.score,
+                distance: scored.distance,
+                rerank_score: scored.rerank_score,
             })
         })
         .collect();

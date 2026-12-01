@@ -49,20 +49,27 @@ fn join<T>(
     }
 }
 
-/// Run a synchronous engine WRITE, retrying a bounded number of times on the
-/// transient [`WriteConflict`](rhypedb_engine::error::EngineError::WriteConflict) the
-/// storage layer returns when an optimistic commit races another writer. The common
-/// source is rhypedb's ASYNC cover-refresh worker: a `link`/`unlink` enqueues a
-/// background cover refresh for the edge target, whose commit can collide with a
-/// foreground write to the same object moments later (e.g. save-then-set-featured, or
-/// the page-path cascade linking a parent then updating its path). A `WriteConflict`
-/// means the commit did NOT land, so re-running the verb is safe for every mutating
-/// op — create/update/delete/link/unlink alike (a conflicted create committed nothing,
-/// so a retry mints exactly one object). Non-conflict errors return immediately.
+/// Run a synchronous engine WRITE, retrying a bounded number of times on a
+/// [`WriteConflict`](rhypedb_engine::error::EngineError::WriteConflict).
 ///
-/// Runs entirely inside the caller's `spawn_blocking` thread (a short `thread::sleep`
-/// backoff is a blocking sleep, which is correct here). Bounded so a genuinely
-/// persistent conflict still surfaces rather than spinning forever.
+/// The engine's MVCC is first-committer-wins on overlapping keys, so two
+/// concurrent foreground writes to the same object (two admin saves, a plugin
+/// write racing an editor save) make the later committer fail with
+/// `WriteConflict`. The `RhypeStore` write verbs are BLIND (a patch, a create, a
+/// delete, an edge op — never compare-and-swap), so the port's contract is
+/// last-writer-wins: the loser re-runs against the new snapshot. A conflict
+/// means the commit did NOT land, so re-running is safe for every verb (a
+/// conflicted create committed nothing, so a retry mints exactly one object).
+/// Non-conflict errors return immediately.
+///
+/// (Background maintenance — rhypedb's cover-refresh worker and full-text
+/// builder — no longer causes these: upstream rhypedb serializes it against
+/// foreground writes with its maintenance lock since `4f1bbc4`. This retry
+/// covers genuine writer-vs-writer races only.)
+///
+/// Runs entirely inside the caller's `spawn_blocking` thread (a short
+/// `thread::sleep` backoff is a blocking sleep, which is correct here). Bounded
+/// so a genuinely persistent conflict still surfaces rather than spinning forever.
 fn retry_write<T>(
     mut op: impl FnMut() -> rhypedb_engine::error::EngineResult<T>,
 ) -> rhypedb_engine::error::EngineResult<T> {
@@ -73,7 +80,7 @@ fn retry_write<T>(
         match op() {
             Err(EngineError::WriteConflict) if attempt + 1 < MAX_ATTEMPTS => {
                 attempt += 1;
-                // Linear backoff to let the racing (cover-refresh) commit land before
+                // Linear backoff to let the racing writer's commit land before
                 // we re-read + re-commit. Worst case ~56ms total across 8 attempts.
                 std::thread::sleep(std::time::Duration::from_millis(2 * u64::from(attempt)));
             }
@@ -369,7 +376,7 @@ impl RhypeStore for EmbeddedStore {
         let query_text = query.query_text;
         let k = query.k;
         let ef = query.ef;
-        let rerank = query.rerank;
+        let exact_rescore = query.exact_rescore;
         // Owned `Option<HashSet<u64>>`; `search_text` wants `Option<&HashSet<u64>>`,
         // so the closure lends it with `.as_ref()`.
         let restrict = convert::to_restrict_set(query.restrict);
@@ -382,7 +389,7 @@ impl RhypeStore for EmbeddedStore {
                     &query_text,
                     k,
                     ef,
-                    rerank,
+                    exact_rescore,
                     restrict.as_ref(),
                 )
             })
@@ -391,9 +398,10 @@ impl RhypeStore for EmbeddedStore {
 
         Ok(hits
             .into_iter()
-            .map(|(id, score)| ScoredId {
-                id: ObjectId(id),
-                score,
+            .map(|hit| ScoredId {
+                id: ObjectId(hit.object_id),
+                distance: hit.distance,
+                rerank_score: hit.rerank_score,
             })
             .collect())
     }
