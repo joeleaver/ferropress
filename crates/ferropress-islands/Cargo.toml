@@ -11,6 +11,12 @@
 # Build it with `cargo xtask build-islands`, which compiles it for
 # wasm32-unknown-unknown and runs wasm-bindgen into `dist/`; the server serves
 # that bundle at `/_fp/islands`.
+# Its own workspace root (own Cargo.lock): without this, cargo resolves the
+# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
+# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
+# refuses to build. The root manifest's `exclude` list is kept as well.
+[workspace]
+
 [package]
 name = "ferropress-islands"
 version = "0.1.0"

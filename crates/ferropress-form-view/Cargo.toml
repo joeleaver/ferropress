@@ -7,6 +7,12 @@
 # checks it under the admin-wasm job. rinch is pinned to the EXACT SAME rev the admin
 # + editor-bridge use — a mismatch would make `NodeHandle` two different types and the
 # cross-crate component call would not type-check.
+# Its own workspace root (own Cargo.lock): without this, cargo resolves the
+# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
+# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
+# refuses to build. The root manifest's `exclude` list is kept as well.
+[workspace]
+
 [package]
 name = "ferropress-form-view"
 version = "0.1.0"
