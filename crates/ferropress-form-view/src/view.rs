@@ -92,13 +92,6 @@ struct FormContext {
     media_picker: OnPickMedia,
 }
 
-/// Build a 0-or-1 `Vec<NodeHandle>` from an optional string + a node builder — the
-/// non-reactive way to embed a static optional child (a reactive `if let` in rsx is an
-/// `Fn` closure that can't move the bound value out).
-fn opt_node(value: Option<String>, build: impl FnOnce(String) -> NodeHandle) -> Vec<NodeHandle> {
-    value.map(build).into_iter().collect()
-}
-
 /// Render a whole declarative form. Mount this in the admin SPA with the schema,
 /// current values, and resolved `refs` from `GET /admin/api/settings`; read
 /// `values.snapshot()` on Save. `on_pick_media` wires the `MediaPicker` widget to the
@@ -147,10 +140,11 @@ pub fn SchemaForm(
 #[component]
 fn SectionPanel(section: FormSection, ctx: FormContext) -> NodeHandle {
     let title = section.title.clone();
-    let note = opt_node(
-        section.help.clone(),
-        |n| rsx! { p { class: "panel__note", {n} } },
-    );
+    // A static optional child: an `Option<NodeHandle>` embeds directly.
+    let note = section
+        .help
+        .clone()
+        .map(|n| rsx! { p { class: "panel__note", {n} } });
     rsx! {
         section { class: "panel",
             h3 { class: "panel__title", {title} }
@@ -179,10 +173,10 @@ fn FieldRow(field: Field, ctx: FormContext) -> NodeHandle {
         .and_then(|c| ctx.states.get(&c.key).map(|s| (*s, c.equals.clone())));
 
     let label = field.label.clone();
-    let help = opt_node(
-        field.help.clone(),
-        |h| rsx! { p { class: "setrow__help", {h} } },
-    );
+    let help = field
+        .help
+        .clone()
+        .map(|h| rsx! { p { class: "setrow__help", {h} } });
 
     // FERROPRESS-FORM-DISPATCH — the one and only ControlKind -> edit-control match.
     // A plain-Rust match (so each arm may use `let`) returning the control node. Moved
@@ -262,7 +256,7 @@ fn FieldRow(field: Field, ctx: FormContext) -> NodeHandle {
             let step_attr = step
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "1".to_owned());
-            let unit_node = opt_node(unit, |u| rsx! { span { class: "numfield__unit", {u} } });
+            let unit_node = unit.map(|u| rsx! { span { class: "numfield__unit", {u} } });
             rsx! {
                 span { class: "numfield",
                     input {
@@ -289,7 +283,7 @@ fn FieldRow(field: Field, ctx: FormContext) -> NodeHandle {
         ControlKind::Toggle { text } => {
             let key = field.key.clone();
             let values = ctx.values.clone();
-            let text_node = opt_node(text, |t| rsx! { span { class: "switch__text", {t} } });
+            let text_node = text.map(|t| rsx! { span { class: "switch__text", {t} } });
             rsx! {
                 label { class: "switch",
                     input {
