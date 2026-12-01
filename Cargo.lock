@@ -1716,12 +1716,14 @@ dependencies = [
 name = "ferropress-serve"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "ferropress-blob-localfs",
  "ferropress-core",
  "ferropress-render",
  "ferropress-render-form",
  "ferropress-store-embedded",
  "ferropress-theme",
+ "futures-core",
  "parking_lot",
  "roxmltree",
  "serde",

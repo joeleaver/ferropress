@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use futures_core::stream::BoxStream;
 
 use ferropress_core::error::Result as CoreResult;
-use ferropress_core::query::{Change, Edge, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
 use ferropress_core::value::Object;
 
 /// A `RhypeStore` double for the search handler: it returns canned
@@ -69,7 +69,7 @@ impl RhypeStore for MockSearchStore {
     async fn filter(&self, _s: FilterSpec) -> CoreResult<Vec<Object>> {
         unimplemented!()
     }
-    async fn subscribe(&self, _f: SubscribeFilter) -> CoreResult<BoxStream<'static, Change>> {
+    async fn subscribe(&self, _f: SubscribeFilter) -> CoreResult<BoxStream<'static, FeedEvent>> {
         unimplemented!()
     }
 }

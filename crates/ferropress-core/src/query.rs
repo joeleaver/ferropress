@@ -125,3 +125,29 @@ pub struct Change {
     /// write. See [`PLUGIN_ORIGIN`](crate::plugin_caps::PLUGIN_ORIGIN).
     pub origin: Option<u64>,
 }
+
+/// One item of the change feed a [`RhypeStore::subscribe`](crate::RhypeStore::subscribe)
+/// stream yields.
+///
+/// A feed is a delta stream, so a consumer that keeps derived state (the live
+/// in-memory indexes, the prerender cache) is only correct if it saw EVERY change.
+/// When an adapter cannot guarantee that — a remote store's subscription
+/// connection dropped and was re-established, or the server reported that this
+/// subscriber lagged and events were discarded — it yields [`FeedEvent::Resync`]
+/// at the point of the gap. The stream then continues with live changes from the
+/// re-established subscription. A consumer MUST treat `Resync` as "changes may
+/// have been missed before this point": rebuild all derived state from the store
+/// (reads after the `Resync` see at least everything committed before it), never
+/// try to patch it incrementally.
+///
+/// The embedded adapter never yields `Resync` (its in-process feed is lossless).
+#[derive(Debug, Clone)]
+pub enum FeedEvent {
+    /// A committed change.
+    Change(Change),
+    /// Changes may have been missed before this point; rebuild derived state.
+    Resync {
+        /// Why the gap happened (for logs), e.g. "subscription reconnected".
+        reason: String,
+    },
+}

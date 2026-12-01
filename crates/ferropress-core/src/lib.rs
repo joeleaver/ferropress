@@ -47,7 +47,8 @@ pub use ports::{
     SecretRef, SecretStore,
 };
 pub use query::{
-    Change, ChangeKind, Compare, Edge, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
+    Change, ChangeKind, Compare, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter,
+    VectorQuery,
 };
 pub use role::{Capability, Role};
 pub use sanitize::{SANDBOX_TOKENS, sanitize_widget_html};

@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use futures_core::stream::BoxStream;
 
 use crate::error::Result;
-use crate::query::{Change, Edge, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use crate::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
 use crate::value::{FieldMap, Object, ObjectId, TypeName};
 
 /// A typed object store with relationships, semantic search, and a change feed.
@@ -99,7 +99,9 @@ pub trait RhypeStore: Send + Sync + 'static {
     async fn vector_search(&self, query: VectorQuery) -> Result<Vec<ScoredId>>;
 
     /// Subscribe to the change feed. Returns a `'static` boxed async stream of
-    /// `Change`s; the adapter pumps the engine's synchronous `mpsc::Receiver`
-    /// onto this stream from a dedicated forwarder thread.
-    async fn subscribe(&self, filter: SubscribeFilter) -> Result<BoxStream<'static, Change>>;
+    /// [`FeedEvent`]s: committed changes in commit order, plus a
+    /// [`FeedEvent::Resync`] wherever the adapter could not guarantee a lossless
+    /// feed (see its docs for what a consumer must do). The stream ends only when
+    /// the store is shutting down or the subscription can no longer be served.
+    async fn subscribe(&self, filter: SubscribeFilter) -> Result<BoxStream<'static, FeedEvent>>;
 }

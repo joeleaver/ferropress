@@ -339,12 +339,16 @@ mod tests {
 
         // Fail fast rather than hang the suite if delivery stalls.
         async fn next_change(
-            s: &mut futures_core::stream::BoxStream<'static, ferropress_core::query::Change>,
+            s: &mut futures_core::stream::BoxStream<'static, ferropress_core::query::FeedEvent>,
         ) -> ferropress_core::query::Change {
-            tokio::time::timeout(Duration::from_secs(5), s.next())
+            let item = tokio::time::timeout(Duration::from_secs(5), s.next())
                 .await
                 .expect("a change must arrive within 5s")
-                .expect("the stream must not end")
+                .expect("the stream must not end");
+            match item {
+                ferropress_core::query::FeedEvent::Change(change) => change,
+                other => panic!("the embedded feed is lossless, got {other:?}"),
+            }
         }
 
         // The unfiltered (regen) stream sees the plugin write FIRST (tagged), then

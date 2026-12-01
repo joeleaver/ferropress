@@ -50,3 +50,5 @@ ferropress-blob-localfs = { workspace = true }
 tempfile = { workspace = true }
 # Assert the composed RSS/Atom feeds are well-formed XML (parse or fail the test).
 roxmltree = { workspace = true }
+async-trait = { workspace = true }
+futures-core = { workspace = true }
