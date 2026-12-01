@@ -96,9 +96,9 @@ ferropress-http            = { path = "crates/ferropress-http" }
 # network and ONNX is dlopen'd at runtime (ORT_DYLIB_PATH) — the offline build
 # posture. Only ferropress-store-embedded enables engine/subscribe;
 # ferropress-schema-sdl uses rhypedb-schema (no ONNX feature surface at all).
-rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03" }
-rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03", default-features = false, features = ["onnx-dynamic"] }
-rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03" }
+rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
+rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1", default-features = false, features = ["onnx-dynamic"] }
+rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
 
 # --- Async runtime -----------------------------------------------------------
 tokio = { version = "1", features = ["full"] }

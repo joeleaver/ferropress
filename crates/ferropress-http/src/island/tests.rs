@@ -964,21 +964,25 @@ mod search_double {
     }
 
     #[tokio::test]
-    async fn ranks_by_score_and_filters_unpublished() {
-        // Scores in descending order over ids 30, 10, 20. Post 20 is a draft.
+    async fn keeps_store_rank_order_and_filters_unpublished() {
+        // The store's rank order is 30, 10, 20 (30 cross-encoder-ranked first,
+        // then 10 and 20 by ascending distance). Post 20 is a draft.
         let store = MockSearchStore {
             scored: vec![
                 ScoredId {
                     id: ObjectId(30),
-                    score: 0.9,
+                    distance: 0.4,
+                    rerank_score: Some(7.5),
                 },
                 ScoredId {
                     id: ObjectId(10),
-                    score: 0.8,
+                    distance: 0.1,
+                    rerank_score: None,
                 },
                 ScoredId {
                     id: ObjectId(20),
-                    score: 0.7,
+                    distance: 0.2,
+                    rerank_score: None,
                 },
             ],
             posts: vec![
@@ -993,13 +997,20 @@ mod search_double {
         let (status, body) = get_json(&state, "/api/search?q=hello").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let arr = body.as_array().expect("array");
-        // Draft (20) filtered; published kept in SCORE order (30 then 10), not id order.
+        // Draft (20) filtered; published kept in the STORE's order (30 then 10),
+        // not id order and not re-sorted by distance.
         assert_eq!(arr.len(), 2, "draft filtered out: {body}");
         assert_eq!(arr[0]["slug"], "thirty");
         assert_eq!(arr[0]["id"].as_u64(), Some(30));
         assert_eq!(arr[1]["slug"], "ten");
         assert_eq!(arr[0]["excerpt"], "about thirty");
-        assert!(arr[0]["score"].is_number());
+        assert_eq!(arr[0]["distance"].as_f64(), Some(0.4));
+        assert_eq!(arr[0]["rerank_score"].as_f64(), Some(7.5));
+        assert_eq!(arr[1]["distance"].as_f64(), Some(0.1));
+        assert!(
+            arr[1].get("rerank_score").is_none(),
+            "absent rerank_score is omitted: {body}"
+        );
     }
 
     #[tokio::test]

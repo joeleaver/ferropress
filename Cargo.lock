@@ -1270,7 +1270,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.2",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1397,7 +1397,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2018,9 +2018,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 5.3.0",
  "wasip2",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -3055,7 +3057,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3955,18 +3957,19 @@ checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 
 [[package]]
 name = "rhypedb-embed"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "fastembed",
  "hf-hub",
+ "ort",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "rhypedb-engine"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -3978,41 +3981,50 @@ dependencies = [
  "rhypedb-subscribe",
  "rhypedb-vector",
  "rhypedb-wire",
+ "roaring",
+ "rust-stemmers",
  "serde_json",
  "sha2",
  "thiserror 2.0.18",
+ "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]
 name = "rhypedb-schema"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "rhypedb-storage"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "ahash",
  "bytes",
  "crc32fast",
  "crossbeam-skiplist",
+ "getrandom 0.3.4",
  "libc",
  "lz4_flex",
  "memmap2",
  "parking_lot",
  "rand 0.9.4",
+ "roaring",
+ "tempfile",
  "thiserror 2.0.18",
+ "web-time",
+ "windows-sys 0.61.2",
  "xxhash-rust",
 ]
 
 [[package]]
 name = "rhypedb-subscribe"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "parking_lot",
  "serde",
@@ -4021,10 +4033,11 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-vector"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "boxcar",
+ "getrandom 0.3.4",
  "parking_lot",
  "rand 0.9.4",
  "thiserror 2.0.18",
@@ -4032,8 +4045,8 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-wire"
-version = "0.1.0"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03#6cbf62b0a2bc3386fc7ad887e6b7ca2d5cb97e03"
+version = "0.2.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=7b78190579661cc91508afea1ee1fe2bd54881a1#7b78190579661cc91508afea1ee1fe2bd54881a1"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -4077,10 +4090,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "roaring"
+version = "0.10.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19e8d2cfa184d94d0726d650a9f4a1be7f9b76ac9fdb954219878dc00c1c1e7b"
+dependencies = [
+ "bytemuck",
+ "byteorder",
+]
+
+[[package]]
 name = "roxmltree"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+
+[[package]]
+name = "rust-stemmers"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e46a2036019fdb888131db7a4c847a1063a7493f971ed94ea82c67eada63ca54"
+dependencies = [
+ "serde",
+ "serde_derive",
+]
 
 [[package]]
 name = "rustc-demangle"
@@ -4126,7 +4159,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4637,7 +4670,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4777,6 +4810,12 @@ dependencies = [
  "displaydoc",
  "zerovec",
 ]
+
+[[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokenizers"
@@ -5125,6 +5164,15 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-normalization-alignments"
@@ -5900,7 +5948,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

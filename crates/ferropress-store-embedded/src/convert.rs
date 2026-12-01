@@ -107,7 +107,7 @@ pub fn to_compare_op(op: Compare) -> CompareOp {
 ///
 /// ```ignore
 /// let restrict = convert::to_restrict_set(query.restrict);
-/// vectorizer.search_text(ty, field, &text, k, ef, rerank, restrict.as_ref())?;
+/// vectorizer.search_text(ty, field, &text, k, ef, exact_rescore, restrict.as_ref())?;
 /// ```
 pub fn to_restrict_set(restrict: Option<Vec<ObjectId>>) -> Option<HashSet<u64>> {
     restrict.map(|ids| ids.into_iter().map(|ObjectId(n)| n).collect())

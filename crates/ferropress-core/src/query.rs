@@ -42,15 +42,27 @@ pub struct VectorQuery {
     pub query_text: String,
     pub k: usize,
     pub ef: usize,
-    pub rerank: bool,
+    /// Re-score the ANN candidates against the exact full-precision vectors
+    /// before returning (cheap, always available). Unrelated to the engine's
+    /// optional cross-encoder, which is store configuration, not per query.
+    pub exact_rescore: bool,
     pub restrict: Option<Vec<ObjectId>>,
 }
 
-/// A scored hit from a vector search.
+/// One ranked hit from a vector search. A result list is already in rank
+/// order: hits with a `rerank_score` first (by that score, descending), then
+/// the rest by `distance` ascending. Callers keep that order; they never
+/// re-sort by either number, because the two are on unrelated scales.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScoredId {
     pub id: ObjectId,
-    pub score: f32,
+    /// The index metric's distance between the query and this object. LOWER
+    /// is closer.
+    pub distance: f32,
+    /// The cross-encoder's text-relevance score, present only when the store
+    /// has a cross-encoder configured and it ran for this hit. HIGHER is more
+    /// relevant; not comparable with `distance`.
+    pub rerank_score: Option<f32>,
 }
 
 /// Identifies one end of a relation traversal: "the `field` relation of
