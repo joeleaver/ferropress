@@ -54,6 +54,17 @@ pub enum Capability {
 }
 
 impl Role {
+    /// The stored snake_case name (the same string serde writes).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Subscriber => "subscriber",
+            Role::Contributor => "contributor",
+            Role::Author => "author",
+            Role::Editor => "editor",
+            Role::Administrator => "administrator",
+        }
+    }
+
     /// The full capability set granted by this role (cumulative).
     pub fn capabilities(self) -> BTreeSet<Capability> {
         use Capability::*;
@@ -96,12 +107,49 @@ impl Role {
     }
 }
 
+/// An unknown role name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownRole;
+
+impl std::str::FromStr for Role {
+    type Err = UnknownRole;
+
+    /// Parse the exact stored name ([`Role::as_str`]).
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        [
+            Role::Subscriber,
+            Role::Contributor,
+            Role::Author,
+            Role::Editor,
+            Role::Administrator,
+        ]
+        .into_iter()
+        .find(|role| role.as_str() == s)
+        .ok_or(UnknownRole)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// `ManageWidgets` joins `ManageMenus`/`ManageTerms` in the Editor tier
     /// (T6 ruling: Editor+, not Administrator-only) and is cumulative upward.
+    /// `as_str` is the serde name, so a row written either way parses back.
+    #[test]
+    fn as_str_matches_serde() {
+        for role in [
+            Role::Subscriber,
+            Role::Contributor,
+            Role::Author,
+            Role::Editor,
+            Role::Administrator,
+        ] {
+            assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
+            assert_eq!(role.as_str().parse::<Role>(), Ok(role));
+        }
+    }
+
     #[test]
     fn manage_widgets_is_editor_plus() {
         assert!(!Role::Subscriber.has(Capability::ManageWidgets));

@@ -37,6 +37,7 @@ pub mod session;
 pub mod status;
 pub mod store;
 pub mod url;
+pub mod users;
 pub mod value;
 
 pub use block::{BLOCK_SCHEMA_VERSION, Block, BlockKind, BlockTree, InlineRun};
