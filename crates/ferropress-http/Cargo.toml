@@ -61,6 +61,10 @@ tempfile = { workspace = true }
 # The media-upload e2e test decodes a tiny inline PNG fixture (base64) to build a
 # real multipart body; base64 is already a workspace dep (ferropress-auth).
 base64 = { workspace = true }
+# The session tests hand-sign a legacy-shaped token (no session generation) to
+# prove such cookies are refused; ferropress-auth only mints the current shape.
+hmac = { workspace = true }
+sha2 = { workspace = true }
 # The search test drives the handler with a `RhypeStore` DOUBLE (canned
 # vector_search + get_many) so the mapping / ranking / publish-gate logic is
 # tested WITHOUT the runtime ONNX model. async-trait writes the trait impl;

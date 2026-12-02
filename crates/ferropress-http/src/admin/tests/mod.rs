@@ -41,6 +41,10 @@ mod media_in_use;
 /// Login, logout, the session gate (401) and the capability gate (403).
 mod auth;
 
+/// The session through the real extractor: revocation (demotion, deletion, logout,
+/// password change), token validity, `Cookie` parsing, and the cookie set.
+mod session;
+
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;
 

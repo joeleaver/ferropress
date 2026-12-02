@@ -1,19 +1,19 @@
 //! HMAC-SHA256 stateless session tokens.
 //!
 //! A token is `base64url(payload_json) "." base64url(hmac_sha256(key, payload))`.
-//! The payload ([`SessionClaims`]) carries the user id, role, and an expiry, so a
-//! request is authenticated + authorized from the token alone — no session store,
-//! no per-request user read. Verification recomputes the MAC in constant time,
-//! then checks expiry. Rotating the signing key invalidates every outstanding
-//! token (an effective global logout).
+//! The payload ([`SessionClaims`]) carries the user id, the user's session
+//! generation, and an expiry. Verification recomputes the MAC in constant time,
+//! then checks expiry. A verified token is NOT the whole check: the server reads
+//! the user on each request and rejects a token whose `session_gen` differs from
+//! the stored one (that is how logout and a password change revoke tokens), and
+//! takes the user's role from that read, never from the token. Rotating the
+//! signing key invalidates every outstanding token (an effective global logout).
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-
-use ferropress_core::role::Role;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -49,8 +49,10 @@ impl std::fmt::Debug for SigningKey {
 pub struct SessionClaims {
     /// The authenticated user's object id.
     pub sub: u64,
-    /// The user's role at login, so authorization needs no user re-read.
-    pub role: Role,
+    /// The user's session generation at login (`User.session_gen`). Required: a
+    /// payload without it (a token from before revocation existed) fails to
+    /// decode, so such a token is rejected rather than trusted.
+    pub session_gen: u64,
     /// Issued-at (epoch millis).
     pub iat: i64,
     /// Expiry (epoch millis); the token is invalid at/after this instant.
@@ -59,10 +61,10 @@ pub struct SessionClaims {
 
 impl SessionClaims {
     /// Build claims issued at `issued_ms` that expire `ttl_ms` later.
-    pub fn new(user_id: u64, role: Role, issued_ms: i64, ttl_ms: i64) -> Self {
+    pub fn new(user_id: u64, session_gen: u64, issued_ms: i64, ttl_ms: i64) -> Self {
         Self {
             sub: user_id,
-            role,
+            session_gen,
             iat: issued_ms,
             exp: issued_ms.saturating_add(ttl_ms),
         }
@@ -79,7 +81,8 @@ pub enum TokenError {
     /// The signature did not match (forged/tampered/wrong key).
     #[error("bad token signature")]
     BadSignature,
-    /// The payload decoded but wasn't valid claims JSON.
+    /// The payload decoded but wasn't valid claims JSON (including a payload
+    /// missing a required claim, such as a legacy token without `session_gen`).
     #[error("invalid token payload")]
     Payload,
     /// `now >= exp`.
@@ -140,7 +143,7 @@ mod tests {
 
     fn claims() -> SessionClaims {
         // issued at t=1000, valid for 1000ms (expires at 2000).
-        SessionClaims::new(42, Role::Editor, 1_000, 1_000)
+        SessionClaims::new(42, 7, 1_000, 1_000)
     }
 
     #[test]
@@ -149,7 +152,7 @@ mod tests {
         let got = verify(&token, &key(), 1_500).expect("valid before expiry");
         assert_eq!(got, claims());
         assert_eq!(got.sub, 42);
-        assert_eq!(got.role, Role::Editor);
+        assert_eq!(got.session_gen, 7);
     }
 
     #[test]
@@ -170,13 +173,39 @@ mod tests {
     fn tampered_payload_is_bad_signature() {
         let token = mint(&claims(), &key());
         let (_payload, sig) = token.split_once('.').unwrap();
-        // Forge a payload claiming Administrator; keep the old signature.
-        let forged_claims = SessionClaims::new(42, Role::Administrator, 1_000, 1_000);
+        // Forge a payload for another user; keep the old signature.
+        let forged_claims = SessionClaims::new(1, 7, 1_000, 1_000);
         let forged_payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&forged_claims).unwrap());
         let forged = format!("{forged_payload}.{sig}");
         assert_eq!(
             verify(&forged, &key(), 1_500),
             Err(TokenError::BadSignature)
+        );
+    }
+
+    /// Sign an arbitrary payload JSON the way [`mint`] does.
+    fn sign_payload(payload: &serde_json::Value, key: &SigningKey) -> String {
+        let payload_b64 = URL_SAFE_NO_PAD.encode(payload.to_string());
+        let mut mac = HmacSha256::new_from_slice(&key.0).unwrap();
+        mac.update(payload_b64.as_bytes());
+        let sig_b64 = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+        format!("{payload_b64}.{sig_b64}")
+    }
+
+    #[test]
+    fn a_correctly_signed_legacy_token_without_session_gen_is_rejected() {
+        // The token shape before revocation existed: a role, no generation.
+        let legacy = serde_json::json!({"sub": 42, "role": "editor", "iat": 1_000, "exp": 2_000});
+        assert_eq!(
+            verify(&sign_payload(&legacy, &key()), &key(), 1_500),
+            Err(TokenError::Payload)
+        );
+        // The same hand-signing with the generation added verifies, so the
+        // rejection above is the missing claim.
+        let current = serde_json::json!({"sub": 42, "session_gen": 7, "iat": 1_000, "exp": 2_000});
+        assert_eq!(
+            verify(&sign_payload(&current, &key()), &key(), 1_500),
+            Ok(claims())
         );
     }
 

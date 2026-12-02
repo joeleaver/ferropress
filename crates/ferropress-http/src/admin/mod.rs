@@ -5,10 +5,11 @@
 //! (invariant #6: HTTP is owned in-process; handlers reach data only through the
 //! injected [`RhypeStore`](ferropress_core::store::RhypeStore) on
 //! [`AppState`](crate::AppState)). It differs in one way: every endpoint except
-//! `login`/`logout` requires a valid **session** — a stateless HMAC-signed token
+//! `login`/`logout` requires a valid **session** — an HMAC-signed token
 //! ([`ferropress_auth`]) carried in an HttpOnly cookie. The [`AuthedUser`]
-//! extractor verifies that cookie and yields the caller's id + role; handlers then
-//! gate on a [`Capability`].
+//! extractor verifies that cookie, reads the user once (revocation and the
+//! current role; see `session`) and yields the caller; handlers then gate on a
+//! [`Capability`].
 //!
 //! The API speaks Ferropress's OWN `BlockTree` JSON — it has NO rinch dependency.
 //! The `BlockTree ⇄ rinch DocNode` conversion lives client-side in the wasm SPA.
@@ -18,20 +19,18 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, FromRequestParts, Request};
+use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::StatusCode;
-use axum::http::header::COOKIE;
-use axum::http::request::Parts;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
 use serde::Serialize;
 
-use ferropress_auth::{SigningKey, token};
+use ferropress_auth::SigningKey;
 use ferropress_core::error::CoreError;
 use ferropress_core::query::Edge;
 use ferropress_core::role::{Capability, Role};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, ObjectId, now_millis};
+use ferropress_core::value::{FieldMap, ObjectId};
 
 use crate::AppState;
 
@@ -45,6 +44,7 @@ pub mod pages;
 pub mod plugins;
 pub mod posts;
 pub mod preview;
+mod session;
 mod setting_refs;
 mod setting_store;
 pub mod settings;
@@ -53,10 +53,6 @@ pub mod widgets;
 
 #[cfg(test)]
 mod tests;
-
-/// The name of the session cookie the admin API sets on login and reads on every
-/// guarded request.
-pub(crate) const SESSION_COOKIE: &str = "fp_session";
 
 /// Admin-side configuration carried on [`AppState`]. Its presence is what *enables*
 /// the admin routes; when `None`, none of `/admin*` is mounted (a public-only
@@ -76,29 +72,17 @@ pub struct AdminConfig {
     pub session_ttl_ms: i64,
 }
 
-impl AdminConfig {
-    /// Build a session cookie header value carrying `token`, or (with an empty
-    /// value + Max-Age 0) clearing it. Always HttpOnly + SameSite=Strict, scoped to
-    /// `/admin`; `Secure` per [`cookie_secure`](Self::cookie_secure).
-    fn cookie(&self, token: &str, clear: bool) -> String {
-        let max_age = if clear { 0 } else { self.session_ttl_ms / 1000 };
-        let mut c = format!(
-            "{SESSION_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age={max_age}"
-        );
-        if self.cookie_secure {
-            c.push_str("; Secure");
-        }
-        c
-    }
-}
-
 /// The authenticated caller, extracted from the session cookie. Its presence in a
 /// handler signature is the auth gate: no valid session → the request is rejected
 /// with 401 before the handler body runs.
 #[derive(Debug, Clone)]
 pub struct AuthedUser {
     pub id: ObjectId,
+    /// The user's role as stored NOW (read on this request), not as it was at login.
     pub role: Role,
+    /// The login name (`User.slug`).
+    pub username: String,
+    pub display_name: String,
 }
 
 impl AuthedUser {
@@ -166,42 +150,6 @@ impl AuthedUser {
             Err(AdminError::Forbidden)
         }
     }
-}
-
-impl FromRequestParts<AppState> for AuthedUser {
-    type Rejection = AdminError;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        // Admin disabled → no session can be valid.
-        let admin = state.admin.as_ref().ok_or(AdminError::Unauthorized)?;
-
-        let cookie_header = parts
-            .headers
-            .get(COOKIE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        let raw = cookie_value(cookie_header, SESSION_COOKIE).ok_or(AdminError::Unauthorized)?;
-
-        let claims = token::verify(raw, &admin.signing_key, now_millis())
-            .map_err(|_| AdminError::Unauthorized)?;
-
-        Ok(AuthedUser {
-            id: ObjectId(claims.sub),
-            role: claims.role,
-        })
-    }
-}
-
-/// Find `name`'s value in a `Cookie` header (`a=1; b=2`). Returns the raw value
-/// slice, or `None` if absent. Tolerant of surrounding whitespace.
-fn cookie_value<'a>(header: &'a str, name: &str) -> Option<&'a str> {
-    header.split(';').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        (k.trim() == name).then(|| v.trim())
-    })
 }
 
 /// The admin API's uniform error type (mirrors [`island::ApiError`](crate::island)
