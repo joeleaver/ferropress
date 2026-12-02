@@ -53,7 +53,7 @@ async fn root_archive_lists_own_and_descendant_posts_deduped() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -103,7 +103,7 @@ async fn child_archive_lists_only_its_own_posts() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -145,7 +145,7 @@ async fn a_draft_post_is_excluded_from_the_archive() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -190,7 +190,7 @@ async fn an_unresolvable_archive_chain_falls_through_to_the_page() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -236,7 +236,7 @@ async fn the_archive_wins_over_a_page_at_the_same_path() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -271,7 +271,7 @@ async fn an_empty_archive_is_a_valid_page_not_404() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -327,7 +327,7 @@ async fn archive_description_renders_when_set_and_is_absent_when_empty() {
 
     let described = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -351,7 +351,7 @@ async fn archive_description_renders_when_set_and_is_absent_when_empty() {
 
     let undescribed = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -413,7 +413,7 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
     };
     let miss = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -430,7 +430,7 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
     };
     let hit = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -478,7 +478,7 @@ async fn archive_write_through_uses_the_term_archive_cache_key() {
 
     let _ = serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -538,7 +538,7 @@ async fn archive_hit_with_a_foreign_baked_term_id_is_treated_as_a_miss_and_self_
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -590,7 +590,7 @@ async fn a_bare_taxonomy_key_falls_through_to_404() {
 
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),

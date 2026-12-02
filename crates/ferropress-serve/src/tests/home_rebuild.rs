@@ -94,7 +94,7 @@ async fn home_rebuild_honors_new_posts_per_page_after_eviction() {
     // Warm at the default cap: all three posts.
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings0,
@@ -131,7 +131,7 @@ async fn home_rebuild_honors_new_posts_per_page_after_eviction() {
     assert_eq!(settings1.posts_per_page, 2);
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings1,
@@ -178,7 +178,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
     // Warm the Static front.
     match serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -229,7 +229,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
     // Re-read: the rebuilt static front shows the new body.
     match serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -289,7 +289,7 @@ async fn structurally_drifted_home_envelope_is_rejected_and_self_heals() {
         // Serve: the drifted entry is treated as a miss → re-rendered live.
         match serve_path(
             &store,
-            &blobs,
+            &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
             &theme,
             &NoCustomBlocks,
             &SiteSettings::defaults(),
@@ -378,7 +378,7 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
     };
     let miss = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -395,7 +395,7 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
     };
     let hit = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,

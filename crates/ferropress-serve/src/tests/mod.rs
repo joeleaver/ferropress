@@ -27,8 +27,8 @@ use ferropress_theme::ThemeEngine;
 use ferropress_render::NoCustomBlocks;
 
 use crate::{
-    AuthorDirectory, AuthorsHandle, OutputPage, ServeEngine, SettingsHandle, cache_key, content,
-    serve_path,
+    AuthorDirectory, AuthorsHandle, OutputPage, PrerenderCache, ServeEngine, SettingsHandle,
+    cache_key, content, serve_path,
 };
 
 const PARAGRAPH_TEXT: &str = "Hello from the Ferropress cache test.";
@@ -254,6 +254,7 @@ fn setting_change_with_key(kind: ChangeKind, key: &str) -> Change {
     }
 }
 
+mod cache_race;
 mod external_theme;
 mod feeds;
 mod home_cache;

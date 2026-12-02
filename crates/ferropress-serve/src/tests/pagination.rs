@@ -22,7 +22,7 @@ async fn home_page_2_serves_the_next_slice_with_self_canonical_and_title() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -85,7 +85,7 @@ async fn archive_page_2_serves_the_next_slice_with_self_canonical_and_title() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -137,7 +137,7 @@ async fn home_out_of_range_page_is_404_with_no_write_through() {
     let key = crate::home_page_cache_key(2);
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -171,7 +171,7 @@ async fn archive_out_of_range_page_is_404_with_no_write_through() {
     let key = crate::archive_cache_key("category/fiction", 2);
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -211,7 +211,7 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
 
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -239,7 +239,7 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
     // the gate alone (no full scan needed to reach it).
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -271,7 +271,7 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
 
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -300,7 +300,7 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
 
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -338,7 +338,7 @@ async fn nested_page_shaped_like_a_pager_suffix_falls_through() {
     let taxonomies = crate::load_taxonomies(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -416,7 +416,7 @@ async fn static_front_page_2_is_404() {
     let key = crate::home_page_cache_key(2);
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -563,7 +563,7 @@ async fn old_tuple_variant_galley_blob_self_heals() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -611,7 +611,7 @@ async fn pager_hooks_present_in_built_in_theme_markup() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,

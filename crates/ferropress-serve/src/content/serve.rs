@@ -8,7 +8,7 @@ use super::*;
 /// The site root is rendered live (the galley depends on the whole post set +
 /// `posts_per_page`, so it is not blob-cached in v1). For a permalink:
 ///
-/// 1. Try the prerender cache (`blobs.get(cache_key(path))`). On a hit, deserialize
+/// 1. Try the prerender cache (`cache.get(cache_key(path))`). On a hit, deserialize
 ///    the [`CachedPage`] envelope and compose chrome around it with the current
 ///    settings — **no store lookup, no block re-render**. A corrupt/legacy entry
 ///    that fails to deserialize is treated as a miss.
@@ -19,10 +19,16 @@ use super::*;
 /// request — it degrades to render-on-demand, never a 500. The change-driven regen
 /// loop ([`ServeEngine::regen_loop`](crate::ServeEngine::regen_loop)) keeps
 /// populated envelopes fresh.
+///
+/// `cache` is this request's [`RenderTicket`], taken (with
+/// [`PrerenderCache::begin_render`](crate::PrerenderCache::begin_render)) BEFORE the
+/// caller read the live snapshots passed alongside it. Every write-through carries its
+/// tag, so a render the regen loop (or a resync) overtook between the build and the
+/// write never replaces the newer entry, the eviction, or the invalidation.
 #[allow(clippy::too_many_arguments)]
 pub async fn serve_path(
     store: &Arc<dyn RhypeStore>,
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
@@ -39,7 +45,7 @@ pub async fn serve_path(
         // (build + write-through on a miss); the change-driven regen loop EVICTS `/` when a
         // content/settings change can reshape it, and this read path is the sole populator.
         return serve_front(
-            store, blobs, theme, custom, settings, authors, menus, index, taxonomies, 1,
+            store, cache, theme, custom, settings, authors, menus, index, taxonomies, 1,
         )
         .await;
     }
@@ -51,13 +57,13 @@ pub async fn serve_path(
     if let Some((base, page)) = strip_page_suffix(term_path) {
         if base.is_empty() {
             return serve_front(
-                store, blobs, theme, custom, settings, authors, menus, index, taxonomies, page,
+                store, cache, theme, custom, settings, authors, menus, index, taxonomies, page,
             )
             .await;
         }
         if let Some(term_id) = taxonomies.resolve_archive_path(base) {
             return serve_archive(
-                store, blobs, theme, settings, authors, menus, index, taxonomies, term_id, base,
+                store, cache, theme, settings, authors, menus, index, taxonomies, term_id, base,
                 page,
             )
             .await;
@@ -72,7 +78,7 @@ pub async fn serve_path(
     // is nothing to cache for a path nobody claims.
     if let Some(term_id) = taxonomies.resolve_archive_path(term_path) {
         return serve_archive(
-            store, blobs, theme, settings, authors, menus, index, taxonomies, term_id, term_path, 1,
+            store, cache, theme, settings, authors, menus, index, taxonomies, term_id, term_path, 1,
         )
         .await;
     }
@@ -82,7 +88,7 @@ pub async fn serve_path(
     // 1. Cache read. A hit -> compose chrome around the stored envelope. A
     //    `NotFound` is an ordinary miss; any other error (or a non-envelope entry)
     //    degrades to a fresh render.
-    match blobs.get(&key).await {
+    match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedPage>(&bytes) {
             Ok(page) => {
                 return match compose_single(
@@ -125,7 +131,7 @@ pub async fn serve_path(
         Ok(Some(page)) => {
             match serde_json::to_vec(&page) {
                 Ok(bytes) => {
-                    if let Err(e) = blobs.put(&key, bytes).await {
+                    if let Err(e) = cache.fill(&key, bytes).await {
                         // Populate-on-miss is best-effort: a write failure must not
                         // fail the request — log it and serve the render anyway.
                         tracing::warn!(%path, error = %e, "prerender cache write-through failed; serving uncached render");
@@ -172,16 +178,13 @@ pub async fn serve_path(
 ///
 /// The cache is **best-effort** (a blob fault degrades to a live render, never a 500). The
 /// regen loop keeps `/` (and every paginated home page) fresh by **evicting** on a reshaping
-/// change; this read path is the sole *populator*, so there is no eager-regen writer to race a
-/// PUT against. A narrow residual window remains — a write-through that builds from state S
-/// then lands just after a concurrent evict can re-cache pre-change content — the same
-/// best-effort read-vs-invalidate class the permalink path ([`serve_path`]) already carries;
-/// it self-clears on the next reshaping change (and a post/page/setting change is a broad
-/// trigger set).
+/// change; this read path is the sole *populator*. A write-through that built from state S and
+/// lands after an eviction for a later change is refused: it carries the `cache` ticket's tag,
+/// which is older than the eviction (see [`PrerenderCache`](crate::PrerenderCache)).
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn serve_front(
     store: &Arc<dyn RhypeStore>,
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
@@ -197,7 +200,7 @@ pub(super) async fn serve_front(
         home_page_cache_key(page)
     };
 
-    match blobs.get(&key).await {
+    match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedFront>(&bytes) {
             Ok(front) => {
                 return match compose_front(
@@ -228,7 +231,7 @@ pub(super) async fn serve_front(
     // a real, currently-cached page 1 can arm this (see `home_range_gate`); when it can't
     // (never cached, or stale/corrupt), fall through and pay for the query exactly as before.
     if page > 1
-        && let Some(pages) = home_range_gate(blobs, settings).await
+        && let Some(pages) = home_range_gate(cache, settings).await
         && page > pages
     {
         return Resolved::NotFound;
@@ -238,7 +241,7 @@ pub(super) async fn serve_front(
         Ok(Some(front)) => {
             match serde_json::to_vec(&front) {
                 Ok(bytes) => {
-                    if let Err(e) = blobs.put(&key, bytes).await {
+                    if let Err(e) = cache.fill(&key, bytes).await {
                         tracing::warn!(page, error = %e, "home prerender cache write-through failed; serving uncached render");
                     }
                 }
@@ -260,7 +263,7 @@ pub(super) async fn serve_front(
         // not a repeated full scan. Best-effort: a failure here changes nothing about THIS
         // response.
         Ok(None) => {
-            arm_home_range_gate(store, blobs, custom, settings).await;
+            arm_home_range_gate(store, cache, custom, settings).await;
             Resolved::NotFound
         }
         Err(e) => Resolved::Error(e),
@@ -276,10 +279,10 @@ pub(super) async fn serve_front(
 /// `total` + the LIVE `posts_per_page` (the same arithmetic [`build_pager`] uses, via
 /// [`total_pages`], so the two can never disagree on what "in range" means).
 pub(super) async fn home_range_gate(
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     settings: &SiteSettings,
 ) -> Option<usize> {
-    let bytes = blobs.get(&cache_key("/")).await.ok()?;
+    let bytes = cache.get(&cache_key("/")).await.ok()?;
     let front: CachedFront = serde_json::from_slice(&bytes).ok()?;
     Some(match front {
         CachedFront::Static(_) => 1,
@@ -294,14 +297,14 @@ pub(super) async fn home_range_gate(
 /// surfaced to the caller (it only means the gate stays unarmed).
 pub(super) async fn arm_home_range_gate(
     store: &Arc<dyn RhypeStore>,
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
 ) {
     match build_front(store, custom, settings, 1).await {
         Ok(Some(front)) => match serde_json::to_vec(&front) {
             Ok(bytes) => {
-                if let Err(e) = blobs.put(&cache_key("/"), bytes).await {
+                if let Err(e) = cache.fill(&cache_key("/"), bytes).await {
                     tracing::warn!(error = %e, "arming the home out-of-range gate: write-through failed");
                 }
             }
@@ -334,7 +337,7 @@ pub(super) async fn arm_home_range_gate(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn serve_archive(
     store: &Arc<dyn RhypeStore>,
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     theme: &ThemeEngine,
     settings: &SiteSettings,
     authors: &AuthorDirectory,
@@ -347,7 +350,7 @@ pub(super) async fn serve_archive(
 ) -> Resolved {
     let key = archive_cache_key(term_path, page);
 
-    match blobs.get(&key).await {
+    match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedTermArchive>(&bytes) {
             // The blob's KEY is path-derived but its IDENTITY is baked (`term_id`) — nothing
             // ties them together except the blunt subtree evict, which is best-effort and
@@ -391,7 +394,7 @@ pub(super) async fn serve_archive(
     // every member post), check whether page 1's OWN cached envelope already proves `page` is
     // out of range.
     if page > 1
-        && let Some(pages) = archive_range_gate(blobs, settings, term_path).await
+        && let Some(pages) = archive_range_gate(cache, settings, term_path).await
         && page > pages
     {
         return Resolved::NotFound;
@@ -401,7 +404,7 @@ pub(super) async fn serve_archive(
         Ok(Some(archive)) => {
             match serde_json::to_vec(&archive) {
                 Ok(bytes) => {
-                    if let Err(e) = blobs.put(&key, bytes).await {
+                    if let Err(e) = cache.fill(&key, bytes).await {
                         tracing::warn!(%term_path, page, error = %e, "term-archive prerender cache write-through failed; serving uncached render");
                     }
                 }
@@ -417,7 +420,7 @@ pub(super) async fn serve_archive(
         // Out-of-range page: a 404 that is NEVER write-through-cached (`page`'s own key stays
         // empty). ARM the gate above for next time — same rationale as `arm_home_range_gate`.
         Ok(None) => {
-            arm_archive_range_gate(store, blobs, taxonomies, settings, term_id, term_path).await;
+            arm_archive_range_gate(store, cache, taxonomies, settings, term_id, term_path).await;
             Resolved::NotFound
         }
         Err(e) => Resolved::Error(e),
@@ -430,11 +433,11 @@ pub(super) async fn serve_archive(
 /// stale/corrupt) — the caller falls through to the full rollup exactly as before this gate
 /// existed.
 pub(super) async fn archive_range_gate(
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     settings: &SiteSettings,
     term_path: &str,
 ) -> Option<usize> {
-    let bytes = blobs.get(&archive_cache_key(term_path, 1)).await.ok()?;
+    let bytes = cache.get(&archive_cache_key(term_path, 1)).await.ok()?;
     let archive: CachedTermArchive = serde_json::from_slice(&bytes).ok()?;
     Some(total_pages(archive.total, settings.posts_per_page))
 }
@@ -445,7 +448,7 @@ pub(super) async fn archive_range_gate(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn arm_archive_range_gate(
     store: &Arc<dyn RhypeStore>,
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     taxonomies: &TaxonomySet,
     settings: &SiteSettings,
     term_id: u64,
@@ -454,7 +457,7 @@ pub(super) async fn arm_archive_range_gate(
     match build_archive(store, taxonomies, settings, term_id, 1).await {
         Ok(Some(archive)) => match serde_json::to_vec(&archive) {
             Ok(bytes) => {
-                if let Err(e) = blobs.put(&archive_cache_key(term_path, 1), bytes).await {
+                if let Err(e) = cache.fill(&archive_cache_key(term_path, 1), bytes).await {
                     tracing::warn!(%term_path, error = %e, "arming the archive out-of-range gate: write-through failed");
                 }
             }

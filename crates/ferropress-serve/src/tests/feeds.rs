@@ -93,7 +93,7 @@ async fn serve_feed_read_through_populates_cache_and_composes_both_formats() {
     // Miss -> build -> write-through. The RSS output names the post + is absolute (request origin).
     let rss = crate::serve_feed(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &NoCustomBlocks,
         &settings,
         &authors,
@@ -120,7 +120,7 @@ async fn serve_feed_read_through_populates_cache_and_composes_both_formats() {
     // Atom reads the SAME envelope (a hit) and composes the post too.
     let atom = crate::serve_feed(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &NoCustomBlocks,
         &settings,
         &authors,
@@ -147,7 +147,7 @@ async fn warm_feed(
     let key = crate::feed::feed_cache_key();
     crate::serve_feed(
         store,
-        blobs,
+        &PrerenderCache::new(Arc::clone(blobs)).begin_render(),
         &NoCustomBlocks,
         &SiteSettings::defaults(),
         &AuthorDirectory::default(),

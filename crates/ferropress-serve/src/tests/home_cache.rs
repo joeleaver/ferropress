@@ -27,7 +27,7 @@ async fn serve_front_galley_read_through_populates_cache() {
 
     let served = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -107,7 +107,7 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
 
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -153,7 +153,7 @@ async fn serve_front_static_read_through_then_hit() {
     // MISS -> a Static envelope is cached.
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -192,7 +192,7 @@ async fn serve_front_static_read_through_then_hit() {
 
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -238,7 +238,7 @@ async fn post_change_evicts_home_cache() {
     // Warm the home cache via a read.
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -267,7 +267,7 @@ async fn post_change_evicts_home_cache() {
     // The next read rebuilds it.
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -308,7 +308,7 @@ async fn page_change_evicts_home_only_for_the_configured_front_page() {
     // Warm the cache (a Static envelope).
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -364,7 +364,7 @@ async fn setting_change_evicts_home_only_for_front_shaping_keys() {
     let home_key = cache_key("/");
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -426,7 +426,7 @@ async fn home_galley_byline_stays_live_on_cached_front_without_regen() {
     let dir1 = crate::authors::load_author_directory(&store).await.unwrap();
     let html1 = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -471,7 +471,7 @@ async fn home_galley_byline_stays_live_on_cached_front_without_regen() {
     // Render AGAIN — a cache HIT: the byline reflects the NEW name, purely from the directory.
     let html2 = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -521,7 +521,7 @@ async fn corrupt_home_cache_entry_is_rejected_and_self_heals() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -566,7 +566,7 @@ async fn delete_evicts_home_even_without_a_slug_on_the_change() {
     let home_key = cache_key("/");
     let _ = serve_path(
         &store,
-        &blobs,
+        &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,

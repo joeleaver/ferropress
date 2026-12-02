@@ -15,10 +15,10 @@ impl ServeEngine {
     /// a fallback when the feed somehow carried no key). A `Post` keys on its `slug`
     /// (`/<slug>`); a `Page` keys on its full nested `path` (`/parent/child`):
     ///   * **Create / Update** of a `Post`/`Page`: derive its path and
-    ///     [`build_page`](Self::build_page) its envelope. `Some(_)` -> `put`
-    ///     (regenerate); `None` (the entity is no longer published) -> `delete`
-    ///     (evict). This makes an unpublish/trash a cache eviction, not a stale
-    ///     page.
+    ///     [`build_page`](Self::build_page) its envelope. `Some(_)` -> write it at
+    ///     the change's commit (regenerate); `None` (the entity is no longer
+    ///     published) -> a tombstone at the commit (evict). This makes an
+    ///     unpublish/trash a cache eviction, not a stale page.
     ///   * **Delete**: the object is gone, but the change carries its (pre-delete)
     ///     scalar `fields`, so we read the path key from there and evict the cached
     ///     page. This closes the previously-unfixable "deleted page stays cached"
@@ -45,6 +45,7 @@ impl ServeEngine {
         use tokio_stream::StreamExt;
 
         let mut stream = feed.stream;
+        let mut since_compaction = 0u64;
         while let Some(item) = stream.next().await {
             let change = match item {
                 FeedEvent::Change(change) => change,
@@ -71,6 +72,15 @@ impl ServeEngine {
                     "regen step failed; continuing",
                 );
             }
+            // Bound the tombstones evictions leave behind (see `cache`, "Tombstone growth").
+            // Best-effort like every cache step: a failed compaction is retried next round.
+            since_compaction += 1;
+            if since_compaction >= cache::COMPACT_EVERY {
+                since_compaction = 0;
+                if let Err(e) = self.cache.compact().await {
+                    tracing::warn!(error = %e, "compacting prerender cache tombstones failed");
+                }
+            }
         }
 
         // The stream ends only when the store (hence the whole process) is going
@@ -79,10 +89,24 @@ impl ServeEngine {
         Ok(())
     }
 
-    /// Apply ONE change to the cache: regenerate or evict its affected pages.
+    /// Apply ONE change: refresh the live handles it touches, regenerate or evict its affected
+    /// pages, then advance the cache clock to the change's commit.
     /// Split out of [`regen_loop`](Self::regen_loop) so a per-change failure is a
     /// recoverable `Err` the loop logs, not a loop-killing `?` at the top level.
+    ///
+    /// The clock advances LAST, and whatever the outcome: request renders tagged with it
+    /// claim to have seen this change, which holds once its handle refreshes (done before
+    /// any fallible cache step) are visible. A failed cache step leaves the cache no fresher
+    /// than before, which the read path tolerates; a clock held back would only stop every
+    /// later render from filling the cache.
     pub(crate) async fn apply_change(&self, change: &Change) -> ferropress_core::error::Result<()> {
+        let applied = self.apply_effects(change).await;
+        self.cache.advance_to(cache::commit_version(change.version));
+        applied
+    }
+
+    /// [`apply_change`](Self::apply_change) without the clock advance.
+    async fn apply_effects(&self, change: &Change) -> ferropress_core::error::Result<()> {
         // A `Setting` change refreshes the live snapshots the read path composes from — NOT
         // a broad page-cache eviction. Global chrome (title, tagline, robots) and date
         // formatting are applied live at request time, and the active THEME is likewise held
@@ -127,8 +151,8 @@ impl ServeEngine {
             // pages" guardrail. `evict_front` is best-effort, so a cache fault never fails the
             // change apply.
             if setting_reshapes_front(change) {
-                self.evict_front().await;
-                self.evict_home_pagination().await;
+                self.evict_front(change.version).await;
+                self.evict_home_pagination(change.version).await;
             }
             // `reading.posts_per_page` ALSO moves every OTHER paginated listing's page
             // boundaries — the home pagination evict above only covers page 1's sibling home
@@ -137,7 +161,7 @@ impl ServeEngine {
             // `setting_reshapes_front` above: `show_on_front`/`page_on_front` reshape WHICH
             // page 1 shows but never move a page boundary, so they must NOT bust archives.
             if setting_reshapes_pagination(change) {
-                self.evict_term_archives().await;
+                self.evict_term_archives(change.version).await;
             }
             // `reading.feed_items` is the ONE `Setting` that reshapes the cached FEED's content
             // (how many entries it lists — the feed analogue of `reading.posts_per_page`
@@ -146,7 +170,7 @@ impl ServeEngine {
             // `site.date_format`/`site.timezone` never apply), so it must not bust the feed cache.
             // Evict for that key so the next request rebuilds with the new count. Best-effort.
             if setting_reshapes_feed(change) {
-                self.evict_feed().await;
+                self.evict_feed(change.version).await;
             }
             // A plugin CONFIG change (`plugin.{id}.*`) is the ONE `Setting` sub-case that
             // reshapes baked CONTENT, not just live chrome: a plugin's custom-block output
@@ -159,7 +183,8 @@ impl ServeEngine {
             // refresh so the static-front precision inside sees the current `front_page_id`.
             // Best-effort (see the method) — a scan/blob fault never fails the change apply.
             if let Some(plugin_id) = setting_change_plugin_id(change) {
-                self.evict_pages_using_plugin(&plugin_id).await;
+                self.evict_pages_using_plugin(&plugin_id, change.version)
+                    .await;
             }
             return Ok(());
         }
@@ -247,7 +272,7 @@ impl ServeEngine {
             }
             // NOT gated on the handle: the read path caches archives regardless of what
             // THIS engine holds (the evict_front discipline).
-            self.evict_term_archives().await;
+            self.evict_term_archives(change.version).await;
             return Ok(());
         }
 
@@ -262,8 +287,15 @@ impl ServeEngine {
         // in every menu targeting it with no menu edit and no menu reload. O(1), read straight
         // off the change's scalar snapshot (no store round-trip) — the byline-directory
         // discipline. Skipped when no index is wired (tests).
+        //
+        // The index also knows where a published object USED to live: when this change
+        // moved it (a slug rename, a page re-parent), its old permalink is evicted at this
+        // commit, so a request that rendered the old path before the move cannot cache it
+        // afterwards.
         if let Some(index) = &self.content_index {
+            let previous_href = index.current().href_of(ty, change.object_id.0);
             index.apply_content_change(change);
+            self.evict_moved_permalink(previous_href, change).await;
         }
 
         // The front page is a LISTING page this content change may also touch — a post
@@ -271,7 +303,7 @@ impl ServeEngine {
         // Evict `/` (settings-gated + I/O-free) BEFORE the slug-dependent permalink handling
         // below, so even a slug-less delete still invalidates the home page. Eviction (not
         // eager rebuild) is the guardrail-2 strategy for this fan-in-N shared page: an
-        // idempotent, coalescing delete whose next-request rebuild is the sole populator.
+        // idempotent, coalescing eviction whose next-request rebuild is the sole populator.
         self.invalidate_front_for_content(change).await;
 
         // The syndication feed lists PUBLISHED POSTS only (never pages), so ONLY a post change
@@ -288,8 +320,8 @@ impl ServeEngine {
         // against the reconciled membership. Any-post-change (not published-only): an
         // unpublish must evict, and the previous status isn't on the snapshot.
         if ty == POST_TYPE {
-            self.evict_feed().await;
-            self.evict_term_archives().await;
+            self.evict_feed(change.version).await;
+            self.evict_term_archives(change.version).await;
         }
 
         match change.kind {
@@ -313,24 +345,41 @@ impl ServeEngine {
                 };
 
                 // `build_page` applies the publish gate: `Some` envelope for a
-                // published entity, `None` once it is draft/trashed/etc.
-                match self.build_page(&page).await? {
+                // published entity, `None` once it is draft/trashed/etc. If the build
+                // fails, the cached entry (built before this change) must not outlive it:
+                // evict it, then report the failure.
+                let built = match self.build_page(&page).await {
+                    Ok(built) => built,
+                    Err(e) => {
+                        self.cache
+                            .evict(&page_blob_key(&page), change.version)
+                            .await?;
+                        return Err(e);
+                    }
+                };
+                match built {
                     Some(cached) => {
-                        // Write-through: the regenerated envelope replaces any cached
-                        // copy so the next request composes it straight from blobs.
+                        // Write-through at this change's commit: the regenerated envelope
+                        // replaces any older cached copy (a request render that predates
+                        // this change can no longer replace it), so the next request
+                        // composes it straight from the cache.
                         let bytes = serde_json::to_vec(&cached).map_err(|e| {
                             ferropress_core::error::CoreError::Store(format!(
                                 "serializing page envelope for the cache: {e}"
                             ))
                         })?;
-                        self.blobs.put(&page_blob_key(&page), bytes).await?;
+                        self.cache
+                            .write(&page_blob_key(&page), change.version, bytes)
+                            .await?;
                         tracing::debug!(path = %page.path, "regenerated prerender cache entry");
                     }
                     None => {
                         // The entity became unpublished -> evict the cached page so
-                        // a stale render can't keep being served. `delete` is
-                        // idempotent (no-op if never cached).
-                        self.blobs.delete(&page_blob_key(&page)).await?;
+                        // a stale render can't keep being served, nor be written back
+                        // by a request that rendered it before this change.
+                        self.cache
+                            .evict(&page_blob_key(&page), change.version)
+                            .await?;
                         tracing::debug!(path = %page.path, "evicted prerender cache entry (unpublished)");
                     }
                 }
@@ -341,14 +390,16 @@ impl ServeEngine {
                 // fields on the change, so we can map the deletion back to its page
                 // and evict the cached HTML — the fix for the former persistent-stale
                 // case (a deleted page, or a slug-collision sibling, served stale
-                // from cache with no event able to dislodge it). `delete` is
-                // idempotent (no-op if never cached).
+                // from cache with no event able to dislodge it). The tombstone also
+                // refuses a request render that predates the delete.
                 match cache_path_key_from_change(change) {
                     Some(key_path) => {
                         let page = OutputPage {
                             path: format!("/{key_path}"),
                         };
-                        self.blobs.delete(&page_blob_key(&page)).await?;
+                        self.cache
+                            .evict(&page_blob_key(&page), change.version)
+                            .await?;
                         tracing::debug!(path = %page.path, "evicted prerender cache entry (deleted)");
                     }
                     None => {
@@ -366,202 +417,6 @@ impl ServeEngine {
             }
         }
     }
-
-    /// Evict the home page (`/`) prerender cache entry — AND every paginated home page beyond
-    /// it — when a POST/PAGE change can reshape what the listing shows. A post joining/leaving
-    /// the galley re-slices EVERY page boundary, not just page 1's, so both evictions fire
-    /// together. I/O-free (reads only the in-memory settings snapshot, when present).
-    ///
-    /// Home *eviction* is deliberately NOT gated on the engine holding a [`SettingsHandle`]:
-    /// the read path caches `/` unconditionally (it carries its own settings), so eviction
-    /// must stay live too, or a `/` cached by a read could never be invalidated. Only the
-    /// PAGE precision below consults the snapshot; without one we evict conservatively.
-    ///
-    /// - A **post** change always evicts `/`: a post can appear in the galley, INCLUDING the
-    ///   fallback galley shown when a configured static front page is missing/unpublished.
-    ///   Distinguishing a live static front from that fallback would need a store read, so we
-    ///   always evict on a post change — correct in every configuration, and cheap under
-    ///   eviction (an idempotent delete + one lazy rebuild, never an eager scan). The only
-    ///   "waste" is a cheap static-page rebuild on a static-front site's post edits.
-    /// - A **page** change evicts `/` only when the page IS the configured static front page
-    ///   (pages never appear in the galley). With a settings snapshot we gate precisely on
-    ///   `front_page_id`; without one we cannot tell, so we evict conservatively. Keyed on the
-    ///   change's object id, so it also covers unpublishing/deleting the front page (→ the
-    ///   next request falls back to the galley).
-    async fn invalidate_front_for_content(&self, change: &Change) {
-        let affects_front = match change.type_name.as_str() {
-            POST_TYPE => true,
-            PAGE_TYPE => match &self.settings {
-                Some(handle) => handle.current().front_page_id == Some(change.object_id.0),
-                // No snapshot to check the configured front page against → evict conservatively.
-                None => true,
-            },
-            _ => false,
-        };
-        if affects_front {
-            self.evict_front().await;
-            self.evict_home_pagination().await;
-        }
-    }
-
-    /// Evict the home page's prerender cache entry (`/`). **Best-effort**: a blob delete
-    /// failure is logged and swallowed — the read path rebuilds `/` on the next request
-    /// regardless, and the cache is best-effort throughout, so a cache fault must never fail
-    /// the change apply. Idempotent (a no-op if `/` was never cached).
-    async fn evict_front(&self) {
-        if let Err(e) = self.blobs.delete(&cache_key("/")).await {
-            tracing::warn!(error = %e, "evicting the home prerender cache failed");
-        }
-    }
-
-    /// Blunt-evict every cached home LISTING page BEYOND page 1
-    /// ([`HOME_PAGINATION_CACHE_PREFIX`]) — one recursive `delete_prefix`. Page 1 itself is
-    /// [`evict_front`](Self::evict_front)'s job (a separate key, outside this prefix); the two
-    /// together cover the whole paginated home listing. **Best-effort**, idempotent — mirrors
-    /// [`evict_term_archives`](Self::evict_term_archives).
-    async fn evict_home_pagination(&self) {
-        let prefix = BlobKey(HOME_PAGINATION_CACHE_PREFIX.to_owned());
-        if let Err(e) = self.blobs.delete_prefix(&prefix).await {
-            tracing::warn!(error = %e, "evicting the home-pagination prerender cache subtree failed");
-        }
-    }
-
-    /// Evict the syndication-feed prerender cache entry (`prerender/listing/feed.json`).
-    /// **Best-effort**: an idempotent delete whose failure is logged and swallowed — the read
-    /// path rebuilds the feed on the next request regardless, and the cache is best-effort
-    /// throughout, so a cache fault must never fail the change apply. Mirrors
-    /// [`evict_front`](Self::evict_front); a no-op if the feed was never cached.
-    async fn evict_feed(&self) {
-        if let Err(e) = self.blobs.delete(&feed::feed_cache_key()).await {
-            tracing::warn!(error = %e, "evicting the syndication feed prerender cache failed");
-        }
-    }
-
-    /// Blunt-evict the ENTIRE term-archive cache subtree ([`TERM_ARCHIVE_CACHE_PREFIX`]) —
-    /// one recursive `delete_prefix`, the taxonomy slice's pinned invalidation strategy
-    /// (membership/hierarchy edits are eventless links no precise scheme can track; see the
-    /// call sites). **Best-effort** like [`evict_front`](Self::evict_front): archives are
-    /// lazily rebuilt on the next request, so a cache fault is logged, never propagated.
-    /// Idempotent (an empty subtree is a no-op).
-    async fn evict_term_archives(&self) {
-        let prefix = BlobKey(TERM_ARCHIVE_CACHE_PREFIX.to_owned());
-        if let Err(e) = self.blobs.delete_prefix(&prefix).await {
-            tracing::warn!(error = %e, "evicting the term-archive prerender cache subtree failed");
-        }
-    }
-
-    /// Evict every cached page whose block tree bakes a [`Custom`](ferropress_core::BlockKind::Custom)
-    /// block owned by `plugin_id` — the fan-OUT invalidation for a plugin-config change.
-    ///
-    /// EVICT, not eager regenerate: a widely-used plugin's config change touches N pages,
-    /// and rebuilding them here would fan one admin edit out into N synchronous WASM
-    /// `render_block` calls, head-of-line-blocking the single sequential regen loop. So this
-    /// deletes each affected page's cache entry and lets the read path lazily rebuild it (with
-    /// the new config) on next request — the fan-OUT analogue of the fan-IN `/` strategy in
-    /// [`invalidate_front_for_content`], the same serving-model guardrail-2 reasoning. Because
-    /// the action is a pure delete, any imprecision is benign: an over-eviction only triggers a
-    /// rebuild of byte-identical content, never wrong output. (So a `Post` slug and a `Page`
-    /// path that share a permalink key, or a draft that was never cached, cost at most one
-    /// idempotent no-op delete — this is a positive argument for EVICT over REGEN, not a bug.)
-    ///
-    /// Discovery is a full `Post` + `Page` scan: block trees are opaque `Json` with no
-    /// store-side "uses plugin X" query, and the content tables are small (already full-scanned
-    /// for the galley). This runs ONLY on a rare plugin-config change, never on the hot save
-    /// path — the opposite tradeoff to a maintained reverse index (which would tax every save).
-    /// One plugin-config form save emits one `Setting` change per changed key, so it can drive
-    /// a few scans in a burst; bounded and rare, so no coalescing is warranted.
-    ///
-    /// BEST-EFFORT throughout (mirrors [`evict_front`]): a scan fault on one type, an
-    /// unparseable/legacy block tree on one object, or a blob-delete fault on one page is
-    /// logged and skipped — NEVER propagated — so one bad row can't leave the rest of the
-    /// plugin's pages stale (a silent partial miss would be worse than the pre-fix status quo).
-    async fn evict_pages_using_plugin(&self, plugin_id: &str) {
-        // The configured static front page bakes its body into the `/` LISTING blob (a
-        // different key than its own permalink), so if it uses the plugin we must ALSO evict
-        // `/`. `Some(inner)` = we hold a settings handle and `inner` is the configured static
-        // front (or `None` for a galley front, which bakes no plugin output); the outer `None`
-        // = no handle, so we cannot identify the front and evict `/` conservatively — parity
-        // with `invalidate_front_for_content` (the read path caches `/` regardless of handle).
-        let front_page_id = self.settings.as_ref().map(|h| h.current().front_page_id);
-        let mut front_uses_plugin = false;
-        // The feed bakes PUBLISHED post BODIES, which may contain this plugin's custom block —
-        // stale after a config change, exactly like a permalink. Track whether any published post
-        // uses the plugin so we evict the (single) feed cache entry once, after the scan.
-        let mut feed_uses_plugin = false;
-        let mut evicted = 0usize;
-
-        for type_name in [POST_TYPE, PAGE_TYPE] {
-            // Scan each type independently: one type's scan error must not suppress the other's
-            // evictions.
-            let objects = match self.store.scan(&TypeName::from(type_name)).await {
-                Ok(objects) => objects,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e, type_name, plugin = plugin_id,
-                        "scanning content for a plugin-setting eviction failed; skipping this type",
-                    );
-                    continue;
-                }
-            };
-            for obj in objects {
-                // A missing / non-Json / legacy-unparseable block tree on ONE row is logged and
-                // skipped, never aborting the scan (that would silently leave later plugin pages
-                // stale). `_ => continue` covers a row with no block tree at all.
-                let tree = match obj.get("block_tree") {
-                    Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
-                        Ok(tree) => tree,
-                        Err(e) => {
-                            tracing::warn!(
-                                error = %e, type_name, object_id = obj.id.0,
-                                "skipping a row whose block tree failed to parse",
-                            );
-                            continue;
-                        }
-                    },
-                    _ => continue,
-                };
-                if !tree.referenced_plugin_ids().contains(plugin_id) {
-                    continue;
-                }
-                if front_page_id == Some(Some(obj.id.0)) {
-                    front_uses_plugin = true;
-                }
-                // Only a PUBLISHED post is in the feed window (over-eviction on a draft-only
-                // match would be benign, but this matches the feed's published-only membership).
-                if type_name == POST_TYPE && content::is_published(&obj) {
-                    feed_uses_plugin = true;
-                }
-                let Some(path) = object_output_path(type_name, &obj) else {
-                    // The page bakes the plugin but carries no slug/path -> no permalink key to
-                    // evict (a not-yet-materialized row); the static-front check above still ran.
-                    continue;
-                };
-                let key = cache_key(&format!("/{path}"));
-                if let Err(e) = self.blobs.delete(&key).await {
-                    tracing::warn!(error = %e, key = %key.0, "evicting a plugin page's cache failed");
-                } else {
-                    evicted += 1;
-                }
-            }
-        }
-
-        // Evict `/` precisely when the configured static front page bakes the plugin, or
-        // conservatively when we have no settings handle to identify it (idempotent delete).
-        if front_uses_plugin || front_page_id.is_none() {
-            self.evict_front().await;
-        }
-        // Evict the feed once if any published post bakes the plugin (the feed is a single cache
-        // entry over all posts, so one delete covers every affected item).
-        if feed_uses_plugin {
-            self.evict_feed().await;
-        }
-
-        tracing::debug!(
-            plugin = plugin_id,
-            evicted,
-            "evicted prerender pages for a plugin-setting change",
-        );
-    }
 }
 
 /// Whether a `Setting` change altered a key that reshapes the cached front page's CONTENT
@@ -571,7 +426,7 @@ impl ServeEngine {
 ///
 /// The changed row's `key` is read off the change's scalar `fields` (rhypedb publishes the
 /// full merged scalar snapshot, so an update to a Setting row carries its `key`). If the key
-/// is somehow absent, we treat the change as reshaping and evict conservatively — a delete is
+/// is somehow absent, we treat the change as reshaping and evict conservatively — an eviction is
 /// cheap and idempotent, and a stale front page is worse than a needless rebuild.
 ///
 /// These key strings mirror the `reading.*` schema keys `SiteSettings::from_values` reads in

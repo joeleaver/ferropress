@@ -23,7 +23,7 @@ async fn serve_path_read_through_populates_cache() {
     // MISS -> render-on-demand -> populate.
     let served = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -99,7 +99,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
     // serve_path must compose from the cached envelope, not re-render the post.
     match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),

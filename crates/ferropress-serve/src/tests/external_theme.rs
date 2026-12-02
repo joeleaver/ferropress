@@ -355,7 +355,7 @@ async fn endless_scroll_script_is_a_structural_noop_on_a_single_post_page() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),

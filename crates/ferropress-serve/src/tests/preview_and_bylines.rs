@@ -23,7 +23,7 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
     // The public read path hides a draft (the publish gate) ...
     let public = serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -304,7 +304,7 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
     assert_eq!(dir1.name(user_id.0), Some("Ada Lovelace"));
     let html1 = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -347,7 +347,7 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
     // purely because it is composed live from the directory.
     let html2 = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -499,7 +499,7 @@ async fn legacy_format_envelope_is_rejected_and_self_heals() {
     let dir = crate::authors::load_author_directory(&store).await.unwrap();
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),

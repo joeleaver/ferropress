@@ -166,7 +166,7 @@ async fn nested_page_resolves_at_its_full_path_only() {
         async move {
             serve_path(
                 &store,
-                &blobs,
+                &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
                 &theme,
                 &NoCustomBlocks,
                 &SiteSettings::defaults(),
@@ -348,7 +348,7 @@ async fn a_page_template_renders_a_different_layout() {
         async move {
             match serve_path(
                 &store,
-                &blobs,
+                &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
                 &theme,
                 &NoCustomBlocks,
                 &SiteSettings::defaults(),
@@ -415,7 +415,7 @@ async fn front_page_that_is_a_page_honors_its_template() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,

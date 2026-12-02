@@ -32,8 +32,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
+use crate::cache::RenderTicket;
 use ferropress_core::error::CoreError;
-use ferropress_core::ports::BlobStore;
 use ferropress_core::query::Edge;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};

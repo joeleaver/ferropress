@@ -32,8 +32,8 @@ use ferropress_core::store::RhypeStore;
 use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::{
-    AuthorsHandle, ContentIndexHandle, MenuHandle, RedirectHandle, Resolved, SettingsHandle,
-    TaxonomyHandle, ThemeHandle,
+    AuthorsHandle, ContentIndexHandle, MenuHandle, PrerenderCache, RedirectHandle, Resolved,
+    SettingsHandle, TaxonomyHandle, ThemeHandle,
 };
 
 pub mod admin;
@@ -57,6 +57,12 @@ pub struct AppState {
     pub store: Arc<dyn RhypeStore>,
     /// Prerendered HTML + media originals. (Hot path / media serving: TODO.)
     pub blobs: Arc<dyn BlobStore>,
+    /// The prerender cache the public read path serves from and writes through to, over
+    /// `blobs`. Share the `ServeEngine`'s via
+    /// [`with_prerender_cache`](Self::with_prerender_cache), so request renders carry the
+    /// regen loop's cache clock; a state left with its own cache is never stale, only less
+    /// cached (see [`PrerenderCache`]).
+    pub cache: PrerenderCache,
     /// The live public theme the read path frames pages with. The SAME handle is given to
     /// the `ServeEngine` regen loop, which rebuilds + swaps it on an `appearance.theme`
     /// change — so switching theme is reflected on the next request without a restart and
@@ -172,6 +178,7 @@ impl AppState {
     pub fn new(store: Arc<dyn RhypeStore>, blobs: Arc<dyn BlobStore>, theme: ThemeHandle) -> Self {
         Self {
             store,
+            cache: PrerenderCache::new(Arc::clone(&blobs)),
             blobs,
             theme,
             settings: SettingsHandle::default(),
@@ -190,6 +197,13 @@ impl AppState {
             taxonomy_lock: Arc::new(tokio::sync::Mutex::new(())),
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    /// Share the `ServeEngine`'s [`PrerenderCache`] (`ServeEngine::prerender_cache`), so the
+    /// read path's cache writes are tagged by the regen loop that keeps the cache current.
+    pub fn with_prerender_cache(mut self, cache: PrerenderCache) -> Self {
+        self.cache = cache;
+        self
     }
 
     /// Share the live [`SettingsHandle`] the public read path composes chrome from.
@@ -452,9 +466,12 @@ async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
         return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
     }
 
+    // The render's cache ticket is taken BEFORE the live snapshots below are read: its tag
+    // claims the render saw every change the regen loop had applied by then.
+    let render = state.cache.begin_render();
     match ferropress_serve::serve_path(
         &state.store,
-        &state.blobs,
+        &render,
         &state.theme.current(),
         state.custom.as_ref(),
         &state.settings.current(),

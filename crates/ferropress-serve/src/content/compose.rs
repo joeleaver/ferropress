@@ -14,7 +14,7 @@ use super::*;
 ///   * **No publish gate.** The caller (the admin preview route) has already loaded
 ///     and authorized the object, so a draft/pending/scheduled entity renders instead
 ///     of 404ing. The permalink read paths must never do this — only this authed path.
-///   * **No cache.** Nothing is read from or written to the prerender [`BlobStore`]
+///   * **No cache.** Nothing is read from or written to the prerender [`BlobStore`](ferropress_core::ports::BlobStore)
 ///     cache, so previewing a draft can never populate the public cache with
 ///     unpublished content, and a preview always reflects the object as it is *now*.
 ///

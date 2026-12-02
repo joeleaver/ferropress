@@ -48,7 +48,7 @@ use std::sync::Arc;
 
 use ferropress_core::BlockTree;
 use ferropress_core::error::CoreError;
-use ferropress_core::ports::{BlobKey, BlobStore};
+use ferropress_core::ports::BlobKey;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::Value;
 use ferropress_render::{CustomBlockRenderer, RenderMode};
@@ -57,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::{Rfc2822, Rfc3339};
 
 use crate::authors::AuthorDirectory;
+use crate::cache::RenderTicket;
 use crate::content;
 use crate::datefmt;
 
@@ -208,15 +209,15 @@ pub(crate) async fn build_feed(
 ///
 /// Returns the composed XML for `format`. **Best-effort** cache: a blob read/write fault degrades
 /// to a live build, never an error. The regen loop keeps the feed fresh by *evicting* it on a
-/// reshaping change; this read path is the sole *populator*, so there is no eager-regen writer to
-/// race a PUT against (a narrow read-vs-evict window remains — the same class
-/// [`serve_front`](crate::content) documents — self-clearing on the next reshaping change).
+/// reshaping change; this read path is the sole *populator*. Its write is versioned at the
+/// `cache` ticket's tag, so a build that a reshaping change overtook can never replace the
+/// eviction's tombstone (see [`PrerenderCache`](crate::PrerenderCache)).
 ///
 /// `request_origin` is the request's `{scheme}://{host}` (from the HTTP handler), used as the
 /// absolute-base fallback when `site.url` is unset. See [`resolve_base`].
 pub async fn serve_feed(
     store: &Arc<dyn RhypeStore>,
-    blobs: &Arc<dyn BlobStore>,
+    cache: &RenderTicket,
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
     authors: &AuthorDirectory,
@@ -225,7 +226,7 @@ pub async fn serve_feed(
 ) -> Result<String, CoreError> {
     let key = feed_cache_key();
 
-    let cached = match blobs.get(&key).await {
+    let cached = match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedFeed>(&bytes) {
             Ok(feed) => Some(feed),
             Err(e) => {
@@ -246,7 +247,7 @@ pub async fn serve_feed(
             let built = build_feed(store, custom, settings).await?;
             match serde_json::to_vec(&built) {
                 Ok(bytes) => {
-                    if let Err(e) = blobs.put(&key, bytes).await {
+                    if let Err(e) = cache.fill(&key, bytes).await {
                         tracing::warn!(error = %e, "feed cache write-through failed; serving uncached build");
                     }
                 }

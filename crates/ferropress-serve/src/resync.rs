@@ -9,8 +9,8 @@
 //! since they were last built from the store.
 //!
 //!   * **Startup** ([`ServeEngine::start_regen`]): the feed is subscribed FIRST,
-//!     then every wired handle is reloaded and the whole prerender cache is
-//!     dropped. A write that lands after the subscription is in the feed; one
+//!     then the whole prerender cache is invalidated and every wired handle is
+//!     reloaded. A write that lands after the subscription is in the feed; one
 //!     that landed before it is in the reload. So nothing falls between the
 //!     two: not a write in the window between a caller's initial handle load
 //!     and the subscription, and not a write made while this instance was down
@@ -24,6 +24,14 @@
 //!     ([`drain_queued`]), as are queued changes: everything queued was
 //!     committed before the rebuild reads the store, so the rebuild reflects
 //!     it. N queued reports cost one rebuild, not N.
+//!
+//! Both rebuild in the same order: invalidate the cache, reload the handles, then
+//! move the cache clock to the floor the invalidation returned (see
+//! [`PrerenderCache`]). The floor is above this instance's clock, so the
+//! invalidation refuses every request render this instance already has in flight.
+//! Renders that start after the clock moves read the reloaded handles. A
+//! render starting in between still carries the old clock, so it is refused too:
+//! the order leaves no window for a render of pre-rebuild state to be cached.
 
 use std::time::Duration;
 
@@ -69,24 +77,23 @@ impl ServeEngine {
     /// the rebuilt state.
     ///
     /// Unlike a gap rebuild this does not retry: a store or cache that cannot
-    /// be read or cleared at boot is a startup error, reported to the caller.
+    /// be read or invalidated at boot is a startup error, reported to the caller.
     pub async fn start_regen(&self) -> ferropress_core::error::Result<RegenFeed> {
         let stream = self.store.subscribe(SubscribeFilter::default()).await?;
         tracing::info!("serve regen loop subscribed to the change feed");
+        let floor = self.cache.supersede_all().await?;
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
-        self.blobs
-            .delete_prefix(&BlobKey(CACHE_PREFIX.to_owned()))
-            .await?;
-        tracing::info!("live state reloaded and prerender cache dropped after subscribing");
+        self.cache.advance_to(floor);
+        tracing::info!("prerender cache invalidated and live state reloaded after subscribing");
         Ok(RegenFeed { stream })
     }
 
     /// Rebuild every piece of feed-derived state from the store.
     ///
-    /// Reloads each wired live handle and drops the whole prerender cache (every
-    /// cached page may be stale: the gap could have hidden any write, and a cache
-    /// miss just re-renders on demand from the store). Only wired handles are
+    /// Invalidates the whole prerender cache (every cached page may be stale: the
+    /// gap could have hidden any write, and a cache miss just re-renders on demand
+    /// from the store) and reloads each wired live handle. Only wired handles are
     /// read. Each step that fails is retried with capped exponential backoff
     /// until it succeeds: giving up would leave the site serving state from
     /// before the gap with nothing left to correct it, since no further event is
@@ -94,16 +101,16 @@ impl ServeEngine {
     /// in the feed and are applied afterwards, on top of the rebuilt state.
     pub(crate) async fn resync_all(&self, reason: &str) {
         tracing::warn!(%reason, "change feed gap: rebuilding all derived state from the store");
+        let floor = retry_until_ok("invalidating the prerender cache after a feed gap", || {
+            self.cache.supersede_all()
+        })
+        .await;
         let snapshot = retry_until_ok("reloading live state after a feed gap", || {
             self.load_snapshot()
         })
         .await;
         self.publish_snapshot(snapshot);
-        let prefix = BlobKey(CACHE_PREFIX.to_owned());
-        retry_until_ok("dropping the prerender cache after a feed gap", || {
-            self.blobs.delete_prefix(&prefix)
-        })
-        .await;
+        self.cache.advance_to(floor);
         tracing::info!("derived state rebuilt after the change feed gap");
     }
 

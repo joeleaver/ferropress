@@ -341,20 +341,21 @@ async fn resync_retries_until_the_store_reads_succeed() {
     );
 }
 
-/// Local-FS blobs whose `delete_prefix` fails a set number of times, and which
-/// count the `delete_prefix` calls that succeeded (one per rebuild).
+/// Local-FS blobs whose whole-cache invalidation (`invalidate_prefix` with
+/// `Everything`) fails a set number of times, and which count the ones that
+/// succeeded (one per rebuild).
 struct FlakyBlobs {
     inner: LocalFsBlobStore,
-    failing_deletes: AtomicUsize,
-    prefix_drops: AtomicUsize,
+    failing_drops: AtomicUsize,
+    cache_drops: AtomicUsize,
 }
 
 impl FlakyBlobs {
     fn new(dir: &Path) -> Arc<Self> {
         Arc::new(Self {
             inner: LocalFsBlobStore::new(dir.join("blobs")),
-            failing_deletes: AtomicUsize::new(0),
-            prefix_drops: AtomicUsize::new(0),
+            failing_drops: AtomicUsize::new(0),
+            cache_drops: AtomicUsize::new(0),
         })
     }
 }
@@ -374,18 +375,7 @@ impl BlobStore for FlakyBlobs {
         self.inner.exists(key).await
     }
     async fn delete_prefix(&self, prefix: &BlobKey) -> CoreResult<()> {
-        let failed = self
-            .failing_deletes
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok();
-        if failed {
-            return Err(CoreError::Store(
-                "injected delete_prefix failure".to_owned(),
-            ));
-        }
-        self.inner.delete_prefix(prefix).await?;
-        self.prefix_drops.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+        self.inner.delete_prefix(prefix).await
     }
     async fn list_prefix(&self, prefix: &BlobKey) -> CoreResult<Vec<BlobKey>> {
         self.inner.list_prefix(prefix).await
@@ -403,7 +393,21 @@ impl BlobStore for FlakyBlobs {
         prefix: &BlobKey,
         how: PrefixInvalidation,
     ) -> CoreResult<CellVersion> {
-        self.inner.invalidate_prefix(prefix, how).await
+        // Only a whole-cache drop (`Everything`) is a rebuild's; a regen eviction
+        // (`OlderThan`) passes straight through.
+        if !matches!(how, PrefixInvalidation::Everything { .. }) {
+            return self.inner.invalidate_prefix(prefix, how).await;
+        }
+        let failed = self
+            .failing_drops
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        if failed {
+            return Err(CoreError::Store("injected cache drop failure".to_owned()));
+        }
+        let floor = self.inner.invalidate_prefix(prefix, how).await?;
+        self.cache_drops.fetch_add(1, Ordering::SeqCst);
+        Ok(floor)
     }
     async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
         self.inner.compact_tombstones(prefix).await
@@ -431,10 +435,10 @@ async fn resync_retries_dropping_the_cache_until_it_succeeds() {
 
     // The first two drops fail; the rebuild must keep trying, never report the
     // cache dropped while stale pages are still in it.
-    flaky.failing_deletes.store(2, Ordering::SeqCst);
+    flaky.failing_drops.store(2, Ordering::SeqCst);
     engine_over(&store, &blobs).resync_all("test gap").await;
     assert_eq!(
-        flaky.failing_deletes.load(Ordering::SeqCst),
+        flaky.failing_drops.load(Ordering::SeqCst),
         0,
         "the failures were consumed"
     );
@@ -481,7 +485,7 @@ async fn queued_gap_reports_cost_one_rebuild() {
         .await
         .expect("the regen loop");
     assert_eq!(
-        flaky.prefix_drops.load(Ordering::SeqCst),
+        flaky.cache_drops.load(Ordering::SeqCst),
         1,
         "every queued gap report folds into one rebuild"
     );

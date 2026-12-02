@@ -249,7 +249,7 @@ async fn term_chips_render_with_name_and_href() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -330,7 +330,7 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
     let taxonomies1 = crate::load_taxonomies(&store).await.unwrap();
     let html1 = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -370,7 +370,7 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
     // because it is composed live from the taxonomy set.
     let html2 = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &settings,
@@ -435,7 +435,7 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
@@ -528,7 +528,7 @@ async fn a_page_renders_no_chip_markup() {
 
     let html = match serve_path(
         &store,
-        &blobs,
+        &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
         &SiteSettings::defaults(),
