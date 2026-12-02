@@ -30,9 +30,10 @@
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
 //! `get_many` loops single gets (a batched `Type.get_many([ids])` is
-//! rhypedb#63); the server enqueues no vectorize work for TCP writes
-//! (rhypedb#64), so remote vector search does not see objects written through
-//! this adapter until that lands; link/unlink publish no change events
+//! rhypedb#63); the server enqueues vectorize work only for writes that answer
+//! with a single object, so `create` and `update` are embedded but objects
+//! written by `create_batch` are not until rhypedb#69 (fixing #64) lands — no
+//! production write path batches; link/unlink publish no change events
 //! (rhypedb#66, on the embedded engine too) — the admin writers already end
 //! every link mutation with a settling Update of the object (the
 //! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
