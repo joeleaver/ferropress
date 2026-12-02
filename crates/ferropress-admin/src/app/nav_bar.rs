@@ -1,0 +1,192 @@
+//! The admin top nav bar, shown on every signed-in view: the brand, one entry
+//! per screen (from [`nav::nav_entries`]), the signed-in user and "Sign out".
+//! The entry for the screen showing is marked active (`is-active` +
+//! `aria-current="page"`), nested views included (see [`nav::active_target`]).
+//!
+//! Leaving a view through the nav runs the same guard as that view's own back
+//! button: an unsaved menu or term asks first, and the post editor commits any
+//! half-typed tag before it is torn down.
+
+use rinch::prelude::*;
+use wasm_bindgen_futures::spawn_local;
+
+use ferropress_form_view::FormValues;
+use ferropress_render_form::{FormSchema, SettingRefs};
+
+use super::nav::{self, NavTarget, Route};
+use super::terms_list::open_terms_view;
+use super::{
+    AuthCtx, EntityKind, Load, MenuCtx, SettingsTarget, TermsCtx, TermsViewCtx, View, api,
+    avatar_initial, before_leaving_editor, display_name, menu_editor_may_leave, open_menus,
+    open_pages_list, open_plugins, open_posts_list, open_settings, term_editor_may_leave,
+};
+use crate::api::{PostSummary, UserDto};
+
+/// Every signal the nav reads or a nav click drives. All `Copy`, like the
+/// other context bundles.
+#[derive(Clone, Copy)]
+pub(super) struct NavCtx {
+    pub(super) view: Signal<View>,
+    pub(super) kind: Signal<EntityKind>,
+    /// The post/page editor's document generation (`EditorCtx::editor_session`).
+    pub(super) editor_session: Signal<u64>,
+    pub(super) me_user: Signal<Option<UserDto>>,
+    pub(super) notice: Signal<String>,
+    pub(super) auth: AuthCtx,
+    pub(super) posts: Signal<Vec<PostSummary>>,
+    pub(super) page_list: Signal<Vec<api::PageSummary>>,
+    pub(super) list_state: Signal<Load>,
+    pub(super) templates: Signal<Vec<api::TemplateOption>>,
+    pub(super) terms: TermsCtx,
+    pub(super) terms_view: TermsViewCtx,
+    pub(super) menu: MenuCtx,
+    pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
+    pub(super) plugins_state: Signal<Load>,
+    pub(super) settings_load: Signal<Load>,
+    pub(super) settings_schema: Signal<Option<FormSchema>>,
+    pub(super) settings_values: Signal<Option<FormValues>>,
+    pub(super) settings_refs: Signal<SettingRefs>,
+    pub(super) settings_target: Signal<SettingsTarget>,
+}
+
+/// Run the showing view's leave guard. `false` means the user chose to stay.
+fn leave_current_view(ctx: NavCtx) -> bool {
+    match ctx.view.get() {
+        View::Editor => {
+            before_leaving_editor(ctx.kind, ctx.terms);
+            true
+        }
+        View::MenuEditor => menu_editor_may_leave(ctx.menu),
+        View::TermEditor => term_editor_may_leave(ctx.terms_view),
+        _ => true,
+    }
+}
+
+/// Open `target`, after the showing view agrees to be left.
+fn go(ctx: NavCtx, target: NavTarget) {
+    if !leave_current_view(ctx) {
+        return;
+    }
+    // Moving on voids whatever post/page document was opening or saving: a
+    // post clicked on the list that loads after the user went elsewhere must
+    // not pull them into the editor (`open_post`/`open_page` and the saves
+    // drop a result whose generation moved).
+    ctx.editor_session.update(|g| *g += 1);
+    match target {
+        NavTarget::Posts => open_posts_list(
+            ctx.kind,
+            ctx.posts,
+            ctx.list_state,
+            ctx.terms,
+            ctx.notice,
+            ctx.view,
+            ctx.auth,
+        ),
+        NavTarget::Pages => open_pages_list(
+            ctx.kind,
+            ctx.page_list,
+            ctx.list_state,
+            ctx.templates,
+            ctx.notice,
+            ctx.view,
+            ctx.auth,
+        ),
+        NavTarget::Taxonomy(key) => {
+            ctx.terms_view.active_taxonomy.set(key);
+            open_terms_view(ctx.terms_view);
+        }
+        NavTarget::Taxonomies => open_terms_view(ctx.terms_view),
+        NavTarget::Menus => open_menus(ctx.menu),
+        NavTarget::Plugins => open_plugins(
+            ctx.plugins_list,
+            ctx.plugins_state,
+            ctx.notice,
+            ctx.view,
+            ctx.auth,
+        ),
+        NavTarget::Settings => open_settings(
+            ctx.settings_load,
+            ctx.settings_schema,
+            ctx.settings_values,
+            ctx.settings_refs,
+            ctx.settings_target,
+            ctx.notice,
+            ctx.view,
+            ctx.auth,
+        ),
+    }
+}
+
+/// Sign out, claiming it only if the server really cleared the (HttpOnly)
+/// cookie: JS can't clear it, so a failed logout must not fake it.
+fn sign_out(ctx: NavCtx) {
+    spawn_local(async move {
+        match api::logout().await {
+            Ok(()) => {
+                ctx.me_user.set(None);
+                ctx.view.set(View::Login);
+                // SF17: the explicit session-end vocabulary clear.
+                ctx.auth.clear_vocab();
+            }
+            Err(_) => ctx
+                .notice
+                .set("Couldn't sign out \u{2014} check your connection and try again.".to_owned()),
+        }
+    });
+}
+
+/// The nav bar. Rendered once above the signed-in views.
+#[component]
+pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
+    let entries = Memo::new(move || {
+        nav::nav_entries(
+            &ctx.me_user.get(),
+            ctx.terms.vocab_load.get(),
+            &ctx.terms.taxonomies.get(),
+        )
+    });
+    let active = Memo::new(move || {
+        nav::active_target(&Route {
+            view: ctx.view.get(),
+            kind: ctx.kind.get(),
+            settings_target: &ctx.settings_target.get(),
+            active_taxonomy: &ctx.terms_view.active_taxonomy.get(),
+            edit_taxonomy: &ctx.terms_view.edit_taxonomy.get(),
+        })
+    });
+
+    rsx! {
+        nav { class: "adminnav", aria-label: "Admin",
+            div { class: "adminnav__bar",
+                span { class: "masthead__brand",
+                    span { class: "regmark", style: "font-size:1.05rem", "\u{2295}" }
+                    "Ferropress"
+                }
+                div { class: "adminnav__entries",
+                    for entry in entries.get() {
+                        let lit_target = entry.target.clone();
+                        let lit = Memo::new(move || nav::is_active(&lit_target, &active.get()));
+                        let click_target = entry.target.clone();
+                        button {
+                            key: entry.key(),
+                            class: move || if lit.get() { "adminnav__item is-active" } else { "adminnav__item" },
+                            aria-current: move || if lit.get() { "page" } else { "false" },
+                            onclick: move || go(ctx, click_target.clone()),
+                            {entry.label.clone()}
+                        }
+                    }
+                }
+                span { class: "masthead__spacer" }
+                span { class: "masthead__user",
+                    span { class: "masthead__avatar", {move || avatar_initial(&ctx.me_user.get())} }
+                    {move || display_name(&ctx.me_user.get())}
+                }
+                button {
+                    class: "btn btn--quiet",
+                    onclick: move || sign_out(ctx),
+                    "Sign out"
+                }
+            }
+        }
+    }
+}

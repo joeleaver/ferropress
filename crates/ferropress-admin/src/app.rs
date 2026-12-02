@@ -30,6 +30,8 @@ mod image_insert;
 mod link_popover;
 mod login;
 mod meta_fields;
+mod nav;
+mod nav_bar;
 mod new_menu;
 mod page_editor;
 mod post_editor;
@@ -42,6 +44,7 @@ mod toolbar;
 use editor_fields::{EditorField, Invalid};
 use login::login_plate;
 use meta_fields::{featured_field, page_meta_fields, slug_field, status_field};
+use nav_bar::{NavCtx, admin_nav};
 use new_menu::new_menu_button;
 use page_editor::{PageMeta, new_page, open_page, preview_page, save_page};
 use post_editor::{new_post, open_post, preview_post, save_post};
@@ -52,7 +55,7 @@ use toolbar::editor_toolbar;
 
 /// Which of the three views is showing. `Boot` is the transient initial state while
 /// the session cookie is checked.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum View {
     Boot,
     Login,
@@ -115,6 +118,11 @@ struct AuthCtx {
     /// fields this needs.
     vocab_taxonomies: Signal<Vec<api::TaxonomyDto>>,
     vocab_hierarchical_terms: Signal<HashMap<String, Vec<api::TermDto>>>,
+    /// `TermsCtx::vocab_load`/`vocab_gen`: reset alongside the two above, or
+    /// `load_vocab`'s `Ready` guard would keep serving the emptied vocabulary
+    /// to the next session (and the nav would lose its taxonomy entries).
+    vocab_load: Signal<VocabLoad>,
+    vocab_gen: Signal<u64>,
 }
 
 impl AuthCtx {
@@ -137,6 +145,10 @@ impl AuthCtx {
     fn clear_vocab(self) {
         self.vocab_taxonomies.set(Vec::new());
         self.vocab_hierarchical_terms.set(HashMap::new());
+        // Not fetched any more, and a fetch still in flight from the ended
+        // session must not land in the next one.
+        self.vocab_load.set(VocabLoad::default());
+        self.vocab_gen.update(|g| *g += 1);
     }
 }
 
@@ -266,6 +278,11 @@ struct MenuCtx {
     /// Set on any structural or field edit; cleared on a successful save/reload. Gates
     /// the unsaved-changes confirm on every exit path (+ the `beforeunload` guard).
     dirty: Signal<bool>,
+    /// One menu-editor visit (`open_menu_editor` bumps it). A load, save or
+    /// delete that resolves touches the editor, or navigates, only if that
+    /// same visit is still showing ([`MenuCtx::on_visit`]): the nav lets the
+    /// user leave while one is in flight, and may come back to another menu.
+    visit: Signal<u64>,
     /// Drag-and-drop reorder/nest (rinch's pointer-synthesized element DnD). `drag` carries the
     /// dragged row's cid (its whole subtree moves); `drop_hint` is the hovered zone's key
     /// (`"gap:{cid}"` | `"into:{cid}"` | `"end"` | `""`) for the reactive drop-target highlight.
@@ -303,12 +320,24 @@ impl MenuCtx {
     /// Fresh menu-editor state, sharing the app's `view`/`notice`/`toast`/`auth`.
     /// Everything is created under the CURRENT owner, which [`Self::in_state_owner`]
     /// later reuses for per-row signals.
+    /// Start a new menu-editor visit; returns its generation.
+    fn begin_visit(self) -> u64 {
+        self.visit.update(|g| *g += 1);
+        self.visit.get()
+    }
+
+    /// Whether menu-editor visit `visit` is still the one showing.
+    fn on_visit(self, visit: u64) -> bool {
+        self.view.get() == View::MenuEditor && self.visit.get() == visit
+    }
+
     fn new(view: Signal<View>, notice: Signal<String>, toast: Signal<bool>, auth: AuthCtx) -> Self {
         Self {
             list: Signal::new(Vec::<api::MenuSummary>::new()),
             list_state: Signal::new(Load::Loading),
             locations: Signal::new(Vec::<api::MenuLocationRow>::new()),
             edit_id: Signal::new(Option::<u64>::None),
+            visit: Signal::new(0u64),
             name: Signal::new(String::new()),
             slug: Signal::new(String::new()),
             auto_add: Signal::new(false),
@@ -366,6 +395,8 @@ impl Default for AuthCtx {
             login_error: Signal::new(String::new()),
             vocab_taxonomies: Signal::new(Vec::new()),
             vocab_hierarchical_terms: Signal::new(HashMap::new()),
+            vocab_load: Signal::new(VocabLoad::default()),
+            vocab_gen: Signal::new(0),
         }
     }
 }
@@ -610,12 +641,29 @@ struct TermsViewCtx {
     saving: Signal<bool>,
     /// SF16: sibling to the menu editor's own `dirty`/beforeunload guard.
     dirty: Signal<bool>,
+    /// One term-editor visit (both openers bump it). A save or delete that
+    /// resolves touches the form, or navigates, only if that same visit is
+    /// still showing ([`TermsViewCtx::on_visit`]) — see `MenuCtx::visit`.
+    visit: Signal<u64>,
 
     terms: TermsCtx,
     view: Signal<View>,
     notice: Signal<String>,
     toast: Signal<bool>,
     auth: AuthCtx,
+}
+
+impl TermsViewCtx {
+    /// Start a new term-editor visit; returns its generation.
+    fn begin_visit(self) -> u64 {
+        self.visit.update(|g| *g += 1);
+        self.visit.get()
+    }
+
+    /// Whether term-editor visit `visit` is still the one showing.
+    fn on_visit(self, visit: u64) -> bool {
+        self.view.get() == View::TermEditor && self.visit.get() == visit
+    }
 }
 
 /// The editor's per-document signals, shared by posts and pages, bundled so the
@@ -745,6 +793,8 @@ pub fn app() -> NodeHandle {
     // signal handles (never a second, competing copy).
     let vocab_taxonomies = Signal::new(Vec::<api::TaxonomyDto>::new());
     let vocab_hierarchical_terms = Signal::new(HashMap::<String, Vec<api::TermDto>>::new());
+    let vocab_load = Signal::new(VocabLoad::Loading);
+    let vocab_gen = Signal::new(0u64);
 
     // The re-auth routing bundle, shared by every guarded request.
     let auth = AuthCtx {
@@ -753,6 +803,8 @@ pub fn app() -> NodeHandle {
         login_error,
         vocab_taxonomies,
         vocab_hierarchical_terms,
+        vocab_load,
+        vocab_gen,
     };
 
     // Taxonomy vocabulary + the open post's live category/tag assignment (Inc 3).
@@ -761,8 +813,8 @@ pub fn app() -> NodeHandle {
     let terms = TermsCtx {
         taxonomies: vocab_taxonomies,
         hierarchical_terms: vocab_hierarchical_terms,
-        vocab_load: Signal::new(VocabLoad::Loading),
-        vocab_gen: Signal::new(0u64),
+        vocab_load,
+        vocab_gen,
         selected_ids: Signal::new(HashSet::<u64>::new()),
         sidecar: Signal::new(HashMap::<u64, api::TermRefDto>::new()),
         staged: Signal::new(Vec::<StagedTag>::new()),
@@ -815,6 +867,7 @@ pub fn app() -> NodeHandle {
         edit_rev: Signal::new(0i64),
         saving: Signal::new(false),
         dirty: Signal::new(false),
+        visit: Signal::new(0u64),
         terms,
         view,
         notice,
@@ -857,6 +910,9 @@ pub fn app() -> NodeHandle {
                 // the stale Pages surface while `load_posts` fills the hidden `posts` signal.
                 kind.set(EntityKind::Post);
                 load_posts(posts, list_state, auth);
+                // The nav names one entry per taxonomy, so fetch the vocabulary
+                // now rather than on the first post opened.
+                load_vocab(terms, auth);
                 view.set(View::List);
             }
             // 401 or any error → show the login view (login surfaces real errors).
@@ -864,8 +920,36 @@ pub fn app() -> NodeHandle {
         }
     });
 
+    let nav = NavCtx {
+        view,
+        kind,
+        editor_session,
+        me_user,
+        notice,
+        auth,
+        posts,
+        page_list,
+        list_state,
+        templates,
+        terms,
+        terms_view,
+        menu,
+        plugins_list,
+        plugins_state,
+        settings_load,
+        settings_schema,
+        settings_values,
+        settings_refs,
+        settings_target,
+    };
+    // A Memo, so the nav is built once per sign-in, not once per view change.
+    let signed_in = Memo::new(move || !matches!(view.get(), View::Boot | View::Login));
+
     rsx! {
         div { class: "fp-admin",
+            if signed_in.get() {
+                {admin_nav(__scope, nav)}
+            }
             match view.get() {
                 View::Boot => div { class: "login",
                     div { class: "ruler" }
@@ -882,7 +966,7 @@ pub fn app() -> NodeHandle {
                                 h1 { class: "brand__word", "Ferropress" }
                             }
                             p { class: "brand__sub", "composing room" }
-                            {login_plate(__scope, auth, kind, posts, list_state)}
+                            {login_plate(__scope, auth, kind, posts, list_state, terms)}
                         }
                     }
                     p { class: "login__footer", "build proofs \u{00B7} press live" }
@@ -893,11 +977,6 @@ pub fn app() -> NodeHandle {
                     header { class: "masthead",
                         div { class: "ruler" }
                         div { class: "masthead__bar",
-                            span { class: "masthead__brand",
-                                span { class: "regmark", style: "font-size:1.05rem", "\u{2295}" }
-                                "Ferropress"
-                            }
-                            span { class: "masthead__sep", "\u{00B7}" }
                             span { class: "masthead__here",
                                 {move || match kind.get() {
                                     EntityKind::Post => "Posts",
@@ -916,87 +995,6 @@ pub fn app() -> NodeHandle {
                                     EntityKind::Post => "\u{002B} New post",
                                     EntityKind::Page => "\u{002B} New page",
                                 }}
-                            }
-                            // Switch between the Posts and Pages galleys. Shown to every
-                            // editing role (the server scopes what each may see); Pages is
-                            // the hierarchical content type.
-                            if matches!(kind.get(), EntityKind::Post) {
-                                button {
-                                    class: "btn btn--quiet",
-                                    onclick: move || open_pages_list(
-                                        kind, page_list, list_state, templates, notice, view, auth,
-                                    ),
-                                    "Pages"
-                                }
-                            }
-                            if matches!(kind.get(), EntityKind::Page) {
-                                button {
-                                    class: "btn btn--quiet",
-                                    onclick: move || open_posts_list(kind, posts, list_state, terms, notice, view, auth),
-                                    "Posts"
-                                }
-                            }
-                            // Menus + Categories are BOTH Editor+ (ManageMenus /
-                            // ManageTerms — identical role sets), sharing one
-                            // predicate (Q1). The server enforces regardless.
-                            if is_editor_plus(&me_user.get()) {
-                                button {
-                                    class: "btn btn--quiet",
-                                    onclick: move || open_menus(menu),
-                                    "Menus"
-                                }
-                                button {
-                                    class: "btn btn--quiet",
-                                    onclick: move || open_terms_view(terms_view),
-                                    "Categories"
-                                }
-                            }
-                            // Plugins + Settings are Administrator-only; hide the nav
-                            // for lower roles (the server enforces the capability regardless).
-                            if is_admin(&me_user.get()) {
-                                button {
-                                    class: "btn btn--quiet",
-                                    onclick: move || open_plugins(
-                                        plugins_list, plugins_state, notice, view, auth,
-                                    ),
-                                    "Plugins"
-                                }
-                                button {
-                                    class: "btn btn--quiet",
-                                    onclick: move || open_settings(
-                                        settings_load, settings_schema, settings_values, settings_refs,
-                                        settings_target, notice, view, auth,
-                                    ),
-                                    "Settings"
-                                }
-                            }
-                            span { class: "masthead__user",
-                                span { class: "masthead__avatar", {move || avatar_initial(&me_user.get())} }
-                                {move || display_name(&me_user.get())}
-                            }
-                            button {
-                                class: "btn btn--quiet",
-                                onclick: move || {
-                                    spawn_local(async move {
-                                        // Only claim signed-out if the server actually
-                                        // cleared the (HttpOnly) cookie; JS can't clear
-                                        // it, so a failed logout must NOT fake it.
-                                        match api::logout().await {
-                                            Ok(()) => {
-                                                me_user.set(None);
-                                                view.set(View::Login);
-                                                // SF17: the other session-end
-                                                // vocab-clear path.
-                                                auth.clear_vocab();
-                                            }
-                                            Err(_) => notice.set(
-                                                "Couldn't sign out \u{2014} check your connection and try again."
-                                                    .to_owned(),
-                                            ),
-                                        }
-                                    });
-                                },
-                                "Sign out"
                             }
                         }
                     }
@@ -1095,14 +1093,7 @@ pub fn app() -> NodeHandle {
                                 class: "btn btn--quiet",
                                 onclick: move || {
                                     notice.set(String::new());
-                                    // B8: the panel is about to be torn down — best-
-                                    // effort-commit any uncommitted tag text so it
-                                    // isn't silently discarded (unlike Save, leaving
-                                    // never BLOCKS on an invalid buffer: the user is
-                                    // abandoning the edit, not persisting it).
-                                    if matches!(kind.get(), EntityKind::Post) {
-                                        let _ = commit_buffers_for_save(terms);
-                                    }
+                                    before_leaving_editor(kind, terms);
                                     match kind.get() {
                                         EntityKind::Post => load_posts(posts, list_state, auth),
                                         EntityKind::Page => load_pages(page_list, list_state, auth),
@@ -1233,22 +1224,19 @@ pub fn app() -> NodeHandle {
                     header { class: "masthead",
                         div { class: "ruler" }
                         div { class: "masthead__bar",
-                            button {
-                                class: "btn btn--quiet",
-                                onclick: move || {
-                                    notice.set(String::new());
-                                    // Back to wherever this form was opened from.
-                                    match settings_target.get() {
-                                        SettingsTarget::Site => view.set(View::List),
-                                        SettingsTarget::Plugin { .. } => view.set(View::Plugins),
-                                    }
-                                },
-                                {move || match settings_target.get() {
-                                    SettingsTarget::Site => "\u{2190} Posts".to_owned(),
-                                    SettingsTarget::Plugin { .. } => "\u{2190} Plugins".to_owned(),
-                                }}
+                            // A plugin's form is nested under Plugins: back to it.
+                            // Site settings is a top-level screen (the nav).
+                            if matches!(settings_target.get(), SettingsTarget::Plugin { .. }) {
+                                button {
+                                    class: "btn btn--quiet",
+                                    onclick: move || {
+                                        notice.set(String::new());
+                                        view.set(View::Plugins);
+                                    },
+                                    "\u{2190} Plugins"
+                                }
+                                span { class: "masthead__sep", "\u{00B7}" }
                             }
-                            span { class: "masthead__sep", "\u{00B7}" }
                             span { class: "masthead__here",
                                 {move || match settings_target.get() {
                                     SettingsTarget::Site => "Settings".to_owned(),
@@ -1316,15 +1304,6 @@ pub fn app() -> NodeHandle {
                     header { class: "masthead",
                         div { class: "ruler" }
                         div { class: "masthead__bar",
-                            button {
-                                class: "btn btn--quiet",
-                                onclick: move || {
-                                    notice.set(String::new());
-                                    view.set(View::List);
-                                },
-                                "\u{2190} Posts"
-                            }
-                            span { class: "masthead__sep", "\u{00B7}" }
                             span { class: "masthead__here", "Plugins" }
                             span { class: "masthead__spacer" }
                         }
@@ -1389,12 +1368,6 @@ pub fn app() -> NodeHandle {
                     header { class: "masthead",
                         div { class: "ruler" }
                         div { class: "masthead__bar",
-                            button {
-                                class: "btn btn--quiet",
-                                onclick: move || { menu.notice.set(String::new()); menu.view.set(View::List); },
-                                "\u{2190} Posts"
-                            }
-                            span { class: "masthead__sep", "\u{00B7}" }
                             span { class: "masthead__here", "Menus" }
                             span { class: "masthead__spacer" }
                             {new_menu_button(__scope, menu)}
@@ -2915,6 +2888,16 @@ fn commit_tag_text(terms: TermsCtx, taxonomy: &str, text: &str) {
     }
 }
 
+/// Leaving the post/page editor (its back button or the nav). B8: the panel is
+/// about to be torn down — best-effort-commit any uncommitted tag text so it
+/// isn't silently discarded (unlike Save, leaving never BLOCKS on an invalid
+/// buffer: the user is abandoning the edit, not persisting it).
+fn before_leaving_editor(kind: Signal<EntityKind>, terms: TermsCtx) {
+    if matches!(kind.get(), EntityKind::Post) {
+        let _ = commit_buffers_for_save(terms);
+    }
+}
+
 /// B8: commit EVERY taxonomy's uncommitted tag buffer before a save/preview
 /// snapshot (or before a view switch tears the panel down) — the same path an
 /// in-progress Enter would take, so unsent text is never silently discarded. First
@@ -3062,7 +3045,7 @@ fn rejected_tag_slug(message: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AuthCtx, MenuCtx, RowKind, TermsCtx, VocabLoad, add_row, api, candidate_kind_of,
+        AuthCtx, MenuCtx, RowKind, TermsCtx, View, VocabLoad, add_row, api, candidate_kind_of,
         multiple_cap_message, rejected_tag_slug, resolve_delete_term_identity, seed_terms,
         seed_tree_from_detail,
     };
@@ -3260,6 +3243,33 @@ mod tests {
                 auth,
             )
         })
+    }
+
+    /// A menu load/save/delete resolving after the user left through the nav
+    /// must not touch the editor or navigate: `on_visit` holds only while the
+    /// SAME editor visit is showing — not after leaving, and not after coming
+    /// back to another (or the same) menu, which is a new visit.
+    #[test]
+    fn a_menu_editor_visit_ends_when_the_user_leaves_or_reopens() {
+        let state = Scope::new();
+        let menu = menu_in(&state);
+        state.run(|| {
+            let visit = menu.begin_visit();
+            menu.view.set(View::MenuEditor);
+            assert!(menu.on_visit(visit));
+
+            menu.view.set(View::List);
+            assert!(!menu.on_visit(visit), "left through the nav");
+
+            let next = menu.begin_visit();
+            menu.view.set(View::MenuEditor);
+            assert!(
+                !menu.on_visit(visit),
+                "back in the editor, but a newer visit"
+            );
+            assert!(menu.on_visit(next));
+        });
+        state.dispose();
     }
 
     /// "Add to menu" runs inside the picker modal's own scope, which closing the picker
@@ -3810,6 +3820,7 @@ fn new_term_editor(tv: TermsViewCtx) {
     tv.edit_parent.set(None);
     tv.edit_rev.set(0);
     tv.dirty.set(false);
+    tv.begin_visit();
     tv.view.set(View::TermEditor);
 }
 
@@ -3829,12 +3840,21 @@ fn open_term_editor_by_id(tv: TermsViewCtx, id: u64) {
     tv.edit_parent.set(term.parent);
     tv.edit_rev.set(term.rev);
     tv.dirty.set(false);
+    tv.begin_visit();
     tv.view.set(View::TermEditor);
 }
 
 /// Leave the term editor, confirming first if there are unsaved changes
 /// (mirrors `leave_menu_editor`) — a full reload of the Categories cabinet.
 fn leave_term_editor(tv: TermsViewCtx) {
+    if term_editor_may_leave(tv) {
+        open_terms_view(tv);
+    }
+}
+
+/// The term editor's leave guard, shared by its back button and the nav: an
+/// unsaved term asks first. `true` (and the form no longer dirty) means leave.
+fn term_editor_may_leave(tv: TermsViewCtx) -> bool {
     if tv.dirty.get() {
         // SF14e: the noun names the taxonomy actually being edited (a Tag
         // form must not say "category").
@@ -3850,11 +3870,11 @@ fn leave_term_editor(tv: TermsViewCtx) {
         if !confirm(&format!(
             "Leave without saving? Your changes to this {noun} will be lost."
         )) {
-            return;
+            return false;
         }
     }
     tv.dirty.set(false);
-    open_terms_view(tv);
+    true
 }
 
 /// Save the create/edit form. SF11: CREATE derives the slug server-side when
@@ -3891,6 +3911,7 @@ fn save_term(tv: TermsViewCtx) {
     let description = tv.edit_description.get();
     let parent = tv.edit_parent.get();
     let expected_rev = id.map(|_| tv.edit_rev.get());
+    let visit = tv.visit.get();
     tv.notice.set(String::new());
     tv.saving.set(true);
     spawn_local(async move {
@@ -3913,18 +3934,24 @@ fn save_term(tv: TermsViewCtx) {
         tv.saving.set(false);
         match result {
             Ok(_) => {
-                tv.dirty.set(false);
                 // `invalidate_vocab` blanks the SAME shared `taxonomies` cache
-                // this view's own masthead/switcher/heading read (Q2) — it
-                // exists so the post editor's checklist re-fetches on its
-                // NEXT open, but staying HERE needs it repopulated right
-                // away, not left empty until some unrelated code path
-                // happens to call `load_vocab`. `load_vocab` is the one
-                // function that refills both `taxonomies` and
-                // `hierarchical_terms` together (they share one fetch), so
-                // fire it immediately rather than duplicating its fetch.
+                // the term screen and the nav read (Q2) — it exists so the
+                // post editor's checklist re-fetches on its NEXT open, but
+                // the screens showing now need it repopulated right away,
+                // not left empty until some unrelated code path happens to
+                // call `load_vocab`. `load_vocab` is the one function that
+                // refills both `taxonomies` and `hierarchical_terms`
+                // together (they share one fetch), so fire it immediately
+                // rather than duplicating its fetch.
                 invalidate_vocab(tv.terms);
                 load_vocab(tv.terms, tv.auth);
+                if !tv.on_visit(visit) {
+                    // The user left this form while it saved: stay where
+                    // they went (refreshing the term list if that's it).
+                    refresh_terms_if_showing(tv).await;
+                    return;
+                }
+                tv.dirty.set(false);
                 tv.view.set(View::Terms);
                 let key = tv.active_taxonomy.get();
                 load_term_list(tv, key).await;
@@ -3934,6 +3961,9 @@ fn save_term(tv: TermsViewCtx) {
                 tv.toast.set(false);
             }
             Err(api::ApiError::Unauthorized) => tv.auth.session_expired(),
+            // A failure for a form the user has since left is dropped: its
+            // message would land on an unrelated screen.
+            Err(api::ApiError::Message(_)) if !tv.on_visit(visit) => {}
             Err(api::ApiError::Message(e)) => {
                 if e.to_lowercase().contains("slug") {
                     focus_field(TERM_SLUG_FIELD_ID);
@@ -4051,13 +4081,13 @@ fn delete_term_clicked(tv: TermsViewCtx) {
     if !confirm(&msg) {
         return;
     }
+    let visit = tv.visit.get();
     tv.notice.set(String::new());
     tv.saving.set(true);
     spawn_local(async move {
         match api::delete_term(id).await {
             Ok(()) => {
                 tv.saving.set(false);
-                tv.dirty.set(false);
                 // B10(a): purge the deleted id from the SHARED assignment
                 // state — `terms.selected_ids`/`sidecar` is the SAME
                 // `TermsCtx` the post editor's own checklist/chips read
@@ -4077,10 +4107,16 @@ fn delete_term_clicked(tv: TermsViewCtx) {
                 });
                 tv.terms.terms_gen.update(|g| *g += 1);
                 // See the identical comment in `save_term` — `invalidate_vocab`
-                // blanks the SAME `taxonomies` cache this view's own chrome
-                // reads, so refill it right away via `load_vocab`.
+                // blanks the SAME `taxonomies` cache the term screen and the
+                // nav read, so refill it right away via `load_vocab`.
                 invalidate_vocab(tv.terms);
                 load_vocab(tv.terms, tv.auth);
+                if !tv.on_visit(visit) {
+                    // Left while deleting (see `save_term`).
+                    refresh_terms_if_showing(tv).await;
+                    return;
+                }
+                tv.dirty.set(false);
                 tv.view.set(View::Terms);
                 let key = tv.active_taxonomy.get();
                 load_term_list(tv, key).await;
@@ -4095,10 +4131,22 @@ fn delete_term_clicked(tv: TermsViewCtx) {
             }
             Err(api::ApiError::Message(e)) => {
                 tv.saving.set(false);
-                tv.notice.set(e);
+                if tv.on_visit(visit) {
+                    tv.notice.set(e);
+                }
             }
         }
     });
+}
+
+/// After a term save/delete whose form the user has left: if they are on the
+/// term list, reload it (the change may show there); anywhere else, leave
+/// the screen alone.
+async fn refresh_terms_if_showing(tv: TermsViewCtx) {
+    if tv.view.get() == View::Terms {
+        let key = tv.active_taxonomy.get();
+        load_term_list(tv, key).await;
+    }
 }
 
 // ============================================================================
@@ -4480,9 +4528,15 @@ fn open_menu_editor(id: u64, menu: MenuCtx) {
     menu.edits.set(HashMap::new());
     menu.name.set(String::new());
     menu.slug.set(String::new());
+    let visit = menu.begin_visit();
     menu.view.set(View::MenuEditor);
     spawn_local(async move {
-        match api::get_menu(id).await {
+        let result = api::get_menu(id).await;
+        // Left (or opened another menu) while it loaded: not ours to seed.
+        if !menu.on_visit(visit) && !matches!(result, Err(api::ApiError::Unauthorized)) {
+            return;
+        }
+        match result {
             Ok(detail) => {
                 menu.name.set(detail.name.clone());
                 menu.slug.set(detail.slug.clone());
@@ -4501,12 +4555,20 @@ fn open_menu_editor(id: u64, menu: MenuCtx) {
 
 /// Leave the editor for the Menus list — guarded by an unsaved-changes confirm.
 fn leave_menu_editor(menu: MenuCtx) {
+    if menu_editor_may_leave(menu) {
+        open_menus(menu);
+    }
+}
+
+/// The menu editor's leave guard, shared by its back button and the nav: an
+/// unsaved menu asks first. `true` (and the menu no longer dirty) means leave.
+fn menu_editor_may_leave(menu: MenuCtx) -> bool {
     if menu.dirty.get() && !confirm("Leave without saving? Your changes to this menu will be lost.")
     {
-        return;
+        return false;
     }
     menu.dirty.set(false);
-    open_menus(menu);
+    true
 }
 
 /// Rebuild the tree structure + per-row edit signals from a loaded/saved [`api::MenuDetail`].
@@ -4578,12 +4640,17 @@ fn save_menu(menu: MenuCtx) {
     let name = menu.name.get();
     let slug = menu.slug.get();
     let auto_add = menu.auto_add.get();
+    // The save itself completes whatever the user does next; only its effect
+    // on the editor is limited to this visit.
+    let visit = menu.visit.get();
     spawn_local(async move {
         // Rename first (so a slug/name/auto-add edit persists even if the item PUT later fails).
         match api::update_menu(id, &name, Some(&slug), Some(auto_add)).await {
             Ok(m) => {
-                menu.name.set(m.name);
-                menu.slug.set(m.slug);
+                if menu.on_visit(visit) {
+                    menu.name.set(m.name);
+                    menu.slug.set(m.slug);
+                }
             }
             Err(api::ApiError::Unauthorized) => {
                 menu.saving.set(false);
@@ -4592,11 +4659,20 @@ fn save_menu(menu: MenuCtx) {
             }
             Err(api::ApiError::Message(e)) => {
                 menu.saving.set(false);
-                menu.notice.set(e);
+                if menu.on_visit(visit) {
+                    menu.notice.set(e);
+                }
                 return;
             }
         }
-        match api::save_menu_items(id, &forest).await {
+        let result = api::save_menu_items(id, &forest).await;
+        if !menu.on_visit(visit) && !matches!(result, Err(api::ApiError::Unauthorized)) {
+            // Left while it saved: the save stands; the editor showing now
+            // (if any) is another visit's, never reseeded from this one.
+            menu.saving.set(false);
+            return;
+        }
+        match result {
             Ok(detail) => {
                 menu.name.set(detail.name.clone());
                 menu.slug.set(detail.slug.clone());
@@ -4660,14 +4736,26 @@ fn delete_menu_clicked(menu: MenuCtx) {
         return;
     }
     menu.notice.set(String::new());
+    let visit = menu.visit.get();
     spawn_local(async move {
         match api::delete_menu(id).await {
-            Ok(()) => {
+            Ok(()) if menu.on_visit(visit) => {
                 menu.dirty.set(false);
                 open_menus(menu);
             }
+            // Left while it deleted: refresh the Menus list if that's where
+            // the user went (it may still list the menu), else stay put.
+            Ok(()) => {
+                if menu.view.get() == View::Menus {
+                    open_menus(menu);
+                }
+            }
             Err(api::ApiError::Unauthorized) => menu.auth.session_expired(),
-            Err(api::ApiError::Message(e)) => menu.notice.set(e),
+            Err(api::ApiError::Message(e)) => {
+                if menu.on_visit(visit) {
+                    menu.notice.set(e);
+                }
+            }
         }
     });
 }

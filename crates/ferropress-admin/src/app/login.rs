@@ -4,7 +4,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{AuthCtx, EntityKind, Load, View, api, load_posts};
+use super::{AuthCtx, EntityKind, Load, TermsCtx, View, api, load_posts, load_vocab};
 use crate::api::PostSummary;
 
 /// Why sign-in can't be sent yet, or `None` when both fields are filled.
@@ -13,13 +13,14 @@ pub(super) fn missing_credentials(username: &str, password: &str) -> Option<&'st
 }
 
 /// The login view's plate. `kind`, `posts` and `list_state` are the galley's, which a
-/// successful sign-in lands on.
+/// successful sign-in lands on; `terms` is the taxonomy vocabulary the nav names.
 #[component]
 pub(super) fn login_plate(
     auth: AuthCtx,
     kind: Signal<EntityKind>,
     posts: Signal<Vec<PostSummary>>,
     list_state: Signal<Load>,
+    terms: TermsCtx,
 ) -> NodeHandle {
     let username = Signal::new(String::new());
     let password = Signal::new(String::new());
@@ -48,6 +49,7 @@ pub(super) fn login_plate(
                     // (see the boot handler in `app`).
                     kind.set(EntityKind::Post);
                     load_posts(posts, list_state, auth);
+                    load_vocab(terms, auth);
                     auth.view.set(View::List);
                 }
                 api::Auth::Anonymous => {

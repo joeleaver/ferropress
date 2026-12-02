@@ -1,5 +1,5 @@
-//! The Categories cabinet (`View::Terms`): the taxonomy switcher, the active
-//! taxonomy's term list, and how that list is loaded.
+//! The taxonomy term screen (`View::Terms`): the active taxonomy's term list
+//! and how it is loaded. The top nav has one entry per taxonomy (`nav`).
 //!
 //! Every visible name comes from the taxonomy itself (`TaxonomyDto.label`, SF14e).
 //! A name can only be shown once a taxonomy is resolved, so what the screen shows
@@ -31,7 +31,7 @@ pub(super) enum TermsScreen {
     /// The vocabulary loaded and the site has no taxonomies.
     NoTaxonomies,
     /// The vocabulary loaded but has no taxonomy with the active key (it was
-    /// removed since it was opened). The switcher still offers every taxonomy.
+    /// removed since it was opened). The top nav still offers every taxonomy.
     Unresolved,
     /// One taxonomy, resolved.
     Taxonomy(api::TaxonomyDto),
@@ -99,7 +99,7 @@ impl TermsScreen {
 }
 
 /// A taxonomy's name for display: its label, or its key if the label is blank.
-fn display_label(tax: &api::TaxonomyDto) -> String {
+pub(super) fn display_label(tax: &api::TaxonomyDto) -> String {
     let label = tax.label.trim();
     if label.is_empty() {
         tax.key.clone()
@@ -216,9 +216,11 @@ pub(super) fn open_terms_view(tv: TermsViewCtx) {
             Ok(v) => fetch_hierarchical_trees(&v).await.map(|trees| (v, trees)),
             Err(e) => Err(e),
         };
-        // Superseded by a later `load_vocab`. Only the post list and editor
-        // call that, so the user has left this view; coming back runs
-        // `open_terms_view` again, which picks the active taxonomy afresh.
+        // Superseded by a later vocabulary fetch (`load_vocab`, from the post
+        // list/editor, or a term save/delete that already resolved the view)
+        // or by a session end (`clear_vocab`). That fetch fills the same
+        // shared vocabulary; coming back here runs `open_terms_view` again,
+        // which picks the active taxonomy afresh.
         if tv.terms.vocab_gen.get() != load_gen {
             return;
         }
@@ -288,20 +290,10 @@ pub(super) async fn load_term_list(tv: TermsViewCtx, key: String) {
     }
 }
 
-/// Switch the active taxonomy (the Posts/Pages-toggle idiom, SF14d).
-fn switch_taxonomy(tv: TermsViewCtx, key: String) {
-    if tv.active_taxonomy.get() == key {
-        return;
-    }
-    tv.notice.set(String::new());
-    tv.active_taxonomy.set(key.clone());
-    tv.list_state.set(Load::Loading);
-    spawn_local(async move { load_term_list(tv, key).await });
-}
-
-/// The Categories cabinet. Mirrors View::Menus (SF14d): "← Posts" back button,
-/// `masthead__here` naming the taxonomy, a Posts/Pages-toggle-style switcher,
-/// and a primary "+ New {singular}" button.
+/// One taxonomy's term screen (Categories, Tags, or a custom taxonomy). Mirrors
+/// View::Menus: `masthead__here` naming the taxonomy and a primary
+/// "+ New {singular}" button. Each taxonomy has its own top-nav entry, which is
+/// how the user moves between them (`nav::nav_entries`).
 #[component]
 pub(super) fn terms_list(tv: TermsViewCtx) -> NodeHandle {
     let screen = Memo::new(move || {
@@ -317,26 +309,8 @@ pub(super) fn terms_list(tv: TermsViewCtx) -> NodeHandle {
             header { class: "masthead",
                 div { class: "ruler" }
                 div { class: "masthead__bar",
-                    button {
-                        class: "btn btn--quiet",
-                        onclick: move || { tv.notice.set(String::new()); tv.view.set(View::List); },
-                        "\u{2190} Posts"
-                    }
-                    span { class: "masthead__sep", "\u{00B7}" }
                     span { class: "masthead__here", {move || screen.get().title()} }
                     span { class: "masthead__spacer" }
-                    // One quiet button per OTHER taxonomy (the Posts/Pages
-                    // toggle idiom) — never the active one.
-                    for tax in tv.terms.taxonomies.get() {
-                        if tax.key != tv.active_taxonomy.get() {
-                            button {
-                                key: tax.key.clone(),
-                                class: "btn btn--quiet",
-                                onclick: move || switch_taxonomy(tv, tax.key.clone()),
-                                {display_label(&tax)}
-                            }
-                        }
-                    }
                     if let Some(label) = screen.get().new_term_label() {
                         button {
                             class: "btn btn--primary", style: "width:auto",
