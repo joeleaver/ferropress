@@ -279,56 +279,5 @@ impl RenderTicket {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_commit_outranks_every_epoch_of_the_commit_before_it() {
-        assert!(commit_version(8) > CellVersion(commit_version(7).0 | u128::from(u64::MAX)));
-        assert_eq!(commit_version(0), CellVersion::ZERO);
-    }
-
-    #[test]
-    fn the_clock_never_goes_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
-            dir.path(),
-        )));
-        cache.advance_to(commit_version(5));
-        cache.advance_to(commit_version(3));
-        assert_eq!(cache.begin_render().tag(), Some(commit_version(5)));
-        let clone = cache.clone();
-        clone.advance_to(commit_version(9));
-        assert_eq!(
-            cache.begin_render().tag(),
-            Some(commit_version(9)),
-            "clones share the clock"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_dead_regen_loop_stops_every_fill() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
-            dir.path(),
-        )));
-        let key = BlobKey(format!("{CACHE_PREFIX}/page.json"));
-        let running = cache.regen_running();
-        let before = cache.begin_render();
-        assert!(before.tag().is_some(), "a live loop's renders are tagged");
-        drop(running);
-        assert_eq!(
-            cache.clone().begin_render().tag(),
-            None,
-            "clones see the poison"
-        );
-        assert!(
-            !before.fill(&key, b"in flight".to_vec()).await.unwrap(),
-            "a render already in flight when the loop died is not written either"
-        );
-        let after = cache.begin_render();
-        assert!(!after.fill(&key, b"stale".to_vec()).await.unwrap());
-        cache.advance_to(commit_version(3));
-        assert_eq!(cache.begin_render().tag(), None, "poison is never cleared");
-    }
-}
+#[path = "cache_tests.rs"]
+mod tests;
