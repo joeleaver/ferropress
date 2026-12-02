@@ -3,9 +3,14 @@
 //!
 //! Every eviction is versioned at the change's commit (see [`PrerenderCache`]): a single
 //! key gets a tombstone, a subtree gets a floor. Either way a request render that predates
-//! the change cannot write its older bytes back afterwards. Evictions stay best-effort: a
-//! blob fault is logged, never propagated, since the cache only ever degrades to a live
-//! render.
+//! the change cannot write its older bytes back afterwards.
+//!
+//! A failed eviction is returned, never swallowed: the cell it should have superseded may
+//! still hold bytes from before the change, and no later event is owed to evict it. The
+//! regen loop answers the error by rebuilding all derived state, which invalidates the
+//! whole cache (see [`ServeEngine::apply_change`]).
+
+use ferropress_core::error::Result as CoreResult;
 
 use super::*;
 
@@ -31,7 +36,7 @@ impl ServeEngine {
     ///   `front_page_id`; without one we cannot tell, so we evict conservatively. Keyed on the
     ///   change's object id, so it also covers unpublishing/deleting the front page (→ the
     ///   next request falls back to the galley).
-    pub(super) async fn invalidate_front_for_content(&self, change: &Change) {
+    pub(super) async fn invalidate_front_for_content(&self, change: &Change) -> CoreResult<()> {
         let affects_front = match change.type_name.as_str() {
             POST_TYPE => true,
             PAGE_TYPE => match &self.settings {
@@ -42,84 +47,67 @@ impl ServeEngine {
             _ => false,
         };
         if affects_front {
-            self.evict_front(change.version).await;
-            self.evict_home_pagination(change.version).await;
+            self.evict_front(change.version).await?;
+            self.evict_home_pagination(change.version).await?;
         }
+        Ok(())
     }
 
     /// Evict the permalink a published object lived at before `change` moved it (a slug
     /// rename, a page re-parent), at the change's commit. The admin evicts the old path when
     /// it records the move, but a request that rendered the old path before the move could
     /// write it back after that; this tombstone refuses it. Nothing to do when the object was
-    /// not published (it had no cached permalink) or did not move. Best-effort.
+    /// not published (it had no cached permalink) or did not move.
     pub(super) async fn evict_moved_permalink(
         &self,
         previous_href: Option<String>,
         change: &Change,
-    ) {
+    ) -> CoreResult<()> {
         let Some(previous) = previous_href else {
-            return;
+            return Ok(());
         };
         let current = cache_path_key_from_change(change).map(|key| format!("/{key}"));
         if current.as_deref() == Some(previous.as_str()) {
-            return;
+            return Ok(());
         }
-        if let Err(e) = self
-            .cache
+        self.cache
             .evict(&cache_key(&previous), change.version)
             .await
-        {
-            tracing::warn!(path = %previous, error = %e, "evicting a moved page's old permalink failed");
-        }
     }
 
     /// Evict the home page's prerender cache entry (`/`) for commit `commit`: a tombstone
-    /// that no render older than the commit can replace. **Best-effort**: a blob failure is
-    /// logged and swallowed — the read path rebuilds `/` on the next request regardless, and
-    /// the cache is best-effort throughout, so a cache fault must never fail the change
-    /// apply. Idempotent (a tombstone where `/` was never cached is harmless).
-    pub(super) async fn evict_front(&self, commit: u64) {
-        if let Err(e) = self.cache.evict(&cache_key("/"), commit).await {
-            tracing::warn!(error = %e, "evicting the home prerender cache failed");
-        }
+    /// that no render older than the commit can replace. Idempotent (a tombstone where `/`
+    /// was never cached is harmless).
+    pub(super) async fn evict_front(&self, commit: u64) -> CoreResult<()> {
+        self.cache.evict(&cache_key("/"), commit).await
     }
 
     /// Blunt-evict every cached home LISTING page BEYOND page 1
     /// ([`HOME_PAGINATION_CACHE_PREFIX`]) for commit `commit` — one floor over the subtree,
     /// which also refuses renders of pages not yet cached that predate the commit. Page 1 is
     /// [`evict_front`](Self::evict_front)'s job (a separate key, outside this prefix); the two
-    /// together cover the whole paginated home listing. **Best-effort**, idempotent — mirrors
+    /// together cover the whole paginated home listing. Idempotent — mirrors
     /// [`evict_term_archives`](Self::evict_term_archives).
-    pub(super) async fn evict_home_pagination(&self, commit: u64) {
+    pub(super) async fn evict_home_pagination(&self, commit: u64) -> CoreResult<()> {
         let prefix = BlobKey(HOME_PAGINATION_CACHE_PREFIX.to_owned());
-        if let Err(e) = self.cache.evict_prefix(&prefix, commit).await {
-            tracing::warn!(error = %e, "evicting the home-pagination prerender cache subtree failed");
-        }
+        self.cache.evict_prefix(&prefix, commit).await
     }
 
     /// Evict the syndication-feed prerender cache entry (`prerender/listing/feed.json`).
-    /// A tombstone at commit `commit`, so no older feed build can be written back.
-    /// **Best-effort**: an idempotent eviction whose failure is logged and swallowed — the read
-    /// path rebuilds the feed on the next request regardless, and the cache is best-effort
-    /// throughout, so a cache fault must never fail the change apply. Mirrors
-    /// [`evict_front`](Self::evict_front); a no-op if the feed was never cached.
-    pub(super) async fn evict_feed(&self, commit: u64) {
-        if let Err(e) = self.cache.evict(&feed::feed_cache_key(), commit).await {
-            tracing::warn!(error = %e, "evicting the syndication feed prerender cache failed");
-        }
+    /// A tombstone at commit `commit`, so no older feed build can be written back. Mirrors
+    /// [`evict_front`](Self::evict_front); harmless if the feed was never cached.
+    pub(super) async fn evict_feed(&self, commit: u64) -> CoreResult<()> {
+        self.cache.evict(&feed::feed_cache_key(), commit).await
     }
 
     /// Blunt-evict the ENTIRE term-archive cache subtree ([`TERM_ARCHIVE_CACHE_PREFIX`]) —
     /// one floor at commit `commit` over the subtree, the taxonomy slice's pinned invalidation strategy
     /// (membership/hierarchy edits are eventless links no precise scheme can track; see the
-    /// call sites). **Best-effort** like [`evict_front`](Self::evict_front): archives are
-    /// lazily rebuilt on the next request, so a cache fault is logged, never propagated.
-    /// Idempotent (an empty subtree just gets the floor).
-    pub(super) async fn evict_term_archives(&self, commit: u64) {
+    /// call sites). Archives are lazily rebuilt on the next request. Idempotent (an empty
+    /// subtree just gets the floor).
+    pub(super) async fn evict_term_archives(&self, commit: u64) -> CoreResult<()> {
         let prefix = BlobKey(TERM_ARCHIVE_CACHE_PREFIX.to_owned());
-        if let Err(e) = self.cache.evict_prefix(&prefix, commit).await {
-            tracing::warn!(error = %e, "evicting the term-archive prerender cache subtree failed");
-        }
+        self.cache.evict_prefix(&prefix, commit).await
     }
 
     /// Evict every cached page whose block tree bakes a [`Custom`](ferropress_core::BlockKind::Custom)
@@ -143,11 +131,16 @@ impl ServeEngine {
     /// One plugin-config form save emits one `Setting` change per changed key, so it can drive
     /// a few scans in a burst; bounded and rare, so no coalescing is warranted.
     ///
-    /// BEST-EFFORT throughout (mirrors [`evict_front`]): a scan fault on one type, an
-    /// unparseable/legacy block tree on one object, or a blob fault on one page is
-    /// logged and skipped — NEVER propagated — so one bad row can't leave the rest of the
-    /// plugin's pages stale (a silent partial miss would be worse than the pre-fix status quo).
-    pub(super) async fn evict_pages_using_plugin(&self, plugin_id: &str, commit: u64) {
+    /// A scan fault or a blob fault is returned (see the module docs): either one can leave a
+    /// page that bakes the old config cached, with nothing left to evict it. An
+    /// unparseable/legacy block tree on one row is logged and skipped: that is the row's
+    /// data, not a fault a retry would clear, and the row's own render cannot bake the
+    /// plugin's output from a tree it cannot parse either.
+    pub(super) async fn evict_pages_using_plugin(
+        &self,
+        plugin_id: &str,
+        commit: u64,
+    ) -> CoreResult<()> {
         // The configured static front page bakes its body into the `/` LISTING blob (a
         // different key than its own permalink), so if it uses the plugin we must ALSO evict
         // `/`. `Some(inner)` = we hold a settings handle and `inner` is the configured static
@@ -163,18 +156,7 @@ impl ServeEngine {
         let mut evicted = 0usize;
 
         for type_name in [POST_TYPE, PAGE_TYPE] {
-            // Scan each type independently: one type's scan error must not suppress the other's
-            // evictions.
-            let objects = match self.store.scan(&TypeName::from(type_name)).await {
-                Ok(objects) => objects,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e, type_name, plugin = plugin_id,
-                        "scanning content for a plugin-setting eviction failed; skipping this type",
-                    );
-                    continue;
-                }
-            };
+            let objects = self.store.scan(&TypeName::from(type_name)).await?;
             for obj in objects {
                 // A missing / non-Json / legacy-unparseable block tree on ONE row is logged and
                 // skipped, never aborting the scan (that would silently leave later plugin pages
@@ -208,24 +190,22 @@ impl ServeEngine {
                     // evict (a not-yet-materialized row); the static-front check above still ran.
                     continue;
                 };
-                let key = cache_key(&format!("/{path}"));
-                if let Err(e) = self.cache.evict(&key, commit).await {
-                    tracing::warn!(error = %e, key = %key.0, "evicting a plugin page's cache failed");
-                } else {
-                    evicted += 1;
-                }
+                self.cache
+                    .evict(&cache_key(&format!("/{path}")), commit)
+                    .await?;
+                evicted += 1;
             }
         }
 
         // Evict `/` precisely when the configured static front page bakes the plugin, or
         // conservatively when we have no settings handle to identify it (idempotent delete).
         if front_uses_plugin || front_page_id.is_none() {
-            self.evict_front(commit).await;
+            self.evict_front(commit).await?;
         }
         // Evict the feed once if any published post bakes the plugin (the feed is a single cache
         // entry over all posts, so one delete covers every affected item).
         if feed_uses_plugin {
-            self.evict_feed(commit).await;
+            self.evict_feed(commit).await?;
         }
 
         tracing::debug!(
@@ -233,5 +213,6 @@ impl ServeEngine {
             evicted,
             "evicted prerender pages for a plugin-setting change",
         );
+        Ok(())
     }
 }

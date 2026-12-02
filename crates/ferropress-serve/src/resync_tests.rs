@@ -343,11 +343,21 @@ async fn resync_retries_until_the_store_reads_succeed() {
 
 /// Local-FS blobs whose whole-cache invalidation (`invalidate_prefix` with
 /// `Everything`) fails a set number of times, and which count the ones that
-/// succeeded (one per rebuild).
+/// succeeded (one per rebuild). The regen loop's own cache writes and evictions
+/// (`put_versioned`, `invalidate_prefix` with `OlderThan`) can be made to fail
+/// a set number of times too.
 struct FlakyBlobs {
     inner: LocalFsBlobStore,
     failing_drops: AtomicUsize,
     cache_drops: AtomicUsize,
+    failing_writes: AtomicUsize,
+}
+
+/// Take one injected failure off `counter`, if any are left.
+fn take_failure(counter: &AtomicUsize) -> bool {
+    counter
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+        .is_ok()
 }
 
 impl FlakyBlobs {
@@ -356,6 +366,7 @@ impl FlakyBlobs {
             inner: LocalFsBlobStore::new(dir.join("blobs")),
             failing_drops: AtomicUsize::new(0),
             cache_drops: AtomicUsize::new(0),
+            failing_writes: AtomicUsize::new(0),
         })
     }
 }
@@ -386,6 +397,9 @@ impl BlobStore for FlakyBlobs {
         version: CellVersion,
         write: CellWrite,
     ) -> CoreResult<bool> {
+        if take_failure(&self.failing_writes) {
+            return Err(CoreError::Store("injected cache write failure".to_owned()));
+        }
         self.inner.put_versioned(key, version, write).await
     }
     async fn invalidate_prefix(
@@ -396,13 +410,12 @@ impl BlobStore for FlakyBlobs {
         // Only a whole-cache drop (`Everything`) is a rebuild's; a regen eviction
         // (`OlderThan`) passes straight through.
         if !matches!(how, PrefixInvalidation::Everything { .. }) {
+            if take_failure(&self.failing_writes) {
+                return Err(CoreError::Store("injected cache eviction failure".to_owned()));
+            }
             return self.inner.invalidate_prefix(prefix, how).await;
         }
-        let failed = self
-            .failing_drops
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok();
-        if failed {
+        if take_failure(&self.failing_drops) {
             return Err(CoreError::Store("injected cache drop failure".to_owned()));
         }
         let floor = self.inner.invalidate_prefix(prefix, how).await?;
@@ -550,3 +563,6 @@ async fn startup_leaves_no_gap_between_the_boot_load_and_the_feed() {
     })
     .await;
 }
+
+#[path = "apply_failure_tests.rs"]
+mod apply_failure;
