@@ -19,7 +19,11 @@
 //!     serving. Both backends take this same path.
 //!   * **Gap** ([`ServeEngine::resync_all`]): when the store reports a gap
 //!     ([`FeedEvent::Resync`](ferropress_core::FeedEvent)) the loop throws the
-//!     incremental state away and rebuilds it the same way.
+//!     incremental state away and rebuilds it the same way. Gap reports that
+//!     are already queued behind the first are folded into that one rebuild
+//!     ([`drain_queued`]), as are queued changes: everything queued was
+//!     committed before the rebuild reads the store, so the rebuild reflects
+//!     it. N queued reports cost one rebuild, not N.
 
 use std::time::Duration;
 
@@ -160,6 +164,52 @@ impl ServeEngine {
             handle.set(next);
         }
     }
+}
+
+/// What [`drain_queued`] took off the feed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Drained {
+    /// Further gap reports (`Resync`) that were queued.
+    pub(crate) resyncs: usize,
+    /// Changes that were queued.
+    pub(crate) changes: usize,
+    /// The feed ended (the store is going away).
+    pub(crate) ended: bool,
+}
+
+impl Drained {
+    /// The rebuild's log reason: the first report's, plus what was folded in.
+    pub(crate) fn reason(&self, first: &str) -> String {
+        if self.resyncs == 0 && self.changes == 0 {
+            return first.to_owned();
+        }
+        format!(
+            "{first} (folded in: {} more queued gap reports, {} queued changes)",
+            self.resyncs, self.changes
+        )
+    }
+}
+
+/// Take every event the feed has ALREADY queued, without waiting, so one
+/// rebuild covers them all (module docs, "Gap"). Called with a gap report in
+/// hand, right before the rebuild: each event taken was committed before the
+/// rebuild reads the store, so dropping it loses nothing.
+pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Drained {
+    use futures_util::FutureExt;
+    use tokio_stream::StreamExt;
+
+    let mut drained = Drained::default();
+    while let Some(next) = stream.next().now_or_never() {
+        match next {
+            Some(FeedEvent::Resync { .. }) => drained.resyncs += 1,
+            Some(FeedEvent::Change(_)) => drained.changes += 1,
+            None => {
+                drained.ended = true;
+                break;
+            }
+        }
+    }
+    drained
 }
 
 /// Run `op` until it succeeds, sleeping with capped exponential backoff

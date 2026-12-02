@@ -1724,6 +1724,7 @@ dependencies = [
  "ferropress-store-embedded",
  "ferropress-theme",
  "futures-core",
+ "futures-util",
  "parking_lot",
  "roxmltree",
  "serde",

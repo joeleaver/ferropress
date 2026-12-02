@@ -22,7 +22,9 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_core::error::{CoreError, Result as CoreResult};
 use ferropress_core::ports::{BlobKey, BlobStore};
-use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::query::{
+    Change, ChangeKind, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
+};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{POST_TYPE, SETTING_TYPE, Status, TAXONOMY_TYPE, TERM_TYPE};
@@ -31,7 +33,7 @@ use ferropress_store_embedded::EmbeddedStore;
 
 use crate::settings::{SettingsHandle, load_site_settings};
 use crate::taxonomies::{TaxonomyHandle, load_taxonomies};
-use crate::{ServeEngine, cache_key};
+use crate::{RegenFeed, ServeEngine, cache_key};
 
 /// The sentinel setting key whose change closes the simulated gap.
 const GAP_END_KEY: &str = "test.gap_end";
@@ -339,10 +341,22 @@ async fn resync_retries_until_the_store_reads_succeed() {
     );
 }
 
-/// Local-FS blobs whose `delete_prefix` fails a set number of times.
+/// Local-FS blobs whose `delete_prefix` fails a set number of times, and which
+/// count the `delete_prefix` calls that succeeded (one per rebuild).
 struct FlakyBlobs {
     inner: LocalFsBlobStore,
     failing_deletes: AtomicUsize,
+    prefix_drops: AtomicUsize,
+}
+
+impl FlakyBlobs {
+    fn new(dir: &Path) -> Arc<Self> {
+        Arc::new(Self {
+            inner: LocalFsBlobStore::new(dir.join("blobs")),
+            failing_deletes: AtomicUsize::new(0),
+            prefix_drops: AtomicUsize::new(0),
+        })
+    }
 }
 
 #[async_trait]
@@ -369,7 +383,9 @@ impl BlobStore for FlakyBlobs {
                 "injected delete_prefix failure".to_owned(),
             ));
         }
-        self.inner.delete_prefix(prefix).await
+        self.inner.delete_prefix(prefix).await?;
+        self.prefix_drops.fetch_add(1, Ordering::SeqCst);
+        Ok(())
     }
     async fn list_prefix(&self, prefix: &BlobKey) -> CoreResult<Vec<BlobKey>> {
         self.inner.list_prefix(prefix).await
@@ -388,10 +404,7 @@ fn engine_over(store: &Arc<dyn RhypeStore>, blobs: &Arc<dyn BlobStore>) -> Serve
 async fn resync_retries_dropping_the_cache_until_it_succeeds() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
-    let flaky = Arc::new(FlakyBlobs {
-        inner: LocalFsBlobStore::new(dir.path().join("blobs")),
-        failing_deletes: AtomicUsize::new(0),
-    });
+    let flaky = FlakyBlobs::new(dir.path());
     let blobs: Arc<dyn BlobStore> = flaky.clone();
     blobs
         .put(&cache_key("/hello"), b"stale".to_vec())
@@ -410,6 +423,49 @@ async fn resync_retries_dropping_the_cache_until_it_succeeds() {
     assert!(
         !blobs.exists(&cache_key("/hello")).await.expect("exists"),
         "the stale page must be gone once the resync returns"
+    );
+}
+
+/// Gap reports already queued behind the first fold into its rebuild: three
+/// queued reports, with a change between them, cost one rebuild, not three.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_gap_reports_cost_one_rebuild() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let flaky = FlakyBlobs::new(dir.path());
+    let blobs: Arc<dyn BlobStore> = flaky.clone();
+    let post = seed_post(&store, "queued").await;
+
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let gap = |n: u32| FeedEvent::Resync {
+        reason: format!("queued gap {n}"),
+    };
+    let change = FeedEvent::Change(Change {
+        version: 1,
+        kind: ChangeKind::Update,
+        type_name: TypeName::from(POST_TYPE),
+        object_id: post,
+        fields: None,
+        origin: None,
+    });
+    for event in [gap(1), change, gap(2), gap(3)] {
+        tx.send(event).expect("queue an event");
+    }
+    // The feed ends after the queued events, so the loop returns once it has
+    // handled them.
+    drop(tx);
+
+    let feed = RegenFeed {
+        stream: Box::pin(UnboundedReceiverStream::new(rx)),
+    };
+    engine_over(&store, &blobs)
+        .run_regen(feed)
+        .await
+        .expect("the regen loop");
+    assert_eq!(
+        flaky.prefix_drops.load(Ordering::SeqCst),
+        1,
+        "every queued gap report folds into one rebuild"
     );
 }
 

@@ -49,7 +49,13 @@ impl ServeEngine {
             let change = match item {
                 FeedEvent::Change(change) => change,
                 FeedEvent::Resync { reason } => {
-                    self.resync_all(&reason).await;
+                    // Fold every report (and change) already queued into this
+                    // one rebuild; see `resync`'s module docs.
+                    let queued = resync::drain_queued(&mut stream);
+                    self.resync_all(&queued.reason(&reason)).await;
+                    if queued.ended {
+                        break;
+                    }
                     continue;
                 }
             };
