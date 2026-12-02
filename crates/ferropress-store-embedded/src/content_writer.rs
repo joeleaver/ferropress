@@ -30,7 +30,7 @@ use ferropress_core::query::Compare;
 use ferropress_core::value::{FieldMap, Value, now_millis};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, Status};
 
-use crate::{AdapterError, EmbeddedStore, convert, vectorize};
+use crate::{AdapterError, EmbeddedStore, convert};
 
 impl ContentWriter for EmbeddedStore {
     fn create_page_stub(&self, slug: &str, title: &str) -> CoreResult<u64> {
@@ -74,17 +74,14 @@ impl ContentWriter for EmbeddedStore {
         // Stamp the plugin write origin so this create can't loop back through the
         // action-hook bridge (it excludes PLUGIN_ORIGIN); the regen loop, which does
         // not exclude it, still prerenders the new stub.
-        let db_fields = convert::to_db_fields(fields);
         let obj = self
             .db()
-            .create_with_origin(PAGE_TYPE, db_fields.clone(), Some(PLUGIN_ORIGIN))
+            .create_with_origin(
+                PAGE_TYPE,
+                convert::to_db_fields(fields),
+                Some(PLUGIN_ORIGIN),
+            )
             .map_err(AdapterError::from)?;
-        vectorize::enqueue_written(
-            self.db(),
-            self.vectorizer(),
-            PAGE_TYPE,
-            [(obj.id, &db_fields)],
-        );
         Ok(obj.id)
     }
 
@@ -145,11 +142,14 @@ impl ContentWriter for EmbeddedStore {
         // Stamp the plugin write origin (see create_page_stub) so this meta write
         // is filtered out of the action-hook bridge and can't re-trigger the very
         // action that wrote it.
-        let db_patch = convert::to_db_fields(patch);
         self.db()
-            .update_with_origin(type_name, id, db_patch.clone(), Some(PLUGIN_ORIGIN))
+            .update_with_origin(
+                type_name,
+                id,
+                convert::to_db_fields(patch),
+                Some(PLUGIN_ORIGIN),
+            )
             .map_err(AdapterError::from)?;
-        vectorize::enqueue_written(self.db(), self.vectorizer(), type_name, [(id, &db_patch)]);
         Ok(())
     }
 }

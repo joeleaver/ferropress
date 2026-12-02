@@ -33,7 +33,7 @@ use ferropress_core::query::{
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
-use crate::{AdapterError, EmbeddedStore, convert, vectorize};
+use crate::{AdapterError, EmbeddedStore, convert};
 
 /// Flatten the two failure layers of a `spawn_blocking` over an engine verb:
 /// the outer `JoinError` (task panicked / was cancelled) and the inner
@@ -95,14 +95,11 @@ fn retry_write<T>(
 impl RhypeStore for EmbeddedStore {
     async fn create(&self, type_: &TypeName, fields: FieldMap) -> CoreResult<ObjectId> {
         let db = Arc::clone(self.db());
-        let vectorizer = Arc::clone(self.vectorizer());
         let type_name = type_.as_str().to_owned();
         let db_fields = convert::to_db_fields(fields);
         let obj = join(
             tokio::task::spawn_blocking(move || {
-                let obj = retry_write(|| db.create(&type_name, db_fields.clone()))?;
-                vectorize::enqueue_written(&db, &vectorizer, &type_name, [(obj.id, &db_fields)]);
-                Ok(obj)
+                retry_write(|| db.create(&type_name, db_fields.clone()))
             })
             .await,
         )?;
@@ -115,15 +112,11 @@ impl RhypeStore for EmbeddedStore {
         rows: Vec<FieldMap>,
     ) -> CoreResult<Vec<ObjectId>> {
         let db = Arc::clone(self.db());
-        let vectorizer = Arc::clone(self.vectorizer());
         let type_name = type_.as_str().to_owned();
         let db_rows: Vec<_> = rows.into_iter().map(convert::to_db_fields).collect();
         let objs = join(
             tokio::task::spawn_blocking(move || {
-                let objs = retry_write(|| db.create_batch(&type_name, db_rows.clone()))?;
-                let written = objs.iter().map(|o| o.id).zip(db_rows.iter());
-                vectorize::enqueue_written(&db, &vectorizer, &type_name, written);
-                Ok(objs)
+                retry_write(|| db.create_batch(&type_name, db_rows.clone()))
             })
             .await,
         )?;
@@ -158,7 +151,6 @@ impl RhypeStore for EmbeddedStore {
 
     async fn update(&self, type_: &TypeName, id: ObjectId, patch: FieldMap) -> CoreResult<()> {
         let db = Arc::clone(self.db());
-        let vectorizer = Arc::clone(self.vectorizer());
         let type_name = type_.as_str().to_owned();
         let ObjectId(oid) = id;
         let db_patch = convert::to_db_fields(patch);
@@ -166,9 +158,7 @@ impl RhypeStore for EmbeddedStore {
         // merged object is discarded (callers re-`get` if they need it).
         join(
             tokio::task::spawn_blocking(move || {
-                retry_write(|| db.update(&type_name, oid, db_patch.clone()))?;
-                vectorize::enqueue_written(&db, &vectorizer, &type_name, [(oid, &db_patch)]);
-                Ok(())
+                retry_write(|| db.update(&type_name, oid, db_patch.clone()))
             })
             .await,
         )?;
