@@ -28,6 +28,8 @@ use crate::api::{PostSummary, UserDto};
 pub(super) struct NavCtx {
     pub(super) view: Signal<View>,
     pub(super) kind: Signal<EntityKind>,
+    /// The post/page editor's document generation (`EditorCtx::editor_session`).
+    pub(super) editor_session: Signal<u64>,
     pub(super) me_user: Signal<Option<UserDto>>,
     pub(super) notice: Signal<String>,
     pub(super) auth: AuthCtx,
@@ -65,6 +67,11 @@ fn go(ctx: NavCtx, target: NavTarget) {
     if !leave_current_view(ctx) {
         return;
     }
+    // Moving on voids whatever post/page document was opening or saving: a
+    // post clicked on the list that loads after the user went elsewhere must
+    // not pull them into the editor (`open_post`/`open_page` and the saves
+    // drop a result whose generation moved).
+    ctx.editor_session.update(|g| *g += 1);
     match target {
         NavTarget::Posts => open_posts_list(
             ctx.kind,
@@ -161,7 +168,7 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
                         let lit = Memo::new(move || nav::is_active(&lit_target, &active.get()));
                         let click_target = entry.target.clone();
                         button {
-                            key: entry.target.key(),
+                            key: entry.key(),
                             class: move || if lit.get() { "adminnav__item is-active" } else { "adminnav__item" },
                             aria-current: move || if lit.get() { "page" } else { "false" },
                             onclick: move || go(ctx, click_target.clone()),

@@ -91,6 +91,14 @@ pub(super) struct NavEntry {
     pub(super) label: String,
 }
 
+impl NavEntry {
+    /// The rendered list's key. Carries the label, so a renamed taxonomy
+    /// (same key, new label) is re-rendered rather than kept with its old one.
+    pub(super) fn key(&self) -> String {
+        format!("{}|{}", self.target.key(), self.label)
+    }
+}
+
 /// The entries `user` sees. `vocab_load`/`taxonomies` are the shared taxonomy
 /// vocabulary: once it is ready, each taxonomy gets its own entry, named as
 /// the term screen names it (its label, else its key); before that, one "Taxonomies"
@@ -274,9 +282,21 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_taxonomy_gets_a_new_entry_key() {
+        let before = &nav_entries(&user("editor"), VocabLoad::Ready, &[tax("tag", "Tags")])[1];
+        let after = &nav_entries(&user("editor"), VocabLoad::Ready, &[tax("tag", "Labels")])[1];
+        assert_eq!(before.target, after.target);
+        assert_ne!(before.key(), after.key());
+    }
+
+    #[test]
     fn entry_keys_are_unique() {
         let entries = nav_entries(&user("administrator"), VocabLoad::Ready, &vocab());
         let mut keys: Vec<String> = entries.iter().map(|e| e.target.key()).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), entries.len(), "targets are unique");
+        let mut keys: Vec<String> = entries.iter().map(NavEntry::key).collect();
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), entries.len());

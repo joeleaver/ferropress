@@ -216,9 +216,11 @@ pub(super) fn open_terms_view(tv: TermsViewCtx) {
             Ok(v) => fetch_hierarchical_trees(&v).await.map(|trees| (v, trees)),
             Err(e) => Err(e),
         };
-        // Superseded by a later `load_vocab`. Only the post list and editor
-        // call that, so the user has left this view; coming back runs
-        // `open_terms_view` again, which picks the active taxonomy afresh.
+        // Superseded by a later vocabulary fetch (`load_vocab`, from the post
+        // list/editor, or a term save/delete that already resolved the view)
+        // or by a session end (`clear_vocab`). That fetch fills the same
+        // shared vocabulary; coming back here runs `open_terms_view` again,
+        // which picks the active taxonomy afresh.
         if tv.terms.vocab_gen.get() != load_gen {
             return;
         }
