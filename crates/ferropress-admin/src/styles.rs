@@ -14,6 +14,8 @@
 
 use web_sys::Document;
 
+mod rinch_skin;
+
 const STYLE_ID: &str = "fp-admin-style";
 
 /// Inject the admin stylesheet into `<head>` exactly once (guarded by element id).
@@ -32,7 +34,7 @@ fn append_style(doc: &Document) {
         return;
     };
     let _ = style.set_attribute("id", STYLE_ID);
-    style.set_text_content(Some(ADMIN_CSS));
+    style.set_text_content(Some(&format!("{ADMIN_CSS}{}", rinch_skin::RINCH_SKIN_CSS)));
     if let Some(head) = doc.head() {
         let _ = head.append_child(&style);
     }
