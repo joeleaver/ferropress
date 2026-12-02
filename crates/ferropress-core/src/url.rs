@@ -18,7 +18,7 @@
 //! other URL-shaped text transform every consumer needs a SINGLE, lockstep copy
 //! of: `ferropress-http`'s admin surfaces (menu names, media filenames, term
 //! names) and, from Inc 3 on, the wasm admin-SPA client (matching the server's
-//! own reuse-by-slug decision for inline tag creation — see `posts.rs`'s
+//! own reuse-by-slug decision for inline tag creation — see `admin/posts/terms.rs`'s
 //! `apply_terms`/`resolve_term_slug`) both call this SAME function, so a client
 //! guess ("will this become a new tag or reuse an existing one?") can never
 //! diverge from what the server actually decides.
@@ -82,10 +82,12 @@ fn scheme_of(url: &str) -> Option<String> {
 /// The LOCKSTEP pair every "does this text match an existing slug?" decision must
 /// share: `ferropress-http`'s admin surfaces (media filenames, menu names, term
 /// names — including the inline tag-creation reuse-by-slug decision,
-/// `posts.rs`'s `apply_terms`) and the wasm admin-SPA client (matching a typed
-/// tag name against the loaded vocabulary BEFORE save, so the "will be created"
-/// chip is never a lie the server's own slug match then contradicts). Never
-/// re-implement this — import it.
+/// `posts/terms.rs`'s `apply_terms`; post and page slugs derived from a title,
+/// `content_ops::resolve_slug`) and the wasm admin-SPA client (the editor's slug
+/// that follows the title while untouched, which must equal what the server would
+/// derive; and matching a typed tag name against the loaded vocabulary BEFORE save,
+/// so the "will be created" chip is never a lie the server's own slug match then
+/// contradicts). Never re-implement this — import it.
 pub fn slugify(text: &str) -> Option<String> {
     let mut slug = String::new();
     let mut pending_dash = false;

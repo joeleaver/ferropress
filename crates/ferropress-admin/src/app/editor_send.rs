@@ -1,0 +1,184 @@
+//! What the post and page editors share around loading a document and sending a
+//! save or preview: reading the sheet, clearing the last error, showing a rejection
+//! on the field it names, the "Saved" toast, and the preview tab.
+
+use ferropress_editor_bridge as bridge;
+use gloo_timers::future::TimeoutFuture;
+use rinch_editor_core::Schema;
+
+use super::editor_fields::{self, EditorField};
+use super::{EditorCtx, View, api, focus_field};
+
+/// An empty `BlockTree`: what a new entry starts from, and the fallback when a
+/// stored document can't be loaded.
+pub(super) fn empty_tree() -> serde_json::Value {
+    serde_json::json!({ "schema_version": 1, "blocks": [] })
+}
+
+/// Load `block_tree` into the shared editor. A tree the editor can't load leaves an
+/// EMPTY document and a warning (naming `noun`, "post" or "page") rather than
+/// corrupting the content.
+pub(super) fn load_document(ectx: EditorCtx, block_tree: &serde_json::Value, noun: &str) {
+    let schema = Schema::starter_kit();
+    let handle = ectx.editor.get();
+    match bridge::block_tree_json_to_node(&schema, block_tree) {
+        Ok(node) => handle.load_doc(node),
+        Err(e) => {
+            if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
+                handle.load_doc(node);
+            }
+            ectx.notice.set(format!(
+                "This {noun} uses content the editor couldn't load ({e}). Saving will overwrite it."
+            ));
+        }
+    }
+}
+
+/// Reset the fields every entry has to a blank draft, clear the shared editor, and
+/// show it. A fresh document takes over the editor, so the session is bumped: a
+/// still-in-flight save or open can no longer write its result back here.
+pub(super) fn start_blank(ectx: EditorCtx) {
+    ectx.editor_session.update(|g| *g += 1);
+    ectx.notice.set(String::new());
+    ectx.invalid.set(None);
+    ectx.title.set(String::new());
+    ectx.slug.set(String::new());
+    ectx.slug_follows.set(true);
+    ectx.status.set("draft".to_owned());
+    ectx.featured.set(None);
+    ectx.current_id.set(None);
+    let schema = Schema::starter_kit();
+    if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
+        ectx.editor.get().load_doc(node);
+    }
+}
+
+/// Seed the fields every entry has from a loaded one; the slug follows the title
+/// only while the entry is unpublished and its slug is still the title's.
+pub(super) fn seed_common(
+    ectx: EditorCtx,
+    id: u64,
+    title: String,
+    slug: String,
+    status: String,
+    featured: Option<api::FeaturedMedia>,
+) {
+    ectx.invalid.set(None);
+    ectx.slug_follows
+        .set(editor_fields::follows_title(&status, &slug, &title));
+    ectx.title.set(title);
+    ectx.slug.set(slug);
+    ectx.status.set(status);
+    ectx.featured.set(featured);
+    ectx.current_id.set(Some(id));
+}
+
+/// Read the sheet back as `BlockTree` JSON. A document the bridge can't convert is
+/// shown as a Body error and gives `None`.
+pub(super) fn read_sheet(ectx: EditorCtx) -> Option<serde_json::Value> {
+    let node = ectx.editor.get().doc();
+    match bridge::node_to_block_tree_json(&node) {
+        Ok(tree) => Some(tree),
+        Err(e) => {
+            show_rejection(
+                ectx,
+                Some(EditorField::Body),
+                format!("Couldn't prepare the document to save: {e}"),
+            );
+            None
+        }
+    }
+}
+
+/// The slug as the author left it (compared after the save, see
+/// [`editor_fields::after_saved`]) and as sent: trimmed, and empty when the server
+/// should derive it from the title.
+pub(super) fn slug_to_send(ectx: EditorCtx) -> (String, String) {
+    let raw = ectx.slug.get();
+    let sent = raw.trim().to_owned();
+    (raw, sent)
+}
+
+/// A send is starting: the last error no longer applies.
+pub(super) fn start_sending(ectx: EditorCtx) {
+    ectx.notice.set(String::new());
+    ectx.invalid.set(None);
+    ectx.saving.set(true);
+}
+
+/// Show `message` in the banner and mark and focus `field`, if any.
+pub(super) fn show_rejection(ectx: EditorCtx, field: Option<EditorField>, message: String) {
+    if let Some(id) = editor_fields::reject(ectx.invalid, ectx.notice, field, message) {
+        focus_field(id);
+    }
+}
+
+/// Show a save the server refused, on the field it named.
+pub(super) fn show_server_rejection(ectx: EditorCtx, rejection: api::Rejection) {
+    let field = rejection.field.as_deref().and_then(EditorField::from_wire);
+    show_rejection(ectx, field, rejection.message);
+}
+
+/// A save landed on the entry still open: show the slug the server stored and
+/// stop following the title once it is published.
+pub(super) fn settle_slug(ectx: EditorCtx, sent_slug: &str, saved_slug: String, status: &str) {
+    editor_fields::after_saved(ectx.slug, ectx.slug_follows, sent_slug, saved_slug, status);
+}
+
+/// Stamp the "Saved" toast for a moment.
+pub(super) async fn flash_saved(ectx: EditorCtx) {
+    ectx.toast.set(true);
+    TimeoutFuture::new(1600).await;
+    ectx.toast.set(false);
+}
+
+/// Open the preview tab NOW, in the trusted click, so the pop-up blocker lets it
+/// through (an `open()` from an async continuation isn't user-initiated). It starts
+/// blank; [`steer_preview`] points it at the draft once the save lands.
+pub(super) fn open_preview_tab(ectx: EditorCtx) -> Option<web_sys::Window> {
+    let win =
+        web_sys::window().and_then(|w| w.open_with_url_and_target("", "_blank").ok().flatten());
+    if win.is_none() {
+        show_rejection(
+            ectx,
+            None,
+            "Couldn't open a preview tab — allow pop-ups for this site.".to_owned(),
+        );
+    }
+    win
+}
+
+/// Point the preview tab at the saved draft.
+pub(super) fn steer_preview(ectx: EditorCtx, win: &web_sys::Window, path: &str) {
+    if win.location().set_href(path).is_err() {
+        ectx.notice
+            .set("Saved, but couldn't open the preview.".to_owned());
+    }
+}
+
+/// Close the preview tab after a failed save, and route a 401 back to login.
+/// Returns the rejection to show, if there is one.
+pub(super) fn preview_failed(
+    ectx: EditorCtx,
+    win: &web_sys::Window,
+    error: api::SaveError,
+) -> Option<api::Rejection> {
+    let _ = win.close();
+    rejection_or_login(ectx, error)
+}
+
+/// A 401 routes back to login (`None`); any other failure is the rejection to show.
+pub(super) fn rejection_or_login(ectx: EditorCtx, error: api::SaveError) -> Option<api::Rejection> {
+    match error {
+        api::SaveError::Unauthorized => {
+            ectx.auth.session_expired();
+            None
+        }
+        api::SaveError::Rejected(rejection) => Some(rejection),
+    }
+}
+
+/// Show the editor view.
+pub(super) fn show_editor(ectx: EditorCtx) {
+    ectx.auth.view.set(View::Editor);
+}

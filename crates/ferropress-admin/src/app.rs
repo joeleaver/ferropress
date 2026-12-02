@@ -15,7 +15,6 @@ use std::collections::{HashMap, HashSet};
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
 use rinch::{Owner, current_owner, unowned};
-use rinch_editor_core::Schema;
 use rinch_web::{Editor, EditorHandle, TabBehavior, create_editor};
 use wasm_bindgen_futures::spawn_local;
 
@@ -25,20 +24,27 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 
 use crate::api::{self, LinkTarget, PostSummary, UserDto};
 
+mod editor_fields;
+mod editor_send;
 mod image_insert;
 mod link_popover;
 mod login;
 mod meta_fields;
 mod new_menu;
+mod page_editor;
+mod post_editor;
 mod select_options;
 mod tag_keys;
 mod term_form;
 mod terms_list;
 mod toolbar;
 
+use editor_fields::{EditorField, Invalid};
 use login::login_plate;
-use meta_fields::{page_meta_fields, status_field};
+use meta_fields::{featured_field, page_meta_fields, slug_field, status_field};
 use new_menu::new_menu_button;
+use page_editor::{PageMeta, new_page, open_page, preview_page, save_page};
+use post_editor::{new_post, open_post, preview_post, save_post};
 use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
 use term_form::{TERM_SLUG_FIELD_ID, term_fields};
 use terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_label, terms_list};
@@ -412,7 +418,7 @@ struct StagedTag {
     taxonomy: String,
     name: String,
     /// Set when a save's 400 named this exact chip (its slug clashes with a term
-    /// archive path — `posts.rs`'s inline-tag 409, SF13): renders `.chip--rejected`
+    /// archive path — `admin/posts/terms.rs`'s inline-tag 409, SF13): renders `.chip--rejected`
     /// in place, not a global notice plus indistinguishable chips.
     rejected: bool,
 }
@@ -612,18 +618,23 @@ struct TermsViewCtx {
     auth: AuthCtx,
 }
 
-/// The post editor's per-document signals, bundled so `open_post`/`new_post`/
-/// `save_post`/`preview_post` take ONE parameter instead of nine-plus loose ones
-/// (B5) — `terms` (the taxonomy half) rides along so every seed/save/reseed path
-/// naturally includes it rather than needing a parallel, easy-to-forget parameter.
-/// Not a `#[component]` prop, so (like `TermsCtx`) it needs no `Default`. Pages have
-/// no taxonomies, so `open_page`/`new_page`/`save_page`/`preview_page` keep their
-/// own existing individual-signal signatures.
+/// The editor's per-document signals, shared by posts and pages, bundled so the
+/// open/new/save/preview functions take ONE parameter instead of a dozen loose
+/// ones (B5). `terms` (the taxonomy half) rides along so every post seed/save/
+/// reseed path naturally includes it; a page leaves it alone and takes its own
+/// hierarchy fields as a [`PageMeta`]. Not a `#[component]` prop, so (like
+/// `TermsCtx`) it needs no `Default`.
 #[derive(Clone, Copy)]
 struct EditorCtx {
     editor: Signal<EditorHandle>,
+    /// Which kind of entry is open (the List and Editor are shared).
+    kind: Signal<EntityKind>,
     title: Signal<String>,
     slug: Signal<String>,
+    /// Whether the slug still follows the title (see [`editor_fields`]).
+    slug_follows: Signal<bool>,
+    /// The field the last failed save named, with its message.
+    invalid: Signal<Option<Invalid>>,
     status: Signal<String>,
     featured: Signal<Option<api::FeaturedMedia>>,
     current_id: Signal<Option<u64>>,
@@ -676,6 +687,8 @@ pub fn app() -> NodeHandle {
     let editor_session = Signal::new(0u64);
     let title = Signal::new(String::new());
     let slug = Signal::new(String::new());
+    let slug_follows = Signal::new(true);
+    let invalid = Signal::new(Option::<Invalid>::None);
     let status = Signal::new(String::new());
     // The post's featured image (Media id + thumbnail url), or None. Set on open,
     // cleared on new, echoed back on save to reconcile the `featured_media` relation.
@@ -687,6 +700,11 @@ pub fn app() -> NodeHandle {
     let parent = Signal::new(Option::<u64>::None);
     let menu_order = Signal::new(String::new());
     let template = Signal::new(String::new());
+    let page_meta = PageMeta {
+        parent,
+        menu_order,
+        template,
+    };
     let saving = Signal::new(false);
     let notice = Signal::new(String::new());
     let toast = Signal::new(false);
@@ -765,8 +783,11 @@ pub fn app() -> NodeHandle {
     };
     let editor_ctx = EditorCtx {
         editor,
+        kind,
         title,
         slug,
+        slug_follows,
+        invalid,
         status,
         featured,
         current_id,
@@ -889,10 +910,7 @@ pub fn app() -> NodeHandle {
                                 style: "width:auto",
                                 onclick: move || match kind.get() {
                                     EntityKind::Post => new_post(editor_ctx),
-                                    EntityKind::Page => new_page(
-                                        editor, kind, title, slug, status, featured, parent, menu_order, template,
-                                        current_id, editor_session, notice, auth,
-                                    ),
+                                    EntityKind::Page => new_page(editor_ctx, page_meta),
                                 },
                                 {move || match kind.get() {
                                     EntityKind::Post => "\u{002B} New post",
@@ -1048,7 +1066,7 @@ pub fn app() -> NodeHandle {
                                         style: row.indent,
                                         onclick: {
                                             let id = row.id;
-                                            move || open_page(id, editor, kind, title, slug, status, featured, parent, menu_order, template, current_id, editor_session, notice, auth)
+                                            move || open_page(id, editor_ctx, page_meta)
                                         },
                                         RowLead { url: row.featured_url.clone().unwrap_or_default() }
                                         span {
@@ -1105,10 +1123,7 @@ pub fn app() -> NodeHandle {
                                 title: "Save, then open this draft in the real theme (new tab)",
                                 onclick: move || match kind.get() {
                                     EntityKind::Post => preview_post(editor_ctx),
-                                    EntityKind::Page => preview_page(
-                                        editor, current_id, editor_session, title, slug, status, featured,
-                                        parent, menu_order, template, saving, notice, auth,
-                                    ),
+                                    EntityKind::Page => preview_page(editor_ctx, page_meta),
                                 },
                                 "Preview"
                             }
@@ -1117,10 +1132,7 @@ pub fn app() -> NodeHandle {
                                 style: "width:auto",
                                 onclick: move || match kind.get() {
                                     EntityKind::Post => save_post(editor_ctx),
-                                    EntityKind::Page => save_page(
-                                        editor, current_id, editor_session, title, slug, status, featured,
-                                        parent, menu_order, template, saving, notice, toast, auth,
-                                    ),
+                                    EntityKind::Page => save_page(editor_ctx, page_meta),
                                 },
                                 {move || if saving.get() { "Saving\u{2026}" } else { "Save" }}
                             }
@@ -1128,49 +1140,12 @@ pub fn app() -> NodeHandle {
                     }
                     div { class: "wrap",
                         div { class: "editor__meta",
-                            div { class: "metaitem",
-                                label { r#for: "fp-post-slug", "Slug" }
-                                span { class: "slugbox",
-                                    span { class: "slugbox__host", "/" }
-                                    // A plain input, not a rinch `TextInput`: the "/" prefix
-                                    // sits inside the field's box, which `TextInput` has no
-                                    // slot for. Controlled: the reactive `value` reflects an
-                                    // `open_post`/`new_post` load and is caret-safe (rinch
-                                    // writes the DOM property only when it differs).
-                                    input {
-                                        id: "fp-post-slug",
-                                        value: {move || slug.get()},
-                                        spellcheck: "false",
-                                        oninput: move |v: String| slug.set(v),
-                                    }
-                                }
-                            }
-                            {status_field(__scope, status)}
-                            div { class: "metaitem",
-                                label { "Featured image" }
-                                // Native `if let`/`else` is reactive (tracks `featured`):
-                                // show the thumbnail + Remove when set, else the picker
-                                // button. No public display yet (no theme) — stored for it.
-                                if let Some(f) = featured.get() {
-                                    div { class: "featured",
-                                        img { class: "featured__thumb", src: f.url, alt: "" }
-                                        button {
-                                            class: "btn btn--quiet", style: "width:auto",
-                                            onclick: move || featured.set(None),
-                                            "Remove"
-                                        }
-                                    }
-                                } else {
-                                    button {
-                                        class: "btn btn--quiet", style: "width:auto",
-                                        onclick: move || set_featured_via_picker(featured, editor_session, notice, auth),
-                                        "Set featured image"
-                                    }
-                                }
-                            }
+                            {slug_field(__scope, editor_ctx)}
+                            {status_field(__scope, editor_ctx)}
+                            {featured_field(__scope, editor_ctx)}
                             // ── Page-only hierarchy meta (hidden while editing a Post) ──
                             if matches!(kind.get(), EntityKind::Page) {
-                                {page_meta_fields(__scope, page_list, current_id, parent, templates, template, menu_order)}
+                                {page_meta_fields(__scope, editor_ctx, page_meta, page_list, templates)}
                             }
                         }
                         if !notice.get().is_empty() {
@@ -1181,12 +1156,12 @@ pub fn app() -> NodeHandle {
                             // taxonomy error states (B10b's "category/tag no
                             // longer exists" and the inline-tag archive-path
                             // 409) plus B8's buffer-validation message.
-                            div { class: "editor__error", role: "alert", {move || notice.get()} }
+                            div { class: "editor__error", id: editor_fields::ERROR_BANNER_ID, role: "alert", {move || notice.get()} }
                         }
                         {editor_toolbar(__scope, editor, editor_session, notice, auth)}
                         if matches!(kind.get(), EntityKind::Post) {
                             div { class: "editor__body",
-                                div { class: "sheet",
+                                div { class: {move || editor_fields::field_class(invalid, notice, EditorField::Body, "sheet")},
                                     div { class: "sheet__inner",
                                         // The sheet's headline, not a form field: a plain
                                         // input styled as the title (no label chrome).
@@ -1196,12 +1171,12 @@ pub fn app() -> NodeHandle {
                                             value: {move || title.get()},
                                             placeholder: "Untitled",
                                             spellcheck: "false",
-                                            oninput: move |v: String| title.set(v),
+                                            oninput: move |v: String| editor_fields::retitle(title, slug, slug_follows, v),
                                         }
                                         Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
                                     }
                                 }
-                                div { class: "editor__below",
+                                div { class: {move || editor_fields::field_class(invalid, notice, EditorField::Terms, "editor__below")},
                                     // C15/B7/Q5: ONE shared live region for every
                                     // chip/checkbox/tag action across BOTH taxonomy
                                     // panels (never per-panel — an action only ever
@@ -1230,7 +1205,7 @@ pub fn app() -> NodeHandle {
                                 }
                             }
                         } else {
-                            div { class: "sheet",
+                            div { class: {move || editor_fields::field_class(invalid, notice, EditorField::Body, "sheet")},
                                 div { class: "sheet__inner",
                                     // The title is the headline set on the sheet (per the
                                     // mockup). Controlled like the slug field: the reactive
@@ -1244,7 +1219,7 @@ pub fn app() -> NodeHandle {
                                         value: {move || title.get()},
                                         placeholder: "Untitled",
                                         spellcheck: "false",
-                                        oninput: move |v: String| title.set(v),
+                                        oninput: move |v: String| editor_fields::retitle(title, slug, slug_follows, v),
                                     }
                                     Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
                                 }
@@ -3652,77 +3627,6 @@ fn upload_via_picker(
     input.click();
 }
 
-/// Open a post in the editor: fetch it, populate the meta fields, bridge its
-/// `BlockTree` into the editor, then switch to the editor view. A bridge failure
-/// loads an EMPTY document and surfaces a warning rather than corrupting content.
-#[allow(clippy::too_many_arguments)]
-fn open_post(id: u64, ectx: EditorCtx) {
-    let EditorCtx {
-        editor,
-        title,
-        slug,
-        status,
-        featured,
-        current_id,
-        editor_session,
-        terms,
-        notice,
-        auth,
-        ..
-    } = ectx;
-    notice.set(String::new());
-    load_vocab(terms, auth);
-    // B5: bump the OPEN generation SYNCHRONOUSLY, before the fetch even starts — a
-    // second rapid click (a different post, or "New post") must invalidate this
-    // fetch's eventual arrival by generation, not just race it. `editor_session`
-    // already serves this role for save/preview; opens get the identical guard here
-    // for the first time.
-    editor_session.update(|g| *g += 1);
-    let open_gen = editor_session.get();
-    spawn_local(async move {
-        match api::get_post(id).await {
-            Ok(detail) => {
-                // A newer open (or a save that landed and moved the generation)
-                // superseded this one while it was in flight: drop it entirely
-                // rather than writing a stale document's fields over the current one.
-                if editor_session.get() != open_gen {
-                    return;
-                }
-                // Every field lands in this SAME synchronous block (no `.await`
-                // between them) — an observer can never see e.g. the new title with
-                // the old terms, or vice versa (B5's atomic-seed requirement).
-                title.set(detail.title);
-                slug.set(detail.slug);
-                status.set(detail.status);
-                featured.set(detail.featured_media);
-                current_id.set(Some(detail.id));
-                seed_terms(terms, &detail.terms);
-
-                let schema = Schema::starter_kit();
-                let handle = editor.get();
-                match bridge::block_tree_json_to_node(&schema, &detail.block_tree) {
-                    Ok(node) => handle.load_doc(node),
-                    Err(e) => {
-                        if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
-                            handle.load_doc(node);
-                        }
-                        notice.set(format!(
-                            "This post uses content the editor couldn't load ({e}). Saving will overwrite it."
-                        ));
-                    }
-                }
-                auth.view.set(View::Editor);
-            }
-            Err(api::ApiError::Unauthorized) => auth.session_expired(),
-            Err(api::ApiError::Message(e)) => {
-                if editor_session.get() == open_gen {
-                    notice.set(format!("Couldn't open that post: {e}"));
-                }
-            }
-        }
-    });
-}
-
 /// Reset `terms`' per-document assignment half from an authoritative term list — the
 /// SAME seeding [`open_post`] uses on load and [`new_post`] uses to go blank
 /// (`terms: &[]`). Clears every staged/filter/buffer/suggestion signal too: none of
@@ -3775,761 +3679,6 @@ fn seed_terms(terms: TermsCtx, seed: &[api::TermRefDto]) {
     // wrong post. Bumping here — on every document switch, not just every
     // keystroke — invalidates any such in-flight fetch immediately.
     terms.suggest_gen.update(|g| *g += 1);
-}
-
-/// Open a page in the editor: fetch it, populate the meta fields (including the
-/// hierarchy controls), bridge its `BlockTree` into the editor, set the entity kind to
-/// Page, then switch to the editor. Mirrors [`open_post`]; a bridge failure loads an
-/// EMPTY document + a warning rather than corrupting content.
-#[allow(clippy::too_many_arguments)]
-fn open_page(
-    id: u64,
-    editor: Signal<EditorHandle>,
-    kind: Signal<EntityKind>,
-    title: Signal<String>,
-    slug: Signal<String>,
-    status: Signal<String>,
-    featured: Signal<Option<api::FeaturedMedia>>,
-    parent: Signal<Option<u64>>,
-    menu_order: Signal<String>,
-    template: Signal<String>,
-    current_id: Signal<Option<u64>>,
-    editor_session: Signal<u64>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    notice.set(String::new());
-    spawn_local(async move {
-        match api::get_page(id).await {
-            Ok(detail) => {
-                // A new document takes over the shared editor: bump the session so an
-                // in-flight save can no longer write back its id here.
-                editor_session.update(|g| *g += 1);
-                title.set(detail.title);
-                slug.set(detail.slug);
-                status.set(detail.status);
-                featured.set(detail.featured_media);
-                parent.set(detail.parent);
-                menu_order.set(detail.menu_order.to_string());
-                template.set(detail.template.unwrap_or_default());
-                current_id.set(Some(detail.id));
-                kind.set(EntityKind::Page);
-
-                let schema = Schema::starter_kit();
-                let handle = editor.get();
-                match bridge::block_tree_json_to_node(&schema, &detail.block_tree) {
-                    Ok(node) => handle.load_doc(node),
-                    Err(e) => {
-                        if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
-                            handle.load_doc(node);
-                        }
-                        notice.set(format!(
-                            "This page uses content the editor couldn't load ({e}). Saving will overwrite it."
-                        ));
-                    }
-                }
-                auth.view.set(View::Editor);
-            }
-            Err(api::ApiError::Unauthorized) => auth.session_expired(),
-            Err(api::ApiError::Message(e)) => notice.set(format!("Couldn't open that page: {e}")),
-        }
-    });
-}
-
-/// Read the editor document back, bridge it to `BlockTree` JSON, and validate the
-/// slug — everything a Save or Preview needs from the sheet before hitting the
-/// network. Returns `(block_tree, slug)` or a ready-to-show error message. Shared by
-/// [`save_post`] and [`preview_post`] so the two stay in lockstep.
-fn prepared_doc(
-    editor: Signal<EditorHandle>,
-    slug: Signal<String>,
-) -> Result<(serde_json::Value, String), String> {
-    let node = editor.get().doc();
-    let block_tree = bridge::node_to_block_tree_json(&node)
-        .map_err(|e| format!("Couldn't prepare the document to save: {e}"))?;
-    let slug_val = slug.get().trim().to_owned();
-    if slug_val.is_empty() {
-        return Err("The slug can't be empty.".to_owned());
-    }
-    Ok((block_tree, slug_val))
-}
-
-/// Persist the prepared document: CREATE (`POST`) when there is no id yet, else
-/// UPDATE (`PUT`) in place. Returns the effective post id (freshly assigned on
-/// create) AND the post's AUTHORITATIVE terms after the server's reconcile (SF4),
-/// for the caller's B6 reseed. `terms` follows the SF1 dirty-send contract
-/// ([`api::dirty_terms`] — `None` = leave unchanged, `Some(v)` = set-reconcile,
-/// including the deliberate `Some(vec![])` "clear everything"); `new_terms` is
-/// additive on top of it. The one create-vs-update decision, shared by
-/// [`save_post`] and [`preview_post`]; the stale-session guard + `current_id`
-/// writeback stay with the callers, which differ in what they do on success (toast
-/// vs. steer the tab).
-#[allow(clippy::too_many_arguments)]
-async fn persist_post(
-    existing: Option<u64>,
-    title: String,
-    slug: String,
-    status: String,
-    block_tree: serde_json::Value,
-    featured: Option<u64>,
-    terms: Option<Vec<u64>>,
-    new_terms: Option<Vec<api::NewTermRequest>>,
-) -> Result<(u64, Vec<api::TermRefDto>), api::ApiError> {
-    match existing {
-        Some(id) => api::save_post(
-            id,
-            &api::SaveRequest {
-                title,
-                slug,
-                status,
-                block_tree,
-                featured_media: featured,
-                terms,
-                new_terms,
-            },
-        )
-        .await
-        .map(|resp| (resp.id, resp.terms)),
-        None => api::create_post(&api::CreateRequest {
-            title,
-            slug,
-            status,
-            block_tree,
-            featured_media: featured,
-            terms,
-            new_terms,
-        })
-        .await
-        .map(|resp| (resp.id, resp.terms)),
-    }
-}
-
-/// CREATE (`POST`) or UPDATE (`PUT`) a page, mirroring [`persist_post`] with the
-/// hierarchy fields. Returns the effective page id (freshly assigned on create).
-#[allow(clippy::too_many_arguments)]
-async fn persist_page(
-    existing: Option<u64>,
-    title: String,
-    slug: String,
-    status: String,
-    block_tree: serde_json::Value,
-    featured: Option<u64>,
-    parent: Option<u64>,
-    menu_order: i32,
-    template: Option<String>,
-) -> Result<u64, api::ApiError> {
-    match existing {
-        Some(id) => api::save_page(
-            id,
-            &api::SavePageRequest {
-                title,
-                slug,
-                status,
-                block_tree,
-                featured_media: featured,
-                parent,
-                menu_order,
-                template,
-            },
-        )
-        .await
-        .map(|()| id),
-        None => {
-            api::create_page(&api::CreatePageRequest {
-                title,
-                slug,
-                status,
-                block_tree,
-                featured_media: featured,
-                parent,
-                menu_order,
-                template,
-            })
-            .await
-        }
-    }
-}
-
-/// Persist the current editor document. A post with no id yet (a fresh "New post") is
-/// CREATED and its assigned id captured into `current_id` so the next save UPDATES it
-/// in place. Surfaces the server's 400/409 message; stamps a "Saved" toast on success.
-#[allow(clippy::too_many_arguments)]
-fn save_post(ectx: EditorCtx) {
-    let EditorCtx {
-        editor,
-        title,
-        slug,
-        status,
-        featured,
-        current_id,
-        editor_session,
-        terms,
-        saving,
-        notice,
-        toast,
-        auth,
-    } = ectx;
-    if saving.get() {
-        return;
-    }
-
-    let (block_tree, slug_val) = match prepared_doc(editor, slug) {
-        Ok(v) => v,
-        Err(msg) => {
-            notice.set(msg);
-            return;
-        }
-    };
-    // B8: an uncommitted tag buffer must never be silently dropped by a save — it
-    // is committed through the SAME path as Enter, synchronously, before the
-    // payload is even built. A buffer that fails local validation BLOCKS the save
-    // (an inline message) rather than being swallowed, which would otherwise 400
-    // the WHOLE save (title/body/status included) via the server's own reserved-
-    // slug/empty-name checks — this surfaces the same problem before the network
-    // round trip, attributed to the actual field at fault.
-    if let Err(msg) = commit_buffers_for_save(terms) {
-        notice.set(msg);
-        return;
-    }
-
-    notice.set(String::new());
-    saving.set(true);
-    let title_val = title.get();
-    let status_val = status.get();
-    let featured_val = featured.get().map(|f| f.id);
-    let existing = current_id.get();
-    // SF1 dirty-send: only send a `terms` field when the live selection actually
-    // differs from the last-known-persisted snapshot — an untouched panel must
-    // never clear (or even touch) a post's categories/tags on a body-only save.
-    let current_ids: Vec<u64> = terms.selected_ids.get().into_iter().collect();
-    let snapshot_ids = terms.terms_snapshot.get();
-    let terms_arg = api::dirty_terms(&current_ids, &snapshot_ids);
-    let sent_staged = terms.staged.get();
-    let new_terms_arg = if sent_staged.is_empty() {
-        None
-    } else {
-        Some(
-            sent_staged
-                .iter()
-                .map(|s| api::NewTermRequest {
-                    taxonomy: s.taxonomy.clone(),
-                    name: s.name.clone(),
-                })
-                .collect(),
-        )
-    };
-    // The document this save belongs to (editor_session) AND whether the live
-    // assignment moves again while the request is in flight (terms_gen) — B6's two
-    // independent staleness axes. A DIFFERENT document supersedes everything; the
-    // SAME document with a later assignment edit merges instead of overwriting.
-    let save_gen = editor_session.get();
-    let terms_gen_at_send = terms.terms_gen.get();
-    spawn_local(async move {
-        let result = persist_post(
-            existing,
-            title_val,
-            slug_val,
-            status_val,
-            block_tree,
-            featured_val,
-            terms_arg,
-            new_terms_arg,
-        )
-        .await;
-        let stale = editor_session.get() != save_gen;
-        let terms_gen_moved = terms.terms_gen.get() != terms_gen_at_send;
-        saving.set(false);
-        match result {
-            Ok((id, resp_terms)) => {
-                if stale {
-                    return;
-                }
-                if existing.is_none() {
-                    current_id.set(Some(id));
-                }
-                reseed_terms(terms, terms_gen_moved, &sent_staged, &resp_terms);
-                toast.set(true);
-                TimeoutFuture::new(1600).await;
-                toast.set(false);
-            }
-            Err(api::ApiError::Unauthorized) => auth.session_expired(),
-            Err(api::ApiError::Message(e)) => {
-                if stale {
-                    return;
-                }
-                // C10/Q3(c): snapshot the vocab BEFORE `invalidate_vocab`
-                // blanks it below — `multiple_cap_message` needs the
-                // taxonomy's real label to build human copy, and by the time
-                // the fallback arm ran this otherwise reads an empty Vec.
-                let taxonomies_snapshot = terms.taxonomies.get();
-                // SF17: every failed save invalidates the vocab, regardless of
-                // WHY it failed — `apply_terms` mutates one tag at a time, so a
-                // partial failure can leave an earlier tag created-but-
-                // unassigned; the next load must show the truth. `taxonomies`
-                // is the SAME signal `TaxonomyPanel`'s own `for tax in
-                // terms.taxonomies.get()` renders from (Q2's one-cache
-                // design) — clearing it with nothing to refill it made the
-                // WHOLE Categories/Tags UI vanish for the rest of the editing
-                // session (caught live: it never came back even after a
-                // successful retry save). `load_vocab` is the one function
-                // that refills `taxonomies` and `hierarchical_terms`
-                // together, so fire it right back up.
-                invalidate_vocab(terms);
-                load_vocab(terms, auth);
-                // B10(b): a term deleted elsewhere between load and save hard-400s
-                // the WHOLE save. Recognize that one shape, silently drop the
-                // offending id from the live selection so the SAME Save button
-                // just works on the next click — never an automatic retry, and
-                // never a preventative prune of `selected_ids` against the
-                // vocabulary otherwise (B10c forbids that as its own silent-unlink
-                // path).
-                match missing_term_id(&e) {
-                    Some(missing_id) => {
-                        terms.selected_ids.update(|s| {
-                            s.remove(&missing_id);
-                        });
-                        terms.sidecar.update(|m| {
-                            m.remove(&missing_id);
-                        });
-                        terms.terms_gen.update(|g| *g += 1);
-                        terms.missing_term_notice.set(Some(missing_id));
-                        notice.set(
-                            "One of this post's categories/tags no longer exists, so nothing was saved. It's been removed here \u{2014} click Save again."
-                                .to_string(),
-                        );
-                    }
-                    // SF13: distinct from the missing-id shape above — this
-                    // one names a SLUG (an inline tag whose archive path
-                    // collided), so it maps back to the ONE offending staged
-                    // chip instead of a global message next to every chip.
-                    None => {
-                        mark_rejected_staged_tag(terms, &e);
-                        // C10/Q3(c): translate the multiple=false cap 400
-                        // into human copy — an author must never see the raw
-                        // server string. Falls through to the verbatim
-                        // message (unchanged, pre-existing behavior) for
-                        // every OTHER unrecognized shape.
-                        match multiple_cap_message(&e, &taxonomies_snapshot) {
-                            Some(human) => notice.set(human),
-                            None => notice.set(e),
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
-
-/// Persist the current page (create-or-update). Mirrors [`save_post`] with the
-/// hierarchy fields read from the Page-only signals: `menu_order` is parsed from its
-/// string input and an empty `template` maps to the default (None). Surfaces the
-/// server's 400/409 message (bad slug/parent/template, cycle, path clash); stamps the
-/// "Saved" toast; the stale-generation guard matches [`save_post`].
-#[allow(clippy::too_many_arguments)]
-fn save_page(
-    editor: Signal<EditorHandle>,
-    current_id: Signal<Option<u64>>,
-    editor_session: Signal<u64>,
-    title: Signal<String>,
-    slug: Signal<String>,
-    status: Signal<String>,
-    featured: Signal<Option<api::FeaturedMedia>>,
-    parent: Signal<Option<u64>>,
-    menu_order: Signal<String>,
-    template: Signal<String>,
-    saving: Signal<bool>,
-    notice: Signal<String>,
-    toast: Signal<bool>,
-    auth: AuthCtx,
-) {
-    if saving.get() {
-        return;
-    }
-
-    let (block_tree, slug_val) = match prepared_doc(editor, slug) {
-        Ok(v) => v,
-        Err(msg) => {
-            notice.set(msg);
-            return;
-        }
-    };
-
-    notice.set(String::new());
-    saving.set(true);
-    let title_val = title.get();
-    let status_val = status.get();
-    let featured_val = featured.get().map(|f| f.id);
-    let parent_val = parent.get();
-    let menu_order_val = parse_menu_order(&menu_order.get());
-    let template_val = template_arg(&template.get());
-    let existing = current_id.get();
-    let save_gen = editor_session.get();
-    spawn_local(async move {
-        let result = persist_page(
-            existing,
-            title_val,
-            slug_val,
-            status_val,
-            block_tree,
-            featured_val,
-            parent_val,
-            menu_order_val,
-            template_val,
-        )
-        .await;
-        let stale = editor_session.get() != save_gen;
-        saving.set(false);
-        match result {
-            Ok(id) => {
-                if stale {
-                    return;
-                }
-                if existing.is_none() {
-                    current_id.set(Some(id));
-                }
-                toast.set(true);
-                TimeoutFuture::new(1600).await;
-                toast.set(false);
-            }
-            Err(api::ApiError::Unauthorized) => auth.session_expired(),
-            Err(api::ApiError::Message(e)) => {
-                if !stale {
-                    notice.set(e);
-                }
-            }
-        }
-    });
-}
-
-/// Preview the current draft in the real public theme (WordPress-style, new tab).
-///
-/// The preview route renders the STORED object, so the current sheet is persisted
-/// first (exactly like [`save_post`]) — a preview must reflect what the author sees,
-/// never a stale copy. To dodge the pop-up blocker (an `open()` from an async
-/// continuation is not treated as user-initiated), the tab is opened **synchronously**
-/// in this click gesture and left blank, then steered to `/admin/preview/{id}` once
-/// the save lands. On a stale save (the editor moved on) or an error, the blank tab is
-/// closed and the editor shows the message.
-fn preview_post(ectx: EditorCtx) {
-    let EditorCtx {
-        editor,
-        title,
-        slug,
-        status,
-        featured,
-        current_id,
-        editor_session,
-        terms,
-        saving,
-        notice,
-        auth,
-        ..
-    } = ectx;
-    if saving.get() {
-        return;
-    }
-
-    let (block_tree, slug_val) = match prepared_doc(editor, slug) {
-        Ok(v) => v,
-        Err(msg) => {
-            notice.set(msg);
-            return;
-        }
-    };
-    // B8/SF4: Preview shares Save's contract exactly — the same buffer-commit
-    // (WYSIWYP: a chip typed but not yet committed must be in the preview too, or
-    // the tab would render a document the panel doesn't yet show as saved).
-    if let Err(msg) = commit_buffers_for_save(terms) {
-        notice.set(msg);
-        return;
-    }
-
-    // Open the tab NOW, in the trusted click, so it isn't blocked as a non-user
-    // pop-up. It starts blank; we point it at the rendered draft after the save below.
-    let Some(win) =
-        web_sys::window().and_then(|w| w.open_with_url_and_target("", "_blank").ok().flatten())
-    else {
-        notice.set("Couldn't open a preview tab — allow pop-ups for this site.".to_owned());
-        return;
-    };
-
-    notice.set(String::new());
-    saving.set(true);
-    let title_val = title.get();
-    let status_val = status.get();
-    let featured_val = featured.get().map(|f| f.id);
-    let existing = current_id.get();
-    let current_ids: Vec<u64> = terms.selected_ids.get().into_iter().collect();
-    let snapshot_ids = terms.terms_snapshot.get();
-    let terms_arg = api::dirty_terms(&current_ids, &snapshot_ids);
-    let sent_staged = terms.staged.get();
-    let new_terms_arg = if sent_staged.is_empty() {
-        None
-    } else {
-        Some(
-            sent_staged
-                .iter()
-                .map(|s| api::NewTermRequest {
-                    taxonomy: s.taxonomy.clone(),
-                    name: s.name.clone(),
-                })
-                .collect(),
-        )
-    };
-    let save_gen = editor_session.get();
-    let terms_gen_at_send = terms.terms_gen.get();
-    spawn_local(async move {
-        let result = persist_post(
-            existing,
-            title_val,
-            slug_val,
-            status_val,
-            block_tree,
-            featured_val,
-            terms_arg,
-            new_terms_arg,
-        )
-        .await;
-        let stale = editor_session.get() != save_gen;
-        let terms_gen_moved = terms.terms_gen.get() != terms_gen_at_send;
-        saving.set(false);
-        match result {
-            Ok((id, resp_terms)) => {
-                if stale {
-                    // The editor switched documents mid-flight: the save landed, but
-                    // steering the tab into what is now a different post would mislead.
-                    let _ = win.close();
-                    return;
-                }
-                if existing.is_none() {
-                    current_id.set(Some(id));
-                }
-                reseed_terms(terms, terms_gen_moved, &sent_staged, &resp_terms);
-                if win
-                    .location()
-                    .set_href(&format!("/admin/preview/{id}"))
-                    .is_err()
-                {
-                    notice.set("Saved, but couldn't open the preview.".to_owned());
-                }
-            }
-            Err(api::ApiError::Unauthorized) => {
-                let _ = win.close();
-                auth.session_expired();
-            }
-            Err(api::ApiError::Message(e)) => {
-                let _ = win.close();
-                if stale {
-                    return;
-                }
-                // C10 — snapshot BEFORE invalidate, see the identical note in `save_post`.
-                let taxonomies_snapshot = terms.taxonomies.get();
-                // SF17 — see the identical note in `save_post`.
-                invalidate_vocab(terms);
-                load_vocab(terms, auth);
-                match missing_term_id(&e) {
-                    Some(missing_id) => {
-                        terms.selected_ids.update(|s| {
-                            s.remove(&missing_id);
-                        });
-                        terms.sidecar.update(|m| {
-                            m.remove(&missing_id);
-                        });
-                        terms.terms_gen.update(|g| *g += 1);
-                        terms.missing_term_notice.set(Some(missing_id));
-                        notice.set(
-                            "One of this post's categories/tags no longer exists, so nothing was saved. It's been removed here \u{2014} click Preview again."
-                                .to_string(),
-                        );
-                    }
-                    None => {
-                        mark_rejected_staged_tag(terms, &e);
-                        // C10 — see the identical note in `save_post`.
-                        match multiple_cap_message(&e, &taxonomies_snapshot) {
-                            Some(human) => notice.set(human),
-                            None => notice.set(e),
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
-
-/// Preview the current page draft in the real public theme (new tab). Mirrors
-/// [`preview_post`] — persist first (via [`persist_page`]), open the tab synchronously
-/// in the click gesture to dodge the pop-up blocker — but steers the tab to the page
-/// preview route `/admin/preview/page/{id}`.
-#[allow(clippy::too_many_arguments)]
-fn preview_page(
-    editor: Signal<EditorHandle>,
-    current_id: Signal<Option<u64>>,
-    editor_session: Signal<u64>,
-    title: Signal<String>,
-    slug: Signal<String>,
-    status: Signal<String>,
-    featured: Signal<Option<api::FeaturedMedia>>,
-    parent: Signal<Option<u64>>,
-    menu_order: Signal<String>,
-    template: Signal<String>,
-    saving: Signal<bool>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    if saving.get() {
-        return;
-    }
-
-    let (block_tree, slug_val) = match prepared_doc(editor, slug) {
-        Ok(v) => v,
-        Err(msg) => {
-            notice.set(msg);
-            return;
-        }
-    };
-
-    let Some(win) =
-        web_sys::window().and_then(|w| w.open_with_url_and_target("", "_blank").ok().flatten())
-    else {
-        notice.set("Couldn't open a preview tab — allow pop-ups for this site.".to_owned());
-        return;
-    };
-
-    notice.set(String::new());
-    saving.set(true);
-    let title_val = title.get();
-    let status_val = status.get();
-    let featured_val = featured.get().map(|f| f.id);
-    let parent_val = parent.get();
-    let menu_order_val = parse_menu_order(&menu_order.get());
-    let template_val = template_arg(&template.get());
-    let existing = current_id.get();
-    let save_gen = editor_session.get();
-    spawn_local(async move {
-        let result = persist_page(
-            existing,
-            title_val,
-            slug_val,
-            status_val,
-            block_tree,
-            featured_val,
-            parent_val,
-            menu_order_val,
-            template_val,
-        )
-        .await;
-        let stale = editor_session.get() != save_gen;
-        saving.set(false);
-        match result {
-            Ok(id) => {
-                if stale {
-                    let _ = win.close();
-                    return;
-                }
-                if existing.is_none() {
-                    current_id.set(Some(id));
-                }
-                if win
-                    .location()
-                    .set_href(&format!("/admin/preview/page/{id}"))
-                    .is_err()
-                {
-                    notice.set("Saved, but couldn't open the preview.".to_owned());
-                }
-            }
-            Err(api::ApiError::Unauthorized) => {
-                let _ = win.close();
-                auth.session_expired();
-            }
-            Err(api::ApiError::Message(e)) => {
-                let _ = win.close();
-                if !stale {
-                    notice.set(e);
-                }
-            }
-        }
-    });
-}
-
-/// Start a brand-new post: reset the editor meta to a blank Draft, clear the shared
-/// editor to an empty document, and switch to the editor view. `current_id` is set
-/// to `None` so the first Save creates the post (see [`save_post`]). The signals are
-/// set BEFORE the view switch so the uncontrolled title/slug inputs read the blank
-/// values at arm-build.
-fn new_post(ectx: EditorCtx) {
-    let EditorCtx {
-        editor,
-        title,
-        slug,
-        status,
-        featured,
-        current_id,
-        editor_session,
-        terms,
-        notice,
-        auth,
-        ..
-    } = ectx;
-    // A fresh document takes over the shared editor: bump the session so any
-    // still-in-flight save/open can no longer write its result back into this
-    // blank post (the same generation guard `open_post` uses).
-    editor_session.update(|g| *g += 1);
-    notice.set(String::new());
-    load_vocab(terms, auth);
-    title.set(String::new());
-    slug.set(String::new());
-    status.set("draft".to_owned());
-    featured.set(None);
-    current_id.set(None);
-    seed_terms(terms, &[]);
-
-    // Clear whatever the shared editor held from a previously opened post.
-    let schema = Schema::starter_kit();
-    let handle = editor.get();
-    if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
-        handle.load_doc(node);
-    }
-    auth.view.set(View::Editor);
-}
-
-/// Start a brand-new page: reset the editor meta to a blank top-level Draft, clear the
-/// shared editor, set the entity kind to Page, and switch to the editor. Mirrors
-/// [`new_post`] plus the hierarchy defaults (no parent, order 0, default template);
-/// `current_id` is `None` so the first Save creates the page.
-#[allow(clippy::too_many_arguments)]
-fn new_page(
-    editor: Signal<EditorHandle>,
-    kind: Signal<EntityKind>,
-    title: Signal<String>,
-    slug: Signal<String>,
-    status: Signal<String>,
-    featured: Signal<Option<api::FeaturedMedia>>,
-    parent: Signal<Option<u64>>,
-    menu_order: Signal<String>,
-    template: Signal<String>,
-    current_id: Signal<Option<u64>>,
-    editor_session: Signal<u64>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    editor_session.update(|g| *g += 1);
-    notice.set(String::new());
-    title.set(String::new());
-    slug.set(String::new());
-    status.set("draft".to_owned());
-    featured.set(None);
-    parent.set(None);
-    menu_order.set("0".to_owned());
-    template.set(String::new());
-    current_id.set(None);
-    kind.set(EntityKind::Page);
-
-    let schema = Schema::starter_kit();
-    let handle = editor.get();
-    if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
-        handle.load_doc(node);
-    }
-    auth.view.set(View::Editor);
 }
 
 /// Upload an image and set it as the post's featured image (no editor insert).
@@ -4590,39 +3739,6 @@ fn masthead_title(title: &str) -> String {
         "Untitled".to_owned()
     } else {
         title.to_owned()
-    }
-}
-
-fn empty_tree() -> serde_json::Value {
-    serde_json::json!({ "schema_version": 1, "blocks": [] })
-}
-
-/// Parse the Order field (WP `menu_order`) leniently: an empty field is 0 (the default),
-/// an out-of-range integer saturates to the `i32` bound, and a decimal is truncated — so a
-/// mistyped `10.5` or an over-long number is honored near its intent instead of silently
-/// collapsing to 0 (which would jump the page to the front of its siblings). Genuine
-/// garbage still falls back to 0.
-fn parse_menu_order(value: &str) -> i32 {
-    let t = value.trim();
-    if t.is_empty() {
-        return 0;
-    }
-    if let Ok(n) = t.parse::<i64>() {
-        return n.clamp(i32::MIN as i64, i32::MAX as i64) as i32;
-    }
-    // A float parse lets a decimal truncate (and saturate) rather than collapse to 0.
-    t.parse::<f64>().map(|f| f as i32).unwrap_or(0)
-}
-
-/// Map the Template signal's string to the save request's `Option`: an empty string is
-/// the default template (None); any other value is sent as-is (the server validates it
-/// against the theme's registered templates).
-fn template_arg(value: &str) -> Option<String> {
-    let v = value.trim();
-    if v.is_empty() {
-        None
-    } else {
-        Some(v.to_owned())
     }
 }
 
