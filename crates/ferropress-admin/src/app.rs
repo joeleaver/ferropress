@@ -33,6 +33,7 @@ mod new_menu;
 mod select_options;
 mod tag_keys;
 mod term_form;
+mod terms_list;
 mod toolbar;
 
 use login::login_plate;
@@ -40,6 +41,7 @@ use meta_fields::{page_meta_fields, status_field};
 use new_menu::new_menu_button;
 use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
 use term_form::{TERM_SLUG_FIELD_ID, term_fields};
+use terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_label, terms_list};
 use toolbar::editor_toolbar;
 
 /// Which of the three views is showing. `Boot` is the transient initial state while
@@ -1600,103 +1602,8 @@ pub fn app() -> NodeHandle {
                     }
                 },
 
-                // ── TAXONOMY MANAGEMENT (THE VOCABULARY) — Inc 3 S3 ─────────────
-                // Mirrors View::Menus (SF14d): "← Posts" back button, `masthead__here`
-                // naming the active taxonomy, a Posts/Pages-toggle-style switcher pair,
-                // and a primary "+ New {singular}" button. Every visible string comes
-                // from `TaxonomyDto.label` — never the literal "Term"/"Terms" (SF14e).
-                View::Terms => div {
-                    header { class: "masthead",
-                        div { class: "ruler" }
-                        div { class: "masthead__bar",
-                            button {
-                                class: "btn btn--quiet",
-                                onclick: move || { terms_view.notice.set(String::new()); terms_view.view.set(View::List); },
-                                "\u{2190} Posts"
-                            }
-                            span { class: "masthead__sep", "\u{00B7}" }
-                            span { class: "masthead__here",
-                                {move || taxonomy_label(&terms_view.terms.taxonomies.get(), &terms_view.active_taxonomy.get())}
-                            }
-                            span { class: "masthead__spacer" }
-                            // One quiet button per OTHER taxonomy (the Posts/Pages
-                            // toggle idiom, `app.rs:812-827`) — never the active one.
-                            for tax in terms_view.terms.taxonomies.get() {
-                                if tax.key != terms_view.active_taxonomy.get() {
-                                    button {
-                                        key: tax.key.clone(),
-                                        class: "btn btn--quiet",
-                                        onclick: move || switch_taxonomy(terms_view, tax.key.clone()),
-                                        {tax.label.clone()}
-                                    }
-                                }
-                            }
-                            button {
-                                class: "btn btn--primary", style: "width:auto",
-                                onclick: move || new_term_editor(terms_view),
-                                {move || {
-                                    let label = taxonomy_label(&terms_view.terms.taxonomies.get(), &terms_view.active_taxonomy.get());
-                                    format!("\u{002B} New {}", singularize(&label))
-                                }}
-                            }
-                        }
-                    }
-                    div { class: "wrap",
-                        div { class: "galley__head",
-                            h2 {
-                                id: "terms-heading", tabindex: "-1", class: "galley__title",
-                                {move || taxonomy_label(&terms_view.terms.taxonomies.get(), &terms_view.active_taxonomy.get())}
-                            }
-                            span { class: "galley__count",
-                                {move || match terms_view.list_state.get() {
-                                    Load::Ready => format!("{} total", terms_view.list.get().len()),
-                                    _ => String::new(),
-                                }}
-                            }
-                        }
-                        if !terms_view.notice.get().is_empty() {
-                            div { class: "galley__state err", role: "alert", {move || terms_view.notice.get()} }
-                        }
-                        if matches!(terms_view.list_state.get(), Load::Loading) {
-                            div { class: "galley__state", "Loading\u{2026}" }
-                        }
-                        if matches!(terms_view.list_state.get(), Load::Error) {
-                            div { class: "galley__state err", "This list is unavailable right now." }
-                        }
-                        // SF9: name the count column honestly — it is a DIRECT,
-                        // published-only count (never "posts affected by deletion").
-                        // SF14e: the taxonomy noun comes from the active tab, never
-                        // a hardcoded "category" (a flat taxonomy also has no parent
-                        // rollup to mention).
-                        p { class: "panel__note",
-                            {move || published_count_note(&terms_view.terms.taxonomies.get(), &terms_view.active_taxonomy.get())}
-                        }
-                        div { class: "galley__rows",
-                            for row in term_row_vms(&terms_view.list.get()) {
-                                button {
-                                    key: row.id,
-                                    class: "row", style: "grid-template-columns: 1fr auto auto",
-                                    onclick: { let id = row.id; move || open_term_editor_by_id(terms_view, id) },
-                                    span { style: row.indent,
-                                        span { class: "row__title", {row.name} }
-                                        span { class: "row__slug", {row.slug} }
-                                    }
-                                    span { class: "row__time", {row.count_label} }
-                                    span { class: "row__edit", "Edit \u{2192}" }
-                                }
-                            }
-                            if matches!(terms_view.list_state.get(), Load::Ready) && terms_view.list.get().is_empty() {
-                                div {
-                                    class: "galley__state",
-                                    {move || format!(
-                                        "No {} yet.",
-                                        taxonomy_label(&terms_view.terms.taxonomies.get(), &terms_view.active_taxonomy.get()).to_lowercase(),
-                                    )}
-                                }
-                            }
-                        }
-                    }
-                },
+                // ── TAXONOMY MANAGEMENT (THE VOCABULARY) — see `terms_list` ──
+                View::Terms => div { {terms_list(__scope, terms_view)} },
 
                 // ── TERM EDITOR (CREATE / EDIT ONE CATEGORY OR TAG) ─────────────
                 // `edit_id: None` = create (SF11: empty slug field, "auto from name"
@@ -4753,35 +4660,6 @@ fn display_name(user: &Option<UserDto>) -> String {
 // `TaxonomyDto.label` — never the literal "Term"/"Terms".
 // ============================================================================
 
-/// The active/editing taxonomy's display label, or "" if the vocabulary hasn't
-/// loaded (or resolved) yet — the sole source of every user-facing name on
-/// these two views (SF14e).
-fn taxonomy_label(taxonomies: &[api::TaxonomyDto], key: &str) -> String {
-    taxonomies
-        .iter()
-        .find(|t| t.key == key)
-        .map(|t| t.label.clone())
-        .unwrap_or_default()
-}
-
-/// SF9's "Published" column note, worded for whichever taxonomy is active
-/// (SF14e — never a hardcoded "category"): a flat taxonomy has no parent
-/// rollup to mention, so its sentence drops entirely rather than describing a
-/// hierarchy relation that doesn't exist for it.
-fn published_count_note(taxonomies: &[api::TaxonomyDto], key: &str) -> String {
-    let Some(tax) = taxonomies.iter().find(|t| t.key == key) else {
-        return String::new();
-    };
-    let noun = singularize(&tax.label);
-    let mut note = format!(
-        "\u{201c}Published\u{201d} counts this {noun}'s own direct posts (drafts excluded)."
-    );
-    if tax.hierarchical {
-        note.push_str(" A parent's public archive additionally rolls up its descendants.");
-    }
-    note
-}
-
 /// Whether the taxonomy currently open in the editor is hierarchical — gates
 /// the Parent field (SF10: a flat taxonomy's terms have none).
 fn term_editor_taxonomy_hierarchical(tv: TermsViewCtx) -> bool {
@@ -4791,152 +4669,6 @@ fn term_editor_taxonomy_hierarchical(tv: TermsViewCtx) -> bool {
         .get()
         .iter()
         .any(|t| t.key == key && t.hierarchical)
-}
-
-/// One term-management row's presentation fields (mirrors [`PageRowVm`]).
-/// `indent` comes straight from `TermDto.depth` (a flat taxonomy's rows are
-/// always depth 0, so no indent). `count_label` names SF9's "Published" column
-/// honestly — `TermDto.count` is the live DIRECT published-post count, never
-/// "posts affected by deleting this term". Deliberately carries only `id` (not
-/// the whole [`api::TermDto`]) — the row's click handlers re-look-up the term
-/// from `TermsViewCtx::list` by id, so they always act on the current term.
-#[derive(Clone, PartialEq)]
-struct TermRowVm {
-    id: u64,
-    name: String,
-    slug: String,
-    count_label: String,
-    indent: String,
-}
-
-fn term_row_vms(terms: &[api::TermDto]) -> Vec<TermRowVm> {
-    terms
-        .iter()
-        .map(|t| TermRowVm {
-            id: t.id,
-            name: if t.name.trim().is_empty() {
-                "(untitled)".to_owned()
-            } else {
-                t.name.clone()
-            },
-            slug: t.slug.clone(),
-            count_label: format!("{} published", t.count),
-            indent: format!("padding-left: {:.2}rem", 0.25 + t.depth as f32 * 1.25),
-        })
-        .collect()
-}
-
-/// Switch to the Categories cabinet (Q2): ensure the shared taxonomy
-/// vocabulary is loaded (the SAME `terms.taxonomies`/`vocab_load` cache the
-/// post editor's assignment panels read), pick the active taxonomy tab (the
-/// one already showing, if it still exists; else the first), and load that
-/// taxonomy's WHOLE term list WITH counts — unlike the post editor's cheap
-/// `?counts=0` checklist mode, this screen's whole point is the "Published"
-/// column (SF9).
-fn open_terms_view(tv: TermsViewCtx) {
-    tv.notice.set(String::new());
-    tv.view.set(View::Terms);
-    tv.list_state.set(Load::Loading);
-    let keep = tv.active_taxonomy.get();
-    spawn_local(async move {
-        // C3/C2: mirrors `load_vocab`'s OWN guard (`vocab_load == Ready`, not
-        // `taxonomies.is_empty()` — the same never-fetched-vs-genuinely-empty
-        // fix) and its SAME `fetch_hierarchical_trees` call, so this is no
-        // longer a second, independent implementation that can (and did)
-        // forget to populate `hierarchical_terms` alongside `taxonomies`.
-        let taxonomies = if tv.terms.vocab_load.get() != VocabLoad::Ready {
-            match api::list_taxonomies().await {
-                Ok(v) => match fetch_hierarchical_trees(&v).await {
-                    Ok(trees) => {
-                        tv.terms.taxonomies.set(v.clone());
-                        tv.terms.hierarchical_terms.set(trees);
-                        tv.terms.vocab_load.set(VocabLoad::Ready);
-                        v
-                    }
-                    Err(api::ApiError::Unauthorized) => {
-                        tv.auth.session_expired();
-                        return;
-                    }
-                    Err(api::ApiError::Message(e)) => {
-                        tv.terms.vocab_load.set(VocabLoad::Error);
-                        tv.list_state.set(Load::Error);
-                        tv.notice.set(e);
-                        return;
-                    }
-                },
-                Err(api::ApiError::Unauthorized) => {
-                    tv.auth.session_expired();
-                    return;
-                }
-                Err(api::ApiError::Message(e)) => {
-                    tv.terms.vocab_load.set(VocabLoad::Error);
-                    tv.list_state.set(Load::Error);
-                    tv.notice.set(e);
-                    return;
-                }
-            }
-        } else {
-            tv.terms.taxonomies.get()
-        };
-        let key = if taxonomies.iter().any(|t| t.key == keep) {
-            keep
-        } else {
-            taxonomies
-                .first()
-                .map(|t| t.key.clone())
-                .unwrap_or_default()
-        };
-        tv.active_taxonomy.set(key.clone());
-        if key.is_empty() {
-            // No taxonomies at all — a real, non-error empty state (SF13).
-            tv.list.set(Vec::new());
-            tv.list_state.set(Load::Ready);
-            return;
-        }
-        load_term_list(tv, key).await;
-    });
-}
-
-/// Fetch one taxonomy's full term list WITH counts and apply it — the shared
-/// body behind `open_terms_view`'s initial load, a tab switch, and the
-/// post-mutation refresh. C5's fix: bumps + captures `term_list_gen` BEFORE
-/// the fetch and re-checks it after — the `vocab_gen`/`candidates_gen` idiom.
-/// Two of these can be in flight together (a fast tab switch firing request B
-/// before request A resolves); without the guard, whichever RESOLVES LAST
-/// wins regardless of which taxonomy tab is actually active by then, silently
-/// mislabeling `tv.list` under the wrong taxonomy's heading. The bump lives
-/// HERE (not at each call site) so every caller gets the guard for free.
-async fn load_term_list(tv: TermsViewCtx, key: String) {
-    let load_gen = tv.term_list_gen.get() + 1;
-    tv.term_list_gen.set(load_gen);
-    match api::list_terms(&key, true, None, None).await {
-        Ok(resp) => {
-            if tv.term_list_gen.get() != load_gen {
-                return;
-            }
-            tv.list.set(resp.terms);
-            tv.list_state.set(Load::Ready);
-        }
-        Err(api::ApiError::Unauthorized) => tv.auth.session_expired(),
-        Err(api::ApiError::Message(e)) => {
-            if tv.term_list_gen.get() != load_gen {
-                return;
-            }
-            tv.notice.set(e);
-            tv.list_state.set(Load::Error);
-        }
-    }
-}
-
-/// Switch the active taxonomy tab (the Posts/Pages-toggle idiom, SF14d).
-fn switch_taxonomy(tv: TermsViewCtx, key: String) {
-    if tv.active_taxonomy.get() == key {
-        return;
-    }
-    tv.notice.set(String::new());
-    tv.active_taxonomy.set(key.clone());
-    tv.list_state.set(Load::Loading);
-    spawn_local(async move { load_term_list(tv, key).await });
 }
 
 /// Open the create form for the currently active taxonomy (SF11: CREATE mode
@@ -5069,7 +4801,7 @@ fn save_term(tv: TermsViewCtx) {
                 tv.view.set(View::Terms);
                 let key = tv.active_taxonomy.get();
                 load_term_list(tv, key).await;
-                focus_field("terms-heading");
+                focus_field(TERMS_HEADING_ID);
                 tv.toast.set(true);
                 TimeoutFuture::new(1600).await;
                 tv.toast.set(false);
@@ -5225,7 +4957,7 @@ fn delete_term_clicked(tv: TermsViewCtx) {
                 tv.view.set(View::Terms);
                 let key = tv.active_taxonomy.get();
                 load_term_list(tv, key).await;
-                focus_field("terms-heading");
+                focus_field(TERMS_HEADING_ID);
                 tv.toast.set(true);
                 TimeoutFuture::new(1600).await;
                 tv.toast.set(false);
