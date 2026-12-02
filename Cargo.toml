@@ -194,3 +194,13 @@ tempfile = "3"
 # Read-only XML parser used ONLY in tests to assert the syndication feeds are
 # well-formed (and to navigate elements) — never a runtime dep.
 roxmltree = "0.20"
+
+# Password hashing is deliberately expensive (argon2id at the crate's default cost). Unoptimized,
+# one hash takes seconds, so every login in the dev server and in a test paid that. Optimizing just
+# the hash crates keeps the real production parameters while making a hash take milliseconds in
+# dev/test builds. (Release builds are optimized anyway.)
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

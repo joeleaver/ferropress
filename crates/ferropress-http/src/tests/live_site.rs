@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use ferropress_auth::{SigningKey, hash_password};
+use ferropress_auth::SigningKey;
 use ferropress_core::value::now_millis;
 use ferropress_render::NoCustomBlocks;
 use ferropress_serve::{
@@ -44,7 +44,7 @@ impl Drop for LiveSite {
 /// Rows seeded into `dir` before the call are part of the boot state.
 pub(super) async fn boot_live(dir: &Path) -> LiveSite {
     let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(dir.join("db")).expect("open embedded store"));
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     boot_live_over(dir, store).await
 }
 
@@ -115,7 +115,7 @@ impl LiveSite {
         f.insert("role".to_owned(), Value::String("administrator".to_owned()));
         f.insert(
             "password_hash".to_owned(),
-            Value::String(hash_password(PASSWORD).expect("hash")),
+            Value::String(crate::test_hash::seeded_hash(PASSWORD)),
         );
         f.insert("created_at".to_owned(), Value::DateTime(now_millis()));
         self.store

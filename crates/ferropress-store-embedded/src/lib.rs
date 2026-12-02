@@ -60,27 +60,20 @@ impl EmbeddedStore {
     /// Opens with `sync_on_commit` on, as rhypedb's own `rhypedb-server` does.
     /// Unlike the server, it builds no vectorizer (see the crate docs).
     pub fn open(data_dir: impl AsRef<Path>) -> CoreResult<Self> {
-        // 1. Parse + validate the canonical schema (parse error -> Core error).
         let schema = ferropress_schema_sdl::parsed_schema().map_err(AdapterError::from)?;
-
-        // 2. Open the embedded engine. Durable commits by default.
-        //    `open_with_options` already returns `EngineResult<Arc<Database>>`,
-        //    so we assign the `Arc` directly — NOT `Arc::new(...)`. The `schema`
-        //    is consumed by value here.
-        //
-        //    The version-controlled SDL is the authoritative schema, applied at
-        //    open. rhypedb REFUSES to drop a catalog entry a persisted database
-        //    still holds unless `allow_schema_shrink` is set (a retirement is
-        //    one-way and irreversible). We keep that safe default — an accidental
-        //    SDL field removal must NOT silently drop a live column — and gate the
-        //    opt-in behind an explicit operator env var: to apply an INTENTIONAL
-        //    field/type removal to an existing data dir, boot once with
-        //    `FERROPRESS_ALLOW_SCHEMA_SHRINK=1`. Absent it, the boot fails loudly
-        //    with rhypedb's dropped-entry list rather than mutating on-disk data.
+        // The version-controlled SDL is the authoritative schema, applied at open. rhypedb
+        // REFUSES to drop a catalog entry a persisted database still holds unless
+        // `allow_schema_shrink` is set (a retirement is one-way and irreversible). We keep that
+        // safe default — an accidental SDL field removal must NOT silently drop a live column —
+        // and gate the opt-in behind an explicit operator env var: to apply an INTENTIONAL
+        // field/type removal to an existing data dir, boot once with
+        // `FERROPRESS_ALLOW_SCHEMA_SHRINK=1`. Absent it, the boot fails loudly with rhypedb's
+        // dropped-entry list rather than mutating on-disk data.
         let allow_schema_shrink = matches!(
             std::env::var("FERROPRESS_ALLOW_SCHEMA_SHRINK").as_deref(),
             Ok("1") | Ok("true") | Ok("yes")
         );
+        // `open_with_options` already returns the `Arc<Database>`; the schema is consumed.
         let db = Database::open_with_options(
             schema,
             data_dir,
@@ -91,11 +84,29 @@ impl EmbeddedStore {
             },
         )
         .map_err(AdapterError::from)?;
+        Ok(Self::with_db(db))
+    }
 
-        Ok(Self {
+    /// A database on the same canonical schema that lives only in memory: rhypedb's own
+    /// in-memory storage (`Database::open_in_memory`), so every verb, constraint and change
+    /// event behaves as on disk, but nothing is written to a file and nothing survives the
+    /// handle. It suits a throwaway site (tests, previews), never a real one.
+    ///
+    /// The engine starts no background threads in this mode, so cover refreshes it would
+    /// queue are left undone; rhypedb detects a stale cover and reads through it, so no read
+    /// is ever wrong for it.
+    pub fn open_in_memory() -> CoreResult<Self> {
+        let schema = ferropress_schema_sdl::parsed_schema().map_err(AdapterError::from)?;
+        let db =
+            Database::open_in_memory(schema, OpenOptions::default()).map_err(AdapterError::from)?;
+        Ok(Self::with_db(db))
+    }
+
+    fn with_db(db: Arc<Database>) -> Self {
+        Self {
             db,
             meta_write_lock: std::sync::Mutex::new(()),
-        })
+        }
     }
 
     /// Borrow the raw engine handle. `pub(crate)` so `store_impl`/`convert` can
