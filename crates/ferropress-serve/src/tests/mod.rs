@@ -260,6 +260,7 @@ mod feeds;
 mod home_cache;
 mod home_rebuild;
 mod hook_bridge;
+mod listing_order;
 mod live_regen;
 mod live_site;
 mod live_terms;
