@@ -15,10 +15,6 @@
 //! operation at the pinned rhypedb rev, the adapter returns an explicit
 //! `CoreError::Store` naming the gap rather than approximating:
 //!
-//!   * **ambiguous links** — `link`/`unlink` on a relation whose source type has
-//!     several relations to the same target type (`Page.parent`,
-//!     `MenuItem.parent`) fail; the query language picks the relation by target
-//!     type. Lifted by rhypedb#68.
 //!   * **`vector_search` with `restrict`** — no id-set form for `.similar`.
 //!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
 //!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.

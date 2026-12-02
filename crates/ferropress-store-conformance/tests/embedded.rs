@@ -10,12 +10,7 @@
 
 use std::sync::Arc;
 
-use ferropress_core::PAGE_TYPE;
-use ferropress_core::query::Edge;
-use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, TypeName};
 use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports};
-use ferropress_store_conformance::{fields, s};
 use ferropress_store_embedded::EmbeddedStore;
 
 fn open() -> (tempfile::TempDir, Arc<EmbeddedStore>) {
@@ -48,6 +43,8 @@ shared_cases!(
     crud::seed_twice_leaves_one_copy,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
+    links::same_target_relations_link_by_field,
+    links::inverse_fields_are_not_linkable,
     filter::comparison_operators,
     filter::string_equality_and_limit,
     feed::create_update_delete_events,
@@ -84,35 +81,5 @@ async fn json_null_round_trips() {
     assert_eq!(
         got.expect("write"),
         ferropress_core::value::Value::Json(serde_json::Value::Null)
-    );
-}
-
-/// Embedded only: `Page.parent` links (the engine names the relation field);
-/// on remote this is the rhypedb#68 gap.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn page_parent_links() {
-    let (_dir, store) = open();
-    let page = TypeName::from(PAGE_TYPE);
-    let parent = store
-        .create(&page, fields([("slug", s("parent"))]))
-        .await
-        .expect("parent");
-    let child = store
-        .create(&page, fields([("slug", s("child"))]))
-        .await
-        .expect("child");
-    let edge = Edge {
-        type_name: page,
-        id: child,
-        field: "parent".to_owned(),
-    };
-    store
-        .link(&edge, parent, FieldMap::new())
-        .await
-        .expect("link");
-    let links = store.get_links(&edge).await.expect("get_links");
-    assert_eq!(
-        links.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
-        vec![parent]
     );
 }

@@ -83,20 +83,19 @@ fn schema_err(e: String) -> CoreError {
     CoreError::Store(format!("canonical schema failed to parse: {e}"))
 }
 
-/// Resolve the relation `type_name.field` for a link/unlink, refusing what the
-/// query language cannot express unambiguously.
+/// Resolve the relation `type_name.field` for a link/unlink: its target type,
+/// which the query text must name (`Tgt.get(id)`).
 ///
-/// rhypedb's `.link(Tgt.get(id))` / `.unlink(Tgt.get(id))` names NO field: the
-/// server picks the relation from (source type, target type) and refuses when
-/// several relation fields of the source type point at the target type. Where
-/// that is the case (today `Page.parent`/`Page.children` and
-/// `MenuItem.parent`/`MenuItem.children`), this returns an explicit error rather
-/// than letting the server guess. Lifted upstream by rhypedb#68
-/// (`.link(.field, Tgt.get(id))`).
+/// Only what the text cannot be built without is checked here (the type, the
+/// field, that it is a relation). Everything else is the engine's to judge, so
+/// the remote store refuses exactly what the embedded one does, with the same
+/// message: linking through a virtual `@inverse` field, for one, is refused by
+/// the engine on both.
 pub(crate) fn link_relation(type_name: &str, field: &str) -> Result<RelationShape> {
     require_type(type_name)?;
-    let Some(shape) = ferropress_schema_sdl::relation(type_name, field).map_err(schema_err)? else {
-        return Err(
+    match ferropress_schema_sdl::relation(type_name, field).map_err(schema_err)? {
+        Some(shape) => Ok(shape),
+        None => Err(
             match ferropress_schema_sdl::field_kind(type_name, field).map_err(schema_err)? {
                 None => {
                     CoreError::Store(format!("field not found: '{field}' on type '{type_name}'"))
@@ -107,26 +106,13 @@ pub(crate) fn link_relation(type_name: &str, field: &str) -> Result<RelationShap
                     ))
                 }
             },
-        );
-    };
-    if shape.inverse {
-        return Err(CoreError::Store(format!(
-            "{type_name}.{field} is a virtual @inverse relation; link through its forward side"
-        )));
+        ),
     }
-    if !shape.same_target_siblings.is_empty() {
-        return Err(CoreError::Store(format!(
-            "cannot link {type_name}.{field} on a remote store: rhypedb's query language picks \
-             the relation by target type, and {type_name} has several relations to {target} \
-             ({field}, {others}); needs rhypedb#68 (`.link(.field, {target}.get(id))`)",
-            target = shape.target,
-            others = shape.same_target_siblings.join(", "),
-        )));
-    }
-    Ok(shape)
 }
 
-/// `S.get(id).link(Tgt.get(to)[, {edge}])`.
+/// `S.get(id).link(.field, Tgt.get(to)[, {edge}])`. The relation is named, so a
+/// source type with several relations to the same target type (`Page.parent`
+/// beside `Page.children`) links through the one asked for.
 pub(crate) fn link(
     type_name: &str,
     id: u64,
@@ -155,18 +141,20 @@ pub(crate) fn link(
         format!(", {{{}}}", parts.join(", "))
     };
     Ok(format!(
-        "{}.link({}{edge})",
+        "{}.link(.{}, {}{edge})",
         get(type_name, id)?,
+        ident(field)?,
         get(&shape.target, to)?
     ))
 }
 
-/// `S.get(id).unlink(Tgt.get(to))`.
+/// `S.get(id).unlink(.field, Tgt.get(to))`.
 pub(crate) fn unlink(type_name: &str, id: u64, field: &str, to: u64) -> Result<String> {
     let shape = link_relation(type_name, field)?;
     Ok(format!(
-        "{}.unlink({})",
+        "{}.unlink(.{}, {})",
         get(type_name, id)?,
+        ident(field)?,
         get(&shape.target, to)?
     ))
 }

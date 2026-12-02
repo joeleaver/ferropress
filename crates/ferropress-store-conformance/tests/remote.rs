@@ -1,7 +1,7 @@
 //! The conformance suite against the remote adapter, each test on its own
 //! real `rhypedb-server` child (temp data dir, ephemeral ports), plus the
-//! remote store's own pins: its documented gaps (rhypedb#68, `restrict`, the
-//! create_batch embedding gap of rhypedb#64) and a feed that survives a server
+//! remote store's own pins: its documented gaps (`restrict`, a top-level JSON
+//! null), real server-side vector search, and a feed that survives a server
 //! restart.
 //!
 //! Runs only with the `remote` feature, which CI's remote-conformance job
@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use ferropress_core::error::CoreError;
 use ferropress_core::plugin_caps::{ContentReader, ContentWriter};
-use ferropress_core::query::{ChangeKind, Compare, Edge, FeedEvent, FilterSpec, SubscribeFilter};
+use ferropress_core::query::{ChangeKind, Compare, FeedEvent, FilterSpec, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, TypeName};
+use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
 use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, vector};
 use ferropress_store_conformance::server::RhypedbServer;
@@ -47,6 +47,8 @@ shared_cases!(
     crud::seed_twice_leaves_one_copy,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
+    links::same_target_relations_link_by_field,
+    links::inverse_fields_are_not_linkable,
     filter::comparison_operators,
     filter::string_equality_and_limit,
     feed::create_update_delete_events,
@@ -75,34 +77,6 @@ async fn plugin_writes_carry_their_origin() {
     let server = RhypedbServer::start();
     let store = Arc::new(server.connect().await);
     origin::plugin_writes_carry_their_origin(store).await;
-}
-
-/// Gap rhypedb#68: `Page.parent` is one of two Page→Page links, and the wire's
-/// `.link(target)` cannot name the field, so the adapter refuses explicitly
-/// rather than letting the server pick one.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn page_parent_link_is_refused_naming_the_gap() {
-    let server = RhypedbServer::start();
-    let store = server.connect().await;
-    let page = TypeName::from(PAGE_TYPE);
-    let parent = store
-        .create(&page, fields([("slug", s("parent"))]))
-        .await
-        .expect("parent");
-    let child = store
-        .create(&page, fields([("slug", s("child"))]))
-        .await
-        .expect("child");
-    let edge = Edge {
-        type_name: page,
-        id: child,
-        field: "parent".to_owned(),
-    };
-    match store.link(&edge, parent, FieldMap::new()).await {
-        Err(CoreError::Store(msg)) => assert!(msg.contains("rhypedb#68"), "{msg}"),
-        other => panic!("expected the rhypedb#68 refusal, got {other:?}"),
-    }
-    assert!(store.get_links(&edge).await.expect("get_links").is_empty());
 }
 
 /// `restrict` has no query-language form: an explicit error, never a silently

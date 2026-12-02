@@ -70,23 +70,27 @@ fn filter_escapes_and_refuses_unrepresentable_predicates() {
 }
 
 #[test]
-fn links_resolve_the_target_type_and_refuse_ambiguous_relations() {
+fn links_name_the_relation_field() {
     assert_eq!(
         link("Post", 1, "terms", 9, &FieldMap::new()).expect("ok"),
-        "Post.get(1).link(Term.get(9))"
+        "Post.get(1).link(.terms, Term.get(9))"
     );
     assert_eq!(
         unlink("Post", 1, "terms", 9).expect("ok"),
-        "Post.get(1).unlink(Term.get(9))"
+        "Post.get(1).unlink(.terms, Term.get(9))"
     );
-    let err = link("Page", 1, "parent", 2, &FieldMap::new()).expect_err("ambiguous");
-    assert!(
-        matches!(&err, CoreError::Store(m) if m.contains("rhypedb#68") && m.contains("children")),
-        "{err:?}"
+    // A source type with several relations to one target links through the
+    // named one.
+    assert_eq!(
+        link("Page", 1, "parent", 2, &FieldMap::new()).expect("ok"),
+        "Page.get(1).link(.parent, Page.get(2))"
     );
-    assert!(unlink("MenuItem", 1, "parent", 2).is_err());
-    assert!(link("Term", 1, "objects", 2, &FieldMap::new()).is_err());
+    assert_eq!(
+        unlink("MenuItem", 1, "parent", 2).expect("ok"),
+        "MenuItem.get(1).unlink(.parent, MenuItem.get(2))"
+    );
     assert!(link("Post", 1, "slug", 2, &FieldMap::new()).is_err());
+    assert!(link("Post", 1, "nope", 2, &FieldMap::new()).is_err());
     // Edge fields are validated before any text is built.
     let mut edge = FieldMap::new();
     edge.insert("weight".into(), Value::F32(0.5));
