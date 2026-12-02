@@ -42,14 +42,17 @@ pub struct StoreArgs {
     pub data_dir: PathBuf,
 
     /// The rhypedb server's binary TCP address, `host:port` (remote backend
-    /// only; required there, refused otherwise).
-    #[arg(long, env = "FERROPRESS_RHYPEDB_ADDR")]
+    /// only; required there). The env name is the one jkbase injects into the
+    /// apps it hosts, so it may be set while the backend is embedded: it is
+    /// then unused (and logged as such), never a reason to switch backends.
+    #[arg(long, env = "JKBASE_DB_TCP_ADDR")]
     pub rhypedb_addr: Option<String>,
 
     /// The rhypedb server's HTTP base URL, e.g. `http://db.internal:7000`, used
-    /// to verify its schema at connect (remote backend only; required there,
-    /// refused otherwise).
-    #[arg(long, env = "FERROPRESS_RHYPEDB_HTTP")]
+    /// to verify its schema at connect (remote backend only; required there).
+    /// Injected by jkbase like `JKBASE_DB_TCP_ADDR`, and likewise unused unless
+    /// the backend is explicitly `remote`.
+    #[arg(long, env = "JKBASE_DB_HTTP_URL")]
     pub rhypedb_http: Option<String>,
 }
 
@@ -63,32 +66,16 @@ pub enum StoreSelection {
 }
 
 impl StoreArgs {
-    /// Validate the combination. The remote backend needs both addresses, and
-    /// either address given without `--store remote` is an error rather than
-    /// silently ignored, so a half-configured remote can never quietly run on
-    /// the embedded store.
+    /// Validate the combination. The remote backend is chosen only by
+    /// `--store remote` (FERROPRESS_STORE=remote) and then needs both
+    /// addresses. With the embedded backend the addresses are ignored: jkbase
+    /// injects them into every app it hosts, so their presence alone must not
+    /// change (or fail) the store choice. See [`Self::unused_remote_addresses`].
     pub fn selection(&self) -> Result<StoreSelection, String> {
         match self.backend {
-            StoreBackend::Embedded => {
-                let stray: Vec<&str> = [
-                    ("--rhypedb-addr", &self.rhypedb_addr),
-                    ("--rhypedb-http", &self.rhypedb_http),
-                ]
-                .into_iter()
-                .filter_map(|(flag, v)| v.as_ref().map(|_| flag))
-                .collect();
-                if stray.is_empty() {
-                    Ok(StoreSelection::Embedded {
-                        data_dir: self.data_dir.clone(),
-                    })
-                } else {
-                    Err(format!(
-                        "{} given, but the store backend is `embedded`; pass `--store remote` \
-                         (FERROPRESS_STORE=remote) to use a remote rhypedb server",
-                        stray.join(" and ")
-                    ))
-                }
-            }
+            StoreBackend::Embedded => Ok(StoreSelection::Embedded {
+                data_dir: self.data_dir.clone(),
+            }),
             StoreBackend::Remote => {
                 let need = |v: &Option<String>, flag: &str, env: &str| {
                     v.clone()
@@ -96,19 +83,26 @@ impl StoreArgs {
                         .ok_or_else(|| format!("`--store remote` needs {flag} ({env})"))
                 };
                 Ok(StoreSelection::Remote {
-                    addr: need(
-                        &self.rhypedb_addr,
-                        "--rhypedb-addr",
-                        "FERROPRESS_RHYPEDB_ADDR",
-                    )?,
-                    http: need(
-                        &self.rhypedb_http,
-                        "--rhypedb-http",
-                        "FERROPRESS_RHYPEDB_HTTP",
-                    )?,
+                    addr: need(&self.rhypedb_addr, "--rhypedb-addr", "JKBASE_DB_TCP_ADDR")?,
+                    http: need(&self.rhypedb_http, "--rhypedb-http", "JKBASE_DB_HTTP_URL")?,
                 })
             }
         }
+    }
+
+    /// The remote addresses that are set but unused because the backend is
+    /// embedded (so the caller can say so instead of ignoring them silently).
+    pub fn unused_remote_addresses(&self) -> Vec<&'static str> {
+        if self.backend == StoreBackend::Remote {
+            return Vec::new();
+        }
+        [
+            ("--rhypedb-addr (JKBASE_DB_TCP_ADDR)", &self.rhypedb_addr),
+            ("--rhypedb-http (JKBASE_DB_HTTP_URL)", &self.rhypedb_http),
+        ]
+        .into_iter()
+        .filter_map(|(name, v)| v.as_ref().map(|_| name))
+        .collect()
     }
 }
 
@@ -325,13 +319,37 @@ mod tests {
     }
 
     #[test]
-    fn addresses_without_remote_are_refused_not_ignored() {
-        let err = store_args(&["--rhypedb-addr", "db:7001"])
-            .selection()
-            .expect_err("must refuse");
-        assert!(
-            err.contains("--rhypedb-addr") && err.contains("--store remote"),
-            "{err}"
+    fn addresses_alone_never_switch_the_backend() {
+        let args = store_args(&[
+            "--data-dir",
+            "/d",
+            "--rhypedb-addr",
+            "127.0.0.1:4201",
+            "--rhypedb-http",
+            "http://127.0.0.1:4200",
+        ]);
+        assert_eq!(
+            args.selection(),
+            Ok(StoreSelection::Embedded {
+                data_dir: PathBuf::from("/d")
+            })
         );
+        assert_eq!(args.unused_remote_addresses().len(), 2);
+        assert!(store_args(&[]).unused_remote_addresses().is_empty());
+    }
+
+    #[test]
+    fn the_jkbase_injected_env_names_are_the_address_env() {
+        let names = |id: &str| {
+            use clap::CommandFactory;
+            let cmd = Cli::command();
+            let post = cmd.find_subcommand("post").expect("post").clone();
+            post.get_arguments()
+                .find(|a| a.get_id() == id)
+                .and_then(|a| a.get_env())
+                .map(|e| e.to_string_lossy().into_owned())
+        };
+        assert_eq!(names("rhypedb_addr").as_deref(), Some("JKBASE_DB_TCP_ADDR"));
+        assert_eq!(names("rhypedb_http").as_deref(), Some("JKBASE_DB_HTTP_URL"));
     }
 }

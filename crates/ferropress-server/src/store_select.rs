@@ -61,6 +61,14 @@ pub async fn select_store(args: &StoreArgs) -> Result<SelectedStore> {
     let selection = args.selection().map_err(anyhow::Error::msg)?;
     match selection {
         StoreSelection::Embedded { data_dir } => {
+            let unused = args.unused_remote_addresses();
+            if !unused.is_empty() {
+                tracing::info!(
+                    unused = %unused.join(", "),
+                    "remote rhypedb addresses are set but the store is embedded; \
+                     pass --store remote (FERROPRESS_STORE=remote) to use them"
+                );
+            }
             let store = EmbeddedStore::open(&data_dir)
                 .with_context(|| format!("opening embedded store at {}", data_dir.display()))?;
             Ok(SelectedStore::from_concrete(Arc::new(store), None))
