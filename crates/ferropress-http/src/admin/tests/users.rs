@@ -248,6 +248,11 @@ async fn an_administrator_cannot_change_their_own_role_or_delete_themselves() {
 
 /// Two Administrators demoting each other at the same moment: one wins, the other
 /// is refused, and the site keeps an Administrator.
+///
+/// The user lock is held while both requests start, so both pass the extractor
+/// as Administrators and queue on the lock; only the re-check made inside the
+/// lock can then refuse the second. (Without holding it, the requests could run
+/// one after the other and the extractor alone would refuse the second.)
 #[tokio::test]
 async fn mutual_demotion_leaves_an_administrator() {
     let dir = tempfile::tempdir().unwrap();
@@ -255,15 +260,20 @@ async fn mutual_demotion_leaves_an_administrator() {
     let (a, a_cookie) = user_with_session(&state, &store, "a", "administrator").await;
     let (b, b_cookie) = user_with_session(&state, &store, "b", "administrator").await;
     let demote = serde_json::json!({ "role": "editor" });
-    let (ua, ub) = (
-        format!("/admin/api/users/{}", b.0),
-        format!("/admin/api/users/{}", a.0),
-    );
-    let ((sa, _), (sb, _)) = tokio::join!(
-        do_json(&state, "PUT", &ua, &a_cookie, Some(demote.clone())),
-        do_json(&state, "PUT", &ub, &b_cookie, Some(demote.clone())),
-    );
-    let mut statuses = [sa, sb];
+    let request = |target: ObjectId, cookie: String| {
+        let (state, demote) = (state.clone(), demote.clone());
+        tokio::spawn(async move {
+            let uri = format!("/admin/api/users/{}", target.0);
+            do_json(&state, "PUT", &uri, &cookie, Some(demote)).await.0
+        })
+    };
+    let held = state.user_lock.clone().lock_owned().await;
+    let (first, second) = (request(b, a_cookie), request(a, b_cookie));
+    // Let both run up to the lock. They can get no further while it is held.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!first.is_finished() && !second.is_finished());
+    drop(held);
+    let mut statuses = [first.await.unwrap(), second.await.unwrap()];
     statuses.sort();
     assert_eq!(statuses, [StatusCode::OK, StatusCode::FORBIDDEN]);
     let admins = ferropress_core::users::count_with_role(

@@ -90,7 +90,12 @@ pub async fn change_password(
     }
     let new_hash = hash_password(&body.new_password)
         .map_err(|e| AdminError::Internal(CoreError::Store(format!("hashing password: {e}"))))?;
-    let generation = set_password_hash(state.store.as_ref(), who.id, new_hash).await?;
+    // Serialized with the Users screen's writes, so an Administrator resetting
+    // this password at the same moment can't interleave its session_gen bump.
+    let generation = {
+        let _guard = state.user_lock.lock().await;
+        set_password_hash(state.store.as_ref(), who.id, new_hash).await?
+    };
     let claims = SessionClaims::new(who.id.0, generation, now_millis(), admin.session_ttl_ms);
     let cookie = admin.cookie(&token::mint(&claims, &admin.signing_key), false);
     Ok((
