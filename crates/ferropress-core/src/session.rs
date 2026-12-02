@@ -69,18 +69,22 @@ pub async fn revoke_sessions(store: &dyn RhypeStore, user: ObjectId) -> Result<u
 /// `ferropress_auth::hash_password`) as `user`'s password and, in the same
 /// update, invalidate every session token issued to `user` so far. This is the one
 /// way to change a password: a password change that left old sessions alive would
-/// let whoever held the old password keep using it.
+/// let whoever held the old password keep using it. Returns the new generation, so
+/// a caller who changed their OWN password can be issued a fresh session at it.
 pub async fn set_password_hash(
     store: &dyn RhypeStore,
     user: ObjectId,
     password_hash: String,
-) -> Result<()> {
+) -> Result<u64> {
     let next = next_gen(store, user).await?;
     let patch = HashMap::from([
         (PASSWORD_HASH_FIELD.to_owned(), Value::String(password_hash)),
         (SESSION_GEN_FIELD.to_owned(), Value::U64(next)),
     ]);
-    store.update(&TypeName::from(USER_TYPE), user, patch).await
+    store
+        .update(&TypeName::from(USER_TYPE), user, patch)
+        .await?;
+    Ok(next)
 }
 
 /// Read `user`'s current generation and pick a new one.

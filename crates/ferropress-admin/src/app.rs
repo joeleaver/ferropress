@@ -39,11 +39,15 @@ mod nav_bar;
 mod new_menu;
 mod page_editor;
 mod post_editor;
+mod profile;
 mod select_options;
 mod tag_keys;
 mod term_form;
 mod terms_list;
 mod toolbar;
+mod users;
+mod users_model;
+mod users_view;
 
 use editor_fields::{EditorField, Invalid};
 use login::login_plate;
@@ -54,10 +58,13 @@ use nav_bar::{NavCtx, admin_nav};
 use new_menu::new_menu_button;
 use page_editor::{PageMeta, new_page, open_page, preview_page, save_page};
 use post_editor::{new_post, open_post, preview_post, save_post};
+use profile::{ProfileScreen, profile_view};
 use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
 use term_form::{TERM_SLUG_FIELD_ID, term_fields};
 use terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_label, terms_list};
 use toolbar::editor_toolbar;
+use users::UsersScreen;
+use users_view::users_view;
 
 /// Which of the three views is showing. `Boot` is the transient initial state while
 /// the session cookie is checked.
@@ -80,6 +87,10 @@ enum View {
     TermEditor,
     /// The media library: browse, upload, alt text, delete (`media_library`).
     Media,
+    /// The accounts list and one account's editor (`users`, Administrator-only).
+    Users,
+    /// Your own display name and password (`profile`, every role).
+    Profile,
 }
 
 /// Which content type the shared List + Editor views are working on. Posts are flat
@@ -811,6 +822,8 @@ pub fn app() -> NodeHandle {
     // The media picker (one modal for every "choose an image") and the Media screen.
     let picker = Picker::new(view, auth);
     let media_screen = MediaScreen::new(notice, view, auth);
+    let users_screen = UsersScreen::new(view, me_user, auth);
+    let profile_screen = ProfileScreen::new(view, me_user, auth);
 
     // Taxonomy vocabulary + the open post's live category/tag assignment (Inc 3).
     // `terms.notice`/`terms.auth` alias the SAME `notice`/`auth` signals the rest of
@@ -942,6 +955,8 @@ pub fn app() -> NodeHandle {
         terms_view,
         menu,
         media: media_screen,
+        users: users_screen,
+        profile: profile_screen,
         plugins_list,
         plugins_state,
         settings_load,
@@ -1309,6 +1324,8 @@ pub fn app() -> NodeHandle {
 
                 // ── PLUGINS (THE CABINET) — pick a plugin to configure ─────────
                 View::Media => div { {media_view(__scope, media_screen)} },
+                View::Users => div { {users_view(__scope, users_screen)} },
+                View::Profile => div { {profile_view(__scope, profile_screen)} },
 
                 View::Plugins => div {
                     header { class: "masthead",

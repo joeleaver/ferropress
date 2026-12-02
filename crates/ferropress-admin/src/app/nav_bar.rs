@@ -15,7 +15,9 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 
 use super::media_library::MediaScreen;
 use super::nav::{self, NavTarget, Route};
+use super::profile::ProfileScreen;
 use super::terms_list::open_terms_view;
+use super::users::UsersScreen;
 use super::{
     AuthCtx, EntityKind, Load, MenuCtx, SettingsTarget, TermsCtx, TermsViewCtx, View, api,
     avatar_initial, before_leaving_editor, display_name, menu_editor_may_leave, open_menus,
@@ -42,6 +44,8 @@ pub(super) struct NavCtx {
     pub(super) terms_view: TermsViewCtx,
     pub(super) menu: MenuCtx,
     pub(super) media: MediaScreen,
+    pub(super) users: UsersScreen,
+    pub(super) profile: ProfileScreen,
     pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
     pub(super) plugins_state: Signal<Load>,
     pub(super) settings_load: Signal<Load>,
@@ -60,8 +64,19 @@ fn leave_current_view(ctx: NavCtx) -> bool {
         }
         View::MenuEditor => menu_editor_may_leave(ctx.menu),
         View::TermEditor => term_editor_may_leave(ctx.terms_view),
+        View::Users => ctx.users.may_leave(),
+        View::Profile => ctx.profile.may_leave(),
         _ => true,
     }
+}
+
+/// Leave the showing view for your profile (your name in the bar).
+fn open_profile(ctx: NavCtx) {
+    if ctx.view.get() == View::Profile || !leave_current_view(ctx) {
+        return;
+    }
+    ctx.editor_session.update(|g| *g += 1);
+    ctx.profile.open();
 }
 
 /// Open `target`, after the showing view agrees to be left.
@@ -100,6 +115,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Taxonomies => open_terms_view(ctx.terms_view),
         NavTarget::Media => ctx.media.open(),
         NavTarget::Menus => open_menus(ctx.menu),
+        NavTarget::Users => ctx.users.open(),
         NavTarget::Plugins => open_plugins(
             ctx.plugins_list,
             ctx.plugins_state,
@@ -180,7 +196,12 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
                     }
                 }
                 span { class: "masthead__spacer" }
-                span { class: "masthead__user",
+                // Your name opens your profile (display name, password).
+                button {
+                    class: move || if ctx.view.get() == View::Profile { "masthead__user is-active" } else { "masthead__user" },
+                    title: "Your profile",
+                    aria-current: move || if ctx.view.get() == View::Profile { "page" } else { "false" },
+                    onclick: move || open_profile(ctx),
                     span { class: "masthead__avatar", {move || avatar_initial(&ctx.me_user.get())} }
                     {move || display_name(&ctx.me_user.get())}
                 }

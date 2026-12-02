@@ -48,6 +48,12 @@ mod auth;
 /// password change), token validity, `Cookie` parsing, and the cookie set.
 mod session;
 
+/// Users (Administrator-only): create, role change, password reset, delete, guards.
+mod users;
+
+/// Your own profile: display name and password.
+mod profile;
+
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;
 
