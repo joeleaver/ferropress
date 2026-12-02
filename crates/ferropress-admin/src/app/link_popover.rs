@@ -152,11 +152,11 @@ pub(super) fn link_popover(
                 }
             }
             PopoverDropdown {
-                div { class: "linkpop", role: "dialog", aria-label: "Edit link",
+                div { class: "popform", role: "dialog", aria-label: "Edit link",
                     TextInput {
                         id: HREF_FIELD_ID,
                         label: "Link URL",
-                        class: "linkpop__field",
+                        class: "popform__url",
                         placeholder: "https://\u{2026} or /a-page",
                         spellcheck: false,
                         autocomplete: "off",
@@ -169,13 +169,13 @@ pub(super) fn link_popover(
                         onsubmit: apply,
                     }
                     if !error.get().is_empty() {
-                        p { class: "linkpop__error", role: "alert", {move || error.get()} }
+                        p { class: "popform__error", role: "alert", {move || error.get()} }
                     }
-                    div { class: "linkpop__actions",
+                    div { class: "popform__actions",
                         if has_link.get() {
                             button { class: "btn btn--quiet", style: "width:auto", onclick: remove, "Remove" }
                         }
-                        span { class: "linkpop__spacer" }
+                        span { class: "popform__spacer" }
                         button { class: "btn btn--quiet", style: "width:auto", onclick: close, "Cancel" }
                         button { class: "btn btn--primary", style: "width:auto", onclick: apply, "Apply" }
                     }

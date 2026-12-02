@@ -26,9 +26,11 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 use crate::api::{self, LinkTarget, PostSummary, UserDto};
 
 mod link_popover;
+mod new_menu;
 mod tag_keys;
 mod toolbar;
 
+use new_menu::new_menu_button;
 use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
 use toolbar::editor_toolbar;
 
@@ -1526,11 +1528,7 @@ pub fn app() -> NodeHandle {
                             span { class: "masthead__sep", "\u{00B7}" }
                             span { class: "masthead__here", "Menus" }
                             span { class: "masthead__spacer" }
-                            button {
-                                class: "btn btn--primary", style: "width:auto",
-                                onclick: move || new_menu(menu),
-                                "\u{002B} New menu"
-                            }
+                            {new_menu_button(__scope, menu)}
                         }
                     }
                     div { class: "wrap",
@@ -6074,25 +6072,6 @@ fn reload_menu_locations(lc: LocCtx) {
     });
 }
 
-/// Prompt for a name and create a new (empty) menu, then open it in the editor.
-fn new_menu(menu: MenuCtx) {
-    let Some(name) = window_prompt("Name for the new menu", "New Menu") else {
-        return;
-    };
-    if name.trim().is_empty() {
-        return;
-    }
-    let name = name.trim().to_owned();
-    menu.notice.set(String::new());
-    spawn_local(async move {
-        match api::create_menu(&name, None).await {
-            Ok(m) => open_menu_editor(m.id, menu),
-            Err(api::ApiError::Unauthorized) => menu.auth.session_expired(),
-            Err(api::ApiError::Message(e)) => menu.notice.set(e),
-        }
-    });
-}
-
 /// Open one menu in the editor: reset the editing state, fetch it, and seed the tree +
 /// per-row signals from the response.
 fn open_menu_editor(id: u64, menu: MenuCtx) {
@@ -7163,14 +7142,6 @@ fn validate_custom_url(raw: &str) -> Result<String, String> {
         Some(clean) => Ok(clean),
         None => Err("Use an http(s), mailto, tel, or site-relative (/\u{2026}) link.".to_owned()),
     }
-}
-
-/// A native `window.prompt`, or `None` if dismissed / unavailable.
-fn window_prompt(message: &str, default: &str) -> Option<String> {
-    web_sys::window()?
-        .prompt_with_message_and_default(message, default)
-        .ok()
-        .flatten()
 }
 
 /// A native `window.confirm`. Defaults to `true` when unavailable (a browser always has it).

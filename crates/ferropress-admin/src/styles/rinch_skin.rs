@@ -4,16 +4,16 @@
 //! `.fp-admin` so they out-specify the theme's single-class defaults.
 
 pub(super) const RINCH_SKIN_CSS: &str = r#"
-/* ── toolbar on-state + the link popover ───────────────────────────── */
+/* ── toolbar on-state + the popover forms ───────────────────────────── */
 .tool.is-on { background: var(--paper-sink); border-color: var(--rule); color: var(--minium-deep); }
 .fp-admin .rinch-popover__dropdown {
   background: var(--paper-raise); border: 1px solid var(--rule);
   border-radius: var(--radius); box-shadow: var(--shadow); padding: .9rem;
 }
-.linkpop { display: flex; flex-direction: column; gap: .6rem; }
-.linkpop__error { margin: 0; font-size: .82rem; color: var(--minium-deep); }
-.linkpop__actions { display: flex; align-items: center; gap: .4rem; }
-.linkpop__spacer { flex: 1; }
+.popform { display: flex; flex-direction: column; gap: .6rem; }
+.popform__error { margin: 0; font-size: .82rem; color: var(--minium-deep); }
+.popform__actions { display: flex; align-items: center; gap: .4rem; }
+.popform__spacer { flex: 1; }
 
 /* ── rinch text fields wear `.field > label` + `.input` ────────────── */
 .fp-admin .rinch-text-input__label {
@@ -31,5 +31,5 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
   outline: none; background: var(--paper-raise);
   border-color: var(--steel); border-bottom-color: var(--minium);
 }
-.linkpop__field .rinch-text-input__input { font-family: var(--ff-mono); font-size: .88rem; }
+.popform__url .rinch-text-input__input { font-family: var(--ff-mono); font-size: .88rem; }
 "#;
