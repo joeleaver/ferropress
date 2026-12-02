@@ -6200,7 +6200,8 @@ fn DropGap(
 /// so the row's one-shot setup — the target descriptor, a `match` on its kind — runs in
 /// plain Rust once. Its `depth`,
 /// indent, and reorder-button enabled state are read REACTIVELY from the live tree signal
-/// (a keyed row is not rebuilt on a tree change), and its label/URL/new-tab bind to this
+/// (an indent/outdent or reorder does not rebuild a keyed row: `MenuRow`'s `PartialEq`
+/// excludes `depth`), and its label/URL/new-tab bind to this
 /// row's own [`RowEdit`] signals so a keystroke touches only its own input.
 #[component]
 fn MenuRowView(

@@ -130,6 +130,8 @@ jobs:
       - run: cargo clippy --manifest-path crates/ferropress-editor-bridge/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/ferropress-editor-bridge/Cargo.toml
       - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path crates/ferropress-admin/Cargo.toml
       - run: cargo install wasm-bindgen-cli --version 0.2.126 --locked
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-admin
 
