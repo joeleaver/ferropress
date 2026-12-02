@@ -23,7 +23,7 @@ async fn link_uploader(store: &Arc<dyn RhypeStore>, media_id: ObjectId, user_id:
 }
 
 /// Log `slug` in (every user here has the same password) and return the cookie pair.
-async fn cookie_for(state: &AppState, slug: &str) -> String {
+pub(super) async fn cookie_for(state: &AppState, slug: &str) -> String {
     let (status, cookie, body) = do_login(state, slug, "passwordpassword").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     session_pair(&cookie.expect("login sets a cookie"))
@@ -60,7 +60,12 @@ async fn seed_media_at(
 }
 
 /// Upload `tiny_png` through the real route; return (media id, uuid).
-async fn upload(state: &AppState, cookie: &str, filename: &str, alt: &str) -> (u64, String) {
+pub(super) async fn upload(
+    state: &AppState,
+    cookie: &str,
+    filename: &str,
+    alt: &str,
+) -> (u64, String) {
     let (ct, body) = multipart_image(filename, "image/png", &tiny_png(), alt);
     let req = Request::builder()
         .method("POST")
@@ -385,7 +390,10 @@ async fn media_detail_hides_another_authors_post() {
         .iter()
         .find(|u| u["hidden"] == true)
         .expect("one hidden use");
-    assert!(hidden["id"].is_null() && hidden["label"] == "", "{d}");
+    assert!(
+        hidden["id"].is_null() && hidden["label"] == "" && hidden["status"].is_null(),
+        "{d}"
+    );
     assert!(!d.to_string().contains("secret-draft"), "{d}");
     let shown = usage
         .iter()
@@ -617,54 +625,4 @@ async fn media_delete_refuses_while_used_then_removes_row_and_bytes() {
     );
     let (_, list) = do_json(&state, "GET", "/admin/api/media", &cookie, None).await;
     assert_eq!(list["total"], 0);
-}
-
-/// A setting or widget holding the id blocks delete too (they hold it as plain
-/// data no store cascade reaches).
-#[tokio::test]
-async fn media_delete_is_refused_while_the_site_logo_or_a_widget_uses_it() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (store, state) = boot(tmp.path());
-    seed_user(&store, "ada", "passwordpassword", "administrator").await;
-    let cookie = cookie_for(&state, "ada").await;
-    let (logo, _) = upload(&state, &cookie, "logo.png", "").await;
-    let (badge, _) = upload(&state, &cookie, "badge.png", "").await;
-
-    let (st, body) = do_json(
-        &state,
-        "PUT",
-        "/admin/api/settings",
-        &cookie,
-        Some(serde_json::json!({ "values": { "site.logo": logo } })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK, "{body}");
-    let (st, w) = create_widget(
-        &state,
-        &cookie,
-        "sidebar",
-        "image",
-        None,
-        Some(serde_json::json!({ "media": badge })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK, "{w}");
-
-    for id in [logo, badge] {
-        let (st, body) = do_json(
-            &state,
-            "DELETE",
-            &format!("/admin/api/media/{id}"),
-            &cookie,
-            None,
-        )
-        .await;
-        assert_eq!(st, StatusCode::CONFLICT, "{id}: {body}");
-        assert!(
-            store
-                .get(&TypeName::from(MEDIA_TYPE), ObjectId(id))
-                .await
-                .is_ok()
-        );
-    }
 }

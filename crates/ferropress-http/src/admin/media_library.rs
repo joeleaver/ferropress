@@ -237,7 +237,8 @@ pub async fn update(
 ///
 /// The usage check and the delete are two steps, so a post saved in between with
 /// this image as its featured image would lose it to the store's cascade without
-/// a re-render. That window is one request wide and needs an author to pick an
+/// a re-render (and one saved with it as an inline image block would render a
+/// broken `<img>`). That window is one request wide and needs an author to pick an
 /// image someone else is deleting at that moment; closing it needs a store-level
 /// `@on_delete(deny)` on `featured_media`, a schema change of its own.
 pub async fn delete(

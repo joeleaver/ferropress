@@ -29,8 +29,16 @@
 //! The list goes to anyone allowed to manage the media — an Author for their own
 //! uploads. An Author's image may be used by another author's post; that post's
 //! title (possibly an unpublished draft) is not the Author's to read, so such an
-//! entry is returned with `hidden: true`, its id and label blanked. The count still
-//! tells them why the delete is refused.
+//! entry is returned with `hidden: true`, its id, label and status blanked (a draft
+//! or trashed status says something about a post that isn't theirs). The count
+//! still tells them why the delete is refused.
+//!
+//! ## What is not scanned
+//!
+//! `Seo.og_image_media_id` (nothing reads it yet), media ids inside a plugin's
+//! `BlockKind::Custom` payload (opaque to core), and plugin `EntityRef { entity:
+//! "Media" }` settings. None of them can render an image today; each must join the
+//! scan when something starts rendering from it.
 
 use std::collections::BTreeSet;
 
@@ -75,7 +83,8 @@ pub struct MediaUse {
     /// A human label: the post/page title, the user's name, "Site settings ›
     /// Logo", the plugin and field, or the widget's title. Empty when hidden.
     pub label: String,
-    /// The post's/page's status (`draft`, `published`, `trash`…), else `None`.
+    /// The post's/page's status (`draft`, `published`, `trash`…); `None` for other
+    /// kinds of use and for a hidden entry.
     pub status: Option<String>,
     /// `true` when the caller may not see this holder (another author's post or
     /// page): `id` and `label` are blanked and only the fact of the use remains.
@@ -151,7 +160,11 @@ async fn content_uses(
                 } else {
                     String::new()
                 },
-                status: str_field(row, "status"),
+                status: if visible {
+                    str_field(row, "status")
+                } else {
+                    None
+                },
                 hidden: !visible,
             });
         }

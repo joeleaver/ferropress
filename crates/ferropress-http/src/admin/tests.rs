@@ -35,6 +35,9 @@ mod media;
 /// The media library: paged list, detail + usage, alt edit, delete.
 mod media_library;
 
+/// Media held as plain data (site setting, plugin setting, widget) blocks delete.
+mod media_in_use;
+
 // ---------------------------------------------------------------------------
 // Harness
 // ---------------------------------------------------------------------------
