@@ -232,8 +232,9 @@ impl HookDispatcher for WriteOnActionDispatcher {
 /// ACTION does not re-dispatch the action. A real `HookBridge` runs over a real store
 /// with a write-capable action: an external post update dispatches the action, which
 /// writes back to the same post via `content:write`. That write is stamped
-/// PLUGIN_ORIGIN and the bridge subscribes with `exclude_origin = PLUGIN_ORIGIN`, so it
-/// must never come back as another dispatch.
+/// PLUGIN_ORIGIN, and the bridge drops it twice over (its subscription excludes that
+/// origin, and `dispatch_change` refuses it), so it must never come back as another
+/// dispatch. The test fails only if both guards are gone; each guard alone holds.
 ///
 /// No waiting for things to go quiet: the feed is ordered. After the action's write
 /// has landed, an external update to a SECOND post is the barrier. Once the bridge
