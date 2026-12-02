@@ -116,17 +116,9 @@ impl Feed {
                 _ = self.alive.changed() => return Stop::Shutdown,
                 _ = self.tx.closed() => return Stop::Shutdown,
             };
-            let event = match next {
-                Ok(Notification::Change(c)) => FeedEvent::Change(from_notification(c)),
-                Ok(Notification::Lagged) => FeedEvent::Resync {
-                    reason: "the server dropped events for this lagging subscriber".to_owned(),
-                },
-                // A malformed event payload: the framing is intact and the
-                // subscription live, but that one change is lost.
-                Err(ClientError::Deserialize(e)) => FeedEvent::Resync {
-                    reason: format!("an undecodable change event was dropped: {e}"),
-                },
-                Err(e) => return Stop::Lost(e.to_string()),
+            let event = match classify(next) {
+                Ok(event) => event,
+                Err(reason) => return Stop::Lost(reason),
             };
             if self.tx.send(event).is_err() {
                 return Stop::Shutdown;
@@ -155,6 +147,25 @@ impl Feed {
     }
 }
 
+/// What one read from the subscription means for the feed: an event to forward,
+/// or (`Err`) the subscription is lost and must be redialled, with the reason.
+fn classify(
+    next: std::result::Result<Notification, ClientError>,
+) -> std::result::Result<FeedEvent, String> {
+    match next {
+        Ok(Notification::Change(c)) => Ok(FeedEvent::Change(from_notification(c))),
+        Ok(Notification::Lagged) => Ok(FeedEvent::Resync {
+            reason: "the server dropped events for this lagging subscriber".to_owned(),
+        }),
+        // A malformed event payload: the framing is intact and the
+        // subscription live, but that one change is lost.
+        Err(ClientError::Deserialize(e)) => Ok(FeedEvent::Resync {
+            reason: format!("an undecodable change event was dropped: {e}"),
+        }),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// The stream handed to the consumer. Dropping it closes the channel, which the
 /// task observes (`tx.closed()`) and exits, closing the subscription connection
 /// (the server treats that as an implicit unsubscribe).
@@ -168,5 +179,36 @@ impl futures_core::Stream for Receiver {
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<FeedEvent>> {
         self.get_mut().0.poll_recv(cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lag is not reproducible end to end on demand (the server's per-connection
+    /// buffer must overflow), so its mapping is pinned here; reconnects are
+    /// covered against a real server by the conformance suite.
+    #[test]
+    fn a_lagged_notice_becomes_resync() {
+        assert!(matches!(
+            classify(Ok(Notification::Lagged)),
+            Ok(FeedEvent::Resync { .. })
+        ));
+    }
+
+    #[test]
+    fn an_undecodable_event_becomes_resync_without_reconnecting() {
+        assert!(matches!(
+            classify(Err(ClientError::Deserialize("bad".into()))),
+            Ok(FeedEvent::Resync { .. })
+        ));
+    }
+
+    #[test]
+    fn connection_failures_lose_the_subscription() {
+        let io = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset");
+        assert!(classify(Err(ClientError::Io(io))).is_err());
+        assert!(classify(Err(ClientError::Closed)).is_err());
     }
 }
