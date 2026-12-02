@@ -17,7 +17,7 @@ use ferropress_core::query::{ChangeKind, Compare, FeedEvent, FilterSpec, Subscri
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
-use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, vector};
+use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, seed, vector};
 use ferropress_store_conformance::server::RhypedbServer;
 use ferropress_store_conformance::{fields, next_event, s};
 use ferropress_store_remote::RemoteOptions;
@@ -44,7 +44,9 @@ shared_cases!(
     crud::unique_violation,
     crud::type_mismatch,
     links::undeclared_edge_field_is_refused,
-    crud::seed_twice_leaves_one_copy,
+    seed::fresh_store_is_seeded_once,
+    seed::deleted_or_rekeyed_default_stays_gone,
+    seed::unmarked_seed_is_completed,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
     links::same_target_relations_link_by_field,
@@ -344,4 +346,13 @@ async fn requests_ride_out_a_server_restart() {
         vec![created.0]
     );
     assert_eq!(ids_with_slug(PAGE_TYPE, "outage-stub").await, vec![stub]);
+}
+
+/// Two servers booting against one remote database: two separate connections
+/// race the first seed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_first_boots_seed_once() {
+    let server = RhypedbServer::start();
+    let (a, b) = (server.connect().await, server.connect().await);
+    seed::concurrent_first_boots_seed_once(&a, &b).await;
 }

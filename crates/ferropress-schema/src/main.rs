@@ -6,12 +6,13 @@
 //! `check`   — parse + validate the canonical SDL (cheap CI/pre-commit guard).
 //! `migrate` — open the embedded store under `--data-dir`, which runs rhypedb's
 //!             additive open-time reconcile (creating any missing types/fields),
-//!             then SEED the default taxonomies (idempotently) and report success.
+//!             then provision the default taxonomies (once per site, the same
+//!             code the server runs on every start) and report success.
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
-use ferropress_core::seed::{SeedOutcome, seed_default_taxonomies};
+use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 
 #[derive(Parser)]
 #[command(
@@ -56,20 +57,28 @@ fn main() -> Result<()> {
             // `run_migrations` in a later pass.
             let store = ferropress_store_embedded::EmbeddedStore::open(&data_dir)
                 .with_context(|| format!("opening embedded store at {}", data_dir.display()))?;
-            // Provision the default taxonomies (idempotent on their @unique key;
-            // the server also runs this on every start). The store verbs are
+            // Provision the default taxonomies: the same once-per-site seed the
+            // server runs on every start (a site seeded before, even one whose
+            // owner deleted a default since, is left alone). The store verbs are
             // async — one small runtime drives them.
-            let report = tokio::runtime::Builder::new_current_thread()
+            let provisioned = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .context("building the seed runtime")?
-                .block_on(seed_default_taxonomies(&store))
-                .context("seeding the default taxonomies")?;
-            for (key, outcome) in report {
-                match outcome {
-                    SeedOutcome::Created => eprintln!("seed: created taxonomy {key:?}"),
-                    SeedOutcome::AlreadyPresent => {
-                        eprintln!("seed: taxonomy {key:?} already present")
+                .block_on(provision_defaults(&store))
+                .context("provisioning the default taxonomies")?;
+            match provisioned {
+                Provisioned::AlreadySeeded => {
+                    eprintln!("seed: default taxonomies were seeded before; nothing to do")
+                }
+                Provisioned::Seeded(report) => {
+                    for (key, outcome) in report {
+                        match outcome {
+                            SeedOutcome::Created => eprintln!("seed: created taxonomy {key:?}"),
+                            SeedOutcome::AlreadyPresent => {
+                                eprintln!("seed: taxonomy {key:?} already present")
+                            }
+                        }
                     }
                 }
             }

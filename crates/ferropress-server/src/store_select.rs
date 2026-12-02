@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
-use ferropress_core::seed::{SeedOutcome, seed_default_taxonomies};
+use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::{ContentReader, ContentWriter, PluginSettingsReader};
 use ferropress_plugin_host::PluginHost;
@@ -110,17 +110,27 @@ pub fn with_plugin_capabilities(host: PluginHost, selected: &SelectedStore) -> P
         .with_content_writer(Arc::clone(&selected.content_writer))
 }
 
-/// The boot-time default-taxonomy seed (both backends, every start). Idempotent:
-/// a default that already exists is left untouched.
+/// The boot-time provisioning of the default taxonomies (both backends, every
+/// start). Seeds a fresh store once; after that it writes nothing, so a default
+/// the owner deleted stays deleted (see `ferropress_core::seed`).
 pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
-    for (key, outcome) in seed_default_taxonomies(store)
+    match provision_defaults(store)
         .await
-        .context("seeding the default taxonomies")?
+        .context("provisioning the default taxonomies")?
     {
-        match outcome {
-            SeedOutcome::Created => tracing::info!(taxonomy = key, "seeded default taxonomy"),
-            SeedOutcome::AlreadyPresent => {
-                tracing::debug!(taxonomy = key, "default taxonomy already present");
+        Provisioned::AlreadySeeded => {
+            tracing::debug!("default taxonomies seeded on an earlier start")
+        }
+        Provisioned::Seeded(report) => {
+            for (key, outcome) in report {
+                match outcome {
+                    SeedOutcome::Created => {
+                        tracing::info!(taxonomy = key, "seeded default taxonomy")
+                    }
+                    SeedOutcome::AlreadyPresent => {
+                        tracing::info!(taxonomy = key, "default taxonomy already present");
+                    }
+                }
             }
         }
     }
