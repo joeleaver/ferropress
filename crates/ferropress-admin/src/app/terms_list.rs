@@ -37,8 +37,10 @@ pub(super) enum TermsScreen {
     Taxonomy(api::TaxonomyDto),
 }
 
-/// Decide the screen. A resolved active taxonomy wins whatever the load state:
-/// a background vocabulary refresh (after a save) keeps the list on screen.
+/// Decide the screen. A resolved active taxonomy wins whatever the load state,
+/// so the screen falls back to a load state only while no taxonomy resolves.
+/// (A term save or delete runs `invalidate_vocab`, which empties `taxonomies`,
+/// so the screen reads `Loading` until the refetch lands.)
 pub(super) fn terms_screen(
     vocab: VocabLoad,
     taxonomies: &[api::TaxonomyDto],
@@ -214,6 +216,9 @@ pub(super) fn open_terms_view(tv: TermsViewCtx) {
             Ok(v) => fetch_hierarchical_trees(&v).await.map(|trees| (v, trees)),
             Err(e) => Err(e),
         };
+        // Superseded by a later `load_vocab`. Only the post list and editor
+        // call that, so the user has left this view; coming back runs
+        // `open_terms_view` again, which picks the active taxonomy afresh.
         if tv.terms.vocab_gen.get() != load_gen {
             return;
         }
