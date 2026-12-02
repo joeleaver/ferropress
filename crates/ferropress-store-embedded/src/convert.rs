@@ -9,9 +9,6 @@
 //!   core::Change <-  rhypedb_subscribe::ChangeEvent  (one direction; read-only feed,
 //!                                                      fields forwarded as JSON)
 //!   core::Compare -> rhypedb_engine::CompareOp
-//!   core::VectorQuery.restrict -> HashSet<u64> for `Vectorizer::search_text`
-
-use std::collections::HashSet;
 
 use bytes::Bytes;
 
@@ -99,18 +96,6 @@ pub fn to_compare_op(op: Compare) -> CompareOp {
         Compare::Gt => CompareOp::Gt,
         Compare::Ge => CompareOp::Ge,
     }
-}
-
-/// Build the `restrict` id set for a vector search. `Vectorizer::search_text`
-/// takes `Option<&HashSet<u64>>`, so a caller materializes the owned set with
-/// this helper and then passes `set.as_ref()` (i.e. `Option<&HashSet<u64>>`):
-///
-/// ```ignore
-/// let restrict = convert::to_restrict_set(query.restrict);
-/// vectorizer.search_text(ty, field, &text, k, ef, exact_rescore, restrict.as_ref())?;
-/// ```
-pub fn to_restrict_set(restrict: Option<Vec<ObjectId>>) -> Option<HashSet<u64>> {
-    restrict.map(|ids| ids.into_iter().map(|ObjectId(n)| n).collect())
 }
 
 /// core::SubscribeFilter -> rhypedb `SubscriptionFilter`. The two structs are
