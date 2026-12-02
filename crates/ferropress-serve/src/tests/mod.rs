@@ -27,8 +27,8 @@ use ferropress_theme::ThemeEngine;
 use ferropress_render::NoCustomBlocks;
 
 use crate::{
-    AuthorDirectory, AuthorsHandle, OutputPage, PrerenderCache, ServeEngine, SettingsHandle,
-    cache_key, content, serve_path,
+    AuthorDirectory, AuthorsHandle, PrerenderCache, ServeEngine, SettingsHandle, cache_key,
+    content, serve_path,
 };
 
 const PARAGRAPH_TEXT: &str = "Hello from the Ferropress cache test.";
@@ -261,6 +261,8 @@ mod home_cache;
 mod home_rebuild;
 mod hook_bridge;
 mod live_regen;
+mod live_site;
+mod live_terms;
 mod pages;
 mod pagination;
 mod permalink_cache;

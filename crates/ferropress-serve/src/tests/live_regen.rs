@@ -1,103 +1,128 @@
-//! The live regen loop driven off a real change feed.
+//! The live regen loop driven off a real change feed: each test serves a page, changes the
+//! store the way the admin does, and proves the reader then gets the new page, not the old.
 
+use super::live_site::{LiveSite, paragraph};
 use super::*;
+use crate::Resolved;
+use crate::content::CachedPage;
 
-/// The LIVE regeneration loop — `subscribe` -> `StreamExt::next` -> `apply_change`,
-/// exactly as `ferropress-server` spawns it — regenerates a page's cache entry
-/// after a real content change. This covers the subscription wiring that the
-/// per-change-handler tests above do not exercise.
+const SECOND_DRAFT: &str = "The second draft of this body.";
+
+/// Editing a published post's body replaces its cached page: the regen loop writes the new
+/// render through, so the next reader gets the new body from the cache, not the old one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn live_regen_loop_regenerates_on_change() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, _) = boot(tmp.path());
-    let id = seed_post(&store, SLUG, Status::Published).await;
-
+async fn an_edited_body_replaces_the_cached_page() {
+    let mut site = LiveSite::new();
+    let id = seed_post(&site.store, SLUG, Status::Published).await;
+    site.start().await;
     let path = format!("/{SLUG}");
     let key = cache_key(&path);
-    assert!(!blobs.exists(&key).await.unwrap(), "cache starts empty");
 
-    // Spawn the real loop. It subscribes to the change feed and runs for the
-    // task's lifetime — the same shape `ferropress-server` boots.
-    let engine = Arc::new(ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    ));
-    let regen = Arc::clone(&engine);
-    let handle = tokio::spawn(async move {
-        let _ = regen.regen_loop().await;
-    });
+    // A reader caches the first draft.
+    assert!(site.html(&path).await.contains(PARAGRAPH_TEXT));
+    let before: CachedPage = site.cached(&key).await.expect("the read cached the page");
+    assert!(before.body.contains(PARAGRAPH_TEXT));
 
-    // Drive real changes and wait (bounded) for the loop to regenerate the page.
-    // Each iteration makes a genuine field change (so the engine always publishes
-    // a change) and re-touches, so that even if the first update races the loop's
-    // subscription, a later one is delivered post-subscribe.
-    let mut regenerated = false;
-    for i in 0..200u32 {
-        let mut patch: HashMap<String, Value> = HashMap::new();
-        patch.insert("title".to_owned(), Value::String(format!("touch {i}")));
-        store
-            .update(&TypeName::from(POST_TYPE), id, patch)
-            .await
-            .expect("touch update");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        if blobs.exists(&key).await.unwrap() {
-            regenerated = true;
-            break;
-        }
-    }
-    handle.abort();
+    site.update(POST_TYPE, id, vec![("block_tree", paragraph(SECOND_DRAFT))])
+        .await;
 
+    // The regen loop rewrites the cached envelope (no reader filled it in between).
+    let after: CachedPage = site
+        .cached_once(
+            &key,
+            "the cache holds the second draft",
+            |page: &CachedPage| page.body.contains(SECOND_DRAFT),
+        )
+        .await;
     assert!(
-        regenerated,
-        "the live regen loop must regenerate the page's cache entry after a change",
+        !after.body.contains(PARAGRAPH_TEXT),
+        "the regenerated page still holds the first draft:\n{}",
+        after.body
     );
-    let cached = blobs.get(&key).await.expect("cache populated");
-    let envelope: crate::content::CachedPage =
-        serde_json::from_slice(&cached).expect("regenerated cache entry is a page envelope");
+    let html = site.html(&path).await;
+    assert!(html.contains(SECOND_DRAFT), "served page:\n{html}");
+    assert!(!html.contains(PARAGRAPH_TEXT), "served page:\n{html}");
+}
+
+/// Unpublishing a post takes its page down: the regen loop evicts it, so the reader gets a
+/// 404 instead of the cached copy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unpublishing_a_post_takes_its_cached_page_down() {
+    let mut site = LiveSite::new();
+    let id = seed_post(&site.store, SLUG, Status::Published).await;
+    site.start().await;
+    let path = format!("/{SLUG}");
+
+    site.html(&path).await;
+    assert!(site.cached::<CachedPage>(&cache_key(&path)).await.is_some());
+
+    site.update(
+        POST_TYPE,
+        id,
+        vec![("status", Value::String(Status::Draft.as_str().to_owned()))],
+    )
+    .await;
+
+    site.evicted(&cache_key(&path), "the cached page is evicted")
+        .await;
     assert!(
-        envelope.body.contains(&format!("<p>{PARAGRAPH_TEXT}</p>")),
-        "regenerated envelope must hold the rendered body; was:\n{}",
-        envelope.body,
+        matches!(site.serve(&path).await, Resolved::NotFound),
+        "an unpublished post must not be served"
     );
 }
 
-/// A Delete change carrying the deleted object's slug (the engine now publishes it)
-/// EVICTS the cached page — the per-change-handler proof of delete-eviction.
-#[tokio::test]
-async fn regen_evicts_cache_on_delete() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, _) = boot(tmp.path());
-    let id = seed_post(&store, SLUG, Status::Published).await;
+/// Deleting a post takes its page down: the engine's Delete event carries the deleted
+/// post's slug, and the regen loop evicts its permalink.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_post_takes_its_cached_page_down() {
+    let mut site = LiveSite::new();
+    let id = seed_post(&site.store, SLUG, Status::Published).await;
+    site.start().await;
+    let path = format!("/{SLUG}");
 
-    let engine = ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    );
-    let key = cache_key(&format!("/{SLUG}"));
+    site.html(&path).await;
+    assert!(site.cached::<CachedPage>(&cache_key(&path)).await.is_some());
 
-    // Populate the cache (write-through), then confirm it's present.
-    engine
-        .apply_change(&change(ChangeKind::Update, id))
+    site.store
+        .delete(&TypeName::from(POST_TYPE), id)
         .await
-        .expect("write-through");
-    assert!(blobs.exists(&key).await.unwrap(), "cache populated");
+        .expect("delete");
 
-    // A delete carrying the slug evicts it.
-    let del = Change {
-        version: 2,
-        kind: ChangeKind::Delete,
-        type_name: TypeName::from(POST_TYPE),
-        object_id: id,
-        fields: Some(serde_json::json!({ "slug": SLUG })),
-        origin: None,
-    };
-    engine.apply_change(&del).await.expect("evict on delete");
+    site.evicted(&cache_key(&path), "the deleted post's page is evicted")
+        .await;
+    assert!(matches!(site.serve(&path).await, Resolved::NotFound));
+}
+
+/// A Delete event that carries no fields still evicts the deleted post's permalink: the
+/// live content index remembers where the post was published, and the regen loop evicts
+/// that path. Without it the page would stay cached with no event left to evict it.
+#[tokio::test]
+async fn a_delete_without_a_slug_evicts_the_permalink_the_index_remembers() {
+    let site = LiveSite::new();
+    let id = seed_post(&site.store, SLUG, Status::Published).await;
+    // Load the live state (the content index among it) without running the loop, so the
+    // test applies the Delete it chooses: one that carries no fields.
+    site.load().await;
+    let path = format!("/{SLUG}");
+    site.html(&path).await;
+    assert!(site.cached::<CachedPage>(&cache_key(&path)).await.is_some());
+
+    site.store
+        .delete(&TypeName::from(POST_TYPE), id)
+        .await
+        .expect("delete");
+    let mut delete = change_of(ChangeKind::Delete, POST_TYPE, id.0, 100);
+    delete.fields = None;
+    site.engine
+        .apply_change(&delete)
+        .await
+        .expect("a slug-less delete applies");
+
     assert!(
-        !blobs.exists(&key).await.unwrap(),
-        "the deleted page's cache entry must be evicted"
+        site.cached::<CachedPage>(&cache_key(&path)).await.is_none(),
+        "the deleted post's permalink is still cached"
     );
+    assert!(matches!(site.serve(&path).await, Resolved::NotFound));
 }
 
 /// The PRIMARY Create/Update path reads the slug straight off the change feed (no
@@ -141,131 +166,40 @@ async fn regen_uses_slug_from_change_feed_without_reget() {
     );
 }
 
-/// The LIVE proof that consuming the upstream delete-fields fix works end to end:
-/// a real `store.delete` makes the engine publish a Delete `ChangeEvent` carrying
-/// the deleted object's slug, our adapter forwards it, and the regen loop evicts
-/// the cached page — the former persistent-stale gap, now closed.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn live_regen_evicts_on_delete() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, _) = boot(tmp.path());
-    let id = seed_post(&store, SLUG, Status::Published).await;
-    let key = cache_key(&format!("/{SLUG}"));
-
-    let engine = Arc::new(ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    ));
-    let regen = Arc::clone(&engine);
-    let handle = tokio::spawn(async move {
-        let _ = regen.regen_loop().await;
-    });
-
-    // 1. Get the page cached (touch-update loop, post-subscribe — same shape as
-    //    live_regen_loop_regenerates_on_change, to dodge the subscribe race).
-    let mut cached = false;
-    for i in 0..200u32 {
-        let mut patch: HashMap<String, Value> = HashMap::new();
-        patch.insert("title".to_owned(), Value::String(format!("touch {i}")));
-        store
-            .update(&TypeName::from(POST_TYPE), id, patch)
-            .await
-            .expect("touch update");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        if blobs.exists(&key).await.unwrap() {
-            cached = true;
-            break;
-        }
-    }
-    assert!(cached, "page must be cached before the delete");
-
-    // 2. Delete it; the Delete change carries the slug, so the loop evicts.
-    store
-        .delete(&TypeName::from(POST_TYPE), id)
-        .await
-        .expect("delete");
-    let mut evicted = false;
-    for _ in 0..200u32 {
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        if !blobs.exists(&key).await.unwrap() {
-            evicted = true;
-            break;
-        }
-    }
-    handle.abort();
-    assert!(
-        evicted,
-        "the live regen loop must evict the deleted page's cache entry"
-    );
-}
-
 /// Once the regen loop dies, request renders stop filling the cache: nothing is left to
 /// apply the next change, so a render cached now could stay stale with no eviction owed.
 /// The miss is still rendered and served.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_killed_regen_loop_stops_request_renders_filling_the_cache() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, theme) = boot(tmp.path());
-    let id = seed_post(&store, SLUG, Status::Published).await;
-    let engine = Arc::new(ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    ));
-    let regen = Arc::clone(&engine);
-    let handle = tokio::spawn(async move {
-        let _ = regen.regen_loop().await;
-    });
+    let mut site = LiveSite::new();
+    let id = seed_post(&site.store, SLUG, Status::Published).await;
+    site.start().await;
     // Wait until the loop is demonstrably running: it regenerated the post.
-    let mut running = false;
-    for i in 0..200u32 {
-        let mut patch: HashMap<String, Value> = HashMap::new();
-        patch.insert("title".to_owned(), Value::String(format!("touch {i}")));
-        store
-            .update(&TypeName::from(POST_TYPE), id, patch)
-            .await
-            .expect("touch update");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        if blobs.exists(&cache_key(&format!("/{SLUG}"))).await.unwrap() {
-            running = true;
-            break;
-        }
-    }
-    assert!(
-        running,
-        "the regen loop must be running before it is killed"
-    );
-    assert!(
-        engine.prerender_cache().begin_render().tag().is_some(),
-        "a live loop's renders are tagged"
-    );
-
-    handle.abort();
-    let _ = handle.await;
-
-    // A page the dead loop never saw: a miss.
-    seed_post(&store, "after-the-loop", Status::Published).await;
-    let path = "/after-the-loop";
-    let served = serve_path(
-        &store,
-        &engine.prerender_cache().begin_render(),
-        &theme,
-        &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
-        path,
+    site.update(
+        POST_TYPE,
+        id,
+        vec![("title", Value::String("Running".to_owned()))],
+    )
+    .await;
+    site.cached_once(
+        &cache_key(&format!("/{SLUG}")),
+        "the loop regenerates the retitled post",
+        |page: &CachedPage| page.title == "Running",
     )
     .await;
     assert!(
-        matches!(served, crate::Resolved::Found(_)),
-        "the miss is still rendered and served; got {served:?}"
+        site.engine.prerender_cache().begin_render().tag().is_some(),
+        "a live loop's renders are tagged"
     );
+
+    site.stop().await;
+
+    // A page the dead loop never saw: a miss.
+    seed_post(&site.store, "after-the-loop", Status::Published).await;
+    let path = "/after-the-loop";
+    site.html(path).await;
     assert!(
-        !blobs.exists(&cache_key(path)).await.unwrap(),
+        site.cached::<CachedPage>(&cache_key(path)).await.is_none(),
         "a render made after the regen loop died must not be cached"
     );
 }

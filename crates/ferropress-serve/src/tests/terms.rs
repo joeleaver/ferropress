@@ -51,68 +51,6 @@ pub(super) async fn seed_term(
 }
 
 #[tokio::test]
-async fn a_term_change_reloads_the_handle_and_blunt_evicts_only_the_archive_subtree() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (store, blobs, _theme) = boot(tmp.path());
-    let term_id = seed_term(&store, "category", "news", "News").await;
-
-    // A stale handle (empty) + a warmed cache: two fake archive entries under the
-    // term subtree, plus a permalink and the front page that must SURVIVE.
-    let handle = crate::TaxonomyHandle::default();
-    assert!(handle.current().is_empty());
-    let archive1 =
-        ferropress_core::ports::BlobKey("prerender/listing/term/category/news.html".to_owned());
-    let archive2 = ferropress_core::ports::BlobKey(
-        "prerender/listing/term/category/news/page/2.html".to_owned(),
-    );
-    let permalink = cache_key("/hello-world");
-    let front = cache_key("/");
-    for key in [&archive1, &archive2, &permalink, &front] {
-        blobs.put(key, b"cached".to_vec()).await.unwrap();
-    }
-
-    let engine = ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    )
-    .with_taxonomies(handle.clone());
-
-    engine
-        .apply_change(&Change {
-            version: 1,
-            kind: ChangeKind::Update,
-            type_name: TypeName::from(ferropress_core::TERM_TYPE),
-            object_id: term_id,
-            fields: None,
-            origin: None,
-        })
-        .await
-        .expect("term change applies");
-
-    // The handle was full-reloaded from the store…
-    let set = handle.current();
-    assert_eq!(
-        set.archive_href(term_id.0).as_deref(),
-        Some("/category/news"),
-        "the reloaded set resolves the seeded term",
-    );
-    assert_eq!(set.resolve_archive_path("category/news"), Some(term_id.0));
-    // …the whole archive subtree is gone…
-    assert!(!blobs.exists(&archive1).await.unwrap());
-    assert!(!blobs.exists(&archive2).await.unwrap());
-    // …and nothing else was touched.
-    assert!(
-        blobs.exists(&permalink).await.unwrap(),
-        "permalinks survive"
-    );
-    assert!(
-        blobs.exists(&front).await.unwrap(),
-        "the front page survives"
-    );
-}
-
-#[tokio::test]
 async fn a_post_change_blunt_evicts_the_archive_subtree_too() {
     // A post's archive membership lives in eventless Post.terms links absent from
     // the change snapshot, so ANY post change must evict every archive (the
