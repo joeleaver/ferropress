@@ -26,7 +26,7 @@ use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
 
 use super::{
-    AdminError, AdminJson, AuthedUser, content_ops, datetime_field, json_field, str_field,
+    AdminError, AdminJson, AuthedUser, OnField, content_ops, datetime_field, json_field, str_field,
 };
 use crate::AppState;
 
@@ -196,6 +196,9 @@ pub async fn get_one(
 #[derive(Deserialize)]
 pub struct SaveRequest {
     pub title: String,
+    /// The permalink slug. Empty or absent = derive it from `title` (see
+    /// [`content_ops::resolve_slug`]).
+    #[serde(default)]
     pub slug: String,
     pub status: String,
     /// The edited block tree as JSON (Ferropress's shape, converted from the rinch
@@ -223,6 +226,9 @@ pub struct SaveRequest {
 #[derive(Serialize)]
 pub struct SaveResponse {
     pub id: u64,
+    /// The slug the content was saved under — the client's own, or the one derived
+    /// from the title when it sent none — so the editor shows what was stored.
+    pub slug: String,
     pub updated_at: i64,
     /// The post's terms AFTER the save's reconcile — authoritative, so the editor
     /// re-seeds its assignment panel from this (inline-created tags gain real ids).
@@ -241,11 +247,13 @@ pub async fn save(
 ) -> Result<Json<SaveResponse>, AdminError> {
     // Validate the request shape (independent of the stored resource) first. A post slug must be
     // a single flat path segment (the resolver's flat-vs-nested split assumes it).
-    let slug = content_ops::validate_slug(&body.slug)?;
+    let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     let new_status = parse_status(&body.status)
-        .ok_or_else(|| AdminError::BadRequest(format!("unknown status {:?}", body.status)))?;
+        .ok_or_else(|| AdminError::BadRequest(format!("unknown status {:?}", body.status)))
+        .on_field("status")?;
     let tree = BlockTree::from_json_value(body.block_tree.clone())
-        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))?;
+        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
+        .on_field("block_tree")?;
 
     // Load the target and AUTHORIZE before touching any other resource — so an
     // unauthorized caller can't probe slug/media existence through the checks below.
@@ -273,7 +281,9 @@ pub async fn save(
     // Validate the featured image up front so a bad id can't half-save (scalars
     // written, relation not) — the relation is reconciled after the scalar update.
     if let Some(mid) = body.featured_media {
-        ensure_media_exists(&state, mid).await?;
+        ensure_media_exists(&state, mid)
+            .await
+            .on_field("featured_media")?;
     }
 
     // Plan the term work up front too (reads only): every assigned id must be a real
@@ -287,15 +297,15 @@ pub async fn save(
     // never 400 or force an unrequested permalink change. Only moving INTO the
     // reserved namespace is refused.
     if slug != old_slug {
-        content_ops::ensure_unreserved_root(&slug)?;
+        content_ops::ensure_unreserved_root(&slug).on_field("slug")?;
     }
 
     // Reject a slug already held in the permalink namespace by ANOTHER entity — a different
     // post OR a page at the same path (cross-entity: both share one cache key + resolver slot).
     if content_ops::is_taken(&state, &slug, &[ObjectId(id)]).await? {
-        return Err(AdminError::Conflict(format!(
-            "the slug {slug:?} is already in use"
-        )));
+        return Err(
+            AdminError::Conflict(format!("the slug {slug:?} is already in use")).on_field("slug"),
+        );
     }
 
     if !current_status.can_transition_to(new_status) {
@@ -303,7 +313,8 @@ pub async fn save(
             "cannot change status from {} to {}",
             current_status.as_str(),
             new_status.as_str()
-        )));
+        ))
+        .on_field("status"));
     }
 
     // Relation work FIRST, the scalar update LAST. rhypedb link/unlink emit NO
@@ -362,6 +373,7 @@ pub async fn save(
 
     Ok(Json(SaveResponse {
         id,
+        slug,
         updated_at: now,
         terms: resolve_terms(&state, ObjectId(id)).await?,
     }))
@@ -372,6 +384,9 @@ pub async fn save(
 #[derive(Deserialize)]
 pub struct CreateRequest {
     pub title: String,
+    /// The permalink slug. Empty or absent = derive it from `title` (see
+    /// [`content_ops::resolve_slug`]).
+    #[serde(default)]
     pub slug: String,
     #[serde(default)]
     pub status: Option<String>,
@@ -392,6 +407,9 @@ pub struct CreateRequest {
 #[derive(Serialize)]
 pub struct CreateResponse {
     pub id: u64,
+    /// The slug the content was saved under — the client's own, or the one derived
+    /// from the title when it sent none — so the editor shows what was stored.
+    pub slug: String,
     pub created_at: i64,
     /// The new post's terms after the reconcile — authoritative (inline-created
     /// tags carry their real ids).
@@ -414,9 +432,9 @@ pub async fn create(
     // is forbidden.
     who.require(Capability::EditOwnContent)?;
 
-    let slug = content_ops::validate_slug(&body.slug)?;
-    content_ops::ensure_unreserved_root(&slug)?;
-    let status = initial_status(body.status.as_deref())?;
+    let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
+    content_ops::ensure_unreserved_root(&slug).on_field("slug")?;
+    let status = initial_status(body.status.as_deref()).on_field("status")?;
     // A new post born directly into a published state is a publish act — gate it. The
     // creator is the post's author, so authorize as the owner: a Contributor may create
     // a Draft/Pending but not a Published post; an Author (PublishOwnContent) may.
@@ -424,11 +442,14 @@ pub async fn create(
         who.require_publish(Some(who.id))?;
     }
     let tree = BlockTree::from_json_value(body.block_tree.clone())
-        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))?;
+        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
+        .on_field("block_tree")?;
 
     // Validate a chosen featured image before creating anything.
     if let Some(mid) = body.featured_media {
-        ensure_media_exists(&state, mid).await?;
+        ensure_media_exists(&state, mid)
+            .await
+            .on_field("featured_media")?;
     }
 
     // Plan the term work before creating anything (reads only — see `save`).
@@ -436,9 +457,9 @@ pub async fn create(
 
     // No self to exclude on create: ANY post OR page already at this slug/path is a clash.
     if content_ops::is_taken(&state, &slug, &[]).await? {
-        return Err(AdminError::Conflict(format!(
-            "the slug {slug:?} is already in use"
-        )));
+        return Err(
+            AdminError::Conflict(format!("the slug {slug:?} is already in use")).on_field("slug"),
+        );
     }
 
     let now = now_millis();
@@ -534,6 +555,7 @@ pub async fn create(
 
     Ok(Json(CreateResponse {
         id: id.0,
+        slug,
         created_at: now,
         terms: resolve_terms(&state, id).await?,
     }))

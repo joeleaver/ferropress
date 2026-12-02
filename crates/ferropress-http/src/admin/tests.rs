@@ -26,6 +26,9 @@ use ferropress_store_embedded::EmbeddedStore;
 use crate::admin::AdminConfig;
 use crate::{AppState, router};
 
+/// Bug #5: slug-from-title derivation and field-attributed errors.
+mod slug_and_fields;
+
 // ---------------------------------------------------------------------------
 // Harness
 // ---------------------------------------------------------------------------
@@ -748,10 +751,10 @@ async fn save_rejects_bad_input() {
     };
     let good_tree = one_paragraph("x");
 
-    // Empty slug.
+    // Empty slug with no slug-worthy title to derive one from.
     assert_eq!(
         put(
-            serde_json::json!({"title":"t","slug":"  ","status":"published","block_tree":good_tree})
+            serde_json::json!({"title":"!!","slug":"  ","status":"published","block_tree":good_tree})
         )
         .await,
         StatusCode::BAD_REQUEST
@@ -938,12 +941,12 @@ async fn create_rejects_bad_input() {
     let cookie = session_pair(&cookie.unwrap());
     let good_tree = one_paragraph("x");
 
-    // Empty slug.
+    // Empty slug with no slug-worthy title to derive one from.
     assert_eq!(
         do_create(
             &state,
             &cookie,
-            serde_json::json!({"title":"t","slug":"  ","block_tree":good_tree})
+            serde_json::json!({"title":"!!","slug":"  ","block_tree":good_tree})
         )
         .await
         .0,

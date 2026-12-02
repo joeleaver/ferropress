@@ -69,6 +69,26 @@ pub(super) fn validate_slug(slug: &str) -> Result<String, AdminError> {
     Ok(s.to_owned())
 }
 
+/// The slug a post or page is saved under: the client's own slug when it sent one,
+/// else one DERIVED from the title — WordPress's `sanitize_title` fallback, so an API
+/// client that sends only a title gets the same permalink the editor would show. The
+/// derivation is the shared [`ferropress_core::slugify`] that term, menu and media
+/// slugs use, never a second implementation. Either way the result is then held to
+/// [`validate_slug`]. A title with nothing slug-worthy in it (empty, all punctuation,
+/// all non-ASCII) cannot name a slug, which is a 400 asking for one. A derived slug
+/// that is already taken is NOT renamed (no `-2` suffix): the caller's 409 names it.
+pub(super) fn resolve_slug(slug: &str, title: &str) -> Result<String, AdminError> {
+    if !slug.trim().is_empty() {
+        return validate_slug(slug);
+    }
+    let derived = ferropress_core::slugify(title).ok_or_else(|| {
+        AdminError::BadRequest(
+            "the slug is empty and can't be made from the title: enter a slug".to_owned(),
+        )
+    })?;
+    validate_slug(&derived)
+}
+
 /// Every `(type, id)` currently occupying `value` in the public permalink namespace — a Post by
 /// `slug` OR a Page by `path`. All statuses are considered (a draft that later publishes would
 /// collide), matching the established Post `slug_taken` discipline. The caller excludes its own

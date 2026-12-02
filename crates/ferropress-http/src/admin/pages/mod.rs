@@ -33,7 +33,7 @@ use super::posts::{
     FeaturedMediaDto, effective_time, ensure_media_exists, initial_status, parse_status,
 };
 use super::{
-    AdminError, AdminJson, AuthedUser, content_ops, i32_field, json_field, str_field,
+    AdminError, AdminJson, AuthedUser, OnField, content_ops, i32_field, json_field, str_field,
     terms as term_ops,
 };
 use crate::AppState;
@@ -196,6 +196,9 @@ pub async fn get_one(
 #[derive(Deserialize)]
 pub struct SaveRequest {
     pub title: String,
+    /// The page's own path segment. Empty or absent = derive it from `title` (see
+    /// [`content_ops::resolve_slug`]).
+    #[serde(default)]
     pub slug: String,
     pub status: String,
     pub block_tree: serde_json::Value,
@@ -215,6 +218,9 @@ pub struct SaveRequest {
 #[derive(Serialize)]
 pub struct SaveResponse {
     pub id: u64,
+    /// The slug the content was saved under — the client's own, or the one derived
+    /// from the title when it sent none — so the editor shows what was stored.
+    pub slug: String,
     pub updated_at: i64,
     /// The recomputed public path (may have moved if the slug/parent changed).
     pub path: String,
@@ -229,12 +235,14 @@ pub async fn save(
     Path(id): Path<u64>,
     AdminJson(body): AdminJson<SaveRequest>,
 ) -> Result<Json<SaveResponse>, AdminError> {
-    let slug = content_ops::validate_slug(&body.slug)?;
+    let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     let new_status = parse_status(&body.status)
-        .ok_or_else(|| AdminError::BadRequest(format!("unknown status {:?}", body.status)))?;
+        .ok_or_else(|| AdminError::BadRequest(format!("unknown status {:?}", body.status)))
+        .on_field("status")?;
     let tree = BlockTree::from_json_value(body.block_tree.clone())
-        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))?;
-    let template = validate_template(body.template.as_deref())?;
+        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
+        .on_field("block_tree")?;
+    let template = validate_template(body.template.as_deref()).on_field("template")?;
 
     let current = state
         .store
@@ -248,14 +256,17 @@ pub async fn save(
         who.require_publish(author)?;
     }
     if let Some(mid) = body.featured_media {
-        ensure_media_exists(&state, mid).await?;
+        ensure_media_exists(&state, mid)
+            .await
+            .on_field("featured_media")?;
     }
     if !current_status.can_transition_to(new_status) {
         return Err(AdminError::BadRequest(format!(
             "cannot change status from {} to {}",
             current_status.as_str(),
             new_status.as_str()
-        )));
+        ))
+        .on_field("status"));
     }
 
     // Capture the pre-write parent + a title clone (title moves into the patch) for the auto-add
@@ -275,9 +286,19 @@ pub async fn save(
     let taxonomy_guard = state.taxonomy_lock.lock().await;
 
     // Validate the parent (exists, is a Page, not self, no cycle) and compute the new path.
-    let parent_path = resolve_parent_path(&state, Some(ObjectId(id)), body.parent).await?;
+    let parent_path = resolve_parent_path(&state, Some(ObjectId(id)), body.parent)
+        .await
+        .on_field("parent")?;
     let new_path = join_page_path(parent_path.as_deref(), &slug);
     let old_path = str_field(&current, "path").unwrap_or_default();
+    // A path problem (reserved root, collision) is the slug's to fix — unless this save
+    // keeps the slug and moves the page to a new parent, which is what moved the path.
+    let old_slug = str_field(&current, "slug").unwrap_or_default();
+    let path_field = if slug == old_slug && body.parent != old_parent.map(|p| p.0) {
+        "parent"
+    } else {
+        "slug"
+    };
     // The ROOT segment must not be a reserved URL base (`page`/`feed` — pagination/
     // feed grammar). Checked on the whole computed path, so a re-parent to top level
     // can't smuggle a reserved slug in; descendants inherit an already-checked root.
@@ -286,13 +307,15 @@ pub async fn save(
     // descendant under it, whose recomputed path keeps that root — must stay
     // editable in place; only moving INTO the reserved namespace is refused.
     if new_path.split('/').next() != old_path.split('/').next() {
-        content_ops::ensure_unreserved_root(&new_path)?;
+        content_ops::ensure_unreserved_root(&new_path).on_field(path_field)?;
     }
 
     // If the path moved, recompute every descendant's new path from the (new) parent chain.
     let moved = new_path != old_path;
     let descendants = if moved {
-        recompute_descendants(&state, ObjectId(id), &new_path).await?
+        recompute_descendants(&state, ObjectId(id), &new_path)
+            .await
+            .on_field(path_field)?
     } else {
         Vec::new()
     };
@@ -302,15 +325,17 @@ pub async fn save(
     let mut subtree: Vec<ObjectId> = vec![ObjectId(id)];
     subtree.extend(descendants.iter().map(|(cid, _, _)| *cid));
     if content_ops::is_taken(&state, &new_path, &subtree).await? {
-        return Err(AdminError::Conflict(format!(
-            "the path {new_path:?} is already in use"
-        )));
+        return Err(
+            AdminError::Conflict(format!("the path {new_path:?} is already in use"))
+                .on_field(path_field),
+        );
     }
     for (_, _, dnew) in &descendants {
         if content_ops::is_taken(&state, dnew, &subtree).await? {
-            return Err(AdminError::Conflict(format!(
-                "the path {dnew:?} is already in use"
-            )));
+            return Err(
+                AdminError::Conflict(format!("the path {dnew:?} is already in use"))
+                    .on_field(path_field),
+            );
         }
     }
 
@@ -326,7 +351,8 @@ pub async fn save(
             if term_paths.contains(path) {
                 return Err(AdminError::Conflict(format!(
                     "the path {path:?} is already used as a term archive"
-                )));
+                ))
+                .on_field(path_field));
             }
         }
     }
@@ -337,7 +363,7 @@ pub async fn save(
     let now = now_millis();
     let mut patch: FieldMap = FieldMap::new();
     patch.insert("title".to_owned(), Value::String(body.title));
-    patch.insert("slug".to_owned(), Value::String(slug));
+    patch.insert("slug".to_owned(), Value::String(slug.clone()));
     patch.insert("path".to_owned(), Value::String(new_path.clone()));
     patch.insert(
         "status".to_owned(),
@@ -392,6 +418,7 @@ pub async fn save(
 
     Ok(Json(SaveResponse {
         id,
+        slug,
         updated_at: now,
         path: new_path,
     }))
@@ -401,6 +428,9 @@ pub async fn save(
 #[derive(Deserialize)]
 pub struct CreateRequest {
     pub title: String,
+    /// The page's own path segment. Empty or absent = derive it from `title` (see
+    /// [`content_ops::resolve_slug`]).
+    #[serde(default)]
     pub slug: String,
     #[serde(default)]
     pub status: Option<String>,
@@ -418,6 +448,9 @@ pub struct CreateRequest {
 #[derive(Serialize)]
 pub struct CreateResponse {
     pub id: u64,
+    /// The slug the content was saved under — the client's own, or the one derived
+    /// from the title when it sent none — so the editor shows what was stored.
+    pub slug: String,
     pub created_at: i64,
     pub path: String,
 }
@@ -433,16 +466,19 @@ pub async fn create(
 ) -> Result<Json<CreateResponse>, AdminError> {
     who.require(Capability::EditOwnContent)?;
 
-    let slug = content_ops::validate_slug(&body.slug)?;
-    let status = initial_status(body.status.as_deref())?;
+    let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
+    let status = initial_status(body.status.as_deref()).on_field("status")?;
     if status.is_publish_state() {
         who.require_publish(Some(who.id))?;
     }
     let tree = BlockTree::from_json_value(body.block_tree.clone())
-        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))?;
-    let template = validate_template(body.template.as_deref())?;
+        .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
+        .on_field("block_tree")?;
+    let template = validate_template(body.template.as_deref()).on_field("template")?;
     if let Some(mid) = body.featured_media {
-        ensure_media_exists(&state, mid).await?;
+        ensure_media_exists(&state, mid)
+            .await
+            .on_field("featured_media")?;
     }
 
     // A top-level page published on creation joins every auto-add menu (below, once the hierarchy
@@ -457,14 +493,16 @@ pub async fn create(
     let taxonomy_guard = state.taxonomy_lock.lock().await;
 
     // Validate the parent (no self on create; a fresh page has no id yet) and compute the path.
-    let parent_path = resolve_parent_path(&state, None, body.parent).await?;
+    let parent_path = resolve_parent_path(&state, None, body.parent)
+        .await
+        .on_field("parent")?;
     let path = join_page_path(parent_path.as_deref(), &slug);
     // A ROOT page must not occupy a reserved URL base (`page`/`feed`).
-    content_ops::ensure_unreserved_root(&path)?;
+    content_ops::ensure_unreserved_root(&path).on_field("slug")?;
     if content_ops::is_taken(&state, &path, &[]).await? {
-        return Err(AdminError::Conflict(format!(
-            "the path {path:?} is already in use"
-        )));
+        return Err(
+            AdminError::Conflict(format!("the path {path:?} is already in use")).on_field("slug"),
+        );
     }
     // The reverse archive-path guard (see `save`): a new page must not land on a
     // live term's archive path — the same collision the term side 409s in the
@@ -475,13 +513,14 @@ pub async fn create(
     {
         return Err(AdminError::Conflict(format!(
             "the path {path:?} is already used as a term archive"
-        )));
+        ))
+        .on_field("slug"));
     }
 
     let now = now_millis();
     let mut fields: FieldMap = FieldMap::new();
     fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
-    fields.insert("slug".to_owned(), Value::String(slug));
+    fields.insert("slug".to_owned(), Value::String(slug.clone()));
     fields.insert("path".to_owned(), Value::String(path.clone()));
     fields.insert("title".to_owned(), Value::String(body.title));
     fields.insert(
@@ -543,6 +582,7 @@ pub async fn create(
 
     Ok(Json(CreateResponse {
         id: id.0,
+        slug,
         created_at: now,
         path,
     }))

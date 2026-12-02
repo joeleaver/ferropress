@@ -218,6 +218,41 @@ pub enum AdminError {
     Conflict(String),
     /// 500 — a backend fault; the cause is logged, the client gets a generic body.
     Internal(CoreError),
+    /// A [`BadRequest`](Self::BadRequest) or [`Conflict`](Self::Conflict) attributed
+    /// to ONE request field — named by its JSON key (`"slug"`, `"status"`, …) — so a
+    /// client can mark the field that failed instead of guessing. Built only by
+    /// [`AdminError::on_field`]; the status and message are the wrapped error's.
+    Field {
+        field: &'static str,
+        error: Box<AdminError>,
+    },
+}
+
+impl AdminError {
+    /// Attribute this error to the request field `field` (its JSON key). Only an
+    /// input problem — a 400 or 409 — names a field; any other error (auth, 404, an
+    /// internal fault) passes through untouched, and an error already attributed
+    /// keeps its original, more precise field.
+    pub(super) fn on_field(self, field: &'static str) -> Self {
+        match self {
+            AdminError::BadRequest(_) | AdminError::Conflict(_) => AdminError::Field {
+                field,
+                error: Box::new(self),
+            },
+            other => other,
+        }
+    }
+}
+
+/// [`AdminError::on_field`] for a whole `Result`: `validate_slug(s).on_field("slug")?`.
+pub(super) trait OnField<T> {
+    fn on_field(self, field: &'static str) -> Result<T, AdminError>;
+}
+
+impl<T> OnField<T> for Result<T, AdminError> {
+    fn on_field(self, field: &'static str) -> Result<T, AdminError> {
+        self.map_err(|e| e.on_field(field))
+    }
 }
 
 impl From<CoreError> for AdminError {
@@ -229,14 +264,38 @@ impl From<CoreError> for AdminError {
     }
 }
 
+/// The error wire body: `{ "error": "…" }`, plus `"field"` (the failing request
+/// field's JSON key) when the error is attributed to one.
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    field: Option<&'static str>,
 }
 
 impl IntoResponse for AdminError {
     fn into_response(self) -> Response {
-        let (status, message) = match self {
+        let (field, error) = match self {
+            AdminError::Field { field, error } => (Some(field), *error),
+            other => (None, other),
+        };
+        let (status, message) = error.status_and_message();
+        (
+            status,
+            Json(ErrorBody {
+                error: message,
+                field,
+            }),
+        )
+            .into_response()
+    }
+}
+
+impl AdminError {
+    /// The HTTP status and client-safe message (an internal cause is logged here and
+    /// never serialized).
+    fn status_and_message(self) -> (StatusCode, String) {
+        match self {
             AdminError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AdminError::Unauthorized => (StatusCode::UNAUTHORIZED, "not signed in".to_owned()),
             AdminError::Forbidden => (
@@ -252,8 +311,8 @@ impl IntoResponse for AdminError {
                     "internal error".to_owned(),
                 )
             }
-        };
-        (status, Json(ErrorBody { error: message })).into_response()
+            AdminError::Field { error, .. } => error.status_and_message(),
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use ferropress_core::query::Edge;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{CoreError, POST_TYPE, TAXONOMY_TYPE, TERM_TYPE};
 
-use super::super::{AdminError, content_ops, str_field, terms as term_ops};
+use super::super::{AdminError, OnField, content_ops, str_field, terms as term_ops};
 use super::{NewTermRequest, TermRefDto};
 use crate::AppState;
 
@@ -114,16 +114,17 @@ pub(super) async fn plan_terms(
         match state.store.get(&TypeName::from(TERM_TYPE), *id).await {
             Ok(_) => {}
             Err(CoreError::NotFound { .. }) => {
-                return Err(AdminError::BadRequest(format!(
-                    "term {} does not exist",
-                    id.0
-                )));
+                return Err(
+                    AdminError::BadRequest(format!("term {} does not exist", id.0))
+                        .on_field("terms"),
+                );
             }
             Err(e) => return Err(e.into()),
         }
         let tax = term_ops::single_link(state, TERM_TYPE, *id, "taxonomy")
             .await?
-            .ok_or_else(|| AdminError::BadRequest(format!("term {} has no taxonomy", id.0)))?;
+            .ok_or_else(|| AdminError::BadRequest(format!("term {} has no taxonomy", id.0)))
+            .on_field("terms")?;
         prospective.insert((tax.0, MemberKey::Id(id.0)));
         tax_ids.push(tax);
     }
@@ -141,14 +142,16 @@ pub(super) async fn plan_terms(
         for req in reqs {
             let name = req.name.trim();
             if name.is_empty() {
-                return Err(AdminError::BadRequest("a new term needs a name".to_owned()));
+                return Err(AdminError::BadRequest("a new term needs a name".to_owned())
+                    .on_field("new_terms"));
             }
             let key = req.taxonomy.trim().to_owned();
             if !taxonomies.contains_key(&key) {
                 let tax = match term_ops::taxonomy_by_key(state, &key).await {
                     Ok(t) => t,
                     Err(AdminError::NotFound) => {
-                        return Err(AdminError::BadRequest(format!("unknown taxonomy {key:?}")));
+                        return Err(AdminError::BadRequest(format!("unknown taxonomy {key:?}"))
+                            .on_field("new_terms"));
                     }
                     Err(e) => return Err(e),
                 };
@@ -159,9 +162,10 @@ pub(super) async fn plan_terms(
                 return Err(AdminError::BadRequest(format!(
                     "inline term creation is tags-only; taxonomy {key:?} is \
                      hierarchical — use the terms endpoint"
-                )));
+                ))
+                .on_field("new_terms"));
             }
-            let slug = term_ops::resolve_term_slug(None, name)?;
+            let slug = term_ops::resolve_term_slug(None, name).on_field("new_terms")?;
             if !planned.insert((key.clone(), slug.clone())) {
                 continue; // same tag twice in one request → keep the first
             }
@@ -189,7 +193,8 @@ pub(super) async fn plan_terms(
                     if content_ops::is_taken(state, &path, &[]).await? {
                         return Err(AdminError::Conflict(format!(
                             "the archive path {path:?} is already used by a post or page"
-                        )));
+                        ))
+                        .on_field("new_terms"));
                     }
                     prospective.insert((tax.id.0, MemberKey::Slug(slug.clone())));
                 }
@@ -200,7 +205,9 @@ pub(super) async fn plan_terms(
     }
 
     // The per-taxonomy `multiple` cap over the full prospective membership.
-    check_multiple_cap(state, tax_ids, &prospective).await?;
+    check_multiple_cap(state, tax_ids, &prospective)
+        .await
+        .on_field("terms")?;
 
     Ok(Some(TermsAction { explicit, creates }))
 }
@@ -300,16 +307,17 @@ pub(super) async fn apply_terms(
         match state.store.get(&TypeName::from(TERM_TYPE), *id).await {
             Ok(_) => {}
             Err(CoreError::NotFound { .. }) => {
-                return Err(AdminError::BadRequest(format!(
-                    "term {} does not exist",
-                    id.0
-                )));
+                return Err(
+                    AdminError::BadRequest(format!("term {} does not exist", id.0))
+                        .on_field("terms"),
+                );
             }
             Err(e) => return Err(e.into()),
         }
         let tax = term_ops::single_link(state, TERM_TYPE, *id, "taxonomy")
             .await?
-            .ok_or_else(|| AdminError::BadRequest(format!("term {} has no taxonomy", id.0)))?;
+            .ok_or_else(|| AdminError::BadRequest(format!("term {} has no taxonomy", id.0)))
+            .on_field("terms")?;
         prospective.insert((tax.0, MemberKey::Id(id.0)));
         tax_ids.push(tax);
     }
@@ -320,7 +328,9 @@ pub(super) async fn apply_terms(
         };
         tax_ids.push(tax.id);
     }
-    check_multiple_cap(state, tax_ids, &prospective).await?;
+    check_multiple_cap(state, tax_ids, &prospective)
+        .await
+        .on_field("terms")?;
 
     // 3. MUTATE: create what DECIDE resolved to create, then reconcile.
     let mut resolved_new: Vec<ObjectId> = Vec::new();
