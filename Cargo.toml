@@ -18,8 +18,9 @@
 # remains a rinch-free compiling placeholder until its form-renderer slice lands.
 #
 # Dependency-graph invariant (enforced by xtask + CI): rhypedb appears ONLY on
-# ferropress-store-embedded (engine/subscribe) and ferropress-schema-sdl
-# (schema only). ferropress-core carries no rhypedb, no rinch, no jkbase.
+# ferropress-store-embedded (engine/subscribe), ferropress-store-remote
+# (client/wire) and ferropress-schema-sdl (schema only), each limited to those
+# crates. ferropress-core carries no rhypedb, no rinch, no jkbase.
 
 [workspace]
 resolver = "2"
@@ -75,6 +76,7 @@ ferropress-core            = { path = "crates/ferropress-core" }
 ferropress-auth            = { path = "crates/ferropress-auth" }
 ferropress-schema-sdl      = { path = "crates/ferropress-schema-sdl" }
 ferropress-store-embedded  = { path = "crates/ferropress-store-embedded" }
+ferropress-store-remote    = { path = "crates/ferropress-store-remote" }
 ferropress-render          = { path = "crates/ferropress-render" }
 ferropress-render-form     = { path = "crates/ferropress-render-form" }
 ferropress-theme           = { path = "crates/ferropress-theme" }
@@ -95,10 +97,13 @@ ferropress-http            = { path = "crates/ferropress-http" }
 # engine: default-features = false + onnx-dynamic so `cargo build` needs no
 # network and ONNX is dlopen'd at runtime (ORT_DYLIB_PATH) — the offline build
 # posture. Only ferropress-store-embedded enables engine/subscribe;
-# ferropress-schema-sdl uses rhypedb-schema (no ONNX feature surface at all).
+# ferropress-schema-sdl uses rhypedb-schema (no ONNX feature surface at all);
+# only ferropress-store-remote uses client/wire (the networked adapter).
 rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
 rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1", default-features = false, features = ["onnx-dynamic"] }
 rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
+rhypedb-client = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1", features = ["async"] }
+rhypedb-wire = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
 
 # --- Async runtime -----------------------------------------------------------
 tokio = { version = "1", features = ["full"] }

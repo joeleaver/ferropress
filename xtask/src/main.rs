@@ -5,8 +5,11 @@
 //!     graph to enforce the portability invariants (see CLAUDE.md and the
 //!     `ferropress-portability` notes):
 //!       * `ferropress-core` depends on NO upstream (rhypedb / rinch / jkbase).
-//!       * Only `ferropress-store-embedded` and `ferropress-schema-sdl` may
-//!         depend on rhypedb.
+//!       * rhypedb edges are allowed per crate ([`RHYPEDB_ALLOWED`]):
+//!         `ferropress-store-embedded` (engine/schema/subscribe),
+//!         `ferropress-store-remote` (client/wire) and `ferropress-schema-sdl`
+//!         (schema). Any other crate, or any other rhypedb crate on one of
+//!         these, is a violation.
 //!       * No *workspace member* may depend on rinch (rinch is consumed only by
 //!         the EXCLUDED `ferropress-islands` wasm crate, which the workspace
 //!         metadata never sees).
@@ -46,8 +49,27 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-/// The only crates permitted to depend on rhypedb.
-const RHYPEDB_ALLOWED: &[&str] = &["ferropress-store-embedded", "ferropress-schema-sdl"];
+/// The only (crate, rhypedb crates it may depend on) pairs permitted. The
+/// embedded adapter owns the in-process engine; the remote adapter is the only
+/// crate that speaks rhypedb's network protocol; schema-sdl only parses SDL.
+const RHYPEDB_ALLOWED: &[(&str, &[&str])] = &[
+    (
+        "ferropress-store-embedded",
+        &["rhypedb-engine", "rhypedb-schema", "rhypedb-subscribe"],
+    ),
+    (
+        "ferropress-store-remote",
+        &["rhypedb-client", "rhypedb-wire"],
+    ),
+    ("ferropress-schema-sdl", &["rhypedb-schema"]),
+];
+
+/// Whether `krate` may depend on the rhypedb crate `dep`.
+fn rhypedb_edge_allowed(krate: &str, dep: &str) -> bool {
+    RHYPEDB_ALLOWED
+        .iter()
+        .any(|(k, deps)| *k == krate && deps.contains(&dep))
+}
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -121,8 +143,9 @@ fn build_islands() -> Result<()> {
     }
 
     // 2. wasm-bindgen into dist/. The excluded crate has its OWN target dir.
-    let wasm = root
-        .join("crates/ferropress-islands/target/wasm32-unknown-unknown/release/ferropress_islands.wasm");
+    let wasm = root.join(
+        "crates/ferropress-islands/target/wasm32-unknown-unknown/release/ferropress_islands.wasm",
+    );
     let dist = root.join("crates/ferropress-islands/dist");
     let status = Command::new("wasm-bindgen")
         .args([
@@ -179,8 +202,9 @@ fn build_admin() -> Result<()> {
     }
 
     // 2. wasm-bindgen into dist/. The excluded crate has its OWN target dir.
-    let wasm = root
-        .join("crates/ferropress-admin/target/wasm32-unknown-unknown/release/ferropress_admin.wasm");
+    let wasm = root.join(
+        "crates/ferropress-admin/target/wasm32-unknown-unknown/release/ferropress_admin.wasm",
+    );
     let dist = root.join("crates/ferropress-admin/dist");
     let status = Command::new("wasm-bindgen")
         .args([
@@ -265,13 +289,10 @@ fn build_plugins() -> Result<()> {
 
         // 3. Assemble plugins/dist/<name>/{plugin.toml, <wasm>}.
         let out = dist.join(&name);
-        std::fs::create_dir_all(&out)
-            .with_context(|| format!("creating {}", out.display()))?;
+        std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
         std::fs::copy(&plugin_toml, out.join("plugin.toml"))
             .with_context(|| format!("copying plugin.toml for {name}"))?;
-        let wasm_file = wasm
-            .file_name()
-            .context("wasm path has no file name")?;
+        let wasm_file = wasm.file_name().context("wasm path has no file name")?;
         std::fs::copy(&wasm, out.join(wasm_file))
             .with_context(|| format!("copying wasm for {name}"))?;
 
@@ -279,7 +300,10 @@ fn build_plugins() -> Result<()> {
         println!("  built plugin {name} -> {}", out.display());
     }
 
-    println!("build-plugins: OK ({built} plugin(s)) -> {}", dist.display());
+    println!(
+        "build-plugins: OK ({built} plugin(s)) -> {}",
+        dist.display()
+    );
     Ok(())
 }
 
@@ -305,7 +329,13 @@ fn dep_graph_lint() -> Result<()> {
 
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let output = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--no-deps", "--manifest-path"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--manifest-path",
+        ])
         .arg(&root_manifest)
         .output()
         .context("failed to run `cargo metadata`")?;
@@ -352,9 +382,9 @@ fn dep_graph_lint() -> Result<()> {
                     "`ferropress-core` depends on rhypedb (`{d}`): the core must carry no upstream"
                 ));
             }
-            if is_rhypedb && !RHYPEDB_ALLOWED.contains(&pkg.name.as_str()) {
+            if is_rhypedb && !rhypedb_edge_allowed(&pkg.name, d) {
                 violations.push(format!(
-                    "`{}` depends on rhypedb (`{d}`): only {RHYPEDB_ALLOWED:?} may",
+                    "`{}` depends on rhypedb (`{d}`): the allowed edges are {RHYPEDB_ALLOWED:?}",
                     pkg.name
                 ));
             }
@@ -368,7 +398,10 @@ fn dep_graph_lint() -> Result<()> {
         for v in &violations {
             eprintln!("  ✗ {v}");
         }
-        bail!("dep-graph lint failed with {} violation(s)", violations.len());
+        bail!(
+            "dep-graph lint failed with {} violation(s)",
+            violations.len()
+        );
     }
 }
 
@@ -499,5 +532,45 @@ fn no_consumer_names_lint() -> Result<()> {
              project name (see the ferropress-no-fellstone-in-core policy)",
             violations.len()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rhypedb_edge_allowed;
+
+    #[test]
+    fn rhypedb_edges_are_allowed_per_crate() {
+        assert!(rhypedb_edge_allowed(
+            "ferropress-store-remote",
+            "rhypedb-client"
+        ));
+        assert!(rhypedb_edge_allowed(
+            "ferropress-store-remote",
+            "rhypedb-wire"
+        ));
+        assert!(rhypedb_edge_allowed(
+            "ferropress-store-embedded",
+            "rhypedb-engine"
+        ));
+        assert!(rhypedb_edge_allowed(
+            "ferropress-schema-sdl",
+            "rhypedb-schema"
+        ));
+        // The remote adapter must never pull in the engine, nor the embedded
+        // adapter the network client, nor any other crate any rhypedb crate.
+        assert!(!rhypedb_edge_allowed(
+            "ferropress-store-remote",
+            "rhypedb-engine"
+        ));
+        assert!(!rhypedb_edge_allowed(
+            "ferropress-store-embedded",
+            "rhypedb-client"
+        ));
+        assert!(!rhypedb_edge_allowed(
+            "ferropress-schema-sdl",
+            "rhypedb-wire"
+        ));
+        assert!(!rhypedb_edge_allowed("ferropress-server", "rhypedb-client"));
     }
 }

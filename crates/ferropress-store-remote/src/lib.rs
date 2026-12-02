@@ -1,0 +1,159 @@
+//! # ferropress-store-remote
+//!
+//! The networked rhypedb adapter: implements the `RhypeStore` port (and the
+//! plugin host's sync `ContentReader` / `ContentWriter` / `PluginSettingsReader`
+//! ports) against a remote `rhypedb-server`, over `rhypedb-client`'s binary TCP
+//! protocol. Selected only by explicit configuration; the embedded adapter stays
+//! the default.
+//!
+//! Semantics mirror the embedded adapter: the same `CoreError` variant for the
+//! same situation (see [`error`]), strict write validation against the canonical
+//! schema (see [`literal`]), the same result ordering, and write-conflict
+//! retries with the same bound. Where the remote protocol cannot express an
+//! operation at the pinned rhypedb rev, the adapter returns an explicit
+//! `CoreError::Store` naming the gap rather than approximating:
+//!
+//!   * **ambiguous links** — `link`/`unlink` on a relation whose source type has
+//!     several relations to the same target type (`Page.parent`,
+//!     `MenuItem.parent`) fail; the query language picks the relation by target
+//!     type. Lifted by rhypedb#68.
+//!   * **write origins** — the wire protocol carries no write origin, so the
+//!     remote `ContentWriter`'s writes are UNTAGGED (no `PLUGIN_ORIGIN`). The
+//!     server refuses to load a `content:write` plugin in remote mode for that
+//!     reason. Lifted by rhypedb#62.
+//!   * **`vector_search` with `restrict`** — no id-set form for `.similar`.
+//!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
+//!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.
+//!   * **`Json(null)`** — the grammar's `null` is a field-level Null, so a
+//!     `Value::Json(serde_json::Value::Null)` written remotely reads back as
+//!     `Value::Null`.
+//!
+//! Upstream behaviours the adapter inherits rather than works around:
+//! `get_many` loops single gets (a batched `Type.get_many([ids])` is
+//! rhypedb#63); the server enqueues no vectorize work for TCP writes
+//! (rhypedb#64), so remote vector search does not see objects written through
+//! this adapter until that lands; link/unlink publish no change events
+//! (rhypedb#66, on the embedded engine too) — the admin writers already end
+//! every link mutation with a settling Update of the object (the
+//! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
+//! this adapter relies on nothing beyond that.
+
+mod conn;
+mod content_ports;
+mod convert;
+mod error;
+mod literal;
+mod query;
+mod schema_check;
+mod store_impl;
+mod subscribe;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ferropress_core::error::{CoreError, Result};
+use rhypedb_client::AsyncClient;
+
+use crate::conn::{AsyncPool, SyncConn, client_config};
+
+/// Tunables for [`RemoteStore::connect`]. The defaults suit a server on the same
+/// network; every field is a bound, never an open-ended wait.
+#[derive(Debug, Clone)]
+pub struct RemoteOptions {
+    /// Total time `connect` keeps retrying an unreachable or starting server
+    /// before failing loudly.
+    pub connect_deadline: Duration,
+    /// Bound on each TCP connect.
+    pub connect_timeout: Duration,
+    /// Bound on each request's socket read/write; a server silent for longer is
+    /// treated as a failed connection.
+    pub request_timeout: Duration,
+    /// Async connections kept for the `RhypeStore` port.
+    pub pool_size: usize,
+    /// First delay before redialling a dropped change-feed subscription.
+    pub reconnect_initial: Duration,
+    /// Cap on the (doubling) change-feed redial delay.
+    pub reconnect_max: Duration,
+}
+
+impl Default for RemoteOptions {
+    fn default() -> Self {
+        Self {
+            connect_deadline: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(5),
+            request_timeout: Duration::from_secs(30),
+            pool_size: 8,
+            reconnect_initial: Duration::from_millis(100),
+            reconnect_max: Duration::from_secs(5),
+        }
+    }
+}
+
+/// A connected remote store. Cheap to share behind an `Arc`.
+pub struct RemoteStore {
+    pool: Arc<AsyncPool>,
+    sync: SyncConn,
+    opts: RemoteOptions,
+    /// Dropped with the store; every change-feed task watches it and ends (and
+    /// so ends its stream) when the store goes away — and only then.
+    alive: tokio::sync::watch::Sender<()>,
+}
+
+impl RemoteStore {
+    /// Connect to the rhypedb server at `addr` (its binary TCP port,
+    /// `host:port`), verify it serves exactly Ferropress's schema (read from its
+    /// HTTP API at `http_base`, e.g. `http://db.internal:7000`), and return the
+    /// store.
+    ///
+    /// An unreachable or still-starting server is retried with backoff for up to
+    /// [`RemoteOptions::connect_deadline`]; after that this fails with
+    /// `CoreError::Unavailable` naming the address and the last error. A schema
+    /// mismatch fails immediately with a per-type, per-field diff.
+    pub async fn connect(addr: &str, http_base: &str, opts: RemoteOptions) -> Result<Self> {
+        let deadline = Instant::now() + opts.connect_deadline;
+        let first = dial_until(addr, &opts, deadline).await?;
+        schema_check::verify(http_base, &opts, deadline).await?;
+        let (alive, _) = tokio::sync::watch::channel(());
+        Ok(Self {
+            pool: Arc::new(AsyncPool::new(addr.to_owned(), &opts, first)),
+            sync: SyncConn::new(addr.to_owned(), &opts),
+            opts,
+            alive,
+        })
+    }
+
+    pub(crate) fn pool(&self) -> &Arc<AsyncPool> {
+        &self.pool
+    }
+
+    pub(crate) fn sync_conn(&self) -> &SyncConn {
+        &self.sync
+    }
+}
+
+/// Dial and ping until it works or `deadline` passes.
+async fn dial_until(addr: &str, opts: &RemoteOptions, deadline: Instant) -> Result<AsyncClient> {
+    let config = client_config(opts);
+    let mut delay = opts.reconnect_initial;
+    loop {
+        let attempt = async {
+            let client = AsyncClient::connect_with(addr, &config).await?;
+            client.ping().await?;
+            Ok::<_, rhypedb_client::Error>(client)
+        };
+        let last = match attempt.await {
+            Ok(client) => return Ok(client),
+            Err(e) => e,
+        };
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(CoreError::Unavailable(format!(
+                "could not reach rhypedb at {addr} within {:?}: {last}",
+                opts.connect_deadline
+            )));
+        }
+        tracing::warn!(%addr, error = %last, "rhypedb not reachable yet; retrying");
+        tokio::time::sleep(delay.min(deadline - now)).await;
+        delay = (delay * 2).min(opts.reconnect_max);
+    }
+}
