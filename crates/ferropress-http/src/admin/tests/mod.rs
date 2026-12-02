@@ -51,6 +51,9 @@ mod session;
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;
 
+/// The publish date: stamped on first publish, kept after, and what public listings order by.
+mod publish_date;
+
 /// Per-author ownership scoping (EditOwnContent / Publish* gating / author backfill).
 mod role_scoping;
 

@@ -83,8 +83,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     let selected = select_store(&cfg.store).await?;
     let store: Arc<dyn RhypeStore> = Arc::clone(&selected.store);
 
-    // Provision the default taxonomies on either backend: a fresh store is
-    // seeded once; later starts write nothing, so a deleted default stays gone.
+    // Provision the default taxonomies on either backend (a fresh store is
+    // seeded once; later starts write nothing, so a deleted default stays gone)
+    // and date any Published post/page that predates the publish-date stamp.
     seed_on_start(store.as_ref()).await?;
 
     // Backfill every page's materialized `path` scalar from its parent chain BEFORE the

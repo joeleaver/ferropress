@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
+use ferropress_core::publish::backfill_published_at;
 use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::{ContentReader, ContentWriter, PluginSettingsReader};
@@ -110,10 +111,34 @@ pub fn with_plugin_capabilities(host: PluginHost, selected: &SelectedStore) -> P
         .with_content_writer(Arc::clone(&selected.content_writer))
 }
 
-/// The boot-time provisioning of the default taxonomies (both backends, every
-/// start). Seeds a fresh store once; after that it writes nothing, so a default
-/// the owner deleted stays deleted (see `ferropress_core::seed`).
+/// The boot-time provisioning (both backends, every start): the default
+/// taxonomies, seeded on a fresh store once and never again, so a default the
+/// owner deleted stays deleted (see `ferropress_core::seed`); then the
+/// publish-date backfill, which dates any Published post or page that has no
+/// `published_at` (see `ferropress_core::publish`) and writes nothing once
+/// every such row is dated.
 pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
+    provision_taxonomies(store).await?;
+    let report = backfill_published_at(store)
+        .await
+        .context("backfilling publish dates")?;
+    if report.updated > 0 {
+        tracing::info!(
+            updated = report.updated,
+            "dated published posts/pages from their creation time"
+        );
+    }
+    if report.undatable > 0 {
+        tracing::warn!(
+            count = report.undatable,
+            "published posts/pages with neither a publish nor a creation date stay undated"
+        );
+    }
+    Ok(())
+}
+
+/// Seed the default taxonomies unless this site was seeded before.
+async fn provision_taxonomies(store: &dyn RhypeStore) -> Result<()> {
     match provision_defaults(store)
         .await
         .context("provisioning the default taxonomies")?

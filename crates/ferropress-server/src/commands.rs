@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use uuid::Uuid;
 
 use ferropress_auth::hash_password;
+use ferropress_core::publish::stamp_first_publish;
 use ferropress_core::session::set_password_hash;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
@@ -118,8 +119,9 @@ pub async fn create_post_cmd(args: PostArgs) -> Result<()> {
 
 /// Build a one-paragraph published post and insert it through the store port.
 /// Stamps the same full field set the admin `create` handler does — `uuid`,
-/// derived `plaintext` (the `@vectorize` source), `created_at`/`updated_at` — so a
-/// CLI-seeded post is indistinguishable from an editor-authored one. A CLI post has
+/// derived `plaintext` (the `@vectorize` source), `created_at`/`updated_at` and the
+/// first-publish `published_at` — so a CLI-seeded post is indistinguishable from an
+/// editor-authored one. A CLI post has
 /// no `author` (there is no authenticated user on this path); that relation is set
 /// only through the admin API.
 async fn create_post(
@@ -155,6 +157,8 @@ async fn create_post(
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
+    // A CLI post is born Published, so this is its first publish.
+    stamp_first_publish(&mut fields, Status::Published, None, now);
 
     store
         .create(&TypeName::from(POST_TYPE), fields)

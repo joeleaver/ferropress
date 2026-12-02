@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
-use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, seed, vector};
+use ferropress_store_conformance::cases::{
+    crud, feed, filter, links, origin, ports, publish, seed, vector,
+};
 use ferropress_store_embedded::EmbeddedStore;
 
 fn open() -> (tempfile::TempDir, Arc<EmbeddedStore>) {
@@ -58,6 +60,7 @@ macro_rules! all_shared_cases {
             seed::fresh_store_is_seeded_once,
             seed::deleted_or_rekeyed_default_stays_gone,
             seed::unmarked_seed_is_completed,
+            publish::backfill_dates_only_undated_published_rows,
             links::to_many_links_and_traversal,
             links::to_one_link_and_missing_source,
             links::same_target_relations_link_by_field,
