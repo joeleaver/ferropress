@@ -225,8 +225,12 @@ pub(super) fn image_insert(
             width: "22rem",
             PopoverTarget {
                 button {
-                    class: "tool", title: "Insert image",
+                    class: "tool",
+                    title: {move || if picker.can_upload() { "Insert image" } else { "Insert image (your role can\u{2019}t add images)" }},
+                    aria-label: "Insert image",
                     aria-haspopup: "dialog",
+                    // Choosing an image needs the media library (Author+).
+                    disabled: {move || !picker.can_upload()},
                     onclick: pick,
                     "\u{25A6}"
                 }

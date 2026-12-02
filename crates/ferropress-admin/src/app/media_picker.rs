@@ -21,7 +21,9 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::media_browse::{Browser, media_search, proof_grid, proof_name};
 use super::media_upload::{ImageFile, human_size, open_image_picker, upload};
-use super::{AuthCtx, View, api, focus_field};
+use rinch::reactive::{Effect, untracked};
+
+use super::{AuthCtx, View, api, can_upload_media, focus_field, focus_first_modal_input};
 
 /// The Upload tab's alt-text field id.
 const UPLOAD_ALT_ID: &str = "fp-picker-alt";
@@ -50,7 +52,7 @@ pub(super) enum PickerTab {
 struct PickRequest {
     title: &'static str,
     action: &'static str,
-    /// The view it was opened from; it shows only while that view does.
+    /// The view it was opened over; leaving that view ends the request.
     from: View,
     on_choose: OnChoose,
 }
@@ -74,8 +76,20 @@ pub(super) struct Picker {
 
 impl Picker {
     pub(super) fn new(view: Signal<View>, auth: AuthCtx) -> Self {
+        let request: Signal<Option<PickRequest>> = Signal::new(None);
+        // A request belongs to the view it was opened over. Leaving that view (the
+        // nav, a back button, an expired session) ends it, so it can never reappear
+        // later over a different document. Only `view` is tracked: opening the
+        // picker must not re-run this.
+        Effect::new(move || {
+            let now = view.get();
+            let stale = untracked(|| request.with(|r| r.as_ref().is_some_and(|r| r.from != now)));
+            if stale {
+                request.set(None);
+            }
+        });
         Picker {
-            request: Signal::new(None),
+            request,
             tab: Signal::new(PickerTab::Library),
             browser: Browser::new(),
             file: Signal::new(None),
@@ -102,6 +116,14 @@ impl Picker {
         self.busy.set(false);
         self.error.set(String::new());
         self.browser.open(self.auth);
+        // Focus into the modal (its search box), so Escape closes it straight away.
+        focus_first_modal_input();
+    }
+
+    /// Whether the signed-in user may add images (`UploadMedia`: Author+). Openers
+    /// disable themselves otherwise; the server enforces it regardless.
+    pub(super) fn can_upload(self) -> bool {
+        can_upload_media(&self.auth.me_user.get())
     }
 
     /// Close without choosing.
@@ -109,10 +131,9 @@ impl Picker {
         self.request.set(None);
     }
 
-    /// Whether the picker is open over the view now showing.
+    /// Whether the picker is open. (A request never outlives its view: see `new`.)
     fn showing(self) -> bool {
-        self.request
-            .with(|r| r.as_ref().is_some_and(|r| r.from == self.view.get()))
+        self.request.with(Option::is_some)
     }
 
     fn title(self) -> &'static str {
@@ -157,24 +178,28 @@ impl Picker {
             if !self.busy.is_alive() {
                 return;
             }
+            if let Err(api::ApiError::Unauthorized) = result {
+                return self.auth.session_expired();
+            }
+            // Only the request that started this upload hears how it went. If the
+            // picker was closed (or reopened for something else) meanwhile, the
+            // image just stays in the library: this answer must not touch the
+            // new request's busy state or error line.
+            let same = self.request.with(|r| {
+                r.as_ref()
+                    .is_some_and(|r| Rc::ptr_eq(&r.on_choose, &request.on_choose))
+            });
+            if !same {
+                return;
+            }
             self.busy.set(false);
             match result {
-                Ok(resp) => {
-                    // Still the same request: deliver it (and close). Otherwise
-                    // the image stays in the library and nothing else changes.
-                    let same = self.request.with(|r| {
-                        r.as_ref()
-                            .is_some_and(|r| Rc::ptr_eq(&r.on_choose, &request.on_choose))
-                    });
-                    if same {
-                        self.deliver(Chosen {
-                            id: resp.id,
-                            url: resp.url,
-                            alt,
-                        });
-                    }
-                }
-                Err(api::ApiError::Unauthorized) => self.auth.session_expired(),
+                Ok(resp) => self.deliver(Chosen {
+                    id: resp.id,
+                    url: resp.url,
+                    alt,
+                }),
+                Err(api::ApiError::Unauthorized) => {}
                 Err(api::ApiError::Message(e)) => self.error.set(format!("Upload failed: {e}")),
             }
         });
@@ -355,6 +380,37 @@ pub(super) fn media_picker(picker: Picker) -> NodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picker opened over the editor must end when the editor is left (here, an
+    /// expired session), and must not come back when an editor shows again: it
+    /// would pop up over a different post, and its choice would go nowhere.
+    #[test]
+    fn leaving_the_view_ends_the_pick_for_good() {
+        let scope = rinch::Scope::new();
+        scope.run(|| {
+            let auth = AuthCtx::default();
+            let view = auth.view;
+            view.set(View::Editor);
+            let picker = Picker::new(view, auth);
+            picker.request.set(Some(PickRequest {
+                title: "Featured image",
+                action: "Set featured image",
+                from: View::Editor,
+                on_choose: Rc::new(|_| {}),
+            }));
+            assert!(picker.showing(), "opening over the editor shows it");
+
+            view.set(View::Login);
+            assert!(!picker.showing());
+            view.set(View::List);
+            view.set(View::Editor);
+            assert!(
+                !picker.showing(),
+                "a pick from the earlier editor came back"
+            );
+        });
+        scope.dispose();
+    }
 
     fn media(id: u64, name: &str, alt: &str) -> api::MediaSummary {
         api::MediaSummary {

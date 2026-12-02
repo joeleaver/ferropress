@@ -76,6 +76,9 @@ impl MediaScreen {
         self.browser.selected.set(Some(id));
         self.detail_generation.update(|g| *g += 1);
         let generation = self.detail_generation.get();
+        // Drop the previous image's detail now, so its alt field and Delete button
+        // can't act on it while this one loads.
+        self.detail.set(None);
         self.detail_load.set(Load::Loading);
         self.alt_state.set(AltState::Idle);
         spawn_local(async move {
@@ -91,9 +94,11 @@ impl MediaScreen {
                 }
                 Err(api::ApiError::Unauthorized) => self.auth.session_expired(),
                 Err(api::ApiError::Message(e)) => {
-                    self.detail.set(None);
                     self.detail_load.set(Load::Error);
-                    self.notice.set(e);
+                    // Only worth saying while the Media screen is showing.
+                    if self.view.get() == View::Media {
+                        self.notice.set(e);
+                    }
                 }
             }
         });
@@ -170,8 +175,12 @@ impl MediaScreen {
             }
             self.deleting.set(false);
             match result {
+                // The user may have moved on to another image meanwhile: only the
+                // deleted image's own inspector closes or refreshes.
                 Ok(()) => {
-                    self.close_detail();
+                    if self.browser.selected.get() == Some(id) {
+                        self.close_detail();
+                    }
                     self.browser.reload(self.auth);
                 }
                 Err(api::ApiError::Unauthorized) => self.auth.session_expired(),
@@ -179,7 +188,9 @@ impl MediaScreen {
                     // Most likely it came into use since it was opened: show why,
                     // and refresh the usage list so the inspector agrees.
                     self.notice.set(e);
-                    self.inspect(id);
+                    if self.browser.selected.get() == Some(id) {
+                        self.inspect(id);
+                    }
                 }
             }
         });
@@ -197,7 +208,7 @@ impl MediaScreen {
         spawn_local(async move {
             let mut first = None;
             let mut failures = Vec::new();
-            for file in &files {
+            for (done, file) in files.iter().enumerate() {
                 let result = upload(file, "").await;
                 if !self.uploading.is_alive() {
                     return;
@@ -207,7 +218,13 @@ impl MediaScreen {
                     Ok(resp) => {
                         first.get_or_insert(resp.id);
                     }
-                    Err(api::ApiError::Unauthorized) => return self.auth.session_expired(),
+                    Err(api::ApiError::Unauthorized) => {
+                        // The rest are never tried: stop counting them too, or the
+                        // button stays "Uploading…" into the next session.
+                        let skipped = count - done - 1;
+                        self.uploading.update(|n| *n = n.saturating_sub(skipped));
+                        return self.auth.session_expired();
+                    }
                     Err(api::ApiError::Message(e)) => {
                         failures.push(format!("{}: {e}", file.name()))
                     }

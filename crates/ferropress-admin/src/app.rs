@@ -3285,9 +3285,6 @@ fn mark_rejected_staged_tag(terms: TermsCtx, message: &str) {
     });
 }
 
-/// Whether the signed-in user is an Administrator — the only role that manages
-/// settings. Decides whether to show the Settings nav; the server enforces
-/// `ManageSettings` on the endpoints regardless.
 /// Whether this user's role may upload and manage media (`UploadMedia`: Author+). A
 /// display hint like [`is_admin`]; the server enforces the capability.
 fn can_upload_media(user: &Option<UserDto>) -> bool {
@@ -3297,6 +3294,9 @@ fn can_upload_media(user: &Option<UserDto>) -> bool {
     )
 }
 
+/// Whether the signed-in user is an Administrator — the only role that manages
+/// settings. Decides whether to show the Settings nav; the server enforces
+/// `ManageSettings` on the endpoints regardless.
 fn is_admin(user: &Option<UserDto>) -> bool {
     user.as_ref()
         .map(|u| u.role == "administrator")

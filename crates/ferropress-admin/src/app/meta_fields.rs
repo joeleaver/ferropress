@@ -103,6 +103,9 @@ pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
                 button {
                     id: editor_fields::FEATURED_ID,
                     class: "btn btn--quiet", style: "width:auto",
+                    // Choosing an image needs the media library (Author+).
+                    disabled: {move || !ectx.picker.can_upload()},
+                    title: {move || if ectx.picker.can_upload() { "" } else { "Your role can\u{2019}t add images" }},
                     onclick: move || set_featured_via_picker(ectx),
                     "Set featured image"
                 }
