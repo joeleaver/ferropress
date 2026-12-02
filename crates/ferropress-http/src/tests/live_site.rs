@@ -212,13 +212,13 @@ impl LiveSite {
         accept: impl Fn(StatusCode, &str) -> bool,
     ) -> String {
         let mut last = (StatusCode::OK, String::new());
-        for _ in 0..800 {
+        for _ in 0..4000 {
             let (status, _, body) = self.visit(path).await;
             if accept(status, &body) {
                 return body;
             }
             last = (status, body);
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!(
             "GET {path}: timed out waiting for {what}; last answer {}:\n{}",
