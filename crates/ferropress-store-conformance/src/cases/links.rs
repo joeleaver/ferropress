@@ -4,9 +4,10 @@
 //! to that target type). `Page.parent` is ambiguous on the remote adapter
 //! (rhypedb#68) and is pinned separately, per adapter, in the test files.
 
+use ferropress_core::error::CoreError;
 use ferropress_core::query::Edge;
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, ObjectId, TypeName};
+use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
 use ferropress_core::{POST_TYPE, TAXONOMY_TYPE, TERM_TYPE};
 
 use crate::{fields, s};
@@ -111,4 +112,30 @@ pub async fn to_one_link_and_missing_source(store: &dyn RhypeStore) {
         .await
         .expect("missing source");
     assert!(none.is_empty());
+}
+
+/// A link's edge fields are validated against the relation's declared ones
+/// before anything is written: an undeclared edge field fails with the
+/// engine's `field not found` on `Type.relation`, and no link is made. (The
+/// canonical schema declares no edge fields, so every edge field is
+/// undeclared; the remote adapter's per-variant `TypeMismatch` check is
+/// unit-tested.)
+pub async fn undeclared_edge_field_is_refused(store: &dyn RhypeStore) {
+    let post = store
+        .create(&TypeName::from(POST_TYPE), fields([("slug", s("edged"))]))
+        .await
+        .expect("post");
+    let t = term(store, "edged-term").await;
+    let from = edge(POST_TYPE, post, "terms");
+    match store
+        .link(&from, t, fields([("weight", Value::F32(0.5))]))
+        .await
+    {
+        Err(CoreError::Store(msg)) => {
+            assert_eq!(msg, "field not found: 'weight' on type 'Post.terms'");
+        }
+        other => panic!("expected the engine's field-not-found error, got {other:?}"),
+    }
+    let links = store.get_links(&from).await.expect("get_links");
+    assert!(links.is_empty(), "a refused link must not be made");
 }

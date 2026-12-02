@@ -6,7 +6,9 @@ use ferropress_core::query::{Compare, FilterSpec, VectorQuery};
 use ferropress_core::value::{FieldMap, Value};
 use ferropress_schema_sdl::{FieldKind, RelationShape};
 
-use crate::literal::{fields_lit, id_lit, ident, require_type, string_lit, value_lit};
+use crate::literal::{
+    check_edge_field, fields_lit, id_lit, ident, require_type, string_lit, value_lit,
+};
 
 /// `T.get(id)`.
 pub(crate) fn get(type_name: &str, id: u64) -> Result<String> {
@@ -121,14 +123,19 @@ pub(crate) fn link(
     let edge = if edge_fields.is_empty() {
         String::new()
     } else {
-        // Edge values are coerced (and unknown names rejected) by the server
-        // against the relation's declared edge fields, as the engine does for
-        // the embedded adapter.
+        // Each edge value is checked against the relation's declared edge
+        // fields first, with the engine's strictness: the server would coerce a
+        // literal into the declared type and so accept a variant the embedded
+        // engine rejects with `TypeMismatch`.
         let mut keys: Vec<&String> = edge_fields.keys().collect();
         keys.sort();
         let parts = keys
             .into_iter()
-            .map(|k| Ok(format!("{}: {}", ident(k)?, value_lit(&edge_fields[k])?)))
+            .map(|k| {
+                let value = &edge_fields[k];
+                check_edge_field(type_name, field, k, value)?;
+                Ok(format!("{}: {}", ident(k)?, value_lit(value)?))
+            })
             .collect::<Result<Vec<_>>>()?;
         format!(", {{{}}}", parts.join(", "))
     };

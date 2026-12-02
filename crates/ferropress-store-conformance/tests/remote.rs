@@ -43,6 +43,7 @@ shared_cases!(
     crud::batches_get_many_and_scan,
     crud::unique_violation,
     crud::type_mismatch,
+    links::undeclared_edge_field_is_refused,
     crud::seed_twice_leaves_one_copy,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
@@ -108,6 +109,18 @@ async fn vector_search_with_restrict_is_refused() {
     match store.vector_search(q).await {
         Err(CoreError::Store(msg)) => assert!(msg.contains("restrict"), "{msg}"),
         other => panic!("expected the restrict refusal, got {other:?}"),
+    }
+}
+
+/// A top-level JSON null has no query-language literal: the write is refused
+/// explicitly, never stored as a field-level Null that reads back differently.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn json_null_write_is_refused() {
+    let server = RhypedbServer::start();
+    let store = server.connect().await;
+    match crud::json_null_write(&store).await {
+        Err(CoreError::Store(msg)) => assert!(msg.contains("JSON null"), "{msg}"),
+        other => panic!("expected the JSON-null refusal, got {other:?}"),
     }
 }
 

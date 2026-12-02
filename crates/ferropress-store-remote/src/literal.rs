@@ -16,10 +16,15 @@
 //!   * values the grammar cannot represent fail with an explicit
 //!     [`CoreError::Store`] instead of being approximated: a `u64` above
 //!     `i64::MAX` (integer literals are i64), a non-finite float, a `DateTime`
-//!     outside RFC 3339's range.
+//!     outside RFC 3339's range, and a top-level JSON `null` (`Value::Json(Null)`):
+//!     the grammar's `null` is a field-level Null and a JSON literal must be a
+//!     container, so no text can store a JSON null, and sending `null` would
+//!     silently turn it into `Value::Null` (nested nulls inside a container are
+//!     fine).
 //!
 //! Writes are additionally checked against the canonical schema
-//! ([`check_write_field`]) with the embedded engine's exact strictness, because
+//! ([`check_write_field`], and [`check_edge_field`] for a link's edge fields)
+//! with the embedded engine's exact strictness, because
 //! the server coerces a literal into the field's declared type and would
 //! otherwise silently accept, say, a `U32` value for a `u64` field that the
 //! embedded engine rejects with `TypeMismatch`.
@@ -93,12 +98,18 @@ fn float(f: f64) -> Result<String> {
 
 /// A JSON value inline. Containers go verbatim (serde_json output is valid JSON
 /// and the parser re-validates it); scalars use the ordinary literals the server
-/// coerces into a `Json` field. JSON `null` is the grammar's `null`, which the
-/// server stores as a field-level Null (see the crate docs: it reads back as
-/// `Value::Null`, not `Value::Json(Null)`).
+/// coerces into a `Json` field. A top-level JSON `null` has no literal (module
+/// docs) and is refused rather than stored as a field-level Null.
 fn json_lit(j: &serde_json::Value) -> Result<String> {
     Ok(match j {
-        serde_json::Value::Null => "null".to_owned(),
+        serde_json::Value::Null => {
+            return Err(CoreError::Store(
+                "a JSON null (`Value::Json(Null)`) cannot be written to a remote store: \
+                 rhypedb's query language has no JSON-null literal (its `null` clears the \
+                 field), so it would read back as `Value::Null`"
+                    .to_owned(),
+            ));
+        }
         serde_json::Value::Bool(b) => b.to_string(),
         serde_json::Value::String(s) => string_lit(s),
         serde_json::Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
@@ -211,28 +222,54 @@ pub(crate) fn check_write_field(type_name: &str, field: &str, value: &Value) -> 
             "relation target id (non-negative integer)".to_owned(),
         )),
         FieldKind::Relation { inverse: false } => Ok(()),
-        FieldKind::Scalar(_) if is_null => Ok(()),
-        FieldKind::Scalar(scalar) => {
-            let ok = matches!(
-                (scalar, value),
-                (ScalarKind::String, Value::String(_))
-                    | (ScalarKind::U32, Value::U32(_))
-                    | (ScalarKind::U64, Value::U64(_))
-                    | (ScalarKind::I32, Value::I32(_))
-                    | (ScalarKind::I64, Value::I64(_))
-                    | (ScalarKind::F32, Value::F32(_))
-                    | (ScalarKind::F64, Value::F64(_))
-                    | (ScalarKind::Bool, Value::Bool(_))
-                    | (ScalarKind::Bytes, Value::Bytes(_))
-                    | (ScalarKind::DateTime, Value::DateTime(_))
-                    | (ScalarKind::Json, Value::Json(_))
-            );
-            if ok {
-                Ok(())
-            } else {
-                Err(mismatch(format!("{scalar:?}")))
-            }
-        }
+        FieldKind::Scalar(scalar) => check_scalar(field, scalar, value),
+    }
+}
+
+/// Validate one edge-field value of a link on relation `type_name.field`
+/// exactly as the embedded engine's link staging does: an undeclared edge field
+/// is `field not found` on type `T.field`, and a value of the wrong variant is
+/// `TypeMismatch` (Null always passes).
+pub(crate) fn check_edge_field(
+    type_name: &str,
+    field: &str,
+    edge: &str,
+    value: &Value,
+) -> Result<()> {
+    match ferropress_schema_sdl::edge_field_kind(type_name, field, edge).map_err(schema_err)? {
+        None => Err(CoreError::Store(format!(
+            "field not found: '{edge}' on type '{type_name}.{field}'"
+        ))),
+        Some(scalar) => check_scalar(edge, scalar, value),
+    }
+}
+
+/// The engine's scalar check (`validate_value` / `validate_edge_value`): Null
+/// always passes; otherwise the value's variant must be the declared type's.
+fn check_scalar(field: &str, scalar: ScalarKind, value: &Value) -> Result<()> {
+    let ok = matches!(
+        (scalar, value),
+        (_, Value::Null)
+            | (ScalarKind::String, Value::String(_))
+            | (ScalarKind::U32, Value::U32(_))
+            | (ScalarKind::U64, Value::U64(_))
+            | (ScalarKind::I32, Value::I32(_))
+            | (ScalarKind::I64, Value::I64(_))
+            | (ScalarKind::F32, Value::F32(_))
+            | (ScalarKind::F64, Value::F64(_))
+            | (ScalarKind::Bool, Value::Bool(_))
+            | (ScalarKind::Bytes, Value::Bytes(_))
+            | (ScalarKind::DateTime, Value::DateTime(_))
+            | (ScalarKind::Json, Value::Json(_))
+    );
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreError::TypeMismatch {
+            type_name: String::new(),
+            field: field.to_owned(),
+            detail: format!("expected {scalar:?}, got {}", engine_type_name(value)),
+        })
     }
 }
 

@@ -166,6 +166,32 @@ pub async fn type_mismatch(store: &dyn RhypeStore) {
     }
 }
 
+/// How a top-level JSON null (`Value::Json(Null)`) written to a `Json` field
+/// comes back. The adapters legitimately differ here, so the case returns
+/// what happened and each test file pins its adapter's answer: the embedded
+/// store round-trips it; the remote store refuses the write (its query
+/// language has no JSON-null literal), never silently storing `Value::Null`.
+/// Either way, a nested null inside a container round-trips.
+pub async fn json_null_write(store: &dyn RhypeStore) -> Result<Value, CoreError> {
+    let nested = serde_json::json!({"a": null, "b": [null, 1]});
+    let id = store
+        .create(
+            &post(),
+            fields([("block_tree", Value::Json(nested.clone()))]),
+        )
+        .await
+        .expect("create with nested nulls");
+    let got = store.get(&post(), id).await.expect("get");
+    assert_eq!(got.get("block_tree"), Some(&Value::Json(nested)));
+
+    let null = Value::Json(serde_json::Value::Null);
+    store
+        .update(&post(), id, fields([("block_tree", null)]))
+        .await?;
+    let got = store.get(&post(), id).await.expect("get");
+    Ok(got.get("block_tree").cloned().unwrap_or(Value::Null))
+}
+
 /// The default-taxonomy seed is idempotent: two runs leave one copy each.
 pub async fn seed_twice_leaves_one_copy(store: &dyn RhypeStore) {
     let first = seed_default_taxonomies(store).await.expect("first seed");

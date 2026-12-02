@@ -46,6 +46,7 @@ shared_cases!(
     crud::batches_get_many_and_scan,
     crud::unique_violation,
     crud::type_mismatch,
+    links::undeclared_edge_field_is_refused,
     crud::seed_twice_leaves_one_copy,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
@@ -99,6 +100,17 @@ async fn exclude_origin_drops_plugin_writes() {
         FeedEvent::Change(c) => assert_eq!(c.object_id, id),
         other => panic!("expected the untagged create, got {other:?}"),
     }
+}
+
+/// The embedded engine stores a top-level JSON null as such.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn json_null_round_trips() {
+    let (_dir, store) = open();
+    let got = crud::json_null_write(store.as_ref()).await;
+    assert_eq!(
+        got.expect("write"),
+        ferropress_core::value::Value::Json(serde_json::Value::Null)
+    );
 }
 
 /// Embedded only: `Page.parent` links (the engine names the relation field);

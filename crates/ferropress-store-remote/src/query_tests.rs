@@ -81,6 +81,13 @@ fn links_resolve_the_target_type_and_refuse_ambiguous_relations() {
     assert!(unlink("MenuItem", 1, "parent", 2).is_err());
     assert!(link("Term", 1, "objects", 2, &FieldMap::new()).is_err());
     assert!(link("Post", 1, "slug", 2, &FieldMap::new()).is_err());
+    // Edge fields are validated before any text is built.
+    let mut edge = FieldMap::new();
+    edge.insert("weight".into(), Value::F32(0.5));
+    assert!(matches!(
+        link("Post", 1, "terms", 9, &edge),
+        Err(CoreError::Store(m)) if m == "field not found: 'weight' on type 'Post.terms'"
+    ));
 }
 
 #[test]

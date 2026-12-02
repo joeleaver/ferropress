@@ -98,6 +98,30 @@ fn datetime_bytes_json_encodings() {
         value_lit(&Value::Json(serde_json::json!(u64::MAX))),
         Err(CoreError::Store(_))
     ));
+    // A top-level JSON null has no literal (`null` would clear the field).
+    assert!(matches!(
+        value_lit(&Value::Json(serde_json::Value::Null)),
+        Err(CoreError::Store(m)) if m.contains("JSON null")
+    ));
+}
+
+#[test]
+fn edge_fields_mirror_the_engines_link_staging() {
+    // The canonical schema declares no edge fields: every one is unknown, with
+    // the engine's message naming `Type.relation`.
+    assert!(matches!(
+        check_edge_field("Post", "terms", "weight", &Value::F32(1.0)),
+        Err(CoreError::Store(m)) if m == "field not found: 'weight' on type 'Post.terms'"
+    ));
+    // The per-variant check shared with object fields, as the engine's
+    // `validate_edge_value` applies it to a declared edge field.
+    assert!(check_scalar("w", ScalarKind::F32, &Value::Null).is_ok());
+    assert!(check_scalar("w", ScalarKind::F32, &Value::F32(1.0)).is_ok());
+    assert!(matches!(
+        check_scalar("w", ScalarKind::F32, &Value::F64(1.0)),
+        Err(CoreError::TypeMismatch { field, detail, .. })
+            if field == "w" && detail == "expected F32, got f64"
+    ));
 }
 
 #[test]

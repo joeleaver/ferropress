@@ -24,9 +24,10 @@
 //!   * **`vector_search` with `restrict`** — no id-set form for `.similar`.
 //!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
 //!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.
-//!   * **`Json(null)`** — the grammar's `null` is a field-level Null, so a
-//!     `Value::Json(serde_json::Value::Null)` written remotely reads back as
-//!     `Value::Null`.
+//!   * **`Json(null)`** — the grammar's `null` is a field-level Null and a JSON
+//!     literal must be a container, so a top-level
+//!     `Value::Json(serde_json::Value::Null)` cannot be written; it is refused
+//!     rather than stored as `Value::Null` (the embedded store round-trips it).
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
 //! `get_many` loops single gets (a batched `Type.get_many([ids])` is
