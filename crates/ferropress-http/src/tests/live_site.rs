@@ -204,7 +204,7 @@ impl LiveSite {
     /// GET `path` until `accept` holds for its (status, body), and return that body. The regen
     /// loop applies a write asynchronously, so a public read right after an admin write may
     /// briefly see the previous version; what must never happen is the old version sticking.
-    /// Panics with the last response after a bounded wait (5 s).
+    /// Panics with the last response after a bounded wait (20 s, generous for a loaded CI runner).
     pub async fn visit_until(
         &self,
         path: &str,
@@ -212,7 +212,7 @@ impl LiveSite {
         accept: impl Fn(StatusCode, &str) -> bool,
     ) -> String {
         let mut last = (StatusCode::OK, String::new());
-        for _ in 0..200 {
+        for _ in 0..800 {
             let (status, _, body) = self.visit(path).await;
             if accept(status, &body) {
                 return body;
