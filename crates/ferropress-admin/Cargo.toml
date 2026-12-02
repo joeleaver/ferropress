@@ -80,6 +80,9 @@ web-sys = { version = "0.3", features = [
     "HtmlElement",
     "HtmlInputElement",
     "Blob",
+    # A picture pasted into or dropped on the editor arrives as bytes; it is posted
+    # as a typed Blob.
+    "BlobPropertyBag",
     "File",
     "FileList",
     "FormData",

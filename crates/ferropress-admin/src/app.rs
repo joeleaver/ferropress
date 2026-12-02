@@ -25,6 +25,7 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 
 use crate::api::{self, LinkTarget, PostSummary, UserDto};
 
+mod image_insert;
 mod link_popover;
 mod login;
 mod meta_fields;
@@ -4619,10 +4620,10 @@ fn new_page(
 
 /// Upload an image and set it as the post's featured image (no editor insert).
 ///
-/// Mirrors [`insert_image_via_picker`] — a hidden `<input type=file>` `.click()`ed
-/// synchronously in this trusted handler — but the chosen file becomes
+/// The same OS picker as the editor's image button ([`image_insert::open_image_picker`],
+/// so call it from a trusted click handler), but the chosen file becomes
 /// `featured_media` (the `featured` signal, echoed back on save) rather than an
-/// inline image, and there's no alt prompt (the featured control isn't inline text).
+/// inline image, and there's no alt text (the featured control isn't inline text).
 ///
 /// The upload runs async: if the editor has moved to a DIFFERENT document by the time
 /// it resolves (tracked via `editor_session`, like [`save_post`]'s stale guard), the
@@ -4633,30 +4634,10 @@ fn set_featured_via_picker(
     notice: Signal<String>,
     auth: AuthCtx,
 ) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let Some(input) = document
-        .create_element("input")
-        .ok()
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-    else {
-        return;
-    };
-    input.set_type("file");
-    let _ = input.set_attribute("accept", "image/*");
-
     // The document this pick belongs to. If the editor loads another before the
     // upload resolves, its result must not land on the now-current post.
     let pick_gen = editor_session.get();
-    let picker = input.clone();
-    let on_change = Closure::<dyn FnMut()>::new(move || {
-        let Some(file) = picker.files().and_then(|files| files.get(0)) else {
-            return;
-        };
+    image_insert::open_image_picker(move |file| {
         spawn_local(async move {
             let Ok(form) = web_sys::FormData::new() else {
                 notice.set("Your browser blocked the upload form.".to_owned());
@@ -4686,100 +4667,6 @@ fn set_featured_via_picker(
             }
         });
     });
-    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
-    on_change.forget();
-    input.click();
-}
-
-/// Open the OS image picker, upload the chosen file, and insert it at the caret.
-///
-/// The `<input type=file>` is created and `.click()`ed SYNCHRONOUSLY inside this
-/// (trusted) toolbar-button handler, so the browser opens the dialog — a file dialog
-/// must be initiated within a user gesture. The upload + insert then run async: we
-/// prompt for alt text, POST the bytes as multipart, and on success insert an `image`
-/// node whose `src` is the server-issued `/media/{id}` URL — the SAME URL the bridge
-/// reverses to a `media_id` on save and the public page renders, so the in-editor
-/// image matches the published page.
-///
-/// The upload runs async: if the editor has loaded a DIFFERENT document by the time it
-/// resolves (tracked via `editor_session`, like [`save_post`]'s stale guard), the
-/// image is NOT inserted — it was picked for a post that is no longer open.
-fn insert_image_via_picker(
-    editor: Signal<EditorHandle>,
-    editor_session: Signal<u64>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let Some(input) = document
-        .create_element("input")
-        .ok()
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-    else {
-        return;
-    };
-    input.set_type("file");
-    let _ = input.set_attribute("accept", "image/*");
-
-    // Fires when the user picks a file. `Closure::forget` intentionally leaks this
-    // one-shot handler (a few hundred bytes) so it outlives this function and is alive
-    // when the dialog resolves — the standard wasm-bindgen idiom for a detached DOM
-    // callback; image inserts are infrequent, so the leak is immaterial.
-    let pick_gen = editor_session.get();
-    let picker = input.clone();
-    let on_change = Closure::<dyn FnMut()>::new(move || {
-        let Some(file) = picker.files().and_then(|files| files.get(0)) else {
-            return;
-        };
-        spawn_local(async move {
-            // Alt text for accessibility. Cancelling the prompt yields an empty alt
-            // (the server's default too) rather than aborting the upload.
-            let alt = web_sys::window()
-                .and_then(|w| {
-                    w.prompt_with_message("Describe this image (alt text):")
-                        .ok()
-                        .flatten()
-                })
-                .unwrap_or_default();
-
-            let Ok(form) = web_sys::FormData::new() else {
-                notice.set("Your browser blocked the upload form.".to_owned());
-                return;
-            };
-            let _ = form.append_with_blob_and_filename("file", &file, &file.name());
-            let _ = form.append_with_str("alt", &alt);
-
-            let result = api::upload_media(form).await;
-            // The editor moved to another document while we were uploading: don't
-            // insert into it (a 401 is auth-wide, so it still routes to login).
-            if editor_session.get() != pick_gen {
-                if let Err(api::ApiError::Unauthorized) = result {
-                    auth.session_expired();
-                }
-                return;
-            }
-            match result {
-                Ok(resp) => {
-                    if !editor.get().insert_image(&resp.url, &alt) {
-                        notice.set(
-                            "Couldn't place the image \u{2014} click into the sheet, then insert again."
-                                .to_owned(),
-                        );
-                    }
-                }
-                Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                Err(api::ApiError::Message(e)) => notice.set(format!("Image upload failed: {e}")),
-            }
-        });
-    });
-    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
-    on_change.forget();
-    input.click();
 }
 
 /// The editor masthead's "you are here" label — the post title, or a neutral

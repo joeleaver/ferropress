@@ -39,6 +39,7 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
   border-radius: var(--radius); box-shadow: var(--shadow); padding: .9rem;
 }
 .popform { display: flex; flex-direction: column; gap: .6rem; }
+.popform__heading { margin: 0; font-family: var(--ff-mono); font-size: .8rem; color: var(--steel); overflow-wrap: anywhere; }
 .popform__error { margin: 0; font-size: .82rem; color: var(--minium-deep); }
 .popform__actions { display: flex; align-items: center; gap: .4rem; }
 .popform__spacer { flex: 1; }

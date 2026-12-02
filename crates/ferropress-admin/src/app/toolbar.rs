@@ -1,6 +1,7 @@
 //! The editor's formatting toolbar. It is Ferropress's own markup over rinch's
-//! `EditorHandle` command API; keyboard shortcuts, markdown input rules, paste and
-//! undo/redo are rinch's own and need nothing here.
+//! `EditorHandle` command API; keyboard shortcuts, markdown input rules, text paste
+//! and undo/redo are rinch's own and need nothing here. Pictures (the image button,
+//! and a picture pasted or dropped) go through [`super::image_insert`].
 //!
 //! Buttons show their on-state (`is-on` + `aria-pressed`) for the selection: a
 //! counter bumped by the editor's selection and document change callbacks is read by
@@ -10,8 +11,9 @@
 use rinch::prelude::*;
 use rinch_web::EditorHandle;
 
+use super::AuthCtx;
+use super::image_insert::image_insert;
 use super::link_popover::link_popover;
-use super::{AuthCtx, insert_image_via_picker};
 
 /// `base`, plus `is-on` when `on`.
 fn tool_class(base: &'static str, on: bool) -> String {
@@ -106,11 +108,7 @@ pub(super) fn editor_toolbar(
                 title: "Code block", onclick: move || run("setCodeBlock"), "{ }"
             }
             span { class: "toolbar__sep" }
-            button {
-                class: "tool", title: "Insert image",
-                onclick: move || insert_image_via_picker(editor, editor_session, notice, auth),
-                "\u{25A6}"
-            }
+            {image_insert(__scope, editor, editor_session, notice, auth)}
             span { class: "toolbar__spacer" }
             span { class: "toolbar__measure",
                 span { class: "regmark", style: "font-size:.75rem", "\u{2295}" }
