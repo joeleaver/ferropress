@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
+use rinch::{Owner, current_owner, unowned};
 use rinch_editor_core::Schema;
 use rinch_web::{Editor, EditorHandle, create_editor};
 use wasm_bindgen_futures::spawn_local;
@@ -267,6 +268,62 @@ struct MenuCtx {
     notice: Signal<String>,
     toast: Signal<bool>,
     auth: AuthCtx,
+    /// The owner the menu state was created under (`None` = app lifetime). Per-row
+    /// [`RowEdit`] signals are stored in `edits`, so they must live exactly as long as
+    /// this state — see [`MenuCtx::in_state_owner`].
+    owner: Signal<Option<Owner>>,
+}
+
+impl MenuCtx {
+    /// Fresh menu-editor state, sharing the app's `view`/`notice`/`toast`/`auth`.
+    /// Everything is created under the CURRENT owner, which [`Self::in_state_owner`]
+    /// later reuses for per-row signals.
+    fn new(view: Signal<View>, notice: Signal<String>, toast: Signal<bool>, auth: AuthCtx) -> Self {
+        Self {
+            list: Signal::new(Vec::<api::MenuSummary>::new()),
+            list_state: Signal::new(Load::Loading),
+            locations: Signal::new(Vec::<api::MenuLocationRow>::new()),
+            edit_id: Signal::new(Option::<u64>::None),
+            name: Signal::new(String::new()),
+            slug: Signal::new(String::new()),
+            auto_add: Signal::new(false),
+            tree: Signal::new(Vec::<MenuRow>::new()),
+            edits: Signal::new(HashMap::<String, RowEdit>::new()),
+            next_cid: Signal::new(0u64),
+            load: Signal::new(Load::Loading),
+            saving: Signal::new(false),
+            dirty: Signal::new(false),
+            drag: DragContext::new(),
+            drop_hint: Signal::new(String::new()),
+            picker_open: Signal::new(false),
+            candidates: Signal::new(api::LinkCandidates::default()),
+            candidates_state: Signal::new(Load::Loading),
+            candidates_gen: Signal::new(0u64),
+            picker_query: Signal::new(String::new()),
+            picker_tab: Signal::new(PickerTab::default()),
+            picker_selected: Signal::new(Vec::<api::LinkCandidate>::new()),
+            custom_url: Signal::new(String::new()),
+            custom_label: Signal::new(String::new()),
+            picker_err: Signal::new(String::new()),
+            view,
+            notice,
+            toast,
+            auth,
+            owner: Signal::new(current_owner()),
+        }
+    }
+
+    /// Run `f` under the owner of the menu state, so signals it creates (a row's
+    /// [`RowEdit`]) live as long as `edits`, which holds them. Since rinch#3027 a handler
+    /// runs under the owner of the code that wrote it: "Add to menu" lives in the picker
+    /// modal's `if` branch, so signals created there were freed the moment the picker
+    /// closed, and the next read of the new row's label panicked.
+    fn in_state_owner<R>(self, f: impl FnOnce() -> R) -> R {
+        match self.owner.with(Clone::clone) {
+            Some(owner) => owner.run(f),
+            None => unowned(f),
+        }
+    }
 }
 
 // The `Default` impls below exist ONLY to satisfy the rinch `#[component]` macro: it builds a
@@ -728,37 +785,7 @@ pub fn app() -> NodeHandle {
 
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
-    let menu = MenuCtx {
-        list: Signal::new(Vec::<api::MenuSummary>::new()),
-        list_state: Signal::new(Load::Loading),
-        locations: Signal::new(Vec::<api::MenuLocationRow>::new()),
-        edit_id: Signal::new(Option::<u64>::None),
-        name: Signal::new(String::new()),
-        slug: Signal::new(String::new()),
-        auto_add: Signal::new(false),
-        tree: Signal::new(Vec::<MenuRow>::new()),
-        edits: Signal::new(HashMap::<String, RowEdit>::new()),
-        next_cid: Signal::new(0u64),
-        load: Signal::new(Load::Loading),
-        saving: Signal::new(false),
-        dirty: Signal::new(false),
-        drag: DragContext::new(),
-        drop_hint: Signal::new(String::new()),
-        picker_open: Signal::new(false),
-        candidates: Signal::new(api::LinkCandidates::default()),
-        candidates_state: Signal::new(Load::Loading),
-        candidates_gen: Signal::new(0u64),
-        picker_query: Signal::new(String::new()),
-        picker_tab: Signal::new(PickerTab::default()),
-        picker_selected: Signal::new(Vec::<api::LinkCandidate>::new()),
-        custom_url: Signal::new(String::new()),
-        custom_label: Signal::new(String::new()),
-        picker_err: Signal::new(String::new()),
-        view,
-        notice,
-        toast,
-        auth,
-    };
+    let menu = MenuCtx::new(view, notice, toast, auth);
     // Guard a browser tab-close/reload while a menu edit is unsaved (the in-app exit
     // paths are guarded by a confirm; this catches the ones the app can't intercept).
     // SF16 widens this to also cover an unsaved View::TermEditor.
@@ -3332,9 +3359,12 @@ fn rejected_tag_slug(message: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        RowKind, TermsCtx, VocabLoad, api, candidate_kind_of, multiple_cap_message,
-        rejected_tag_slug, resolve_delete_term_identity, seed_terms,
+        AuthCtx, MenuCtx, RowKind, TermsCtx, VocabLoad, add_row, api, candidate_kind_of,
+        multiple_cap_message, rejected_tag_slug, resolve_delete_term_identity, seed_terms,
+        seed_tree_from_detail,
     };
+    use rinch::Scope;
+    use rinch::prelude::Signal;
 
     fn taxonomy(id: u64, key: &str, label: &str) -> api::TaxonomyDto {
         api::TaxonomyDto {
@@ -3514,6 +3544,87 @@ mod tests {
             None
         );
         assert_eq!(multiple_cap_message("", &[]), None);
+    }
+
+    /// Menu state built under a long-lived `state` scope, as `app()` builds it.
+    fn menu_in(state: &Scope) -> MenuCtx {
+        state.run(|| {
+            let auth = AuthCtx::default();
+            MenuCtx::new(
+                auth.view,
+                Signal::new(String::new()),
+                Signal::new(false),
+                auth,
+            )
+        })
+    }
+
+    /// "Add to menu" runs inside the picker modal's own scope, which closing the picker
+    /// disposes. The new row's edit signals must outlive it: they are held by
+    /// `menu.edits`, and the row's label input reads them right after.
+    #[test]
+    fn a_row_added_from_a_short_lived_scope_keeps_its_edit_signals() {
+        let state = Scope::new();
+        let menu = menu_in(&state);
+        let picker = Scope::new();
+        picker.run(|| {
+            add_row(
+                menu,
+                RowKind::Custom,
+                None,
+                "Docs".to_owned(),
+                "/docs".to_owned(),
+            );
+        });
+        picker.dispose();
+
+        let edit = menu
+            .edits
+            .get()
+            .values()
+            .next()
+            .copied()
+            .expect("a row was added");
+        assert_eq!(edit.label.try_get().as_deref(), Some("Docs"));
+        assert_eq!(edit.url.try_get().as_deref(), Some("/docs"));
+        assert_eq!(edit.new_tab.try_get(), Some(false));
+    }
+
+    /// A load or post-save re-seed can also run under a scope that ends (the view that
+    /// fired it); the rows it builds must still belong to the menu state.
+    #[test]
+    fn a_reseed_from_a_short_lived_scope_keeps_its_edit_signals() {
+        let state = Scope::new();
+        let menu = menu_in(&state);
+        let detail = api::MenuDetail {
+            id: 7,
+            slug: "main".to_owned(),
+            name: "Main".to_owned(),
+            auto_add_pages: false,
+            items: vec![api::MenuItemNode {
+                id: Some(1),
+                client_id: "1".to_owned(),
+                parent_client_id: None,
+                label: "Home".to_owned(),
+                target: api::LinkTarget::Custom {
+                    url: "/".to_owned(),
+                },
+                new_tab: true,
+                resolved: None,
+            }],
+        };
+        let view = Scope::new();
+        view.run(|| seed_tree_from_detail(menu, detail));
+        view.dispose();
+
+        let edit = menu
+            .edits
+            .get()
+            .get("1")
+            .copied()
+            .expect("the item was seeded");
+        assert_eq!(edit.label.try_get().as_deref(), Some("Home"));
+        assert_eq!(edit.new_tab.try_get(), Some(true));
     }
 }
 
@@ -6413,7 +6524,7 @@ fn seed_tree_from_detail(menu: MenuCtx, detail: api::MenuDetail) {
     // save), so a still-mounted MenuRowView's inputs keep binding to live cells (see
     // `push_subtree`). On a fresh open the current map is empty, so all are new.
     let prev = menu.edits.get();
-    let (rows, edits) = build_rows(&detail.items, &prev);
+    let (rows, edits) = menu.in_state_owner(|| build_rows(&detail.items, &prev));
     menu.edits.set(edits);
     menu.tree.set(rows);
     // New-item cids ("n{k}") restart from 0 — every loaded cid is a numeric server id,
@@ -6850,11 +6961,11 @@ fn add_row(
     let k = menu.next_cid.get();
     menu.next_cid.set(k + 1);
     let cid = format!("n{k}");
-    let edit = RowEdit {
+    let edit = menu.in_state_owner(|| RowEdit {
         label: Signal::new(label),
         url: Signal::new(url),
         new_tab: Signal::new(false),
-    };
+    });
     // Insert the edit signals BEFORE pushing the row, so the row's MenuRowView (built when
     // the tree `for` re-fires) finds its entry.
     menu.edits.update(|m| {
