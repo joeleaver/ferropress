@@ -3,7 +3,7 @@
 use super::*;
 
 /// Seed one `Redirect` row (from_path/to_path, 301), as the admin handler records on a rename.
-async fn seed_redirect(store: &Arc<dyn RhypeStore>, from: &str, to: &str) {
+pub(super) async fn seed_redirect(store: &Arc<dyn RhypeStore>, from: &str, to: &str) {
     let mut fields: HashMap<String, Value> = HashMap::new();
     fields.insert("from_path".to_owned(), Value::String(from.to_owned()));
     fields.insert("to_path".to_owned(), Value::String(to.to_owned()));

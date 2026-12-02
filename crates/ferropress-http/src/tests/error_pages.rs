@@ -6,6 +6,7 @@ use ferropress_auth::SigningKey;
 use ferropress_render_form::SiteSettings;
 use ferropress_serve::SettingsHandle;
 
+use super::redirects::seed_redirect;
 use super::*;
 use crate::admin::AdminConfig;
 
@@ -147,6 +148,43 @@ async fn an_unknown_public_path_renders_the_themed_404_page() {
     // A miss is never indexable, and it mounts no comments island (there is no post).
     assert!(body.contains("<meta name=\"robots\" content=\"noindex, nofollow\">"));
     assert!(!body.contains("fp-comments"), "body was:\n{body}");
+}
+
+#[tokio::test]
+async fn a_dead_media_link_renders_the_themed_404_page() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let state = boot_titled(tmp.path());
+    let path = format!(
+        "{}00000000-0000-4000-8000-000000000000",
+        ferropress_core::MEDIA_URL_PREFIX
+    );
+    let (status, headers, body) = send(&state, Method::GET, &path).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(header_str(&headers, header::CONTENT_TYPE).starts_with("text/html"));
+    assert!(
+        body.contains("class=\"nameplate\"") && body.contains(ferropress_serve::NOT_FOUND_TITLE),
+        "body was:\n{body}"
+    );
+}
+
+#[tokio::test]
+async fn a_redirected_path_still_answers_405_to_a_post() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+    seed_redirect(&store, "/about", "/company").await;
+    let redirects = ferropress_serve::RedirectHandle::new(
+        ferropress_serve::load_redirects(&store)
+            .await
+            .expect("load redirects"),
+    );
+    let state = state.with_redirects(redirects);
+    let (status, headers, _) = send(&state, Method::POST, "/about").await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(headers.get(header::LOCATION).is_none());
+    // The read still forwards.
+    let (status, headers, _) = send(&state, Method::GET, "/about").await;
+    assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(header_str(&headers, header::LOCATION), "/company");
 }
 
 #[tokio::test]

@@ -64,8 +64,8 @@ pub(crate) fn page_server_error(state: &AppState) -> Response {
 }
 
 /// The 405 for a public page path: pages answer only `GET` and `HEAD`.
-pub(crate) fn page_method_not_allowed(state: &AppState) -> Response {
-    let mut response = method_not_allowed_body(state, "/");
+pub(crate) fn page_method_not_allowed(state: &AppState, path: &str) -> Response {
+    let mut response = method_not_allowed_body(state, path);
     response
         .headers_mut()
         .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));

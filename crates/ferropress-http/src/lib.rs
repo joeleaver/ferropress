@@ -429,9 +429,11 @@ async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
     if error_pages::is_api_path(&path) {
         return error_pages::api_not_found();
     }
-    // Pages are read-only: anything but GET/HEAD is a 405 naming the methods that work.
+    // Pages are read-only: anything but GET/HEAD is a 405 naming the methods that work. This
+    // runs BEFORE the redirect table on purpose: a recorded 301 forwards a *page read*, and
+    // a POST to a moved page's old path must not be bounced onward as if it were one.
     if !error_pages::is_page_method(req.method()) {
-        return error_pages::page_method_not_allowed(&state);
+        return error_pages::page_method_not_allowed(&state, &path);
     }
 
     // A structural `/page/1` suffix is redundant — page 1's canonical URL is the bare base
