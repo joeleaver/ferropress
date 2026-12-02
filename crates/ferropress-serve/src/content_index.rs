@@ -68,7 +68,6 @@ impl ContentIndex {
         self.pages.get(&id)
     }
 
-    /// Number of indexed (published) content objects — tests + tracing.
     /// The href of the published `type_name` object `id` (a `Post` or a `Page`), if indexed.
     pub fn href_of(&self, type_name: &str, id: u64) -> Option<String> {
         let entry = if type_name == PAGE_TYPE {
@@ -77,15 +76,6 @@ impl ContentIndex {
             self.post(id)
         };
         entry.map(|entry| entry.href.clone())
-    }
-
-    pub fn len(&self) -> usize {
-        self.posts.len() + self.pages.len()
-    }
-
-    /// Whether the index is empty.
-    pub fn is_empty(&self) -> bool {
-        self.posts.is_empty() && self.pages.is_empty()
     }
 
     /// Upsert `id`'s entry for the given content type.
