@@ -77,6 +77,11 @@ pub(super) fn validate_slug(slug: &str) -> Result<String, AdminError> {
 /// [`validate_slug`]. A title with nothing slug-worthy in it (empty, all punctuation,
 /// all non-ASCII) cannot name a slug, which is a 400 asking for one. A derived slug
 /// that is already taken is NOT renamed (no `-2` suffix): the caller's 409 names it.
+///
+/// This holds on every save, published or not: a blank slug on a save of a published
+/// entry re-derives its permalink from the current title (as WordPress does when the
+/// slug field is cleared). The editor only sends a blank slug when the author cleared
+/// the field; once published it no longer follows the title.
 pub(super) fn resolve_slug(slug: &str, title: &str) -> Result<String, AdminError> {
     if !slug.trim().is_empty() {
         return validate_slug(slug);
