@@ -23,16 +23,16 @@ use uuid::Uuid;
 
 use ferropress_core::PAGE_TYPE;
 use ferropress_core::block::BlockTree;
-use ferropress_core::publish::stamp_first_publish;
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
-use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_serve::join_page_path;
 use ferropress_serve::templates::page_templates;
 
 use super::posts::{
     FeaturedMediaDto, effective_time, ensure_media_exists, initial_status, parse_status,
 };
+use super::publish_date::{self, DateEdit, PublishDateDto};
 use super::{AdminError, AdminJson, AuthedUser, OnField, content_ops, terms as term_ops};
 use crate::AppState;
 use crate::fields::{i32_field, json_field, str_field};
@@ -104,6 +104,9 @@ pub struct PageDetail {
     pub parent: Option<u64>,
     pub template: Option<String>,
     pub featured_media: Option<FeaturedMediaDto>,
+    /// The publish date (see [`publish_date`]).
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// `GET /admin/api/pages` — the non-trashed pages this user may edit, in tree order. Editor+
@@ -188,6 +191,7 @@ pub async fn get_one(
         parent: parent_of(&state, ObjectId(id)).await?.map(|p| p.0),
         template: template_value(&obj),
         featured_media: resolve_featured(&state, ObjectId(id)).await?,
+        publish: PublishDateDto::of(&state, &obj),
     }))
 }
 
@@ -212,6 +216,10 @@ pub struct SaveRequest {
     /// The chosen theme template value (e.g. `"page-wide"`), or `null`/`""` for the default.
     #[serde(default)]
     pub template: Option<String>,
+    /// The publish date: absent keeps it, `null` is "Publish immediately", a site
+    /// wall-clock sets it (see [`publish_date`]).
+    #[serde(default)]
+    pub publish_date: DateEdit,
 }
 
 #[derive(Serialize)]
@@ -223,6 +231,10 @@ pub struct SaveResponse {
     pub updated_at: i64,
     /// The recomputed public path (may have moved if the slug/parent changed).
     pub path: String,
+    /// The status stored: a publish with a future date is `scheduled`.
+    pub status: String,
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// `PUT /admin/api/pages/{id}` — persist a page edit, maintaining its hierarchy. On a slug or
@@ -242,6 +254,11 @@ pub async fn save(
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
     let template = validate_template(body.template.as_deref()).on_field("template")?;
+    let date_choice = publish_date::parse_choice(&state, &body.publish_date)?;
+
+    // Held to the end of the save (outside every other lock): a scheduled publish of
+    // this page can't fire between the read below and the write.
+    let _writes = publish_date::lock_writes(&state).await;
 
     let current = state
         .store
@@ -251,6 +268,12 @@ pub async fn save(
         parse_status(&str_field(&current, "status").unwrap_or_default()).unwrap_or(Status::Draft);
     let author = author_of(&state, ObjectId(id)).await?;
     who.require_post_access(author)?;
+    // The status the save stores follows the publish date (a future one schedules);
+    // choosing a date is itself a publish act.
+    let now = state.clock.now_millis();
+    let publish =
+        publish_date::resolve(&who, author, new_status, date_choice, Some(&current), now)?;
+    let new_status = publish.status;
     if current_status.is_publish_state() || new_status.is_publish_state() {
         who.require_publish(author)?;
     }
@@ -267,6 +290,7 @@ pub async fn save(
         ))
         .on_field("status"));
     }
+    publish_date::ensure_schedulable(&state, &publish)?;
 
     // Capture the pre-write parent + a title clone (title moves into the patch) for the auto-add
     // hook: a page that BECOMES a published top-level page joins every auto-add menu.
@@ -359,26 +383,23 @@ pub async fn save(
     // Write the page's own fields, INCLUDING the new `path` scalar, FIRST — so once we evict the
     // old cache blob below, a concurrent read of the old path resolves to nothing (can't
     // repopulate it).
-    let now = now_millis();
     let mut patch: FieldMap = FieldMap::new();
     patch.insert("title".to_owned(), Value::String(body.title));
     patch.insert("slug".to_owned(), Value::String(slug.clone()));
     patch.insert("path".to_owned(), Value::String(new_path.clone()));
-    patch.insert(
-        "status".to_owned(),
-        Value::String(new_status.as_str().to_owned()),
-    );
+    // The status and publish date (the first publish dates the page; a later save
+    // never moves that date unless the editor chose another).
+    publish.write_into(&mut patch);
     patch.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     patch.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     patch.insert("template".to_owned(), Value::String(template));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
-    // The first publish dates the page; a later save never moves that date.
-    stamp_first_publish(&mut patch, new_status, Some(&current), now);
     state
         .store
         .update(&TypeName::from(PAGE_TYPE), ObjectId(id), patch)
         .await?;
+    publish_date::sync_schedule(&state, PAGE_TYPE, ObjectId(id), &publish).await?;
 
     // Reconcile the to-one `parent` relation to the request.
     set_parent(&state, ObjectId(id), body.parent).await?;
@@ -422,6 +443,8 @@ pub async fn save(
         slug,
         updated_at: now,
         path: new_path,
+        status: new_status.as_str().to_owned(),
+        publish: PublishDateDto::new(&state, publish.published_at),
     }))
 }
 
@@ -444,6 +467,9 @@ pub struct CreateRequest {
     pub menu_order: i32,
     #[serde(default)]
     pub template: Option<String>,
+    /// The publish date (see [`SaveRequest::publish_date`]; absent = none).
+    #[serde(default)]
+    pub publish_date: DateEdit,
 }
 
 #[derive(Serialize)]
@@ -454,6 +480,10 @@ pub struct CreateResponse {
     pub slug: String,
     pub created_at: i64,
     pub path: String,
+    /// The status stored: a publish with a future date is `scheduled`.
+    pub status: String,
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// `POST /admin/api/pages` — create a new page (the editor's "New page" flow). Validates the
@@ -469,6 +499,11 @@ pub async fn create(
 
     let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     let status = initial_status(body.status.as_deref()).on_field("status")?;
+    let date_choice = publish_date::parse_choice(&state, &body.publish_date)?;
+    let now = state.clock.now_millis();
+    let publish = publish_date::resolve(&who, Some(who.id), status, date_choice, None, now)?;
+    let status = publish.status;
+    publish_date::ensure_schedulable(&state, &publish)?;
     if status.is_publish_state() {
         who.require_publish(Some(who.id))?;
     }
@@ -518,24 +553,20 @@ pub async fn create(
         .on_field("slug"));
     }
 
-    let now = now_millis();
     let mut fields: FieldMap = FieldMap::new();
     fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
     fields.insert("slug".to_owned(), Value::String(slug.clone()));
     fields.insert("path".to_owned(), Value::String(path.clone()));
     fields.insert("title".to_owned(), Value::String(body.title));
-    fields.insert(
-        "status".to_owned(),
-        Value::String(status.as_str().to_owned()),
-    );
+    // The status and publish date (created straight into Published: that is its
+    // first publish, dated now unless a date was chosen).
+    publish.write_into(&mut fields);
     fields.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     fields.insert("template".to_owned(), Value::String(template));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
-    // Created straight into Published: that is its first publish.
-    stamp_first_publish(&mut fields, status, None, now);
 
     let id = state
         .store
@@ -574,6 +605,7 @@ pub async fn create(
 
     // Shadow-guard: a live page now occupies this path → drop any stale 301 FROM it.
     content_ops::retire_redirects_at(&state, &path).await?;
+    publish_date::sync_schedule(&state, PAGE_TYPE, id, &publish).await?;
 
     // Release both locks BEFORE the auto-add hook — it takes `menu_lock` itself, never
     // nested under either. A newly-published top-level page joins every auto-add menu.
@@ -588,6 +620,8 @@ pub async fn create(
         slug,
         created_at: now,
         path,
+        status: status.as_str().to_owned(),
+        publish: PublishDateDto::new(&state, publish.published_at),
     }))
 }
 

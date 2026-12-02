@@ -45,6 +45,7 @@ pub mod plugins;
 pub mod posts;
 pub mod preview;
 pub mod profile;
+pub mod publish_date;
 mod session;
 mod setting_refs;
 mod setting_store;

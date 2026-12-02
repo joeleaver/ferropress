@@ -20,12 +20,12 @@ use uuid::Uuid;
 
 use ferropress_core::POST_TYPE;
 use ferropress_core::block::BlockTree;
-use ferropress_core::publish::stamp_first_publish;
 use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
-use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
+use super::publish_date::{self, DateEdit, PublishDateDto};
 use super::{AdminError, AdminJson, AuthedUser, OnField, content_ops};
 use crate::AppState;
 use crate::fields::{datetime_field, json_field, str_field};
@@ -76,6 +76,9 @@ pub struct PostDetail {
     /// The post's assigned terms (categories/tags), resolved for the editor's
     /// assignment panel. Echoing ids back on save sets the membership.
     pub terms: Vec<TermRefDto>,
+    /// The publish date (see [`publish_date`]).
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// One assigned term, resolved for the client (editor chips + the assignment
@@ -189,6 +192,7 @@ pub async fn get_one(
         updated_at: effective_time(&obj),
         featured_media: resolve_featured(&state, ObjectId(id)).await?,
         terms: resolve_terms(&state, ObjectId(id)).await?,
+        publish: PublishDateDto::of(&state, &obj),
     }))
 }
 
@@ -221,6 +225,10 @@ pub struct SaveRequest {
     /// taxonomies only; see [`NewTermRequest`].
     #[serde(default)]
     pub new_terms: Option<Vec<NewTermRequest>>,
+    /// The publish date: absent keeps it, `null` is "Publish immediately", a site
+    /// wall-clock sets it (see [`publish_date`]).
+    #[serde(default)]
+    pub publish_date: DateEdit,
 }
 
 #[derive(Serialize)]
@@ -233,6 +241,10 @@ pub struct SaveResponse {
     /// The post's terms AFTER the save's reconcile — authoritative, so the editor
     /// re-seeds its assignment panel from this (inline-created tags gain real ids).
     pub terms: Vec<TermRefDto>,
+    /// The status stored: a publish with a future date is `scheduled`.
+    pub status: String,
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// `PUT /admin/api/posts/{id}` — persist an edit. Validates the slug, the status
@@ -254,6 +266,11 @@ pub async fn save(
     let tree = BlockTree::from_json_value(body.block_tree.clone())
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
+    let date_choice = publish_date::parse_choice(&state, &body.publish_date)?;
+
+    // Held to the end of the save: a scheduled publish of this post can't fire
+    // between the read below and the write.
+    let _writes = publish_date::lock_writes(&state).await;
 
     // Load the target and AUTHORIZE before touching any other resource — so an
     // unauthorized caller can't probe slug/media existence through the checks below.
@@ -270,6 +287,12 @@ pub async fn save(
     // post they may not edit from a missing id (and can't probe the slug/media checks
     // below). See [`AuthedUser::require_post_access`].
     who.require_post_access(author)?;
+    // The status the save stores follows the publish date (a future one schedules);
+    // choosing a date is itself a publish act.
+    let now = state.clock.now_millis();
+    let publish =
+        publish_date::resolve(&who, author, new_status, date_choice, Some(&current), now)?;
+    let new_status = publish.status;
     // Moving a post INTO or OUT OF a published state is a publish act — gate it on a
     // Publish* capability. A Contributor may edit their own draft but not publish it,
     // and (since a published post's current status is a publish state) may not edit a
@@ -316,6 +339,7 @@ pub async fn save(
         ))
         .on_field("status"));
     }
+    publish_date::ensure_schedulable(&state, &publish)?;
 
     // Relation work FIRST, the scalar update LAST. rhypedb link/unlink emit NO
     // ChangeEvent, so the one Post Update below is the SETTLING event the regen
@@ -343,25 +367,22 @@ pub async fn save(
         return Err(e);
     }
 
-    let now = now_millis();
     let mut patch: FieldMap = HashMap::new();
     patch.insert("title".to_owned(), Value::String(body.title));
     patch.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    patch.insert(
-        "status".to_owned(),
-        Value::String(new_status.as_str().to_owned()),
-    );
+    // The status and publish date (the first publish dates the post; a later save
+    // never moves that date unless the editor chose another).
+    publish.write_into(&mut patch);
     patch.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     // Refresh the @vectorize source so search tracks the edit.
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
-    // The first publish dates the post; a later save never moves that date.
-    stamp_first_publish(&mut patch, new_status, Some(&current), now);
 
     state
         .store
         .update(&TypeName::from(POST_TYPE), ObjectId(id), patch)
         .await?;
+    publish_date::sync_schedule(&state, POST_TYPE, ObjectId(id), &publish).await?;
 
     // The slug (hence the post's permalink) may have moved. The slug scalar is now the new
     // value, so evict the stale cache blob at the old path and record a 301 old→new (a no-op
@@ -378,6 +399,8 @@ pub async fn save(
         slug,
         updated_at: now,
         terms: resolve_terms(&state, ObjectId(id)).await?,
+        status: new_status.as_str().to_owned(),
+        publish: PublishDateDto::new(&state, publish.published_at),
     }))
 }
 
@@ -404,6 +427,9 @@ pub struct CreateRequest {
     /// Inline new tags to create-or-reuse and assign (see [`NewTermRequest`]).
     #[serde(default)]
     pub new_terms: Option<Vec<NewTermRequest>>,
+    /// The publish date (see [`SaveRequest::publish_date`]; absent = none).
+    #[serde(default)]
+    pub publish_date: DateEdit,
 }
 
 #[derive(Serialize)]
@@ -416,6 +442,10 @@ pub struct CreateResponse {
     /// The new post's terms after the reconcile — authoritative (inline-created
     /// tags carry their real ids).
     pub terms: Vec<TermRefDto>,
+    /// The status stored: a publish with a future date is `scheduled`.
+    pub status: String,
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// `POST /admin/api/posts` — create a new post (the editor's "New post" flow).
@@ -437,6 +467,11 @@ pub async fn create(
     let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     content_ops::ensure_unreserved_root(&slug).on_field("slug")?;
     let status = initial_status(body.status.as_deref()).on_field("status")?;
+    let date_choice = publish_date::parse_choice(&state, &body.publish_date)?;
+    let now = state.clock.now_millis();
+    let publish = publish_date::resolve(&who, Some(who.id), status, date_choice, None, now)?;
+    let status = publish.status;
+    publish_date::ensure_schedulable(&state, &publish)?;
     // A new post born directly into a published state is a publish act — gate it. The
     // creator is the post's author, so authorize as the owner: a Contributor may create
     // a Draft/Pending but not a Published post; an Author (PublishOwnContent) may.
@@ -464,23 +499,19 @@ pub async fn create(
         );
     }
 
-    let now = now_millis();
     let mut fields: FieldMap = HashMap::new();
     fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
     fields.insert("slug".to_owned(), Value::String(slug.clone()));
     fields.insert("title".to_owned(), Value::String(body.title));
-    fields.insert(
-        "status".to_owned(),
-        Value::String(status.as_str().to_owned()),
-    );
+    // The status and publish date (created straight into Published: that is its
+    // first publish, dated now unless a date was chosen).
+    publish.write_into(&mut fields);
     fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
     fields.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     // Derive the @vectorize source so a new post is immediately searchable.
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
-    // Created straight into Published: that is its first publish.
-    stamp_first_publish(&mut fields, status, None, now);
 
     let id = state
         .store
@@ -556,12 +587,15 @@ pub async fn create(
     // Shadow-guard: a live post now occupies this slug → drop any stale 301 FROM it (e.g. a
     // path freed by an earlier rename that this new post reuses).
     content_ops::retire_redirects_at(&state, &slug).await?;
+    publish_date::sync_schedule(&state, POST_TYPE, id, &publish).await?;
 
     Ok(Json(CreateResponse {
         id: id.0,
         slug,
         created_at: now,
         terms: resolve_terms(&state, id).await?,
+        status: status.as_str().to_owned(),
+        publish: PublishDateDto::new(&state, publish.published_at),
     }))
 }
 

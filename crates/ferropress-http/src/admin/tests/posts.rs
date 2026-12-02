@@ -377,9 +377,9 @@ async fn save_rejects_bad_input() {
             .await,
         StatusCode::BAD_REQUEST
     );
-    // Illegal transition: published -> scheduled is not allowed.
+    // Illegal transition: published -> pending is not allowed.
     assert_eq!(
-        put(serde_json::json!({"title":"t","slug":"hello","status":"scheduled","block_tree":good_tree}))
+        put(serde_json::json!({"title":"t","slug":"hello","status":"pending","block_tree":good_tree}))
             .await,
         StatusCode::BAD_REQUEST
     );
