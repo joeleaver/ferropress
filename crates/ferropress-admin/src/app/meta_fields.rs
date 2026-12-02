@@ -83,13 +83,7 @@ pub(super) fn status_field(ectx: EditorCtx) -> NodeHandle {
 /// No public display yet (no theme) — stored for it.
 #[component]
 pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
-    let EditorCtx {
-        featured,
-        editor_session,
-        notice,
-        auth,
-        ..
-    } = ectx;
+    let featured = ectx.featured;
     rsx! {
         div { class: {move || metaitem_class(ectx, EditorField::FeaturedImage)},
             label { "Featured image" }
@@ -109,7 +103,10 @@ pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
                 button {
                     id: editor_fields::FEATURED_ID,
                     class: "btn btn--quiet", style: "width:auto",
-                    onclick: move || set_featured_via_picker(featured, editor_session, notice, auth),
+                    // Choosing an image needs the media library (Author+).
+                    disabled: {move || !ectx.picker.can_upload()},
+                    title: {move || if ectx.picker.can_upload() { "" } else { "Your role can\u{2019}t add images" }},
+                    onclick: move || set_featured_via_picker(ectx),
                     "Set featured image"
                 }
             }

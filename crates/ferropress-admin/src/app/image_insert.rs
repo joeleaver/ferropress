@@ -1,11 +1,16 @@
-//! Getting a picture into the post body. The toolbar's "Insert image" button (the
-//! OS file picker) and a picture pasted into or dropped on the editor (rinch's
-//! `EditorHandle::on_image_input`) take ONE path:
+//! Getting a picture into the post body.
 //!
-//! 1. The picture joins a queue, anchored (a rinch `SelectionAnchor`) at the place it
-//!    was aimed: the selection when the button was pressed, the paste's selection,
-//!    or the caret at the drop point. The anchor follows that place as the author
-//!    keeps typing.
+//! The toolbar's "Insert image" button opens the media picker: an image already in
+//! the library (with its alt text), or one uploaded from the picker's Upload tab
+//! (with the alt text given there). The choice is placed where the selection was
+//! when the button was pressed — a rinch `SelectionAnchor` that follows that place
+//! as the author keeps typing.
+//!
+//! A picture pasted into or dropped on the editor (rinch's
+//! `EditorHandle::on_image_input`) takes a shorter path, since it is already in hand:
+//!
+//! 1. It joins a queue, anchored at the paste's selection or the caret at the drop
+//!    point.
 //! 2. An in-app popover under the image button asks for the head picture's alt text.
 //! 3. Insert (or Enter) uploads it to the media library and places it at its anchor
 //!    (`insert_image_at`: one undo step, and the author's caret stays theirs).
@@ -21,6 +26,8 @@ use rinch::prelude::*;
 use rinch_web::{EditorHandle, ImageInput, SelectionAnchor};
 use wasm_bindgen_futures::spawn_local;
 
+use super::media_picker::{Chosen, Picker};
+use super::media_upload::{blob_of, upload_blob};
 use super::{AuthCtx, api, focus_field};
 
 /// The alt-text field's element id, so opening can move the keyboard into it.
@@ -62,46 +69,6 @@ pub(super) fn pending_heading(name: &str, waiting: usize) -> String {
     }
 }
 
-/// `bytes` as a `Blob` of type `mime`, the multipart upload's file part.
-fn blob_of(bytes: &[u8], mime: &str) -> Option<web_sys::Blob> {
-    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
-    let options = web_sys::BlobPropertyBag::new();
-    options.set_type(mime);
-    web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options).ok()
-}
-
-/// Open the OS image picker and hand the chosen file to `on_pick`.
-///
-/// The `<input type=file>` is created and `.click()`ed SYNCHRONOUSLY, so call this
-/// from a trusted click handler: a browser opens a file dialog only within a user
-/// gesture. The change handler is a one-shot `Closure::once_into_js`, freed when it
-/// runs; a dialog the user cancels never fires it.
-pub(super) fn open_image_picker(on_pick: impl FnOnce(web_sys::File) + 'static) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let Some(input) = document
-        .create_element("input")
-        .ok()
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-    else {
-        return;
-    };
-    input.set_type("file");
-    let _ = input.set_attribute("accept", "image/*");
-    let picker = input.clone();
-    let on_change = Closure::once_into_js(move || {
-        if let Some(file) = picker.files().and_then(|files| files.get(0)) {
-            on_pick(file);
-        }
-    });
-    input.set_onchange(Some(on_change.unchecked_ref()));
-    input.click();
-}
-
 /// Upload `image` with `alt` and place it at its anchor.
 async fn upload_and_place(
     image: PendingImage,
@@ -116,14 +83,7 @@ async fn upload_and_place(
         notice.set("The text this image was aimed at is gone \u{2014} insert it again.".to_owned());
         return;
     }
-    let Ok(form) = web_sys::FormData::new() else {
-        notice.set("Your browser blocked the upload form.".to_owned());
-        return;
-    };
-    let _ = form.append_with_blob_and_filename("file", &image.file, &image.name);
-    let _ = form.append_with_str("alt", &alt);
-
-    let result = api::upload_media(form).await;
+    let result = upload_blob(&image.file, &image.name, &alt).await;
     // The editor moved to another document while we were uploading: don't touch it
     // (a 401 is auth-wide, so it still routes to login).
     if editor_session.get() != image.session {
@@ -147,6 +107,30 @@ async fn upload_and_place(
     }
 }
 
+/// Place an image chosen in the picker at `anchor`, unless the editor has moved to
+/// another document (`session`) or the text it was aimed at is gone.
+fn place_chosen(
+    chosen: &Chosen,
+    anchor: &SelectionAnchor,
+    session: u64,
+    editor: Signal<EditorHandle>,
+    editor_session: Signal<u64>,
+    notice: Signal<String>,
+) {
+    if !editor.is_alive() || editor_session.get() != session {
+        return;
+    }
+    if !editor
+        .get()
+        .insert_image_at(anchor, &chosen.url, &chosen.alt)
+    {
+        notice.set(
+            "Couldn't place the image \u{2014} the text it was aimed at changed. It is in the media library; insert it again."
+                .to_owned(),
+        );
+    }
+}
+
 /// The toolbar's "Insert image" button plus the alt-text popover, and the editor's
 /// paste/drop hook. Rendered inside the editor view, so the hook belongs to that view
 /// and stops when it unmounts.
@@ -156,6 +140,7 @@ pub(super) fn image_insert(
     editor_session: Signal<u64>,
     notice: Signal<String>,
     auth: AuthCtx,
+    picker: Picker,
 ) -> NodeHandle {
     let queue: Signal<VecDeque<PendingImage>> = Signal::new(VecDeque::new());
     let alt = Signal::new(String::new());
@@ -204,22 +189,16 @@ pub(super) fn image_insert(
     });
 
     let pick = move || {
-        // Aimed where the selection is now, before the dialog takes focus.
+        // Aimed where the selection is now, before the picker takes focus.
         let anchor = editor.get().anchor_selection();
         let session = editor_session.get();
-        open_image_picker(move |file| {
-            // The OS dialog can outlive this editor view (the user navigates away
-            // while it is open): its signals are freed then, and the pick is moot.
-            if !queue.is_alive() {
-                return;
-            }
-            enqueue(PendingImage {
-                name: file.name(),
-                file: file.into(),
-                anchor,
-                session,
-            })
-        });
+        picker.open(
+            "Insert image",
+            "Insert image",
+            std::rc::Rc::new(move |chosen: Chosen| {
+                place_chosen(&chosen, &anchor, session, editor, editor_session, notice)
+            }),
+        );
     };
     let cancel = move || {
         take_head();
@@ -246,8 +225,12 @@ pub(super) fn image_insert(
             width: "22rem",
             PopoverTarget {
                 button {
-                    class: "tool", title: "Insert image",
+                    class: "tool",
+                    title: {move || if picker.can_upload() { "Insert image" } else { "Insert image (your role can\u{2019}t add images)" }},
+                    aria-label: "Insert image",
                     aria-haspopup: "dialog",
+                    // Choosing an image needs the media library (Author+).
+                    disabled: {move || !picker.can_upload()},
                     onclick: pick,
                     "\u{25A6}"
                 }

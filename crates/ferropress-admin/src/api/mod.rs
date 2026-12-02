@@ -51,7 +51,7 @@ struct SessionResponse {
 
 /// A post's featured image: the Media `id` (echoed back on save to set the relation)
 /// and its public `url` (for the thumbnail).
-#[derive(Clone, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Deserialize)]
 pub struct FeaturedMedia {
     pub id: u64,
     #[serde(default)]

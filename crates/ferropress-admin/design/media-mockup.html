@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ferropress · Media library mockup</title>
+<!--
+  HTML-first design for the Media screen and the reusable media picker (bug 7,
+  CLAUDE.md §2). Same composing-room tokens as mockup.html / taxonomies-mockup.html.
+
+  The one new device: a picked or inspected proof gets printer's CROP MARKS at its
+  corners (minium), the way a proof is marked up for the press. Everything around
+  it stays in the house's quiet paper/ink/steel.
+
+  Screen: a galley head (title + count), a toolbar (search, Upload), a grid of
+  proofs, a pager; selecting a proof opens the inspector beside the grid (details,
+  alt text, where it's used, delete). Delete is disabled while the image is used,
+  with the reason inline. Under ~56rem the inspector drops below the grid.
+
+  Picker: a modal with two tabs, "Media library" (search + grid + pager; a click
+  marks the proof, the footer names it and the action button commits) and
+  "Upload" (choose or drop a file, alt text, "Upload and use").
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --paper: #EEEFEA; --paper-sink: #E5E6E0; --paper-raise: #F5F6F1;
+  --ink: #17191C; --ink-2: #383B40; --steel: #6B6F76; --steel-2: #9CA0A6;
+  --rule: #D3D4CD; --rule-ink: #2C2F34;
+  --minium: #C23A18; --minium-hi: #D6431E; --minium-deep: #9A2E11;
+  --ochre: #8A6412; --green: #2E6A4E;
+  --radius: 3px;
+  --shadow: 0 1px 0 var(--rule), 0 12px 32px -20px rgba(23,25,28,.4);
+  --ff-display: "Zilla Slab", Georgia, serif;
+  --ff-ui: "IBM Plex Sans", system-ui, sans-serif;
+  --ff-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink-2); font: 15px/1.5 var(--ff-ui); -webkit-font-smoothing: antialiased; }
+button { font-family: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; }
+
+.masthead { background: var(--ink); color: #E7E8E2; }
+.masthead__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: .5rem 1.25rem; min-height: 52px; max-width: 68rem; margin: 0 auto; }
+.masthead__brand { font-family: var(--ff-display); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #F3F4EE; }
+.masthead__spacer { flex: 1; }
+.btn { display: inline-flex; align-items: center; gap: .5rem; padding: .62rem 1.1rem; border: 1px solid transparent; border-radius: var(--radius); font-weight: 600; font-size: .92rem; background: none; }
+.btn--quiet { color: var(--steel); padding: .4rem .5rem; }
+.btn--quiet:hover { color: var(--ink); }
+.masthead .btn--quiet { color: #A9ADB2; }
+.masthead .btn--quiet:hover, .masthead .btn--quiet.is-current { color: #fff; }
+.btn--press { background: var(--minium); color: #FCF6F2; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 var(--minium-deep); }
+.btn--press:hover { background: var(--minium-hi); }
+.btn--press[disabled] { opacity: .55; cursor: default; }
+.btn--ghost { color: var(--ink-2); border-color: var(--rule); }
+.btn--ghost:hover { background: var(--paper-sink); border-color: var(--steel-2); }
+.btn--danger { color: var(--minium-deep); border-color: #D8C4BC; }
+.btn--danger:hover { background: #F3E7E2; border-color: var(--minium); }
+.btn--danger[disabled] { color: var(--steel-2); border-color: var(--rule); background: none; cursor: not-allowed; }
+.input { width: 100%; padding: .55rem .7rem; background: var(--paper-sink); border: 1px solid var(--rule); border-bottom: 2px solid #C6C7C0; border-radius: var(--radius); color: var(--ink); font: .95rem var(--ff-ui); }
+.input:focus { outline: none; background: var(--paper-raise); border-bottom-color: var(--minium); }
+
+.wrap { max-width: 68rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.galley__head { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid var(--ink); padding-bottom: .6rem; }
+.galley__title { font-family: var(--ff-display); font-weight: 600; font-size: 1.7rem; color: var(--ink); margin: 0; }
+.galley__count { font-family: var(--ff-mono); font-size: .78rem; color: var(--steel); }
+
+/* ── THE LIBRARY ─────────────────────────────────────────────────── */
+.library__tools { display: flex; gap: .75rem; align-items: center; padding: 1rem 0; }
+.library__search { max-width: 20rem; }
+.library__tools .btn--press { margin-left: auto; }
+.library { display: grid; grid-template-columns: 1fr 21rem; gap: 1.5rem; align-items: start; }
+.library--closed { grid-template-columns: 1fr; }
+
+.proofs { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 1.1rem; margin: 0; padding: 0; list-style: none; }
+.proof { position: relative; display: flex; flex-direction: column; gap: .45rem; padding: .55rem; width: 100%;
+  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: 2px; text-align: left; color: inherit; }
+.proof:hover { border-color: var(--steel-2); }
+.proof__img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--paper-sink); }
+.proof__name { font-family: var(--ff-mono); font-size: .72rem; color: var(--steel); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proof__noalt { font-size: .72rem; color: var(--ochre); }
+/* Crop marks: four L-shaped corner ticks drawn just OUTSIDE the proof. */
+.proof[aria-pressed="true"], .proof[aria-current="true"] { border-color: var(--ink); }
+.proof[aria-pressed="true"]::before, .proof[aria-current="true"]::before,
+.proof[aria-pressed="true"]::after, .proof[aria-current="true"]::after {
+  content: ""; position: absolute; inset: -9px; pointer-events: none;
+  background:
+    linear-gradient(var(--minium), var(--minium)) top left / 12px 2px,
+    linear-gradient(var(--minium), var(--minium)) top left / 2px 12px,
+    linear-gradient(var(--minium), var(--minium)) top right / 12px 2px,
+    linear-gradient(var(--minium), var(--minium)) top right / 2px 12px;
+  background-repeat: no-repeat;
+}
+.proof[aria-pressed="true"]::after, .proof[aria-current="true"]::after {
+  background:
+    linear-gradient(var(--minium), var(--minium)) bottom left / 12px 2px,
+    linear-gradient(var(--minium), var(--minium)) bottom left / 2px 12px,
+    linear-gradient(var(--minium), var(--minium)) bottom right / 12px 2px,
+    linear-gradient(var(--minium), var(--minium)) bottom right / 2px 12px;
+  background-repeat: no-repeat;
+}
+
+.pager { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 1.5rem 0 0; font-family: var(--ff-mono); font-size: .8rem; color: var(--steel); }
+
+.empty { padding: 3rem 1rem; text-align: center; border: 1px dashed var(--steel-2); border-radius: var(--radius); }
+.empty__title { font-family: var(--ff-display); font-size: 1.25rem; color: var(--ink); margin: 0 0 .35rem; }
+.empty p { margin: 0 0 1rem; color: var(--steel); }
+
+/* ── THE INSPECTOR ───────────────────────────────────────────────── */
+.inspector { position: sticky; top: 1rem; background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+.inspector__head { display: flex; align-items: center; justify-content: space-between; padding: .7rem .6rem .7rem 1rem; border-bottom: 1px solid var(--rule); }
+.inspector__title { font-family: var(--ff-display); font-weight: 600; font-size: 1.05rem; color: var(--ink); margin: 0; overflow-wrap: anywhere; }
+.inspector__preview { display: block; width: 100%; max-height: 14rem; object-fit: contain; background: var(--paper-sink); border-bottom: 1px solid var(--rule); }
+.inspector__body { padding: 1rem; display: grid; gap: 1.1rem; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0; font-size: .85rem; }
+.facts dt { color: var(--steel); }
+.facts dd { margin: 0; color: var(--ink); font-family: var(--ff-mono); font-size: .8rem; }
+.label { display: block; font-size: .78rem; font-weight: 600; color: var(--ink-2); margin-bottom: .3rem; }
+.help { font-size: .78rem; color: var(--steel); margin: .3rem 0 0; }
+.alt__row { display: flex; gap: .5rem; margin-top: .5rem; }
+.uses { margin: 0; padding: 0; list-style: none; font-size: .86rem; }
+.uses li { padding: .35rem 0; border-top: 1px solid var(--rule); display: flex; gap: .5rem; align-items: baseline; }
+.uses li:first-child { border-top: 0; }
+.uses__how { color: var(--steel); min-width: 6.5rem; font-size: .8rem; }
+.uses a { color: var(--ink); }
+.uses__none { color: var(--steel); font-size: .86rem; margin: 0; }
+.inspector__foot { padding: .8rem 1rem; border-top: 1px solid var(--rule); }
+.inspector__why { font-size: .78rem; color: var(--steel); margin: .45rem 0 0; }
+
+/* ── THE PICKER (modal) ──────────────────────────────────────────── */
+.modal { position: fixed; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgba(23,25,28,.45); }
+.modal__plate { width: 100%; max-width: 52rem; max-height: 86vh; display: flex; flex-direction: column; background: var(--paper); border-radius: var(--radius); box-shadow: 0 30px 80px -30px rgba(0,0,0,.6); }
+.modal__head { display: flex; align-items: flex-end; gap: 1.5rem; padding: 1rem 1.4rem 0; border-bottom: 1px solid var(--rule); }
+.modal__title { font-family: var(--ff-display); font-weight: 600; font-size: 1.3rem; color: var(--ink); margin: 0 0 .6rem; }
+.tabs { display: flex; gap: .25rem; }
+.tab { padding: .55rem .9rem; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--steel); font-weight: 600; font-size: .9rem; margin-bottom: -1px; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--minium); }
+.modal__body { padding: 1.1rem 1.4rem; overflow: auto; }
+.modal__foot { display: flex; align-items: center; gap: 1rem; padding: .8rem 1.4rem; border-top: 1px solid var(--rule); background: var(--paper-raise); }
+.modal__picked { font-size: .86rem; color: var(--steel); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal__picked b { color: var(--ink); font-weight: 600; }
+.drop { display: grid; place-items: center; gap: .6rem; padding: 2.6rem 1rem; border: 1.5px dashed var(--steel-2); border-radius: var(--radius); text-align: center; color: var(--steel); }
+.drop--over { border-color: var(--minium); background: #F6ECE7; color: var(--minium-deep); }
+.drop__file { font-family: var(--ff-mono); font-size: .85rem; color: var(--ink); }
+
+@media (max-width: 56rem) {
+  .library { grid-template-columns: 1fr; }
+  .inspector { position: static; }
+}
+@media (max-width: 36rem) {
+  .library__tools { flex-wrap: wrap; }
+  .library__search { max-width: none; }
+  .proofs { grid-template-columns: repeat(2, 1fr); }
+  .modal__head { flex-direction: column; align-items: flex-start; gap: 0; }
+}
+/* mockup-only */
+.mock-label { max-width: 68rem; margin: 2.5rem auto .5rem; padding: 0 1.25rem; font-family: var(--ff-mono); font-size: .75rem; color: var(--steel); }
+.modal--inline { position: relative; inset: auto; min-height: 40rem; }
+</style>
+</head>
+<body>
+
+<header class="masthead"><div class="masthead__bar">
+  <span class="masthead__brand">Ferropress</span>
+  <button class="btn btn--quiet">Posts</button>
+  <button class="btn btn--quiet">Pages</button>
+  <button class="btn btn--quiet is-current" aria-current="page">Media</button>
+  <button class="btn btn--quiet">Categories</button>
+  <button class="btn btn--quiet">Menus</button>
+  <span class="masthead__spacer"></span>
+  <button class="btn btn--quiet">Sign out</button>
+</div></header>
+
+<main class="wrap">
+  <div class="galley__head">
+    <h1 class="galley__title">Media</h1>
+    <span class="galley__count">14 images</span>
+  </div>
+  <div class="library__tools">
+    <input class="input library__search" type="search" placeholder="Search by file name or alt text" aria-label="Search media" />
+    <button class="btn btn--press">Upload images</button>
+  </div>
+
+  <div class="library">
+    <div>
+      <ul class="proofs">
+        <li><button class="proof" aria-current="true"><img class="proof__img" alt="" src="https://picsum.photos/id/1011/300/300" /><span class="proof__name">harbour-dusk.jpg</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1025/300/300" /><span class="proof__name">ginger-cat.png</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1043/300/300" /><span class="proof__name">IMG_0042.jpg</span><span class="proof__noalt">No alt text</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1050/300/300" /><span class="proof__name">cliffs.webp</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1067/300/300" /><span class="proof__name">market-street.jpg</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1074/300/300" /><span class="proof__name">lion.jpg</span></button></li>
+      </ul>
+      <nav class="pager" aria-label="Pages">
+        <button class="btn btn--ghost" disabled>Previous</button>
+        <span>Page 1 of 3</span>
+        <button class="btn btn--ghost">Next</button>
+      </nav>
+    </div>
+
+    <aside class="inspector" aria-label="Image details">
+      <div class="inspector__head">
+        <h2 class="inspector__title">harbour-dusk.jpg</h2>
+        <button class="btn btn--quiet" aria-label="Close details">Close</button>
+      </div>
+      <img class="inspector__preview" alt="" src="https://picsum.photos/id/1011/600/400" />
+      <div class="inspector__body">
+        <dl class="facts">
+          <dt>Dimensions</dt><dd>2400 × 1600</dd>
+          <dt>File size</dt><dd>412 KB</dd>
+          <dt>Type</dt><dd>image/jpeg</dd>
+          <dt>Uploaded</dt><dd>2 Dec 2026 by Ada</dd>
+        </dl>
+        <div>
+          <label class="label" for="alt">Alt text</label>
+          <textarea id="alt" class="input" rows="2">Boats in the harbour at dusk</textarea>
+          <p class="help">Describe the image for people who can't see it.</p>
+          <div class="alt__row"><button class="btn btn--ghost">Save alt text</button></div>
+        </div>
+        <div>
+          <span class="label">Used in</span>
+          <ul class="uses">
+            <li><span class="uses__how">Featured image</span><a href="#">A squall off Cape Horn</a></li>
+            <li><span class="uses__how">In the text</span><a href="#">About</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="inspector__foot">
+        <button class="btn btn--danger" disabled>Delete image</button>
+        <p class="inspector__why">Remove it from the 2 places above before deleting it.</p>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<p class="mock-label">Empty library</p>
+<div class="wrap" style="padding-top:0">
+  <div class="empty">
+    <p class="empty__title">No images yet</p>
+    <p>Images you upload here can be used as featured images and in posts.</p>
+    <button class="btn btn--press">Upload images</button>
+  </div>
+</div>
+
+<p class="mock-label">Picker: Media library tab (Set featured image)</p>
+<div class="modal modal--inline">
+  <div class="modal__plate" role="dialog" aria-modal="true" aria-labelledby="pick-title">
+    <div class="modal__head">
+      <h2 class="modal__title" id="pick-title">Featured image</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="true">Media library</button>
+        <button class="tab" role="tab" aria-selected="false">Upload</button>
+      </div>
+    </div>
+    <div class="modal__body">
+      <div class="library__tools" style="padding-top:0">
+        <input class="input library__search" type="search" placeholder="Search by file name or alt text" aria-label="Search media" />
+      </div>
+      <ul class="proofs">
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1011/300/300" /><span class="proof__name">harbour-dusk.jpg</span></button></li>
+        <li><button class="proof" aria-pressed="true"><img class="proof__img" alt="" src="https://picsum.photos/id/1025/300/300" /><span class="proof__name">ginger-cat.png</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1043/300/300" /><span class="proof__name">IMG_0042.jpg</span></button></li>
+        <li><button class="proof"><img class="proof__img" alt="" src="https://picsum.photos/id/1050/300/300" /><span class="proof__name">cliffs.webp</span></button></li>
+      </ul>
+      <nav class="pager" aria-label="Pages">
+        <button class="btn btn--ghost" disabled>Previous</button><span>Page 1 of 2</span><button class="btn btn--ghost">Next</button>
+      </nav>
+    </div>
+    <div class="modal__foot">
+      <span class="modal__picked">Selected: <b>ginger-cat.png</b></span>
+      <button class="btn btn--quiet">Cancel</button>
+      <button class="btn btn--press">Set featured image</button>
+    </div>
+  </div>
+</div>
+
+<p class="mock-label">Picker: Upload tab</p>
+<div class="modal modal--inline" style="min-height:28rem">
+  <div class="modal__plate" role="dialog" aria-modal="true" aria-labelledby="up-title">
+    <div class="modal__head">
+      <h2 class="modal__title" id="up-title">Featured image</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="false">Media library</button>
+        <button class="tab" role="tab" aria-selected="true">Upload</button>
+      </div>
+    </div>
+    <div class="modal__body">
+      <div class="drop drop--over">
+        <span>Drop an image here, or</span>
+        <button class="btn btn--ghost">Choose a file</button>
+        <span class="drop__file">lighthouse.jpg · 1.2 MB</span>
+      </div>
+      <div style="margin-top:1rem">
+        <label class="label" for="up-alt">Alt text</label>
+        <input id="up-alt" class="input" value="A lighthouse on a rocky point" />
+      </div>
+    </div>
+    <div class="modal__foot">
+      <span class="modal__picked"></span>
+      <button class="btn btn--quiet">Cancel</button>
+      <button class="btn btn--press">Upload and use</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

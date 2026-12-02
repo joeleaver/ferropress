@@ -29,6 +29,10 @@ mod editor_send;
 mod image_insert;
 mod link_popover;
 mod login;
+mod media_browse;
+mod media_library;
+mod media_picker;
+mod media_upload;
 mod meta_fields;
 mod nav;
 mod nav_bar;
@@ -43,6 +47,8 @@ mod toolbar;
 
 use editor_fields::{EditorField, Invalid};
 use login::login_plate;
+use media_library::{MediaScreen, media_view};
+use media_picker::{Chosen, Picker, featured_choice, media_picker};
 use meta_fields::{featured_field, page_meta_fields, slug_field, status_field};
 use nav_bar::{NavCtx, admin_nav};
 use new_menu::new_menu_button;
@@ -72,6 +78,8 @@ enum View {
     Terms,
     /// Creating or editing ONE term (Name/Slug/Description/Parent/Delete).
     TermEditor,
+    /// The media library: browse, upload, alt text, delete (`media_library`).
+    Media,
 }
 
 /// Which content type the shared List + Editor views are working on. Posts are flat
@@ -692,6 +700,8 @@ struct EditorCtx {
     notice: Signal<String>,
     toast: Signal<bool>,
     auth: AuthCtx,
+    /// The media picker (Set featured image, Insert image).
+    picker: Picker,
 }
 
 #[component]
@@ -771,15 +781,6 @@ pub fn app() -> NodeHandle {
     // MediaPicker thumbnail URLs), set alongside the schema + values on load/save.
     let settings_refs = Signal::new(SettingRefs::default());
 
-    // The media-library picker modal (opened by a MediaPicker "Choose" button).
-    // `media_pick_sink` holds the callback the active MediaPicker field handed us — it
-    // is invoked with the chosen media's (id, url); `media_pick_open` toggles the
-    // modal; the library list + its load-state feed the grid.
-    let media_pick_sink = Signal::new(Option::<MediaChosen>::None);
-    let media_pick_open = Signal::new(false);
-    let media_library = Signal::new(Vec::<api::MediaSummary>::new());
-    let media_library_state = Signal::new(Load::Loading);
-
     // Plugins view (Administrator only): the list of installed plugins.
     let plugins_list = Signal::new(Vec::<api::PluginDescriptor>::new());
     let plugins_state = Signal::new(Load::Loading);
@@ -806,6 +807,10 @@ pub fn app() -> NodeHandle {
         vocab_load,
         vocab_gen,
     };
+
+    // The media picker (one modal for every "choose an image") and the Media screen.
+    let picker = Picker::new(view, auth);
+    let media_screen = MediaScreen::new(notice, view, auth);
 
     // Taxonomy vocabulary + the open post's live category/tag assignment (Inc 3).
     // `terms.notice`/`terms.auth` alias the SAME `notice`/`auth` signals the rest of
@@ -849,6 +854,7 @@ pub fn app() -> NodeHandle {
         notice,
         toast,
         auth,
+        picker,
     };
     // Taxonomy MANAGEMENT (View::Terms/TermEditor) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
@@ -889,14 +895,15 @@ pub fn app() -> NodeHandle {
         ],
     );
 
-    // The host media picker handed to every settings form: open the library modal and,
-    // on selection, invoke the field's sink with the chosen media. Held in a Signal
-    // (Copy) so the render closure captures it without moving the non-Copy value; the
-    // picker closure captures only Copy signals + the Copy auth bundle.
+    // The host media picker handed to every settings form: open the picker and, on a
+    // choice, hand the field's sink the chosen media. Held in a Signal (Copy) so the
+    // render closure captures it without moving the non-Copy value.
     let on_pick_media = Signal::new(OnPickMedia::new(move |sink: MediaChosen| {
-        media_pick_sink.set(Some(sink));
-        media_pick_open.set(true);
-        load_media(media_library, media_library_state, auth);
+        picker.open(
+            "Choose an image",
+            "Use this image",
+            std::rc::Rc::new(move |chosen: Chosen| sink(chosen.id, chosen.url)),
+        );
     }));
 
     // Boot: pick login vs list from the session cookie (`GET /admin/api/me`).
@@ -934,6 +941,7 @@ pub fn app() -> NodeHandle {
         terms,
         terms_view,
         menu,
+        media: media_screen,
         plugins_list,
         plugins_state,
         settings_load,
@@ -1149,7 +1157,7 @@ pub fn app() -> NodeHandle {
                             // 409) plus B8's buffer-validation message.
                             div { class: "editor__error", id: editor_fields::ERROR_BANNER_ID, role: "alert", {move || notice.get()} }
                         }
-                        {editor_toolbar(__scope, editor, editor_session, notice, auth)}
+                        {editor_toolbar(__scope, editor, editor_session, notice, auth, picker)}
                         if matches!(kind.get(), EntityKind::Post) {
                             div { class: "editor__body",
                                 div { class: {move || editor_fields::field_class(invalid, notice, EditorField::Body, "sheet")},
@@ -1300,6 +1308,8 @@ pub fn app() -> NodeHandle {
                 },
 
                 // ── PLUGINS (THE CABINET) — pick a plugin to configure ─────────
+                View::Media => div { {media_view(__scope, media_screen)} },
+
                 View::Plugins => div {
                     header { class: "masthead",
                         div { class: "ruler" }
@@ -1765,54 +1775,8 @@ pub fn app() -> NodeHandle {
             }
 
             // The media-library picker modal (a MediaPicker "Choose" button opens it).
-            // A fixed overlay, mounted only while open AND on the Settings view (so a
-            // session-expiry or any navigation that flips the view also dismisses it —
-            // it can only ever be opened from the settings form). Inlined here (not a
-            // component) so its handlers capture the Copy `auth` bundle directly.
-            // Selecting an image invokes the field's sink + closes.
-            if media_pick_open.get() && matches!(view.get(), View::Settings) {
-                div { class: "media-modal",
-                    div { class: "media-modal__plate",
-                        div { class: "media-modal__head",
-                            h3 { class: "media-modal__title", "Media library" }
-                            span { class: "media-modal__sub", "choose an image" }
-                        }
-                        div { class: "media-modal__body",
-                            if matches!(media_library_state.get(), Load::Loading) {
-                                div { class: "media-modal__state", "Opening the drawer\u{2026}" }
-                            }
-                            if matches!(media_library_state.get(), Load::Error) {
-                                div { class: "media-modal__state", "The media library is unavailable right now." }
-                            }
-                            if matches!(media_library_state.get(), Load::Ready) {
-                                div { class: "media-grid",
-                                    button {
-                                        class: "media-cell media-cell--upload",
-                                        onclick: move || upload_via_picker(media_pick_sink, media_pick_open, notice, auth),
-                                        span { class: "plus", "\u{FF0B}" }
-                                        "Upload new"
-                                    }
-                                    for item in media_library.get() {
-                                        MediaCell {
-                                            key: item.id,
-                                            item: item,
-                                            sink: media_pick_sink,
-                                            open: media_pick_open,
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        div { class: "media-modal__foot",
-                            button {
-                                class: "btn btn--quiet", style: "width:auto",
-                                onclick: move || media_pick_open.set(false),
-                                "Cancel"
-                            }
-                        }
-                    }
-                }
-            }
+            // The media picker, over whichever view opened it.
+            {media_picker(__scope, picker)}
 
             // SF16: role="status" so a save/delete outcome is announced — before this
             // the toast was a purely visual cue (a view switch also drops focus to
@@ -2084,44 +2048,6 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                     }
                 }
             }
-        }
-    }
-}
-
-/// One thumbnail in the media-library grid. Its own component so the cell's derived
-/// name/title are computed once in plain Rust. Selecting it invokes the picker `sink`
-/// and closes the modal.
-#[component]
-fn MediaCell(
-    item: api::MediaSummary,
-    sink: Signal<Option<MediaChosen>>,
-    open: Signal<bool>,
-) -> NodeHandle {
-    let id = item.id;
-    let url = item.url.clone();
-    let thumb = item.url.clone();
-    let name = if item.filename.is_empty() {
-        format!("media #{id}")
-    } else {
-        item.filename.clone()
-    };
-    let title = if item.alt.is_empty() {
-        name.clone()
-    } else {
-        item.alt.clone()
-    };
-    rsx! {
-        button {
-            class: "media-cell",
-            title: title,
-            onclick: move || {
-                if let Some(chosen) = sink.get() {
-                    chosen(id, url.clone());
-                }
-                open.set(false);
-            },
-            img { class: "media-cell__thumb", src: thumb, alt: "" }
-            span { class: "media-cell__name", {name} }
         }
     }
 }
@@ -3359,6 +3285,15 @@ fn mark_rejected_staged_tag(terms: TermsCtx, message: &str) {
     });
 }
 
+/// Whether this user's role may upload and manage media (`UploadMedia`: Author+). A
+/// display hint like [`is_admin`]; the server enforces the capability.
+fn can_upload_media(user: &Option<UserDto>) -> bool {
+    matches!(
+        user.as_ref().map(|u| u.role.as_str()),
+        Some("author") | Some("editor") | Some("administrator")
+    )
+}
+
 /// Whether the signed-in user is an Administrator — the only role that manages
 /// settings. Decides whether to show the Settings nav; the server enforces
 /// `ManageSettings` on the endpoints regardless.
@@ -3556,98 +3491,6 @@ fn save_settings(
     });
 }
 
-/// Fetch the whole media library into `library` for the picker grid, a page at a
-/// time (the list endpoint is paged; this grid is not). A 401 routes back to login;
-/// any other failure shows the modal's error state.
-fn load_media(library: Signal<Vec<api::MediaSummary>>, state: Signal<Load>, auth: AuthCtx) {
-    state.set(Load::Loading);
-    spawn_local(async move {
-        let mut items = Vec::new();
-        let mut page = 1;
-        loop {
-            match api::list_media(page, 100, "").await {
-                Ok(p) => {
-                    let last = page >= p.page_count();
-                    items.extend(p.items);
-                    if last {
-                        break;
-                    }
-                    page += 1;
-                }
-                Err(api::ApiError::Unauthorized) => return auth.session_expired(),
-                Err(api::ApiError::Message(_)) => return state.set(Load::Error),
-            }
-        }
-        library.set(items);
-        state.set(Load::Ready);
-    });
-}
-
-/// The media picker's "Upload new" tile: open the OS image picker, upload the file,
-/// and on success hand the new media to the picker `sink` and close the modal.
-///
-/// Like the editor's featured-image picker, the `<input type=file>` is created and
-/// `.click()`ed SYNCHRONOUSLY inside this trusted click handler (a file dialog must be
-/// opened within a user gesture); the upload runs async. The `sink` is captured up
-/// front, so even if the modal is later reused for another field, this upload's result
-/// lands on the field it was started for.
-fn upload_via_picker(
-    sink: Signal<Option<MediaChosen>>,
-    open: Signal<bool>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-
-    // Capture the active field's sink NOW, before any async work.
-    let Some(chosen) = sink.get() else {
-        return;
-    };
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let Some(input) = document
-        .create_element("input")
-        .ok()
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-    else {
-        return;
-    };
-    input.set_type("file");
-    let _ = input.set_attribute("accept", "image/*");
-
-    let picker = input.clone();
-    let on_change = Closure::<dyn FnMut()>::new(move || {
-        let Some(file) = picker.files().and_then(|files| files.get(0)) else {
-            return;
-        };
-        // A file was chosen — the picker's job is done, so close the modal NOW (not
-        // after the async upload). This keeps a slow upload from later tearing down a
-        // modal the user has since reopened for another field; the captured `chosen`
-        // still lands the result on the right field when the upload resolves.
-        open.set(false);
-        // Clone the sink into the async task (the outer closure is `FnMut`).
-        let chosen = chosen.clone();
-        spawn_local(async move {
-            let Ok(form) = web_sys::FormData::new() else {
-                notice.set("Your browser blocked the upload form.".to_owned());
-                return;
-            };
-            let _ = form.append_with_blob_and_filename("file", &file, &file.name());
-            let _ = form.append_with_str("alt", "");
-            match api::upload_media(form).await {
-                Ok(resp) => chosen(resp.id, resp.url),
-                Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                Err(api::ApiError::Message(e)) => notice.set(format!("Upload failed: {e}")),
-            }
-        });
-    });
-    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
-    on_change.forget();
-    input.click();
-}
-
 /// Reset `terms`' per-document assignment half from an authoritative term list — the
 /// SAME seeding [`open_post`] uses on load and [`new_post`] uses to go blank
 /// (`terms: &[]`). Clears every staged/filter/buffer/suggestion signal too: none of
@@ -3702,55 +3545,30 @@ fn seed_terms(terms: TermsCtx, seed: &[api::TermRefDto]) {
     terms.suggest_gen.update(|g| *g += 1);
 }
 
-/// Upload an image and set it as the post's featured image (no editor insert).
+/// Open the media picker to set the post's featured image: an image already in the
+/// library, or one uploaded from the picker's Upload tab — never a second copy of an
+/// image that is already there.
 ///
-/// The same OS picker as the editor's image button ([`image_insert::open_image_picker`],
-/// so call it from a trusted click handler), but the chosen file becomes
-/// `featured_media` (the `featured` signal, echoed back on save) rather than an
-/// inline image, and there's no alt text (the featured control isn't inline text).
-///
-/// The upload runs async: if the editor has moved to a DIFFERENT document by the time
-/// it resolves (tracked via `editor_session`, like [`save_post`]'s stale guard), the
-/// result is dropped rather than featured on whatever post is now open.
-fn set_featured_via_picker(
-    featured: Signal<Option<api::FeaturedMedia>>,
-    editor_session: Signal<u64>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    // The document this pick belongs to. If the editor loads another before the
-    // upload resolves, its result must not land on the now-current post.
+/// If the editor has moved to a DIFFERENT document by the time the choice lands
+/// (tracked via `editor_session`, like [`save_post`]'s stale guard), it is dropped
+/// rather than featured on whatever post is now open.
+fn set_featured_via_picker(ectx: EditorCtx) {
+    let EditorCtx {
+        featured,
+        editor_session,
+        picker,
+        ..
+    } = ectx;
     let pick_gen = editor_session.get();
-    image_insert::open_image_picker(move |file| {
-        spawn_local(async move {
-            let Ok(form) = web_sys::FormData::new() else {
-                notice.set("Your browser blocked the upload form.".to_owned());
-                return;
-            };
-            let _ = form.append_with_blob_and_filename("file", &file, &file.name());
-            let _ = form.append_with_str("alt", "");
-
-            let result = api::upload_media(form).await;
-            // The editor moved on while we were uploading: drop the result (a 401 is
-            // auth-wide, so it still routes to login).
-            if editor_session.get() != pick_gen {
-                if let Err(api::ApiError::Unauthorized) = result {
-                    auth.session_expired();
-                }
-                return;
+    picker.open(
+        "Featured image",
+        "Set featured image",
+        std::rc::Rc::new(move |chosen: Chosen| {
+            if let Some(f) = featured_choice(&chosen, pick_gen, editor_session.get()) {
+                featured.set(Some(f));
             }
-            match result {
-                Ok(resp) => featured.set(Some(api::FeaturedMedia {
-                    id: resp.id,
-                    url: resp.url,
-                })),
-                Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                Err(api::ApiError::Message(e)) => {
-                    notice.set(format!("Featured image upload failed: {e}"))
-                }
-            }
-        });
-    });
+        }),
+    );
 }
 
 /// The editor masthead's "you are here" label — the post title, or a neutral

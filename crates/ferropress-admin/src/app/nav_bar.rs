@@ -13,6 +13,7 @@ use wasm_bindgen_futures::spawn_local;
 use ferropress_form_view::FormValues;
 use ferropress_render_form::{FormSchema, SettingRefs};
 
+use super::media_library::MediaScreen;
 use super::nav::{self, NavTarget, Route};
 use super::terms_list::open_terms_view;
 use super::{
@@ -40,6 +41,7 @@ pub(super) struct NavCtx {
     pub(super) terms: TermsCtx,
     pub(super) terms_view: TermsViewCtx,
     pub(super) menu: MenuCtx,
+    pub(super) media: MediaScreen,
     pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
     pub(super) plugins_state: Signal<Load>,
     pub(super) settings_load: Signal<Load>,
@@ -96,6 +98,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
             open_terms_view(ctx.terms_view);
         }
         NavTarget::Taxonomies => open_terms_view(ctx.terms_view),
+        NavTarget::Media => ctx.media.open(),
         NavTarget::Menus => open_menus(ctx.menu),
         NavTarget::Plugins => open_plugins(
             ctx.plugins_list,

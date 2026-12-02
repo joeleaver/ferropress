@@ -1,7 +1,8 @@
-//! The media library: upload and a page of the library. Mirrors `ferropress-http/src/admin/media.rs` and
+//! The media library: upload, a page of the library, one item's details and uses,
+//! the alt-text edit, and delete. Mirrors `ferropress-http/src/admin/media.rs` and
 //! `media_library.rs`.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use web_sys::{FormData, RequestCredentials};
 
 use gloo_net::http::{Request, Response};
@@ -79,6 +80,45 @@ impl MediaPage {
     }
 }
 
+/// How one place uses a media item (`MediaUse.kind`).
+#[derive(Clone, Copy, PartialEq, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UseKind {
+    Featured,
+    Inline,
+    Avatar,
+    Setting,
+    Widget,
+}
+
+/// One place that uses a media item. `hidden` marks another author's post or page,
+/// whose id and title the server withholds.
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+pub struct MediaUse {
+    pub kind: UseKind,
+    pub entity: String,
+    #[serde(default)]
+    pub id: Option<u64>,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+/// `GET /admin/api/media/{id}` — the summary fields, the uploader's name, and every
+/// place the item is used.
+#[derive(Clone, PartialEq, Default, Deserialize)]
+pub struct MediaDetail {
+    #[serde(flatten)]
+    pub summary: MediaSummary,
+    #[serde(default)]
+    pub uploaded_by: Option<String>,
+    #[serde(default)]
+    pub usage: Vec<MediaUse>,
+}
+
 /// `GET /admin/api/media?page=&per_page=&q=` — `page` is 1-based; an empty `q`
 /// lists everything.
 pub async fn list_media(page: usize, per_page: usize, q: &str) -> Result<MediaPage, ApiError> {
@@ -89,6 +129,39 @@ pub async fn list_media(page: usize, per_page: usize, q: &str) -> Result<MediaPa
     }
     let req = Request::get(&url).credentials(RequestCredentials::SameOrigin);
     read(send(req.build().map_err(|e| ApiError::Message(e.to_string()))?).await?).await
+}
+
+/// `GET /admin/api/media/{id}`.
+pub async fn get_media(id: u64) -> Result<MediaDetail, ApiError> {
+    let req = Request::get(&format!("/admin/api/media/{id}"))
+        .credentials(RequestCredentials::SameOrigin)
+        .build()
+        .map_err(|e| ApiError::Message(e.to_string()))?;
+    read(send(req).await?).await
+}
+
+#[derive(Serialize)]
+struct UpdateMediaBody<'a> {
+    alt: &'a str,
+}
+
+/// `PUT /admin/api/media/{id}` — set the alt text; returns the fresh detail.
+pub async fn update_media_alt(id: u64, alt: &str) -> Result<MediaDetail, ApiError> {
+    let req = Request::put(&format!("/admin/api/media/{id}"))
+        .credentials(RequestCredentials::SameOrigin)
+        .json(&UpdateMediaBody { alt })
+        .map_err(|e| ApiError::Message(e.to_string()))?;
+    read(send(req).await?).await
+}
+
+/// `DELETE /admin/api/media/{id}`. A 409 (still in use) comes back as the server's
+/// message naming each use.
+pub async fn delete_media(id: u64) -> Result<(), ApiError> {
+    let req = Request::delete(&format!("/admin/api/media/{id}"))
+        .credentials(RequestCredentials::SameOrigin)
+        .build()
+        .map_err(|e| ApiError::Message(e.to_string()))?;
+    send(req).await.map(|_| ())
 }
 
 /// Send `req`; a non-2xx becomes an [`ApiError`] (401 → `Unauthorized`).
@@ -125,5 +198,22 @@ mod tests {
         assert_eq!(page(40, 40).page_count(), 1);
         assert_eq!(page(41, 40).page_count(), 2);
         assert_eq!(page(5, 2).page_count(), 3);
+    }
+
+    #[test]
+    fn detail_reads_the_servers_flattened_shape() {
+        let json = r#"{"id":7,"url":"/media/u","filename":"a.png","alt":"x",
+            "mime_type":"image/png","width":3,"height":4,"byte_size":99,
+            "uploaded_at":5,"uploaded_by":"Ada",
+            "usage":[{"kind":"featured","entity":"post","id":2,"label":"Hi",
+                      "status":"draft","hidden":false},
+                     {"kind":"inline","entity":"page","id":null,"label":"",
+                      "status":"draft","hidden":true}]}"#;
+        let d: MediaDetail = serde_json::from_str(json).unwrap();
+        assert_eq!(d.summary.id, 7);
+        assert_eq!(d.summary.byte_size, 99);
+        assert_eq!(d.uploaded_by.as_deref(), Some("Ada"));
+        assert_eq!(d.usage[0].kind, UseKind::Featured);
+        assert!(d.usage[1].hidden && d.usage[1].id.is_none());
     }
 }

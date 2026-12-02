@@ -8,7 +8,9 @@
 //! [`active_target`] arm and its `nav_bar::go` arm).
 
 use super::terms_list::display_label;
-use super::{EntityKind, SettingsTarget, View, VocabLoad, api, is_admin, is_editor_plus};
+use super::{
+    EntityKind, SettingsTarget, View, VocabLoad, api, can_upload_media, is_admin, is_editor_plus,
+};
 use crate::api::UserDto;
 
 /// A top-level admin screen the nav can open.
@@ -24,6 +26,8 @@ pub(super) enum NavTarget {
     /// error-and-retry state. Replaced by one [`NavTarget::Taxonomy`] entry per
     /// taxonomy as soon as the vocabulary is ready.
     Taxonomies,
+    /// The media library.
+    Media,
     Menus,
     Plugins,
     Settings,
@@ -37,6 +41,7 @@ impl NavTarget {
             NavTarget::Pages => "pages".to_owned(),
             NavTarget::Taxonomy(key) => format!("taxonomy:{key}"),
             NavTarget::Taxonomies => "taxonomies".to_owned(),
+            NavTarget::Media => "media".to_owned(),
             NavTarget::Menus => "menus".to_owned(),
             NavTarget::Plugins => "plugins".to_owned(),
             NavTarget::Settings => "settings".to_owned(),
@@ -50,6 +55,8 @@ impl NavTarget {
 enum Access {
     /// Every signed-in role.
     Anyone,
+    /// Author, Editor and Administrator (`UploadMedia`).
+    AuthorPlus,
     /// Editor and Administrator (`ManageMenus` / `ManageTerms`).
     EditorPlus,
     /// Administrator only (`ManagePlugins` / `ManageSettings`).
@@ -60,6 +67,7 @@ impl Access {
     fn allows(self, user: &Option<UserDto>) -> bool {
         match self {
             Access::Anyone => user.is_some(),
+            Access::AuthorPlus => can_upload_media(user),
             Access::EditorPlus => is_editor_plus(user),
             Access::Admin => is_admin(user),
         }
@@ -74,10 +82,12 @@ enum Slot {
 }
 
 /// The nav, in display order. Taxonomies sit next to Posts because they
-/// classify posts (WordPress puts Categories and Tags under Posts).
+/// classify posts (WordPress puts Categories and Tags under Posts); Media
+/// follows them, before Pages, as in WordPress.
 const NAV: &[(Slot, Access)] = &[
     (Slot::Screen(NavTarget::Posts, "Posts"), Access::Anyone),
     (Slot::PerTaxonomy, Access::EditorPlus),
+    (Slot::Screen(NavTarget::Media, "Media"), Access::AuthorPlus),
     (Slot::Screen(NavTarget::Pages, "Pages"), Access::Anyone),
     (Slot::Screen(NavTarget::Menus, "Menus"), Access::EditorPlus),
     (Slot::Screen(NavTarget::Plugins, "Plugins"), Access::Admin),
@@ -156,6 +166,7 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         }),
         View::Terms => Some(NavTarget::Taxonomy(route.active_taxonomy.to_owned())),
         View::TermEditor => Some(NavTarget::Taxonomy(route.edit_taxonomy.to_owned())),
+        View::Media => Some(NavTarget::Media),
         View::Menus | View::MenuEditor => Some(NavTarget::Menus),
         View::Plugins => Some(NavTarget::Plugins),
         View::Settings => Some(match route.settings_target {
@@ -220,6 +231,7 @@ mod tests {
                 "Categories",
                 "Tags",
                 "Genres",
+                "Media",
                 "Pages",
                 "Menus",
                 "Plugins",
@@ -238,16 +250,29 @@ mod tests {
         let entries = nav_entries(&user("editor"), VocabLoad::Ready, &vocab());
         assert_eq!(
             labels(&entries),
-            ["Posts", "Categories", "Tags", "Genres", "Pages", "Menus"],
+            [
+                "Posts",
+                "Categories",
+                "Tags",
+                "Genres",
+                "Media",
+                "Pages",
+                "Menus"
+            ],
         );
     }
 
     #[test]
-    fn an_author_sees_only_posts_and_pages() {
-        for role in ["author", "contributor"] {
-            let entries = nav_entries(&user(role), VocabLoad::Ready, &vocab());
-            assert_eq!(labels(&entries), ["Posts", "Pages"], "role {role}");
-        }
+    fn an_author_sees_posts_media_and_pages() {
+        let entries = nav_entries(&user("author"), VocabLoad::Ready, &vocab());
+        assert_eq!(labels(&entries), ["Posts", "Media", "Pages"]);
+    }
+
+    #[test]
+    fn a_contributor_sees_only_posts_and_pages() {
+        // A contributor can't upload (`UploadMedia` is Author+), so no Media.
+        let entries = nav_entries(&user("contributor"), VocabLoad::Ready, &vocab());
+        assert_eq!(labels(&entries), ["Posts", "Pages"]);
     }
 
     #[test]
@@ -262,7 +287,7 @@ mod tests {
             let entries = nav_entries(&user("editor"), load, &vocab());
             assert_eq!(
                 labels(&entries),
-                ["Posts", "Taxonomies", "Pages", "Menus"],
+                ["Posts", "Taxonomies", "Media", "Pages", "Menus"],
                 "{load:?}"
             );
             assert_eq!(entries[1].target, NavTarget::Taxonomies);
@@ -272,7 +297,7 @@ mod tests {
     #[test]
     fn a_site_without_taxonomies_has_no_taxonomy_entries() {
         let entries = nav_entries(&user("editor"), VocabLoad::Ready, &[]);
-        assert_eq!(labels(&entries), ["Posts", "Pages", "Menus"]);
+        assert_eq!(labels(&entries), ["Posts", "Media", "Pages", "Menus"]);
     }
 
     #[test]
@@ -320,6 +345,7 @@ mod tests {
             (View::Editor, Some(NavTarget::Posts)),
             (View::Terms, taxonomy("tag")),
             (View::TermEditor, taxonomy("category")),
+            (View::Media, Some(NavTarget::Media)),
             (View::Menus, Some(NavTarget::Menus)),
             (View::MenuEditor, Some(NavTarget::Menus)),
             (View::Plugins, Some(NavTarget::Plugins)),
@@ -364,6 +390,7 @@ mod tests {
             View::Editor,
             View::Terms,
             View::TermEditor,
+            View::Media,
             View::Menus,
             View::MenuEditor,
             View::Plugins,
@@ -411,7 +438,10 @@ mod tests {
                 auth.vocab_load.get(),
                 &auth.vocab_taxonomies.get(),
             );
-            assert_eq!(labels(&entries), ["Posts", "Taxonomies", "Pages", "Menus"]);
+            assert_eq!(
+                labels(&entries),
+                ["Posts", "Taxonomies", "Media", "Pages", "Menus"]
+            );
         });
         scope.dispose();
     }
