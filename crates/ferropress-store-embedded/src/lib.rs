@@ -29,7 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rhypedb_engine::database::{Database, OpenOptions};
-use rhypedb_engine::vectorizer::Vectorizer;
+use rhypedb_engine::vectorizer::{CrossEncoder, Vectorizer, VectorizerConfig};
 
 use ferropress_core::Result as CoreResult;
 
@@ -94,12 +94,24 @@ impl EmbeddedStore {
         //    the DB's catalog maps, sharing its storage Arc. `Vectorizer::new`
         //    consumes `schema` by value — this is the original (the open got the
         //    clone).
+        //
+        //    The cross-encoder reranker stays OFF, explicitly: it needs a second
+        //    ~280MB model fetched at runtime (the build is offline, ONNX is
+        //    dlopen'd) and one forward pass per candidate, and semantic search
+        //    ranks by embedding distance alone on every backend (the managed
+        //    remote DB runs with it off too). Upstream made Off the default at
+        //    7b78190; naming it here keeps the choice ours, not a default's.
+        let config = VectorizerConfig {
+            cross_encoder: CrossEncoder::Off,
+            ..VectorizerConfig::default()
+        };
         let vectorizer = Arc::new(
-            Vectorizer::new(
+            Vectorizer::with_config(
                 Arc::clone(db.storage()),
                 schema,
                 db.type_ids().clone(),
                 db.field_ids().clone(),
+                config,
             )
             .map_err(AdapterError::from)?,
         );
