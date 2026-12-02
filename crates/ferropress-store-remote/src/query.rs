@@ -15,6 +15,21 @@ pub(crate) fn get(type_name: &str, id: u64) -> Result<String> {
     Ok(format!("{}.get({})", ident(type_name)?, id_lit(id)?))
 }
 
+/// `T.get_many([id, ...])`: the existing objects among `ids`, in ascending id
+/// order with duplicates removed, missing ids skipped (the engine's
+/// `Database::get_many` contract, evaluated server-side).
+pub(crate) fn get_many(type_name: &str, ids: &[u64]) -> Result<String> {
+    let ids = ids
+        .iter()
+        .map(|&id| id_lit(id))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(format!(
+        "{}.get_many([{}])",
+        ident(type_name)?,
+        ids.join(", ")
+    ))
+}
+
 /// `T` (every live object of the type).
 pub(crate) fn scan(type_name: &str) -> Result<String> {
     Ok(ident(type_name)?.to_owned())

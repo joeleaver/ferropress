@@ -71,24 +71,14 @@ impl RhypeStore for RemoteStore {
         single("get", self.run(&q, Idempotency::Read).await?)
     }
 
-    /// One `get` per distinct id: the protocol has no batched read at the pinned
-    /// rhypedb rev (a `Type.get_many([ids])` source is rhypedb#63). Matches the
-    /// embedded engine's `get_many` contract: missing ids are skipped, and the
-    /// result is sorted by id and deduplicated.
+    /// One `Type.get_many([ids])` round trip. The server applies the engine's
+    /// `get_many` contract: missing ids are skipped, and the result is sorted
+    /// by id and deduplicated.
     async fn get_many(&self, type_: &TypeName, ids: &[ObjectId]) -> Result<Vec<Object>> {
         require_type(type_.as_str())?;
-        let mut ids: Vec<u64> = ids.iter().map(|id| id.0).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            match self.get(type_, ObjectId(id)).await {
-                Ok(o) => out.push(o),
-                Err(CoreError::NotFound { id: missing, .. }) if missing == id => {}
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(out)
+        let ids: Vec<u64> = ids.iter().map(|id| id.0).collect();
+        let q = query::get_many(type_.as_str(), &ids)?;
+        objects("get_many", self.run(&q, Idempotency::Read).await?)
     }
 
     async fn scan(&self, type_: &TypeName) -> Result<Vec<Object>> {
@@ -165,8 +155,10 @@ impl RhypeStore for RemoteStore {
             .collect())
     }
 
-    /// One traversal per source id (the protocol has no batched form); one group
-    /// per input id, in input order, as the engine returns them.
+    /// One traversal per source id; one group per input id, in input order, as
+    /// the engine returns them. A batched source does not help here:
+    /// `S.get_many([ids]).field` answers with the UNION of the targets, and the
+    /// query language has no traversal that keeps them grouped by source.
     async fn get_links_many(
         &self,
         type_: &TypeName,

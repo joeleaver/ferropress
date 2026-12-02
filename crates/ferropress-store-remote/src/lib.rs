@@ -28,8 +28,8 @@
 //!     rather than stored as `Value::Null` (the embedded store round-trips it).
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
-//! `get_many` loops single gets (a batched `Type.get_many([ids])` is
-//! rhypedb#63); the server enqueues vectorize work only for writes that answer
+//! `get_links_many` runs one traversal per source (the query language has no
+//! traversal that keeps targets grouped by source); the server enqueues vectorize work only for writes that answer
 //! with a single object, so `create` and `update` are embedded but objects
 //! written by `create_batch` are not until rhypedb#69 (fixing #64) lands — no
 //! production write path batches; link/unlink publish no change events

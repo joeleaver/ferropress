@@ -17,6 +17,12 @@ fn spec(value: Value, op: Compare, limit: Option<usize>) -> FilterSpec {
 fn simple_shapes() {
     assert_eq!(get("Post", 5).expect("ok"), "Post.get(5)");
     assert_eq!(scan("Post").expect("ok"), "Post");
+    assert_eq!(
+        get_many("Post", &[3, 1, 3]).expect("ok"),
+        "Post.get_many([3, 1, 3])"
+    );
+    assert_eq!(get_many("Post", &[]).expect("ok"), "Post.get_many([])");
+    assert!(get_many("Post", &[1, u64::MAX]).is_err());
     assert_eq!(delete("Post", 5).expect("ok"), "Post.get(5).delete()");
     assert_eq!(
         traverse("Post", 5, "terms").expect("ok"),

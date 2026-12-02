@@ -128,6 +128,13 @@ pub async fn batches_get_many_and_scan(store: &dyn RhypeStore) {
     let mut want = ids.clone();
     want.sort();
     assert_eq!(many.iter().map(|o| o.id).collect::<Vec<_>>(), want);
+    assert!(
+        store
+            .get_many(&post(), &[])
+            .await
+            .expect("empty get_many")
+            .is_empty()
+    );
 
     let mut scanned: Vec<ObjectId> = store
         .scan(&post())
