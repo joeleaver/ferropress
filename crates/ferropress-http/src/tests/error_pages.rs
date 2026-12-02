@@ -95,6 +95,11 @@ async fn admin_trailing_slash_redirects_to_the_canonical_admin_url() {
         "/admin?from=bookmark"
     );
 
+    // A present-but-empty query (`?` alone) carries nothing: no stray trailing `?`.
+    let (status, headers, _) = send(&state, Method::GET, "/admin/?").await;
+    assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(header_str(&headers, header::LOCATION), "/admin");
+
     // The canonical URL serves the SPA shell itself.
     let (status, _, body) = send(&state, Method::GET, "/admin").await;
     assert_eq!(status, StatusCode::OK);
