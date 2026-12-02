@@ -208,6 +208,11 @@ pub(super) fn image_insert(
         let anchor = editor.get().anchor_selection();
         let session = editor_session.get();
         open_image_picker(move |file| {
+            // The OS dialog can outlive this editor view (the user navigates away
+            // while it is open): its signals are freed then, and the pick is moot.
+            if !queue.is_alive() {
+                return;
+            }
             enqueue(PendingImage {
                 name: file.name(),
                 file: file.into(),
