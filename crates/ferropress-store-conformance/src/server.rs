@@ -134,8 +134,8 @@ impl RhypedbServer {
         format!("http://{}", self.http)
     }
 
-    /// Connect a [`RemoteStore`] to this server with `opts`. The store's own
-    /// bounded connect retry covers the server's startup.
+    /// Connect a [`RemoteStore`] to this server with `opts`. The server is
+    /// already listening: every start waits for that.
     pub async fn connect_with(&self, opts: RemoteOptions) -> RemoteStore {
         match RemoteStore::connect(&self.tcp_addr(), &self.http_base(), opts).await {
             Ok(store) => store,
@@ -230,7 +230,10 @@ impl RhypedbServer {
                 self.child = None;
                 // Read again: the last lines may land after the check above.
                 let log = std::fs::read_to_string(self.log_path()).unwrap_or_default();
-                return Err(if log.contains("Address already in use") {
+                let port_taken = log
+                    .lines()
+                    .any(|l| l.contains("failed to bind") && l.contains("Address already in use"));
+                return Err(if port_taken {
                     StartFailure::PortTaken
                 } else {
                     StartFailure::Other(format!("it exited ({status}) before listening"))
