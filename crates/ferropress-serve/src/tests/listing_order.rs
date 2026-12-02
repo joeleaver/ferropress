@@ -1,10 +1,10 @@
 //! Listing order and the pager, with real publish dates.
 //!
 //! Every listing (the home galley, a term archive, the feed) orders posts newest-first by
-//! `published_at`, NOT by creation order: a post back-dated in the editor must sink to where
-//! its date puts it, and a post with no publish date must sort last. The other listing tests
-//! leave `published_at` unset, so only the id tiebreak ran there; these seed dates that
-//! disagree with creation order so an id-ordered (or date-ignoring) listing goes red.
+//! `published_at`: a back-dated post must sink to where its date puts it, and a post with no
+//! publish date sorts last. The other listing tests leave `published_at` unset, so only the
+//! id tiebreak ran there. These seed `published_at` explicitly (as an import would) with
+//! dates that disagree with creation order, so a listing that ignores the date goes red.
 
 use super::live_site::row_link;
 use super::*;
@@ -18,7 +18,8 @@ const POSTS: [(&str, &str, Option<i64>); 5] = [
     ("cedar", "Cedar", Some(2_000)),
     // Never given a publish date: sorts last even though its id is not the lowest.
     ("dogwood", "Dogwood", None),
-    // Same instant as Cedar, created later: the id-DESC tiebreak puts it first.
+    // Same instant as Cedar: the deterministic id-DESC tiebreak (only for equal dates)
+    // puts it first.
     ("elm", "Elm", Some(2_000)),
 ];
 

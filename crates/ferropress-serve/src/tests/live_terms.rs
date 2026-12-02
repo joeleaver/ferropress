@@ -185,13 +185,23 @@ async fn a_term_change_reslices_a_cached_archive_page_2() {
         .unlink(&parent_edge, news)
         .await
         .expect("make rust a root term");
-    // Undated posts list by id, newest first: news-two, about-rust, about-news.
-    let a = seed_titled_post(&site.store, "about-news", "About News", Status::Published).await;
-    link_term(&site.store, a, news).await;
-    let b = seed_titled_post(&site.store, "about-rust", "About Rust", Status::Published).await;
-    link_term(&site.store, b, rust).await;
-    let c = seed_titled_post(&site.store, "news-two", "News Two", Status::Published).await;
-    link_term(&site.store, c, news).await;
+    // Publish dates (seeded explicitly, as an import would) order them newest first:
+    // news-two, about-rust, about-news.
+    let dated = [
+        ("about-news", "About News", news, 1_000),
+        ("about-rust", "About Rust", rust, 2_000),
+        ("news-two", "News Two", news, 3_000),
+    ];
+    for (slug, title, term, published_at) in dated {
+        let id = seed_titled_post(&site.store, slug, title, Status::Published).await;
+        site.update(
+            POST_TYPE,
+            id,
+            vec![("published_at", Value::DateTime(published_at))],
+        )
+        .await;
+        link_term(&site.store, id, term).await;
+    }
     site.start().await;
 
     let before = site.html("/category/news/page/2").await;
