@@ -15,21 +15,17 @@
 //! are reused from [`posts`](super::posts); only the Page-shaped fields and the hierarchy logic
 //! are new here. Pages carry no `post_type` and no taxonomy.
 
-use std::collections::{HashSet, VecDeque};
-
 use axum::Json;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 
 use uuid::Uuid;
 
+use ferropress_core::PAGE_TYPE;
 use ferropress_core::block::BlockTree;
-use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
-use ferropress_core::{CoreError, MEDIA_TYPE, PAGE_TYPE, media_url};
-use ferropress_serve::hierarchy::MAX_PAGE_DEPTH;
 use ferropress_serve::join_page_path;
 use ferropress_serve::templates::page_templates;
 
@@ -41,6 +37,15 @@ use super::{
     terms as term_ops,
 };
 use crate::AppState;
+
+mod hierarchy;
+mod relations;
+
+use hierarchy::{parent_of, recompute_descendants, resolve_parent_path, set_parent};
+pub(super) use relations::author_of;
+use relations::{
+    author_edge, backfill_author, featured_edge, parent_edge, resolve_featured, set_featured,
+};
 
 /// A runaway guard on the descendant cascade: the max number of subtree nodes a single
 /// re-parent/rename will recompute. Far above any real page tree; a corrupt tree that somehow
@@ -541,236 +546,6 @@ pub async fn create(
         created_at: now,
         path,
     }))
-}
-
-// ---- Page-only hierarchy helpers -------------------------------------------
-
-/// Validate a requested `parent` and return the parent's materialized `path` (`None` for a
-/// top-level page). Rejects a non-existent parent, a self-parent, and a re-parent that would
-/// create a cycle (the page being saved must not be an ancestor of the proposed parent).
-async fn resolve_parent_path(
-    state: &AppState,
-    self_id: Option<ObjectId>,
-    parent_id: Option<u64>,
-) -> Result<Option<String>, AdminError> {
-    let Some(pid) = parent_id.map(ObjectId) else {
-        return Ok(None);
-    };
-    if Some(pid) == self_id {
-        return Err(AdminError::BadRequest(
-            "a page cannot be its own parent".to_owned(),
-        ));
-    }
-    // Existence + type: `get(Page, pid)` is NotFound when the id is not a Page.
-    let parent = match state.store.get(&TypeName::from(PAGE_TYPE), pid).await {
-        Ok(o) => o,
-        Err(CoreError::NotFound { .. }) => {
-            return Err(AdminError::BadRequest(format!(
-                "parent page {} does not exist",
-                pid.0
-            )));
-        }
-        Err(e) => return Err(e.into()),
-    };
-    // Cycle: the page being saved must not already be an ancestor of the proposed parent.
-    if let Some(sid) = self_id {
-        let chain = ancestor_ids(state, pid).await?;
-        if chain.contains(&sid) {
-            return Err(AdminError::BadRequest(
-                "re-parenting there would create a cycle".to_owned(),
-            ));
-        }
-    }
-    Ok(Some(str_field(&parent, "path").unwrap_or_default()))
-}
-
-/// The ancestor id chain of `start` (inclusive), following `parent` edges upward. Bounded by a
-/// visited-set + [`MAX_PAGE_DEPTH`] so a pre-existing corrupt cycle can never spin the walk.
-async fn ancestor_ids(state: &AppState, start: ObjectId) -> Result<Vec<ObjectId>, AdminError> {
-    let mut chain = Vec::new();
-    let mut seen: HashSet<ObjectId> = HashSet::new();
-    let mut cur = Some(start);
-    while let Some(c) = cur {
-        if !seen.insert(c) || seen.len() > MAX_PAGE_DEPTH {
-            break;
-        }
-        chain.push(c);
-        cur = parent_of(state, c).await?;
-    }
-    Ok(chain)
-}
-
-/// Recompute every descendant's new path from the root's NEW path, breadth-first: a child's new
-/// path is `parent_new_path + "/" + child_slug`. Returns `(id, old_path, new_path)` per
-/// descendant (root excluded). Bounded (visited-set + [`MAX_SUBTREE_NODES`]).
-async fn recompute_descendants(
-    state: &AppState,
-    root: ObjectId,
-    root_new_path: &str,
-) -> Result<Vec<(ObjectId, String, String)>, AdminError> {
-    let mut out = Vec::new();
-    let mut seen: HashSet<ObjectId> = HashSet::from([root]);
-    let mut queue: VecDeque<(ObjectId, String)> =
-        VecDeque::from([(root, root_new_path.to_owned())]);
-    while let Some((pid, p_new_path)) = queue.pop_front() {
-        if out.len() > MAX_SUBTREE_NODES {
-            break;
-        }
-        for child in children_of(state, pid).await? {
-            if !seen.insert(child) {
-                continue; // cycle guard
-            }
-            let obj = state.store.get(&TypeName::from(PAGE_TYPE), child).await?;
-            let child_slug = str_field(&obj, "slug").unwrap_or_default();
-            let old = str_field(&obj, "path").unwrap_or_default();
-            let new = join_page_path(Some(&p_new_path), &child_slug);
-            out.push((child, old, new.clone()));
-            queue.push_back((child, new));
-        }
-    }
-    Ok(out)
-}
-
-/// The direct children of `page_id` (via the `children` inverse edge).
-async fn children_of(state: &AppState, page_id: ObjectId) -> Result<Vec<ObjectId>, AdminError> {
-    let edge = Edge {
-        type_name: TypeName::from(PAGE_TYPE),
-        id: page_id,
-        field: "children".to_owned(),
-    };
-    Ok(state
-        .store
-        .get_links(&edge)
-        .await?
-        .into_iter()
-        .map(|(id, _)| id)
-        .collect())
-}
-
-/// Reconcile the to-one `parent` relation to `parent_id` (`None` clears it → top-level), via the
-/// shared fail-safe [`reconcile_to_one`](super::reconcile_to_one) helper.
-async fn set_parent(
-    state: &AppState,
-    page_id: ObjectId,
-    parent_id: Option<u64>,
-) -> Result<(), AdminError> {
-    super::reconcile_to_one(&state.store, &parent_edge(page_id), parent_id.map(ObjectId)).await
-}
-
-/// The single `parent` link target of `page_id`, if any.
-async fn parent_of(state: &AppState, page_id: ObjectId) -> Result<Option<ObjectId>, AdminError> {
-    Ok(state
-        .store
-        .get_links(&parent_edge(page_id))
-        .await?
-        .into_iter()
-        .next()
-        .map(|(id, _)| id))
-}
-
-// ---- Page-bound edge + featured/author helpers (mirror posts, Page-typed) --
-
-fn author_edge(id: ObjectId) -> Edge {
-    Edge {
-        type_name: TypeName::from(PAGE_TYPE),
-        id,
-        field: "author".to_owned(),
-    }
-}
-
-fn parent_edge(id: ObjectId) -> Edge {
-    Edge {
-        type_name: TypeName::from(PAGE_TYPE),
-        id,
-        field: "parent".to_owned(),
-    }
-}
-
-fn featured_edge(id: ObjectId) -> Edge {
-    Edge {
-        type_name: TypeName::from(PAGE_TYPE),
-        id,
-        field: "featured_media".to_owned(),
-    }
-}
-
-/// Read a page's author id (the single `author` link), or `None` when unattributed.
-pub(super) async fn author_of(
-    state: &AppState,
-    page_id: ObjectId,
-) -> Result<Option<ObjectId>, AdminError> {
-    Ok(state
-        .store
-        .get_links(&author_edge(page_id))
-        .await?
-        .into_iter()
-        .next()
-        .map(|(id, _)| id))
-}
-
-/// Backfill-on-touch: attribute a legacy null-author page to `who` (an Editor+ toucher only).
-/// Mirrors `posts::backfill_author` — best-effort, re-reads before writing to avoid stacking a
-/// second author on the to-one relation.
-async fn backfill_author(
-    state: &AppState,
-    page_id: ObjectId,
-    who: &AuthedUser,
-    current_author: Option<ObjectId>,
-) {
-    if current_author.is_some() || !who.can_edit_others() {
-        return;
-    }
-    let edge = author_edge(page_id);
-    match state.store.get_links(&edge).await {
-        Ok(links) if !links.is_empty() => return,
-        Ok(_) => {}
-        Err(e) => {
-            tracing::warn!(error = %e, page_id = page_id.0, "page backfill precheck failed (skipping)");
-            return;
-        }
-    }
-    if let Err(e) = state.store.link(&edge, who.id, FieldMap::new()).await {
-        tracing::warn!(error = %e, page_id = page_id.0, "failed to backfill null page author");
-    }
-}
-
-/// Reconcile the to-one `featured_media` relation for a page (`None` detaches it), via the shared
-/// fail-safe [`reconcile_to_one`](super::reconcile_to_one) helper.
-async fn set_featured(
-    state: &AppState,
-    page_id: ObjectId,
-    media_id: Option<u64>,
-) -> Result<(), AdminError> {
-    super::reconcile_to_one(
-        &state.store,
-        &featured_edge(page_id),
-        media_id.map(ObjectId),
-    )
-    .await
-}
-
-/// Resolve a page's featured image to `{id, url}`, or `None`.
-async fn resolve_featured(
-    state: &AppState,
-    page_id: ObjectId,
-) -> Result<Option<FeaturedMediaDto>, AdminError> {
-    let Some((media_id, _)) = state
-        .store
-        .get_links(&featured_edge(page_id))
-        .await?
-        .into_iter()
-        .next()
-    else {
-        return Ok(None);
-    };
-    match state.store.get(&TypeName::from(MEDIA_TYPE), media_id).await {
-        Ok(media) => Ok(Some(FeaturedMediaDto {
-            id: media_id.0,
-            url: media_url(&str_field(&media, "uuid").unwrap_or_default()),
-        })),
-        Err(CoreError::NotFound { .. }) => Ok(None),
-        Err(e) => Err(e.into()),
-    }
 }
 
 // ---- small field + validation helpers --------------------------------------
