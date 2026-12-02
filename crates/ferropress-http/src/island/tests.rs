@@ -475,7 +475,8 @@ async fn malformed_or_missing_content_type_post_is_uniform_json_400() {
 }
 
 // ---------------------------------------------------------------------------
-// Search — handler logic via a store double (no ONNX)
+// Split-out test modules: comment creation, and search handler logic via a
+// store double (no ONNX).
 // ---------------------------------------------------------------------------
 
 mod comment_create;
