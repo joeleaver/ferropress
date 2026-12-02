@@ -1779,6 +1779,7 @@ dependencies = [
  "ferropress-secrets-env",
  "ferropress-serve",
  "ferropress-store-embedded",
+ "ferropress-store-remote",
  "serde_json",
  "tempfile",
  "tokio",

@@ -19,6 +19,99 @@ pub enum TlsMode {
     Acme,
 }
 
+/// Which rhypedb adapter backs the content store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum StoreBackend {
+    /// The in-process engine over a local data dir (the default).
+    Embedded,
+    /// A `rhypedb-server` reached over the network. Chosen only explicitly,
+    /// never as a fallback; needs `--rhypedb-addr` and `--rhypedb-http`.
+    Remote,
+}
+
+/// Store selection, shared by every subcommand that opens the store.
+#[derive(Debug, Clone, Args)]
+pub struct StoreArgs {
+    /// Store backend: `embedded` (default) or `remote`.
+    #[arg(long = "store", env = "FERROPRESS_STORE", value_enum, default_value_t = StoreBackend::Embedded)]
+    pub backend: StoreBackend,
+
+    /// Directory holding the embedded rhypedb database (embedded backend; must
+    /// match across the server and the admin subcommands).
+    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
+    pub data_dir: PathBuf,
+
+    /// The rhypedb server's binary TCP address, `host:port` (remote backend
+    /// only; required there, refused otherwise).
+    #[arg(long, env = "FERROPRESS_RHYPEDB_ADDR")]
+    pub rhypedb_addr: Option<String>,
+
+    /// The rhypedb server's HTTP base URL, e.g. `http://db.internal:7000`, used
+    /// to verify its schema at connect (remote backend only; required there,
+    /// refused otherwise).
+    #[arg(long, env = "FERROPRESS_RHYPEDB_HTTP")]
+    pub rhypedb_http: Option<String>,
+}
+
+/// A validated store choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreSelection {
+    /// Open the embedded engine at this data dir.
+    Embedded { data_dir: PathBuf },
+    /// Connect to the rhypedb server at `addr` (TCP) / `http` (HTTP base).
+    Remote { addr: String, http: String },
+}
+
+impl StoreArgs {
+    /// Validate the combination. The remote backend needs both addresses, and
+    /// either address given without `--store remote` is an error rather than
+    /// silently ignored, so a half-configured remote can never quietly run on
+    /// the embedded store.
+    pub fn selection(&self) -> Result<StoreSelection, String> {
+        match self.backend {
+            StoreBackend::Embedded => {
+                let stray: Vec<&str> = [
+                    ("--rhypedb-addr", &self.rhypedb_addr),
+                    ("--rhypedb-http", &self.rhypedb_http),
+                ]
+                .into_iter()
+                .filter_map(|(flag, v)| v.as_ref().map(|_| flag))
+                .collect();
+                if stray.is_empty() {
+                    Ok(StoreSelection::Embedded {
+                        data_dir: self.data_dir.clone(),
+                    })
+                } else {
+                    Err(format!(
+                        "{} given, but the store backend is `embedded`; pass `--store remote` \
+                         (FERROPRESS_STORE=remote) to use a remote rhypedb server",
+                        stray.join(" and ")
+                    ))
+                }
+            }
+            StoreBackend::Remote => {
+                let need = |v: &Option<String>, flag: &str, env: &str| {
+                    v.clone()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| format!("`--store remote` needs {flag} ({env})"))
+                };
+                Ok(StoreSelection::Remote {
+                    addr: need(
+                        &self.rhypedb_addr,
+                        "--rhypedb-addr",
+                        "FERROPRESS_RHYPEDB_ADDR",
+                    )?,
+                    http: need(
+                        &self.rhypedb_http,
+                        "--rhypedb-http",
+                        "FERROPRESS_RHYPEDB_HTTP",
+                    )?,
+                })
+            }
+        }
+    }
+}
+
 /// Top-level CLI: the `serve` and `post` subcommands.
 #[derive(Debug, Parser)]
 #[command(name = "ferropress-server", about = "Ferropress server + admin")]
@@ -42,9 +135,9 @@ pub enum Command {
 /// Arguments for `create-user`: seed a user with a password + role.
 #[derive(Debug, Args)]
 pub struct CreateUserArgs {
-    /// Directory holding the embedded rhypedb database (must match the server's).
-    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
-    pub data_dir: PathBuf,
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
 
     /// Login username (the unique `slug`).
     #[arg(long)]
@@ -70,9 +163,9 @@ pub struct CreateUserArgs {
 /// Arguments for `post`: create a published post from the command line.
 #[derive(Debug, Args)]
 pub struct PostArgs {
-    /// Directory holding the embedded rhypedb database (must match the server's).
-    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
-    pub data_dir: PathBuf,
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
 
     /// URL slug — the post is served at `/<slug>`.
     #[arg(long)]
@@ -91,9 +184,9 @@ pub struct PostArgs {
 /// and parameterize adapters.
 #[derive(Debug, Clone, Args)]
 pub struct ServerConfig {
-    /// Directory holding the embedded rhypedb database.
-    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
-    pub data_dir: PathBuf,
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
 
     /// Directory holding blobs: media originals + prerendered HTML output.
     #[arg(long, env = "FERROPRESS_BLOB_DIR", default_value = "./data/blobs")]
@@ -170,4 +263,75 @@ pub struct ServerConfig {
     /// Admin session lifetime, in hours (cookie Max-Age + token expiry).
     #[arg(long, env = "FERROPRESS_ADMIN_SESSION_HOURS", default_value_t = 168)]
     pub admin_session_hours: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store_args(args: &[&str]) -> StoreArgs {
+        let mut argv = vec![
+            "ferropress-server",
+            "post",
+            "--slug",
+            "s",
+            "--title",
+            "t",
+            "--body",
+            "b",
+        ];
+        argv.extend_from_slice(args);
+        match Cli::try_parse_from(argv).expect("parses").command {
+            Command::Post(p) => p.store,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn embedded_is_the_default() {
+        assert_eq!(
+            store_args(&["--data-dir", "/d"]).selection(),
+            Ok(StoreSelection::Embedded {
+                data_dir: PathBuf::from("/d")
+            })
+        );
+    }
+
+    #[test]
+    fn remote_needs_both_addresses() {
+        let err = store_args(&["--store", "remote", "--rhypedb-addr", "db:7001"])
+            .selection()
+            .expect_err("http missing");
+        assert!(err.contains("--rhypedb-http"), "{err}");
+        let err = store_args(&["--store", "remote", "--rhypedb-http", "http://db:7000"])
+            .selection()
+            .expect_err("addr missing");
+        assert!(err.contains("--rhypedb-addr"), "{err}");
+        assert_eq!(
+            store_args(&[
+                "--store",
+                "remote",
+                "--rhypedb-addr",
+                "db:7001",
+                "--rhypedb-http",
+                "http://db:7000"
+            ])
+            .selection(),
+            Ok(StoreSelection::Remote {
+                addr: "db:7001".to_owned(),
+                http: "http://db:7000".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn addresses_without_remote_are_refused_not_ignored() {
+        let err = store_args(&["--rhypedb-addr", "db:7001"])
+            .selection()
+            .expect_err("must refuse");
+        assert!(
+            err.contains("--rhypedb-addr") && err.contains("--store remote"),
+            "{err}"
+        );
+    }
 }
