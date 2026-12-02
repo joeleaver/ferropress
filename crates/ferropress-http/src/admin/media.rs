@@ -19,7 +19,9 @@
 use std::collections::HashMap;
 
 use axum::Json;
+use axum::extract::multipart::MultipartError;
 use axum::extract::{Multipart, State};
+use axum::http::StatusCode;
 use serde::Serialize;
 
 use uuid::Uuid;
@@ -60,6 +62,17 @@ pub struct UploadResponse {
     pub mime_type: String,
 }
 
+/// A multipart read failure as an [`AdminError`]. axum enforces the route's body
+/// limit while the body streams, so an upload past it fails HERE, as a read
+/// error; it must read as "too large", never as a malformed or corrupt file.
+fn multipart_error(context: &str, e: MultipartError) -> AdminError {
+    if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        AdminError::BadRequest(format!("image is too large (max {MAX_UPLOAD_BYTES} bytes)"))
+    } else {
+        AdminError::BadRequest(format!("{context}: {e}"))
+    }
+}
+
 /// Handle a multipart image upload. Fields: `file` (required, the image bytes) and
 /// `alt` (optional, the accessibility text). Extractor order matters: `State` +
 /// `AuthedUser` (both `FromRequestParts`) precede the body-consuming `Multipart`.
@@ -79,7 +92,7 @@ pub async fn upload(
     while let Some(field) = multipart
         .next_field()
         .await
-        .map_err(|e| AdminError::BadRequest(format!("malformed upload: {e}")))?
+        .map_err(|e| multipart_error("malformed upload", e))?
     {
         match field.name() {
             Some("file") => {
@@ -87,7 +100,7 @@ pub async fn upload(
                 let data = field
                     .bytes()
                     .await
-                    .map_err(|e| AdminError::BadRequest(format!("reading the file: {e}")))?;
+                    .map_err(|e| multipart_error("reading the file", e))?;
                 if data.len() > MAX_UPLOAD_BYTES {
                     return Err(AdminError::BadRequest(format!(
                         "image is too large ({} bytes; max {MAX_UPLOAD_BYTES})",
@@ -100,7 +113,7 @@ pub async fn upload(
                 alt = field
                     .text()
                     .await
-                    .map_err(|e| AdminError::BadRequest(format!("reading alt text: {e}")))?;
+                    .map_err(|e| multipart_error("reading alt text", e))?;
             }
             // Ignore any other fields rather than failing (forward-compatible).
             _ => {}
