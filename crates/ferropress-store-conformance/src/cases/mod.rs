@@ -8,4 +8,5 @@ pub mod filter;
 pub mod links;
 pub mod origin;
 pub mod ports;
+pub mod seed;
 pub mod vector;

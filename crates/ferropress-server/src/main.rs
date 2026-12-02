@@ -82,8 +82,8 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     let selected = select_store(&cfg.store).await?;
     let store: Arc<dyn RhypeStore> = Arc::clone(&selected.store);
 
-    // Seed the default taxonomies on every start, on either backend. Idempotent:
-    // an existing default is left untouched.
+    // Provision the default taxonomies on either backend: a fresh store is
+    // seeded once; later starts write nothing, so a deleted default stays gone.
     seed_on_start(store.as_ref()).await?;
 
     // Backfill every page's materialized `path` scalar from its parent chain BEFORE the

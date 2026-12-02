@@ -2,7 +2,6 @@
 //! the write path (NotFound, UniqueViolation, TypeMismatch).
 
 use ferropress_core::error::CoreError;
-use ferropress_core::seed::{DEFAULT_TAXONOMIES, SeedOutcome, seed_default_taxonomies};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{POST_TYPE, TAXONOMY_TYPE};
@@ -197,22 +196,4 @@ pub async fn json_null_write(store: &dyn RhypeStore) -> Result<Value, CoreError>
         .await?;
     let got = store.get(&post(), id).await.expect("get");
     Ok(got.get("block_tree").cloned().unwrap_or(Value::Null))
-}
-
-/// The default-taxonomy seed is idempotent: two runs leave one copy each.
-pub async fn seed_twice_leaves_one_copy(store: &dyn RhypeStore) {
-    let first = seed_default_taxonomies(store).await.expect("first seed");
-    assert!(first.iter().all(|(_, o)| *o == SeedOutcome::Created));
-    let second = seed_default_taxonomies(store).await.expect("second seed");
-    assert!(
-        second
-            .iter()
-            .all(|(_, o)| *o == SeedOutcome::AlreadyPresent)
-    );
-
-    let rows = store
-        .scan(&TypeName::from(TAXONOMY_TYPE))
-        .await
-        .expect("scan");
-    assert_eq!(rows.len(), DEFAULT_TAXONOMIES.len());
 }

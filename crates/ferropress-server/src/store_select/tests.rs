@@ -1,58 +1,11 @@
-//! Store selection: explicit backend choice, the idempotent boot seed, and
-//! the remote store's options.
+//! Store selection: explicit backend choice and the remote store's options.
+//! (The boot seed is proven end to end in `tests/fresh_install_e2e.rs`, and
+//! its semantics on both adapters in `ferropress-store-conformance`.)
 
 use std::path::PathBuf;
 
-use ferropress_core::TAXONOMY_TYPE;
-use ferropress_core::seed::DEFAULT_TAXONOMIES;
-use ferropress_core::value::{TypeName, Value};
-
 use super::*;
 use crate::config::StoreBackend;
-
-fn embedded_args(dir: PathBuf) -> StoreArgs {
-    StoreArgs {
-        backend: StoreBackend::Embedded,
-        data_dir: dir,
-        rhypedb_addr: None,
-        rhypedb_http: None,
-        rhypedb_feed_canary_secs: 60,
-    }
-}
-
-#[tokio::test]
-async fn seeding_on_every_start_leaves_one_copy_of_each_default() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let selected = select_store(&embedded_args(dir.path().to_path_buf()))
-        .await
-        .expect("open");
-    seed_on_start(selected.store.as_ref())
-        .await
-        .expect("first start");
-    seed_on_start(selected.store.as_ref())
-        .await
-        .expect("second start");
-
-    let rows = selected
-        .store
-        .scan(&TypeName::from(TAXONOMY_TYPE))
-        .await
-        .expect("scan");
-    let mut keys: Vec<String> = rows
-        .iter()
-        .filter_map(|o| match o.get("key") {
-            Some(Value::String(k)) => Some(k.clone()),
-            _ => None,
-        })
-        .collect();
-    keys.sort();
-    let mut want: Vec<String> = DEFAULT_TAXONOMIES
-        .iter()
-        .map(|(k, _, _)| (*k).to_owned())
-        .collect();
-    want.sort();
-    assert_eq!(keys, want, "exactly one row per default taxonomy");
-}
 
 #[tokio::test]
 async fn a_half_configured_remote_is_a_startup_error() {
