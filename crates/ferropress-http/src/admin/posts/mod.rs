@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use ferropress_core::POST_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::publish::stamp_first_publish;
 use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
@@ -354,6 +355,8 @@ pub async fn save(
     // Refresh the @vectorize source so search tracks the edit.
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
+    // The first publish dates the post; a later save never moves that date.
+    stamp_first_publish(&mut patch, new_status, Some(&current), now);
 
     state
         .store
@@ -476,6 +479,8 @@ pub async fn create(
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
+    // Created straight into Published: that is its first publish.
+    stamp_first_publish(&mut fields, status, None, now);
 
     let id = state
         .store
