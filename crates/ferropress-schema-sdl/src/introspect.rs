@@ -124,24 +124,54 @@ pub fn field_kind(type_name: &str, field: &str) -> Result<Option<FieldKind>, Str
         return Ok(None);
     };
     Ok(Some(match &fd.field_type {
-        FieldType::Scalar(st) => FieldKind::Scalar(match st {
-            ScalarType::String => ScalarKind::String,
-            ScalarType::U32 => ScalarKind::U32,
-            ScalarType::U64 => ScalarKind::U64,
-            ScalarType::I32 => ScalarKind::I32,
-            ScalarType::I64 => ScalarKind::I64,
-            ScalarType::F32 => ScalarKind::F32,
-            ScalarType::F64 => ScalarKind::F64,
-            ScalarType::Bool => ScalarKind::Bool,
-            ScalarType::DateTime => ScalarKind::DateTime,
-            ScalarType::Bytes => ScalarKind::Bytes,
-            ScalarType::Json => ScalarKind::Json,
-        }),
+        FieldType::Scalar(st) => FieldKind::Scalar(scalar_kind(st)),
         FieldType::Relation(_) => FieldKind::Relation {
             inverse: fd.inverse().is_some(),
         },
         FieldType::Vector(_) => FieldKind::Vector,
     }))
+}
+
+/// The declared type of edge field `edge` on relation `type_name.field`, or
+/// `Ok(None)` when the type, the field or the edge field does not exist, or the
+/// field is not a relation. (Edge fields are always scalars.) Errors only if
+/// the canonical SDL itself fails to parse.
+pub fn edge_field_kind(
+    type_name: &str,
+    field: &str,
+    edge: &str,
+) -> Result<Option<ScalarKind>, String> {
+    let schema = canonical()?;
+    let Some(fd) = schema
+        .get_type(type_name)
+        .and_then(|td| td.get_field(field))
+    else {
+        return Ok(None);
+    };
+    let FieldType::Relation(rel) = &fd.field_type else {
+        return Ok(None);
+    };
+    Ok(rel
+        .edge_fields
+        .iter()
+        .find(|ef| ef.name == edge)
+        .map(|ef| scalar_kind(&ef.scalar_type)))
+}
+
+fn scalar_kind(st: &ScalarType) -> ScalarKind {
+    match st {
+        ScalarType::String => ScalarKind::String,
+        ScalarType::U32 => ScalarKind::U32,
+        ScalarType::U64 => ScalarKind::U64,
+        ScalarType::I32 => ScalarKind::I32,
+        ScalarType::I64 => ScalarKind::I64,
+        ScalarType::F32 => ScalarKind::F32,
+        ScalarType::F64 => ScalarKind::F64,
+        ScalarType::Bool => ScalarKind::Bool,
+        ScalarType::DateTime => ScalarKind::DateTime,
+        ScalarType::Bytes => ScalarKind::Bytes,
+        ScalarType::Json => ScalarKind::Json,
+    }
 }
 
 /// Compare a server's live schema SDL against the canonical schema.

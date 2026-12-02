@@ -47,7 +47,8 @@ use rhypedb_schema::{Schema, SchemaResult};
 
 mod introspect;
 pub use introspect::{
-    FieldKind, RelationShape, ScalarKind, field_kind, has_type, relation, schema_mismatches,
+    FieldKind, RelationShape, ScalarKind, edge_field_kind, field_kind, has_type, relation,
+    schema_mismatches,
 };
 
 /// The embedding model used by every `@vectorize` field.
