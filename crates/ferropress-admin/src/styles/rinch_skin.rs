@@ -132,6 +132,12 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 .fp-admin .rinch-switch__input:focus + .rinch-switch__track { box-shadow: none; }
 .fp-admin .rinch-switch__input:focus-visible + .rinch-switch__track { outline: 2px solid var(--minium); outline-offset: 2px; }
 .fp-admin .rinch-switch__label { font-size: .92rem; color: var(--ink-2); white-space: normal; }
+/* A switch with no text of its own (`switch--bare`): the field's label names it
+   for assistive tech, visually hidden since the row already shows it. */
+.fp-admin .switch--bare .rinch-switch__label {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
 
 /* ── Checkbox + Radio: small, minium when on ───────────────────────── */
 .fp-admin .rinch-checkbox__input { width: 1rem; height: 1rem; }
@@ -140,4 +146,15 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 }
 .fp-admin .rinch-checkbox--checked .rinch-checkbox__box { background: var(--minium); border-color: var(--minium-deep); }
 .fp-admin .rinch-checkbox__input:focus + .rinch-checkbox__box { box-shadow: none; }
+.fp-admin .rinch-radio-group__radios { gap: .55rem; }
+.fp-admin .rinch-radio { align-items: center; gap: .6rem; }
+.fp-admin .rinch-radio__input { width: 1rem; height: 1rem; }
+.fp-admin .rinch-radio__indicator {
+  width: 1rem; height: 1rem; border: 1px solid #C6C7C0; background: var(--paper-raise);
+}
+.fp-admin .rinch-radio--checked .rinch-radio__indicator { background: var(--minium); border-color: var(--minium-deep); }
+.fp-admin .rinch-radio__dot { width: .4rem; height: .4rem; background: #FCFCF9; }
+.fp-admin .rinch-radio__input:focus + .rinch-radio__indicator { box-shadow: none; }
+.fp-admin .rinch-radio__input:focus-visible + .rinch-radio__indicator { outline: 2px solid var(--minium); outline-offset: 2px; }
+.fp-admin .rinch-radio__label { font-size: .95rem; color: var(--ink-2); white-space: normal; }
 "#;

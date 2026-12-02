@@ -6,8 +6,9 @@
 //! reactive `match` (one view in the DOM at a time), so there is no
 //! `.view { display: none }` toggle to get wrong.
 //!
-//! Status is the mockup's native `<select>` (rinch#95 delivers its change via
-//! `oninput`), and the title is an in-sheet headline input (`.sheet__title`).
+//! The form fields are rinch's components (`TextInput`, `Select`, `Switch`, …),
+//! dressed in the mockup's look by [`rinch_skin`], appended after the admin's own
+//! rules; the title is an in-sheet headline input (`.sheet__title`).
 //!
 //! The editor content (`[data-pm-editor]`, projected by rinch-editor-view) is styled
 //! under `.sheet` so those rules out-specify the editor's own injected defaults.
@@ -109,10 +110,6 @@ const ADMIN_CSS: &str = r#"
 }
 .field { margin-bottom: 1.1rem; }
 .field:last-of-type { margin-bottom: 1.5rem; }
-.field > label {
-  display: block; font-size: .72rem; font-weight: 600; letter-spacing: .1em;
-  text-transform: uppercase; color: var(--steel); margin-bottom: .4rem;
-}
 .input {
   width: 100%; padding: .6rem .7rem; background: var(--paper-sink);
   border: 1px solid var(--rule); border-bottom: 2px solid #C6C7C0;
@@ -231,17 +228,6 @@ const ADMIN_CSS: &str = r#"
 .slugbox__host { color: var(--steel-2); }
 .slugbox input { border: 0; background: transparent; font: inherit; color: var(--ink); width: 16ch; padding: 0; }
 .slugbox input:focus { outline: none; }
-
-.select {
-  font-family: var(--ff-mono); font-size: .82rem;
-  padding: .35rem 1.6rem .35rem .6rem;
-  border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink);
-  background: var(--paper-sink)
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1l4 4 4-4' stroke='%236B6F76' stroke-width='1.5' fill='none'/></svg>")
-    no-repeat right .55rem center;
-  appearance: none; -webkit-appearance: none;
-}
-.select:focus { outline: none; border-color: var(--minium); }
 
 .toolbar {
   display: flex; align-items: center; gap: .15rem; flex-wrap: wrap;
@@ -406,39 +392,10 @@ const ADMIN_CSS: &str = r#"
   text-transform: uppercase; color: var(--steel); padding-top: .5rem;
 }
 .setrow__control { min-width: 0; }
-.setrow__control .input, .setrow__control .select { max-width: 28rem; }
 .setrow__help {
   grid-column: 2; margin: .45rem 0 0; font-size: .82rem; line-height: 1.4;
   color: var(--steel); max-width: 34rem;
 }
-
-/* number + unit suffix */
-.numfield { display: inline-flex; align-items: baseline; gap: .5rem; }
-.input--number { width: 5.5rem; text-align: right; font-family: var(--ff-mono); }
-.numfield__unit { font-family: var(--ff-mono); font-size: .82rem; letter-spacing: .06em; color: var(--steel); }
-
-/* toggle — a composing-stick lever */
-.switch { display: inline-flex; align-items: center; gap: .7rem; cursor: pointer; }
-.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
-.switch__track {
-  position: relative; flex: none; width: 42px; height: 23px;
-  background: var(--paper-sink); border: 1px solid #C6C7C0; border-radius: 999px;
-  transition: background .15s, border-color .15s;
-}
-.switch__knob {
-  position: absolute; top: 2px; left: 2px; width: 17px; height: 17px;
-  border-radius: 50%; background: #FCFCF9; box-shadow: 0 1px 2px rgba(23,25,28,.35);
-  transition: transform .18s cubic-bezier(.3,.7,.3,1);
-}
-.switch__track.is-on { background: var(--minium); border-color: var(--minium-deep); }
-.switch__track.is-on .switch__knob { transform: translateX(19px); }
-.switch input:focus-visible + .switch__track { outline: 2px solid var(--minium); outline-offset: 2px; }
-.switch__text { font-size: .92rem; color: var(--ink-2); }
-
-/* radio group */
-.radiogroup { display: flex; flex-direction: column; gap: .55rem; }
-.radio { display: inline-flex; align-items: center; gap: .6rem; cursor: pointer; font-size: .95rem; color: var(--ink-2); }
-.radio input { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; }
 
 .fp-admin .is-hidden { display: none !important; }
 
@@ -592,7 +549,6 @@ const ADMIN_CSS: &str = r#"
 .candidate__href { flex: 0 0 auto; font-family: var(--ff-mono); font-size: .72rem; color: var(--steel); }
 .truncnote { font-family: var(--ff-mono); font-size: .72rem; color: var(--ochre); padding: .5rem .6rem; }
 .pickerfield { margin-bottom: .9rem; }
-.pickerfield > label { display: block; font-size: .7rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); margin-bottom: .35rem; }
 
 @media (max-width: 640px) {
   .row { grid-template-columns: 36px 1fr auto; }
