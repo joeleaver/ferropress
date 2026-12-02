@@ -87,7 +87,8 @@ pub struct MediaUse {
     /// kinds of use and for a hidden entry.
     pub status: Option<String>,
     /// `true` when the caller may not see this holder (another author's post or
-    /// page): `id` and `label` are blanked and only the fact of the use remains.
+    /// page): `id`, `label` and `status` are blanked and only the fact of the use
+    /// remains.
     pub hidden: bool,
 }
 
@@ -394,7 +395,7 @@ mod tests {
                 entity: "page",
                 id: None,
                 label: String::new(),
-                status: Some("draft".to_owned()),
+                status: None,
                 hidden: true,
             },
             setting_use("settings", "Site settings \u{203a} Logo".to_owned()),
