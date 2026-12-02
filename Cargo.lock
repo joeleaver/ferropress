@@ -1626,6 +1626,7 @@ dependencies = [
  "ferropress-theme",
  "futures-core",
  "imagesize",
+ "roxmltree",
  "serde",
  "serde_json",
  "tempfile",

@@ -67,3 +67,5 @@ base64 = { workspace = true }
 # futures-core names `BoxStream` in the (unused) `subscribe` signature.
 async-trait = { workspace = true }
 futures-core = { workspace = true }
+# Feed tests parse the RSS/Atom documents instead of substring-matching them.
+roxmltree = { workspace = true }
