@@ -116,9 +116,11 @@ futures-util = "0.3"
 axum = "0.8"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["fs", "trace"] }
-# rustls, never native-tls (house invariant). Only used if a crate needs an
-# outbound client; kept here so the pick is centralized.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# The outbound HTTP client: rustls, never native-tls (house invariant); kept
+# here so the pick is centralized. Blocking by design: its one user (the remote
+# store's schema check) runs it from the sync plugin ports as well as from async
+# code (on the blocking pool). Already in the graph through extism and hf-hub.
+ureq = { version = "3.3", default-features = false, features = ["rustls"] }
 
 # --- Serialization -----------------------------------------------------------
 serde = { version = "1", features = ["derive"] }

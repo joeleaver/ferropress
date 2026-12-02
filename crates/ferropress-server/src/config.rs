@@ -49,9 +49,11 @@ pub struct StoreArgs {
     pub rhypedb_addr: Option<String>,
 
     /// The rhypedb server's HTTP base URL, e.g. `http://db.internal:7000`, used
-    /// to verify its schema at connect (remote backend only; required there).
-    /// Injected by jkbase like `JKBASE_DB_TCP_ADDR`, and likewise unused unless
-    /// the backend is explicitly `remote`.
+    /// to verify its schema at connect and after every reconnect (remote
+    /// backend only; required there). It must reach the SAME server process as
+    /// `--rhypedb-addr`: the binary protocol cannot identify its server, so the
+    /// check trusts that pairing. Injected by jkbase like `JKBASE_DB_TCP_ADDR`,
+    /// and likewise unused unless the backend is explicitly `remote`.
     #[arg(long, env = "JKBASE_DB_HTTP_URL")]
     pub rhypedb_http: Option<String>,
 }

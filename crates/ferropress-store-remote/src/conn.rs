@@ -4,8 +4,11 @@
 //! A rhypedb-client connection serializes its requests and latches itself dead
 //! after any mid-flight I/O error (its framing may be desynced). So:
 //!
-//!   * the async side keeps [`RemoteOptions::pool_size`] connections, each in a
-//!     slot that is emptied when its connection fails and re-dialled on next use;
+//!   * the async side lets at most [`RemoteOptions::pool_size`] requests run at
+//!     once (a semaphore) and keeps the healthy connections they return in an
+//!     idle list. A request takes whichever permit frees first, then an idle
+//!     connection or, if there is none, a fresh dial. A connection that failed
+//!     is dropped rather than returned;
 //!   * a failed request is retried per [`crate::retry`]: redialling with
 //!     bounded backoff while the server is down, but never re-sending a write
 //!     whose connection dropped mid-flight;
@@ -16,18 +19,28 @@
 //!     on a *reused* connection, that connection is validated with a ping; a
 //!     failed ping drops it and the write is sent on a freshly dialled one.
 //!     Only a connection dropping between the ping and the write's reply then
-//!     leaves the outcome genuinely unknown.
+//!     leaves the outcome genuinely unknown;
+//!   * every transport failure is reported to [`Reconnect`], and every dial
+//!     passes its check before the new connection is used: after a failure,
+//!     the schema is verified again and the change feed is told to resync;
+//!   * each connection remembers the [`Reconnect`] generation it was dialled
+//!     in. Once a later recovery has happened (anywhere: a request, the feed),
+//!     an idle connection from before it is retired unused, as it may lead to
+//!     the server that went away. Using it would only fail, count as a new
+//!     transport failure and make the feed resync a second time for one
+//!     outage.
 
+use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use ferropress_core::error::{CoreError, Result};
 use rhypedb_client::{AsyncClient, Client, ClientConfig, QueryResult};
-use tokio::sync::Mutex;
+use tokio::sync::Semaphore;
 
 use crate::RemoteOptions;
 use crate::error::Failure;
+use crate::reconnect::Reconnect;
 use crate::retry::{Attempts, Backoff, Idempotency, Next};
 
 pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
@@ -38,28 +51,43 @@ pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
     }
 }
 
+/// A connection and the [`Reconnect`] generation it was dialled in.
+struct Tagged<C> {
+    client: C,
+    generation: u64,
+}
+
 /// The async connection pool behind `RhypeStore`.
 pub(crate) struct AsyncPool {
     addr: String,
     config: ClientConfig,
     backoff: Backoff,
-    slots: Vec<Mutex<Option<AsyncClient>>>,
-    next: AtomicUsize,
+    /// One permit per connection the pool may have in use at once.
+    permits: Semaphore,
+    /// Healthy connections not in use. Never longer than the permit count.
+    idle: StdMutex<Vec<Tagged<AsyncClient>>>,
+    reconnect: Arc<Reconnect>,
 }
 
 impl AsyncPool {
-    /// A pool whose first slot holds an already-verified connection.
-    pub(crate) fn new(addr: String, opts: &RemoteOptions, first: AsyncClient) -> Self {
-        let mut slots: Vec<Mutex<Option<AsyncClient>>> = (0..opts.pool_size.max(1))
-            .map(|_| Mutex::new(None))
-            .collect();
-        slots[0] = Mutex::new(Some(first));
+    /// A pool whose idle list starts with an already-verified connection.
+    pub(crate) fn new(
+        addr: String,
+        opts: &RemoteOptions,
+        first: AsyncClient,
+        reconnect: Arc<Reconnect>,
+    ) -> Self {
+        let first = Tagged {
+            client: first,
+            generation: reconnect.generation(),
+        };
         Self {
             addr,
             config: client_config(opts),
             backoff: Backoff::from_options(opts),
-            slots,
-            next: AtomicUsize::new(0),
+            permits: Semaphore::new(opts.pool_size.max(1)),
+            idle: StdMutex::new(vec![first]),
+            reconnect,
         }
     }
 
@@ -67,17 +95,22 @@ impl AsyncPool {
         &self.addr
     }
 
-    /// Lock a slot: the first free one starting at a rotating index, or (all
-    /// busy) wait for the one at that index.
-    async fn acquire(&self) -> tokio::sync::MutexGuard<'_, Option<AsyncClient>> {
-        let n = self.slots.len();
-        let start = self.next.fetch_add(1, Ordering::Relaxed) % n;
-        for i in 0..n {
-            if let Ok(guard) = self.slots[(start + i) % n].try_lock() {
-                return guard;
-            }
-        }
-        self.slots[start].lock().await
+    pub(crate) fn reconnect(&self) -> &Arc<Reconnect> {
+        &self.reconnect
+    }
+
+    /// An idle connection from the current generation, retiring older ones.
+    fn take_idle(&self) -> Option<Tagged<AsyncClient>> {
+        let current = self.reconnect.generation();
+        // A poisoned lock is recovered: the list only holds handles.
+        let mut idle = self.idle.lock().unwrap_or_else(|p| p.into_inner());
+        idle.retain(|c| c.generation == current);
+        idle.pop()
+    }
+
+    fn put_idle(&self, conn: Tagged<AsyncClient>) {
+        let mut idle = self.idle.lock().unwrap_or_else(|p| p.into_inner());
+        idle.push(conn);
     }
 
     async fn attempt(
@@ -85,23 +118,33 @@ impl AsyncPool {
         text: &str,
         idem: Idempotency,
     ) -> std::result::Result<QueryResult, Failure> {
-        let mut slot = self.acquire().await;
-        // Take the connection out while it is in use; it goes back only if it
-        // is still healthy, so a latched-dead one is dropped and redialled.
+        // Whichever in-flight request finishes first frees the permit this one
+        // waits for. The semaphore is never closed.
+        let _permit =
+            self.permits.acquire().await.map_err(|e| {
+                Failure::Core(CoreError::Store(format!("connection pool closed: {e}")))
+            })?;
         // A reused connection is validated before a write (module docs).
-        let reused = match slot.take() {
-            Some(c) if idem == Idempotency::Write => c.ping().await.ok().map(|()| c),
+        let reused = match self.take_idle() {
+            Some(c) if idem == Idempotency::Write => match c.client.ping().await {
+                Ok(()) => Some(c),
+                Err(_) => {
+                    self.reconnect.transport_failed();
+                    None
+                }
+            },
             other => other,
         };
-        let client = match reused {
+        let conn = match reused {
             Some(c) => c,
-            None => AsyncClient::connect_with(self.addr.as_str(), &self.config)
-                .await
-                .map_err(Failure::from_client)?,
+            None => self.dial_tagged().await?,
         };
-        let result = client.query(text).await.map_err(Failure::from_client);
-        if !matches!(result, Err(Failure::Transport { .. })) {
-            *slot = Some(client);
+        let result = conn.client.query(text).await.map_err(Failure::from_client);
+        if matches!(result, Err(Failure::Transport { .. })) {
+            // Latched dead: dropped here, redialled by a later request.
+            self.reconnect.transport_failed();
+        } else {
+            self.put_idle(conn);
         }
         result
     }
@@ -124,33 +167,59 @@ impl AsyncPool {
         }
     }
 
-    /// Dial a fresh standalone client (the subscription task uses one per
-    /// subscribe, as rhypedb dedicates a connection to each subscription).
-    pub(crate) async fn dial(&self) -> Result<AsyncClient> {
-        AsyncClient::connect_with(self.addr.as_str(), &self.config)
+    /// Dial a connection and pass the [`Reconnect`] check, as a [`Failure`]:
+    /// a failed dial is a transport failure (recorded); a failed schema
+    /// re-check is final.
+    async fn dial_tagged(&self) -> std::result::Result<Tagged<AsyncClient>, Failure> {
+        let client = match AsyncClient::connect_with(self.addr.as_str(), &self.config).await {
+            Ok(c) => c,
+            Err(e) => {
+                self.reconnect.transport_failed();
+                return Err(Failure::from_client(e));
+            }
+        };
+        self.reconnect
+            .after_dial_async()
             .await
-            .map_err(|e| Failure::from_client(e).into_core(&self.addr))
+            .map_err(Failure::Core)?;
+        Ok(Tagged {
+            client,
+            generation: self.reconnect.generation(),
+        })
+    }
+
+    /// Dial a fresh standalone client, checked like a pooled one (the
+    /// subscription task uses one per subscribe, as rhypedb dedicates a
+    /// connection to each subscription, and one for its liveness probe).
+    pub(crate) async fn dial(&self) -> Result<AsyncClient> {
+        match self.dial_tagged().await {
+            Ok(conn) => Ok(conn.client),
+            Err(f) => Err(f.into_core(&self.addr)),
+        }
     }
 }
 
 /// The single blocking connection behind the plugin host's sync ports
 /// (`ContentReader`, `ContentWriter`, `PluginSettingsReader`). Those are called
 /// from blocking contexts, as the embedded adapter's are; it is dialled lazily
-/// on first use and re-dialled after a failure.
+/// on first use and re-dialled after a failure, or once a later generation
+/// has begun (module docs).
 pub(crate) struct SyncConn {
     addr: String,
     config: ClientConfig,
     backoff: Backoff,
-    client: StdMutex<Option<Client>>,
+    client: StdMutex<Option<Tagged<Client>>>,
+    reconnect: Arc<Reconnect>,
 }
 
 impl SyncConn {
-    pub(crate) fn new(addr: String, opts: &RemoteOptions) -> Self {
+    pub(crate) fn new(addr: String, opts: &RemoteOptions, reconnect: Arc<Reconnect>) -> Self {
         Self {
             addr,
             config: client_config(opts),
             backoff: Backoff::from_options(opts),
             client: StdMutex::new(None),
+            reconnect,
         }
     }
 
@@ -158,19 +227,39 @@ impl SyncConn {
         // Recover a poisoned lock: the guarded value is just a connection handle,
         // and a failed connection is dropped below anyway.
         let mut slot = self.client.lock().unwrap_or_else(|p| p.into_inner());
+        let current = self.reconnect.generation();
+        let held = slot.take().filter(|c| c.generation == current);
         // A reused connection is validated before a write (module docs).
-        let reused = match slot.take() {
-            Some(c) if idem == Idempotency::Write => c.ping().ok().map(|()| c),
+        let reused = match held {
+            Some(c) if idem == Idempotency::Write => match c.client.ping() {
+                Ok(()) => Some(c),
+                Err(_) => {
+                    self.reconnect.transport_failed();
+                    None
+                }
+            },
             other => other,
         };
-        let client = match reused {
+        let conn = match reused {
             Some(c) => c,
-            None => Client::connect_with(self.addr.as_str(), &self.config)
-                .map_err(Failure::from_client)?,
+            None => {
+                let client =
+                    Client::connect_with(self.addr.as_str(), &self.config).map_err(|e| {
+                        self.reconnect.transport_failed();
+                        Failure::from_client(e)
+                    })?;
+                self.reconnect.after_dial().map_err(Failure::Core)?;
+                Tagged {
+                    client,
+                    generation: self.reconnect.generation(),
+                }
+            }
         };
-        let result = client.query(text).map_err(Failure::from_client);
-        if !matches!(result, Err(Failure::Transport { .. })) {
-            *slot = Some(client);
+        let result = conn.client.query(text).map_err(Failure::from_client);
+        if matches!(result, Err(Failure::Transport { .. })) {
+            self.reconnect.transport_failed();
+        } else {
+            *slot = Some(conn);
         }
         result
     }

@@ -16,6 +16,7 @@
 //! origins) is pinned by adapter-specific tests in the two test files.
 
 pub mod cases;
+pub mod proxy;
 pub mod server;
 
 use std::time::Duration;

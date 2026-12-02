@@ -46,6 +46,7 @@ mod convert;
 mod error;
 mod literal;
 mod query;
+mod reconnect;
 mod retry;
 mod schema_check;
 mod store_impl;
@@ -58,6 +59,7 @@ use ferropress_core::error::{CoreError, Result};
 use rhypedb_client::AsyncClient;
 
 use crate::conn::{AsyncPool, SyncConn, client_config};
+use crate::reconnect::Reconnect;
 
 /// Tunables for [`RemoteStore::connect`]. The defaults suit a server on the same
 /// network; every field is a bound, never an open-ended wait.
@@ -82,6 +84,14 @@ pub struct RemoteOptions {
     /// restarting under a running app) before failing `Unavailable`. The change
     /// feed has no such bound: it redials for as long as the store lives.
     pub reconnect_deadline: Duration,
+    /// How often the change feed checks that the server still answers while
+    /// its subscription is quiet. A subscription carries no keepalive at the
+    /// pinned rhypedb rev (rhypedb#71), so without this a half-open connection
+    /// would leave the feed waiting forever.
+    pub liveness_interval: Duration,
+    /// How long one liveness check may take before the feed treats the server
+    /// as gone: it then resubscribes and emits `Resync`.
+    pub liveness_timeout: Duration,
 }
 
 impl Default for RemoteOptions {
@@ -94,6 +104,8 @@ impl Default for RemoteOptions {
             reconnect_initial: Duration::from_millis(100),
             reconnect_max: Duration::from_secs(5),
             reconnect_deadline: Duration::from_secs(30),
+            liveness_interval: Duration::from_secs(10),
+            liveness_timeout: Duration::from_secs(10),
         }
     }
 }
@@ -121,11 +133,18 @@ impl RemoteStore {
     pub async fn connect(addr: &str, http_base: &str, opts: RemoteOptions) -> Result<Self> {
         let deadline = Instant::now() + opts.connect_deadline;
         let first = dial_until(addr, &opts, deadline).await?;
-        schema_check::verify(http_base, &opts, deadline).await?;
+        let left = deadline.saturating_duration_since(Instant::now());
+        schema_check::verify_async(http_base, &opts, left).await?;
+        let reconnect = Arc::new(Reconnect::new(http_base.to_owned(), opts.clone()));
         let (alive, _) = tokio::sync::watch::channel(());
         Ok(Self {
-            pool: Arc::new(AsyncPool::new(addr.to_owned(), &opts, first)),
-            sync: SyncConn::new(addr.to_owned(), &opts),
+            pool: Arc::new(AsyncPool::new(
+                addr.to_owned(),
+                &opts,
+                first,
+                Arc::clone(&reconnect),
+            )),
+            sync: SyncConn::new(addr.to_owned(), &opts, reconnect),
             opts,
             alive,
         })

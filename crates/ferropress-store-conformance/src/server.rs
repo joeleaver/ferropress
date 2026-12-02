@@ -123,6 +123,12 @@ impl RhypedbServer {
         }
     }
 
+    /// Replace the schema file the next [`start_again`](Self::start_again)
+    /// serves (to restart the server with another schema).
+    pub fn write_schema(&self, sdl: &str) {
+        std::fs::write(self.dir.path().join("schema.sdl"), sdl).expect("write the schema file");
+    }
+
     /// (Re)start the server on the same ports and data dir.
     pub fn start_again(&mut self) {
         assert!(self.child.is_none(), "the server is already running");

@@ -24,6 +24,7 @@ futures-core = { workspace = true }
 serde_json = { workspace = true }
 base64 = { workspace = true }
 tracing = { workspace = true }
-# The binary protocol has no schema request; the connect-time schema check reads
-# the server's HTTP `GET /schema` (an explicitly configured address).
-reqwest = { workspace = true }
+# The binary protocol has no schema request; the schema check (at connect, and
+# after a reconnect) reads the server's HTTP `GET /schema` (an explicitly
+# configured address). Blocking, so the sync plugin ports can run it in place.
+ureq = { workspace = true }

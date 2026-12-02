@@ -217,6 +217,9 @@ async fn feed_resyncs_after_a_server_restart() {
         .create(&post, fields([("slug", s("after"))]))
         .await
         .expect("the first write after a restart goes through");
+    // One outage, one Resync: the feed's recovery retired the pooled
+    // connections from before it, so this write dialled afresh instead of
+    // failing on a dead one and making the feed resync again.
     match next_event(&mut feed).await {
         FeedEvent::Change(c) => {
             assert_eq!((c.kind, c.object_id), (ChangeKind::Create, after));
@@ -225,6 +228,46 @@ async fn feed_resyncs_after_a_server_restart() {
     }
     let kept = store.get(&post, before).await.expect("data survived");
     assert_eq!(kept.get("slug"), Some(&s("before")));
+}
+
+/// A server that comes back with another schema is caught on the redial: the
+/// schema is checked again before the new connection is used, so requests fail
+/// with the diff (async and sync ports alike) instead of writing into it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redial_rechecks_the_schema() {
+    let mut server = RhypedbServer::start();
+    let store = Arc::new(
+        server
+            .connect_with(RemoteOptions {
+                reconnect_initial: Duration::from_millis(50),
+                reconnect_max: Duration::from_millis(250),
+                ..RemoteOptions::default()
+            })
+            .await,
+    );
+    let post = TypeName::from(POST_TYPE);
+    let id = store
+        .create(&post, fields([("slug", s("kept"))]))
+        .await
+        .expect("create");
+
+    server.kill();
+    let extended = format!(
+        "{}\ntype Intruder {{ name: String }}\n",
+        ferropress_schema_sdl::schema_sdl()
+    );
+    server.write_schema(&extended);
+    server.start_again();
+
+    let differs = |e: &CoreError| matches!(e, CoreError::Store(m) if m.contains("differs") && m.contains("Intruder"));
+    let err = store.get(&post, id).await.expect_err("a changed schema");
+    assert!(differs(&err), "{err:?}");
+    let sync = Arc::clone(&store);
+    let err = tokio::task::spawn_blocking(move || sync.lookup_published_slug("kept"))
+        .await
+        .expect("sync port")
+        .expect_err("a changed schema on the sync port too");
+    assert!(differs(&err), "{err:?}");
 }
 
 /// The request path rides out a restart: reads and writes issued (async and
