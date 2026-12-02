@@ -137,9 +137,11 @@ fn vector_search_is_refused_promptly() {
 /// Set on the child [`vector_search_is_refused_promptly`] spawns.
 const REFUSAL_CHILD_ENV: &str = "FERROPRESS_CONFORMANCE_REFUSAL_CHILD";
 
-/// The child half of [`vector_search_is_refused_promptly`]: three searches, each
-/// refused with `Unavailable` (repeated, so a refusal that leaves a stuck thread
-/// per call shows). Ignored so a plain run skips it; run directly with
+/// The child half of [`vector_search_is_refused_promptly`]: a create and update
+/// of a vectorized type, then three searches, each refused with `Unavailable`
+/// (repeated, so a refusal that leaves a stuck thread per call shows). The
+/// writes make the pin cover an embed worker too: one that took embed jobs
+/// would hang in ort and keep this child from exiting before its deadline. Ignored so a plain run skips it; run directly with
 /// `--ignored` and without the env var it does nothing.
 #[test]
 #[ignore = "run in a child process by vector_search_is_refused_promptly"]
@@ -154,6 +156,7 @@ fn vector_search_refusal_child() {
         .expect("runtime");
     runtime.block_on(async {
         let (_dir, store) = open();
+        crud::create_get_update_round_trip(store.as_ref()).await;
         for _ in 0..3 {
             match store.vector_search(vector::query("fox", 3)).await {
                 Err(CoreError::Unavailable(reason)) => {

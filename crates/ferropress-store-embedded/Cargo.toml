@@ -3,7 +3,7 @@ name = "ferropress-store-embedded"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The embedded rhypedb adapter: the ONLY crate that depends on rhypedb-engine. Implements the RhypeStore port over an in-process Database + Vectorizer."
+description = "The embedded rhypedb adapter: the ONLY crate that depends on rhypedb-engine. Implements the RhypeStore port over an in-process Database (semantic search refused: no in-process embedding)."
 
 [lints]
 workspace = true
@@ -14,7 +14,8 @@ ferropress-schema-sdl = { workspace = true }
 
 # rhypedb UPSTREAM (git, pinned rev via [workspace.dependencies]). engine +
 # subscribe carry default-features=false + onnx-dynamic so the build is offline
-# and ONNX is dlopen'd at runtime. This is the single rhypedb-engine edge in the
+# and needs no ONNX library; this store never calls into it (it builds no
+# vectorizer, see the crate docs). This is the single rhypedb-engine edge in the
 # whole workspace.
 rhypedb-engine = { workspace = true }
 rhypedb-schema = { workspace = true }
