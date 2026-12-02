@@ -1,4 +1,4 @@
-//! HMAC-SHA256 stateless session tokens.
+//! HMAC-SHA256 signed session tokens, revocable through the user's stored session generation.
 //!
 //! A token is `base64url(payload_json) "." base64url(hmac_sha256(key, payload))`.
 //! The payload ([`SessionClaims`]) carries the user id, the user's session

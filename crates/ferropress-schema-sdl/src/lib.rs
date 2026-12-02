@@ -36,8 +36,11 @@
 //! but `User` carries `password_reset_token` (@indexed) + `password_reset_expires`
 //! for the reset flow, and `session_gen` (u64), which every session token
 //! carries and the server compares on each request so logout and a password
-//! change can revoke the stateless tokens (a row without it reads as 0, so the
-//! additive open-time reconcile is the whole migration). A `Comment` attaches to EITHER a `Post` OR a `Page`: it
+//! change can revoke the stateless tokens (a row without it reads as 0; the
+//! embedded store's additive open-time reconcile adds the field, while a remote
+//! rhypedb server, whose schema must match exactly, needs `session_gen` added to
+//! its schema before this build connects). A `Comment` attaches to EITHER a
+//! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
 //!

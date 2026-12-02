@@ -11,8 +11,10 @@
 //! # Values
 //!
 //! A user row written before this field existed has no `session_gen`; it reads as
-//! `0` ([`session_gen`]). The schema change is additive (the store's open-time
-//! reconcile adds the column), so no backfill is needed.
+//! `0` ([`session_gen`]). The schema change is additive, so no backfill is
+//! needed: the embedded store's open-time reconcile adds the field, and a remote
+//! rhypedb server (exact schema match, see `ferropress-store-remote`'s
+//! `schema_check`) must have `session_gen` added to its schema before upgrading.
 //!
 //! A new generation is a fresh random non-zero value that differs from the current
 //! one, not `current + 1`. The store port has no compare-and-swap, so two
