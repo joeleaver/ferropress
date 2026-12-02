@@ -1,18 +1,18 @@
 //! The conformance suite against the embedded adapter, plus the embedded
 //! store's own pins (a top-level JSON null round-trips).
 //!
-//! Vector search has no embedded case: the embedded store does not embed new
-//! content yet. The pinned rhypedb has the hook for it
-//! (`Database::attach_vectorizer`, rhypedb#69: the engine enqueues an embedding
-//! job on every committed write), but the store does not attach its vectorizer:
-//! with no ONNX runtime loadable, the embed worker deadlocks re-entrantly inside
-//! ort (rhypedb#70), and there is no way yet to tell whether one is loadable
-//! without calling into ort. Real vector search is covered against the server
-//! in `remote.rs`.
+//! Vector search has no shared case here: the embedded store refuses it (it
+//! builds no vectorizer, because in-process embedding can hang on a missing
+//! ONNX runtime, rhypedb#70). The pin below holds it to refusing promptly.
+//! Real vector search is covered against the server in `remote.rs`.
 
+use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports};
+use ferropress_core::error::CoreError;
+use ferropress_core::store::RhypeStore;
+use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, vector};
 use ferropress_store_embedded::EmbeddedStore;
 
 fn open() -> (tempfile::TempDir, Arc<EmbeddedStore>) {
@@ -84,4 +84,86 @@ async fn json_null_round_trips() {
         got.expect("write"),
         ferropress_core::value::Value::Json(serde_json::Value::Null)
     );
+}
+
+/// Semantic search on the embedded store is refused with `Unavailable` at once,
+/// never a hang: a query that embedded its text in-process deadlocked inside
+/// ort when no ONNX runtime was loadable (rhypedb#70), so the request never
+/// answered.
+///
+/// The searches run in a child process (this test binary, re-run on
+/// [`vector_search_refusal_child`]) that is killed at a deadline. A hung search
+/// cannot be failed in-process: it pins a blocking thread that a runtime's drop
+/// waits on, and the stuck ort thread also blocks the process's exit, so an
+/// in-process deadline would turn the failure into a hang of the test binary.
+#[test]
+fn vector_search_is_refused_promptly() {
+    let exe = std::env::current_exe().expect("this test binary's path");
+    let mut child = Command::new(exe)
+        .args([
+            "vector_search_refusal_child",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(REFUSAL_CHILD_ENV, "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn the search child");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if child.try_wait().expect("poll the search child").is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            child.kill().expect("kill the hung search child");
+            child.wait().expect("reap the search child");
+            panic!("vector_search hung: the child did not answer within 30s");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().expect("search child output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "the search child failed ({}):\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Set on the child [`vector_search_is_refused_promptly`] spawns.
+const REFUSAL_CHILD_ENV: &str = "FERROPRESS_CONFORMANCE_REFUSAL_CHILD";
+
+/// The child half of [`vector_search_is_refused_promptly`]: a create and update
+/// of a vectorized type, then three searches, each refused with `Unavailable`
+/// (repeated, so a refusal that leaves a stuck thread per call shows). The
+/// writes make the pin cover an embed worker too: one that took embed jobs
+/// would hang in ort and keep this child from exiting before its deadline. Ignored so a plain run skips it; run directly with
+/// `--ignored` and without the env var it does nothing.
+#[test]
+#[ignore = "run in a child process by vector_search_is_refused_promptly"]
+fn vector_search_refusal_child() {
+    if std::env::var_os(REFUSAL_CHILD_ENV).is_none() {
+        return;
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let (_dir, store) = open();
+        crud::create_get_update_round_trip(store.as_ref()).await;
+        for _ in 0..3 {
+            match store.vector_search(vector::query("fox", 3)).await {
+                Err(CoreError::Unavailable(reason)) => {
+                    assert!(reason.contains("semantic search is off"), "{reason}");
+                }
+                other => panic!("expected Unavailable, got {other:?}"),
+            }
+        }
+    });
 }

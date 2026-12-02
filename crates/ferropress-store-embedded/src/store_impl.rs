@@ -35,6 +35,12 @@ use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use crate::{AdapterError, EmbeddedStore, convert};
 
+/// Why the embedded store refuses semantic search. It reaches the operator's log
+/// (the search island answers 503 and logs the cause), so it says what to do.
+pub(crate) const SEMANTIC_SEARCH_OFF: &str = "semantic search is off on the embedded store: \
+     embedding in-process can hang on a missing ONNX runtime (rhypedb#70), so this store \
+     embeds nothing; run with `--store remote` against a rhypedb-server for semantic search";
+
 /// Flatten the two failure layers of a `spawn_blocking` over an engine verb:
 /// the outer `JoinError` (task panicked / was cancelled) and the inner
 /// `EngineError`. Both collapse into the appropriate `CoreError` — engine errors
@@ -371,41 +377,10 @@ impl RhypeStore for EmbeddedStore {
         Ok(objs.into_iter().map(convert::from_db_object).collect())
     }
 
-    async fn vector_search(&self, query: VectorQuery) -> CoreResult<Vec<ScoredId>> {
-        let vectorizer = Arc::clone(self.vectorizer());
-        let type_name = query.type_name.as_str().to_owned();
-        let vector_field = query.vector_field;
-        let query_text = query.query_text;
-        let k = query.k;
-        let ef = query.ef;
-        let exact_rescore = query.exact_rescore;
-        // Owned `Option<HashSet<u64>>`; `search_text` wants `Option<&HashSet<u64>>`,
-        // so the closure lends it with `.as_ref()`.
-        let restrict = convert::to_restrict_set(query.restrict);
-
-        let hits = join(
-            tokio::task::spawn_blocking(move || {
-                vectorizer.search_text(
-                    &type_name,
-                    &vector_field,
-                    &query_text,
-                    k,
-                    ef,
-                    exact_rescore,
-                    restrict.as_ref(),
-                )
-            })
-            .await,
-        )?;
-
-        Ok(hits
-            .into_iter()
-            .map(|hit| ScoredId {
-                id: ObjectId(hit.object_id),
-                distance: hit.distance,
-                rerank_score: hit.rerank_score,
-            })
-            .collect())
+    /// Refused at once, without touching the ONNX runtime: this store has no
+    /// vectorizer (see the crate docs and [`SEMANTIC_SEARCH_OFF`]).
+    async fn vector_search(&self, _query: VectorQuery) -> CoreResult<Vec<ScoredId>> {
+        Err(CoreError::Unavailable(SEMANTIC_SEARCH_OFF.to_owned()))
     }
 
     async fn subscribe(

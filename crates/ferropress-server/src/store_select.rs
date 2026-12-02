@@ -65,6 +65,10 @@ pub async fn select_store(args: &StoreArgs) -> Result<SelectedStore> {
             }
             let store = EmbeddedStore::open(&data_dir)
                 .with_context(|| format!("opening embedded store at {}", data_dir.display()))?;
+            tracing::warn!(
+                "semantic search is off on the embedded store (it embeds nothing; \
+                 /api/search answers 503); use --store remote for semantic search"
+            );
             Ok(SelectedStore::from_concrete(Arc::new(store)))
         }
         StoreSelection::Remote {

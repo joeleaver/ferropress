@@ -78,9 +78,10 @@ fn map_engine_error(err: EngineError) -> CoreError {
         EngineError::UniqueViolation {
             type_name, field, ..
         } => CoreError::UniqueViolation { type_name, field },
-        // The embedding model is missing or still loading: semantic search
-        // cannot run right now, which is a backend availability state, not a
-        // data fault (a retry can succeed once the model loads).
+        // The embedding model is missing or still loading. This store never
+        // embeds (it refuses semantic search before reaching the engine), so the
+        // engine should not raise it here; if it ever does, it is an
+        // availability state, not a data fault.
         EngineError::ModelUnavailable(msg) => CoreError::Unavailable(msg),
         // Everything else: keep the message, drop the type.
         other => CoreError::Store(other.to_string()),
