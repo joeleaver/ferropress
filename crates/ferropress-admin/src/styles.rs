@@ -150,13 +150,6 @@ const ADMIN_CSS: &str = r#"
 /* ── MASTHEAD ─────────────────────────────────────────────────────── */
 .masthead { background: var(--ink); color: #E7E8E2; border-bottom: 1px solid #000; }
 .masthead__bar {
-  /* C16/SF14(b): this row now carries an eighth item ("Categories", added
-     alongside "Menus" in Inc-3) for an Administrator, on top of the
-     brand/separator/location text — `flex-wrap` (a `min-height`, not a fixed
-     `height`, so a wrapped second line can actually grow the bar rather than
-     being clipped by it) is the fix SF14(b) already called for and flagged as
-     overdue; `row-gap` gives a wrapped second line the same breathing room
-     `gap` already gives items along one line. */
   display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; row-gap: .5rem;
   padding: .5rem 1.25rem; min-height: 52px; max-width: 68rem; margin: 0 auto;
 }
@@ -174,6 +167,23 @@ const ADMIN_CSS: &str = r#"
 }
 .masthead .btn--quiet { color: #A9ADB2; }
 .masthead .btn--quiet:hover { color: #fff; }
+
+/* ── ADMIN NAV (every signed-in view, above the screen's own masthead) ── */
+.adminnav { background: #111316; color: #E7E8E2; border-bottom: 1px solid #000; }
+.adminnav__bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; row-gap: .25rem;
+  padding: 0 1.25rem; min-height: 48px; max-width: 68rem; margin: 0 auto;
+}
+.adminnav__entries { display: flex; flex-wrap: wrap; align-items: stretch; gap: .15rem; align-self: stretch; }
+.adminnav__item {
+  background: transparent; border: 0; border-bottom: 2px solid transparent; border-top: 2px solid transparent;
+  color: #A9ADB2; font: inherit; font-size: .88rem; padding: 0 .6rem; cursor: pointer;
+}
+.adminnav__item:hover { color: #fff; }
+.adminnav__item:focus-visible { outline: 2px solid var(--minium); outline-offset: -2px; }
+.adminnav__item.is-active { color: #fff; border-bottom-color: var(--minium); font-weight: 600; }
+.adminnav .btn--quiet { color: #A9ADB2; }
+.adminnav .btn--quiet:hover { color: #fff; }
 
 .wrap { max-width: 68rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 
