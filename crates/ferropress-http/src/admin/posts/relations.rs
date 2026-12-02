@@ -8,9 +8,10 @@ use ferropress_core::query::Edge;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
 use ferropress_core::{CoreError, MEDIA_TYPE, POST_TYPE, media_url};
 
-use super::super::{AdminError, AuthedUser, str_field};
+use super::super::{AdminError, AuthedUser};
 use super::{FeaturedMediaDto, effective_time};
 use crate::AppState;
+use crate::fields::str_field;
 
 /// The `Post.featured_media` relation edge for `post_id` (a to-one link to a `Media`).
 pub(super) fn featured_edge(post_id: ObjectId) -> Edge {

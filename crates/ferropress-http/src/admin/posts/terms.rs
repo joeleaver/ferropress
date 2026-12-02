@@ -8,9 +8,10 @@ use ferropress_core::query::Edge;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{CoreError, POST_TYPE, TAXONOMY_TYPE, TERM_TYPE};
 
-use super::super::{AdminError, OnField, content_ops, str_field, terms as term_ops};
+use super::super::{AdminError, OnField, content_ops, terms as term_ops};
 use super::{NewTermRequest, TermRefDto};
 use crate::AppState;
+use crate::fields::str_field;
 
 // ---- term assignment (the Post.terms M:N membership) ------------------------
 

@@ -5,9 +5,10 @@ use ferropress_core::query::Edge;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName};
 use ferropress_core::{CoreError, MEDIA_TYPE, PAGE_TYPE, media_url};
 
-use super::super::{AdminError, AuthedUser, str_field};
+use super::super::{AdminError, AuthedUser};
 use super::FeaturedMediaDto;
 use crate::AppState;
+use crate::fields::str_field;
 
 // ---- Page-bound edge + featured/author helpers (mirror posts, Page-typed) --
 

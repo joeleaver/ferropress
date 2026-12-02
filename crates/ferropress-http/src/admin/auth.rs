@@ -14,8 +14,9 @@ use ferropress_core::query::{Compare, FilterSpec};
 use ferropress_core::role::Role;
 use ferropress_core::value::{TypeName, Value, now_millis};
 
-use super::{AdminError, AdminJson, AuthedUser, str_field};
+use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
+use crate::fields::str_field;
 
 /// Credentials POSTed to `/admin/api/login`.
 #[derive(Deserialize)]

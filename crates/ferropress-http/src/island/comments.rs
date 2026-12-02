@@ -42,7 +42,8 @@ use ferropress_core::value::{
 use ferropress_core::{COMMENT_TYPE, CommentStatus, PAGE_TYPE, POST_TYPE};
 
 use crate::AppState;
-use crate::island::{ApiError, ApiJson, ApiQuery, datetime_field, status_is, string_field};
+use crate::fields::{datetime_field, str_field};
+use crate::island::{ApiError, ApiJson, ApiQuery, status_is};
 
 /// Defensive field-length caps — the POST endpoint is public and unauthenticated.
 const MAX_BODY_LEN: usize = 10_000;
@@ -216,12 +217,12 @@ pub async fn list(
                 .filter(|pid| approved_set.contains(pid));
             CommentDto {
                 id: obj.id.0,
-                author_name: string_field(&obj, "author_name").unwrap_or_default(),
-                author_url: string_field(&obj, "author_url").filter(|s| !s.is_empty()),
+                author_name: str_field(&obj, "author_name").unwrap_or_default(),
+                author_url: str_field(&obj, "author_url").filter(|s| !s.is_empty()),
                 // Prefer the plain `body`; fall back to the derived `plaintext`.
-                body: string_field(&obj, "body")
+                body: str_field(&obj, "body")
                     .filter(|s| !s.is_empty())
-                    .or_else(|| string_field(&obj, "plaintext"))
+                    .or_else(|| str_field(&obj, "plaintext"))
                     .unwrap_or_default(),
                 // Stored as epoch-millis; the public contract is RFC3339 UTC.
                 created_at: datetime_field(&obj, "created_at")

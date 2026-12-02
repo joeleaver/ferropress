@@ -32,11 +32,9 @@ use ferropress_serve::templates::page_templates;
 use super::posts::{
     FeaturedMediaDto, effective_time, ensure_media_exists, initial_status, parse_status,
 };
-use super::{
-    AdminError, AdminJson, AuthedUser, OnField, content_ops, i32_field, json_field, str_field,
-    terms as term_ops,
-};
+use super::{AdminError, AdminJson, AuthedUser, OnField, content_ops, terms as term_ops};
 use crate::AppState;
+use crate::fields::{i32_field, json_field, str_field};
 
 mod hierarchy;
 mod relations;

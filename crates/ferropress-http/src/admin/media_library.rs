@@ -39,8 +39,9 @@ use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use super::media::MAX_ALT_BYTES;
 use super::media_usage::{MediaUse, describe, usage_of};
-use super::{AdminError, AdminJson, AuthedUser, datetime_field, str_field};
+use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
+use crate::fields::{datetime_field, str_field};
 
 /// Items per page when the client doesn't say.
 pub const DEFAULT_PER_PAGE: usize = 40;
