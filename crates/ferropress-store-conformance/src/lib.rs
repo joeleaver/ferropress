@@ -17,6 +17,7 @@
 
 pub mod cases;
 pub mod proxy;
+pub mod remote_feed;
 pub mod server;
 
 use std::time::Duration;

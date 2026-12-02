@@ -38,12 +38,18 @@
 //! (rhypedb#66, on the embedded engine too) — the admin writers already end
 //! every link mutation with a settling Update of the object (the
 //! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
-//! this adapter relies on nothing beyond that.
+//! this adapter relies on nothing beyond that; subscriptions carry no keepalive
+//! (rhypedb#71), so each change feed proves its own subscription live with a
+//! heartbeat it writes and must receive back (the `canary` module), using the
+//! schema's `FeedHeartbeat` type.
 
+mod canary;
 mod conn;
 mod content_ports;
 mod convert;
 mod error;
+mod feed_filter;
+mod heartbeat;
 mod literal;
 mod query;
 mod reconnect;
@@ -84,14 +90,24 @@ pub struct RemoteOptions {
     /// restarting under a running app) before failing `Unavailable`. The change
     /// feed has no such bound: it redials for as long as the store lives.
     pub reconnect_deadline: Duration,
-    /// How often the change feed checks that the server still answers while
-    /// its subscription is quiet. A subscription carries no keepalive at the
-    /// pinned rhypedb rev (rhypedb#71), so without this a half-open connection
-    /// would leave the feed waiting forever.
-    pub liveness_interval: Duration,
-    /// How long one liveness check may take before the feed treats the server
-    /// as gone: it then resubscribes and emits `Resync`.
-    pub liveness_timeout: Duration,
+    /// How often each change feed runs its end-to-end canary (see the
+    /// `subscribe` module docs): it rewrites its heartbeat row and requires the
+    /// change event to arrive on its own subscription. Keep it below the idle
+    /// timeout of every NAT or load balancer on the path to the server (an AWS
+    /// NLB drops idle flows after 350s): the heartbeat event is also what keeps
+    /// an otherwise quiet subscription flow from being reaped. A redial on the
+    /// request side runs a canary round at once as well.
+    pub canary_interval: Duration,
+    /// How long a written heartbeat's change event may take to arrive on the
+    /// subscription. Past it the subscription is presumed cut off: the feed
+    /// resubscribes and emits `Resync`.
+    pub canary_timeout: Duration,
+    /// Heartbeat rows not rewritten for this long belong to feeds that are gone
+    /// (their process died without deleting its row); each canary round deletes
+    /// them. Must exceed `canary_interval + canary_timeout`, with room for clock
+    /// skew between instances: a live feed's row deleted by mistake is only
+    /// recreated, but each mistake costs a round trip.
+    pub canary_stale_after: Duration,
 }
 
 impl Default for RemoteOptions {
@@ -104,9 +120,32 @@ impl Default for RemoteOptions {
             reconnect_initial: Duration::from_millis(100),
             reconnect_max: Duration::from_secs(5),
             reconnect_deadline: Duration::from_secs(30),
-            liveness_interval: Duration::from_secs(10),
-            liveness_timeout: Duration::from_secs(10),
+            canary_interval: Duration::from_secs(60),
+            canary_timeout: Duration::from_secs(10),
+            canary_stale_after: Duration::from_secs(600),
         }
+    }
+}
+
+impl RemoteOptions {
+    /// Refuse settings the change feed cannot run with: a zero canary period
+    /// would spin, and a stale-row bound that does not outlast one canary round
+    /// would delete live feeds' heartbeats.
+    fn validate(&self) -> Result<()> {
+        if self.canary_interval.is_zero() || self.canary_timeout.is_zero() {
+            return Err(CoreError::Validation(
+                "RemoteOptions: canary_interval and canary_timeout must be non-zero".to_owned(),
+            ));
+        }
+        let round = self.canary_interval + self.canary_timeout;
+        if self.canary_stale_after <= round {
+            return Err(CoreError::Validation(format!(
+                "RemoteOptions: canary_stale_after ({:?}) must exceed canary_interval + \
+                 canary_timeout ({round:?})",
+                self.canary_stale_after
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -130,7 +169,11 @@ impl RemoteStore {
     /// [`RemoteOptions::connect_deadline`]; after that this fails with
     /// `CoreError::Unavailable` naming the address and the last error. A schema
     /// mismatch fails immediately with a per-type, per-field diff.
+    ///
+    /// Options that cannot work (see [`RemoteOptions::canary_stale_after`]) fail
+    /// with `CoreError::Validation` before anything is dialled.
     pub async fn connect(addr: &str, http_base: &str, opts: RemoteOptions) -> Result<Self> {
+        opts.validate()?;
         let deadline = Instant::now() + opts.connect_deadline;
         let first = dial_until(addr, &opts, deadline).await?;
         let left = deadline.saturating_duration_since(Instant::now());

@@ -8,7 +8,10 @@
 //! without a FIN or RST.
 //!
 //! [`black_hole_existing`](BlackHoleProxy::black_hole_existing) black-holes
-//! every connection open now, for good. [`set_black_hole_new`](BlackHoleProxy::set_black_hole_new)
+//! every connection open now, for good, and
+//! [`black_hole_connection`](BlackHoleProxy::black_hole_connection) just one of
+//! them (numbered in accept order; see
+//! [`connection_count`](BlackHoleProxy::connection_count)). [`set_black_hole_new`](BlackHoleProxy::set_black_hole_new)
 //! decides whether connections accepted from then on are black-holed from the
 //! start (a whole path gone dark) or forwarded (the path healed).
 
@@ -63,6 +66,29 @@ impl BlackHoleProxy {
         for flag in self.lock().iter() {
             flag.store(true, Ordering::SeqCst);
         }
+    }
+
+    /// How many connections the proxy has accepted so far. Connections are
+    /// numbered from 0 in the order they were accepted.
+    pub fn connection_count(&self) -> usize {
+        self.lock().len()
+    }
+
+    /// Black-hole the connection numbered `index`, for good, leaving every
+    /// other connection alone: one flow dropped by a middlebox while the path
+    /// itself still works.
+    ///
+    /// # Panics
+    /// If no connection with that number has been accepted.
+    pub fn black_hole_connection(&self, index: usize) {
+        let connections = self.lock();
+        let Some(flag) = connections.get(index) else {
+            panic!(
+                "the proxy has accepted {} connections; there is no number {index}",
+                connections.len()
+            );
+        };
+        flag.store(true, Ordering::SeqCst);
     }
 
     /// Whether connections accepted from now on are black-holed from the start.

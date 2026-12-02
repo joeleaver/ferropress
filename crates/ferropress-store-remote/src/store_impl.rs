@@ -17,13 +17,13 @@ use crate::retry::Idempotency;
 use crate::{RemoteStore, query, subscribe};
 
 /// The single object a `get`/`create`/`update` answers with.
-fn single(what: &str, r: QueryResult) -> Result<Object> {
+pub(crate) fn single(what: &str, r: QueryResult) -> Result<Object> {
     one_object(what, r).map(from_wire_object)
 }
 
 /// The objects a list query answers with (`Single` counts as a list of one:
 /// a to-one traversal may answer either way).
-fn objects(what: &str, r: QueryResult) -> Result<Vec<Object>> {
+pub(crate) fn objects(what: &str, r: QueryResult) -> Result<Vec<Object>> {
     match r {
         QueryResult::Objects(v) => Ok(v.into_iter().map(from_wire_object).collect()),
         QueryResult::Single(o) => Ok(vec![from_wire_object(o)]),
@@ -32,7 +32,7 @@ fn objects(what: &str, r: QueryResult) -> Result<Vec<Object>> {
 }
 
 /// A void write (`delete`, `link`, `unlink`).
-fn done(what: &str, r: QueryResult) -> Result<()> {
+pub(crate) fn done(what: &str, r: QueryResult) -> Result<()> {
     match r {
         QueryResult::Done => Ok(()),
         other => Err(shape_error(what, &other)),

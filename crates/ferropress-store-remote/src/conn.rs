@@ -22,13 +22,13 @@
 //!     leaves the outcome genuinely unknown;
 //!   * every transport failure is reported to [`Reconnect`], and every dial
 //!     passes its check before the new connection is used: after a failure,
-//!     the schema is verified again and the change feed is told to resync;
+//!     the schema is verified again and each change feed runs a canary round
+//!     (which resyncs only if the feed's subscription no longer delivers);
 //!   * each connection remembers the [`Reconnect`] generation it was dialled
 //!     in. Once a later recovery has happened (anywhere: a request, the feed),
 //!     an idle connection from before it is retired unused, as it may lead to
-//!     the server that went away. Using it would only fail, count as a new
-//!     transport failure and make the feed resync a second time for one
-//!     outage.
+//!     the server that went away. Using it would only fail and count as a new
+//!     transport failure, costing another schema check for one outage.
 
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
@@ -190,7 +190,7 @@ impl AsyncPool {
 
     /// Dial a fresh standalone client, checked like a pooled one (the
     /// subscription task uses one per subscribe, as rhypedb dedicates a
-    /// connection to each subscription, and one for its liveness probe).
+    /// connection to each subscription).
     pub(crate) async fn dial(&self) -> Result<AsyncClient> {
         match self.dial_tagged().await {
             Ok(conn) => Ok(conn.client),

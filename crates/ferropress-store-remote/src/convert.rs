@@ -1,9 +1,9 @@
 //! Translation between rhypedb's wire types and core's. Nothing here is
 //! re-exported: rhypedb types stop at this crate's boundary.
 
-use ferropress_core::query::{Change, ChangeKind, SubscribeFilter};
+use ferropress_core::query::{Change, ChangeKind};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
-use rhypedb_client::{ChangeKind as WireChangeKind, ChangeNotification, SubscriptionFilter};
+use rhypedb_client::{ChangeKind as WireChangeKind, ChangeNotification};
 use rhypedb_wire::object::{Object as WireObject, Value as WireValue};
 
 /// Wire value -> core value. Total and 1:1 (core mirrors rhypedb's runtime
@@ -37,25 +37,6 @@ pub(crate) fn from_wire_object(mut obj: WireObject) -> Object {
             .into_iter()
             .map(|(k, v)| (k, from_wire_value(v)))
             .collect::<FieldMap>(),
-    }
-}
-
-/// core filter -> wire filter. `exclude_origin` is carried too: the client
-/// applies it on receipt (the wire filter itself has no origin field).
-pub(crate) fn to_subscription_filter(filter: SubscribeFilter) -> SubscriptionFilter {
-    SubscriptionFilter {
-        type_name: filter.type_name.map(|TypeName(s)| s),
-        object_id: filter.object_id.map(|ObjectId(n)| n),
-        kinds: filter
-            .kinds
-            .into_iter()
-            .map(|k| match k {
-                ChangeKind::Create => WireChangeKind::Create,
-                ChangeKind::Update => WireChangeKind::Update,
-                ChangeKind::Delete => WireChangeKind::Delete,
-            })
-            .collect(),
-        exclude_origin: filter.exclude_origin,
     }
 }
 

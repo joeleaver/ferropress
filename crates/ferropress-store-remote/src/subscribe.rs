@@ -7,42 +7,45 @@
 //! task that owns the rhypedb subscription and forwards into the returned
 //! stream:
 //!
-//!   * a change becomes [`FeedEvent::Change`] (`exclude_origin` is applied by the
-//!     client on receipt; the wire filter carries the rest);
+//!   * a change becomes [`FeedEvent::Change`] if the consumer's filter admits
+//!     it. The wire subscription is unfiltered and the consumer's filter
+//!     (`exclude_origin` included) is applied on receipt
+//!     ([`crate::feed_filter`]), because the canary below needs its heartbeat
+//!     events whatever the consumer subscribed to;
+//!   * a heartbeat event (any feed's, from any instance) is never forwarded:
+//!     this feed's own beats are reported to its canary, the rest dropped;
 //!   * the server's `Lagged` notice (its per-subscription buffer overflowed)
 //!     becomes [`FeedEvent::Resync`];
 //!   * an undecodable event (the connection's framing is intact, one event was
 //!     lost) becomes `Resync`;
-//!   * the subscription is LOST when its connection errors or ends, when the
-//!     liveness probe fails, or when the request side redialled after a
-//!     transport failure (see [`crate::reconnect`]). The task then drops the
-//!     subscription, redials with exponential backoff (bounded per step by
-//!     [`RemoteOptions::reconnect_max`]), resubscribes, and emits `Resync`:
-//!     events committed meanwhile were missed.
+//!   * the subscription is LOST when its connection errors or ends, or when the
+//!     canary fails. The task then drops the subscription, redials with
+//!     exponential backoff, resubscribes, and emits `Resync`: events committed
+//!     meanwhile were missed.
 //!
-//! **Liveness.** A subscription is silent while nothing matches its filter, and
-//! at the pinned rhypedb rev it has no keepalive or heartbeat (rhypedb#71), so
-//! a half-open connection (the server or a middlebox gone without a FIN or
-//! RST) would otherwise leave the feed waiting forever. Alongside the
-//! subscription the task keeps a probe connection to the same server and pings
-//! it every [`RemoteOptions::liveness_interval`]; a ping that fails or takes
-//! longer than [`RemoteOptions::liveness_timeout`] loses the subscription. The
-//! probe checks the server and the path to it, not the subscription's own
-//! socket (which the client does not expose). A subscription cut off while
-//! fresh connections to its server still work is caught only when a request on
-//! the pool meets a connection cut off the same way (the redial signal above);
-//! closing that last gap needs a protocol keepalive. Subscribing is bounded
-//! too (by `connect_timeout + request_timeout`), since the client reads the
-//! subscribe acknowledgement without a deadline.
+//! **Liveness** is proven end to end by the canary ([`crate::canary`]): a
+//! heartbeat written over the request pool must arrive on THIS subscription in
+//! time. That catches a subscription cut off silently (a middlebox dropping its
+//! idle flow, a peer gone without a FIN or RST) even while every other
+//! connection to the server works, and its traffic keeps the flow from idling.
+//!
+//! **Backoff.** The redial delay doubles from
+//! [`RemoteOptions::reconnect_initial`] up to [`RemoteOptions::reconnect_max`]
+//! and is NOT reset by a successful resubscribe, only by a canary round passing
+//! on the new subscription. A server that accepts subscriptions and drops them
+//! at once therefore meets a growing delay, not a tight subscribe/`Resync`
+//! loop. Subscribing is bounded too (by `connect_timeout + request_timeout`),
+//! since the client reads the subscribe acknowledgement without a deadline.
 //!
 //! The task ends only when the consumer drops the stream or the store is
-//! dropped (the store's `alive` channel closes), which ends the stream.
+//! dropped (the store's `alive` channel closes), which ends the stream; it then
+//! deletes its heartbeat row.
 //!
+//! [`RemoteOptions::reconnect_initial`]: crate::RemoteOptions::reconnect_initial
 //! [`RemoteOptions::reconnect_max`]: crate::RemoteOptions::reconnect_max
-//! [`RemoteOptions::liveness_interval`]: crate::RemoteOptions::liveness_interval
-//! [`RemoteOptions::liveness_timeout`]: crate::RemoteOptions::liveness_timeout
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_core::stream::BoxStream;
@@ -52,8 +55,11 @@ use tokio::sync::{mpsc, watch};
 use ferropress_core::error::{CoreError, Result};
 use ferropress_core::query::{FeedEvent, SubscribeFilter};
 
+use crate::canary;
 use crate::conn::AsyncPool;
-use crate::convert::{from_notification, to_subscription_filter};
+use crate::convert::from_notification;
+use crate::feed_filter::ConsumerFilter;
+use crate::heartbeat::{self, Heartbeat};
 use crate::{RemoteOptions, RemoteStore};
 
 /// Open a subscription and return its never-ending (while the store lives)
@@ -65,41 +71,40 @@ pub(crate) async fn open(
     store: &RemoteStore,
     filter: SubscribeFilter,
 ) -> Result<BoxStream<'static, FeedEvent>> {
-    let filter = to_subscription_filter(filter);
     let pool = Arc::clone(store.pool());
-    let mut redials = pool.reconnect().watch_generation();
-    let sub = subscribe_once(&pool, &filter, &store.opts, &mut redials).await?;
+    let sub = subscribe_once(&pool, &store.opts).await?;
     let (tx, rx) = mpsc::unbounded_channel();
+    let heartbeat = Heartbeat::new(Arc::clone(&pool));
+    let token = heartbeat.token().to_owned();
     let task = Feed {
         pool,
-        filter,
+        filter: ConsumerFilter::from(filter),
+        redial: RedialDelay::new(&store.opts),
         opts: store.opts.clone(),
         alive: store.alive.subscribe(),
-        redials,
+        heartbeat,
+        token,
+        delivered: watch::channel(0).0,
+        proven: AtomicBool::new(false),
         tx,
     };
     tokio::spawn(task.run(sub));
     Ok(Box::pin(Receiver(rx)))
 }
 
-/// Dial (passing the reconnect check), mark the current redial generation as
-/// seen, and subscribe, all within `connect_timeout + request_timeout`.
-async fn subscribe_once(
-    pool: &AsyncPool,
-    filter: &SubscriptionFilter,
-    opts: &RemoteOptions,
-    redials: &mut watch::Receiver<u64>,
-) -> Result<AsyncSubscription> {
+/// Dial (passing the reconnect check) and subscribe to every change, within
+/// `connect_timeout + request_timeout`.
+async fn subscribe_once(pool: &AsyncPool, opts: &RemoteOptions) -> Result<AsyncSubscription> {
     let bound = opts.connect_timeout + opts.request_timeout;
     let attempt = async {
         let client = pool.dial().await?;
-        // Redials before this point are covered by the subscription being
-        // made now; only later ones mean it may have been cut off.
-        redials.mark_unchanged();
-        client.subscribe(filter.clone()).await.map_err(|e| {
-            pool.reconnect().transport_failed();
-            crate::error::Failure::from_client(e).into_core(pool.addr())
-        })
+        client
+            .subscribe(SubscriptionFilter::all())
+            .await
+            .map_err(|e| {
+                pool.reconnect().transport_failed();
+                crate::error::Failure::from_client(e).into_core(pool.addr())
+            })
     };
     match tokio::time::timeout(bound, attempt).await {
         Ok(result) => result,
@@ -113,42 +118,55 @@ async fn subscribe_once(
     }
 }
 
-/// Ping the server on a dedicated probe connection every `interval`, each
-/// ping bounded by `timeout`. Returns only when a check fails, with why.
-async fn probe_until_dead(pool: Arc<AsyncPool>, opts: RemoteOptions) -> String {
-    let bound = opts.connect_timeout + opts.request_timeout;
-    let probe = match tokio::time::timeout(bound, pool.dial()).await {
-        Ok(Ok(client)) => client,
-        Ok(Err(e)) => return format!("the liveness probe could not connect: {e}"),
-        Err(_) => return format!("the liveness probe could not connect within {bound:?}"),
-    };
-    loop {
-        tokio::time::sleep(opts.liveness_interval).await;
-        match tokio::time::timeout(opts.liveness_timeout, probe.ping()).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                pool.reconnect().transport_failed();
-                return format!("the liveness ping failed: {e}");
-            }
-            Err(_) => {
-                pool.reconnect().transport_failed();
-                return format!(
-                    "the server did not answer a liveness ping within {:?}",
-                    opts.liveness_timeout
-                );
-            }
-        }
-    }
-}
-
 struct Feed {
     pool: Arc<AsyncPool>,
-    filter: SubscriptionFilter,
+    filter: ConsumerFilter,
     opts: RemoteOptions,
+    redial: RedialDelay,
     alive: watch::Receiver<()>,
-    /// The request side's redial generation ([`crate::reconnect`]).
-    redials: watch::Receiver<u64>,
+    heartbeat: Heartbeat,
+    /// `heartbeat`'s token, readable while the canary borrows `heartbeat`.
+    token: String,
+    /// The highest own beat the subscription delivered, for the canary.
+    delivered: watch::Sender<u64>,
+    /// Set when a canary round passes on the current subscription.
+    proven: AtomicBool,
     tx: mpsc::UnboundedSender<FeedEvent>,
+}
+
+/// The feed's redial delay (module docs, "Backoff"): doubling from `initial`
+/// up to `max`, carried over from one loss to the next, and restarted only
+/// after a subscription proved itself.
+struct RedialDelay {
+    next: Duration,
+    initial: Duration,
+    max: Duration,
+}
+
+impl RedialDelay {
+    fn new(opts: &RemoteOptions) -> Self {
+        Self {
+            next: opts.reconnect_initial,
+            initial: opts.reconnect_initial,
+            max: opts.reconnect_max,
+        }
+    }
+
+    /// A subscription was lost; `proven` says whether it had passed a canary
+    /// round. Only then does the delay start over.
+    fn lost(&mut self, proven: bool) {
+        if proven {
+            self.next = self.initial;
+        }
+    }
+
+    /// The delay before the next attempt. The one after it is twice as long
+    /// (capped at `max`), whether this attempt succeeds or not.
+    fn take(&mut self) -> Duration {
+        let delay = self.next;
+        self.next = (delay * 2).min(self.max);
+        delay
+    }
 }
 
 /// Why the inner read loop stopped.
@@ -163,7 +181,7 @@ impl Feed {
     async fn run(mut self, mut sub: AsyncSubscription) {
         loop {
             let reason = match self.pump(&mut sub).await {
-                Stop::Shutdown => return,
+                Stop::Shutdown => break,
                 Stop::Lost(reason) => reason,
             };
             tracing::warn!(addr = %self.pool.addr(), %reason, "change feed lost; reconnecting");
@@ -171,38 +189,37 @@ impl Feed {
             drop(sub);
             sub = match self.reconnect().await {
                 Some(s) => s,
-                None => return,
+                None => break,
             };
             let resync = FeedEvent::Resync {
                 reason: format!("change feed reconnected after: {reason}"),
             };
             if self.tx.send(resync).is_err() {
-                return;
+                break;
             }
         }
+        self.retire().await;
     }
 
     /// Forward events until the subscription is lost or we are shut down.
     ///
-    /// `next_event` is re-created on each turn of the loop but only dropped
-    /// unfinished when the loop ends: the liveness probe is one long-lived
-    /// future that completes only on failure, so no arm cancels a half-read
-    /// event and then reads on.
+    /// `next_event` is cancel-safe, and is re-created on each turn of the loop;
+    /// the canary is one long-lived future that completes only on failure, so
+    /// no arm cancels a half-done step and then carries on.
     async fn pump(&mut self, sub: &mut AsyncSubscription) -> Stop {
-        let probe = probe_until_dead(Arc::clone(&self.pool), self.opts.clone());
-        tokio::pin!(probe);
+        self.proven.store(false, Ordering::SeqCst);
+        let canary = canary::run_until_dead(
+            &mut self.heartbeat,
+            &self.opts,
+            self.delivered.subscribe(),
+            self.pool.reconnect().watch_generation(),
+            &self.proven,
+        );
+        tokio::pin!(canary);
         loop {
             let next = tokio::select! {
                 n = sub.next_event() => n,
-                reason = &mut probe => return Stop::Lost(reason),
-                changed = self.redials.changed() => return match changed {
-                    Ok(()) => Stop::Lost(
-                        "the request side redialled the server after a transport failure"
-                            .to_owned(),
-                    ),
-                    // The store (which owns the sender) is gone.
-                    Err(_) => Stop::Shutdown,
-                },
+                reason = &mut canary => return Stop::Lost(reason),
                 _ = self.alive.changed() => return Stop::Shutdown,
                 _ = self.tx.closed() => return Stop::Shutdown,
             };
@@ -213,25 +230,45 @@ impl Feed {
                     return Stop::Lost(reason);
                 }
             };
-            if self.tx.send(event).is_err() {
+            let forward = match event {
+                FeedEvent::Change(c) if heartbeat::is_heartbeat(&c) => {
+                    if let Some(beat) = heartbeat::own_beat(&c, &self.token) {
+                        self.delivered.send_if_modified(|seen| {
+                            let newer = beat > *seen;
+                            if newer {
+                                *seen = beat;
+                            }
+                            newer
+                        });
+                    }
+                    None
+                }
+                FeedEvent::Change(c) if !self.filter.admits(&c) => None,
+                other => Some(other),
+            };
+            if let Some(event) = forward
+                && self.tx.send(event).is_err()
+            {
                 return Stop::Shutdown;
             }
         }
     }
 
-    /// Redial and resubscribe with capped exponential backoff, forever, until it
-    /// works (`Some`) or we are shut down (`None`).
+    /// Redial and resubscribe, forever, until it works (`Some`) or we are shut
+    /// down (`None`). The delay carries over between losses (module docs,
+    /// "Backoff"): it restarts from `reconnect_initial` only if the lost
+    /// subscription had passed a canary round.
     async fn reconnect(&mut self) -> Option<AsyncSubscription> {
-        let mut delay: Duration = self.opts.reconnect_initial;
+        self.redial.lost(self.proven.load(Ordering::SeqCst));
         loop {
+            let delay = self.redial.take();
             tokio::select! {
                 _ = tokio::time::sleep(delay) => {}
                 _ = self.alive.changed() => return None,
                 _ = self.tx.closed() => return None,
             }
-            let attempt = subscribe_once(&self.pool, &self.filter, &self.opts, &mut self.redials);
             let result = tokio::select! {
-                r = attempt => r,
+                r = subscribe_once(&self.pool, &self.opts) => r,
                 _ = self.alive.changed() => return None,
                 _ = self.tx.closed() => return None,
             };
@@ -239,9 +276,22 @@ impl Feed {
                 Ok(sub) => return Some(sub),
                 Err(e) => {
                     tracing::warn!(addr = %self.pool.addr(), error = %e, ?delay, "change feed resubscribe failed");
-                    delay = (delay * 2).min(self.opts.reconnect_max);
                 }
             }
+        }
+    }
+
+    /// Delete the feed's heartbeat row on the way out, bounded like one
+    /// request. A row left behind (the server unreachable now) is swept later
+    /// by another feed's canary.
+    async fn retire(&mut self) {
+        let bound = self.opts.request_timeout;
+        match tokio::time::timeout(bound, self.heartbeat.retire()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "change feed: deleting its heartbeat row failed")
+            }
+            Err(_) => tracing::warn!(?bound, "change feed: deleting its heartbeat row timed out"),
         }
     }
 }
@@ -302,6 +352,51 @@ mod tests {
             classify(Err(ClientError::Deserialize("bad".into()))),
             Ok(FeedEvent::Resync { .. })
         ));
+    }
+
+    fn redial_delay() -> RedialDelay {
+        RedialDelay::new(&RemoteOptions {
+            reconnect_initial: Duration::from_millis(100),
+            reconnect_max: Duration::from_millis(800),
+            ..RemoteOptions::default()
+        })
+    }
+
+    /// A subscription lost again right after each successful resubscribe
+    /// (never proven by a canary round) keeps backing off, up to the cap,
+    /// rather than resubscribing and resyncing every `reconnect_initial`.
+    #[test]
+    fn rapid_repeated_losses_keep_backing_off() {
+        let mut delay = redial_delay();
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            delay.lost(false);
+            // The resubscribe succeeds at once, and is lost again.
+            seen.push(delay.take().as_millis());
+        }
+        assert_eq!(seen, [100, 200, 400, 800, 800]);
+    }
+
+    /// Failed resubscribe attempts within one outage back off too.
+    #[test]
+    fn failed_attempts_back_off() {
+        let mut delay = redial_delay();
+        delay.lost(false);
+        let seen: Vec<_> = (0..3).map(|_| delay.take().as_millis()).collect();
+        assert_eq!(seen, [100, 200, 400]);
+    }
+
+    /// Once a subscription has passed a canary round, its loss starts over
+    /// from the initial delay.
+    #[test]
+    fn a_proven_subscription_restarts_the_backoff() {
+        let mut delay = redial_delay();
+        delay.lost(false);
+        delay.take();
+        delay.lost(false);
+        assert_eq!(delay.take().as_millis(), 200);
+        delay.lost(true);
+        assert_eq!(delay.take().as_millis(), 100);
     }
 
     #[test]

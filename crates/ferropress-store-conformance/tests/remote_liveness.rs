@@ -1,150 +1,175 @@
-//! The remote change feed notices a half-open connection.
+//! The remote change feed notices a subscription that silently stopped
+//! delivering, and only that.
 //!
-//! A [`BlackHoleProxy`] sits between the store and a real `rhypedb-server`. It
-//! stops forwarding but keeps both sockets open, so no read or write ever
-//! errors and no EOF arrives: the subscription just goes quiet, exactly like a
-//! connection whose peer vanished. Without a liveness check, or a reaction to
-//! the request side redialling, the feed would wait on it forever and never
-//! report the writes it missed.
+//! A [`BlackHoleProxy`] sits between the store and a real `rhypedb-server`. A
+//! black-holed connection stops forwarding but keeps both sockets open, so no
+//! read or write ever errors and no EOF arrives: the flow just goes quiet,
+//! exactly like one a NAT or load balancer dropped for idling, or whose peer
+//! vanished. The feed's end-to-end canary must catch it; a request-side redial
+//! must not, by itself, make the feed resync.
 //!
-//! Writes during the outage go through a second store connected directly to
-//! the server, so they commit while the proxied feed cannot see them.
+//! Writes another instance makes go through a second store connected directly
+//! to the server, so they commit while the proxied feed cannot see them.
 //!
 //! Runs only with the `remote` feature (see `remote.rs`).
 #![cfg(feature = "remote")]
 
 use std::time::Duration;
 
-use futures_util::stream::BoxStream;
-
 use ferropress_core::POST_TYPE;
-use ferropress_core::query::{ChangeKind, FeedEvent, SubscribeFilter};
+use ferropress_core::query::FeedEvent;
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{ObjectId, TypeName};
+use ferropress_core::value::TypeName;
 use ferropress_store_conformance::proxy::BlackHoleProxy;
+use ferropress_store_conformance::remote_feed::{
+    assert_live_again, canary, connect_through, create_post, eventually, heartbeat_rows, post_feed,
+    quick,
+};
 use ferropress_store_conformance::server::RhypedbServer;
-use ferropress_store_conformance::{fields, next_event, s};
-use ferropress_store_remote::{RemoteOptions, RemoteStore};
+use ferropress_store_conformance::{assert_quiet, next_event, s};
+use ferropress_store_remote::RemoteOptions;
 
-/// Fast redials, so a test spends its time on the behaviour under test.
-fn quick(opts: RemoteOptions) -> RemoteOptions {
-    RemoteOptions {
-        connect_timeout: Duration::from_secs(1),
-        reconnect_initial: Duration::from_millis(50),
-        reconnect_max: Duration::from_millis(250),
-        ..opts
-    }
-}
+/// The canary's deadline for the tests that expect a round to fail.
+const CANARY_TIMEOUT: Duration = Duration::from_millis(500);
 
-async fn connect_through(
-    proxy: &BlackHoleProxy,
-    server: &RhypedbServer,
-    opts: RemoteOptions,
-) -> RemoteStore {
-    match RemoteStore::connect(&proxy.addr(), &server.http_base(), opts).await {
-        Ok(store) => store,
-        Err(e) => panic!(
-            "connecting through the proxy failed: {e}\n{}",
-            server.log_tail()
-        ),
-    }
-}
-
-async fn post_feed(store: &RemoteStore) -> BoxStream<'static, FeedEvent> {
-    store
-        .subscribe(SubscribeFilter {
-            type_name: Some(TypeName::from(POST_TYPE)),
-            object_id: None,
-            kinds: Vec::new(),
-            exclude_origin: None,
-        })
-        .await
-        .expect("subscribe")
-}
-
-async fn create_post(store: &RemoteStore, slug: &str) -> ObjectId {
-    store
-        .create(&TypeName::from(POST_TYPE), fields([("slug", s(slug))]))
-        .await
-        .expect("create a post")
-}
-
-/// After the `Resync`, the feed is live again: the next write arrives.
-async fn assert_live_again(feed: &mut BoxStream<'static, FeedEvent>, direct: &RemoteStore) {
-    let after = create_post(direct, "after").await;
-    match next_event(feed).await {
-        FeedEvent::Change(c) => assert_eq!((c.kind, c.object_id), (ChangeKind::Create, after)),
-        other => panic!("expected the create after the outage, got {other:?}"),
-    }
-}
-
-/// The whole path goes dark (every connection, new ones too) while the
-/// subscription is quiet: the liveness probe notices, and once the path heals
-/// the feed resubscribes and reports the gap.
+/// Only the subscription's own flow is dropped (the middlebox case: its idle
+/// flow expired), while every other connection to the server keeps working.
+/// Instance A's write must still lead to a `Resync` on instance B, within one
+/// canary round.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_dark_path_is_caught_by_the_liveness_probe() {
+async fn a_subscription_cut_off_alone_is_caught_by_the_canary() {
     let server = RhypedbServer::start();
     let proxy = BlackHoleProxy::start(&server.tcp_addr()).await;
-    let store = connect_through(
+    let b = connect_through(
         &proxy,
         &server,
-        quick(RemoteOptions {
-            request_timeout: Duration::from_secs(1),
-            liveness_interval: Duration::from_millis(200),
-            liveness_timeout: Duration::from_millis(300),
-            ..RemoteOptions::default()
-        }),
+        quick(canary(Duration::from_millis(300), CANARY_TIMEOUT)),
     )
     .await;
-    let direct = server.connect().await;
-    let mut feed = post_feed(&store).await;
+    let a = server.connect().await;
+    let mut feed = post_feed(&b).await;
+    // rhypedb-client opens a subscription on a connection of its own, dialled
+    // last: the newest connection is the subscription's.
+    proxy.black_hole_connection(proxy.connection_count() - 1);
 
-    proxy.set_black_hole_new(true);
-    proxy.black_hole_existing();
-    create_post(&direct, "missed").await;
-    // Long enough for several failed probes and resubscribe attempts.
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    proxy.set_black_hole_new(false);
-
+    create_post(&a, "missed").await;
     match next_event(&mut feed).await {
-        FeedEvent::Resync { reason } => assert!(reason.contains("liveness"), "{reason}"),
+        FeedEvent::Resync { reason } => assert!(reason.contains("canary"), "{reason}"),
         other => panic!("expected Resync for the missed write, got {other:?}"),
     }
-    assert_live_again(&mut feed, &direct).await;
+    assert_live_again(&mut feed, &a).await;
 }
 
-/// Only the connections open now go dark; new ones work. The probe runs too
-/// rarely to notice, but a request on the pool meets the dead connection,
-/// times out and redials, and that redial tells the feed to resubscribe.
+/// The whole path goes dark (every connection, new ones too). Heartbeat
+/// writes fail meanwhile, which proves nothing either way; once the path heals
+/// the first heartbeat that is written does not arrive on the dead
+/// subscription, and the feed resubscribes and reports the gap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_pool_redial_resubscribes_the_feed() {
+async fn a_dark_path_is_caught_by_the_canary_once_it_heals() {
     let server = RhypedbServer::start();
     let proxy = BlackHoleProxy::start(&server.tcp_addr()).await;
-    let store = connect_through(
+    let b = connect_through(
         &proxy,
         &server,
         quick(RemoteOptions {
             request_timeout: Duration::from_millis(500),
-            liveness_interval: Duration::from_secs(3600),
-            ..RemoteOptions::default()
+            reconnect_deadline: Duration::from_secs(1),
+            ..canary(Duration::from_millis(200), CANARY_TIMEOUT)
         }),
     )
     .await;
-    let direct = server.connect().await;
-    let existing = create_post(&store, "existing").await;
-    let mut feed = post_feed(&store).await;
+    let a = server.connect().await;
+    let mut feed = post_feed(&b).await;
+
+    proxy.set_black_hole_new(true);
+    proxy.black_hole_existing();
+    create_post(&a, "missed").await;
+    // Long enough for heartbeat writes to fail.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    proxy.set_black_hole_new(false);
+
+    match next_event(&mut feed).await {
+        FeedEvent::Resync { reason } => assert!(reason.contains("canary"), "{reason}"),
+        other => panic!("expected Resync for the missed write, got {other:?}"),
+    }
+    assert_live_again(&mut feed, &a).await;
+}
+
+/// Only the pool's idle connection is dropped (reaped by a middlebox); the
+/// subscription is fine. A read meets the dead connection, times out and
+/// redials. The redial runs a canary round at once (the timer alone would not
+/// run one for an hour), the round passes, and the feed does NOT resync: a
+/// redial on the request side is no evidence the feed missed anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pool_redial_with_a_healthy_subscription_does_not_resync() {
+    let server = RhypedbServer::start();
+    let proxy = BlackHoleProxy::start(&server.tcp_addr()).await;
+    let b = connect_through(
+        &proxy,
+        &server,
+        quick(RemoteOptions {
+            request_timeout: Duration::from_millis(500),
+            ..canary(Duration::from_secs(3600), Duration::from_secs(5))
+        }),
+    )
+    .await;
+    let a = server.connect().await;
+    let existing = create_post(&b, "existing").await;
+    // The store's pooled connections are all open by now; the subscription's
+    // is the next one.
+    let pooled = proxy.connection_count();
+    let mut feed = post_feed(&b).await;
+    for index in 0..pooled {
+        proxy.black_hole_connection(index);
+    }
+
+    let got = b
+        .get(&TypeName::from(POST_TYPE), existing)
+        .await
+        .expect("the read redials past the dead pooled connection");
+    assert_eq!(got.get("slug"), Some(&s("existing")));
+    // The redial's canary round ran: the feed's heartbeat row exists.
+    eventually(
+        "the redial's canary round",
+        Duration::from_secs(10),
+        async || !heartbeat_rows(&a).await.is_empty(),
+    )
+    .await;
+    assert_quiet(&mut feed, Duration::from_secs(1)).await;
+    assert_live_again(&mut feed, &a).await;
+}
+
+/// The pool's connection and the subscription are both cut off. The read's
+/// redial runs a canary round at once, and that round finds the subscription
+/// dead long before the (hour-long) timer would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pool_redial_runs_a_canary_round_that_catches_a_dead_subscription() {
+    let server = RhypedbServer::start();
+    let proxy = BlackHoleProxy::start(&server.tcp_addr()).await;
+    let b = connect_through(
+        &proxy,
+        &server,
+        quick(RemoteOptions {
+            request_timeout: Duration::from_millis(500),
+            ..canary(Duration::from_secs(3600), CANARY_TIMEOUT)
+        }),
+    )
+    .await;
+    let a = server.connect().await;
+    let existing = create_post(&b, "existing").await;
+    let mut feed = post_feed(&b).await;
 
     proxy.black_hole_existing();
-    create_post(&direct, "missed").await;
-    let got = store
+    create_post(&a, "missed").await;
+    let got = b
         .get(&TypeName::from(POST_TYPE), existing)
         .await
         .expect("the read redials past the dead pooled connection");
     assert_eq!(got.get("slug"), Some(&s("existing")));
 
     match next_event(&mut feed).await {
-        FeedEvent::Resync { reason } => assert!(reason.contains("redialled"), "{reason}"),
+        FeedEvent::Resync { reason } => assert!(reason.contains("canary"), "{reason}"),
         other => panic!("expected Resync for the missed write, got {other:?}"),
     }
-    assert_live_again(&mut feed, &direct).await;
+    assert_live_again(&mut feed, &a).await;
 }

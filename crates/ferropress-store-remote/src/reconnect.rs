@@ -1,21 +1,25 @@
 //! What a redial after a transport failure must do, shared by the async pool,
 //! the sync connection and the change feed.
 //!
-//! A transport failure (a request's connection dropping, a stale connection
-//! failing its pre-write ping, a dial failing, the feed's liveness probe
-//! failing) means the server may have gone away: restarted, failed over, or
-//! cut off behind a half-open connection. Two things follow once a connection
-//! is dialled again:
+//! A transport failure (a request's connection dropping or timing out, a stale
+//! connection failing its pre-write ping, a dial failing, a feed's
+//! subscription failing) means the server may have gone away: restarted,
+//! failed over, or cut off behind a half-open connection. Two things follow
+//! once a connection is dialled again:
 //!
 //!   * **the schema is checked again** before the new connection is used. The
 //!     server that answers now may have been started with another schema, and
 //!     writing into it would corrupt data the same way connecting to it at
 //!     startup would;
-//!   * **the change feed is told** (by a bump of [`Reconnect::generation`]) to
-//!     tear its subscription down, resubscribe and emit `Resync`. Its own
-//!     connection may be half-open while the request side has already found
-//!     out the server went away, and nothing in the protocol would ever tell it
-//!     (no keepalive on subscriptions; rhypedb#71).
+//!   * **[`Reconnect::generation`] is bumped.** The pool retires idle
+//!     connections from before it, and every change feed runs a canary round
+//!     at once ([`crate::canary`]): whatever cut the request side off may have
+//!     cut a subscription off too. A redial is NOT by itself a reason to
+//!     resync. A pooled connection reaped while idle by a middlebox, or a
+//!     request that outran `request_timeout`, says nothing about the
+//!     subscription's own connection; the canary round finds out, and the feed
+//!     emits `Resync` only if its subscription no longer delivers (or failed
+//!     outright).
 //!
 //! Failures are counted, and the count already verified is recorded, rather
 //! than kept as a flag: a failure that happens while a re-verification is in
