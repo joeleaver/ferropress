@@ -92,6 +92,13 @@ impl ThemeEngine {
         Ok(())
     }
 
+    /// Whether a template is registered under `name` — lets a caller pick an OPTIONAL
+    /// template (one a theme may omit) and fall back when it is absent, without matching
+    /// on a render error.
+    pub fn has_template(&self, name: &str) -> bool {
+        self.env.get_template(name).is_ok()
+    }
+
     /// Render the named template with a serializable context, enforcing the
     /// output cap.
     ///
@@ -143,6 +150,18 @@ mod tests {
 
         assert_eq!(out, "&lt;script&gt;");
         assert!(!out.contains("<script>"), "{out}");
+    }
+
+    /// `has_template` reports exactly the registered names — the switch the serve layer uses
+    /// to fall back when a theme omits an optional template (`404.html`).
+    #[test]
+    fn has_template_reports_only_registered_names() {
+        let mut engine = ThemeEngine::new(SandboxLimits::default());
+        engine
+            .add_template("404.html".to_owned(), "gone".to_owned())
+            .expect("add_template");
+        assert!(engine.has_template("404.html"));
+        assert!(!engine.has_template("500.html"));
     }
 
     /// Same assertion through a canonical `.html`-named template, so the

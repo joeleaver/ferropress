@@ -337,6 +337,17 @@ async fn external_theme_smoke_renders_every_canonical_shape() {
         engine
             .render(crate::templates::HOME_TEMPLATE, &archive_empty)
             .unwrap_or_else(|e| panic!("{id}: home.html (empty archive) must smoke-render: {e}"));
+
+        // `404.html` is OPTIONAL (a theme without one gets core's fallback page), but one that
+        // ships must render the not-found shape `render_not_found` produces.
+        if engine.has_template(crate::templates::NOT_FOUND_TEMPLATE) {
+            engine
+                .render(
+                    crate::templates::NOT_FOUND_TEMPLATE,
+                    &crate::themes::not_found_sample_context(),
+                )
+                .unwrap_or_else(|e| panic!("{id}: 404.html must smoke-render: {e}"));
+        }
     }
 }
 

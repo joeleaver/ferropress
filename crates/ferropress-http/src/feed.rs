@@ -50,7 +50,7 @@ async fn render(state: AppState, headers: &HeaderMap, format: FeedFormat) -> Res
         Ok(xml) => xml,
         Err(e) => {
             tracing::error!(feed = format.path(), error = %e, "feed render failed");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
+            return crate::error_pages::page_server_error(&state);
         }
     };
 

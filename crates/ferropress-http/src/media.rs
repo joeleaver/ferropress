@@ -66,11 +66,16 @@ pub async fn serve(State(state): State<AppState>, Path(token): Path<String>) -> 
             bytes,
         )
             .into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "Not Found").into_response(),
+        // A browser that opens a dead media link gets the site's not-found page, like any
+        // other public miss.
+        Ok(None) => crate::error_pages::page_not_found(
+            &state,
+            &format!("{}{token}", ferropress_core::MEDIA_URL_PREFIX),
+        ),
         Err(e) => {
             // Log the real cause; return a generic body so internals never leak.
             tracing::error!(media_token = %token, error = %e, "media serve failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+            crate::error_pages::page_server_error(&state)
         }
     }
 }

@@ -37,6 +37,7 @@ use ferropress_serve::{
 };
 
 pub mod admin;
+mod error_pages;
 pub mod feed;
 pub mod island;
 pub mod media;
@@ -390,12 +391,21 @@ pub fn router(state: AppState) -> Router {
         app = app.merge(admin::api_routes());
         if let Some(dir) = &admin_cfg.bundle_dir {
             app = app
+                // `/admin` is the ONE canonical admin URL (the session cookie is scoped to it
+                // and every link points there); `/admin/` 301s to it rather than serving a
+                // second copy of the shell. The SPA keeps its screens in memory, not in the
+                // URL, so there are no deeper client routes to serve the shell for.
                 .route("/admin", get(admin::shell))
+                .route("/admin/", get(admin::redirect_to_shell))
                 .nest_service("/_fp/admin", ServeDir::new(dir));
         }
     }
 
-    app.with_state(state)
+    // A ROUTED path hit with a method it doesn't serve answers 405 in its namespace's format
+    // (JSON under the APIs, HTML elsewhere); axum keeps the `Allow` header. Registered LAST:
+    // it applies to the routes present when it is called.
+    app.method_not_allowed_fallback(error_pages::method_not_allowed)
+        .with_state(state)
 }
 
 /// Liveness probe. Always 200 once the process is up and routing.
@@ -413,6 +423,18 @@ async fn healthz() -> impl IntoResponse {
 /// 500. The real cause of a 500 is logged but never leaked.
 async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
+
+    // An unknown path under a machine-API namespace is a JSON 404 whatever the method — never
+    // an HTML page, never routed through the redirect table or the page resolver.
+    if error_pages::is_api_path(&path) {
+        return error_pages::api_not_found();
+    }
+    // Pages are read-only: anything but GET/HEAD is a 405 naming the methods that work. This
+    // runs BEFORE the redirect table on purpose: a recorded 301 forwards a *page read*, and
+    // a POST to a moved page's old path must not be bounced onward as if it were one.
+    if !error_pages::is_page_method(req.method()) {
+        return error_pages::page_method_not_allowed(&state, &path);
+    }
 
     // A structural `/page/1` suffix is redundant — page 1's canonical URL is the bare base
     // (no suffix; `ferropress_serve`'s own routing never even treats "n == 1" as a pagination
@@ -484,11 +506,11 @@ async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
     .await
     {
         Resolved::Found(html) => (StatusCode::OK, Html(html)).into_response(),
-        Resolved::NotFound => (StatusCode::NOT_FOUND, "Not Found").into_response(),
+        Resolved::NotFound => error_pages::page_not_found(&state, &path),
         Resolved::Error(err) => {
             // Log the real cause; return a generic body so internals never leak.
             tracing::error!(%path, error = %err, "page render failed");
-            (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+            error_pages::page_server_error(&state)
         }
     }
 }
