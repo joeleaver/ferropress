@@ -38,6 +38,11 @@
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
 //!
+//! One type is not content: `FeedHeartbeat` is plumbing for the networked
+//! store adapter's change-feed canary (see [`FEED_HEARTBEAT_TYPE`]). It is part
+//! of the canonical schema so every server Ferropress connects to accepts it, and
+//! nothing outside that adapter reads or writes it.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -55,6 +60,16 @@ pub use introspect::{
 pub const EMBEDDING_MODEL: &str = "all-MiniLM-L6-v2";
 /// The embedding dimension; must match `EMBEDDING_MODEL`.
 pub const EMBEDDING_DIM: u32 = 384;
+
+/// The type of the networked store adapter's change-feed heartbeat rows.
+///
+/// Each live remote change feed owns one row (keyed by a random `feed` token)
+/// and rewrites it periodically; the write's change event must then arrive on
+/// that feed's own subscription, which proves the subscription still delivers.
+/// The adapter drops every event of this type before its consumers see one, and
+/// deletes rows whose `beat_at` is long past (feeds of instances that died
+/// without cleaning up). No other code reads or writes the type.
+pub const FEED_HEARTBEAT_TYPE: &str = "FeedHeartbeat";
 
 /// The complete Ferropress content schema, as rhypedb SDL.
 pub const SCHEMA_SDL: &str = r#"
@@ -266,6 +281,12 @@ type Widget {
     config: Json
     meta: Json
 }
+
+type FeedHeartbeat {
+    feed: String @unique
+    beat: u64
+    beat_at: DateTime @indexed
+}
 "#;
 
 /// Parse + validate the canonical schema. Wraps
@@ -297,8 +318,10 @@ mod tests {
         assert!(schema.get_type("Page").is_some());
         assert!(schema.get_type("Comment").is_some());
         assert!(schema.get_type("User").is_some());
-        // 14 content types, single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 14);
+        assert!(schema.get_type(FEED_HEARTBEAT_TYPE).is_some());
+        // 14 content types plus the feed heartbeat; single-site (no tenancy
+        // types).
+        assert_eq!(schema.types.len(), 15);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently
