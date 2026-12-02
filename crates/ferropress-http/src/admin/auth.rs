@@ -1,8 +1,10 @@
 //! Session lifecycle: `login` (verify password → mint token → set cookie),
-//! `logout` (clear cookie), `me` (who the current session belongs to).
+//! `logout` (revoke the user's sessions → clear cookie), `me` (who the current
+//! session belongs to).
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::http::header::SET_COOKIE;
 use axum::response::{AppendHeaders, IntoResponse};
 use serde::{Deserialize, Serialize};
@@ -12,8 +14,10 @@ use ferropress_core::USER_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::query::{Compare, FilterSpec};
 use ferropress_core::role::Role;
+use ferropress_core::session::{revoke_sessions, session_gen};
 use ferropress_core::value::{TypeName, Value, now_millis};
 
+use super::session::{authenticate, role_of};
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 use crate::fields::str_field;
@@ -76,62 +80,60 @@ pub async fn login(
     }
 
     let role = role_of(&user)?;
-    let now = now_millis();
-    let claims = SessionClaims::new(user.id.0, role, now, admin.session_ttl_ms);
+    // The generation comes from the SAME read as the verified hash, so a login
+    // racing a password change gets a token the change has already revoked.
+    let generation = session_gen(&user).map_err(AdminError::Internal)?;
+    let claims = SessionClaims::new(user.id.0, generation, now_millis(), admin.session_ttl_ms);
     let token = token::mint(&claims, &admin.signing_key);
     let cookie = admin.cookie(&token, false);
 
-    let dto = user_dto(&user, role);
+    let dto = UserDto {
+        id: user.id.0,
+        username: str_field(&user, "slug").unwrap_or_default(),
+        display_name: str_field(&user, "display_name").unwrap_or_default(),
+        role,
+    };
     Ok((
         AppendHeaders([(SET_COOKIE, cookie)]),
         Json(SessionResponse { user: dto }),
     ))
 }
 
-/// `POST /admin/api/logout` — clear the session cookie. Idempotent; needs no valid
-/// session (signing out an already-invalid session is a no-op success).
-pub async fn logout(State(state): State<AppState>) -> Result<impl IntoResponse, AdminError> {
+/// `POST /admin/api/logout` — revoke the caller's sessions and clear the cookie.
+///
+/// A valid session bumps the user's session generation, which invalidates EVERY
+/// cookie issued to that user so far (this browser's, a stolen copy, other
+/// devices). Without a valid session there is nothing to revoke, and the call is
+/// still a success that clears the cookie (signing out an already-invalid session
+/// is a no-op). A store fault is a 500: the client must not believe a session was
+/// revoked when it was not.
+pub async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, AdminError> {
     let admin = state.admin.as_ref().ok_or(AdminError::Unauthorized)?;
+    match authenticate(&headers, &state).await {
+        Ok(who) => match revoke_sessions(state.store.as_ref(), who.id).await {
+            // Deleted since the request was authenticated: nothing left to revoke.
+            Ok(_) | Err(CoreError::NotFound { .. }) => {}
+            Err(other) => return Err(AdminError::Internal(other)),
+        },
+        Err(AdminError::Unauthorized) => {}
+        Err(other) => return Err(other),
+    }
     let cookie = admin.cookie("", true);
     Ok(AppendHeaders([(SET_COOKIE, cookie)]))
 }
 
-/// `GET /admin/api/me` — the current session's user. A session for a since-deleted
-/// user is treated as unauthenticated (401).
-pub async fn me(
-    State(state): State<AppState>,
-    who: AuthedUser,
-) -> Result<Json<SessionResponse>, AdminError> {
-    let user = match state.store.get(&TypeName::from(USER_TYPE), who.id).await {
-        Ok(user) => user,
-        // A since-deleted user's still-valid token is treated as signed-out (401)...
-        Err(CoreError::NotFound { .. }) => return Err(AdminError::Unauthorized),
-        // ...but a real backend fault is a 500 (logged), NOT a spurious logout.
-        Err(other) => return Err(AdminError::Internal(other)),
-    };
-    let role = role_of(&user)?;
-    Ok(Json(SessionResponse {
-        user: user_dto(&user, role),
-    }))
-}
-
-/// Parse the stored snake_case `role` string into a [`Role`]. A missing/unparseable
-/// role is a data-integrity fault (500), not a client error.
-fn role_of(user: &ferropress_core::value::Object) -> Result<Role, AdminError> {
-    let raw = str_field(user, "role").unwrap_or_default();
-    serde_json::from_value::<Role>(serde_json::Value::String(raw.clone())).map_err(|_| {
-        AdminError::Internal(CoreError::Store(format!(
-            "user {} has an unparseable role {raw:?}",
-            user.id.0
-        )))
+/// `GET /admin/api/me` — the current session's user, as read by the extractor
+/// on this request (a deleted user or a revoked session is already a 401 there).
+pub async fn me(who: AuthedUser) -> Json<SessionResponse> {
+    Json(SessionResponse {
+        user: UserDto {
+            id: who.id.0,
+            username: who.username,
+            display_name: who.display_name,
+            role: who.role,
+        },
     })
-}
-
-fn user_dto(user: &ferropress_core::value::Object, role: Role) -> UserDto {
-    UserDto {
-        id: user.id.0,
-        username: str_field(user, "slug").unwrap_or_default(),
-        display_name: str_field(user, "display_name").unwrap_or_default(),
-        role,
-    }
 }

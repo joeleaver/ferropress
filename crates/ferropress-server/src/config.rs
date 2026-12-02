@@ -153,6 +153,9 @@ pub enum Command {
     /// Create an admin user (username + password + role), then exit. Seeds the
     /// first account so someone can sign in to the admin.
     CreateUser(CreateUserArgs),
+    /// Set an existing user's password, then exit. Also signs that user out
+    /// everywhere: every admin session issued before the change stops working.
+    SetPassword(SetPasswordArgs),
 }
 
 /// Arguments for `create-user`: seed a user with a password + role.
@@ -181,6 +184,24 @@ pub struct CreateUserArgs {
     /// Email (defaults to `<username>@localhost`).
     #[arg(long)]
     pub email: Option<String>,
+}
+
+/// Arguments for `set-password`: replace a user's password (and revoke their
+/// sessions).
+#[derive(Debug, Args)]
+pub struct SetPasswordArgs {
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
+
+    /// Login username (the unique `slug`) of the existing user.
+    #[arg(long)]
+    pub username: String,
+
+    /// The new password (hashed with Argon2 before storage; never persisted in
+    /// plaintext).
+    #[arg(long)]
+    pub password: String,
 }
 
 /// Arguments for `post`: create a published post from the command line.

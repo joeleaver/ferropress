@@ -32,6 +32,7 @@ pub mod role;
 pub mod sanitize;
 pub mod seed;
 pub mod seo;
+pub mod session;
 pub mod status;
 pub mod store;
 pub mod url;

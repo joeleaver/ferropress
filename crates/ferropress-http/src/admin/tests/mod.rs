@@ -35,11 +35,18 @@ mod media;
 /// The media library: paged list, detail + usage, alt edit, delete.
 mod media_library;
 
+/// Upload size limits: over axum's 2 MiB default accepted; over the cap a JSON error.
+mod upload_limits;
+
 /// Media held as plain data (site setting, plugin setting, widget) blocks delete.
 mod media_in_use;
 
 /// Login, logout, the session gate (401) and the capability gate (403).
 mod auth;
+
+/// The session through the real extractor: revocation (demotion, deletion, logout,
+/// password change), token validity, `Cookie` parsing, and the cookie set.
+mod session;
 
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;

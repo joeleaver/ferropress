@@ -282,6 +282,11 @@ async fn page_1_suffix_301_carries_the_query_string() {
     let (status, location) = get_redirect(&state, "/page/1").await;
     assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
     assert_eq!(location.as_deref(), Some("/"));
+
+    // A present-but-empty query (`?` alone) carries nothing either.
+    let (status, location) = get_redirect(&state, "/page/1?").await;
+    assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(location.as_deref(), Some("/"));
 }
 
 /// Claim-only-on-resolve extends to the `/page/1` 301 rule too: a path shaped like a
