@@ -25,6 +25,10 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 
 use crate::api::{self, LinkTarget, PostSummary, UserDto};
 
+mod tag_keys;
+
+use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
+
 /// Which of the three views is showing. `Boot` is the transient initial state while
 /// the session cookie is checked.
 #[derive(Clone, Copy, PartialEq)]
@@ -776,12 +780,6 @@ pub fn app() -> NodeHandle {
         toast,
         auth,
     };
-    // The B7 keyboard mechanism: Enter/Backspace/Arrow/Escape for EVERY tag
-    // token-input, from one document-level listener target-gated on
-    // `data-fp-tagbuffer` (never `onkeydown:`/`onsubmit:` in rsx — rinch's event map
-    // routes anything it doesn't recognize to the CLICK attribute, `data-rid`, so
-    // those would silently become click handlers, not keyboard ones).
-    install_tag_buffer_guard(terms);
 
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
@@ -796,8 +794,6 @@ pub fn app() -> NodeHandle {
             (terms_view.dirty, View::TermEditor),
         ],
     );
-    // Escape closes the add-item picker.
-    install_escape_guard(menu.picker_open);
 
     // The host media picker handed to every settings form: open the library modal and,
     // on selection, invoke the field's sink with the chosen media. Held in a Signal
@@ -1954,7 +1950,17 @@ pub fn app() -> NodeHandle {
             // The link-candidate picker (reuses the media-modal chrome). Mounted only while
             // open AND on the MenuEditor view, so a session-expiry / navigation dismisses it.
             if menu.picker_open.get() && matches!(view.get(), View::MenuEditor) {
-                div { class: "media-modal",
+                // Escape closes it. The overlay covers the viewport and is focusable
+                // (`tabindex=-1`), so a click anywhere in it keeps the focus inside and
+                // its `onkeydown` hears Escape from every field and button in it.
+                div { class: "media-modal", tabindex: "-1",
+                    onkeydown: move |k: &KeyEventData| {
+                        if k.key != "Escape" {
+                            return false;
+                        }
+                        close_picker(menu);
+                        true
+                    },
                     div { class: "media-modal__plate", role: "dialog", aria-modal: "true", aria-label: "Add a menu item",
                         div { class: "media-modal__head",
                             h3 { class: "media-modal__title", "Add a menu item" }
@@ -2337,7 +2343,9 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                         input {
                             class: "input input--mono tokenfield__input",
                             role: "combobox",
-                            data-fp-tagbuffer: tax.key.clone(),
+                            // B7/B8 (`tag_keys`): this field's own key and blur events.
+                            onkeydown: move |k: &KeyEventData| tag_buffer_key(terms, &tax.key, &k.key),
+                            onblur: move || tag_buffer_blur(terms, &tax.key),
                             aria-label: panel_tag_label(&tax),
                             placeholder: panel_tag_placeholder(&tax),
                             // SF16/#11 a11y: the combobox pattern's own ARIA attributes.
@@ -3644,307 +3652,6 @@ fn mark_rejected_staged_tag(terms: TermsCtx, message: &str) {
             }
         }
     });
-}
-
-/// Install the B7 keyboard mechanism for every tag token-input, in ONE
-/// document-level `keydown` listener (the `install_escape_guard` idiom) rather than
-/// `onkeydown:`/`onsubmit:` in rsx — at the pinned rinch rev those attributes compile
-/// but silently become CLICK handlers (the rsx event map routes anything it doesn't
-/// recognize to `data-rid`), so an element-scoped keyboard handler here would be a
-/// silent no-op. Target-gated on `data-fp-tagbuffer="{taxonomy key}"` so the listener
-/// knows WHICH taxonomy's buffer to act on and never fires for a keystroke elsewhere
-/// on the page. `prevent_default` only on the keys actually consumed.
-///
-/// * Enter — accepts the active suggestion if one is highlighted, else commits the
-///   whole typed buffer as a chip (comma-splitting it too, in case of a paste that
-///   never fired `oninput`'s own scan).
-/// * ArrowDown/ArrowUp — moves the active suggestion index (wraps at the ends);
-///   no-op when the suggestion list is empty.
-/// * Backspace on an EMPTY buffer — two-step (Gutenberg behaviour): the first press
-///   just visually selects the last chip (todo: full press-again-to-remove needs a
-///   "selected chip" signal this pass keeps out of scope — see the S2 report); this
-///   pass implements the simpler, still-correct single-press remove, since a chip's
-///   only OTHER removal route (the pointer-only `×`) is always available regardless.
-/// * Escape — closes the suggestion list and explicitly KEEPS the buffer text (never
-///   clears it — Escape must not double as "discard what I typed").
-fn install_tag_buffer_guard(terms: TermsCtx) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let cb = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
-        let Some(taxonomy) = e
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|el| el.get_attribute("data-fp-tagbuffer"))
-        else {
-            return;
-        };
-        // C12: any key OTHER than Backspace cancels a pending "chip selected
-        // for removal" state (B7's two-step mandate is specifically Backspace-
-        // Backspace; typing a character, committing via Enter, arrowing
-        // through suggestions, or Escaping must never leave a stale selection
-        // that a LATER, unrelated Backspace press could go on to remove).
-        if e.key() != "Backspace" {
-            terms.backspace_selected.update(|m| {
-                m.remove(&taxonomy);
-            });
-        }
-        match e.key().as_str() {
-            "Enter" => {
-                e.prevent_default();
-                let active = terms.suggest_active.get().get(&taxonomy).copied();
-                let picked = active.and_then(|i| {
-                    terms
-                        .suggestions
-                        .get()
-                        .get(&taxonomy)
-                        .and_then(|list| list.get(i))
-                        .cloned()
-                });
-                match picked {
-                    Some(t) => {
-                        // C15/Q5: announce the accepted suggestion.
-                        terms.live_announce.set(format!("Added {}", t.name));
-                        terms.selected_ids.update(|s| {
-                            s.insert(t.id);
-                        });
-                        terms.sidecar.update(|m| {
-                            m.insert(
-                                t.id,
-                                api::TermRefDto {
-                                    id: t.id,
-                                    name: t.name,
-                                    slug: t.slug,
-                                    taxonomy: taxonomy.clone(),
-                                },
-                            );
-                        });
-                        terms.terms_gen.update(|g| *g += 1);
-                    }
-                    None => {
-                        let buf = terms
-                            .tag_buffer
-                            .get()
-                            .get(&taxonomy)
-                            .cloned()
-                            .unwrap_or_default();
-                        if !buf.trim().is_empty() {
-                            commit_tag_text(terms, &taxonomy, &buf);
-                        }
-                    }
-                }
-                terms.tag_buffer.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                terms.suggestions.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                terms.suggest_active.update(|m| {
-                    m.remove(&taxonomy);
-                });
-            }
-            "Backspace" => {
-                let empty = terms
-                    .tag_buffer
-                    .get()
-                    .get(&taxonomy)
-                    .is_none_or(|b| b.is_empty());
-                if !empty {
-                    return;
-                }
-                e.prevent_default();
-                let last = terms
-                    .staged
-                    .get()
-                    .iter()
-                    .rev()
-                    .find(|s| s.taxonomy == taxonomy)
-                    .map(|s| s.cid)
-                    .map(StagedOrAssigned::Staged)
-                    .or_else(|| {
-                        terms
-                            .sidecar
-                            .get()
-                            .values()
-                            .filter(|t| t.taxonomy == taxonomy)
-                            .map(|t| t.id)
-                            .max()
-                            .map(StagedOrAssigned::Assigned)
-                    });
-                let Some(candidate) = last else {
-                    // Nothing left to select or remove — also clears any
-                    // (now-stale, since its chip is gone) prior selection.
-                    terms.backspace_selected.update(|m| {
-                        m.remove(&taxonomy);
-                    });
-                    return;
-                };
-                // B7's two-step (Gutenberg behaviour) — the ONLY keyboard
-                // route to chip removal, since the chip's `×` is pointer-only.
-                // First press: SELECT (highlight) the last chip, remove
-                // nothing yet. Second CONSECUTIVE press, with the buffer
-                // still empty and the candidate still the SAME chip (nothing
-                // else was staged/removed/typed in between — re-derived fresh
-                // above, never trusted stale): remove it for real.
-                let candidate_name = backspace_candidate_name(terms, candidate);
-                let already_selected = terms.backspace_selected.get().get(&taxonomy).copied();
-                if already_selected == Some(candidate) {
-                    match candidate {
-                        StagedOrAssigned::Staged(cid) => {
-                            terms.staged.update(|v| v.retain(|s| s.cid != cid));
-                            terms.terms_gen.update(|g| *g += 1);
-                        }
-                        StagedOrAssigned::Assigned(id) => {
-                            terms.selected_ids.update(|s| {
-                                s.remove(&id);
-                            });
-                            terms.terms_gen.update(|g| *g += 1);
-                        }
-                    }
-                    terms.backspace_selected.update(|m| {
-                        m.remove(&taxonomy);
-                    });
-                    // C15/B7: the two-step's FINAL outcome.
-                    terms.live_announce.set(format!("Removed {candidate_name}"));
-                } else {
-                    terms.backspace_selected.update(|m| {
-                        m.insert(taxonomy.clone(), candidate);
-                    });
-                    // C15/B7: the two-step's FIRST press — B7 requires the
-                    // OUTCOME announced, and "selected, not yet removed" is
-                    // itself an outcome the user needs confirmed before
-                    // they commit to a second press.
-                    terms.live_announce.set(format!(
-                        "{candidate_name} selected \u{2014} press Backspace again to remove"
-                    ));
-                }
-            }
-            "ArrowDown" | "ArrowUp" => {
-                let len = terms
-                    .suggestions
-                    .get()
-                    .get(&taxonomy)
-                    .map(Vec::len)
-                    .unwrap_or(0);
-                if len == 0 {
-                    return;
-                }
-                e.prevent_default();
-                let cur = terms.suggest_active.get().get(&taxonomy).copied();
-                let next = match (e.key().as_str(), cur) {
-                    ("ArrowDown", None) => 0,
-                    ("ArrowDown", Some(i)) => (i + 1) % len,
-                    ("ArrowUp", None) => len - 1,
-                    ("ArrowUp", Some(i)) => (i + len - 1) % len,
-                    _ => unreachable!(),
-                };
-                terms.suggest_active.update(|m| {
-                    m.insert(taxonomy.clone(), next);
-                });
-            }
-            "Escape" => {
-                let had_suggestions = terms.suggestions.get().contains_key(&taxonomy);
-                if !had_suggestions {
-                    return;
-                }
-                e.prevent_default();
-                terms.suggestions.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                terms.suggest_active.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                // The buffer text is deliberately left untouched.
-            }
-            _ => {}
-        }
-    });
-    let _ = doc.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
-    cb.forget();
-
-    // B8's blur-commits-the-buffer leg. rinch's rsx event map has no `onblur`
-    // mapping (it would silently become a click handler, per this function's own
-    // doc comment) — a real `focusout` listener (bubbles, unlike `blur`) instead.
-    // Re-fetches `document` rather than reusing the outer `doc` binding: `Closure`
-    // captures by move, and the keydown closure above already consumed it.
-    let Some(doc2) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let blur_cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
-        let Some(taxonomy) = e
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|el| el.get_attribute("data-fp-tagbuffer"))
-        else {
-            return;
-        };
-        let buf = terms
-            .tag_buffer
-            .get()
-            .get(&taxonomy)
-            .cloned()
-            .unwrap_or_default();
-        if !buf.trim().is_empty() {
-            commit_tag_text(terms, &taxonomy, &buf);
-            terms.tag_buffer.update(|m| {
-                m.remove(&taxonomy);
-            });
-        }
-        terms.suggestions.update(|m| {
-            m.remove(&taxonomy);
-        });
-        terms.suggest_active.update(|m| {
-            m.remove(&taxonomy);
-        });
-        // C12 hygiene: leaving the field entirely clears a pending "chip
-        // selected for removal" too — coming back later and pressing
-        // Backspace again should always start a fresh first press, never
-        // silently remove a chip the user selected in a previous visit.
-        terms.backspace_selected.update(|m| {
-            m.remove(&taxonomy);
-        });
-    });
-    let _ = doc2.add_event_listener_with_callback("focusout", blur_cb.as_ref().unchecked_ref());
-    blur_cb.forget();
-}
-
-/// Which side of the assignment a Backspace-on-empty-buffer removes: the most
-/// recently staged new chip for this taxonomy, else the highest-id assigned term
-/// (a stable, if arbitrary, "most recent" proxy — assignment order isn't tracked).
-/// `Copy`/`PartialEq` (review C12): a taxonomy's `backspace_selected` entry is
-/// this same value, compared against the freshly-recomputed "last chip" on the
-/// SECOND press to confirm it's still the same chip before removing it.
-#[derive(Clone, Copy, PartialEq)]
-enum StagedOrAssigned {
-    Staged(u64),
-    Assigned(u64),
-}
-
-/// C15: the display name for a Backspace-selection candidate — a small
-/// `staged`/`sidecar` lookup, only ever needed to build the live-region
-/// announcement text. Falls back to a generic word rather than panicking or
-/// showing nothing if the id has somehow already fallen out of both maps
-/// (should not happen — `candidate` is always re-derived fresh from these
-/// SAME maps immediately before this is called — but a stale announcement
-/// beats a missing one).
-fn backspace_candidate_name(terms: TermsCtx, candidate: StagedOrAssigned) -> String {
-    match candidate {
-        StagedOrAssigned::Staged(cid) => terms
-            .staged
-            .get()
-            .iter()
-            .find(|s| s.cid == cid)
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| "the tag".to_owned()),
-        StagedOrAssigned::Assigned(id) => terms
-            .sidecar
-            .get()
-            .get(&id)
-            .map(|t| t.name.clone())
-            .unwrap_or_else(|| "the tag".to_owned()),
-    }
 }
 
 /// Whether the signed-in user is an Administrator — the only role that manages
@@ -7631,22 +7338,5 @@ fn install_beforeunload_guard(view: Signal<View>, guards: Vec<(Signal<bool>, Vie
         },
     );
     let _ = window.add_event_listener_with_callback("beforeunload", cb.as_ref().unchecked_ref());
-    cb.forget();
-}
-
-/// Install a document keydown listener that closes the picker on Escape.
-fn install_escape_guard(picker_open: Signal<bool>) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let cb = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
-        if e.key() == "Escape" && picker_open.get() {
-            picker_open.set(false);
-            focus_add_item_button();
-        }
-    });
-    let _ = doc.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
     cb.forget();
 }
