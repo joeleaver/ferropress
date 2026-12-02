@@ -166,6 +166,13 @@ const ADMIN_CSS: &str = r#"
 .masthead__here { color: #A9ADB2; font-weight: 500; font-size: .9rem; }
 .masthead__spacer { flex: 1; }
 .masthead__user { display: flex; align-items: center; gap: .5rem; color: #C7CACF; font-size: .88rem; }
+button.masthead__user {
+  background: transparent; border: 0; border-bottom: 2px solid transparent; border-top: 2px solid transparent;
+  font: inherit; font-size: .88rem; padding: 0 .4rem; align-self: stretch; cursor: pointer;
+}
+button.masthead__user:hover { color: #fff; }
+button.masthead__user:focus-visible { outline: 2px solid var(--minium); outline-offset: -2px; }
+button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium); }
 .masthead__avatar {
   width: 24px; height: 24px; border-radius: 50%; background: var(--minium); color: #fff;
   display: grid; place-items: center; font-weight: 600; font-size: .72rem; text-transform: uppercase;

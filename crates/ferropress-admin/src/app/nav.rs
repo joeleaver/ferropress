@@ -29,6 +29,7 @@ pub(super) enum NavTarget {
     /// The media library.
     Media,
     Menus,
+    Users,
     Plugins,
     Settings,
 }
@@ -43,6 +44,7 @@ impl NavTarget {
             NavTarget::Taxonomies => "taxonomies".to_owned(),
             NavTarget::Media => "media".to_owned(),
             NavTarget::Menus => "menus".to_owned(),
+            NavTarget::Users => "users".to_owned(),
             NavTarget::Plugins => "plugins".to_owned(),
             NavTarget::Settings => "settings".to_owned(),
         }
@@ -59,7 +61,7 @@ enum Access {
     AuthorPlus,
     /// Editor and Administrator (`ManageMenus` / `ManageTerms`).
     EditorPlus,
-    /// Administrator only (`ManagePlugins` / `ManageSettings`).
+    /// Administrator only (`ManageUsers` / `ManagePlugins` / `ManageSettings`).
     Admin,
 }
 
@@ -90,6 +92,7 @@ const NAV: &[(Slot, Access)] = &[
     (Slot::Screen(NavTarget::Media, "Media"), Access::AuthorPlus),
     (Slot::Screen(NavTarget::Pages, "Pages"), Access::Anyone),
     (Slot::Screen(NavTarget::Menus, "Menus"), Access::EditorPlus),
+    (Slot::Screen(NavTarget::Users, "Users"), Access::Admin),
     (Slot::Screen(NavTarget::Plugins, "Plugins"), Access::Admin),
     (Slot::Screen(NavTarget::Settings, "Settings"), Access::Admin),
 ];
@@ -167,6 +170,9 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Terms => Some(NavTarget::Taxonomy(route.active_taxonomy.to_owned())),
         View::TermEditor => Some(NavTarget::Taxonomy(route.edit_taxonomy.to_owned())),
         View::Media => Some(NavTarget::Media),
+        View::Users => Some(NavTarget::Users),
+        // Opened from your name in the bar, not a nav entry.
+        View::Profile => None,
         View::Menus | View::MenuEditor => Some(NavTarget::Menus),
         View::Plugins => Some(NavTarget::Plugins),
         View::Settings => Some(match route.settings_target {
@@ -234,6 +240,7 @@ mod tests {
                 "Media",
                 "Pages",
                 "Menus",
+                "Users",
                 "Plugins",
                 "Settings"
             ],
@@ -350,6 +357,8 @@ mod tests {
             (View::MenuEditor, Some(NavTarget::Menus)),
             (View::Plugins, Some(NavTarget::Plugins)),
             (View::Settings, Some(NavTarget::Settings)),
+            (View::Users, Some(NavTarget::Users)),
+            (View::Profile, None),
             (View::Boot, None),
             (View::Login, None),
         ];
