@@ -28,6 +28,16 @@ pub(super) fn opt_id(value: &str) -> Option<u64> {
     }
 }
 
+/// The label of the empty-value ("none"/"default") option, for the `Select`'s
+/// `placeholder`: a `Select` shows its placeholder, not an option, while its value
+/// is empty, so the placeholder must read as that option does.
+pub(super) fn empty_label(opts: &[SelectOption]) -> String {
+    opts.iter()
+        .find(|o| o.value.is_empty())
+        .map(|o| o.label.clone())
+        .unwrap_or_default()
+}
+
 /// The top-level entry of a Parent picker.
 fn top_level() -> SelectOption {
     SelectOption::new("", "\u{2014} None (top level) \u{2014}")
@@ -173,7 +183,7 @@ pub(super) fn location_options(
 #[cfg(test)]
 mod tests {
     use super::{
-        api, location_options, opt_id, opt_value, parent_options, status_options,
+        api, empty_label, location_options, opt_id, opt_value, parent_options, status_options,
         term_parent_options,
     };
     use rinch::prelude::SelectOption;
@@ -202,6 +212,13 @@ mod tests {
         assert_eq!(opt_value(Some(7)), "7");
         assert_eq!(opt_id(""), None);
         assert_eq!(opt_id("7"), Some(7));
+    }
+
+    #[test]
+    fn the_placeholder_reads_as_the_empty_option() {
+        let opts = parent_options(&[], None, None);
+        assert_eq!(empty_label(&opts), "\u{2014} None (top level) \u{2014}");
+        assert_eq!(empty_label(&status_options()), "");
     }
 
     #[test]

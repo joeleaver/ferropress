@@ -9,7 +9,9 @@
 use rinch::prelude::*;
 
 use super::api;
-use super::select_options::{opt_id, opt_value, parent_options, status_options, template_options};
+use super::select_options::{
+    empty_label, opt_id, opt_value, parent_options, status_options, template_options,
+};
 
 /// The Status picker.
 #[component]
@@ -49,6 +51,7 @@ pub(super) fn page_meta_fields(
                 Select {
                     label: "Parent",
                     data: {move || parents.get()},
+                    placeholder: {move || empty_label(&parents.get())},
                     value_fn: move || opt_value(parent.get()),
                     onchange: move |v: String| parent.set(opt_id(&v)),
                 }
@@ -57,6 +60,7 @@ pub(super) fn page_meta_fields(
                 Select {
                     label: "Template",
                     data: {move || template_list.get()},
+                    placeholder: {move || empty_label(&template_list.get())},
                     value_fn: move || template.get(),
                     onchange: move |v: String| template.set(v),
                 }

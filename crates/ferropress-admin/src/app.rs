@@ -5418,6 +5418,7 @@ fn MenuLocationView(row: api::MenuLocationRow, lc: LocCtx) -> NodeHandle {
             div { class: "setrow__control",
                 Select {
                     label: field_label,
+                    placeholder: select_options::empty_label(&options),
                     data: options,
                     value_fn: bound_value,
                     onchange: move |v: String| assign_menu_location(lc, &loc, select_options::opt_id(&v)),

@@ -8,7 +8,7 @@
 
 use rinch::prelude::*;
 
-use super::select_options::{opt_id, opt_value, term_parent_options};
+use super::select_options::{empty_label, opt_id, opt_value, term_parent_options};
 use super::{TermsViewCtx, term_editor_taxonomy_hierarchical};
 
 /// The slug field's element id: a server error naming the slug focuses it.
@@ -84,6 +84,7 @@ pub(super) fn term_fields(tv: TermsViewCtx) -> NodeHandle {
                         Select {
                             label: "Parent",
                             data: {move || parents.get()},
+                            placeholder: {move || empty_label(&parents.get())},
                             value_fn: move || opt_value(tv.edit_parent.get()),
                             onchange: move |v: String| edit(tv, || tv.edit_parent.set(opt_id(&v))),
                         }
