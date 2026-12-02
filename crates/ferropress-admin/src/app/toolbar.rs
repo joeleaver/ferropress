@@ -14,6 +14,7 @@ use rinch_web::EditorHandle;
 use super::AuthCtx;
 use super::image_insert::image_insert;
 use super::link_popover::link_popover;
+use super::media_picker::Picker;
 
 /// `base`, plus `is-on` when `on`.
 fn tool_class(base: &'static str, on: bool) -> String {
@@ -36,6 +37,7 @@ pub(super) fn editor_toolbar(
     editor_session: Signal<u64>,
     notice: Signal<String>,
     auth: AuthCtx,
+    picker: Picker,
 ) -> NodeHandle {
     let tick = Signal::new(0u64);
     {
@@ -108,7 +110,7 @@ pub(super) fn editor_toolbar(
                 title: "Code block", onclick: move || run("setCodeBlock"), "{ }"
             }
             span { class: "toolbar__sep" }
-            {image_insert(__scope, editor, editor_session, notice, auth)}
+            {image_insert(__scope, editor, editor_session, notice, auth, picker)}
             span { class: "toolbar__spacer" }
             span { class: "toolbar__measure",
                 span { class: "regmark", style: "font-size:.75rem", "\u{2295}" }

@@ -15,6 +15,7 @@
 
 use web_sys::Document;
 
+mod media;
 mod rinch_skin;
 
 const STYLE_ID: &str = "fp-admin-style";
@@ -35,7 +36,11 @@ fn append_style(doc: &Document) {
         return;
     };
     let _ = style.set_attribute("id", STYLE_ID);
-    style.set_text_content(Some(&format!("{ADMIN_CSS}{}", rinch_skin::RINCH_SKIN_CSS)));
+    style.set_text_content(Some(&format!(
+        "{ADMIN_CSS}{}{}",
+        media::MEDIA_CSS,
+        rinch_skin::RINCH_SKIN_CSS
+    )));
     if let Some(head) = doc.head() {
         let _ = head.append_child(&style);
     }
@@ -432,115 +437,11 @@ const ADMIN_CSS: &str = r#"
   gap: 1rem; padding: 1.2rem 1.4rem .7rem; border-bottom: 2px solid var(--ink); }
 .media-modal__title { font-family: var(--ff-display); font-weight: 600; font-size: 1.3rem;
   color: var(--ink); margin: 0; }
-.media-modal__sub { font-family: var(--ff-mono); font-size: .72rem; letter-spacing: .1em;
-  text-transform: uppercase; color: var(--steel); }
 .media-modal__body { padding: 1.2rem 1.4rem; overflow: auto; }
 .media-modal__foot { display: flex; align-items: center; justify-content: flex-end;
   gap: .6rem; padding: .9rem 1.4rem; border-top: 1px solid var(--rule); }
 .media-modal__state { padding: 2.4rem .25rem; text-align: center; font-family: var(--ff-mono);
   font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--steel-2); }
-.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .9rem; }
-.media-cell { display: flex; flex-direction: column; gap: .4rem; padding: .5rem;
-  background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius);
-  text-align: left; color: inherit; transition: border-color .12s, background .12s; }
-.media-cell:hover { border-color: var(--minium); background: var(--paper-raise); }
-.media-cell__thumb { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block;
-  border: 1px solid var(--rule); border-radius: 2px; background: var(--paper-sink); }
-.media-cell__name { font-family: var(--ff-mono); font-size: .72rem; color: var(--steel);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.media-cell--upload { align-items: center; justify-content: center; gap: .5rem;
-  border-style: dashed; border-color: #C6B27A; color: var(--ochre); min-height: 100%;
-  font-family: var(--ff-mono); font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; }
-.media-cell--upload:hover { border-color: var(--minium); color: var(--minium-deep); background: var(--paper-raise); }
-.media-cell--upload .plus { font-size: 1.6rem; line-height: 1; }
-
-/* ── MENUS ("the routing table") — nav-menu editor ─────────────────── */
-/* Location assignment reuses the settings set-line (.setrow); a stranded
-   (undeclared) binding is inked in ochre so it reads as a leftover. */
-.setrow--stranded .setrow__label { color: var(--ochre); }
-.setrow--stranded .setrow__label small {
-  display: block; font-family: var(--ff-mono); font-size: .66rem; letter-spacing: .08em;
-  text-transform: uppercase; font-weight: 500; margin-top: .15rem; color: var(--steel-2);
-}
-
-/* The menu-editor meta bar (name + slug + delete) reuses .editor__meta. */
-.btn--danger { background: transparent; color: var(--minium-deep); border-color: #D8C4BC; }
-.btn--danger:hover { background: #F3E7E2; border-color: var(--minium); }
-
-/* the item tree */
-.tree { list-style: none; margin: 1rem 0 0; padding: 0; }
-.menurow {
-  display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; align-items: start;
-  padding: .55rem .65rem; background: var(--paper-raise); border: 1px solid var(--rule);
-  border-radius: var(--radius); position: relative;
-}
-.menurow.is-child::before {
-  content: ""; position: absolute; left: calc(-0.75rem + 2px); top: -.45rem; bottom: 50%;
-  width: 1px; background: var(--rule);
-}
-/* drag-and-drop reorder/nest (the button reorder controls remain the keyboard path) */
-.menurow__grip {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 24px;
-  min-height: 24px; margin-right: 2px; color: var(--steel-2); cursor: grab; user-select: none;
-  border-radius: 2px; font-size: .9rem; line-height: 1; touch-action: none;
-}
-.menurow__grip:hover { color: var(--ink-2); background: var(--paper-sink); }
-.menurow.is-dragging { opacity: .45; }
-.menurow.is-droptarget { outline: 2px solid var(--minium); outline-offset: 1px; }
-/* Gaps provide ALL inter-row spacing (the row carries no margin), so each is a clean, non-
-   overlapping drop target between rows — a subtree dropped here becomes a sibling at this spot. */
-.dropgap { list-style: none; height: .7rem; border-radius: 3px; position: relative; }
-.dropgap.is-hint::before {
-  content: ""; position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
-  height: 3px; background: var(--minium); border-radius: 2px; box-shadow: 0 0 6px var(--minium);
-}
-.dropgap--end {
-  height: 1.6rem; margin: .1rem 0 0; border: 1px dashed transparent; border-radius: var(--radius);
-}
-.dropgap--end.is-hint { border-color: var(--minium); }
-.menurow__reorder { display: inline-flex; gap: 2px; align-self: center; }
-.rbtn {
-  width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: 1px solid var(--rule); border-radius: 2px; color: var(--ink-2);
-  font-size: .8rem; line-height: 1;
-}
-.rbtn:hover:not(.is-off) { background: var(--paper-sink); border-color: var(--steel-2); }
-.rbtn.is-off { color: var(--steel-2); border-color: transparent; opacity: .4; cursor: default; }
-.menurow__body { min-width: 0; display: flex; flex-direction: column; gap: .3rem; }
-.menurow__labelinput {
-  font-family: var(--ff-display); font-size: 1.02rem; max-width: 22rem; width: 100%;
-  padding: .3rem .5rem; background: var(--paper-sink); border: 1px solid var(--rule);
-  border-bottom: 2px solid #C6C7C0; border-radius: var(--radius); color: var(--ink);
-}
-.menurow__labelinput:focus { outline: none; background: var(--paper-raise); border-color: var(--steel); border-bottom-color: var(--minium); }
-.menurow__meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; font-family: var(--ff-mono); font-size: .72rem; color: var(--steel); }
-.menurow__urlinput {
-  font-family: var(--ff-mono); font-size: .8rem; max-width: 16rem; padding: .15rem .4rem;
-  background: var(--paper-sink); border: 1px solid var(--rule); border-radius: 2px; color: var(--ink);
-}
-.menurow__urlinput:focus { outline: none; border-color: var(--minium); }
-.tag {
-  font-family: var(--ff-mono); font-size: .64rem; font-weight: 500; letter-spacing: .1em;
-  text-transform: uppercase; padding: .12rem .4rem; border-radius: 2px; border: 1.5px solid currentColor; white-space: nowrap;
-}
-.tag--page { color: var(--green); }
-.tag--post { color: var(--steel-tag); }
-.tag--custom { color: var(--ochre); }
-.tag--term { color: var(--minium-deep); border-style: dashed; }
-.menurow__href { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
-.menurow__warn { color: var(--minium-deep); }
-.menurow__actions { display: inline-flex; align-items: center; gap: .6rem; align-self: center; }
-.xbtn {
-  width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: 1px solid transparent; border-radius: 2px; color: var(--steel); font-size: 1rem;
-}
-.xbtn:hover { color: var(--minium-deep); border-color: #D8C4BC; background: #F3E7E2; }
-.menurow__newtab .rinch-switch__label { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; }
-.emptytree { padding: 1.6rem; text-align: center; color: var(--steel); border: 1px dashed var(--rule); border-radius: var(--radius); margin-top: 1rem; }
-.menucfg { margin: .7rem 0 .2rem; }
-.menubar { display: flex; align-items: center; justify-content: space-between; margin: .5rem 0 0; }
-.savebar { margin-top: 1.2rem; display: flex; gap: .8rem; align-items: center; }
-.dirtydot { font-family: var(--ff-mono); font-size: .72rem; letter-spacing: .06em; color: var(--ochre); }
 
 /* the link-candidate picker (reuses .media-modal chrome) */
 .tabs { display: inline-flex; gap: .3rem; margin-bottom: .8rem; }
