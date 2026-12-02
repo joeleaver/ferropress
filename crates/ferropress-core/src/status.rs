@@ -36,7 +36,9 @@ impl Status {
             (Draft, Pending | Published | Scheduled | Trashed) => true,
             (Pending, Draft | Published | Scheduled | Trashed) => true,
             (Scheduled, Published | Draft | Trashed) => true,
-            (Published, Private | Draft | Trashed) => true,
+            // Re-dating a live entry into the future takes it off the site until then
+            // (WordPress does the same).
+            (Published, Private | Draft | Scheduled | Trashed) => true,
             (Private, Published | Draft | Trashed) => true,
             (Trashed, Draft) => true, // restore
             (a, b) if a == b => true, // idempotent no-op
