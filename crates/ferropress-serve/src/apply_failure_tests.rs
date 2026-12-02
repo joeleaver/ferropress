@@ -83,7 +83,7 @@ async fn a_failed_taxonomy_reload_rebuilds_all_derived_state() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_reload_holds_the_cache_clock_back() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let gap = GapStore::open(dir.path());
+    let gap = GapStore::open();
     let store: Arc<dyn RhypeStore> = gap.clone();
     let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
     let taxonomies = TaxonomyHandle::new(load_taxonomies(&store).await.expect("taxonomies"));
@@ -115,7 +115,7 @@ async fn a_failed_reload_holds_the_cache_clock_back() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_cache_eviction_holds_the_cache_clock_back() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = GapStore::open();
     let flaky = FlakyBlobs::new(dir.path());
     let blobs: Arc<dyn BlobStore> = flaky.clone();
     let engine = engine_over(&store, &blobs);
@@ -136,7 +136,7 @@ async fn a_failed_cache_eviction_holds_the_cache_clock_back() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = GapStore::open();
     let flaky = FlakyBlobs::new(dir.path());
     let blobs: Arc<dyn BlobStore> = flaky.clone();
     blobs

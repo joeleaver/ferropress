@@ -222,8 +222,7 @@ impl HookDispatcher for WriteOnActionDispatcher {
 /// that bound and never quiesce.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn write_capable_action_does_not_feed_loop() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let concrete = Arc::new(EmbeddedStore::open(tmp.path().join("db")).expect("open"));
+    let concrete = Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let store: Arc<dyn RhypeStore> = concrete.clone();
     let writer: Arc<dyn ContentWriter> = concrete.clone();
 

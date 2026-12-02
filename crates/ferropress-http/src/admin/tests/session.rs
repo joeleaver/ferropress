@@ -187,7 +187,7 @@ async fn a_password_change_revokes_every_old_cookie() {
     let first = login_cookie(&state, "jane").await;
     let second = login_cookie(&state, "jane").await;
 
-    let new_hash = hash_password("a-brand-new-password").expect("hash");
+    let new_hash = crate::test_hash::seeded_hash("a-brand-new-password");
     set_password_hash(store.as_ref(), jane, new_hash)
         .await
         .expect("change password");

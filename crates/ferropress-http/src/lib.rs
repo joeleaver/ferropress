@@ -569,4 +569,6 @@ pub(crate) fn path_is_front_or_archive_owned(taxonomies: &TaxonomyHandle, path: 
 }
 
 #[cfg(test)]
+mod test_hash;
+#[cfg(test)]
 mod tests;
