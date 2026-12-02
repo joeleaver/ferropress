@@ -166,3 +166,69 @@ async fn a_term_moved_under_another_rolls_up_into_its_cached_archive() {
         "a term change must leave the front page cached"
     );
 }
+
+/// A term change re-slices EVERY cached page of an archive, not just page 1: with one post
+/// per page, moving a term under `news` puts its post on news's page 2, which was cached
+/// showing another post before the move.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_term_change_reslices_a_cached_archive_page_2() {
+    let mut site = LiveSite::new();
+    seed_setting(&site.store, "reading.posts_per_page", "1").await;
+    let news = seed_term(&site.store, "category", "news", "News").await;
+    let rust = seed_child_term(&site.store, news, "rust", "Rust").await;
+    let parent_edge = Edge {
+        type_name: TypeName::from(ferropress_core::TERM_TYPE),
+        id: rust,
+        field: "parent".to_owned(),
+    };
+    site.store
+        .unlink(&parent_edge, news)
+        .await
+        .expect("make rust a root term");
+    // Publish dates (seeded explicitly, as an import would) order them newest first:
+    // news-two, about-rust, about-news.
+    let dated = [
+        ("about-news", "About News", news, 1_000),
+        ("about-rust", "About Rust", rust, 2_000),
+        ("news-two", "News Two", news, 3_000),
+    ];
+    for (slug, title, term, published_at) in dated {
+        let id = seed_titled_post(&site.store, slug, title, Status::Published).await;
+        site.update(
+            POST_TYPE,
+            id,
+            vec![("published_at", Value::DateTime(published_at))],
+        )
+        .await;
+        link_term(&site.store, id, term).await;
+    }
+    site.start().await;
+
+    let before = site.html("/category/news/page/2").await;
+    assert!(before.contains(&row_link("/about-news", "About News")));
+    assert!(
+        site.blobs
+            .exists(&crate::archive_cache_key("category/news", 2))
+            .await
+            .unwrap(),
+        "page 2 was cached before the move"
+    );
+
+    site.store
+        .link(&parent_edge, news, HashMap::new())
+        .await
+        .expect("move rust under news");
+    touch_term(&site, rust, 1).await;
+
+    let after = site
+        .html_once(
+            "/category/news/page/2",
+            "news's page 2 shows the rolled-up rust post",
+            |html| html.contains(&row_link("/about-rust", "About Rust")),
+        )
+        .await;
+    assert!(
+        !after.contains("About News"),
+        "the old page 2 row moved to page 3:\n{after}"
+    );
+}
