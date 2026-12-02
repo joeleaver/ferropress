@@ -323,11 +323,11 @@ const ADMIN_CSS: &str = r#"
 .termcheck__scroll { max-height: 16rem; overflow-y: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); padding: .35rem; }
 .termcheck__row { display: flex; align-items: center; gap: .55rem; padding: .42rem .5rem; border-radius: 2px; cursor: pointer; font-size: .92rem; color: var(--ink-2); }
 .termcheck__row:hover { background: var(--paper-raise); }
-.termcheck__row input { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; }
 .termcheck__row:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; background: var(--paper-raise); }
 .termcheck__row--ctx { color: var(--steel); font-style: italic; }
-.termcheck__row--ctx .termcheck__name { font-style: italic; }
-.termcheck__row--match .termcheck__name { font-weight: 500; color: var(--ink); }
+.termcheck__row .rinch-checkbox__label { font-size: inherit; white-space: normal; }
+.termcheck__row--ctx .rinch-checkbox__label { font-style: italic; color: var(--steel); }
+.termcheck__row--match .rinch-checkbox__label { font-weight: 500; color: var(--ink); }
 
 .tokenfield { border: 1px solid transparent; border-radius: var(--radius); padding: .25rem; margin: 0 -.25rem; position: relative; }
 .tokenfield:focus-within { outline: 2px solid var(--minium); outline-offset: 1px; }
@@ -564,7 +564,7 @@ const ADMIN_CSS: &str = r#"
   background: transparent; border: 1px solid transparent; border-radius: 2px; color: var(--steel); font-size: 1rem;
 }
 .xbtn:hover { color: var(--minium-deep); border-color: #D8C4BC; background: #F3E7E2; }
-.menurow__newtab { position: absolute; opacity: 0; width: 0; height: 0; }
+.menurow__newtab .rinch-switch__label { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; }
 .emptytree { padding: 1.6rem; text-align: center; color: var(--steel); border: 1px dashed var(--rule); border-radius: var(--radius); margin-top: 1rem; }
 .menucfg { margin: .7rem 0 .2rem; }
 .menubar { display: flex; align-items: center; justify-content: space-between; margin: .5rem 0 0; }
