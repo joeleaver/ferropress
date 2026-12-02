@@ -105,11 +105,11 @@ async fn json_null_write_is_refused() {
     }
 }
 
-/// Real semantic search through the server's own embedder: single-object
-/// creates and updates (Ferropress's write paths) are embedded server-side.
-/// Then the create_batch gap (rhypedb#64, until #69 lands upstream) is pinned:
-/// once a later single-created post is searchable, a batch-created one is still
-/// absent. Both live in one test so a cold model download happens once.
+/// Real semantic search through the server's own embedder. Every write path is
+/// embedded server-side: single-object creates and updates, and since the
+/// engine enqueues embedding jobs on every committed write (rhypedb#69, fixing
+/// #64) `create_batch` rows too. Both live in one test so a cold model download
+/// happens once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn vector_search() {
     let server = RhypedbServer::start();
@@ -120,37 +120,33 @@ async fn vector_search() {
     let batched = store
         .create_batch(
             &post,
-            vec![fields([
-                ("slug", s("batched")),
-                (
-                    "plaintext",
-                    s("Volcanic eruptions and flowing lava fields."),
-                ),
-            ])],
+            vec![
+                fields([
+                    ("slug", s("volcano")),
+                    (
+                        "plaintext",
+                        s("Volcanic eruptions and flowing lava fields."),
+                    ),
+                ]),
+                fields([
+                    ("slug", s("glacier")),
+                    ("plaintext", s("Glaciers carve valleys of ice and snow.")),
+                ]),
+            ],
         )
         .await
         .expect("batch");
-    let single = store
-        .create(
-            &post,
-            fields([
-                ("slug", s("single")),
-                (
-                    "plaintext",
-                    s("Volcanoes erupting with rivers of molten lava."),
-                ),
-            ]),
-        )
-        .await
-        .expect("single");
     let q = vector::query("volcano lava eruption", 10);
-    let hits = vector::search_until(&store, &q, |h| h.iter().any(|hit| hit.id == single)).await;
+    let hits = vector::search_until(&store, &q, |h| {
+        batched.iter().all(|id| h.iter().any(|hit| hit.id == *id))
+    })
+    .await;
     let ids: Vec<_> = hits.iter().map(|h| h.id).collect();
     assert!(ids.contains(&fox) && ids.contains(&tax), "{hits:?}");
-    assert!(
-        !ids.contains(&batched[0]),
-        "a create_batch row is now embedded server-side: rhypedb#64/#69 has landed, so \
-         drop this pin and the gap from the store-remote docs ({hits:?})"
+    assert_eq!(
+        hits.first().map(|h| h.id),
+        Some(batched[0]),
+        "the batch-created volcano post ranks first for a volcano query: {hits:?}"
     );
 }
 

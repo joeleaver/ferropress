@@ -16,8 +16,8 @@
 //! the model at runtime.
 //!
 //! Which content is embedded depends on the store. A remote `rhypedb-server` embeds
-//! each object created or updated through it, in the background after the write
-//! (not yet objects from `create_batch`: rhypedb#64). The **embedded store embeds
+//! every object created or updated through it (`create_batch` included), in the
+//! background after the write. The **embedded store embeds
 //! nothing that is written through it** (a known bug, fixed separately; see
 //! `ferropress-store-embedded`'s crate docs), so on it this endpoint finds no new
 //! content.

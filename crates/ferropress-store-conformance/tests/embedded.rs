@@ -2,11 +2,13 @@
 //! store's own pins (a top-level JSON null round-trips).
 //!
 //! Vector search has no embedded case: the embedded store does not embed new
-//! content yet. Nothing enqueues `@vectorize` work for its writes at the pinned
-//! rhypedb rev (`Database::attach_vectorizer`, rhypedb#69), and enqueueing in
-//! the adapter must wait until it can tell whether an ONNX runtime is loadable
-//! without calling into ort, which deadlocks when it is not. Real vector search
-//! is covered against the server in `remote.rs`.
+//! content yet. The pinned rhypedb has the hook for it
+//! (`Database::attach_vectorizer`, rhypedb#69: the engine enqueues an embedding
+//! job on every committed write), but the store does not attach its vectorizer:
+//! with no ONNX runtime loadable, the embed worker deadlocks re-entrantly inside
+//! ort (rhypedb#70), and there is no way yet to tell whether one is loadable
+//! without calling into ort. Real vector search is covered against the server
+//! in `remote.rs`.
 
 use std::sync::Arc;
 

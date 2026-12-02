@@ -25,12 +25,9 @@
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
 //! `get_links_many` runs one traversal per source (the query language has no
-//! traversal that keeps targets grouped by source); the server enqueues vectorize work only for writes that answer
-//! with a single object, so `create` and `update` are embedded but objects
-//! written by `create_batch` are not until rhypedb#69 (fixing #64) lands — no
-//! production write path batches; link/unlink publish no change events
-//! (rhypedb#66, on the embedded engine too) — the admin writers already end
-//! every link mutation with a settling Update of the object (the
+//! traversal that keeps targets grouped by source); link/unlink publish no
+//! change events, tagged or not (rhypedb#66, on the embedded engine too) — the
+//! admin writers already end every link mutation with a settling Update of the object (the
 //! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
 //! this adapter relies on nothing beyond that; subscriptions carry no keepalive
 //! (rhypedb#71), so each change feed proves its own subscription live with a
