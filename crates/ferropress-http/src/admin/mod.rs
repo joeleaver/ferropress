@@ -44,11 +44,13 @@ pub mod pages;
 pub mod plugins;
 pub mod posts;
 pub mod preview;
+pub mod profile;
 mod session;
 mod setting_refs;
 mod setting_store;
 pub mod settings;
 pub mod terms;
+pub mod users;
 pub mod widgets;
 
 #[cfg(test)]
@@ -294,6 +296,16 @@ pub fn api_routes() -> Router<AppState> {
         .route("/admin/api/login", post(auth::login))
         .route("/admin/api/logout", post(auth::logout))
         .route("/admin/api/me", get(auth::me))
+        // Your own profile (any role): display name, and password (needs the current one).
+        .route("/admin/api/profile", put(profile::update))
+        .route("/admin/api/profile/password", put(profile::change_password))
+        // Users (WP's Users screen): all `ManageUsers` (Administrator).
+        .route("/admin/api/users", get(users::list).post(users::create))
+        .route(
+            "/admin/api/users/{id}",
+            put(users::update).delete(users::delete),
+        )
+        .route("/admin/api/users/{id}/password", put(users::set_password))
         .route("/admin/api/posts", get(posts::list).post(posts::create))
         .route(
             "/admin/api/posts/{id}",

@@ -171,6 +171,14 @@ pub struct AppState {
     /// lock set as a fourth, independent leaf. Widget edits are rare, so this is
     /// near-uncontended.
     pub widget_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes the admin Users writes (create, role/profile edit, password
+    /// reset, delete) so the guards that read other rows first — the last
+    /// Administrator, the caller still being an Administrator, a free username —
+    /// hold when the write lands. Without it, two Administrators demoting each other
+    /// at once would both pass and leave the site with none. A fifth independent
+    /// leaf: never held together with any other lock here. The profile endpoints
+    /// (a user editing only their own row) don't take it.
+    pub user_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AppState {
@@ -198,6 +206,7 @@ impl AppState {
             menu_lock: Arc::new(tokio::sync::Mutex::new(())),
             taxonomy_lock: Arc::new(tokio::sync::Mutex::new(())),
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
+            user_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
