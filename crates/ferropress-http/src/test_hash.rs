@@ -55,11 +55,20 @@ pub(crate) fn seeded_hash(password: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Each checked-in hash verifies its own password and no other: a seeded user logs in
-    /// with exactly the password the test means.
+    /// Each checked-in hash verifies its own password and no other, and carries the cost
+    /// `hash_password` uses today: a seeded user logs in with exactly the password the test
+    /// means, against a hash like the one a real account would hold.
     #[test]
     fn fixture_hashes_verify_their_own_password_only() {
+        let fresh = hash_password("any password").expect("hash");
+        // `$argon2id$v=19$m=…,t=…,p=…$salt$hash`: everything before the salt.
+        let params = |phc: &str| phc.rsplitn(3, '$').nth(2).map(str::to_owned);
         for (password, hash) in FIXTURE_HASHES {
+            assert_eq!(
+                params(hash),
+                params(&fresh),
+                "fixture hash for {password:?} is not at the current hash_password cost; regenerate it"
+            );
             assert!(
                 ferropress_auth::verify_password(hash, password),
                 "fixture hash for {password:?} does not verify"

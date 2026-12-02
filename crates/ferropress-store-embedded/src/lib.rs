@@ -90,11 +90,12 @@ impl EmbeddedStore {
     /// A database on the same canonical schema that lives only in memory: rhypedb's own
     /// in-memory storage (`Database::open_in_memory`), so every verb, constraint and change
     /// event behaves as on disk, but nothing is written to a file and nothing survives the
-    /// handle. It suits a throwaway site (tests, previews), never a real one.
+    /// handle. It is for short-lived stores such as tests, never a real site.
     ///
     /// The engine starts no background threads in this mode, so cover refreshes it would
-    /// queue are left undone; rhypedb detects a stale cover and reads through it, so no read
-    /// is ever wrong for it.
+    /// queue are left undone (the queue grows with each update, which is why this is for
+    /// short-lived stores); rhypedb detects a stale cover and reads through it, so no read is
+    /// ever wrong for it.
     pub fn open_in_memory() -> CoreResult<Self> {
         let schema = ferropress_schema_sdl::parsed_schema().map_err(AdapterError::from)?;
         let db =

@@ -38,10 +38,10 @@ impl Drop for LiveSite {
     }
 }
 
-/// Boot a live site over `dir`, wired exactly as `ferropress-server` wires one: seed every
-/// live handle from the store, share each with both the regen loop and the read path, await
-/// `start_regen` (so nothing is served before the state is current), then spawn `run_regen`.
-/// Rows seeded into `dir` before the call are part of the boot state.
+/// Boot a live site on a fresh in-memory store, with its blobs under `dir`, wired exactly as
+/// `ferropress-server` wires one: seed every live handle from the store, share each with both
+/// the regen loop and the read path, await `start_regen` (so nothing is served before the
+/// state is current), then spawn `run_regen`. Seed content through the returned site's store.
 pub(super) async fn boot_live(dir: &Path) -> LiveSite {
     let store: Arc<dyn RhypeStore> =
         Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
