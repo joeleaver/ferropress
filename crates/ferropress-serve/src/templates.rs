@@ -22,6 +22,9 @@ pub const SINGLE_TEMPLATE: &str = "single.html";
 pub const HOME_TEMPLATE: &str = "home.html";
 /// Template name for the full-width **page** template (an alternate a Page may select).
 pub const PAGE_WIDE_TEMPLATE: &str = "page-wide.html";
+/// Template name for the not-found page. OPTIONAL for a disk theme: one that ships no
+/// `404.html` gets core's minimal fallback document (see [`crate::render_not_found`]).
+pub const NOT_FOUND_TEMPLATE: &str = "404.html";
 
 /// The page templates a Page author may choose from, as `(value, label)`. The empty value is
 /// the default (the shared [`SINGLE_TEMPLATE`]); each other value is a registered alternate.
@@ -543,6 +546,25 @@ pub const PAGE_WIDE_SRC: &str = r##"{% extends "base.html" %}
       <div class="article__foot">
         <div class="press-rule" aria-hidden="true"></div>
         {% if not preview_status %}<div id="fp-comments"></div>{% endif %}
+      </div>
+    </article>
+{% endblock %}
+"##;
+
+/// The not-found page ([`NOT_FOUND_TEMPLATE`]): the shared chrome around a short "not on file"
+/// notice naming the requested `path`, with a way back to the front page. Its context is the
+/// shared chrome fields plus `title` and `path` (`site.noindex` is always set — a miss is never
+/// indexable).
+pub const NOT_FOUND_SRC: &str = r##"{% extends "base.html" %}
+{% block main %}
+    <article>
+      <header class="article__head">
+        <span class="slugline"><b>404</b><span class="dot"></span>Not on file</span>
+        <h1 class="article__title">{{ title }}</h1>
+      </header>
+      <div class="proof-body">
+        <p>Nothing is set in type at <code>{{ path }}</code>. It may have moved, or it never existed.</p>
+        <p><a href="/">Return to the front page &rarr;</a></p>
       </div>
     </article>
 {% endblock %}

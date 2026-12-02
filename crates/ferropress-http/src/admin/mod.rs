@@ -437,6 +437,20 @@ pub async fn shell() -> Html<&'static str> {
     Html(SHELL_HTML)
 }
 
+/// `GET /admin/` → 301 to the canonical `/admin`, carrying any query string across (the same
+/// canonical-URL normalization the page fallback applies to `/page/1`).
+pub async fn redirect_to_shell(uri: axum::http::Uri) -> Response {
+    let location = match uri.query() {
+        Some(q) if !q.is_empty() => format!("/admin?{q}"),
+        _ => "/admin".to_owned(),
+    };
+    (
+        StatusCode::MOVED_PERMANENTLY,
+        [(axum::http::header::LOCATION, location)],
+    )
+        .into_response()
+}
+
 const SHELL_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <head>

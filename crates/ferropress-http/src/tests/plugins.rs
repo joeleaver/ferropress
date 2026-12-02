@@ -1,0 +1,437 @@
+//! Plugin-backed serving: custom blocks, capability-resolved wiki links, comment moderation
+//! and filter hooks, through the real router.
+
+use super::*;
+
+/// The built callout plugin wasm, or `None` if it has not been built yet
+/// (`cargo xtask build-plugins`).
+fn callout_wasm() -> Option<Vec<u8>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("crate is two levels under the repo root")
+        .join("plugins/dist/callout/ferropress_plugin_callout.wasm");
+    std::fs::read(path).ok()
+}
+
+/// Seed a published post whose body is a single custom `callout` block.
+async fn seed_callout_post(store: &Arc<dyn RhypeStore>, slug: &str) {
+    let tree = BlockTree::from_blocks(vec![Block {
+        uid: "01J0000000000000000000CALL".to_owned(),
+        kind: BlockKind::Custom {
+            plugin: "callout".to_owned(),
+            name: "callout".to_owned(),
+            data: serde_json::json!({ "variant": "warning", "text": "Heads up <b>!</b>" }),
+        },
+        children: Vec::new(),
+    }]);
+    let mut fields: HashMap<String, Value> = HashMap::new();
+    fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
+    fields.insert(
+        "status".to_owned(),
+        Value::String(Status::Published.as_str().to_owned()),
+    );
+    fields.insert("title".to_owned(), Value::String("Callout".to_owned()));
+    fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
+    fields.insert(
+        "block_tree".to_owned(),
+        Value::Json(tree.to_json_value().expect("serialize block tree")),
+    );
+    store
+        .create(&TypeName::from(POST_TYPE), fields)
+        .await
+        .expect("seed callout post");
+}
+
+/// Full stack: a custom block is rendered by a REAL plugin through the REAL router.
+/// router -> serve_page -> serve_path -> render_object -> render_with ->
+/// PluginHost (extism) -> callout wasm -> `<div class="fp-callout …">` in the page.
+/// Gated on the wasm being built (skips otherwise, like the ONNX tests).
+#[tokio::test]
+async fn serves_custom_block_via_plugin() {
+    let Some(wasm) = callout_wasm() else {
+        eprintln!(
+            "skipping serves_custom_block_via_plugin: callout wasm not built — run `cargo xtask build-plugins`"
+        );
+        return;
+    };
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+
+    // A real plugin host, loaded with the built callout plugin, as the renderer.
+    // Callout now imports `fp_get_setting` (the `plugin_settings` capability), so the
+    // host function must be wired for it to instantiate; this block's own variant is
+    // "warning", so the configured default is never consulted (a null reader suffices).
+    let mut host =
+        ferropress_plugin_host::PluginHost::new().with_plugin_settings(Arc::new(NullSettings));
+    host.load_plugin(
+        "callout",
+        &wasm,
+        ferropress_plugin_host::Capabilities {
+            plugin_settings: true,
+            ..Default::default()
+        },
+        Default::default(),
+        None,
+    )
+    .expect("load callout plugin");
+    let state = state.with_custom_renderer(Arc::new(host));
+
+    seed_callout_post(&store, "with-callout").await;
+
+    let (status, body) = get(&state, "/with-callout").await;
+    assert_eq!(status, StatusCode::OK, "body=\n{body}");
+    assert!(
+        body.contains("<div class=\"fp-callout fp-callout-warning\">"),
+        "the plugin's HTML must appear (not the placeholder); body=\n{body}"
+    );
+    assert!(
+        body.contains("Heads up &lt;b&gt;!&lt;/b&gt;"),
+        "the plugin escaped the block text; body=\n{body}"
+    );
+    assert!(
+        !body.contains("data-plugin=\"callout\""),
+        "the built-in placeholder must NOT be used when the plugin renders; body=\n{body}"
+    );
+}
+
+/// `plugins/dist` (the `cargo xtask build-plugins` output), relative to this crate.
+fn plugins_dist() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("crate is two levels under the repo root")
+        .join("plugins/dist")
+}
+
+/// Whether the comment-mod plugin wasm has been built.
+fn comment_mod_built() -> bool {
+    plugins_dist()
+        .join("comment-mod/ferropress_plugin_comment_mod.wasm")
+        .exists()
+}
+
+/// Whether the wiki plugin wasm has been built.
+fn wiki_built() -> bool {
+    plugins_dist()
+        .join("wiki/ferropress_plugin_wiki.wasm")
+        .exists()
+}
+
+/// Seed a published post whose body is a single custom `wiki` block with `text`.
+async fn seed_wiki_post(store: &Arc<dyn RhypeStore>, slug: &str, text: &str) {
+    let tree = BlockTree::from_blocks(vec![Block {
+        uid: "01J0000000000000000000WIKI".to_owned(),
+        kind: BlockKind::Custom {
+            plugin: "wiki".to_owned(),
+            name: "wiki".to_owned(),
+            data: serde_json::json!({ "text": text }),
+        },
+        children: Vec::new(),
+    }]);
+    let mut fields: HashMap<String, Value> = HashMap::new();
+    fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
+    fields.insert(
+        "status".to_owned(),
+        Value::String(Status::Published.as_str().to_owned()),
+    );
+    fields.insert("title".to_owned(), Value::String("Wiki".to_owned()));
+    fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
+    fields.insert(
+        "block_tree".to_owned(),
+        Value::Json(tree.to_json_value().expect("serialize block tree")),
+    );
+    store
+        .create(&TypeName::from(POST_TYPE), fields)
+        .await
+        .expect("seed wiki post");
+}
+
+/// Full stack: a wiki custom block resolves `[[links]]` against LIVE content via
+/// the `content:read` capability, through the REAL router. The plugin host is
+/// wired with the real embedded store as its `ContentReader`; an existing target
+/// page renders a normal link, a missing one a red link.
+/// router -> serve -> render -> PluginHost -> wiki wasm -> fp_lookup_slug -> store.
+#[tokio::test]
+async fn serves_wiki_block_resolving_links_via_capability() {
+    if !wiki_built() {
+        eprintln!(
+            "skipping serves_wiki_block_resolving_links_via_capability: wiki wasm not built — run `cargo xtask build-plugins`"
+        );
+        return;
+    }
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // The CONCRETE store backs both the AppState's RhypeStore and the plugin host's
+    // ContentReader capability (the composition root does the same coercion).
+    let store_concrete =
+        Arc::new(EmbeddedStore::open(tmp.path().join("db")).expect("open embedded store"));
+    let store: Arc<dyn RhypeStore> = store_concrete.clone();
+    let blobs = Arc::new(LocalFsBlobStore::new(tmp.path().join("blobs")));
+    let theme = ferropress_serve::default_theme_handle().expect("default theme builds");
+
+    // A real plugin host loaded from plugins/dist (wiki's plugin.toml grants
+    // read_store; callout's grants plugin_settings), with the embedded store backing
+    // both capabilities — so the whole dir loads cleanly, as the composition root does.
+    let mut host = ferropress_plugin_host::PluginHost::new()
+        .with_content_reader(store_concrete.clone())
+        .with_plugin_settings(store_concrete);
+    host.load_dir(plugins_dist()).expect("load plugins dir");
+    let state = AppState::new(store.clone(), blobs, theme).with_custom_renderer(Arc::new(host));
+
+    // The link target exists (a published page); the wiki page links to it + a
+    // missing page.
+    seed_published_post(&store, "hello-world").await;
+    seed_wiki_post(
+        &store,
+        "my-wiki",
+        "See [[Hello World]] and [[No Such Page]].",
+    )
+    .await;
+
+    let (status, body) = get(&state, "/my-wiki").await;
+    assert_eq!(status, StatusCode::OK, "body=\n{body}");
+    // The existing target resolved to a normal link (capability read live content).
+    assert!(
+        body.contains("<a href=\"/hello-world\" class=\"wiki-link\""),
+        "existing [[link]] resolved to a normal wiki link; body=\n{body}"
+    );
+    // The missing target rendered as a red link.
+    assert!(
+        body.contains("<a href=\"/no-such-page\" class=\"wiki-link wiki-link-new\""),
+        "missing [[link]] rendered as a red link; body=\n{body}"
+    );
+}
+
+/// Seed a published Post and return its id (the comment path attaches to it).
+async fn seed_published_post(store: &Arc<dyn RhypeStore>, slug: &str) -> ObjectId {
+    let mut fields: HashMap<String, Value> = HashMap::new();
+    fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
+    fields.insert(
+        "status".to_owned(),
+        Value::String(Status::Published.as_str().to_owned()),
+    );
+    fields.insert("title".to_owned(), Value::String("Moderated".to_owned()));
+    fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
+    fields.insert(
+        "block_tree".to_owned(),
+        Value::Json(paragraph_block_tree_json()),
+    );
+    store
+        .create(&TypeName::from(POST_TYPE), fields)
+        .await
+        .expect("seed post")
+}
+
+/// POST a JSON comment through the real router; return (status, parsed JSON).
+async fn post_comment(
+    state: &AppState,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/comments")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .expect("request builds");
+    let response = router(state.clone())
+        .oneshot(request)
+        .await
+        .expect("router is infallible");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body collects");
+    let json = serde_json::from_slice(&bytes).expect("response is JSON");
+    (status, json)
+}
+
+/// Read a stored comment's `status` by matching its `body`, going straight to the
+/// store (the moderation outcome is invisible through the approved-only list API).
+async fn comment_status_by_body(
+    store: &Arc<dyn RhypeStore>,
+    post: ObjectId,
+    body: &str,
+) -> Option<String> {
+    let links = store
+        .get_links(&Edge {
+            type_name: TypeName::from(POST_TYPE),
+            id: post,
+            field: "comments".to_owned(),
+        })
+        .await
+        .expect("get comment links");
+    let ids: Vec<ObjectId> = links.into_iter().map(|(id, _)| id).collect();
+    store
+        .get_many(&TypeName::from(COMMENT_TYPE), &ids)
+        .await
+        .expect("get_many comments")
+        .into_iter()
+        .find(|obj| matches!(obj.get("body"), Some(Value::String(s)) if s == body))
+        .and_then(|obj| match obj.get("status") {
+            Some(Value::String(s)) => Some(s.clone()),
+            _ => None,
+        })
+}
+
+/// Full stack: the `comment.create` FILTER hook runs a real plugin (comment-mod)
+/// through the REAL router on the comment-create path. A spammy comment lands
+/// `spam` (hidden), a clean one `pending` — and the public POST response leaks
+/// neither (both report "awaiting moderation"). Gated on the wasm being built.
+#[tokio::test]
+async fn flags_spam_comment_via_plugin() {
+    if !comment_mod_built() {
+        eprintln!(
+            "skipping flags_spam_comment_via_plugin: comment-mod wasm not built — run `cargo xtask build-plugins`"
+        );
+        return;
+    }
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+
+    // A real plugin host loaded from plugins/dist — load_dir registers comment-mod's
+    // `comment.create` hook from its plugin.toml — wired as the hook dispatcher.
+    let mut host = ferropress_plugin_host::PluginHost::new();
+    host.load_dir(plugins_dist()).expect("load plugins dir");
+    let state = state.with_hook_dispatcher(Arc::new(host));
+
+    let post = seed_published_post(&store, "moderated").await;
+
+    // A spammy comment: still 201, and the response is the SAME neutral
+    // "awaiting moderation" as a pending comment — the spam flag is never disclosed.
+    let spam_body = "Cheap viagra, click here now!";
+    let (status, resp) = post_comment(
+        &state,
+        serde_json::json!({ "slug": "moderated", "author_name": "Spammer", "body": spam_body }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "spam create => 201: {resp}");
+    assert_eq!(
+        resp["status"], "pending",
+        "the POST response must not reveal the spam flag: {resp}"
+    );
+
+    // A clean comment.
+    let clean_body = "Thoughtful, on-topic remark — thanks for writing this.";
+    let (status, resp) = post_comment(
+        &state,
+        serde_json::json!({ "slug": "moderated", "author_name": "Reader", "body": clean_body }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "clean create => 201: {resp}");
+    assert_eq!(resp["status"], "pending");
+
+    // The STORE reveals the filter's effect: spam vs pending.
+    assert_eq!(
+        comment_status_by_body(&store, post, spam_body)
+            .await
+            .as_deref(),
+        Some("spam"),
+        "the comment-mod plugin marked the spammy comment spam"
+    );
+    assert_eq!(
+        comment_status_by_body(&store, post, clean_body)
+            .await
+            .as_deref(),
+        Some("pending"),
+        "a clean comment stays pending"
+    );
+
+    // Neither is publicly listed (spam never; pending until a moderator approves).
+    let (status, listed) = get(&state, "/api/comments?slug=moderated").await;
+    assert_eq!(status, StatusCode::OK);
+    let arr: serde_json::Value = serde_json::from_str(&listed).expect("json array");
+    assert_eq!(
+        arr.as_array().expect("array").len(),
+        0,
+        "neither the spam nor the pending comment is publicly listed: {listed}"
+    );
+}
+
+/// A stub [`HookDispatcher`] for the `comment.create` filter that replaces the
+/// event payload with a fixed `reply` — lets a test drive the create handler's
+/// status read-back with ANY plugin response (incl. malformed ones a real PDK
+/// guest can't easily produce). No wasm needed, so this runs in the normal suite.
+struct StubFilter {
+    reply: serde_json::Value,
+}
+
+impl HookDispatcher for StubFilter {
+    fn dispatch(&self, mut event: HookEvent) -> ferropress_core::error::Result<HookEvent> {
+        event.payload = self.reply.clone();
+        Ok(event)
+    }
+
+    fn has_hooks(&self, name: &str) -> bool {
+        name == "comment.create"
+    }
+}
+
+/// Boot state behind a [`StubFilter`] that returns `reply`, POST one comment with
+/// body `body_text`, and return `(stored status, the 201 response JSON)`.
+async fn post_with_stub_filter(
+    reply: serde_json::Value,
+    body_text: &str,
+) -> (String, serde_json::Value) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+    let state = state.with_hook_dispatcher(Arc::new(StubFilter { reply }));
+    let post = seed_published_post(&store, "stubbed").await;
+    let (status, resp) = post_comment(
+        &state,
+        serde_json::json!({ "slug": "stubbed", "author_name": "A", "body": body_text }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "create => 201: {resp}");
+    let stored = comment_status_by_body(&store, post, body_text)
+        .await
+        .expect("comment stored");
+    (stored, resp)
+}
+
+/// The create handler reads back the filter's `status` defensively: a malformed,
+/// unknown, or absent status leaves the comment `pending` (FAIL-CLOSED — never
+/// auto-publish on a bad plugin response), a `spam` verdict is stored but never
+/// disclosed in the response, and an honest `approved` verdict is both stored and
+/// reflected in the response. Locks the documented contract against a regression
+/// that the toolchain cannot catch (e.g. defaulting a deserialize failure to
+/// `approved`).
+#[tokio::test]
+async fn filter_status_readback_is_fail_closed_and_honest() {
+    // Unknown status string -> fail-closed to pending.
+    let (stored, resp) =
+        post_with_stub_filter(serde_json::json!({ "status": "bogus" }), "b1").await;
+    assert_eq!(stored, "pending", "unknown status falls back to pending");
+    assert_eq!(resp["status"], "pending");
+
+    // Absent status -> pending.
+    let (stored, _) = post_with_stub_filter(serde_json::json!({ "author_name": "A" }), "b2").await;
+    assert_eq!(stored, "pending", "absent status falls back to pending");
+
+    // Non-object payload -> pending.
+    let (stored, _) = post_with_stub_filter(serde_json::json!("not an object"), "b3").await;
+    assert_eq!(
+        stored, "pending",
+        "non-object payload falls back to pending"
+    );
+
+    // Honest spam: stored spam, but the response masks it as pending (no leak).
+    let (stored, resp) = post_with_stub_filter(serde_json::json!({ "status": "spam" }), "b4").await;
+    assert_eq!(stored, "spam", "a spam verdict is stored");
+    assert_eq!(
+        resp["status"], "pending",
+        "the response never discloses spam"
+    );
+
+    // Honest auto-approve: a trusted filter may approve; stored approved AND the
+    // response reports it honestly.
+    let (stored, resp) =
+        post_with_stub_filter(serde_json::json!({ "status": "approved" }), "b5").await;
+    assert_eq!(stored, "approved", "an approve verdict is honored");
+    assert_eq!(
+        resp["status"], "approved",
+        "auto-approve is reflected honestly"
+    );
+}

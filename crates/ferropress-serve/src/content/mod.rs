@@ -60,6 +60,7 @@ mod compose;
 mod context;
 mod envelope;
 mod lookup;
+mod not_found;
 mod serve;
 
 // The submodules share one namespace: each sees the others' items through `use super::*`.
@@ -72,6 +73,7 @@ pub(crate) use self::lookup::*;
 
 pub use self::compose::render_preview;
 pub use self::lookup::resolve_published_entity;
+pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
 pub use self::serve::serve_path;
 
 /// Build a [`ThemeEngine`] for the **default** theme (the built-in letterpress "Composing
