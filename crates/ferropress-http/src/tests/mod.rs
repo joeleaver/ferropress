@@ -168,6 +168,13 @@ async fn serves_published_post_end_to_end() {
         body.contains("<!doctype html>"),
         "must be wrapped in chrome; body was:\n{body}"
     );
+}
+
+#[tokio::test]
+async fn an_unknown_slug_is_the_themed_not_found_page() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+    seed_post(&store, PUBLISHED_SLUG, Status::Published).await;
 
     // An unknown slug is a 404 rendered as the theme's not-found page (see `error_pages`).
     let (status, body) = get(&state, "/no-such-slug").await;
@@ -176,8 +183,12 @@ async fn serves_published_post_end_to_end() {
         body.contains(ferropress_serve::NOT_FOUND_TITLE),
         "a miss renders the not-found page; body was:\n{body}"
     );
+}
 
-    // The health probe is up.
+#[tokio::test]
+async fn the_health_probe_answers_ok() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (_store, state) = boot_state(tmp.path());
     let (status, body) = get(&state, "/healthz").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, "ok");
@@ -293,7 +304,11 @@ async fn serve_page_resolves_byline_live_from_the_author_directory() {
     );
 }
 
+mod archives;
 mod error_pages;
 mod feeds;
+mod live_site;
+mod media_serving;
 mod plugins;
+mod publish_flow;
 mod redirects;

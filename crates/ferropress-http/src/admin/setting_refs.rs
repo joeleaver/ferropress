@@ -21,9 +21,10 @@ use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_core::{CoreError, MEDIA_TYPE, MENU_TYPE, PAGE_TYPE, Status, media_url};
 use ferropress_render_form::{ControlKind, EntityOption, FormSchema, MediaRef, SettingRefs};
 
+use super::AdminError;
 use super::settings::SettingsDto;
-use super::{AdminError, str_field};
 use crate::AppState;
+use crate::fields::str_field;
 
 /// Assemble the full settings response: the declarative `schema`, the current
 /// `values`, and the resolved `refs` the id-valued widgets need to render. Every

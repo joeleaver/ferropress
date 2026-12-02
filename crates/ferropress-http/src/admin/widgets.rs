@@ -45,8 +45,9 @@ use ferropress_render_form::{ControlKind, Field, FormSchema, FormSection, Settin
 use ferropress_serve::{WidgetSpec, widget_specs};
 
 use super::setting_refs::resolve_refs;
-use super::{AdminError, AdminJson, AuthedUser, i32_field, json_field, str_field};
+use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
+use crate::fields::{i32_field, json_field, str_field};
 
 // ---- caps + key hygiene (MF17) -----------------------------------------------
 

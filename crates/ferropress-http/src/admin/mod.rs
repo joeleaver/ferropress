@@ -31,7 +31,7 @@ use ferropress_core::error::CoreError;
 use ferropress_core::query::Edge;
 use ferropress_core::role::{Capability, Role};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, Object, ObjectId, Value, now_millis};
+use ferropress_core::value::{FieldMap, ObjectId, now_millis};
 
 use crate::AppState;
 
@@ -485,41 +485,6 @@ const SHELL_HTML: &str = r#"<!doctype html>
 </body>
 </html>
 "#;
-
-// ---- shared Object field helpers (admin-local; mirror island's) -------------
-
-/// Read a `String` field off an object, or `None` if absent / not a string.
-pub(crate) fn str_field(obj: &Object, field: &str) -> Option<String> {
-    match obj.get(field) {
-        Some(Value::String(s)) => Some(s.clone()),
-        _ => None,
-    }
-}
-
-/// Read a `DateTime` (epoch-millis) field, or `None` if absent / not a DateTime.
-pub(crate) fn datetime_field(obj: &Object, field: &str) -> Option<i64> {
-    match obj.get(field) {
-        Some(Value::DateTime(ms)) => Some(*ms),
-        _ => None,
-    }
-}
-
-/// Read a `Json` field (e.g. `block_tree`), or `None` if absent / not Json.
-pub(crate) fn json_field(obj: &Object, field: &str) -> Option<serde_json::Value> {
-    match obj.get(field) {
-        Some(Value::Json(j)) => Some(j.clone()),
-        _ => None,
-    }
-}
-
-/// Read an `i32` field (e.g. `menu_order`, `item_order`), defaulting to 0 when
-/// absent / wrong type.
-pub(crate) fn i32_field(obj: &Object, field: &str) -> i32 {
-    match obj.get(field) {
-        Some(Value::I32(n)) => *n,
-        _ => 0,
-    }
-}
 
 /// Reconcile a to-one relation `edge` to point at `target` (`None` clears it).
 /// Fail-safe ordering — link the new target FIRST, then unlink any stale one — so

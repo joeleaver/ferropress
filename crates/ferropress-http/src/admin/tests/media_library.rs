@@ -269,7 +269,17 @@ async fn media_detail_lists_every_use() {
         (Some(1), Some(1))
     );
     assert_eq!(d["uploaded_by"], "User ada");
-    assert!(d["uploaded_at"].as_i64().is_some());
+    // `uploaded_at` is the row's exact creation instant, not merely "some number".
+    let row = store
+        .get(&TypeName::from(MEDIA_TYPE), ObjectId(unused))
+        .await
+        .expect("media row");
+    assert_eq!(
+        row.get("created_at"),
+        Some(&Value::DateTime(
+            d["uploaded_at"].as_i64().expect("uploaded_at")
+        ))
+    );
 
     let media = ObjectId(id);
     let post = seed_post(&store, "featured-post", Status::Draft).await;

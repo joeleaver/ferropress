@@ -31,7 +31,8 @@ use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_core::{POST_TYPE, Status};
 
 use crate::AppState;
-use crate::island::{ApiError, ApiQuery, status_is, string_field};
+use crate::fields::str_field;
+use crate::island::{ApiError, ApiQuery, status_is};
 
 /// The `@vectorize`d field on `Post` (and every content type) per the SDL.
 const SEARCH_FIELD: &str = "search";
@@ -131,9 +132,9 @@ pub async fn search(
             }
             Some(SearchHit {
                 id: obj.id.0,
-                slug: string_field(obj, "slug").unwrap_or_default(),
-                title: string_field(obj, "title").unwrap_or_default(),
-                excerpt: string_field(obj, "excerpt").unwrap_or_default(),
+                slug: str_field(obj, "slug").unwrap_or_default(),
+                title: str_field(obj, "title").unwrap_or_default(),
+                excerpt: str_field(obj, "excerpt").unwrap_or_default(),
                 distance: scored.distance,
                 rerank_score: scored.rerank_score,
             })

@@ -25,10 +25,9 @@ use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
 
-use super::{
-    AdminError, AdminJson, AuthedUser, OnField, content_ops, datetime_field, json_field, str_field,
-};
+use super::{AdminError, AdminJson, AuthedUser, OnField, content_ops};
 use crate::AppState;
+use crate::fields::{datetime_field, json_field, str_field};
 
 mod relations;
 mod terms;

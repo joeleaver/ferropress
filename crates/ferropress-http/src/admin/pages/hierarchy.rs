@@ -9,10 +9,11 @@ use ferropress_core::{CoreError, PAGE_TYPE};
 use ferropress_serve::hierarchy::MAX_PAGE_DEPTH;
 use ferropress_serve::join_page_path;
 
-use super::super::{AdminError, str_field};
+use super::super::AdminError;
 use super::MAX_SUBTREE_NODES;
 use super::relations::parent_edge;
 use crate::AppState;
+use crate::fields::str_field;
 
 // ---- Page-only hierarchy helpers -------------------------------------------
 

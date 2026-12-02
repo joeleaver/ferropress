@@ -38,8 +38,9 @@ use ferropress_core::{
     MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE, TAXONOMY_TYPE,
 };
 
-use super::{AdminError, AdminJson, AuthedUser, i32_field, str_field};
+use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
+use crate::fields::{i32_field, str_field};
 
 /// The deepest a menu may nest (ancestor count; `MAX_MENU_DEPTH + 1` rendered levels). Kept at
 /// or below the theme render cap [`ferropress_serve::MAX_NAV_DEPTH`] so the admin can NEVER save a

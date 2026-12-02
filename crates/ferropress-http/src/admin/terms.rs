@@ -68,8 +68,9 @@ use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{POST_TYPE, TAXONOMY_TYPE, TERM_TYPE};
 
-use super::{AdminError, AdminJson, AuthedUser, content_ops, str_field};
+use super::{AdminError, AdminJson, AuthedUser, content_ops};
 use crate::AppState;
+use crate::fields::str_field;
 
 /// Maximum term-hierarchy depth (root = depth 0). Bounds the archive URL's segment
 /// count, the ancestor-chain walks, and the (Inc-2) TaxonomyHandle's descendant

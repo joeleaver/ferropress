@@ -76,6 +76,9 @@ mod term_assignment;
 /// redirect shadow-guard's write-time touch point (Slice D1).
 mod term_paths;
 
+/// `reconcile_to_one`, the shared to-one link idiom, against the real store.
+mod reconcile;
+
 /// Widgets (split write contract, Increment 1 backend, S4): CRUD, capability gate,
 /// stale-rev guard, unknown-kind rows, and create/update input hygiene.
 mod widgets;

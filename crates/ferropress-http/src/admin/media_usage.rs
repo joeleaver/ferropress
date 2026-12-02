@@ -51,8 +51,9 @@ use ferropress_core::{Block, BlockKind, BlockTree, PAGE_TYPE, POST_TYPE, USER_TY
 use ferropress_render_form::{ControlKind, FormSchema, schema_for_settings};
 use ferropress_serve::widget_specs;
 
-use super::{AdminError, AuthedUser, json_field, str_field};
+use super::{AdminError, AuthedUser};
 use crate::AppState;
+use crate::fields::{json_field, str_field};
 
 /// How a place uses the media.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -39,6 +39,7 @@ use ferropress_serve::{
 pub mod admin;
 mod error_pages;
 pub mod feed;
+mod fields;
 pub mod island;
 pub mod media;
 

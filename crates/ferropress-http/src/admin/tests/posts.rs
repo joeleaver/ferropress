@@ -79,7 +79,71 @@ async fn list_get_save_roundtrip_updates_body_and_plaintext() {
         "plaintext must be re-derived on save: {:?}",
         obj.get("plaintext")
     );
-    assert!(matches!(obj.get("updated_at"), Some(Value::DateTime(_))));
+    // The response's `updated_at` is exactly the instant the save stamped.
+    assert_eq!(
+        obj.get("updated_at"),
+        Some(&Value::DateTime(saved["updated_at"].as_i64().unwrap()))
+    );
+}
+
+/// Stamp a post's timestamps: `created_at` always, `updated_at` only when `Some`
+/// (`seed_post` writes no `updated_at`, like a row that was never re-saved).
+async fn stamp_times(
+    store: &Arc<dyn RhypeStore>,
+    id: ObjectId,
+    created_at: i64,
+    updated_at: Option<i64>,
+) {
+    let mut patch: FieldMap = HashMap::new();
+    patch.insert("created_at".to_owned(), Value::DateTime(created_at));
+    if let Some(at) = updated_at {
+        patch.insert("updated_at".to_owned(), Value::DateTime(at));
+    }
+    store
+        .update(&TypeName::from(POST_TYPE), id, patch)
+        .await
+        .expect("stamp times");
+}
+
+/// The list's `updated_at` is the row's last-edit instant (falling back to its
+/// creation instant when it was never edited), exactly, and the list is sorted on it
+/// newest first, so "last edited" in the galley is right.
+#[tokio::test]
+async fn list_reports_exact_last_edit_times_newest_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+
+    // Created first but edited last: sorts on its edit, not its creation.
+    let edited = seed_post(&store, "edited", Status::Published).await;
+    stamp_times(&store, edited, 1_700_000_000_000, Some(1_800_000_000_000)).await;
+    // Never edited: reports (and sorts on) its creation instant.
+    let fresh = seed_post(&store, "fresh", Status::Draft).await;
+    stamp_times(&store, fresh, 1_750_000_000_000, None).await;
+    // Oldest of all.
+    let old = seed_post(&store, "old", Status::Published).await;
+    stamp_times(&store, old, 1_600_000_000_000, Some(1_650_000_000_000)).await;
+
+    let (st, list) = do_json(&state, "GET", "/admin/api/posts", &cookie, None).await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    let rows: Vec<(u64, i64)> = list
+        .as_array()
+        .expect("array")
+        .iter()
+        .map(|p| (p["id"].as_u64().unwrap(), p["updated_at"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (edited.0, 1_800_000_000_000),
+            (fresh.0, 1_750_000_000_000),
+            (old.0, 1_650_000_000_000),
+        ]
+    );
+
+    // The editor's detail read reports the same instant.
+    let (_, detail) = do_get(&state, &cookie, fresh.0).await;
+    assert_eq!(detail["updated_at"], 1_750_000_000_000_i64);
 }
 
 #[tokio::test]
