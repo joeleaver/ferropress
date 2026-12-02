@@ -210,17 +210,53 @@ async fn home_pages_slice_in_date_order_with_exact_pager_links() {
     seed_dated_posts(&store).await;
     let taxonomies = crate::TaxonomySet::default();
 
-    let cases: [(&str, &[&str], Option<&str>, Option<&str>); 3] = [
-        ("/", &NEWEST_FIRST[0..2], None, Some("/page/2")),
-        ("/page/2", &NEWEST_FIRST[2..4], Some("/"), Some("/page/3")),
-        ("/page/3", &NEWEST_FIRST[4..5], Some("/page/2"), None),
+    let cases = [
+        PageCase::new("/", &NEWEST_FIRST[0..2], None, Some("/page/2")),
+        PageCase::new("/page/2", &NEWEST_FIRST[2..4], Some("/"), Some("/page/3")),
+        PageCase::new("/page/3", &NEWEST_FIRST[4..5], Some("/page/2"), None),
     ];
-    for (path, rows, newer, older) in cases {
-        let html = listing_html(&store, &blobs, &theme, &taxonomies, 2, path).await;
-        assert_eq!(row_order(&html), rows, "rows of {path} in:\n{html}");
+    for case in cases {
+        case.check(&store, &blobs, &theme, &taxonomies).await;
+    }
+}
+
+/// One listing page's expected rows and pager links.
+struct PageCase {
+    path: String,
+    rows: &'static [&'static str],
+    newer: Option<String>,
+    older: Option<String>,
+}
+
+impl PageCase {
+    fn new(
+        path: &str,
+        rows: &'static [&'static str],
+        newer: Option<&str>,
+        older: Option<&str>,
+    ) -> Self {
+        Self {
+            path: path.to_owned(),
+            rows,
+            newer: newer.map(str::to_owned),
+            older: older.map(str::to_owned),
+        }
+    }
+
+    /// Serve the page two posts to a page and check its rows and its exact pager.
+    async fn check(
+        &self,
+        store: &Arc<dyn RhypeStore>,
+        blobs: &Arc<dyn BlobStore>,
+        theme: &ThemeEngine,
+        taxonomies: &crate::TaxonomySet,
+    ) {
+        let path = &self.path;
+        let html = listing_html(store, blobs, theme, taxonomies, 2, path).await;
+        assert_eq!(row_order(&html), self.rows, "rows of {path} in:\n{html}");
         assert_eq!(
             pager_nav(&html),
-            Some(expected_pager(newer, older)),
+            Some(expected_pager(self.newer.as_deref(), self.older.as_deref())),
             "pager of {path}"
         );
     }
@@ -240,24 +276,13 @@ async fn archive_pages_slice_in_date_order_with_exact_pager_links() {
 
     let base = "/category/news";
     let page = |n: usize| format!("{base}/page/{n}");
-    let cases: [(String, &[&str], Option<String>, Option<String>); 3] = [
-        (base.to_owned(), &NEWEST_FIRST[0..2], None, Some(page(2))),
-        (
-            page(2),
-            &NEWEST_FIRST[2..4],
-            Some(base.to_owned()),
-            Some(page(3)),
-        ),
-        (page(3), &NEWEST_FIRST[4..5], Some(page(2)), None),
+    let cases = [
+        PageCase::new(base, &NEWEST_FIRST[0..2], None, Some(&page(2))),
+        PageCase::new(&page(2), &NEWEST_FIRST[2..4], Some(base), Some(&page(3))),
+        PageCase::new(&page(3), &NEWEST_FIRST[4..5], Some(&page(2)), None),
     ];
-    for (path, rows, newer, older) in cases {
-        let html = listing_html(&store, &blobs, &theme, &taxonomies, 2, &path).await;
-        assert_eq!(row_order(&html), rows, "rows of {path} in:\n{html}");
-        assert_eq!(
-            pager_nav(&html),
-            Some(expected_pager(newer.as_deref(), older.as_deref())),
-            "pager of {path}"
-        );
+    for case in cases {
+        case.check(&store, &blobs, &theme, &taxonomies).await;
     }
 }
 
