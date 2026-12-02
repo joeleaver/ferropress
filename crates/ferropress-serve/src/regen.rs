@@ -26,15 +26,25 @@ impl ServeEngine {
     ///
     /// The loop runs forever. A per-change error is logged and the loop continues
     /// — one bad change must never tear down regeneration for the whole site.
+    ///
+    /// This is [`start_regen`](Self::start_regen) followed by
+    /// [`run_regen`](Self::run_regen). A server that must not serve before its
+    /// state is current (the composition root) awaits `start_regen` itself
+    /// before going live, then spawns `run_regen`.
     pub async fn regen_loop(&self) -> ferropress_core::error::Result<()> {
-        // `tokio-stream`'s `StreamExt::next` drives the `BoxStream`; the concrete
-        // `SubscriptionStream` is `Unpin` (Box-pinned), so `next().await` on a
-        // plain `&mut` binding works without an explicit `pin!`.
+        let feed = self.start_regen().await?;
+        self.run_regen(feed).await
+    }
+
+    /// Consume a feed opened by [`start_regen`](Self::start_regen), applying
+    /// each change (see [`regen_loop`](Self::regen_loop)) until the feed ends.
+    pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
+        // `tokio-stream`'s `StreamExt::next` drives the `BoxStream`, which is
+        // `Unpin` (Box-pinned), so `next().await` on a plain `&mut` binding
+        // works without an explicit `pin!`.
         use tokio_stream::StreamExt;
 
-        let mut stream = self.store.subscribe(SubscribeFilter::default()).await?;
-        tracing::info!("serve regen loop subscribed to the change feed");
-
+        let mut stream = feed.stream;
         while let Some(item) = stream.next().await {
             let change = match item {
                 FeedEvent::Change(change) => change,

@@ -21,7 +21,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_core::error::{CoreError, Result as CoreResult};
-use ferropress_core::ports::BlobStore;
+use ferropress_core::ports::{BlobKey, BlobStore};
 use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -337,4 +337,138 @@ async fn resync_retries_until_the_store_reads_succeed() {
         0,
         "the failures were consumed"
     );
+}
+
+/// Local-FS blobs whose `delete_prefix` fails a set number of times.
+struct FlakyBlobs {
+    inner: LocalFsBlobStore,
+    failing_deletes: AtomicUsize,
+}
+
+#[async_trait]
+impl BlobStore for FlakyBlobs {
+    async fn put(&self, key: &BlobKey, bytes: Vec<u8>) -> CoreResult<()> {
+        self.inner.put(key, bytes).await
+    }
+    async fn get(&self, key: &BlobKey) -> CoreResult<Vec<u8>> {
+        self.inner.get(key).await
+    }
+    async fn delete(&self, key: &BlobKey) -> CoreResult<()> {
+        self.inner.delete(key).await
+    }
+    async fn exists(&self, key: &BlobKey) -> CoreResult<bool> {
+        self.inner.exists(key).await
+    }
+    async fn delete_prefix(&self, prefix: &BlobKey) -> CoreResult<()> {
+        let failed = self
+            .failing_deletes
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        if failed {
+            return Err(CoreError::Store(
+                "injected delete_prefix failure".to_owned(),
+            ));
+        }
+        self.inner.delete_prefix(prefix).await
+    }
+    async fn list_prefix(&self, prefix: &BlobKey) -> CoreResult<Vec<BlobKey>> {
+        self.inner.list_prefix(prefix).await
+    }
+}
+
+fn engine_over(store: &Arc<dyn RhypeStore>, blobs: &Arc<dyn BlobStore>) -> ServeEngine {
+    ServeEngine::new(
+        Arc::clone(store),
+        Arc::clone(blobs),
+        Arc::new(NoCustomBlocks),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resync_retries_dropping_the_cache_until_it_succeeds() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let flaky = Arc::new(FlakyBlobs {
+        inner: LocalFsBlobStore::new(dir.path().join("blobs")),
+        failing_deletes: AtomicUsize::new(0),
+    });
+    let blobs: Arc<dyn BlobStore> = flaky.clone();
+    blobs
+        .put(&cache_key("/hello"), b"stale".to_vec())
+        .await
+        .expect("seed a cached page");
+
+    // The first two drops fail; the rebuild must keep trying, never report the
+    // cache dropped while stale pages are still in it.
+    flaky.failing_deletes.store(2, Ordering::SeqCst);
+    engine_over(&store, &blobs).resync_all("test gap").await;
+    assert_eq!(
+        flaky.failing_deletes.load(Ordering::SeqCst),
+        0,
+        "the failures were consumed"
+    );
+    assert!(
+        !blobs.exists(&cache_key("/hello")).await.expect("exists"),
+        "the stale page must be gone once the resync returns"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_drops_the_prerender_cache_a_previous_run_left() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
+    // A page cached by the previous run; the store may have changed under it
+    // while this instance was down, and no change event is owed for that.
+    blobs
+        .put(&cache_key("/hello"), b"from the previous run".to_vec())
+        .await
+        .expect("seed a cached page");
+    let _feed = engine_over(&store, &blobs)
+        .start_regen()
+        .await
+        .expect("start regen");
+    assert!(
+        !blobs.exists(&cache_key("/hello")).await.expect("exists"),
+        "a cache that survived the restart must not be served"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn startup_leaves_no_gap_between_the_boot_load_and_the_feed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
+    let title = seed_setting(&store, "site.title", "\"Boot title\"").await;
+    let retitle = async |text: &str| {
+        let mut patch: HashMap<String, Value> = HashMap::new();
+        patch.insert("value".to_owned(), s(&format!("\"{text}\"")));
+        store
+            .update(&TypeName::from(SETTING_TYPE), title, patch)
+            .await
+            .expect("retitle");
+    };
+
+    // The composition root loads its handles first...
+    let settings = SettingsHandle::new(load_site_settings(&store).await.expect("settings"));
+    // ...and another writer changes the store before the feed is subscribed
+    // (or while this instance was down): no event will ever carry this write.
+    retitle("Written before the subscription").await;
+
+    let engine = Arc::new(engine_over(&store, &blobs).with_settings(settings.clone()));
+    let feed = engine.start_regen().await.expect("start regen");
+    assert_eq!(
+        settings.current().title,
+        "Written before the subscription",
+        "start_regen reloads after subscribing, so the earlier write is live before serving"
+    );
+
+    // A write after the subscription but before the loop runs waits in the feed.
+    retitle("Written before the loop ran").await;
+    let regen = Arc::clone(&engine);
+    tokio::spawn(async move { regen.run_regen(feed).await });
+    eventually("the buffered write was applied", async || {
+        settings.current().title == "Written before the loop ran"
+    })
+    .await;
 }

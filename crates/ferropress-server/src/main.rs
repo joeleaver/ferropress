@@ -247,15 +247,23 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // constructed. (`serve` is spawned below; `plugins` is now injected.)
     let _ = (&scheduler, &certs);
 
-    // 3. Spawn the static-first regeneration loop as a background task BEFORE the
-    //    HTTP server boots. It subscribes to the change feed and write-throughs /
+    // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.
+    //    `start_regen` subscribes to the change feed FIRST, then reloads every
+    //    live handle seeded above and drops the prerender cache a previous run
+    //    left behind, and is awaited here. So no write is lost between the boot
+    //    loads above and the subscription, and none made while this instance
+    //    was down (another server on a shared remote store, an offline command)
+    //    is served stale from the old cache. The loop then write-throughs /
     //    evicts the prerender cache as content changes; the HTTP read path
-    //    (`serve_path`) serves from that cache and renders-on-miss. `regen_loop`
-    //    borrows `&self`, so move `serve` into the task and own it there.
+    //    (`serve_path`) serves from that cache and renders-on-miss.
     let serve = Arc::new(serve);
+    let feed = serve
+        .start_regen()
+        .await
+        .context("subscribing the regen loop and reloading live state")?;
     let regen = Arc::clone(&serve);
     tokio::spawn(async move {
-        if let Err(e) = regen.regen_loop().await {
+        if let Err(e) = regen.run_regen(feed).await {
             tracing::error!(error = %e, "regen loop exited");
         }
     });

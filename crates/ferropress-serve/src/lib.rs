@@ -62,6 +62,7 @@ pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
 pub use hook_bridge::HookBridge;
 pub use menus::{MAX_NAV_DEPTH, MenuHandle, MenuItemCtx, MenuNode, MenuSet, load_menus};
 pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects};
+pub use resync::RegenFeed;
 pub use settings::{SettingsHandle, load_site_settings, load_values, overlay_settings};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
 pub use themes::{ThemeHandle, ThemeRegistry};
