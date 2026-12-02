@@ -3,6 +3,12 @@
 # Deliberately OUTSIDE the workspace (root Cargo.toml `exclude`): it audits the
 # workspace dependency graph, so it must not be part of it. Run via
 # `cargo run --manifest-path xtask/Cargo.toml -- <subcommand>`.
+# Its own workspace root (own Cargo.lock): without this, cargo resolves the
+# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
+# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
+# refuses to build. The root manifest's `exclude` list is kept as well.
+[workspace]
+
 [package]
 name = "xtask"
 version = "0.0.0"

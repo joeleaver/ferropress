@@ -11,6 +11,12 @@
 # Build it with `cargo xtask build-islands`, which compiles it for
 # wasm32-unknown-unknown and runs wasm-bindgen into `dist/`; the server serves
 # that bundle at `/_fp/islands`.
+# Its own workspace root (own Cargo.lock): without this, cargo resolves the
+# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
+# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
+# refuses to build. The root manifest's `exclude` list is kept as well.
+[workspace]
+
 [package]
 name = "ferropress-islands"
 version = "0.1.0"
@@ -26,9 +32,9 @@ crate-type = ["cdylib"]
 # rinch — UPSTREAM, pinned git rev (rinch-web islands #53 + CE-serde #50 landed
 # at this rev). default-features=false drops the desktop/wgpu stack; the web DOM
 # backend is rinch-web.
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "0f5db819c09f83d19f393be2101dcfa52a508fa2", default-features = false, features = ["components", "theme"] }
-rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "0f5db819c09f83d19f393be2101dcfa52a508fa2", features = ["theme"] }
-rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "0f5db819c09f83d19f393be2101dcfa52a508fa2" }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", default-features = false, features = ["components", "theme"] }
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["theme"] }
+rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29" }
 
 # WASM glue.
 wasm-bindgen = "0.2"

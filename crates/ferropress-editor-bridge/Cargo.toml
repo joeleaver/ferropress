@@ -15,6 +15,12 @@
 # rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev, never a path dep.
 # The rev MUST match `crates/ferropress-admin` so the `DocNode` type is one and the
 # same across the bridge and the SPA that hands its output to `Schema::node_from_doc`.
+# Its own workspace root (own Cargo.lock): without this, cargo resolves the
+# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
+# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
+# refuses to build. The root manifest's `exclude` list is kept as well.
+[workspace]
+
 [package]
 name = "ferropress-editor-bridge"
 version = "0.1.0"
@@ -30,7 +36,7 @@ ferropress-core = { path = "../ferropress-core" }
 
 # rinch-editor-core — UPSTREAM, pinned git rev. Feature `serde` gives the durable
 # `DocNode` wire type + `Schema::node_from_doc` / `Node::to_doc`.
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "5add79bd418549666c6be1db5bc08d15d69db40b", features = ["serde"] }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["serde"] }
 
 serde_json = "1"
 

@@ -70,28 +70,20 @@ fn row_class(depth: u32) -> &'static str {
 }
 
 /// One rendered comment. Extracted as a component so each row owns its strings
-/// (the rinch idiom for per-item rendering — see the `TodoItem` pattern): the
-/// reactive `if` for the optional author link needs a `Copy` condition and
-/// distinct owned clones per branch.
+/// (the rinch idiom for per-item rendering — see the `TodoItem` pattern).
 #[component]
 fn CommentRow(depth: u32, name: String, url: String, date: String, body: String) -> NodeHandle {
-    let has_url = !url.is_empty();
-    // `name`/`url` are read inside the reactive `if` (the optional author link),
-    // so they must be `Copy` to be captured by the branch closures rinch requires
-    // to be `Fn` — hold them in Signals (Rule 4). `date`/`body` are one-shot text
-    // outside any conditional, so they stay plain owned Strings.
-    let name = Signal::new(name);
-    let url = Signal::new(url);
+    // The author link is fixed for the row's lifetime, so the choice is made once
+    // in plain Rust rather than as a reactive rsx `if`.
+    let author = if url.is_empty() {
+        rsx! { span { class: "fp-author", {name} } }
+    } else {
+        rsx! { span { class: "fp-author", a { href: url, {name} } } }
+    };
     rsx! {
         div { class: row_class(depth),
             div { class: "fp-comment-head",
-                span { class: "fp-author",
-                    if has_url {
-                        a { href: {move || url.get()}, {move || name.get()} }
-                    } else {
-                        {move || name.get()}
-                    }
-                }
+                {author}
                 span { class: "fp-time", {date} }
             }
             p { class: "fp-body", {body} }
@@ -108,11 +100,7 @@ pub fn comments_island() -> NodeHandle {
     let has_slug = !slug.get().is_empty();
 
     let comments = Signal::new(Vec::<CommentDto>::new());
-    let load = Signal::new(if has_slug {
-        Load::Loading
-    } else {
-        Load::Ready
-    });
+    let load = Signal::new(if has_slug { Load::Loading } else { Load::Ready });
 
     // Compose-form state.
     let name = Signal::new(String::new());

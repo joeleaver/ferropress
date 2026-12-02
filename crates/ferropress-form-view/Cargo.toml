@@ -7,6 +7,12 @@
 # checks it under the admin-wasm job. rinch is pinned to the EXACT SAME rev the admin
 # + editor-bridge use — a mismatch would make `NodeHandle` two different types and the
 # cross-crate component call would not type-check.
+# Its own workspace root (own Cargo.lock): without this, cargo resolves the
+# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
+# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
+# refuses to build. The root manifest's `exclude` list is kept as well.
+[workspace]
+
 [package]
 name = "ferropress-form-view"
 version = "0.1.0"
@@ -23,6 +29,6 @@ ferropress-render-form = { path = "../ferropress-render-form" }
 # rinch — UPSTREAM, pinned git rev. MUST equal ferropress-admin / ferropress-editor-bridge
 # (NodeHandle identity across the cross-crate component call). Same feature set the admin
 # uses so the facade resolves identically.
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "5add79bd418549666c6be1db5bc08d15d69db40b", default-features = false, features = ["components", "theme"] }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", default-features = false, features = ["components", "theme"] }
 
 serde_json = "1"

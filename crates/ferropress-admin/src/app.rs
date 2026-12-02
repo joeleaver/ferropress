@@ -14,8 +14,9 @@ use std::collections::{HashMap, HashSet};
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
+use rinch::{Owner, current_owner, unowned};
 use rinch_editor_core::Schema;
-use rinch_web::{Editor, EditorHandle, create_editor};
+use rinch_web::{Editor, EditorHandle, TabBehavior, create_editor};
 use wasm_bindgen_futures::spawn_local;
 
 use ferropress_editor_bridge as bridge;
@@ -267,6 +268,62 @@ struct MenuCtx {
     notice: Signal<String>,
     toast: Signal<bool>,
     auth: AuthCtx,
+    /// The owner the menu state was created under (`None` = app lifetime). Per-row
+    /// [`RowEdit`] signals are stored in `edits`, so they must live exactly as long as
+    /// this state — see [`MenuCtx::in_state_owner`].
+    owner: Signal<Option<Owner>>,
+}
+
+impl MenuCtx {
+    /// Fresh menu-editor state, sharing the app's `view`/`notice`/`toast`/`auth`.
+    /// Everything is created under the CURRENT owner, which [`Self::in_state_owner`]
+    /// later reuses for per-row signals.
+    fn new(view: Signal<View>, notice: Signal<String>, toast: Signal<bool>, auth: AuthCtx) -> Self {
+        Self {
+            list: Signal::new(Vec::<api::MenuSummary>::new()),
+            list_state: Signal::new(Load::Loading),
+            locations: Signal::new(Vec::<api::MenuLocationRow>::new()),
+            edit_id: Signal::new(Option::<u64>::None),
+            name: Signal::new(String::new()),
+            slug: Signal::new(String::new()),
+            auto_add: Signal::new(false),
+            tree: Signal::new(Vec::<MenuRow>::new()),
+            edits: Signal::new(HashMap::<String, RowEdit>::new()),
+            next_cid: Signal::new(0u64),
+            load: Signal::new(Load::Loading),
+            saving: Signal::new(false),
+            dirty: Signal::new(false),
+            drag: DragContext::new(),
+            drop_hint: Signal::new(String::new()),
+            picker_open: Signal::new(false),
+            candidates: Signal::new(api::LinkCandidates::default()),
+            candidates_state: Signal::new(Load::Loading),
+            candidates_gen: Signal::new(0u64),
+            picker_query: Signal::new(String::new()),
+            picker_tab: Signal::new(PickerTab::default()),
+            picker_selected: Signal::new(Vec::<api::LinkCandidate>::new()),
+            custom_url: Signal::new(String::new()),
+            custom_label: Signal::new(String::new()),
+            picker_err: Signal::new(String::new()),
+            view,
+            notice,
+            toast,
+            auth,
+            owner: Signal::new(current_owner()),
+        }
+    }
+
+    /// Run `f` under the owner of the menu state, so signals it creates (a row's
+    /// [`RowEdit`]) live as long as `edits`, which holds them. Since rinch#3027 a handler
+    /// runs under the owner of the code that wrote it: "Add to menu" lives in the picker
+    /// modal's `if` branch, so signals created there were freed the moment the picker
+    /// closed, and the next read of the new row's label panicked.
+    fn in_state_owner<R>(self, f: impl FnOnce() -> R) -> R {
+        match self.owner.with(Clone::clone) {
+            Some(owner) => owner.run(f),
+            None => unowned(f),
+        }
+    }
 }
 
 // The `Default` impls below exist ONLY to satisfy the rinch `#[component]` macro: it builds a
@@ -343,20 +400,11 @@ struct StagedTag {
 
 /// The taxonomy vocabulary + one open post's live term-assignment state, bundled
 /// (the `MenuCtx`/`AuthCtx` discipline — `Copy`, threads through helpers without
-/// widening `open_post`'s signature further). Deviates from the original SF15b
-/// framing ("never a `#[component]` prop"): a per-taxonomy `#[component]`
-/// (`TaxonomyPanel`) turned out to be REQUIRED, not just an available option — a
-/// reactive `if`/`for` nested inside the *outer* `for tax in taxonomies` loop,
-/// referencing that loop's own item fields, hits a genuine rustc E0525 (the
-/// generated `Fn` closure can only move a captured owned field out once, but a
-/// nested reactive branch needs to do so on every re-run); the `MenuLocationView`/
-/// `LocCtx` precedent — a small `Default`-bearing ctx passed as a **whole-panel**
-/// prop, never a per-row one — is the established fix for exactly this shape. `Default`
+/// widening `open_post`'s signature further). Passed WHOLE as a prop to the
+/// per-taxonomy `TaxonomyPanel` component (the `MenuLocationView`/`LocCtx`
+/// precedent: a small `Default`-bearing ctx per panel, never per row). `Default`
 /// (below) exists ONLY for the `#[component]` macro's `..Default::default()`
-/// mechanism; SF15a's actual concern (no per-ROW `#[component]`, since a checklist
-/// row is called tens of times in a tight loop) is untouched — `TaxonomyPanel` is
-/// called once per TAXONOMY (1-2 times), not per row. Two lifetimes share this
-/// struct:
+/// mechanism. Two lifetimes share this struct:
 ///   * the VOCABULARY half (`taxonomies`/`hierarchical_terms`/`vocab_load`/
 ///     `vocab_gen`) is SESSION-scoped and shared app-wide (Q2) — loaded once, reused
 ///     by every post the editor opens. It is never reset by `open_post`/`new_post`.
@@ -737,37 +785,7 @@ pub fn app() -> NodeHandle {
 
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
-    let menu = MenuCtx {
-        list: Signal::new(Vec::<api::MenuSummary>::new()),
-        list_state: Signal::new(Load::Loading),
-        locations: Signal::new(Vec::<api::MenuLocationRow>::new()),
-        edit_id: Signal::new(Option::<u64>::None),
-        name: Signal::new(String::new()),
-        slug: Signal::new(String::new()),
-        auto_add: Signal::new(false),
-        tree: Signal::new(Vec::<MenuRow>::new()),
-        edits: Signal::new(HashMap::<String, RowEdit>::new()),
-        next_cid: Signal::new(0u64),
-        load: Signal::new(Load::Loading),
-        saving: Signal::new(false),
-        dirty: Signal::new(false),
-        drag: DragContext::new(),
-        drop_hint: Signal::new(String::new()),
-        picker_open: Signal::new(false),
-        candidates: Signal::new(api::LinkCandidates::default()),
-        candidates_state: Signal::new(Load::Loading),
-        candidates_gen: Signal::new(0u64),
-        picker_query: Signal::new(String::new()),
-        picker_tab: Signal::new(PickerTab::default()),
-        picker_selected: Signal::new(Vec::<api::LinkCandidate>::new()),
-        custom_url: Signal::new(String::new()),
-        custom_label: Signal::new(String::new()),
-        picker_err: Signal::new(String::new()),
-        view,
-        notice,
-        toast,
-        auth,
-    };
+    let menu = MenuCtx::new(view, notice, toast, auth);
     // Guard a browser tab-close/reload while a menu edit is unsaved (the in-app exit
     // paths are guarded by a confirm; this catches the ones the app can't intercept).
     // SF16 widens this to also cover an unsaved View::TermEditor.
@@ -1044,9 +1062,6 @@ pub fn app() -> NodeHandle {
                                             let id = row.id;
                                             move || open_post(id, editor_ctx)
                                         },
-                                        // A one-shot component (built once per row) so the
-                                        // thumbnail-or-crosshair choice isn't a reactive `if`,
-                                        // which can't move a non-Copy String out of the row.
                                         RowLead { url: row.featured_url.clone().unwrap_or_default() }
                                         span {
                                             span { class: "row__title", {row.title} }
@@ -1178,12 +1193,12 @@ pub fn app() -> NodeHandle {
                                 select {
                                     class: "select",
                                     oninput: move |v: String| status.set(v),
-                                    for entry in api::STATUSES.iter().copied() {
+                                    for (value, label) in api::STATUSES.iter().copied() {
                                         option {
-                                            key: entry.0,
-                                            value: entry.0,
-                                            selected: {move || status.get() == entry.0},
-                                            {entry.1}
+                                            key: value,
+                                            value: value,
+                                            selected: {move || status.get() == value},
+                                            {label}
                                         }
                                     }
                                 }
@@ -1310,7 +1325,7 @@ pub fn app() -> NodeHandle {
                                             spellcheck: "false",
                                             oninput: move |v: String| title.set(v),
                                         }
-                                        Editor { editor: editor.get(), content: "" }
+                                        Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
                                     }
                                 }
                                 div { class: "editor__below",
@@ -1325,21 +1340,16 @@ pub fn app() -> NodeHandle {
                                     // empty (still loading, genuinely no taxonomies
                                     // configured, OR the fetch failed), there is
                                     // nothing to iterate and so no panel to show a
-                                    // Loading/Error/Empty state INSIDE. These three
-                                    // sibling `if`s cover exactly that gap, each its
-                                    // own `show_dom` (not an `if`/`else if` chain —
-                                    // the established rule for this file) so a
-                                    // failed load reads as an honest error, not
-                                    // silence indistinguishable from "no taxonomies
-                                    // exist yet".
-                                    if terms.taxonomies.get().is_empty() && matches!(terms.vocab_load.get(), VocabLoad::Loading) {
-                                        p { class: "panelstate", "Loading categories\u{2026}" }
-                                    }
-                                    if terms.taxonomies.get().is_empty() && matches!(terms.vocab_load.get(), VocabLoad::Error) {
-                                        p { class: "panelerror", role: "alert", "Couldn't load categories \u{2014} your existing assignments are preserved." }
-                                    }
-                                    if terms.taxonomies.get().is_empty() && matches!(terms.vocab_load.get(), VocabLoad::Ready) {
-                                        p { class: "panelstate", "No categories or tags are set up yet." }
+                                    // Loading/Error/Empty state INSIDE. This covers
+                                    // exactly that gap, so a failed load reads as an
+                                    // honest error, not silence indistinguishable from
+                                    // "no taxonomies exist yet".
+                                    if terms.taxonomies.get().is_empty() {
+                                        match terms.vocab_load.get() {
+                                            VocabLoad::Loading => p { class: "panelstate", "Loading categories\u{2026}" },
+                                            VocabLoad::Error => p { class: "panelerror", role: "alert", "Couldn't load categories \u{2014} your existing assignments are preserved." },
+                                            VocabLoad::Ready => p { class: "panelstate", "No categories or tags are set up yet." },
+                                        }
                                     }
                                     for tax in terms.taxonomies.get() {
                                         TaxonomyPanel { key: tax.id, tax: tax, terms: terms }
@@ -1362,7 +1372,7 @@ pub fn app() -> NodeHandle {
                                         spellcheck: "false",
                                         oninput: move |v: String| title.set(v),
                                     }
-                                    Editor { editor: editor.get(), content: "" }
+                                    Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
                                 }
                             }
                         }
@@ -1752,18 +1762,11 @@ pub fn app() -> NodeHandle {
                             // One quiet button per OTHER taxonomy (the Posts/Pages
                             // toggle idiom, `app.rs:812-827`) — never the active one.
                             for tax in terms_view.terms.taxonomies.get() {
-                                // A leading clone dedicated to the CONDITION itself —
-                                // it reads a signal (`active_taxonomy`), so it is its
-                                // own reactive closure site, distinct from the
-                                // button's `onclick`/`key`/text sites below (the
-                                // if/else-capture gotcha:
-                                // `ferropress-rinch-if-else-capture-gotcha` memory).
-                                let cond_key = tax.key.clone();
-                                if cond_key != terms_view.active_taxonomy.get() {
+                                if tax.key != terms_view.active_taxonomy.get() {
                                     button {
                                         key: tax.key.clone(),
                                         class: "btn btn--quiet",
-                                        onclick: { let k = tax.key.clone(); move || switch_taxonomy(terms_view, k.clone()) },
+                                        onclick: move || switch_taxonomy(terms_view, tax.key.clone()),
                                         {tax.label.clone()}
                                     }
                                 }
@@ -2155,102 +2158,34 @@ pub fn app() -> NodeHandle {
 }
 
 /// One taxonomy's assignment panel — a Categories checklist when `tax.hierarchical`,
-/// else a Tags token-input. A `#[component]` (not inline in `app()`'s own rsx!)
-/// despite SF15a's general preference against extra components: a reactive `if`/`for`
-/// nested inside the OUTER `for tax in taxonomies` loop, referencing that loop's own
-/// item fields, hits a genuine rustc E0525 (`Fn` vs `FnOnce` — the generated closure
-/// can move an owned field out of its environment only once, but a nested reactive
-/// branch needs to on every re-run). `tax`/`terms` becoming THIS function's own
-/// parameters — available for its whole lifetime, freely re-borrowable by any nested
-/// reactive closure — is the fix, exactly the `MenuLocationView`/`LocCtx` precedent:
-/// a small `Default`-bearing ctx passed as a WHOLE-PANEL prop, never a per-row one.
-/// Called once per TAXONOMY (1-2 times) — SF15a's actual concern (no per-ROW
-/// component; a checklist row, rendered tens of times in the `for` below, stays
-/// inline) is untouched.
-// C15: rinch's `for`-loop codegen duplicates a per-item leading-let into an
-// auto-generated, internal KEY-computation closure (verified via `cargo
-// expand`) that only actually uses the key it derives (here, `chip.id`) —
-// any OTHER leading-let a for-body needs (per-site name clones, this
-// component's own established fix for the shared-ancestor gotcha) is
-// computed-and-discarded there too, a harmless but real "unused variable" at
-// that copy. Function-scoped rather than per-`let`: rsx!'s parser rejects a
-// raw attribute directly before a leading-let (tested).
+/// else a Tags token-input. Called once per TAXONOMY (1-2 times) with the whole
+/// `TermsCtx` bundle as a prop; a checklist row, rendered tens of times in the `for`
+/// below, stays inline (SF15a: no per-ROW component).
 #[component]
 fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
-    // Split BEFORE `rsx!` even starts (plain Rust here, no macro-child
-    // restrictions) into two INDEPENDENT clones, one per outer branch: both
-    // the `if` and `else` branches below are constructed as VALUES (passed to
-    // `show_dom` regardless of which condition holds), so a SHARED source
-    // `tax` referenced from both — even just to shadow-clone it AGAIN inside
-    // each branch — has them compete over moving the same struct (verified:
-    // that's exactly what a same-named `let tax = tax.clone();` inside each
-    // branch still did). `hier_tax`/`flat_tax` are each touched by exactly
-    // ONE branch.
-    let hier_tax = tax.clone();
-    let flat_tax = tax.clone();
     rsx! {
         div { class: "panel",
             if tax.hierarchical {
-                // `hier_tax` (this branch's own pre-split clone, see the
-                // function's own doc comment above) shadowed to `tax` so
-                // every leading-let below reads unchanged. Leading statements
-                // of THIS if-branch's own body (rinch's rsx! only accepts a
-                // leading `let` as a child of an if/for/match BODY, not of a
-                // plain element).
-                let tax = hier_tax.clone();
-                let legend_text = tax.label.clone();
-                let chip_label = panel_chipline_label(&tax);
-                let filter_label_text = panel_filter_label(&tax);
-                let filter_placeholder_text = panel_filter_placeholder(&tax);
-                let key_for_chips = tax.key.clone();
-                let key_for_filter_value = tax.key.clone();
-                let key_for_filter_input = tax.key.clone();
-                let loading_msg = panel_loading_text(&tax);
-                let error_msg = panel_error_text(&tax);
-                let key_for_empty_check = tax.key.clone();
-                let empty_msg = panel_empty_text(&tax);
-                let key_for_no_match_check = tax.key.clone();
-                let no_match_msg = panel_no_match_text(&tax);
-                let key_for_scroll_check = tax.key.clone();
-                let key_for_scroll_iter = tax.key.clone();
                 fieldset { class: "termcheck",
-                    legend { class: "termcheck__legend", {{ let v = legend_text.clone(); move || v }} }
-                    div { class: "chipline", aria-label: { let v = chip_label.clone(); move || v },
-                        for chip in chip_vms(&terms.selected_ids.get(), &terms.hierarchical_terms.get(), &terms.sidecar.get(), &key_for_chips, true, &terms.backspace_selected.get()) {
-                            // C15/B7/Q5: THREE independent sites below each
-                            // touch `chip.name` — each needs its OWN
-                            // separately-named leading-let clone (the
-                            // established fix for this file — see
-                            // `ferropress-rinch-if-else-capture-gotcha`), not
-                            // one shared clone or a direct field read reused
-                            // more than once. Leading `_`: rinch's `for`-loop
-                            // codegen ALSO computes (and discards) these
-                            // inside its own internal per-item KEY closure
-                            // (verified via `cargo expand`) — a real, if
-                            // slightly noisy, "unused variable" on that copy
-                            // otherwise; `#[allow]` doesn't reach it (tested
-                            // both above `#[component]` and just above `fn`;
-                            // neither propagates into the macro's generated
-                            // `impl Component::render`).
-                            let _chip_name_text = chip.name.clone();
-                            let _chip_name_label = chip.name.clone();
-                            let _chip_name_announce = chip.name.clone();
+                    legend { class: "termcheck__legend", {tax.label.clone()} }
+                    div { class: "chipline", aria-label: panel_chipline_label(&tax),
+                        for chip in chip_vms(&terms.selected_ids.get(), &terms.hierarchical_terms.get(), &terms.sidecar.get(), &tax.key, true, &terms.backspace_selected.get()) {
+                            // The handler's own copy: `aria-label` also moves `chip.name`
+                            // into its effect (rinch#3127).
+                            let name = chip.name.clone();
                             span { key: chip.id, class: {if chip.oov { "chip chip--oov" } else { "chip" }},
-                                {_chip_name_text}
+                                {chip.name.clone()}
                                 if chip.oov {
                                     small { "(unavailable)" }
                                 }
                                 button {
                                     class: "chip__x",
-                                    aria-label: format!("Remove {_chip_name_label}"),
-                                    onclick: {
-                                        let id = chip.id;
-                                        move || {
-                                            terms.selected_ids.update(|s| { s.remove(&id); });
-                                            terms.terms_gen.update(|g| *g += 1);
-                                            // C15/B7/Q5: announce the outcome.
-                                            terms.live_announce.set(format!("Removed {_chip_name_announce}"));
-                                        }
+                                    aria-label: format!("Remove {}", chip.name),
+                                    onclick: move || {
+                                        terms.selected_ids.update(|s| { s.remove(&chip.id); });
+                                        terms.terms_gen.update(|g| *g += 1);
+                                        // C15/B7/Q5: announce the outcome.
+                                        terms.live_announce.set(format!("Removed {name}"));
                                     },
                                     "\u{2715}"
                                 }
@@ -2260,12 +2195,9 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                     div { class: "termcheck__search",
                         input {
                             class: "input", r#type: "search",
-                            aria-label: { let v = filter_label_text.clone(); move || v },
-                            placeholder: { let v = filter_placeholder_text.clone(); move || v },
-                            value: {
-                                let tax_key = key_for_filter_value.clone();
-                                move || filter_raw_text(terms, &tax_key)
-                            },
+                            aria-label: panel_filter_label(&tax),
+                            placeholder: panel_filter_placeholder(&tax),
+                            value: {|| filter_raw_text(terms, &tax.key)},
                             // C17 (owner's explicit debounce requirement, Q8):
                             // the box's OWN displayed text updates
                             // immediately (`checklist_filter_raw`, read by
@@ -2277,114 +2209,63 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                             // pending timer sees it's been superseded and
                             // drops its own write instead of clobbering the
                             // newer one out of order.
-                            oninput: {
-                                let tax_key = key_for_filter_input.clone();
-                                move |v: String| {
-                                    terms.checklist_filter_raw.update(|m| { m.insert(tax_key.clone(), v.clone()); });
-                                    let filter_gen = terms.checklist_filter_gen.get().get(&tax_key).copied().unwrap_or(0) + 1;
-                                    terms.checklist_filter_gen.update(|m| { m.insert(tax_key.clone(), filter_gen); });
-                                    let tax_key2 = tax_key.clone();
-                                    spawn_local(async move {
-                                        TimeoutFuture::new(250).await;
-                                        if terms.checklist_filter_gen.get().get(&tax_key2).copied() != Some(filter_gen) {
-                                            return;
-                                        }
-                                        terms.checklist_filter.update(|m| { m.insert(tax_key2.clone(), v); });
-                                    });
-                                }
+                            oninput: move |v: String| {
+                                let tax_key = tax.key.clone();
+                                terms.checklist_filter_raw.update(|m| { m.insert(tax_key.clone(), v.clone()); });
+                                let filter_gen = terms.checklist_filter_gen.get().get(&tax_key).copied().unwrap_or(0) + 1;
+                                terms.checklist_filter_gen.update(|m| { m.insert(tax_key.clone(), filter_gen); });
+                                spawn_local(async move {
+                                    TimeoutFuture::new(250).await;
+                                    if terms.checklist_filter_gen.get().get(&tax_key).copied() != Some(filter_gen) {
+                                        return;
+                                    }
+                                    terms.checklist_filter.update(|m| { m.insert(tax_key, v); });
+                                });
                             },
                         }
                     }
-                    // FOUR INDEPENDENT SIBLING `if`s (mutually exclusive via their
-                    // own conditions), not an `if`/`else if` chain: rinch's `else
-                    // if` codegen nests each subsequent branch inside an ADDITIONAL
-                    // wrapper closure carrying the ENTIRE rest of the chain — so
-                    // that wrapper alone would need `error_msg` AND
-                    // `key_for_empty_check` AND `empty_msg` AND `key_for_scroll`
-                    // ALL captured together, hitting the same rustc E0525 (`Fn` vs
-                    // `FnOnce`) one level up. Four independent `if`s are each their
-                    // OWN top-level `show_dom` call — no shared wrapper, so each
-                    // needs only its own leading-let value (verified against
-                    // rinch-macros/src/dom_codegen/control_flow.rs at the pinned
-                    // rev — only `for`'s iter_expr gets auto-clone protection, and
-                    // an `else if` wrapper gets none at all).
-                    // Each branch ALSO re-clones its own leading-let value as
-                    // ITS OWN first statement (`msg` below): the text
-                    // interpolation's `create_effect` reconstructs its inner
-                    // closure on every reactive fire, and THAT reconstruction
-                    // needs a value it can freely move — not `loading_msg`
-                    // itself, which this whole `if` branch only holds by
-                    // `&self` (`show_dom`'s `Fn` bound) and can never move out
-                    // of, even to itself, more than once. Same rule, one level
-                    // deeper than the branch-level leading-lets above.
+                    // Four mutually-exclusive states (C14: an empty vocabulary is a
+                    // different fact from a non-empty one whose filter matches nothing).
                     if matches!(terms.vocab_load.get(), VocabLoad::Loading) {
-                        let msg = loading_msg.clone();
-                        p { class: "panelstate", {{ let v = msg.clone(); move || v }} }
-                    }
-                    if matches!(terms.vocab_load.get(), VocabLoad::Error) {
-                        let msg = error_msg.clone();
-                        p { class: "panelerror", role: "alert", {{ let v = msg.clone(); move || v }} }
-                    }
-                    // C14: three mutually-exclusive states, not two — the
-                    // vocabulary being genuinely empty (`empty_msg`) is a
-                    // DIFFERENT fact from a non-empty vocabulary's filter
-                    // matching nothing (`no_match_msg`, its own independent
-                    // sibling `if` per this component's own established
-                    // else-if-codegen rule, same as every other branch here).
-                    if matches!(terms.vocab_load.get(), VocabLoad::Ready) && taxonomy_vocab_is_empty(terms, &key_for_empty_check) {
-                        let msg = empty_msg.clone();
-                        p { class: "panelstate", {{ let v = msg.clone(); move || v }} }
-                    }
-                    if matches!(terms.vocab_load.get(), VocabLoad::Ready) && !taxonomy_vocab_is_empty(terms, &key_for_no_match_check) && checklist_is_empty(terms, &key_for_no_match_check) {
-                        let msg = no_match_msg.clone();
-                        p { class: "panelstate", {{ let v = msg.clone(); move || v }} }
-                    }
-                    if matches!(terms.vocab_load.get(), VocabLoad::Ready) && !checklist_is_empty(terms, &key_for_scroll_check) {
+                        p { class: "panelstate", {panel_loading_text(&tax)} }
+                    } else if matches!(terms.vocab_load.get(), VocabLoad::Error) {
+                        p { class: "panelerror", role: "alert", {panel_error_text(&tax)} }
+                    } else if taxonomy_vocab_is_empty(terms, &tax.key) {
+                        p { class: "panelstate", {panel_empty_text(&tax)} }
+                    } else if checklist_is_empty(terms, &tax.key) {
+                        p { class: "panelstate", {panel_no_match_text(&tax)} }
+                    } else {
                         div { class: "termcheck__scroll",
-                            for row in checklist_row_vms(&hier_vocab(terms, &key_for_scroll_iter), &filter_text(terms, &key_for_scroll_iter), &key_for_scroll_iter) {
+                            for row in checklist_row_vms(&hier_vocab(terms, &tax.key), &filter_text(terms, &tax.key)) {
+                                // The handler's own copy (rinch#3127): the `termcheck__name`
+                                // text also reads `row.name`.
+                                let name = row.name.clone();
                                 label {
                                     key: row.id,
                                     class: {if row.is_match { "termcheck__row termcheck__row--match" } else { "termcheck__row termcheck__row--ctx" }},
                                     style: format!("padding-left:{}rem", 0.5 + row.depth as f32 * 1.15),
                                     input {
                                         r#type: "checkbox",
-                                        checked: {
+                                        checked: {|| terms.selected_ids.get().contains(&row.id)},
+                                        oninput: move |_: String| {
                                             let id = row.id;
-                                            move || terms.selected_ids.get().contains(&id)
-                                        },
-                                        oninput: {
-                                            let id = row.id;
-                                            let name = row.name.clone();
-                                            // `row.taxonomy` (the row's OWN
-                                            // field, not a shared outer
-                                            // clone): each row is its own
-                                            // independently-owned `for`-item,
-                                            // so this never competes with a
-                                            // SIBLING row's own oninput
-                                            // closure the way one shared
-                                            // outer `String` would (verified
-                                            // — that's exactly what happened
-                                            // before this field existed).
-                                            let tax_key = row.taxonomy.clone();
-                                            move |_: String| {
-                                                let mut removed = false;
-                                                terms.selected_ids.update(|s| {
-                                                    removed = s.remove(&id);
-                                                    if !removed { s.insert(id); }
+                                            let mut removed = false;
+                                            terms.selected_ids.update(|s| {
+                                                removed = s.remove(&id);
+                                                if !removed { s.insert(id); }
+                                            });
+                                            terms.sidecar.update(|m| {
+                                                m.insert(id, api::TermRefDto {
+                                                    id, name: name.clone(), slug: String::new(), taxonomy: tax.key.clone(),
                                                 });
-                                                terms.sidecar.update(|m| {
-                                                    m.insert(id, api::TermRefDto {
-                                                        id, name: name.clone(), slug: String::new(), taxonomy: tax_key.clone(),
-                                                    });
-                                                });
-                                                terms.terms_gen.update(|g| *g += 1);
-                                                // C15/Q5: announce the outcome.
-                                                terms.live_announce.set(if removed {
-                                                    format!("Removed {name}")
-                                                } else {
-                                                    format!("Added {name}")
-                                                });
-                                            }
+                                            });
+                                            terms.terms_gen.update(|g| *g += 1);
+                                            // C15/Q5: announce the outcome.
+                                            terms.live_announce.set(if removed {
+                                                format!("Removed {name}")
+                                            } else {
+                                                format!("Added {name}")
+                                            });
                                         },
                                     }
                                     span { class: "termcheck__name", {row.name.clone()} }
@@ -2397,68 +2278,35 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                     }
                 }
             } else {
-                // `flat_tax` (this branch's own pre-split clone) — see the
-                // identical note on the Categories branch above.
-                let tax = flat_tax.clone();
-                let legend_text = tax.label.clone();
-                let chip_label = panel_chipline_label(&tax);
-                let tag_label_text = panel_tag_label(&tax);
-                let tag_placeholder_text = panel_tag_placeholder(&tax);
-                let key_for_databuffer = tax.key.clone();
-                let key_for_buffer_value = tax.key.clone();
-                let key_for_buffer_input = tax.key.clone();
-                let key_for_suggest_check = tax.key.clone();
-                let key_for_suggest_list = tax.key.clone();
-                // SF16/#11 a11y: the combobox pattern's own three ARIA
-                // attributes — each its own leading clone (the same rule as
-                // every other reactive site on this element).
-                let key_for_expanded = tax.key.clone();
-                let key_for_controls = tax.key.clone();
-                let key_for_activedescendant = tax.key.clone();
                 fieldset { class: "termcheck",
-                    legend { class: "termcheck__legend", {{ let v = legend_text.clone(); move || v }} }
+                    legend { class: "termcheck__legend", {tax.label.clone()} }
                     div { class: "tokenfield",
-                        div { class: "chipline", aria-label: { let v = chip_label.clone(); move || v },
-                            for chip in chip_vms(&terms.selected_ids.get(), &terms.hierarchical_terms.get(), &terms.sidecar.get(), &key_for_databuffer, false, &terms.backspace_selected.get()) {
-                                // C12: `pending_remove` is baked into the VM by
-                                // the iter_expr above (which reads
-                                // `terms.backspace_selected.get()`, so the
-                                // WHOLE for loop — and this flag — reactively
-                                // rebuilds on a change), never re-derived
-                                // inside a per-row attribute closure: rinch's
-                                // `for`-loop codegen auto-clone-shadows
-                                // whatever the iter_expr itself captures, and a
-                                // per-item closure trying to ALSO borrow that
-                                // same shared ancestor competes with that
-                                // shadow (confirmed empirically — see
-                                // `ferropress-rinch-if-else-capture-gotcha`).
-                                // C15: same "own clone per site" rule as the
-                                // hierarchical branch above.
-                                let _chip_name_text2 = chip.name.clone();
-                                let _chip_name_label2 = chip.name.clone();
-                                let _chip_name_announce2 = chip.name.clone();
+                        div { class: "chipline", aria-label: panel_chipline_label(&tax),
+                            // C12: `pending_remove` is baked into the VM by the
+                            // iter_expr (which reads `terms.backspace_selected`, so
+                            // the keyed `for` rebuilds a row whose flag flips).
+                            for chip in chip_vms(&terms.selected_ids.get(), &terms.hierarchical_terms.get(), &terms.sidecar.get(), &tax.key, false, &terms.backspace_selected.get()) {
+                                // The handler's own copy: `aria-label` also moves `chip.name`
+                                // into its effect (rinch#3127).
+                                let name = chip.name.clone();
                                 span { key: chip.id, class: {if chip.pending_remove { "chip chip--pending-remove" } else { "chip" }},
-                                    {_chip_name_text2}
+                                    {chip.name.clone()}
                                     button {
                                         class: "chip__x",
-                                        aria-label: format!("Remove {_chip_name_label2}"),
-                                        onclick: {
-                                            let id = chip.id;
-                                            move || {
-                                                terms.selected_ids.update(|s| { s.remove(&id); });
-                                                terms.terms_gen.update(|g| *g += 1);
-                                                // C15/B7/Q5: announce the outcome.
-                                                terms.live_announce.set(format!("Removed {_chip_name_announce2}"));
-                                            }
+                                        aria-label: format!("Remove {}", chip.name),
+                                        onclick: move || {
+                                            terms.selected_ids.update(|s| { s.remove(&chip.id); });
+                                            terms.terms_gen.update(|g| *g += 1);
+                                            // C15/B7/Q5: announce the outcome.
+                                            terms.live_announce.set(format!("Removed {name}"));
                                         },
                                         "\u{2715}"
                                     }
                                 }
                             }
-                            for staged in staged_chip_vms(&terms.staged.get(), &key_for_databuffer, &terms.backspace_selected.get()) {
-                                let _staged_name_text = staged.name.clone();
-                                let _staged_name_label = staged.name.clone();
-                                let _staged_name_announce = staged.name.clone();
+                            for staged in staged_chip_vms(&terms.staged.get(), &tax.key, &terms.backspace_selected.get()) {
+                                // The handler's own copy (rinch#3127).
+                                let name = staged.name.clone();
                                 span {
                                     key: format!("s{}", staged.cid),
                                     class: {
@@ -2470,19 +2318,16 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                                             "chip chip--new"
                                         }
                                     },
-                                    {_staged_name_text}
+                                    {staged.name.clone()}
                                     small { {if staged.rejected { "couldn't add \u{2014} try again" } else { "will be created" }} }
                                     button {
                                         class: "chip__x",
-                                        aria-label: format!("Remove {_staged_name_label}"),
-                                        onclick: {
-                                            let cid = staged.cid;
-                                            move || {
-                                                terms.staged.update(|v| v.retain(|s| s.cid != cid));
-                                                terms.terms_gen.update(|g| *g += 1);
-                                                // C15/B7/Q5: announce the outcome.
-                                                terms.live_announce.set(format!("Removed {_staged_name_announce}"));
-                                            }
+                                        aria-label: format!("Remove {}", staged.name),
+                                        onclick: move || {
+                                            terms.staged.update(|v| v.retain(|s| s.cid != staged.cid));
+                                            terms.terms_gen.update(|g| *g += 1);
+                                            // C15/B7/Q5: announce the outcome.
+                                            terms.live_announce.set(format!("Removed {name}"));
                                         },
                                         "\u{2715}"
                                     }
@@ -2492,108 +2337,64 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                         input {
                             class: "input input--mono tokenfield__input",
                             role: "combobox",
-                            data-fp-tagbuffer: { let v = key_for_databuffer.clone(); move || v },
-                            aria-label: { let v = tag_label_text.clone(); move || v },
-                            placeholder: { let v = tag_placeholder_text.clone(); move || v },
-                            aria-expanded: {
-                                let key = key_for_expanded.clone();
-                                move || {
-                                    let open = terms.suggestions.get().get(&key).is_some_and(|v| !v.is_empty());
-                                    if open { "true".to_owned() } else { "false".to_owned() }
-                                }
-                            },
-                            aria-controls: { let key = key_for_controls.clone(); move || suggest_listbox_id(&key) },
-                            aria-activedescendant: {
-                                let key = key_for_activedescendant.clone();
-                                move || {
-                                    let active = terms.suggest_active.get().get(&key).copied();
-                                    active
-                                        .and_then(|i| terms.suggestions.get().get(&key).and_then(|list| list.get(i).map(|t| t.id)))
-                                        .map(suggest_option_id)
-                                        .unwrap_or_default()
-                                }
-                            },
-                            // Its own uniquely-named leading clone — `value:`'s
-                            // `create_effect` directly captures whatever this
-                            // bare closure references, so REUSING another
-                            // site's clone here would recreate the exact
-                            // multi-closure conflict this branch's doc comment
-                            // describes (verified: it did, empirically).
-                            value: { let key = key_for_buffer_value.clone(); move || buffer_text(terms, &key) },
-                            oninput: {
-                                let tax_key = key_for_buffer_input.clone();
-                                move |v: String| {
-                                    if let Some(comma_pos) = v.rfind(',') {
-                                        let to_commit = v[..comma_pos].to_owned();
-                                        let remainder = v[comma_pos + 1..].to_owned();
-                                        commit_tag_text(terms, &tax_key, &to_commit);
-                                        terms.tag_buffer.update(|m| { m.insert(tax_key.clone(), remainder.clone()); });
-                                        load_suggestions(terms, tax_key.clone(), remainder, terms.auth);
-                                    } else {
-                                        terms.tag_buffer.update(|m| { m.insert(tax_key.clone(), v.clone()); });
-                                        load_suggestions(terms, tax_key.clone(), v, terms.auth);
-                                    }
+                            data-fp-tagbuffer: tax.key.clone(),
+                            aria-label: panel_tag_label(&tax),
+                            placeholder: panel_tag_placeholder(&tax),
+                            // SF16/#11 a11y: the combobox pattern's own ARIA attributes.
+                            aria-expanded: {|| {
+                                let open = terms.suggestions.get().get(&tax.key).is_some_and(|v| !v.is_empty());
+                                if open { "true" } else { "false" }
+                            }},
+                            aria-controls: suggest_listbox_id(&tax.key),
+                            aria-activedescendant: {|| {
+                                let active = terms.suggest_active.get().get(&tax.key).copied();
+                                active
+                                    .and_then(|i| terms.suggestions.get().get(&tax.key).and_then(|list| list.get(i).map(|t| t.id)))
+                                    .map(suggest_option_id)
+                                    .unwrap_or_default()
+                            }},
+                            value: {|| buffer_text(terms, &tax.key)},
+                            oninput: move |v: String| {
+                                let tax_key = tax.key.clone();
+                                if let Some(comma_pos) = v.rfind(',') {
+                                    let to_commit = v[..comma_pos].to_owned();
+                                    let remainder = v[comma_pos + 1..].to_owned();
+                                    commit_tag_text(terms, &tax_key, &to_commit);
+                                    terms.tag_buffer.update(|m| { m.insert(tax_key.clone(), remainder.clone()); });
+                                    load_suggestions(terms, tax_key, remainder, terms.auth);
+                                } else {
+                                    terms.tag_buffer.update(|m| { m.insert(tax_key.clone(), v.clone()); });
+                                    load_suggestions(terms, tax_key, v, terms.auth);
                                 }
                             },
                         }
-                        // Two closures (the `if` condition + its body) each need
-                        // their own clone — `key_for_suggest_check`/
-                        // `key_for_suggest_list` (this branch's own leading
-                        // statements, above) are exactly that; see the identical
-                        // note on the Categories panel's vocab_load if/else chain.
-                        if !terms.suggestions.get().get(&key_for_suggest_check).cloned().unwrap_or_default().is_empty() {
-                            // This `if`'s own leading clones — separate from
-                            // the condition above, and separate from EACH
-                            // OTHER (the `id:` attribute's `create_effect` and
-                            // the `for`'s own construction are two more
-                            // distinct closures).
-                            let key_for_suggest_id = key_for_suggest_list.clone();
-                            let key_for_suggest_iter = key_for_suggest_list.clone();
-                            ul { class: "combobox__list", role: "listbox", id: { let v = key_for_suggest_id.clone(); move || suggest_listbox_id(&v) },
-                                for s in suggest_vms(&terms.suggestions.get().get(&key_for_suggest_iter).cloned().unwrap_or_default(), &key_for_suggest_iter) {
-                                    // C6: two INDEPENDENT reactive attribute
-                                    // closures below, each its own
-                                    // for-item-level leading-let clone of
-                                    // `s.taxonomy` (the established rule —
-                                    // see `ferropress-rinch-if-else-capture-
-                                    // gotcha`); both read `terms.suggest_active`
-                                    // fresh, comparing against THIS row's own
-                                    // stable `s.index` — never a baked-in
-                                    // `is_active` the keyed `for` would treat
-                                    // as this row's data changing. Leading
-                                    // `_`: rinch's `for`-loop codegen ALSO
-                                    // computes (and discards) these in its
-                                    // own internal per-item KEY closure — the
-                                    // same harmless artifact as the chip
-                                    // rendering above.
-                                    let _s_index = s.index;
-                                    let _s_tax_for_class = s.taxonomy.clone();
-                                    let _s_tax_for_selected = s.taxonomy.clone();
+                        if terms.suggestions.get().get(&tax.key).is_some_and(|v| !v.is_empty()) {
+                            ul { class: "combobox__list", role: "listbox", id: suggest_listbox_id(&tax.key),
+                                for s in suggest_vms(&terms.suggestions.get().get(&tax.key).cloned().unwrap_or_default()) {
+                                    // The handler's own copy (rinch#3127): the row text also reads `s.name`.
+                                    let name = s.name.clone();
+                                    // C6: the active-row highlight reads
+                                    // `terms.suggest_active` fresh against THIS row's
+                                    // stable `s.index` — never a baked-in `is_active`
+                                    // the keyed `for` would treat as the row's data
+                                    // changing.
                                     li {
                                         key: s.id,
                                         id: suggest_option_id(s.id),
-                                        class: {|| if terms.suggest_active.get().get(&_s_tax_for_class) == Some(&_s_index) { "combobox__opt is-active" } else { "combobox__opt" }},
+                                        class: {|| if terms.suggest_active.get().get(&tax.key) == Some(&s.index) { "combobox__opt is-active" } else { "combobox__opt" }},
                                         role: "option",
-                                        aria-selected: {|| if terms.suggest_active.get().get(&_s_tax_for_selected) == Some(&_s_index) { "true" } else { "false" }},
-                                        onclick: {
-                                            let s_id = s.id;
-                                            let s_name = s.name.clone();
-                                            let s_slug = s.slug.clone();
-                                            // `s.taxonomy` (the suggestion's
-                                            // OWN field) — see the checklist
-                                            // row's identical fix above.
-                                            let tax_key = s.taxonomy.clone();
-                                            move || {
-                                                terms.selected_ids.update(|sel| { sel.insert(s_id); });
-                                                terms.sidecar.update(|m| {
-                                                    m.insert(s_id, api::TermRefDto { id: s_id, name: s_name.clone(), slug: s_slug.clone(), taxonomy: tax_key.clone() });
-                                                });
-                                                terms.tag_buffer.update(|m| { m.remove(&tax_key); });
-                                                terms.suggestions.update(|m| { m.remove(&tax_key); });
-                                                terms.terms_gen.update(|g| *g += 1);
-                                                // C15/Q5: announce the outcome.
-                                                terms.live_announce.set(format!("Added {s_name}"));
-                                            }
+                                        aria-selected: {|| if terms.suggest_active.get().get(&tax.key) == Some(&s.index) { "true" } else { "false" }},
+                                        onclick: move || {
+                                            let tax_key = tax.key.clone();
+                                            terms.selected_ids.update(|sel| { sel.insert(s.id); });
+                                            terms.sidecar.update(|m| {
+                                                m.insert(s.id, api::TermRefDto { id: s.id, name: name.clone(), slug: s.slug.clone(), taxonomy: tax_key.clone() });
+                                            });
+                                            terms.tag_buffer.update(|m| { m.remove(&tax_key); });
+                                            terms.suggestions.update(|m| { m.remove(&tax_key); });
+                                            terms.terms_gen.update(|g| *g += 1);
+                                            // C15/Q5: announce the outcome.
+                                            terms.live_announce.set(format!("Added {name}"));
                                         },
                                         {s.name.clone()}
                                         span { class: "combobox__hint", "Enter to add" }
@@ -2611,9 +2412,9 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
     }
 }
 
-/// One thumbnail in the media-library grid. Its own component so its click handler can
-/// own the row's `id`/`url` (a reactive `for` body can't move a non-`Copy` value into
-/// a closure). Selecting it invokes the picker `sink` and closes the modal.
+/// One thumbnail in the media-library grid. Its own component so the cell's derived
+/// name/title are computed once in plain Rust. Selecting it invokes the picker `sink`
+/// and closes the modal.
 #[component]
 fn MediaCell(
     item: api::MediaSummary,
@@ -2735,10 +2536,9 @@ fn plugin_row_vms(list: &[api::PluginDescriptor]) -> Vec<PluginRowVm> {
         .collect()
 }
 
-/// The galley-row leading cell: the post's featured-image thumbnail when `url` is
-/// non-empty, else the registration crosshair. A component so the choice is a
-/// one-shot `if` (a `#[component]` body runs once) instead of a reactive rsx `if`,
-/// which would try to move the non-`Copy` url out of the captured row.
+/// The galley-row leading cell (shared by the post and page lists): the featured-image
+/// thumbnail when `url` is non-empty, else the registration crosshair. A one-shot
+/// choice — a keyed row is rebuilt, not patched, when its data changes.
 #[component]
 fn RowLead(url: String) -> NodeHandle {
     if url.is_empty() {
@@ -3057,12 +2857,7 @@ fn chip_ids_for_taxonomy(
     ids
 }
 
-/// Panel copy that reads `tax.label` (`format!` directly against `tax.label` inside
-/// a taxonomy-loop body that ALSO has reactive `if`/`for` siblings makes rustc
-/// capture the field itself into the generated `Fn` closure by value — fine on the
-/// first call, `E0525` on the second. Routing every such string through a helper
-/// that takes `&TaxonomyDto` makes the closure capture (and re-borrow) the WHOLE
-/// struct instead, which is `Fn`-safe — this file's only reason these exist.
+/// `TaxonomyPanel`'s copy, each phrased around the taxonomy's own `label`.
 fn panel_chipline_label(tax: &api::TaxonomyDto) -> String {
     format!("Assigned {}", tax.label.to_lowercase())
 }
@@ -3203,18 +2998,9 @@ fn chip_vms(
         .collect()
 }
 
-/// Whether the (filtered) checklist for `taxonomy` has no rows to show — a single
-/// function call so a reactive `else if` condition referencing it only touches
-/// `taxonomy` once (rinch's `if`/`else if` codegen has no auto-clone protection for
-/// a captured field referenced from multiple places within one condition/branch —
-/// see the `TaxonomyPanel` doc comment).
+/// Whether the (filtered) checklist for `taxonomy` has no rows to show.
 fn checklist_is_empty(terms: TermsCtx, taxonomy: &str) -> bool {
-    checklist_row_vms(
-        &hier_vocab(terms, taxonomy),
-        &filter_text(terms, taxonomy),
-        taxonomy,
-    )
-    .is_empty()
+    checklist_rows(&hier_vocab(terms, taxonomy), &filter_text(terms, taxonomy)).is_empty()
 }
 
 /// C14: whether the RAW vocabulary itself (ignoring any filter text) has no
@@ -3227,23 +3013,16 @@ fn taxonomy_vocab_is_empty(terms: TermsCtx, taxonomy: &str) -> bool {
 }
 
 /// One checklist row, ready to render (SF15c: still just `TermDto`'s own fields plus
-/// one filter-derived `bool` — never anything interaction-derived). Carries its OWN
-/// `taxonomy` copy (not read from an outer capture): each `for`-item is its own
-/// independently-owned value, so a per-row closure (`oninput`) reading `row.taxonomy`
-/// never competes with a SIBLING row's own closure the way a shared outer `String`
-/// would (verified — that's exactly what happened before this field existed; rinch's
-/// `for` only auto-clone-protects its OWN iter_expr, not values a nested per-item
-/// closure references some other way).
+/// one filter-derived `bool` — never anything interaction-derived).
 #[derive(Clone, PartialEq)]
 struct ChecklistRowVm {
     id: u64,
     name: String,
     is_match: bool,
     depth: usize,
-    taxonomy: String,
 }
 
-fn checklist_row_vms(vocab: &[api::TermDto], filter: &str, taxonomy: &str) -> Vec<ChecklistRowVm> {
+fn checklist_row_vms(vocab: &[api::TermDto], filter: &str) -> Vec<ChecklistRowVm> {
     checklist_rows(vocab, filter)
         .into_iter()
         .map(|t| ChecklistRowVm {
@@ -3251,13 +3030,11 @@ fn checklist_row_vms(vocab: &[api::TermDto], filter: &str, taxonomy: &str) -> Ve
             is_match: checklist_row_is_match(&t, filter),
             depth: t.depth,
             name: t.name,
-            taxonomy: taxonomy.to_owned(),
         })
         .collect()
 }
 
-/// One tag suggestion, ready to render. Carries its own `taxonomy` copy — see
-/// `ChecklistRowVm`'s identical doc comment. Review C6: deliberately carries
+/// One tag suggestion, ready to render. Review C6: deliberately carries
 /// `index` (this item's stable position in the CURRENT suggestion list), not
 /// an `is_active: bool` — the binding design's Q5 answer is explicit that the
 /// active-row highlight must be "a per-row `class:` closure, no list
@@ -3274,10 +3051,9 @@ struct SuggestVm {
     name: String,
     slug: String,
     index: usize,
-    taxonomy: String,
 }
 
-fn suggest_vms(list: &[api::TermDto], taxonomy: &str) -> Vec<SuggestVm> {
+fn suggest_vms(list: &[api::TermDto]) -> Vec<SuggestVm> {
     list.iter()
         .enumerate()
         .map(|(i, t)| SuggestVm {
@@ -3285,7 +3061,6 @@ fn suggest_vms(list: &[api::TermDto], taxonomy: &str) -> Vec<SuggestVm> {
             name: t.name.clone(),
             slug: t.slug.clone(),
             index: i,
-            taxonomy: taxonomy.to_owned(),
         })
         .collect()
 }
@@ -3584,9 +3359,12 @@ fn rejected_tag_slug(message: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        RowKind, TermsCtx, VocabLoad, api, candidate_kind_of, multiple_cap_message,
-        rejected_tag_slug, resolve_delete_term_identity, seed_terms,
+        AuthCtx, MenuCtx, RowKind, TermsCtx, VocabLoad, add_row, api, candidate_kind_of,
+        multiple_cap_message, rejected_tag_slug, resolve_delete_term_identity, seed_terms,
+        seed_tree_from_detail,
     };
+    use rinch::Scope;
+    use rinch::prelude::Signal;
 
     fn taxonomy(id: u64, key: &str, label: &str) -> api::TaxonomyDto {
         api::TaxonomyDto {
@@ -3766,6 +3544,87 @@ mod tests {
             None
         );
         assert_eq!(multiple_cap_message("", &[]), None);
+    }
+
+    /// Menu state built under a long-lived `state` scope, as `app()` builds it.
+    fn menu_in(state: &Scope) -> MenuCtx {
+        state.run(|| {
+            let auth = AuthCtx::default();
+            MenuCtx::new(
+                auth.view,
+                Signal::new(String::new()),
+                Signal::new(false),
+                auth,
+            )
+        })
+    }
+
+    /// "Add to menu" runs inside the picker modal's own scope, which closing the picker
+    /// disposes. The new row's edit signals must outlive it: they are held by
+    /// `menu.edits`, and the row's label input reads them right after.
+    #[test]
+    fn a_row_added_from_a_short_lived_scope_keeps_its_edit_signals() {
+        let state = Scope::new();
+        let menu = menu_in(&state);
+        let picker = Scope::new();
+        picker.run(|| {
+            add_row(
+                menu,
+                RowKind::Custom,
+                None,
+                "Docs".to_owned(),
+                "/docs".to_owned(),
+            );
+        });
+        picker.dispose();
+
+        let edit = menu
+            .edits
+            .get()
+            .values()
+            .next()
+            .copied()
+            .expect("a row was added");
+        assert_eq!(edit.label.try_get().as_deref(), Some("Docs"));
+        assert_eq!(edit.url.try_get().as_deref(), Some("/docs"));
+        assert_eq!(edit.new_tab.try_get(), Some(false));
+    }
+
+    /// A load or post-save re-seed can also run under a scope that ends (the view that
+    /// fired it); the rows it builds must still belong to the menu state.
+    #[test]
+    fn a_reseed_from_a_short_lived_scope_keeps_its_edit_signals() {
+        let state = Scope::new();
+        let menu = menu_in(&state);
+        let detail = api::MenuDetail {
+            id: 7,
+            slug: "main".to_owned(),
+            name: "Main".to_owned(),
+            auto_add_pages: false,
+            items: vec![api::MenuItemNode {
+                id: Some(1),
+                client_id: "1".to_owned(),
+                parent_client_id: None,
+                label: "Home".to_owned(),
+                target: api::LinkTarget::Custom {
+                    url: "/".to_owned(),
+                },
+                new_tab: true,
+                resolved: None,
+            }],
+        };
+        let view = Scope::new();
+        view.run(|| seed_tree_from_detail(menu, detail));
+        view.dispose();
+
+        let edit = menu
+            .edits
+            .get()
+            .get("1")
+            .copied()
+            .expect("the item was seeded");
+        assert_eq!(edit.label.try_get().as_deref(), Some("Home"));
+        assert_eq!(edit.new_tab.try_get(), Some(true));
     }
 }
 
@@ -5705,10 +5564,7 @@ fn term_editor_taxonomy_hierarchical(tv: TermsViewCtx) -> bool {
 /// honestly — `TermDto.count` is the live DIRECT published-post count, never
 /// "posts affected by deleting this term". Deliberately carries only `id` (not
 /// the whole [`api::TermDto`]) — the row's click handlers re-look-up the term
-/// from `TermsViewCtx::list` by id, so `id` (a `Copy` `u64`) is the only field
-/// referenced from more than one place in a row's body, sidestepping the
-/// if/else-capture gotcha a second `.clone()` of a shared non-`Copy` field
-/// would invite (`ferropress-rinch-if-else-capture-gotcha` memory).
+/// from `TermsViewCtx::list` by id, so they always act on the current term.
 #[derive(Clone, PartialEq)]
 struct TermRowVm {
     id: u64,
@@ -6341,10 +6197,11 @@ fn DropGap(
 // ── one tree row ──────────────────────────────────────────────────────────────
 
 /// One menu-item row in the editor tree. A `#[component]` (not inline `for`-body markup)
-/// because the target descriptor is a one-shot `match` on the row's (non-Copy) kind — an
-/// inline reactive branch can't move it (the reason `RowLead` exists). Its `depth`,
+/// so the row's one-shot setup — the target descriptor, a `match` on its kind — runs in
+/// plain Rust once. Its `depth`,
 /// indent, and reorder-button enabled state are read REACTIVELY from the live tree signal
-/// (a keyed row is not rebuilt on a tree change), and its label/URL/new-tab bind to this
+/// (an indent/outdent or reorder does not rebuild a keyed row: `MenuRow`'s `PartialEq`
+/// excludes `depth`), and its label/URL/new-tab bind to this
 /// row's own [`RowEdit`] signals so a keystroke touches only its own input.
 #[component]
 fn MenuRowView(
@@ -6668,7 +6525,7 @@ fn seed_tree_from_detail(menu: MenuCtx, detail: api::MenuDetail) {
     // save), so a still-mounted MenuRowView's inputs keep binding to live cells (see
     // `push_subtree`). On a fresh open the current map is empty, so all are new.
     let prev = menu.edits.get();
-    let (rows, edits) = build_rows(&detail.items, &prev);
+    let (rows, edits) = menu.in_state_owner(|| build_rows(&detail.items, &prev));
     menu.edits.set(edits);
     menu.tree.set(rows);
     // New-item cids ("n{k}") restart from 0 — every loaded cid is a numeric server id,
@@ -7105,11 +6962,11 @@ fn add_row(
     let k = menu.next_cid.get();
     menu.next_cid.set(k + 1);
     let cid = format!("n{k}");
-    let edit = RowEdit {
+    let edit = menu.in_state_owner(|| RowEdit {
         label: Signal::new(label),
         url: Signal::new(url),
         new_tab: Signal::new(false),
-    };
+    });
     // Insert the edit signals BEFORE pushing the row, so the row's MenuRowView (built when
     // the tree `for` re-fires) finds its entry.
     menu.edits.update(|m| {
