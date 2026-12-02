@@ -185,13 +185,13 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // The selected store backs the synchronous `content:read` capability a
     // plugin granted `read_store` reaches via `fp_lookup_slug`, `plugin_settings`
     // (`fp_get_setting`), AND the `content:write` capability a plugin granted
-    // `write_store` reaches via `fp_create_page_stub` / `fp_set_meta`. On the
-    // embedded store content:write is safe to wire because every plugin write is
-    // stamped with PLUGIN_ORIGIN and the action-hook bridge (spawned below)
-    // subscribes with `exclude_origin = PLUGIN_ORIGIN`, so a plugin's own writes
-    // never re-trigger an action (the feed-loop guard); the regen loop stays
-    // unfiltered and still prerenders them. The remote store cannot stamp an
-    // origin, so there a content:write plugin is refused at load, by name.
+    // `write_store` reaches via `fp_create_page_stub` / `fp_set_meta`. On either
+    // store content:write is safe to wire because every plugin write is stamped
+    // with PLUGIN_ORIGIN (in-process on the embedded store, as a wire write origin
+    // on the remote one) and the action-hook bridge (spawned below) subscribes
+    // with `exclude_origin = PLUGIN_ORIGIN`, so a plugin's own writes never
+    // re-trigger an action (the feed-loop guard); the regen loop stays unfiltered
+    // and still prerenders them.
     // Deny-by-default is structural: an ungranted plugin never gets the host
     // functions.
     let mut plugins = with_plugin_capabilities(PluginHost::new(), &selected);

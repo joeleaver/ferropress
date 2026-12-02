@@ -12,7 +12,7 @@ use ferropress_render_form::FormSchema;
 use crate::host_fns::{
     SettingsBackend, WriteBackend, fp_create_page_stub, fp_get_setting, fp_lookup_slug, fp_set_meta,
 };
-use crate::{Capabilities, ContentWrites, HostLimits, PluginHost};
+use crate::{Capabilities, HostLimits, PluginHost};
 
 impl PluginHost {
     /// Load a plugin module under `id` with the given capabilities + limits.
@@ -34,17 +34,6 @@ impl PluginHost {
         if !ferropress_core::entity::is_valid_plugin_id(id) {
             return Err(CoreError::Validation(format!(
                 "invalid plugin id {id:?} (allowed: ASCII alphanumeric, '-', '_'; no '.')"
-            )));
-        }
-
-        // A refused `content:write` fails the load outright, naming the plugin,
-        // before any wasm is compiled.
-        if capabilities.write_store
-            && let ContentWrites::Refused(reason) = &self.writes
-        {
-            return Err(CoreError::Validation(format!(
-                "plugin `{id}` is granted content:write (`write_store`), which this server \
-                 refuses: {reason}"
             )));
         }
 
@@ -93,12 +82,11 @@ impl PluginHost {
         // backed by the injected `ContentWriter`. Same deny-by-default posture as
         // read_store: if the backend is unwired, the host functions are absent and a
         // `write_store` plugin fails to instantiate (rather than silently granting
-        // nothing). Production wires the writer where the feed-loop guard holds
-        // (plugin writes carry PLUGIN_ORIGIN; the action bridge excludes it); a
-        // refused writer was rejected above.
+        // nothing). Production wires the writer on both stores: plugin writes
+        // carry PLUGIN_ORIGIN, which the action bridge excludes.
         if capabilities.write_store {
-            match &self.writes {
-                ContentWrites::Wired(writer) => {
+            match &self.content_writer {
+                Some(writer) => {
                     builder = builder.with_function(
                         "fp_create_page_stub",
                         [ValType::I64],
@@ -120,7 +108,7 @@ impl PluginHost {
                         fp_set_meta,
                     );
                 }
-                ContentWrites::Unwired | ContentWrites::Refused(_) => {
+                None => {
                     tracing::warn!(
                         plugin = id,
                         "plugin requests `write_store` but no ContentWriter is wired; \

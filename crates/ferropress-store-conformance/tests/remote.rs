@@ -17,7 +17,7 @@ use ferropress_core::query::{ChangeKind, Compare, Edge, FeedEvent, FilterSpec, S
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, TypeName};
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
-use ferropress_store_conformance::cases::{crud, feed, filter, links, ports, vector};
+use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, vector};
 use ferropress_store_conformance::server::RhypedbServer;
 use ferropress_store_conformance::{fields, next_event, s};
 use ferropress_store_remote::RemoteOptions;
@@ -68,6 +68,13 @@ async fn sync_plugin_ports() {
     .await
     .expect("sync cases");
     ports::content_writer_effects(store.as_ref(), stub).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plugin_writes_carry_their_origin() {
+    let server = RhypedbServer::start();
+    let store = Arc::new(server.connect().await);
+    origin::plugin_writes_carry_their_origin(store).await;
 }
 
 /// Gap rhypedb#68: `Page.parent` is one of two Page→Page links, and the wire's

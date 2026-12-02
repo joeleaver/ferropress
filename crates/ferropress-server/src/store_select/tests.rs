@@ -1,18 +1,14 @@
-//! Store selection: the boot seed is idempotent, and the remote store's plugin
-//! policy refuses `content:write` plugins by name.
+//! Store selection: explicit backend choice, the idempotent boot seed, and
+//! the remote store's options.
 
 use std::path::PathBuf;
 
 use ferropress_core::TAXONOMY_TYPE;
 use ferropress_core::seed::DEFAULT_TAXONOMIES;
 use ferropress_core::value::{TypeName, Value};
-use ferropress_plugin_host::{Capabilities, HostLimits, PluginHost};
 
 use super::*;
 use crate::config::StoreBackend;
-
-/// The smallest valid wasm module: enough for extism to build a plugin.
-const EMPTY_MODULE: &[u8] = b"\0asm\x01\0\0\0";
 
 fn embedded_args(dir: PathBuf) -> StoreArgs {
     StoreArgs {
@@ -71,50 +67,6 @@ async fn a_half_configured_remote_is_a_startup_error() {
         panic!("a remote store without --rhypedb-http must not open");
     };
     assert!(format!("{err:#}").contains("--rhypedb-http"), "{err:#}");
-}
-
-#[tokio::test]
-async fn the_embedded_store_wires_content_write() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let selected = select_store(&embedded_args(dir.path().to_path_buf()))
-        .await
-        .expect("open");
-    assert_eq!(selected.plugin_write_refusal, None);
-}
-
-/// The remote policy, applied through the same wiring `run_server` uses,
-/// refuses a `write_store` plugin with an error naming it, and still loads a
-/// plugin without that grant.
-#[tokio::test]
-async fn the_remote_policy_refuses_content_write_plugins_by_name() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    // The ports come from an embedded store; only the policy is the remote one
-    // (a live server is the conformance suite's job, not this unit test's).
-    let mut selected = select_store(&embedded_args(dir.path().to_path_buf()))
-        .await
-        .expect("open");
-    selected.plugin_write_refusal = Some(REMOTE_PLUGIN_WRITE_REFUSAL);
-    let mut host = with_plugin_capabilities(PluginHost::new(), &selected);
-
-    let caps = Capabilities {
-        write_store: true,
-        ..Capabilities::default()
-    };
-    let err = host
-        .load_plugin("stubber", EMPTY_MODULE, caps, HostLimits::default(), None)
-        .expect_err("refused");
-    let msg = err.to_string();
-    assert!(msg.contains("`stubber`"), "{msg}");
-    assert!(msg.contains("rhypedb#62"), "{msg}");
-
-    host.load_plugin(
-        "pure",
-        EMPTY_MODULE,
-        Capabilities::default(),
-        HostLimits::default(),
-        None,
-    )
-    .expect("a plugin without write_store loads");
 }
 
 #[test]

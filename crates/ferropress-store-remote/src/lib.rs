@@ -9,7 +9,9 @@
 //! Semantics mirror the embedded adapter: the same `CoreError` variant for the
 //! same situation (see [`error`]), strict write validation against the canonical
 //! schema (see [`literal`]), the same result ordering, and write-conflict
-//! retries with the same bound. Where the remote protocol cannot express an
+//! retries with the same bound. The plugin `ContentWriter` tags its writes with
+//! `PLUGIN_ORIGIN` through rhypedb's write-origin frames, as the embedded one
+//! does in-process. Where the remote protocol cannot express an
 //! operation at the pinned rhypedb rev, the adapter returns an explicit
 //! `CoreError::Store` naming the gap rather than approximating:
 //!
@@ -17,10 +19,6 @@
 //!     several relations to the same target type (`Page.parent`,
 //!     `MenuItem.parent`) fail; the query language picks the relation by target
 //!     type. Lifted by rhypedb#68.
-//!   * **write origins** — the wire protocol carries no write origin, so the
-//!     remote `ContentWriter`'s writes are UNTAGGED (no `PLUGIN_ORIGIN`). The
-//!     server refuses to load a `content:write` plugin in remote mode for that
-//!     reason. Lifted by rhypedb#62.
 //!   * **`vector_search` with `restrict`** — no id-set form for `.similar`.
 //!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
 //!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.

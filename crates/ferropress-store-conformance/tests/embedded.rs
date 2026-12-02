@@ -1,5 +1,5 @@
 //! The conformance suite against the embedded adapter, plus the embedded
-//! store's own pins (write origins, unambiguous `Page.parent` links).
+//! store's own pins (a top-level JSON null round-trips).
 //!
 //! Vector search has no embedded case: the embedded store does not embed new
 //! content yet. Nothing enqueues `@vectorize` work for its writes at the pinned
@@ -9,15 +9,13 @@
 //! is covered against the server in `remote.rs`.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use ferropress_core::PAGE_TYPE;
-use ferropress_core::plugin_caps::{ContentWriter, PLUGIN_ORIGIN};
-use ferropress_core::query::{Edge, FeedEvent, SubscribeFilter};
+use ferropress_core::query::Edge;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, TypeName};
-use ferropress_store_conformance::cases::{crud, feed, filter, links, ports};
-use ferropress_store_conformance::{assert_quiet, fields, next_event, s};
+use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports};
+use ferropress_store_conformance::{fields, s};
 use ferropress_store_embedded::EmbeddedStore;
 
 fn open() -> (tempfile::TempDir, Arc<EmbeddedStore>) {
@@ -72,34 +70,10 @@ async fn sync_plugin_ports() {
     ports::content_writer_effects(store.as_ref(), stub).await;
 }
 
-/// Embedded only: plugin writes carry `PLUGIN_ORIGIN`, which `exclude_origin`
-/// drops (the remote wire carries no origin, rhypedb#62).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn exclude_origin_drops_plugin_writes() {
+async fn plugin_writes_carry_their_origin() {
     let (_dir, store) = open();
-    let mut feed = store
-        .subscribe(SubscribeFilter {
-            type_name: Some(TypeName::from(PAGE_TYPE)),
-            object_id: None,
-            kinds: Vec::new(),
-            exclude_origin: Some(PLUGIN_ORIGIN),
-        })
-        .await
-        .expect("subscribe");
-    let writer = Arc::clone(&store);
-    tokio::task::spawn_blocking(move || writer.create_page_stub("plugin-made", "P"))
-        .await
-        .expect("join")
-        .expect("stub");
-    assert_quiet(&mut feed, Duration::from_millis(300)).await;
-    let id = store
-        .create(&TypeName::from(PAGE_TYPE), fields([("slug", s("by-hand"))]))
-        .await
-        .expect("create");
-    match next_event(&mut feed).await {
-        FeedEvent::Change(c) => assert_eq!(c.object_id, id),
-        other => panic!("expected the untagged create, got {other:?}"),
-    }
+    origin::plugin_writes_carry_their_origin(store).await;
 }
 
 /// The embedded engine stores a top-level JSON null as such.
