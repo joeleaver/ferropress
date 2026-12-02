@@ -45,6 +45,9 @@
 
 use rhypedb_schema::{Schema, SchemaResult};
 
+mod introspect;
+pub use introspect::{RelationShape, relation, schema_mismatches};
+
 /// The embedding model used by every `@vectorize` field.
 pub const EMBEDDING_MODEL: &str = "all-MiniLM-L6-v2";
 /// The embedding dimension; must match `EMBEDDING_MODEL`.
