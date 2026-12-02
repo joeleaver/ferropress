@@ -16,7 +16,7 @@ use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
 use rinch::{Owner, current_owner, unowned};
 use rinch_editor_core::Schema;
-use rinch_web::{Editor, EditorHandle, create_editor};
+use rinch_web::{Editor, EditorHandle, TabBehavior, create_editor};
 use wasm_bindgen_futures::spawn_local;
 
 use ferropress_editor_bridge as bridge;
@@ -1325,7 +1325,7 @@ pub fn app() -> NodeHandle {
                                             spellcheck: "false",
                                             oninput: move |v: String| title.set(v),
                                         }
-                                        Editor { editor: editor.get(), content: "" }
+                                        Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
                                     }
                                 }
                                 div { class: "editor__below",
@@ -1372,7 +1372,7 @@ pub fn app() -> NodeHandle {
                                         spellcheck: "false",
                                         oninput: move |v: String| title.set(v),
                                     }
-                                    Editor { editor: editor.get(), content: "" }
+                                    Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
                                 }
                             }
                         }
