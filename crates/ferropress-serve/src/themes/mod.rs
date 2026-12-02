@@ -39,7 +39,7 @@ use crate::templates::{
 
 use self::load::load_theme;
 #[cfg(test)]
-pub(crate) use self::load::not_found_sample_context;
+pub(crate) use self::load::{not_found_sample_context, sample_context};
 
 /// A theme's human label + its four template sources + the nav locations it declares. A
 /// theme is fully described by these (the template NAMES + the render-context contract are
@@ -62,6 +62,12 @@ struct ThemeSources {
     /// undeclared-but-assigned location still renders (and a declared-but-unassigned one falls
     /// back), the same permissive contract WordPress uses.
     locations: Vec<(String, String)>,
+    /// The widget areas this theme renders, `(key, human label)` in stable key order — the
+    /// admin Widgets screen's area picker reads these. Unlike nav locations there is no
+    /// default: a theme renders widget areas only if it says so. Like locations, this is an
+    /// admin-facing catalogue: the render path hands the theme every area's widgets
+    /// (`widgets.<key>`), so the theme decides what it shows.
+    widget_areas: Vec<(String, String)>,
 }
 
 /// The default nav location every theme has when its manifest declares no `[menus]` — a
@@ -82,6 +88,10 @@ struct ThemeManifest {
     /// The nav locations the theme renders, as a `[menus]` table of `key = "Human Label"`.
     /// Absent/empty → the default single `primary` location.
     menus: Option<BTreeMap<String, String>>,
+    /// The widget areas the theme renders, as a `[widget_areas]` table of
+    /// `key = "Human Label"`. Absent/empty → none. Keys use the area-key charset (ASCII
+    /// letters, digits, `-`, `_`; no leading `_`, which is reserved for system areas).
+    widget_areas: Option<BTreeMap<String, String>>,
 }
 
 /// The built-in theme's sources — the "Composing Room" letterpress (the [`crate::templates`]
@@ -99,6 +109,11 @@ fn builtin_sources() -> ThemeSources {
         locations: vec![
             ("primary".to_owned(), "Primary Navigation".to_owned()),
             ("footer".to_owned(), "Footer Navigation".to_owned()),
+        ],
+        // A sidebar rail beside the reading column + a row above the colophon.
+        widget_areas: vec![
+            ("footer".to_owned(), "Footer".to_owned()),
+            ("sidebar".to_owned(), "Sidebar".to_owned()),
         ],
     }
 }
@@ -191,6 +206,12 @@ impl ThemeRegistry {
         self.resolve(id).locations.clone()
     }
 
+    /// The widget areas the theme `id` declares (`(key, label)`), resolved like
+    /// [`locations`](Self::locations).
+    pub fn widget_areas(&self, id: &str) -> Vec<(String, String)> {
+        self.resolve(id).widget_areas.clone()
+    }
+
     /// The sources for `id`, falling back to the always-seeded built-in default for an
     /// unknown/stale id (so a misspelled/removed `appearance.theme` degrades to the default
     /// rather than erroring). The single fallback rule shared by [`build`](Self::build) and
@@ -255,6 +276,9 @@ struct ThemeState {
     /// [`ThemeRegistry::locations`], so a fallback to the default carries the default's
     /// locations). Kept beside the engine so the admin assign UI + a theme swap stay in lockstep.
     locations: Vec<(String, String)>,
+    /// The widget areas the CURRENTLY RENDERED theme declares, kept in lockstep like
+    /// `locations`.
+    widget_areas: Vec<(String, String)>,
 }
 
 /// A cheaply-cloneable handle to the current live public theme, bundling the boot-immutable
@@ -291,12 +315,14 @@ impl ThemeHandle {
             }
         };
         let locations = registry.locations(id);
+        let widget_areas = registry.widget_areas(id);
         Ok(Self {
             registry: Arc::new(registry),
             state: Arc::new(RwLock::new(ThemeState {
                 id: id.to_owned(),
                 engine: Arc::new(engine),
                 locations,
+                widget_areas,
             })),
         })
     }
@@ -359,15 +385,23 @@ impl ThemeHandle {
         self.state.read().locations.clone()
     }
 
-    /// Replace the current theme (id + engine + declared locations) under one short write lock.
+    /// The widget areas the currently-rendered theme declares (`(key, human label)`), for the
+    /// admin Widgets screen's area picker.
+    pub fn widget_areas(&self) -> Vec<(String, String)> {
+        self.state.read().widget_areas.clone()
+    }
+
+    /// Replace the current theme (id + engine + declared locations + widget areas) under one short write lock.
     /// Private: the only caller is [`swap_to`](Self::swap_to), which enforces the lock +
     /// single-writer discipline.
     fn set(&self, id: &str, engine: ThemeEngine) {
         let locations = self.registry.locations(id);
+        let widget_areas = self.registry.widget_areas(id);
         let mut state = self.state.write();
         state.id = id.to_owned();
         state.engine = Arc::new(engine);
         state.locations = locations;
+        state.widget_areas = widget_areas;
     }
 }
 

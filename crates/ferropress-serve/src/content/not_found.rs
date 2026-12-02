@@ -7,6 +7,7 @@
 //! into a 500 because of the theme.
 
 use super::*;
+use crate::Chrome;
 use crate::templates::NOT_FOUND_TEMPLATE;
 
 /// The heading every not-found page carries (the theme's `title` field and the fallback's `<h1>`).
@@ -23,6 +24,7 @@ struct NotFoundCtx<'a> {
     is_home: bool,
     preview_status: Option<&'a str>,
     nav: BTreeMap<String, Vec<MenuItemCtx>>,
+    widgets: &'a BTreeMap<String, Vec<crate::widgets::WidgetCtx>>,
     title: &'a str,
     /// The request path that missed, shown so the visitor can see what they asked for. Escaped
     /// by the theme engine's unconditional autoescape like every other field.
@@ -32,29 +34,23 @@ struct NotFoundCtx<'a> {
 /// Render the not-found page for `path` with the active theme, falling back to core's
 /// [`status_page`] when the theme has no `404.html` or its render fails (the failure is logged).
 /// Infallible by design: the caller always has a 404 body to send.
-pub fn render_not_found(
-    theme: &ThemeEngine,
-    settings: &SiteSettings,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
-    path: &str,
-) -> String {
+pub fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) -> String {
     if !theme.has_template(NOT_FOUND_TEMPLATE) {
-        return not_found_fallback(settings);
+        return not_found_fallback(chrome.settings);
     }
-    let mut site = SiteCtx::from(settings);
+    let mut site = SiteCtx::from(chrome.settings);
     // A miss is never a page a search engine should index, whatever the site setting says.
     site.noindex = true;
     let ctx = NotFoundCtx {
-        page_title: page_title(NOT_FOUND_TITLE, settings),
+        page_title: page_title(NOT_FOUND_TITLE, chrome.settings),
         page_description: None,
         canonical: None,
         site,
         is_home: false,
         preview_status: None,
         // No nav item is "current": the requested path is not a page.
-        nav: menus.compose(index, taxonomies, None),
+        nav: chrome.menus.compose(chrome.index, chrome.taxonomies, None),
+        widgets: chrome.widget_areas(),
         title: NOT_FOUND_TITLE,
         path,
     };
@@ -62,7 +58,7 @@ pub fn render_not_found(
         Ok(html) => html,
         Err(e) => {
             tracing::error!(%path, error = %e, "theme 404.html failed to render; serving the core fallback");
-            not_found_fallback(settings)
+            not_found_fallback(chrome.settings)
         }
     }
 }
@@ -116,7 +112,7 @@ pub fn status_page(site_title: &str, heading: &str, message: &str) -> String {
 }
 
 /// Escape the five HTML-significant characters for text and attribute contexts.
-fn escape_html(text: &str) -> String {
+pub(crate) fn escape_html(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -134,6 +130,7 @@ fn escape_html(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::WidgetBoard;
 
     #[test]
     fn status_page_escapes_every_argument() {
@@ -152,10 +149,14 @@ mod tests {
         let theme = default_theme().expect("default theme");
         let html = render_not_found(
             &theme,
-            &SiteSettings::default(),
-            &MenuSet::default(),
-            &ContentIndex::default(),
-            &TaxonomySet::default(),
+            &Chrome {
+                settings: &SiteSettings::default(),
+                authors: &AuthorDirectory::default(),
+                menus: &MenuSet::default(),
+                index: &ContentIndex::default(),
+                taxonomies: &TaxonomySet::default(),
+                widgets: &WidgetBoard::default(),
+            },
             "/<script>alert(1)</script>",
         );
         assert!(

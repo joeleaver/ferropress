@@ -68,7 +68,11 @@ impl ContentIndex {
         self.pages.get(&id)
     }
 
-    /// Number of indexed (published) content objects — tests + tracing.
+    /// Every published `Page`'s entry, in no particular order.
+    pub fn pages(&self) -> impl Iterator<Item = &ContentEntry> {
+        self.pages.values()
+    }
+
     /// The href of the published `type_name` object `id` (a `Post` or a `Page`), if indexed.
     pub fn href_of(&self, type_name: &str, id: u64) -> Option<String> {
         let entry = if type_name == PAGE_TYPE {
@@ -79,6 +83,7 @@ impl ContentIndex {
         entry.map(|entry| entry.href.clone())
     }
 
+    /// Number of indexed (published) content objects — tests + tracing.
     pub fn len(&self) -> usize {
         self.posts.len() + self.pages.len()
     }

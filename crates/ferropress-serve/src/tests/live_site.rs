@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use ferropress_core::ports::BlobKey;
 
 use super::*;
-use crate::{ContentIndexHandle, MenuHandle, Resolved, TaxonomyHandle};
+use crate::{Chrome, ContentIndexHandle, MenuHandle, Resolved, TaxonomyHandle, WidgetHandle};
 
 /// How long a test waits for the regen loop to apply a change before failing.
 const WAIT: Duration = Duration::from_secs(10);
@@ -53,6 +53,7 @@ pub(super) struct LiveSite {
     menus: MenuHandle,
     content_index: ContentIndexHandle,
     taxonomies: TaxonomyHandle,
+    pub(super) widgets: WidgetHandle,
     regen: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -67,6 +68,7 @@ impl LiveSite {
         let menus = MenuHandle::default();
         let content_index = ContentIndexHandle::default();
         let taxonomies = TaxonomyHandle::default();
+        let widgets = WidgetHandle::default();
         let engine = Arc::new(
             ServeEngine::new(
                 Arc::clone(&store),
@@ -77,7 +79,8 @@ impl LiveSite {
             .with_authors(authors.clone())
             .with_menus(menus.clone())
             .with_content_index(content_index.clone())
-            .with_taxonomies(taxonomies.clone()),
+            .with_taxonomies(taxonomies.clone())
+            .with_widgets(widgets.clone()),
         );
         Self {
             _tmp: tmp,
@@ -90,6 +93,7 @@ impl LiveSite {
             menus,
             content_index,
             taxonomies,
+            widgets,
             regen: None,
         }
     }
@@ -140,11 +144,14 @@ impl LiveSite {
             &ticket,
             &self.theme,
             &NoCustomBlocks,
-            &self.settings.current(),
-            &self.authors.current(),
-            &self.menus.current(),
-            &self.content_index.current(),
-            &self.taxonomies.current(),
+            &Chrome {
+                settings: &self.settings.current(),
+                authors: &self.authors.current(),
+                menus: &self.menus.current(),
+                index: &self.content_index.current(),
+                taxonomies: &self.taxonomies.current(),
+                widgets: &self.widgets.current(),
+            },
             path,
         )
         .await

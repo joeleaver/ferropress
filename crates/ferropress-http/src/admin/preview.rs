@@ -84,11 +84,7 @@ async fn render(
         &state.store,
         &state.theme.current(),
         state.custom.as_ref(),
-        &state.settings.current(),
-        &state.authors.current(),
-        &state.menus.current(),
-        &state.content_index.current(),
-        &state.taxonomies.current(),
+        &state.chrome().chrome(),
         type_name,
         obj,
     )

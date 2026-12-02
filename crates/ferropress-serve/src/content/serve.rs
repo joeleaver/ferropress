@@ -31,11 +31,7 @@ pub async fn serve_path(
     cache: &RenderTicket,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     path: &str,
 ) -> Resolved {
     let term_path = slug_from_path(path);
@@ -44,10 +40,7 @@ pub async fn serve_path(
         // live from the current settings + author directory. `serve_front` is cache-first
         // (build + write-through on a miss); the change-driven regen loop EVICTS `/` when a
         // content/settings change can reshape it, and this read path is the sole populator.
-        return serve_front(
-            store, cache, theme, custom, settings, authors, menus, index, taxonomies, 1,
-        )
-        .await;
+        return serve_front(store, cache, theme, custom, chrome, 1).await;
     }
 
     // A structural `/page/{n}` suffix, claim-only-on-resolve — mirrors `resolve_path`'s: only
@@ -56,17 +49,10 @@ pub async fn serve_path(
     // nested Page whose own path happens to end `.../page/{n}` still resolves as itself).
     if let Some((base, page)) = strip_page_suffix(term_path) {
         if base.is_empty() {
-            return serve_front(
-                store, cache, theme, custom, settings, authors, menus, index, taxonomies, page,
-            )
-            .await;
+            return serve_front(store, cache, theme, custom, chrome, page).await;
         }
-        if let Some(term_id) = taxonomies.resolve_archive_path(base) {
-            return serve_archive(
-                store, cache, theme, settings, authors, menus, index, taxonomies, term_id, base,
-                page,
-            )
-            .await;
+        if let Some(term_id) = chrome.taxonomies.resolve_archive_path(base) {
+            return serve_archive(store, cache, theme, chrome, term_id, base, page).await;
         }
     }
 
@@ -76,11 +62,8 @@ pub async fn serve_path(
     // falls through untouched to the ordinary permalink flow (and, from there, to the normal
     // 404 if nothing else claims it either). `None` here is never write-through-cached — there
     // is nothing to cache for a path nobody claims.
-    if let Some(term_id) = taxonomies.resolve_archive_path(term_path) {
-        return serve_archive(
-            store, cache, theme, settings, authors, menus, index, taxonomies, term_id, term_path, 1,
-        )
-        .await;
+    if let Some(term_id) = chrome.taxonomies.resolve_archive_path(term_path) {
+        return serve_archive(store, cache, theme, chrome, term_id, term_path, 1).await;
     }
 
     let key = cache_key(path);
@@ -91,18 +74,7 @@ pub async fn serve_path(
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedPage>(&bytes) {
             Ok(page) => {
-                return match compose_single(
-                    theme,
-                    settings,
-                    authors,
-                    menus,
-                    index,
-                    taxonomies,
-                    &page,
-                    false,
-                    None,
-                    Some(path),
-                ) {
+                return match compose_single(theme, chrome, &page, false, None, Some(path)) {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -141,18 +113,7 @@ pub async fn serve_path(
                     tracing::warn!(%path, error = %e, "could not serialize page envelope for the cache; serving uncached render");
                 }
             }
-            match compose_single(
-                theme,
-                settings,
-                authors,
-                menus,
-                index,
-                taxonomies,
-                &page,
-                false,
-                None,
-                Some(path),
-            ) {
+            match compose_single(theme, chrome, &page, false, None, Some(path)) {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
@@ -187,11 +148,7 @@ pub(super) async fn serve_front(
     cache: &RenderTicket,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     page: usize,
 ) -> Resolved {
     let key = if page <= 1 {
@@ -203,9 +160,7 @@ pub(super) async fn serve_front(
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedFront>(&bytes) {
             Ok(front) => {
-                return match compose_front(
-                    theme, settings, authors, menus, index, taxonomies, &front,
-                ) {
+                return match compose_front(theme, chrome, &front) {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -231,13 +186,13 @@ pub(super) async fn serve_front(
     // a real, currently-cached page 1 can arm this (see `home_range_gate`); when it can't
     // (never cached, or stale/corrupt), fall through and pay for the query exactly as before.
     if page > 1
-        && let Some(pages) = home_range_gate(cache, settings).await
+        && let Some(pages) = home_range_gate(cache, chrome.settings).await
         && page > pages
     {
         return Resolved::NotFound;
     }
 
-    match build_front(store, custom, settings, page).await {
+    match build_front(store, custom, chrome.settings, page).await {
         Ok(Some(front)) => {
             match serde_json::to_vec(&front) {
                 Ok(bytes) => {
@@ -249,7 +204,7 @@ pub(super) async fn serve_front(
                     tracing::warn!(page, error = %e, "could not serialize the home envelope for the cache; serving uncached render");
                 }
             }
-            match compose_front(theme, settings, authors, menus, index, taxonomies, &front) {
+            match compose_front(theme, chrome, &front) {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
@@ -263,7 +218,7 @@ pub(super) async fn serve_front(
         // not a repeated full scan. Best-effort: a failure here changes nothing about THIS
         // response.
         Ok(None) => {
-            arm_home_range_gate(store, cache, custom, settings).await;
+            arm_home_range_gate(store, cache, custom, chrome.settings).await;
             Resolved::NotFound
         }
         Err(e) => Resolved::Error(e),
@@ -339,11 +294,7 @@ pub(super) async fn serve_archive(
     store: &Arc<dyn RhypeStore>,
     cache: &RenderTicket,
     theme: &ThemeEngine,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     term_id: u64,
     term_path: &str,
     page: usize,
@@ -361,9 +312,7 @@ pub(super) async fn serve_archive(
             // overwrites the blob with the path's actual current owner — self-healing exactly
             // like a format-drifted entry does.
             Ok(archive) if archive.term_id == term_id => {
-                return match compose_archive(
-                    theme, settings, authors, menus, index, taxonomies, &archive,
-                ) {
+                return match compose_archive(theme, chrome, &archive) {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -394,13 +343,13 @@ pub(super) async fn serve_archive(
     // every member post), check whether page 1's OWN cached envelope already proves `page` is
     // out of range.
     if page > 1
-        && let Some(pages) = archive_range_gate(cache, settings, term_path).await
+        && let Some(pages) = archive_range_gate(cache, chrome.settings, term_path).await
         && page > pages
     {
         return Resolved::NotFound;
     }
 
-    match build_archive(store, taxonomies, settings, term_id, page).await {
+    match build_archive(store, chrome.taxonomies, chrome.settings, term_id, page).await {
         Ok(Some(archive)) => {
             match serde_json::to_vec(&archive) {
                 Ok(bytes) => {
@@ -412,7 +361,7 @@ pub(super) async fn serve_archive(
                     tracing::warn!(%term_path, page, error = %e, "could not serialize the term-archive envelope for the cache; serving uncached render");
                 }
             }
-            match compose_archive(theme, settings, authors, menus, index, taxonomies, &archive) {
+            match compose_archive(theme, chrome, &archive) {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
@@ -420,7 +369,15 @@ pub(super) async fn serve_archive(
         // Out-of-range page: a 404 that is NEVER write-through-cached (`page`'s own key stays
         // empty). ARM the gate above for next time — same rationale as `arm_home_range_gate`.
         Ok(None) => {
-            arm_archive_range_gate(store, cache, taxonomies, settings, term_id, term_path).await;
+            arm_archive_range_gate(
+                store,
+                cache,
+                chrome.taxonomies,
+                chrome.settings,
+                term_id,
+                term_path,
+            )
+            .await;
             Resolved::NotFound
         }
         Err(e) => Resolved::Error(e),

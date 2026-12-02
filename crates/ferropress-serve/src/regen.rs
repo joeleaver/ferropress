@@ -122,7 +122,22 @@ impl ServeEngine {
     /// [`run_regen`](Self::run_regen)); the clock stays where it was until then.
     pub(crate) async fn apply_change(&self, change: &Change) -> ferropress_core::error::Result<()> {
         self.apply_effects(change).await?;
+        self.refresh_widgets(change).await?;
         self.cache.advance_to(cache::commit_version(change.version));
+        Ok(())
+    }
+
+    /// Rebuild the widget board when `change` can alter it: a `Widget` row, or a type a
+    /// placed widget reads (the CURRENT board's needs; a board that needs nothing new is
+    /// unaffected by a change it doesn't read). Runs after the change's other effects. A
+    /// failed rebuild fails the change, so the loop's gap path rebuilds everything.
+    async fn refresh_widgets(&self, change: &Change) -> ferropress_core::error::Result<()> {
+        if let Some(widgets) = &self.widgets
+            && widgets.current().depends_on(change.type_name.as_str())
+        {
+            widgets.set(crate::widgets::load_widget_board(&self.store).await?);
+            tracing::debug!("rebuilt widget board from change feed");
+        }
         Ok(())
     }
 

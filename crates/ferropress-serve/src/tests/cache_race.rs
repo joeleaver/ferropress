@@ -6,6 +6,7 @@
 //! cache write on a gate, makes the store change and lets the regen loop (or a resync) act,
 //! then releases the write and checks what the cache holds.
 
+use crate::{AuthorDirectory, Chrome, WidgetBoard};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
@@ -140,11 +141,14 @@ impl Race {
                 &render,
                 &theme,
                 &NoCustomBlocks,
-                &SiteSettings::defaults(),
-                &AuthorDirectory::default(),
-                &crate::MenuSet::default(),
-                &crate::ContentIndex::default(),
-                &taxonomies,
+                &Chrome {
+                    settings: &SiteSettings::defaults(),
+                    authors: &AuthorDirectory::default(),
+                    menus: &crate::MenuSet::default(),
+                    index: &crate::ContentIndex::default(),
+                    taxonomies: &taxonomies,
+                    widgets: &WidgetBoard::default(),
+                },
                 &path,
             )
             .await
