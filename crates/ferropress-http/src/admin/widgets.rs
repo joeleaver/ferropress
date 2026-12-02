@@ -708,7 +708,7 @@ fn synthetic_field(key: String, widget: ControlKind) -> Field {
 
 /// Every widget, sorted `(area, widget_order, id)` (MF21 determinism — the
 /// deterministic tiebreak two widgets sharing an ordinal need).
-async fn load_widget_rows(state: &AppState) -> Result<Vec<WidgetRow>, AdminError> {
+pub(super) async fn load_widget_rows(state: &AppState) -> Result<Vec<WidgetRow>, AdminError> {
     let mut rows: Vec<WidgetRow> = state
         .store
         .scan(&TypeName::from(WIDGET_TYPE))
