@@ -251,6 +251,17 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
 .slugbox input { border: 0; background: transparent; font: inherit; color: var(--ink); width: 16ch; padding: 0; }
 .slugbox input:focus { outline: none; }
 .slugbox--invalid { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
+/* The publish date: a date/time control in the slug box's frame, then the site zone. */
+.pubdate {
+  display: inline-flex; align-items: center; gap: .5rem; background: var(--paper-sink);
+  border: 1px solid var(--rule); border-radius: var(--radius); padding: .2rem .5rem;
+  font-family: var(--ff-mono); font-size: .85rem; color: var(--ink);
+}
+.pubdate input { border: 0; background: transparent; font: inherit; color: var(--ink); padding: 0; }
+.pubdate input:focus { outline: none; }
+.pubdate__zone { color: var(--steel-2); font-size: .75rem; }
+.pubdate__now { font-size: .85rem; color: var(--ink); }
+.metaitem--invalid .pubdate { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
 
 .toolbar {
   display: flex; align-items: center; gap: .15rem; flex-wrap: wrap;
