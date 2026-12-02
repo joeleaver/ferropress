@@ -44,8 +44,8 @@ pub use hook::{HookDispatcher, HookEvent, HookKind, NoHooks};
 pub use ids::{SchemaVersion, Slug};
 pub use plugin_caps::{ContentReader, ContentWriter, PluginSettingsReader, PublishedRef};
 pub use ports::{
-    BlobKey, BlobStore, BoxFuture, CertSource, Certificate, ScheduleId, ScheduledJob, Scheduler,
-    SecretRef, SecretStore,
+    BlobKey, BlobStore, BoxFuture, CellVersion, CellWrite, CertSource, Certificate,
+    PrefixInvalidation, ScheduleId, ScheduledJob, Scheduler, SecretRef, SecretStore,
 };
 pub use query::{
     Change, ChangeKind, Compare, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter,

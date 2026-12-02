@@ -9,9 +9,15 @@
 //! To stay portable and safe, the adapter rejects keys that would escape `root`
 //! (absolute paths, `..` components) — see [`LocalFsBlobStore::resolve`].
 //!
-//! All I/O goes through `tokio::fs` so the async [`BlobStore`] methods never
-//! block the runtime. A future object-store adapter (S3/GCS/jkbase blob) is a
-//! separate crate implementing the same port.
+//! All I/O goes through `tokio::fs` (or the blocking pool) so the async
+//! [`BlobStore`] methods never block the runtime. A future object-store adapter
+//! (S3/GCS/jkbase blob) is a separate crate implementing the same port.
+//!
+//! Versioned cells (the port's compare-and-set cache writes) are files with a
+//! small header in front of their bytes (see `cell`); their writes are
+//! serialized across threads and processes by a file lock (see `versioned`).
+//! The top-level `.ferropress-blob/` directory holds that lock and the prefix
+//! floors, and is reserved: no key may start with it.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -19,7 +25,12 @@ use async_trait::async_trait;
 
 use ferropress_core::error::CoreError;
 use ferropress_core::error::Result as CoreResult;
-use ferropress_core::ports::{BlobKey, BlobStore};
+use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
+
+mod cell;
+mod versioned;
+#[cfg(test)]
+mod versioned_tests;
 
 /// Local-filesystem blob storage rooted at a single directory.
 #[derive(Debug, Clone)]
@@ -46,6 +57,12 @@ impl LocalFsBlobStore {
     ///
     /// This is the path-traversal guard — it must run before every filesystem op.
     fn resolve(&self, key: &BlobKey) -> CoreResult<PathBuf> {
+        self.resolve_normalized(key).map(|(path, _)| path)
+    }
+
+    /// [`resolve`](Self::resolve), also returning the key in normalized form (`.` segments
+    /// and any trailing `/` dropped), which is how prefix floors are recorded and matched.
+    fn resolve_normalized(&self, key: &BlobKey) -> CoreResult<(PathBuf, String)> {
         let raw = key.0.as_str();
 
         if raw.is_empty() {
@@ -76,7 +93,7 @@ impl LocalFsBlobStore {
         }
 
         let mut path = self.root.clone();
-        let mut pushed_any = false;
+        let mut normalized: Vec<&str> = Vec::new();
 
         // Walk the key as a `Path` and inspect each component. Only plain normal
         // segments are allowed; `.` is skipped as no-op noise, everything else
@@ -84,8 +101,16 @@ impl LocalFsBlobStore {
         for component in Path::new(raw).components() {
             match component {
                 Component::Normal(seg) => {
+                    // The first segment must not name the adapter's own metadata directory.
+                    if normalized.is_empty() && seg == versioned::META_DIR {
+                        return Err(CoreError::Validation(format!(
+                            "blob key {raw:?} is in the reserved {:?} directory",
+                            versioned::META_DIR
+                        )));
+                    }
                     path.push(seg);
-                    pushed_any = true;
+                    // `raw` is UTF-8, so each of its segments is too.
+                    normalized.push(seg.to_str().unwrap_or_default());
                 }
                 Component::CurDir => {
                     // "." / "a/./b" — harmless noise, drop it.
@@ -105,13 +130,22 @@ impl LocalFsBlobStore {
 
         // A key made entirely of "." segments (e.g. "." or "./") resolves to the
         // root itself, which is not a blob path.
-        if !pushed_any {
+        if normalized.is_empty() {
             return Err(CoreError::Validation(format!(
                 "blob key {raw:?} does not name a file under root"
             )));
         }
 
-        Ok(path)
+        Ok((path, normalized.join("/")))
+    }
+
+    /// Run a blocking versioned operation on the blocking pool.
+    async fn blocking<T: Send + 'static>(
+        op: impl FnOnce() -> CoreResult<T> + Send + 'static,
+    ) -> CoreResult<T> {
+        tokio::task::spawn_blocking(op)
+            .await
+            .map_err(|e| CoreError::Store(format!("blob store task failed: {e}")))?
     }
 }
 
@@ -131,7 +165,7 @@ impl BlobStore for LocalFsBlobStore {
         // atomic on POSIX, so a concurrent `get` sees either the old bytes or the
         // new ones — never a half-written file. Overwrites by design.
         let tmp = tmp_sibling(&path);
-        tokio::fs::write(&tmp, &bytes)
+        tokio::fs::write(&tmp, cell::encode_plain(bytes))
             .await
             .map_err(|e| CoreError::Store(e.to_string()))?;
 
@@ -148,17 +182,20 @@ impl BlobStore for LocalFsBlobStore {
 
     async fn get(&self, key: &BlobKey) -> CoreResult<Vec<u8>> {
         let path = self.resolve(key)?;
-        tokio::fs::read(&path).await.map_err(|e| {
+        // `id` is not meaningful for a path-addressed key.
+        let not_found = || CoreError::NotFound {
+            type_name: "blob".into(),
+            id: 0,
+        };
+        let file = tokio::fs::read(&path).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                // `id` is not meaningful for a path-addressed key.
-                CoreError::NotFound {
-                    type_name: "blob".into(),
-                    id: 0,
-                }
+                not_found()
             } else {
                 CoreError::Store(e.to_string())
             }
-        })
+        })?;
+        // A tombstoned cell reads as absent.
+        cell::decode(file)?.ok_or_else(not_found)
     }
 
     async fn delete(&self, key: &BlobKey) -> CoreResult<()> {
@@ -173,9 +210,9 @@ impl BlobStore for LocalFsBlobStore {
 
     async fn exists(&self, key: &BlobKey) -> CoreResult<bool> {
         let path = self.resolve(key)?;
-        tokio::fs::try_exists(&path)
-            .await
-            .map_err(|e| CoreError::Store(e.to_string()))
+        // A tombstoned cell does not exist as a blob.
+        let header = Self::blocking(move || versioned::read_header(&path)).await?;
+        Ok(header.is_some_and(|h| !h.is_tombstone()))
     }
 
     async fn delete_prefix(&self, prefix: &BlobKey) -> CoreResult<()> {
@@ -206,7 +243,15 @@ impl BlobStore for LocalFsBlobStore {
 
         // The prefix names an exact blob (a leaf), not a subtree.
         match tokio::fs::metadata(&root).await {
-            Ok(m) if m.is_file() => return Ok(vec![BlobKey(base.to_owned())]),
+            Ok(m) if m.is_file() => {
+                let path = root.clone();
+                let header = Self::blocking(move || versioned::read_header(&path)).await?;
+                return Ok(header
+                    .filter(|h| !h.is_tombstone())
+                    .map(|_| BlobKey(base.to_owned()))
+                    .into_iter()
+                    .collect());
+            }
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(CoreError::Store(e.to_string())),
@@ -234,23 +279,59 @@ impl BlobStore for LocalFsBlobStore {
                     .map_err(|e| CoreError::Store(e.to_string()))?;
                 if ftype.is_dir() {
                     dirs.push((entry.path(), child_key));
-                } else if !(name.starts_with('.') && name.ends_with(".tmp")) {
-                    // Skip the adapter's own in-flight temp files (see
-                    // [`tmp_sibling`]) — they are not blobs and vanish on rename.
-                    out.push(BlobKey(child_key));
+                } else if !is_tmp_name(&name) {
+                    // The adapter's own in-flight temp files (see [`tmp_sibling`]) are not
+                    // blobs and vanish on rename; a tombstoned cell holds no blob.
+                    let path = entry.path();
+                    let header = Self::blocking(move || versioned::read_header(&path)).await?;
+                    if header.is_some_and(|h| !h.is_tombstone()) {
+                        out.push(BlobKey(child_key));
+                    }
                 }
             }
         }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
     }
+
+    async fn put_versioned(
+        &self,
+        key: &BlobKey,
+        version: CellVersion,
+        write: CellWrite,
+    ) -> CoreResult<bool> {
+        let (path, key) = self.resolve_normalized(key)?;
+        let root = self.root.clone();
+        Self::blocking(move || versioned::put(&root, &path, &key, version, write)).await
+    }
+
+    async fn invalidate_prefix(
+        &self,
+        prefix: &BlobKey,
+        how: PrefixInvalidation,
+    ) -> CoreResult<CellVersion> {
+        let (path, prefix) = self.resolve_normalized(prefix)?;
+        let root = self.root.clone();
+        Self::blocking(move || versioned::invalidate_prefix(&root, &path, &prefix, how)).await
+    }
+
+    async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
+        let (path, prefix) = self.resolve_normalized(prefix)?;
+        let root = self.root.clone();
+        Self::blocking(move || versioned::compact_tombstones(&root, &path, &prefix)).await
+    }
+}
+
+/// Whether a directory entry is one of the adapter's own temp files (see [`tmp_sibling`]).
+pub(crate) fn is_tmp_name(name: &str) -> bool {
+    name.starts_with('.') && name.ends_with(".tmp")
 }
 
 /// Build a temp-file path that is a sibling of `path` (same parent directory, so
 /// the subsequent rename stays within one filesystem and is atomic). The suffix
 /// is derived from the destination file name plus a process+timestamp tag to
 /// avoid colliding with a concurrent `put` of the same key.
-fn tmp_sibling(path: &Path) -> PathBuf {
+pub(crate) fn tmp_sibling(path: &Path) -> PathBuf {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let nanos = SystemTime::now()

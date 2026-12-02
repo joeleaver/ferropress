@@ -21,7 +21,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_core::error::{CoreError, Result as CoreResult};
-use ferropress_core::ports::{BlobKey, BlobStore};
+use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
 use ferropress_core::query::{
     Change, ChangeKind, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
 };
@@ -389,6 +389,24 @@ impl BlobStore for FlakyBlobs {
     }
     async fn list_prefix(&self, prefix: &BlobKey) -> CoreResult<Vec<BlobKey>> {
         self.inner.list_prefix(prefix).await
+    }
+    async fn put_versioned(
+        &self,
+        key: &BlobKey,
+        version: CellVersion,
+        write: CellWrite,
+    ) -> CoreResult<bool> {
+        self.inner.put_versioned(key, version, write).await
+    }
+    async fn invalidate_prefix(
+        &self,
+        prefix: &BlobKey,
+        how: PrefixInvalidation,
+    ) -> CoreResult<CellVersion> {
+        self.inner.invalidate_prefix(prefix, how).await
+    }
+    async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
+        self.inner.compact_tombstones(prefix).await
     }
 }
 

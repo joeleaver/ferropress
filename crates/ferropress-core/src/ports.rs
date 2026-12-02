@@ -87,8 +87,111 @@ pub trait BlobStore: Send + Sync + 'static {
     /// Every key currently stored in the subtree under `prefix` (same
     /// segment-aligned matching as [`delete_prefix`](Self::delete_prefix)),
     /// sorted for determinism. An empty subtree is `Ok(vec![])`, not an error.
+    /// A tombstoned cell (see below) is not stored bytes and is not listed.
     /// Intended for diagnostics and targeted re-walks, not the hot path.
     async fn list_prefix(&self, prefix: &BlobKey) -> Result<Vec<BlobKey>>;
+
+    // -- Versioned cells ---------------------------------------------------
+    //
+    // A cache that several writers fill (request-path renders, change-driven
+    // regeneration, on one or many servers sharing this store) needs writes
+    // that cannot replace something newer. A *cell* is a key written through
+    // `put_versioned`: it holds bytes or a *tombstone*, and the
+    // [`CellVersion`] it was written at. A key holding a plain `put` blob
+    // counts as a cell holding those bytes at `CellVersion::ZERO`.
+    //
+    // A prefix can also carry a *floor*. The floor covering a key is the
+    // highest floor set on any prefix containing it (segment-aligned, as for
+    // `delete_prefix`). The floor stands in for the tombstones of keys nobody
+    // has written yet, so a subtree can be invalidated without enumerating it.
+    //
+    // `get`, `exists` and `list_prefix` see a cell's bytes, and treat a
+    // tombstone as absent. The plain `put`, `delete` and `delete_prefix` stay
+    // unconditional: they replace or remove cells, tombstones included, and
+    // leave floors alone.
+    //
+    // Each versioned operation is atomic with respect to every other
+    // versioned operation on the same store, from any process.
+
+    /// Write `write` to the cell at `key` at `version`, unless that would
+    /// replace something newer. Returns whether it was written.
+    ///
+    ///   * The cell holds a version above `version`: nothing changes, `false`.
+    ///   * `version` is below the floor covering `key`: the write is refused
+    ///     and the existing cell (no newer than `version`, so no newer than
+    ///     what was just refused) is removed, `false`.
+    ///   * Otherwise the cell becomes `write` at `version`, `true`. An equal
+    ///     version replaces.
+    async fn put_versioned(
+        &self,
+        key: &BlobKey,
+        version: CellVersion,
+        write: CellWrite,
+    ) -> Result<bool>;
+
+    /// Invalidate the subtree under `prefix` (segment-aligned) and raise its
+    /// floor. Returns the floor now set on `prefix`.
+    ///
+    ///   * [`PrefixInvalidation::OlderThan`]`(v)`: remove every cell below `v`
+    ///     and raise the floor to at least `v`. Cells at or above `v` stay.
+    ///   * [`PrefixInvalidation::Everything`]`{ newer_than }`: remove every cell
+    ///     and raise the floor to the successor of the highest version among
+    ///     `newer_than`, the cells removed, and every floor on, under or
+    ///     covering `prefix`. Nothing written before the call can be written
+    ///     again afterwards, whatever version it carries.
+    async fn invalidate_prefix(
+        &self,
+        prefix: &BlobKey,
+        how: PrefixInvalidation,
+    ) -> Result<CellVersion>;
+
+    /// Remove every tombstone under `prefix`, raising the prefix's floor to
+    /// the highest version removed. This bounds tombstone growth.
+    ///
+    /// Compaction never lets through a write that was refused before it: each
+    /// removed tombstone is replaced by a floor at least as high. It can
+    /// refuse writes that would have been accepted (a key that had no
+    /// tombstone now sits under the raised floor), which costs a cache fill,
+    /// never correctness.
+    async fn compact_tombstones(&self, prefix: &BlobKey) -> Result<()>;
+}
+
+/// The version a [`BlobStore`] cell is written at. Opaque to the store beyond
+/// its total order and [`successor`](Self::successor); the writer decides
+/// what the number means.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CellVersion(pub u128);
+
+impl CellVersion {
+    /// The version of a plain (`put`) blob, and of a store that has seen no
+    /// versioned write.
+    pub const ZERO: Self = Self(0);
+
+    /// The next version up. Saturates at the maximum, which no writer reaches.
+    pub fn successor(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
+
+/// What [`BlobStore::put_versioned`] writes into a cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CellWrite {
+    /// The cell's bytes.
+    Bytes(Vec<u8>),
+    /// No bytes: the cell reads as absent, and refuses writes below its version.
+    Tombstone,
+}
+
+/// How [`BlobStore::invalidate_prefix`] invalidates a subtree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrefixInvalidation {
+    /// Remove the cells below this version; the floor rises to it.
+    OlderThan(CellVersion),
+    /// Remove every cell; the floor rises above every version seen.
+    Everything {
+        /// A version the new floor must also exceed.
+        newer_than: CellVersion,
+    },
 }
 
 // ---------------------------------------------------------------------------
