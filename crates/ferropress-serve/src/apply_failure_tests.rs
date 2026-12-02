@@ -167,3 +167,99 @@ async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
         "the deleted post's page must not stay cached"
     );
 }
+
+fn change_of(version: u64, type_name: &str) -> Change {
+    Change {
+        version,
+        kind: ChangeKind::Create,
+        type_name: TypeName::from(type_name),
+        object_id: ObjectId(1),
+        fields: None,
+        origin: None,
+    }
+}
+
+/// A `Redirect` change whose table reload fails must fail the change: logging and moving
+/// on would leave a rename's 301 unknown to this instance until some unrelated redirect
+/// change. The clock stays put, and the retried change loads the new redirect.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_redirect_reload_fails_the_change() {
+    use crate::redirects::{RedirectHandle, RedirectMap};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gap = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = gap.clone();
+    let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
+    let redirects = RedirectHandle::new(RedirectMap::default());
+    let engine = engine_over(&store, &blobs).with_redirects(redirects.clone());
+    create(
+        &store,
+        ferropress_core::REDIRECT_TYPE,
+        &[
+            ("from_path", s("/old")),
+            ("to_path", s("/new")),
+            ("status_code", Value::U32(301)),
+        ],
+    )
+    .await;
+
+    gap.failing_scans.store(1, Ordering::SeqCst);
+    let change = change_of(40, ferropress_core::REDIRECT_TYPE);
+    assert!(
+        engine.apply_change(&change).await.is_err(),
+        "a failed redirect reload fails the change"
+    );
+    assert!(redirects.lookup("/old").is_none());
+    assert!(
+        engine.prerender_cache().begin_render().tag() < Some(commit_version(40)),
+        "renders must not claim a change whose reload failed"
+    );
+
+    engine
+        .apply_change(&change)
+        .await
+        .expect("the retry applies");
+    assert_eq!(
+        redirects.lookup("/old").map(|t| t.to),
+        Some("/new".to_owned())
+    );
+    assert_eq!(
+        engine.prerender_cache().begin_render().tag(),
+        Some(commit_version(40))
+    );
+}
+
+/// The menu twin of [`a_failed_redirect_reload_fails_the_change`]: a failed menu reload
+/// fails the change and holds the clock back, so the loop rebuilds rather than keep framing
+/// every page with the old nav.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_menu_reload_fails_the_change() {
+    use crate::menus::load_tests::{ItemSeed, bind_location, seed_item, seed_menu};
+    use crate::menus::{MenuHandle, MenuSet};
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gap = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = gap.clone();
+    let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
+    let menus = MenuHandle::new(MenuSet::default());
+    let engine = engine_over(&store, &blobs).with_menus(menus.clone());
+    let menu = seed_menu(&store, "main").await;
+    bind_location(&store, "primary", menu).await;
+    let home = ferropress_core::LinkTarget::Custom {
+        url: "/".to_owned(),
+    };
+    seed_item(&store, menu, ItemSeed::new("Home", 0, home)).await;
+
+    gap.failing_scans.store(1, Ordering::SeqCst);
+    let change = change_of(41, ferropress_core::MENU_ITEM_TYPE);
+    assert!(engine.apply_change(&change).await.is_err());
+    assert!(menus.current().is_empty(), "the handle kept its old set");
+    assert!(engine.prerender_cache().begin_render().tag() < Some(commit_version(41)));
+
+    engine
+        .apply_change(&change)
+        .await
+        .expect("the retry applies");
+    let primary = menus.current();
+    let primary = primary.location("primary").expect("primary is bound");
+    assert_eq!(primary.len(), 1);
+    assert_eq!(primary[0].label, "Home");
+}
