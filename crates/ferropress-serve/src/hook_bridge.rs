@@ -30,6 +30,13 @@ use ferropress_core::hook::{HookDispatcher, HookEvent, HookKind};
 use ferropress_core::plugin_caps::PLUGIN_ORIGIN;
 use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
+use futures_core::stream::BoxStream;
+
+/// The hook bridge's change feed, opened by [`HookBridge::start`] and consumed by
+/// [`HookBridge::run_feed`].
+pub struct HookFeed {
+    stream: BoxStream<'static, FeedEvent>,
+}
 
 /// Bridges the committed-change feed into action-hook dispatches. One per server,
 /// spawned by the composition root alongside the regen loop.
@@ -45,10 +52,17 @@ impl HookBridge {
         Self { store, hooks }
     }
 
-    /// Run forever: subscribe to ALL changes and dispatch one action per change.
-    /// The loop ends only when the change feed does (the store / process is going
-    /// away). A per-change failure is logged inside [`dispatch_change`] and never
-    /// tears the loop down.
+    /// Subscribe and dispatch until the feed ends: [`start`](Self::start) then
+    /// [`run_feed`](Self::run_feed). A caller that must not miss a write committed right
+    /// after it returns (the composition root, before it starts serving) awaits `start`
+    /// itself and spawns `run_feed`.
+    pub async fn run(&self) -> ferropress_core::error::Result<()> {
+        let feed = self.start().await?;
+        self.run_feed(feed).await
+    }
+
+    /// Subscribe to ALL changes except plugin-origin writes. Every change committed after
+    /// this returns is on the returned feed, for [`run_feed`](Self::run_feed).
     ///
     /// FEED-LOOP GUARD: the subscription **excludes [`PLUGIN_ORIGIN`]** so a
     /// plugin's own writes (a `content:write` action's `set_meta` /
@@ -56,20 +70,27 @@ impl HookBridge {
     /// before they reach an action hook — breaking the `write→change→action→write`
     /// loop at the source. The regen loop deliberately does NOT exclude it, so
     /// plugin writes still regenerate pages; only re-dispatch is suppressed.
-    pub async fn run(&self) -> ferropress_core::error::Result<()> {
-        // `tokio-stream`'s `StreamExt::next` drives the `BoxStream` (the concrete
-        // `SubscriptionStream` is `Unpin`), mirroring the regen loop.
-        use tokio_stream::StreamExt;
-
+    pub async fn start(&self) -> ferropress_core::error::Result<HookFeed> {
         let filter = SubscribeFilter {
             exclude_origin: Some(PLUGIN_ORIGIN),
             ..SubscribeFilter::default()
         };
-        let mut stream = self.store.subscribe(filter).await?;
+        let stream = self.store.subscribe(filter).await?;
         tracing::info!(
             "hook bridge subscribed to the change feed (excluding plugin-origin writes)"
         );
+        Ok(HookFeed { stream })
+    }
 
+    /// Dispatch one action per change on `feed` until it ends (the store / process is going
+    /// away). A per-change failure is logged inside [`dispatch_change`] and never tears the
+    /// loop down.
+    pub async fn run_feed(&self, feed: HookFeed) -> ferropress_core::error::Result<()> {
+        // `tokio-stream`'s `StreamExt::next` drives the `BoxStream` (the concrete
+        // `SubscriptionStream` is `Unpin`), mirroring the regen loop.
+        use tokio_stream::StreamExt;
+
+        let mut stream = feed.stream;
         while let Some(item) = stream.next().await {
             match item {
                 FeedEvent::Change(change) => self.dispatch_change(&change).await,

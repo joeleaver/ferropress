@@ -73,15 +73,28 @@ async fn seed_post(
 struct CountingDispatcher {
     inner: Arc<dyn HookDispatcher>,
     target_id: u64,
-    target_dispatches: Mutex<u64>,
-    total_dispatches: Mutex<u64>,
+    /// `(dispatches for the target, all dispatches)`, counted together so a reader
+    /// never sees one updated without the other.
+    counts: Mutex<(u64, u64)>,
+}
+
+impl CountingDispatcher {
+    fn target_dispatches(&self) -> u64 {
+        self.counts.lock().unwrap().0
+    }
+    fn total_dispatches(&self) -> u64 {
+        self.counts.lock().unwrap().1
+    }
 }
 
 impl HookDispatcher for CountingDispatcher {
     fn dispatch(&self, event: HookEvent) -> ferropress_core::error::Result<HookEvent> {
-        *self.total_dispatches.lock().unwrap() += 1;
-        if event.payload.get("object_id").and_then(|v| v.as_u64()) == Some(self.target_id) {
-            *self.target_dispatches.lock().unwrap() += 1;
+        {
+            let mut counts = self.counts.lock().unwrap();
+            counts.1 += 1;
+            if event.payload.get("object_id").and_then(|v| v.as_u64()) == Some(self.target_id) {
+                counts.0 += 1;
+            }
         }
         self.inner.dispatch(event)
     }
@@ -142,54 +155,67 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
     let host: Arc<dyn HookDispatcher> = Arc::new(host);
 
     // Wrap the host so we can count action dispatches per object — the loop-break
-    // assertion below reads `target_dispatches`.
+    // assertion below reads the target's count.
     let dispatcher = Arc::new(CountingDispatcher {
         inner: host,
         target_id: target_id.0,
-        target_dispatches: Mutex::new(0),
-        total_dispatches: Mutex::new(0),
+        counts: Mutex::new((0, 0)),
     });
 
     let bridge = Arc::new(HookBridge::new(Arc::clone(&store), dispatcher.clone()));
+    // Subscribed before the update below, as the composition root does before serving.
+    let feed = bridge.start().await.expect("subscribe the bridge");
     let run = Arc::clone(&bridge);
     let handle = tokio::spawn(async move {
-        let _ = run.run().await;
+        let _ = run.run_feed(feed).await;
     });
 
-    // Touch the source post (title-only updates re-publish its FULL fields, incl.
-    // block_tree) until the backlink lands on the target — the touch-loop dodges the
-    // subscribe race, exactly like the serve live-bridge test. Each update dispatches
-    // `post.updated` → backlink-index → `fp_set_meta` on the target.
+    // Update the source post (a title-only update re-publishes its FULL fields, incl.
+    // block_tree): `post.updated` → backlink-index → `fp_set_meta` on the target.
+    let touch = async |post: ObjectId| {
+        let mut patch: FieldMap = FieldMap::new();
+        patch.insert("title".to_owned(), Value::String("Edited".to_owned()));
+        store
+            .update(&TypeName::from(POST_TYPE), post, patch)
+            .await
+            .expect("update post");
+    };
+    touch(source_id).await;
     let target_tn = TypeName::from(POST_TYPE);
     let backlink_key = format!("from:{}", source_id.0);
-    let mut landed: Option<serde_json::Value> = None;
-    for i in 0..200u32 {
-        let mut patch: FieldMap = FieldMap::new();
-        patch.insert("title".to_owned(), Value::String(format!("Source {i}")));
-        store
-            .update(&TypeName::from(POST_TYPE), source_id, patch)
-            .await
-            .expect("touch source");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-
+    let landed = wait_for("the backlink to land on the target", async || {
         let obj = store.get(&target_tn, target_id).await.expect("get target");
         if let Some(Value::Json(serde_json::Value::Object(meta))) = obj.get("meta")
             && let Some(serde_json::Value::Object(ns)) = meta.get("backlink-index")
             && let Some(v) = ns.get(&backlink_key)
         {
-            landed = Some(v.clone());
-            break;
+            return Some(v.clone());
         }
-    }
+        None
+    })
+    .await;
 
-    // Quiesce: give any (erroneous, guard-off) re-dispatch of the target's own write
-    // time to arrive before we assert it did not happen.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // The barrier: the feed is ordered, so once an update to a third post has been
+    // dispatched, any (erroneous, guard-off) re-dispatch of the plugin's write to the
+    // target, committed before it, has been dispatched too.
+    let barrier = seed_post(
+        &store,
+        "barrier",
+        "Barrier",
+        BlockTree::from_blocks(Vec::new())
+            .to_json_value()
+            .expect("empty tree"),
+    )
+    .await;
+    let before = dispatcher.total_dispatches();
+    touch(barrier).await;
+    wait_for("the barrier post's action", async || {
+        (dispatcher.total_dispatches() > before).then_some(())
+    })
+    .await;
     handle.abort();
 
-    let value = landed.expect(
-        "the real backlink-index plugin must record a backlink on the target via the real bridge",
-    );
+    let value = landed;
     // The backlink value is the SOURCE slug (what "pages that link here" resolves to).
     assert_eq!(
         value,
@@ -199,7 +225,7 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
 
     // The path was actually exercised (the source's updates dispatched the action).
     assert!(
-        *dispatcher.total_dispatches.lock().unwrap() >= 1,
+        dispatcher.total_dispatches() >= 1,
         "the action must have dispatched at least once"
     );
     // THE loop-break proof: the target is written ONLY by the plugin's own
@@ -207,8 +233,24 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
     // must never have been dispatched an action. Remove the guard and this write
     // re-dispatches `post.updated(target)` → this count is nonzero → test fails.
     assert_eq!(
-        *dispatcher.target_dispatches.lock().unwrap(),
+        dispatcher.target_dispatches(),
         0,
         "the plugin's own write to the target must not re-dispatch an action (feed-loop guard)"
     );
+}
+
+/// Re-run `probe` until it yields `Some` (the bridge dispatches asynchronously),
+/// panicking with `what` after 10s.
+async fn wait_for<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(found) = probe().await {
+            return found;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
 }
