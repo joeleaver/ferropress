@@ -1,5 +1,9 @@
-//! The conformance suite against the embedded adapter, plus the embedded
-//! store's own pins (a top-level JSON null round-trips).
+//! The conformance suite against the embedded adapter, on disk and in memory,
+//! plus the embedded store's own pins (a top-level JSON null round-trips).
+//!
+//! Every shared case runs against both: the on-disk store is what a site runs
+//! on, and the in-memory one ([`EmbeddedStore::open_in_memory`]) is what the
+//! rest of the workspace's tests run on, so it must keep the same contract.
 //!
 //! Vector search has no shared case here: the embedded store refuses it (it
 //! builds no vectorizer, because in-process embedding can hang on a missing
@@ -21,60 +25,81 @@ fn open() -> (tempfile::TempDir, Arc<EmbeddedStore>) {
     (dir, Arc::new(store))
 }
 
-/// One `#[tokio::test]` per shared case, each on a fresh store.
+fn open_in_memory() -> ((), Arc<EmbeddedStore>) {
+    let store = EmbeddedStore::open_in_memory().expect("open the in-memory store");
+    ((), Arc::new(store))
+}
+
+/// One `#[tokio::test]` per shared case, each on a fresh store, in one module
+/// per way of opening the store.
 macro_rules! shared_cases {
-    ($($module:ident :: $case:ident),* $(,)?) => {
+    ($open:path; $($module:ident :: $case:ident),* $(,)?) => {
         $(
             #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
             async fn $case() {
-                let (_dir, store) = open();
+                let (_dir, store) = $open();
                 $module::$case(store.as_ref()).await;
             }
         )*
     };
 }
 
-shared_cases!(
-    crud::create_get_update_round_trip,
-    crud::missing_objects_are_not_found,
-    crud::unknown_type_is_not_found,
-    crud::batches_get_many_and_scan,
-    crud::unique_violation,
-    crud::type_mismatch,
-    links::undeclared_edge_field_is_refused,
-    seed::fresh_store_is_seeded_once,
-    seed::deleted_or_rekeyed_default_stays_gone,
-    seed::unmarked_seed_is_completed,
-    links::to_many_links_and_traversal,
-    links::to_one_link_and_missing_source,
-    links::same_target_relations_link_by_field,
-    links::inverse_fields_are_not_linkable,
-    filter::comparison_operators,
-    filter::string_equality_and_limit,
-    feed::create_update_delete_events,
-    feed::kind_filter,
-    feed::exclude_origin_keeps_untagged_writes,
-);
+/// Every shared case, against the store `$open` returns.
+macro_rules! all_shared_cases {
+    ($open:path) => {
+        shared_cases!($open;
+            crud::create_get_update_round_trip,
+            crud::missing_objects_are_not_found,
+            crud::unknown_type_is_not_found,
+            crud::batches_get_many_and_scan,
+            crud::unique_violation,
+            crud::type_mismatch,
+            links::undeclared_edge_field_is_refused,
+            seed::fresh_store_is_seeded_once,
+            seed::deleted_or_rekeyed_default_stays_gone,
+            seed::unmarked_seed_is_completed,
+            links::to_many_links_and_traversal,
+            links::to_one_link_and_missing_source,
+            links::same_target_relations_link_by_field,
+            links::inverse_fields_are_not_linkable,
+            filter::comparison_operators,
+            filter::string_equality_and_limit,
+            feed::create_update_delete_events,
+            feed::kind_filter,
+            feed::exclude_origin_keeps_untagged_writes,
+        );
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn sync_plugin_ports() {
-    let (_dir, store) = open();
-    let published = ports::seed(store.as_ref()).await;
-    let sync = Arc::clone(&store);
-    let stub = tokio::task::spawn_blocking(move || {
-        ports::content_reader(sync.as_ref(), published);
-        ports::plugin_settings(sync.as_ref());
-        ports::content_writer(sync.as_ref())
-    })
-    .await
-    .expect("sync cases");
-    ports::content_writer_effects(store.as_ref(), stub).await;
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn sync_plugin_ports() {
+            let (_dir, store) = $open();
+            let published = ports::seed(store.as_ref()).await;
+            let sync = Arc::clone(&store);
+            let stub = tokio::task::spawn_blocking(move || {
+                ports::content_reader(sync.as_ref(), published);
+                ports::plugin_settings(sync.as_ref());
+                ports::content_writer(sync.as_ref())
+            })
+            .await
+            .expect("sync cases");
+            ports::content_writer_effects(store.as_ref(), stub).await;
+        }
+
+        #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+        async fn plugin_writes_carry_their_origin() {
+            let (_dir, store) = $open();
+            origin::plugin_writes_carry_their_origin(store).await;
+        }
+    };
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn plugin_writes_carry_their_origin() {
-    let (_dir, store) = open();
-    origin::plugin_writes_carry_their_origin(store).await;
+mod on_disk {
+    use super::*;
+    all_shared_cases!(super::open);
+}
+
+mod in_memory {
+    use super::*;
+    all_shared_cases!(super::open_in_memory);
 }
 
 /// The embedded engine stores a top-level JSON null as such.

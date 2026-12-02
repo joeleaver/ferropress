@@ -106,7 +106,7 @@ impl ferropress_core::plugin_caps::PluginSettingsReader for NullSettings {
 
 fn boot_state(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(dir.join("db")).expect("open embedded store"));
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
     // The EXACT chrome the server boots — not a test-local template.
     let theme = ferropress_serve::default_theme_handle().expect("default theme builds");

@@ -84,7 +84,7 @@ fn archive_heading(name: &str) -> String {
 async fn term_archives_name_the_term_and_list_exactly_its_published_posts() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(tmp.path().join("db")).expect("open store"));
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let category = seed_taxonomy(&store, "category", true).await;
     let tag = seed_taxonomy(&store, "tag", false).await;
     let fiction = seed_term_in(&store, category, "fiction", "Fiction").await;
@@ -155,7 +155,7 @@ async fn term_archives_name_the_term_and_list_exactly_its_published_posts() {
 async fn archives_and_the_front_page_split_posts_across_numbered_pages() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(tmp.path().join("db")).expect("open store"));
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let category = seed_taxonomy(&store, "category", true).await;
     let fiction = seed_term_in(&store, category, "fiction", "Fiction").await;
     // 12 posts at the default 10 per page: page 1 holds the 10 newest, page 2 the rest.
