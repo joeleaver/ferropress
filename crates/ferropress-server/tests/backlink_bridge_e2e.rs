@@ -73,15 +73,28 @@ async fn seed_post(
 struct CountingDispatcher {
     inner: Arc<dyn HookDispatcher>,
     target_id: u64,
-    target_dispatches: Mutex<u64>,
-    total_dispatches: Mutex<u64>,
+    /// `(dispatches for the target, all dispatches)`, counted together so a reader
+    /// never sees one updated without the other.
+    counts: Mutex<(u64, u64)>,
+}
+
+impl CountingDispatcher {
+    fn target_dispatches(&self) -> u64 {
+        self.counts.lock().unwrap().0
+    }
+    fn total_dispatches(&self) -> u64 {
+        self.counts.lock().unwrap().1
+    }
 }
 
 impl HookDispatcher for CountingDispatcher {
     fn dispatch(&self, event: HookEvent) -> ferropress_core::error::Result<HookEvent> {
-        *self.total_dispatches.lock().unwrap() += 1;
-        if event.payload.get("object_id").and_then(|v| v.as_u64()) == Some(self.target_id) {
-            *self.target_dispatches.lock().unwrap() += 1;
+        {
+            let mut counts = self.counts.lock().unwrap();
+            counts.1 += 1;
+            if event.payload.get("object_id").and_then(|v| v.as_u64()) == Some(self.target_id) {
+                counts.0 += 1;
+            }
         }
         self.inner.dispatch(event)
     }
@@ -142,12 +155,11 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
     let host: Arc<dyn HookDispatcher> = Arc::new(host);
 
     // Wrap the host so we can count action dispatches per object — the loop-break
-    // assertion below reads `target_dispatches`.
+    // assertion below reads the target's count.
     let dispatcher = Arc::new(CountingDispatcher {
         inner: host,
         target_id: target_id.0,
-        target_dispatches: Mutex::new(0),
-        total_dispatches: Mutex::new(0),
+        counts: Mutex::new((0, 0)),
     });
 
     let bridge = Arc::new(HookBridge::new(Arc::clone(&store), dispatcher.clone()));
@@ -195,10 +207,10 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
             .expect("empty tree"),
     )
     .await;
-    let before = *dispatcher.total_dispatches.lock().unwrap();
+    let before = dispatcher.total_dispatches();
     touch(barrier).await;
     wait_for("the barrier post's action", async || {
-        (*dispatcher.total_dispatches.lock().unwrap() > before).then_some(())
+        (dispatcher.total_dispatches() > before).then_some(())
     })
     .await;
     handle.abort();
@@ -213,7 +225,7 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
 
     // The path was actually exercised (the source's updates dispatched the action).
     assert!(
-        *dispatcher.total_dispatches.lock().unwrap() >= 1,
+        dispatcher.total_dispatches() >= 1,
         "the action must have dispatched at least once"
     );
     // THE loop-break proof: the target is written ONLY by the plugin's own
@@ -221,7 +233,7 @@ async fn backlink_index_records_backlink_through_the_real_bridge_without_looping
     // must never have been dispatched an action. Remove the guard and this write
     // re-dispatches `post.updated(target)` → this count is nonzero → test fails.
     assert_eq!(
-        *dispatcher.target_dispatches.lock().unwrap(),
+        dispatcher.target_dispatches(),
         0,
         "the plugin's own write to the target must not re-dispatch an action (feed-loop guard)"
     );
