@@ -7,6 +7,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
@@ -56,6 +57,19 @@ pub struct StoreArgs {
     /// and likewise unused unless the backend is explicitly `remote`.
     #[arg(long, env = "JKBASE_DB_HTTP_URL")]
     pub rhypedb_http: Option<String>,
+
+    /// Seconds between the remote change feed's canary rounds (remote backend
+    /// only): each writes a heartbeat that must come back on the feed's own
+    /// subscription, proving it still delivers. Keep it below the idle timeout
+    /// of every NAT or load balancer between this server and rhypedb (an AWS
+    /// NLB drops idle flows after 350s); the heartbeat is what keeps the
+    /// subscription's flow from idling.
+    #[arg(
+        long,
+        env = "FERROPRESS_RHYPEDB_FEED_CANARY_SECS",
+        default_value_t = 60
+    )]
+    pub rhypedb_feed_canary_secs: u64,
 }
 
 /// A validated store choice.
@@ -63,8 +77,13 @@ pub struct StoreArgs {
 pub enum StoreSelection {
     /// Open the embedded engine at this data dir.
     Embedded { data_dir: PathBuf },
-    /// Connect to the rhypedb server at `addr` (TCP) / `http` (HTTP base).
-    Remote { addr: String, http: String },
+    /// Connect to the rhypedb server at `addr` (TCP) / `http` (HTTP base),
+    /// running each change feed's canary every `canary_interval`.
+    Remote {
+        addr: String,
+        http: String,
+        canary_interval: Duration,
+    },
 }
 
 impl StoreArgs {
@@ -84,9 +103,17 @@ impl StoreArgs {
                         .filter(|s| !s.trim().is_empty())
                         .ok_or_else(|| format!("`--store remote` needs {flag} ({env})"))
                 };
+                if self.rhypedb_feed_canary_secs == 0 {
+                    return Err(
+                        "--rhypedb-feed-canary-secs (FERROPRESS_RHYPEDB_FEED_CANARY_SECS) \
+                         must be at least 1"
+                            .to_owned(),
+                    );
+                }
                 Ok(StoreSelection::Remote {
                     addr: need(&self.rhypedb_addr, "--rhypedb-addr", "JKBASE_DB_TCP_ADDR")?,
                     http: need(&self.rhypedb_http, "--rhypedb-http", "JKBASE_DB_HTTP_URL")?,
+                    canary_interval: Duration::from_secs(self.rhypedb_feed_canary_secs),
                 })
             }
         }
@@ -315,9 +342,34 @@ mod tests {
             .selection(),
             Ok(StoreSelection::Remote {
                 addr: "db:7001".to_owned(),
-                http: "http://db:7000".to_owned()
+                http: "http://db:7000".to_owned(),
+                canary_interval: Duration::from_secs(60),
             })
         );
+    }
+
+    #[test]
+    fn the_feed_canary_interval_is_configurable_and_never_zero() {
+        let remote = |secs: &str| {
+            store_args(&[
+                "--store",
+                "remote",
+                "--rhypedb-addr",
+                "db:7001",
+                "--rhypedb-http",
+                "http://db:7000",
+                "--rhypedb-feed-canary-secs",
+                secs,
+            ])
+            .selection()
+        };
+        assert!(matches!(
+            remote("30"),
+            Ok(StoreSelection::Remote { canary_interval, .. })
+                if canary_interval == Duration::from_secs(30)
+        ));
+        let err = remote("0").expect_err("a zero interval is refused");
+        assert!(err.contains("--rhypedb-feed-canary-secs"), "{err}");
     }
 
     #[test]

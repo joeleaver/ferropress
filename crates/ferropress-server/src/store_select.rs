@@ -3,6 +3,7 @@
 //! as the four ports it backs.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 
@@ -73,8 +74,12 @@ pub async fn select_store(args: &StoreArgs) -> Result<SelectedStore> {
                 .with_context(|| format!("opening embedded store at {}", data_dir.display()))?;
             Ok(SelectedStore::from_concrete(Arc::new(store), None))
         }
-        StoreSelection::Remote { addr, http } => {
-            let store = RemoteStore::connect(&addr, &http, RemoteOptions::default())
+        StoreSelection::Remote {
+            addr,
+            http,
+            canary_interval,
+        } => {
+            let store = RemoteStore::connect(&addr, &http, remote_options(canary_interval))
                 .await
                 .with_context(|| {
                     format!("connecting to the remote rhypedb store at {addr} ({http})")
@@ -85,6 +90,21 @@ pub async fn select_store(args: &StoreArgs) -> Result<SelectedStore> {
                 Some(REMOTE_PLUGIN_WRITE_REFUSAL),
             ))
         }
+    }
+}
+
+/// The remote store's options: the defaults, with the configured canary
+/// interval. Heartbeat rows count as stale after ten missed rounds (and never
+/// sooner than the default), so a slow interval never has live feeds' rows
+/// swept.
+fn remote_options(canary_interval: Duration) -> RemoteOptions {
+    let defaults = RemoteOptions::default();
+    RemoteOptions {
+        canary_interval,
+        canary_stale_after: defaults
+            .canary_stale_after
+            .max(canary_interval.saturating_mul(10)),
+        ..defaults
     }
 }
 

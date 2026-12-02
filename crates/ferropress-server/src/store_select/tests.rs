@@ -20,6 +20,7 @@ fn embedded_args(dir: PathBuf) -> StoreArgs {
         data_dir: dir,
         rhypedb_addr: None,
         rhypedb_http: None,
+        rhypedb_feed_canary_secs: 60,
     }
 }
 
@@ -64,6 +65,7 @@ async fn a_half_configured_remote_is_a_startup_error() {
         data_dir: PathBuf::from("./unused"),
         rhypedb_addr: Some("127.0.0.1:1".to_owned()),
         rhypedb_http: None,
+        rhypedb_feed_canary_secs: 60,
     };
     let Err(err) = select_store(&args).await else {
         panic!("a remote store without --rhypedb-http must not open");
@@ -113,4 +115,16 @@ async fn the_remote_policy_refuses_content_write_plugins_by_name() {
         None,
     )
     .expect("a plugin without write_store loads");
+}
+
+#[test]
+fn a_slow_canary_keeps_its_rows_from_being_swept() {
+    let fast = remote_options(Duration::from_secs(60));
+    assert_eq!(fast.canary_interval, Duration::from_secs(60));
+    assert_eq!(
+        fast.canary_stale_after,
+        RemoteOptions::default().canary_stale_after
+    );
+    let slow = remote_options(Duration::from_secs(300));
+    assert_eq!(slow.canary_stale_after, Duration::from_secs(3000));
 }
