@@ -416,9 +416,11 @@ impl ServeEngine {
                         tracing::debug!(path = %page.path, "evicted prerender cache entry (deleted)");
                     }
                     None => {
-                        // No path key on the event (e.g. a type without a slug/path field)
-                        // -> nothing to key the cache on. Safe to skip: such an entity has
-                        // no permalink to go stale.
+                        // No path key on the event. If the object was published, the live
+                        // content index still knew its permalink and
+                        // `evict_moved_permalink` above has already evicted it (a delete
+                        // moves the object to nowhere). An object the index did not know
+                        // was never published, so it has no cached permalink to go stale.
                         tracing::debug!(
                             type_name = %change.type_name.as_str(),
                             object_id = change.object_id.0,
