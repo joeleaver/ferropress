@@ -199,9 +199,7 @@ pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> Core
         Floors::update(root, |floors| floors.raise_refuse(prefix, highest))?;
         for f in &tombstones {
             with_stripe(root, &f.key, || match read_header(&f.path)? {
-                Some(h) if h.is_tombstone() && h.version() <= highest => {
-                    remove_if_present(&f.path)
-                }
+                Some(h) if h.is_tombstone() && h.version() <= highest => remove_if_present(&f.path),
                 _ => Ok(()),
             })?;
         }
@@ -225,8 +223,9 @@ mod tests {
         assert_eq!(stripe_of("prerender/a.json"), stripe_of("prerender/a.json"));
         // FNV-1a of the empty key is the offset basis; pinning it pins the hash.
         assert_eq!(stripe_of(""), 0xcbf2_9ce4_8422_2325 % STRIPES);
-        let used: std::collections::HashSet<u64> =
-            (0..1000).map(|i| stripe_of(&format!("prerender/p{i}.json"))).collect();
+        let used: std::collections::HashSet<u64> = (0..1000)
+            .map(|i| stripe_of(&format!("prerender/p{i}.json")))
+            .collect();
         assert_eq!(used.len() as u64, STRIPES, "every stripe gets keys");
     }
 }

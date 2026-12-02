@@ -232,7 +232,10 @@ async fn a_killed_regen_loop_stops_request_renders_filling_the_cache() {
             break;
         }
     }
-    assert!(running, "the regen loop must be running before it is killed");
+    assert!(
+        running,
+        "the regen loop must be running before it is killed"
+    );
     assert!(
         engine.prerender_cache().begin_render().tag().is_some(),
         "a live loop's renders are tagged"

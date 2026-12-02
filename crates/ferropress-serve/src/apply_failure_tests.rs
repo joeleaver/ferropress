@@ -37,8 +37,7 @@ fn post_delete(version: u64, slug: &str) -> Change {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_taxonomy_reload_rebuilds_all_derived_state() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (gap, store, blobs, _settings, taxonomies, _title, tags) =
-        boot_with_gap(dir.path()).await;
+    let (gap, store, blobs, _settings, taxonomies, _title, tags) = boot_with_gap(dir.path()).await;
     let term = seed_term(&store, tags, "rust").await;
     // The term's taxonomy link is eventless, so touch the term once it is linked: the
     // reload that touch triggers sees the term in its taxonomy.
@@ -60,12 +59,15 @@ async fn a_failed_taxonomy_reload_rebuilds_all_derived_state() {
     gap.failing_scans.store(1, Ordering::SeqCst);
     rename("Renamed").await;
 
-    eventually("the rename reached the live set despite the failed reload", async || {
-        taxonomies
-            .current()
-            .term(term.0)
-            .is_some_and(|t| t.name == "Renamed")
-    })
+    eventually(
+        "the rename reached the live set despite the failed reload",
+        async || {
+            taxonomies
+                .current()
+                .term(term.0)
+                .is_some_and(|t| t.name == "Renamed")
+        },
+    )
     .await;
     assert_eq!(
         gap.failing_scans.load(Ordering::SeqCst),
@@ -89,7 +91,10 @@ async fn a_failed_reload_holds_the_cache_clock_back() {
 
     gap.failing_scans.store(1, Ordering::SeqCst);
     assert!(
-        engine.apply_change(&term_change(1_000, ObjectId(1))).await.is_err(),
+        engine
+            .apply_change(&term_change(1_000, ObjectId(1)))
+            .await
+            .is_err(),
         "a failed reload fails the change"
     );
     assert!(

@@ -392,10 +392,7 @@ async fn a_plain_put_under_a_floor_reads_as_absent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fills_and_reads_never_wait_on_the_floors_lock() {
     let dir = TempDir::new().unwrap();
-    let floors_lock = dir
-        .path()
-        .join(crate::floors::META_DIR)
-        .join("floors.lock");
+    let floors_lock = dir.path().join(crate::floors::META_DIR).join("floors.lock");
     let (held_tx, held_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
     let holder = std::thread::spawn(move || {

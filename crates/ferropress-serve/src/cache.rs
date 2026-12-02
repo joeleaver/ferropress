@@ -317,7 +317,11 @@ mod tests {
         let before = cache.begin_render();
         assert!(before.tag().is_some(), "a live loop's renders are tagged");
         drop(running);
-        assert_eq!(cache.clone().begin_render().tag(), None, "clones see the poison");
+        assert_eq!(
+            cache.clone().begin_render().tag(),
+            None,
+            "clones see the poison"
+        );
         assert!(
             !before.fill(&key, b"in flight".to_vec()).await.unwrap(),
             "a render already in flight when the loop died is not written either"

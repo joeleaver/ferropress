@@ -87,10 +87,7 @@ impl ServeEngine {
                     "regen step failed; rebuilding all derived state",
                 );
                 let queued = resync::drain_queued(&mut stream);
-                let reason = format!(
-                    "change {} could not be fully applied: {e}",
-                    change.version
-                );
+                let reason = format!("change {} could not be fully applied: {e}", change.version);
                 self.resync_all(&queued.reason(&reason)).await;
                 if queued.ended {
                     break;

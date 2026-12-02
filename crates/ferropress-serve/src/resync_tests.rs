@@ -411,7 +411,9 @@ impl BlobStore for FlakyBlobs {
         // (`OlderThan`) passes straight through.
         if !matches!(how, PrefixInvalidation::Everything { .. }) {
             if take_failure(&self.failing_writes) {
-                return Err(CoreError::Store("injected cache eviction failure".to_owned()));
+                return Err(CoreError::Store(
+                    "injected cache eviction failure".to_owned(),
+                ));
             }
             return self.inner.invalidate_prefix(prefix, how).await;
         }
