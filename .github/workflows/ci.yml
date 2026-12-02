@@ -1,8 +1,9 @@
 # Ferropress CI — quality gates (house style: warnings = errors, fmt from day
 # one) plus a dependency-graph lint that enforces the architecture invariants
-# (core has no rhypedb/rinch/jkbase; rhypedb lives only in the embedded adapter +
-# schema-sdl; exactly one render impl) and a zero-upstream portability leg that
-# proves ferropress-core builds with no external upstream at all.
+# (core has no rhypedb/rinch/jkbase; rhypedb lives only in the two store adapters
+# + schema-sdl; exactly one render impl), the store conformance suite against a
+# real rhypedb-server, and a zero-upstream portability leg that proves
+# ferropress-core builds with no external upstream at all.
 name: ci
 
 on:
@@ -57,8 +58,11 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      # onnx-dynamic means the build does not download ONNX; tests that actually
-      # embed need ORT_DYLIB_PATH set in the runner (deferred until vector tests).
+      # onnx-dynamic means the build does not download ONNX, so the embedded
+      # adapter's in-process vector search is not run here: it needs
+      # ORT_DYLIB_PATH and the explicit `embedded-onnx` feature of
+      # ferropress-store-conformance. Vector search IS run for real against the
+      # server in `remote-conformance`.
       - run: cargo test --workspace
 
   dep-graph-lint:
@@ -69,10 +73,40 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Enforces: core depends on no rhypedb/rinch/jkbase; only
       # ferropress-store-embedded touches rhypedb-engine/-subscribe; only
+      # ferropress-store-remote touches rhypedb-client/-wire; only
       # ferropress-store-embedded + ferropress-schema-sdl touch rhypedb-schema;
       # all rhypedb-* deps share one git rev; no rinch dep in any workspace member
       # (rinch is used only by the EXCLUDED ferropress-islands wasm crate).
       - run: cargo run --manifest-path xtask/Cargo.toml -- dep-graph-lint
+
+  # The RhypeStore conformance suite's remote half: every shared case plus the
+  # remote pins (restart/Resync, documented gaps, real vector search) against a
+  # rhypedb-server child built at the workspace's pinned rev, with its ONNX
+  # embedder. The `remote` feature makes a missing server binary a failure, not
+  # a skip. (The embedded half runs in `test` above.)
+  remote-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The server binary is keyed on the manifest (which holds the pinned rev);
+      # the embedding model is fetched once on first use and kept.
+      - uses: actions/cache@v4
+        with:
+          path: target/rhypedb-server
+          key: rhypedb-server-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'xtask/src/rhypedb_server.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: target/fastembed-cache
+          key: fastembed-cache-${{ runner.os }}-${{ hashFiles('Cargo.toml') }}
+          restore-keys: fastembed-cache-${{ runner.os }}-
+      - name: Install rhypedb-server at the pinned rev
+        run: |
+          if [ ! -x target/rhypedb-server/bin/rhypedb-server ]; then
+            cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server
+          fi
+      - run: cargo test -p ferropress-store-conformance --features remote
 
   no-consumer-names-lint:
     runs-on: ubuntu-latest
