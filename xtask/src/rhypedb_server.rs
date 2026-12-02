@@ -8,10 +8,11 @@
 //! `ferropress-store-conformance` looks for it (overridable with
 //! `FERROPRESS_RHYPEDB_SERVER_BIN`).
 //!
-//! It is built with `--no-default-features`: no ONNX embedder. The conformance
-//! suite exercises the protocol and the adapter's mapping, not embedding
-//! quality, and an embedder would need a model download in CI. What that means
-//! for remote vector search is asserted (not skipped) by the suite.
+//! It is built with the server's default features (`onnx-download`: the ONNX
+//! runtime is fetched at build time), so it embeds, and the conformance suite
+//! tests remote vector search for real. The embedding model itself is fetched
+//! on first use into `FASTEMBED_CACHE_PATH` (the suite points it at
+//! `target/fastembed-cache`, which CI caches).
 
 use std::path::Path;
 use std::process::Command;
@@ -88,14 +89,14 @@ pub fn install() -> Result<()> {
     let pin = read_pin(&manifest)?;
     let install_root = root.join(INSTALL_ROOT);
     println!(
-        "installing rhypedb-server {}@{} (no default features) into {}",
+        "installing rhypedb-server {}@{} (with its ONNX embedder) into {}",
         pin.git,
         pin.rev,
         install_root.display()
     );
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let status = Command::new(cargo)
-        .args(["install", "--locked", "--no-default-features", "--git"])
+        .args(["install", "--locked", "--git"])
         .arg(&pin.git)
         .arg("--rev")
         .arg(&pin.rev)
