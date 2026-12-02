@@ -1,5 +1,5 @@
-//! The one-shot admin subcommands (`create-user`, `post`): open the configured
-//! store, write, exit.
+//! The one-shot admin subcommands (`create-user`, `set-password`, `post`): open
+//! the configured store, write, exit.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,11 +8,12 @@ use anyhow::{Context, Result};
 use uuid::Uuid;
 
 use ferropress_auth::hash_password;
+use ferropress_core::session::set_password_hash;
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value, now_millis};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
 use ferropress_core::{Block, BlockKind, BlockTree, InlineRun, POST_TYPE, Status, USER_TYPE};
 
-use crate::config::{CreateUserArgs, PostArgs};
+use crate::config::{CreateUserArgs, PostArgs, SetPasswordArgs};
 use crate::store_select::select_store;
 
 /// The `create-user` subcommand: seed a user (username + Argon2-hashed password +
@@ -34,17 +35,10 @@ pub async fn create_user_cmd(args: CreateUserArgs) -> Result<()> {
     let store = select_store(&args.store).await?.store;
 
     // Friendly duplicate check (slug is @unique, so the engine would reject it too).
-    let taken = !store
-        .filter(ferropress_core::query::FilterSpec {
-            type_name: TypeName::from(USER_TYPE),
-            field: "slug".to_owned(),
-            op: ferropress_core::query::Compare::Eq,
-            value: Value::String(args.username.clone()),
-            limit: Some(1),
-        })
+    let taken = find_user(&store, &args.username)
         .await
         .context("checking for an existing username")?
-        .is_empty();
+        .is_some();
     if taken {
         anyhow::bail!("username {:?} already exists", args.username);
     }
@@ -74,6 +68,42 @@ pub async fn create_user_cmd(args: CreateUserArgs) -> Result<()> {
         id.0, args.username
     );
     Ok(())
+}
+
+/// The `set-password` subcommand: replace an existing user's password, then exit.
+/// Goes through [`set_password_hash`], the one password-write path, so every
+/// admin session issued to the user before the change is revoked with it.
+pub async fn set_password_cmd(args: SetPasswordArgs) -> Result<()> {
+    let store = select_store(&args.store).await?.store;
+    let user = find_user(&store, &args.username)
+        .await
+        .context("looking up the user")?
+        .ok_or_else(|| anyhow::anyhow!("no user named {:?}", args.username))?;
+    let hash =
+        hash_password(&args.password).map_err(|e| anyhow::anyhow!("hashing password: {e}"))?;
+    set_password_hash(store.as_ref(), user.id, hash)
+        .await
+        .context("storing the new password")?;
+    println!(
+        "password changed for {}; their existing sessions are signed out",
+        args.username
+    );
+    Ok(())
+}
+
+/// The user whose login name (the unique `slug`) is `username`, if any.
+async fn find_user(store: &Arc<dyn RhypeStore>, username: &str) -> Result<Option<Object>> {
+    Ok(store
+        .filter(ferropress_core::query::FilterSpec {
+            type_name: TypeName::from(USER_TYPE),
+            field: "slug".to_owned(),
+            op: ferropress_core::query::Compare::Eq,
+            value: Value::String(username.to_owned()),
+            limit: Some(1),
+        })
+        .await?
+        .into_iter()
+        .next())
 }
 
 /// The `post` subcommand: create a published post in the configured store, then

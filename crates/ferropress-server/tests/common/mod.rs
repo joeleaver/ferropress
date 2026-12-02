@@ -1,0 +1,146 @@
+//! A `ferropress-server` binary harness shared by the end-to-end tests: run the
+//! one-shot subcommands, and start `serve` on an embedded store.
+
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+pub const BIN: &str = env!("CARGO_BIN_EXE_ferropress-server");
+/// How long a `serve` boot may take before the test fails.
+const BOOT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Run a one-shot subcommand (`create-user`, `set-password`, …) against the
+/// embedded store under `work/db`; returns its exit status.
+pub fn run_cli(work: &Path, subcommand: &str, args: &[&str]) -> ExitStatus {
+    Command::new(BIN)
+        .current_dir(work)
+        .args([subcommand, "--data-dir"])
+        .arg(work.join("db"))
+        .args(args)
+        .env_remove("FERROPRESS_STORE")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap_or_else(|e| panic!("run {subcommand}: {e}"))
+}
+
+/// `create-user` with `username` + `password` (default role: administrator).
+pub fn create_user(work: &Path, username: &str, password: &str) {
+    let status = run_cli(
+        work,
+        "create-user",
+        &["--username", username, "--password", password],
+    );
+    assert!(status.success(), "create-user failed: {status}");
+}
+
+/// A `serve` child process, killed when dropped so a failing assertion never
+/// leaks a server.
+pub struct Server {
+    child: Child,
+    addr: SocketAddr,
+}
+
+impl Server {
+    /// Start `serve` on `work/db` (embedded store) with the admin API enabled,
+    /// and wait until it accepts connections.
+    pub fn start(work: &Path) -> Self {
+        let addr = free_addr();
+        let mut child = Command::new(BIN)
+            .current_dir(work)
+            .args(["serve", "--data-dir"])
+            .arg(work.join("db"))
+            .arg("--blob-dir")
+            .arg(work.join("blobs"))
+            .args([
+                "--bind",
+                &addr.to_string(),
+                "--admin-cookie-secure",
+                "false",
+            ])
+            .env(
+                "FERROPRESS_ADMIN_SECRET",
+                "00112233445566778899aabbccddeeff",
+            )
+            .env_remove("FERROPRESS_STORE")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn ferropress-server serve");
+        let deadline = Instant::now() + BOOT_TIMEOUT;
+        while TcpStream::connect(addr).is_err() {
+            if let Some(status) = child.try_wait().expect("poll the server") {
+                panic!("`serve` exited before listening: {status}");
+            }
+            assert!(
+                Instant::now() < deadline,
+                "`serve` did not listen within {BOOT_TIMEOUT:?}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Self { child, addr }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://{}{path}", self.addr)
+    }
+
+    /// An HTTP client that reports every status instead of failing on 4xx/5xx.
+    fn agent() -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build()
+            .into()
+    }
+
+    /// Log in; the session cookie (`name=value`) to send back, or the status of a
+    /// refused login.
+    pub fn login(&self, username: &str, password: &str) -> Result<String, u16> {
+        let body = serde_json::json!({ "username": username, "password": password });
+        let response = Self::agent()
+            .post(&self.url("/admin/api/login"))
+            .header("Content-Type", "application/json")
+            .send(body.to_string())
+            .expect("send the login");
+        if response.status() != 200 {
+            return Err(response.status().as_u16());
+        }
+        let set_cookie = response
+            .headers()
+            .get("set-cookie")
+            .expect("login sets the session cookie")
+            .to_str()
+            .expect("an ASCII cookie");
+        Ok(set_cookie
+            .split(';')
+            .next()
+            .expect("a name=value pair")
+            .to_owned())
+    }
+
+    /// GET `path` with the session `cookie`; the status and body.
+    pub fn get(&self, path: &str, cookie: &str) -> (u16, String) {
+        let mut response = Self::agent()
+            .get(&self.url(path))
+            .header("Cookie", cookie)
+            .call()
+            .unwrap_or_else(|e| panic!("GET {path}: {e}"));
+        let body = response.body_mut().read_to_string().expect("read the body");
+        (response.status().as_u16(), body)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A loopback address with a port nothing is listening on right now.
+fn free_addr() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .expect("reserve a loopback port")
+}

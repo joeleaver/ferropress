@@ -28,7 +28,7 @@ use ferropress_auth::SigningKey;
 use ferropress_core::ports::{BlobStore, CertSource, Scheduler, SecretRef, SecretStore};
 use ferropress_core::store::RhypeStore;
 
-use crate::commands::{create_post_cmd, create_user_cmd};
+use crate::commands::{create_post_cmd, create_user_cmd, set_password_cmd};
 use crate::config::{Cli, Command, ServerConfig, TlsMode};
 use crate::store_select::{seed_on_start, select_store, with_plugin_capabilities};
 use ferropress_blob_localfs::LocalFsBlobStore;
@@ -58,6 +58,7 @@ async fn main() -> Result<()> {
         Command::Serve(cfg) => run_server(cfg).await,
         Command::Post(args) => create_post_cmd(args).await,
         Command::CreateUser(args) => create_user_cmd(args).await,
+        Command::SetPassword(args) => set_password_cmd(args).await,
     }
 }
 
