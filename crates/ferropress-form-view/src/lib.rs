@@ -17,6 +17,7 @@
 //! VALIDATION lives in `ferropress-render-form` (host-tested); this crate is the
 //! browser-verified DOM projection.
 
+mod options;
 mod values;
 mod view;
 

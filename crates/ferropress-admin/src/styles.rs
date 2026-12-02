@@ -6,13 +6,16 @@
 //! reactive `match` (one view in the DOM at a time), so there is no
 //! `.view { display: none }` toggle to get wrong.
 //!
-//! Status is the mockup's native `<select>` (rinch#95 delivers its change via
-//! `oninput`), and the title is an in-sheet headline input (`.sheet__title`).
+//! The form fields are rinch's components (`TextInput`, `Select`, `Switch`, …),
+//! dressed in the mockup's look by [`rinch_skin`], appended after the admin's own
+//! rules; the title is an in-sheet headline input (`.sheet__title`).
 //!
 //! The editor content (`[data-pm-editor]`, projected by rinch-editor-view) is styled
 //! under `.sheet` so those rules out-specify the editor's own injected defaults.
 
 use web_sys::Document;
+
+mod rinch_skin;
 
 const STYLE_ID: &str = "fp-admin-style";
 
@@ -32,7 +35,7 @@ fn append_style(doc: &Document) {
         return;
     };
     let _ = style.set_attribute("id", STYLE_ID);
-    style.set_text_content(Some(ADMIN_CSS));
+    style.set_text_content(Some(&format!("{ADMIN_CSS}{}", rinch_skin::RINCH_SKIN_CSS)));
     if let Some(head) = doc.head() {
         let _ = head.append_child(&style);
     }
@@ -107,10 +110,6 @@ const ADMIN_CSS: &str = r#"
 }
 .field { margin-bottom: 1.1rem; }
 .field:last-of-type { margin-bottom: 1.5rem; }
-.field > label {
-  display: block; font-size: .72rem; font-weight: 600; letter-spacing: .1em;
-  text-transform: uppercase; color: var(--steel); margin-bottom: .4rem;
-}
 .input {
   width: 100%; padding: .6rem .7rem; background: var(--paper-sink);
   border: 1px solid var(--rule); border-bottom: 2px solid #C6C7C0;
@@ -230,17 +229,6 @@ const ADMIN_CSS: &str = r#"
 .slugbox input { border: 0; background: transparent; font: inherit; color: var(--ink); width: 16ch; padding: 0; }
 .slugbox input:focus { outline: none; }
 
-.select {
-  font-family: var(--ff-mono); font-size: .82rem;
-  padding: .35rem 1.6rem .35rem .6rem;
-  border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink);
-  background: var(--paper-sink)
-    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1l4 4 4-4' stroke='%236B6F76' stroke-width='1.5' fill='none'/></svg>")
-    no-repeat right .55rem center;
-  appearance: none; -webkit-appearance: none;
-}
-.select:focus { outline: none; border-color: var(--minium); }
-
 .toolbar {
   display: flex; align-items: center; gap: .15rem; flex-wrap: wrap;
   background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius);
@@ -321,11 +309,11 @@ const ADMIN_CSS: &str = r#"
 .termcheck__scroll { max-height: 16rem; overflow-y: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); padding: .35rem; }
 .termcheck__row { display: flex; align-items: center; gap: .55rem; padding: .42rem .5rem; border-radius: 2px; cursor: pointer; font-size: .92rem; color: var(--ink-2); }
 .termcheck__row:hover { background: var(--paper-raise); }
-.termcheck__row input { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; }
 .termcheck__row:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; background: var(--paper-raise); }
 .termcheck__row--ctx { color: var(--steel); font-style: italic; }
-.termcheck__row--ctx .termcheck__name { font-style: italic; }
-.termcheck__row--match .termcheck__name { font-weight: 500; color: var(--ink); }
+.termcheck__row .rinch-checkbox__label { font-size: inherit; white-space: normal; }
+.termcheck__row--ctx .rinch-checkbox__label { font-style: italic; color: var(--steel); }
+.termcheck__row--match .rinch-checkbox__label { font-weight: 500; color: var(--ink); }
 
 .tokenfield { border: 1px solid transparent; border-radius: var(--radius); padding: .25rem; margin: 0 -.25rem; position: relative; }
 .tokenfield:focus-within { outline: 2px solid var(--minium); outline-offset: 1px; }
@@ -404,39 +392,10 @@ const ADMIN_CSS: &str = r#"
   text-transform: uppercase; color: var(--steel); padding-top: .5rem;
 }
 .setrow__control { min-width: 0; }
-.setrow__control .input, .setrow__control .select { max-width: 28rem; }
 .setrow__help {
   grid-column: 2; margin: .45rem 0 0; font-size: .82rem; line-height: 1.4;
   color: var(--steel); max-width: 34rem;
 }
-
-/* number + unit suffix */
-.numfield { display: inline-flex; align-items: baseline; gap: .5rem; }
-.input--number { width: 5.5rem; text-align: right; font-family: var(--ff-mono); }
-.numfield__unit { font-family: var(--ff-mono); font-size: .82rem; letter-spacing: .06em; color: var(--steel); }
-
-/* toggle — a composing-stick lever */
-.switch { display: inline-flex; align-items: center; gap: .7rem; cursor: pointer; }
-.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
-.switch__track {
-  position: relative; flex: none; width: 42px; height: 23px;
-  background: var(--paper-sink); border: 1px solid #C6C7C0; border-radius: 999px;
-  transition: background .15s, border-color .15s;
-}
-.switch__knob {
-  position: absolute; top: 2px; left: 2px; width: 17px; height: 17px;
-  border-radius: 50%; background: #FCFCF9; box-shadow: 0 1px 2px rgba(23,25,28,.35);
-  transition: transform .18s cubic-bezier(.3,.7,.3,1);
-}
-.switch__track.is-on { background: var(--minium); border-color: var(--minium-deep); }
-.switch__track.is-on .switch__knob { transform: translateX(19px); }
-.switch input:focus-visible + .switch__track { outline: 2px solid var(--minium); outline-offset: 2px; }
-.switch__text { font-size: .92rem; color: var(--ink-2); }
-
-/* radio group */
-.radiogroup { display: flex; flex-direction: column; gap: .55rem; }
-.radio { display: inline-flex; align-items: center; gap: .6rem; cursor: pointer; font-size: .95rem; color: var(--ink-2); }
-.radio input { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; }
 
 .fp-admin .is-hidden { display: none !important; }
 
@@ -562,7 +521,7 @@ const ADMIN_CSS: &str = r#"
   background: transparent; border: 1px solid transparent; border-radius: 2px; color: var(--steel); font-size: 1rem;
 }
 .xbtn:hover { color: var(--minium-deep); border-color: #D8C4BC; background: #F3E7E2; }
-.menurow__newtab { position: absolute; opacity: 0; width: 0; height: 0; }
+.menurow__newtab .rinch-switch__label { font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; }
 .emptytree { padding: 1.6rem; text-align: center; color: var(--steel); border: 1px dashed var(--rule); border-radius: var(--radius); margin-top: 1rem; }
 .menucfg { margin: .7rem 0 .2rem; }
 .menubar { display: flex; align-items: center; justify-content: space-between; margin: .5rem 0 0; }
@@ -590,7 +549,6 @@ const ADMIN_CSS: &str = r#"
 .candidate__href { flex: 0 0 auto; font-family: var(--ff-mono); font-size: .72rem; color: var(--steel); }
 .truncnote { font-family: var(--ff-mono); font-size: .72rem; color: var(--ochre); padding: .5rem .6rem; }
 .pickerfield { margin-bottom: .9rem; }
-.pickerfield > label { display: block; font-size: .7rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); margin-bottom: .35rem; }
 
 @media (max-width: 640px) {
   .row { grid-template-columns: 36px 1fr auto; }

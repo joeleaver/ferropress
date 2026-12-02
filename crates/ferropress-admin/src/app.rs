@@ -25,6 +25,23 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 
 use crate::api::{self, LinkTarget, PostSummary, UserDto};
 
+mod image_insert;
+mod link_popover;
+mod login;
+mod meta_fields;
+mod new_menu;
+mod select_options;
+mod tag_keys;
+mod term_form;
+mod toolbar;
+
+use login::login_plate;
+use meta_fields::{page_meta_fields, status_field};
+use new_menu::new_menu_button;
+use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
+use term_form::{TERM_SLUG_FIELD_ID, term_fields};
+use toolbar::editor_toolbar;
+
 /// Which of the three views is showing. `Boot` is the transient initial state while
 /// the session cookie is checked.
 #[derive(Clone, Copy, PartialEq)]
@@ -624,11 +641,9 @@ pub fn app() -> NodeHandle {
     // the Post list; the "Pages"/"Posts" nav flips it.
     let kind = Signal::new(EntityKind::Post);
 
-    // Login view.
-    let username = Signal::new(String::new());
-    let password = Signal::new(String::new());
+    // The login view's message (shared with `AuthCtx::session_expired`); the
+    // fields themselves live in `login::login_plate`.
     let login_error = Signal::new(String::new());
-    let signing_in = Signal::new(false);
 
     // List view. `posts`/`page_list` back the galley for their respective `kind`;
     // `list_state` is shared (only one entity's list shows at a time). `page_list`
@@ -642,7 +657,14 @@ pub fn app() -> NodeHandle {
 
     // Editor view. The handle lives in a Signal (Copy) so it flows into every
     // closure freely; `.get()` returns a clone of the underlying `Rc` editor.
-    let editor = Signal::new(create_editor());
+    // Markdown shortcuts are the bridge's, not rinch's: only those whose result a
+    // save keeps (no `---` rule, `[ ]` task list or `==` highlight). Installed
+    // before anything is loaded, as `add_plugin` resets the undo history.
+    let editor = Signal::new({
+        let handle = create_editor();
+        handle.add_plugin(std::rc::Rc::new(bridge::MarkdownShortcuts));
+        handle
+    });
     let current_id = Signal::new(Option::<u64>::None);
     // A monotonic "editing session" generation, bumped whenever a different document
     // is loaded into the shared editor (open a post / start a new one). A save
@@ -776,12 +798,6 @@ pub fn app() -> NodeHandle {
         toast,
         auth,
     };
-    // The B7 keyboard mechanism: Enter/Backspace/Arrow/Escape for EVERY tag
-    // token-input, from one document-level listener target-gated on
-    // `data-fp-tagbuffer` (never `onkeydown:`/`onsubmit:` in rsx — rinch's event map
-    // routes anything it doesn't recognize to the CLICK attribute, `data-rid`, so
-    // those would silently become click handlers, not keyboard ones).
-    install_tag_buffer_guard(terms);
 
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
@@ -796,8 +812,6 @@ pub fn app() -> NodeHandle {
             (terms_view.dirty, View::TermEditor),
         ],
     );
-    // Escape closes the add-item picker.
-    install_escape_guard(menu.picker_open);
 
     // The host media picker handed to every settings form: open the library modal and,
     // on selection, invoke the field's sink with the chosen media. Held in a Signal
@@ -845,61 +859,7 @@ pub fn app() -> NodeHandle {
                                 h1 { class: "brand__word", "Ferropress" }
                             }
                             p { class: "brand__sub", "composing room" }
-                            div { class: "card",
-                                div { class: "field",
-                                    label { "Username" }
-                                    input {
-                                        class: "input input--mono",
-                                        placeholder: "jane",
-                                        oninput: move |v: String| username.set(v),
-                                    }
-                                }
-                                div { class: "field",
-                                    label { "Password" }
-                                    input {
-                                        class: "input",
-                                        r#type: "password",
-                                        placeholder: "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}",
-                                        oninput: move |v: String| password.set(v),
-                                    }
-                                }
-                                if !login_error.get().is_empty() {
-                                    p { class: "note", {move || login_error.get()} }
-                                }
-                                button {
-                                    class: "btn btn--primary",
-                                    onclick: move || {
-                                        if signing_in.get() { return; }
-                                        let u = username.get();
-                                        let p = password.get();
-                                        if u.trim().is_empty() || p.is_empty() {
-                                            login_error.set("Enter a username and password.".to_owned());
-                                            return;
-                                        }
-                                        login_error.set(String::new());
-                                        signing_in.set(true);
-                                        spawn_local(async move {
-                                            match api::login(&u, &p).await {
-                                                api::Auth::User(user) => {
-                                                    me_user.set(Some(user));
-                                                    // Land on the Post galley; reset `kind`
-                                                    // so a re-login after visiting Pages
-                                                    // doesn't strand the user on a stale
-                                                    // Pages surface (see the boot handler).
-                                                    kind.set(EntityKind::Post);
-                                                    load_posts(posts, list_state, auth);
-                                                    view.set(View::List);
-                                                }
-                                                api::Auth::Anonymous => login_error
-                                                    .set("That username and password don't match.".to_owned()),
-                                                api::Auth::Error(e) => login_error.set(format!("Sign-in failed: {e}")),
-                                            }
-                                            signing_in.set(false);
-                                        });
-                                    },
-                                    {move || if signing_in.get() { "Signing in\u{2026}" } else { "Sign in \u{2192}" }}
-                                }
-                            }
+                            {login_plate(__scope, auth, kind, posts, list_state)}
                         }
                     }
                     p { class: "login__footer", "build proofs \u{00B7} press live" }
@@ -1167,42 +1127,23 @@ pub fn app() -> NodeHandle {
                     div { class: "wrap",
                         div { class: "editor__meta",
                             div { class: "metaitem",
-                                label { "Slug" }
+                                label { r#for: "fp-post-slug", "Slug" }
                                 span { class: "slugbox",
                                     span { class: "slugbox__host", "/" }
-                                    // Controlled: a reactive `value` binding keeps the input
-                                    // in sync with the signal (an `open_post`/`new_post` load
-                                    // reflects here) without fighting the caret — rinch writes
-                                    // the DOM *property* only when it differs (pin `2ea7625`,
-                                    // upstream #100), so the type→oninput→signal echo is a no-op.
+                                    // A plain input, not a rinch `TextInput`: the "/" prefix
+                                    // sits inside the field's box, which `TextInput` has no
+                                    // slot for. Controlled: the reactive `value` reflects an
+                                    // `open_post`/`new_post` load and is caret-safe (rinch
+                                    // writes the DOM property only when it differs).
                                     input {
+                                        id: "fp-post-slug",
                                         value: {move || slug.get()},
                                         spellcheck: "false",
                                         oninput: move |v: String| slug.set(v),
                                     }
                                 }
                             }
-                            div { class: "metaitem",
-                                label { "Status" }
-                                // Controlled <select>: each option marks itself selected when
-                                // it matches the signal (`selected: {|| …}`). rinch reflects the
-                                // `selected` *property* and maps the stringified `false` to unset
-                                // (pin `2ea7625`, upstream #100), so exactly one option is marked
-                                // regardless of DOM order — no "render the current option first"
-                                // trick, and `oninput` writes edits straight back.
-                                select {
-                                    class: "select",
-                                    oninput: move |v: String| status.set(v),
-                                    for (value, label) in api::STATUSES.iter().copied() {
-                                        option {
-                                            key: value,
-                                            value: value,
-                                            selected: {move || status.get() == value},
-                                            {label}
-                                        }
-                                    }
-                                }
-                            }
+                            {status_field(__scope, status)}
                             div { class: "metaitem",
                                 label { "Featured image" }
                                 // Native `if let`/`else` is reactive (tracks `featured`):
@@ -1226,60 +1167,8 @@ pub fn app() -> NodeHandle {
                                 }
                             }
                             // ── Page-only hierarchy meta (hidden while editing a Post) ──
-                            // Parent picker: every page except this one and its own subtree
-                            // (the server also rejects a cycle). Controlled per-option
-                            // `selected`; the empty value means top-level.
                             if matches!(kind.get(), EntityKind::Page) {
-                                div { class: "metaitem",
-                                    label { "Parent" }
-                                    select {
-                                        class: "select",
-                                        oninput: move |v: String| {
-                                            parent.set(if v.is_empty() { None } else { v.parse::<u64>().ok() });
-                                        },
-                                        for opt in parent_options(&page_list.get(), current_id.get(), parent.get()) {
-                                            option {
-                                                key: opt.value.clone(),
-                                                value: opt.value,
-                                                selected: opt.selected,
-                                                {opt.label}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            // Template picker: the theme's page templates (the server sends
-                            // "Default" as the empty-value option, so no synthesizing here).
-                            if matches!(kind.get(), EntityKind::Page) {
-                                div { class: "metaitem",
-                                    label { "Template" }
-                                    select {
-                                        class: "select",
-                                        oninput: move |v: String| template.set(v),
-                                        for opt in template_opts(&templates.get(), &template.get()) {
-                                            option {
-                                                key: opt.value.clone(),
-                                                value: opt.value,
-                                                selected: opt.selected,
-                                                {opt.label}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            // Sibling order (WP `menu_order`). Held as a String for the
-                            // number input; parsed to i32 on save.
-                            if matches!(kind.get(), EntityKind::Page) {
-                                div { class: "metaitem",
-                                    label { "Order" }
-                                    input {
-                                        class: "input input--number",
-                                        r#type: "number",
-                                        step: "1",
-                                        value: {move || menu_order.get()},
-                                        oninput: move |v: String| menu_order.set(v),
-                                    }
-                                }
+                                {page_meta_fields(__scope, page_list, current_id, parent, templates, template, menu_order)}
                             }
                         }
                         if !notice.get().is_empty() {
@@ -1292,40 +1181,22 @@ pub fn app() -> NodeHandle {
                             // 409) plus B8's buffer-validation message.
                             div { class: "editor__error", role: "alert", {move || notice.get()} }
                         }
-                        div { class: "toolbar", role: "toolbar",
-                            button { class: "tool tool--i", title: "Bold", onclick: move || { editor.get().command("toggleBold"); }, b { "B" } }
-                            button { class: "tool tool--i", title: "Italic", onclick: move || { editor.get().command("toggleItalic"); }, i { "I" } }
-                            button { class: "tool tool--label", title: "Underline", style: "text-decoration:underline", onclick: move || { editor.get().command("toggleUnderline"); }, "U" }
-                            button { class: "tool tool--label", title: "Strikethrough", style: "text-decoration:line-through", onclick: move || { editor.get().command("toggleStrike"); }, "S" }
-                            button { class: "tool tool--label", title: "Inline code", onclick: move || { editor.get().command("toggleCode"); }, "</>" }
-                            button { class: "tool", title: "Link", onclick: move || edit_link_via_prompt(editor, notice), "\u{1F517}" }
-                            span { class: "toolbar__sep" }
-                            button { class: "tool tool--label", title: "Heading 2", onclick: move || { editor.get().command("setHeading2"); }, "H2" }
-                            button { class: "tool tool--label", title: "Heading 3", onclick: move || { editor.get().command("setHeading3"); }, "H3" }
-                            span { class: "toolbar__sep" }
-                            button { class: "tool", title: "Quote", onclick: move || { editor.get().command("wrapInBlockquote"); }, "\u{201C}" }
-                            button { class: "tool", title: "Bulleted list", onclick: move || { editor.get().command("toggleBulletList"); }, "\u{2022}" }
-                            button { class: "tool tool--label", title: "Code block", onclick: move || { editor.get().command("setCodeBlock"); }, "{ }" }
-                            span { class: "toolbar__sep" }
-                            button { class: "tool", title: "Insert image", onclick: move || insert_image_via_picker(editor, editor_session, notice, auth), "\u{25A6}" }
-                            span { class: "toolbar__spacer" }
-                            span { class: "toolbar__measure",
-                                span { class: "regmark", style: "font-size:.75rem", "\u{2295}" }
-                                "measure"
-                            }
-                        }
+                        {editor_toolbar(__scope, editor, editor_session, notice, auth)}
                         if matches!(kind.get(), EntityKind::Post) {
                             div { class: "editor__body",
                                 div { class: "sheet",
                                     div { class: "sheet__inner",
+                                        // The sheet's headline, not a form field: a plain
+                                        // input styled as the title (no label chrome).
                                         input {
                                             class: "sheet__title",
+                                            aria-label: "Title",
                                             value: {move || title.get()},
                                             placeholder: "Untitled",
                                             spellcheck: "false",
                                             oninput: move |v: String| title.set(v),
                                         }
-                                        Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
+                                        Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
                                     }
                                 }
                                 div { class: "editor__below",
@@ -1367,12 +1238,13 @@ pub fn app() -> NodeHandle {
                                     // same signal.
                                     input {
                                         class: "sheet__title",
+                                        aria-label: "Title",
                                         value: {move || title.get()},
                                         placeholder: "Untitled",
                                         spellcheck: "false",
                                         oninput: move |v: String| title.set(v),
                                     }
-                                    Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
+                                    Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
                                 }
                             }
                         }
@@ -1548,11 +1420,7 @@ pub fn app() -> NodeHandle {
                             span { class: "masthead__sep", "\u{00B7}" }
                             span { class: "masthead__here", "Menus" }
                             span { class: "masthead__spacer" }
-                            button {
-                                class: "btn btn--primary", style: "width:auto",
-                                onclick: move || new_menu(menu),
-                                "\u{002B} New menu"
-                            }
+                            {new_menu_button(__scope, menu)}
                         }
                     }
                     div { class: "wrap",
@@ -1630,19 +1498,17 @@ pub fn app() -> NodeHandle {
                     div { class: "wrap",
                         div { class: "editor__meta",
                             div { class: "metaitem",
-                                label { "Name" }
-                                input {
-                                    class: "input", style: "width:16rem",
-                                    value: {move || menu.name.get()},
+                                TextInput {
+                                    label: "Name", style: "width:16rem",
+                                    value_fn: move || menu.name.get(),
                                     oninput: move |v: String| { if menu.saving.get() { return; } menu.name.set(v); menu.dirty.set(true); },
                                 }
                             }
                             div { class: "metaitem",
-                                label { "Slug" }
-                                input {
-                                    class: "input input--mono", style: "width:12rem",
-                                    value: {move || menu.slug.get()},
-                                    spellcheck: "false",
+                                TextInput {
+                                    label: "Slug", class: "field__mono", style: "width:12rem",
+                                    spellcheck: false,
+                                    value_fn: move || menu.slug.get(),
                                     oninput: move |v: String| { if menu.saving.get() { return; } menu.slug.set(v); menu.dirty.set(true); },
                                 }
                             }
@@ -1671,17 +1537,11 @@ pub fn app() -> NodeHandle {
                         if matches!(menu.load.get(), Load::Ready) {
                             // WordPress's "Automatically add new top-level pages to this menu".
                             div { class: "menucfg",
-                                label { class: "switch", title: "New top-level pages are added to this menu automatically",
-                                    input {
-                                        r#type: "checkbox", class: "menurow__newtab",
-                                        checked: {move || menu.auto_add.get()},
-                                        oninput: move |c: String| { if menu.saving.get() { return; } menu.auto_add.set(c == "true"); menu.dirty.set(true); },
-                                    }
-                                    span {
-                                        class: {move || if menu.auto_add.get() { "switch__track is-on" } else { "switch__track" }},
-                                        span { class: "switch__knob" }
-                                    }
-                                    span { class: "switch__text", "Automatically add new top-level pages to this menu" }
+                                Switch {
+                                    label: "Automatically add new top-level pages to this menu",
+                                    "title": "New top-level pages are added to this menu automatically",
+                                    checked_fn: move || menu.auto_add.get(),
+                                    onchange: move || { if menu.saving.get() { return; } menu.auto_add.update(|on| *on = !*on); menu.dirty.set(true); },
                                 }
                             }
                             div { class: "menubar",
@@ -1871,67 +1731,7 @@ pub fn app() -> NodeHandle {
                         if !terms_view.notice.get().is_empty() {
                             div { class: "editor__error", role: "alert", {move || terms_view.notice.get()} }
                         }
-                        div { class: "panel",
-                            div { class: "setrow",
-                                div { class: "setrow__label", "Name" }
-                                div { class: "setrow__control",
-                                    input {
-                                        class: "input",
-                                        value: {move || terms_view.edit_name.get()},
-                                        oninput: move |v: String| { if terms_view.saving.get() { return; } terms_view.edit_name.set(v); terms_view.dirty.set(true); },
-                                    }
-                                }
-                            }
-                            div { class: "setrow",
-                                div { class: "setrow__label", "Slug" }
-                                div { class: "setrow__control",
-                                    input {
-                                        id: "term-editor-slug",
-                                        class: "input input--mono",
-                                        spellcheck: "false",
-                                        placeholder: {move || if terms_view.edit_id.get().is_none() { "auto from name".to_owned() } else { String::new() }},
-                                        value: {move || terms_view.edit_slug.get()},
-                                        oninput: move |v: String| { if terms_view.saving.get() { return; } terms_view.edit_slug.set(v); terms_view.dirty.set(true); },
-                                    }
-                                    // Only meaningful once there IS an old URL to move
-                                    // away from — a brand new term has none yet.
-                                    if terms_view.edit_id.get().is_some() {
-                                        p { class: "setrow__help",
-                                            "Changing the slug moves this archive's URL immediately \u{2014} no redirect is recorded from the old one."
-                                        }
-                                    }
-                                }
-                            }
-                            div { class: "setrow",
-                                div { class: "setrow__label", "Description" }
-                                div { class: "setrow__control",
-                                    textarea {
-                                        class: "input",
-                                        value: {move || terms_view.edit_description.get()},
-                                        oninput: move |v: String| { if terms_view.saving.get() { return; } terms_view.edit_description.set(v); terms_view.dirty.set(true); },
-                                    }
-                                }
-                            }
-                            // Flat taxonomies (tags) have no Parent field (SF10).
-                            if term_editor_taxonomy_hierarchical(terms_view) {
-                                div { class: "setrow",
-                                    div { class: "setrow__label", "Parent" }
-                                    div { class: "setrow__control",
-                                        select {
-                                            class: "select",
-                                            oninput: move |v: String| {
-                                                if terms_view.saving.get() { return; }
-                                                terms_view.edit_parent.set(if v.is_empty() { None } else { v.parse::<u64>().ok() });
-                                                terms_view.dirty.set(true);
-                                            },
-                                            for opt in term_parent_options(&terms_view.list.get(), terms_view.edit_id.get(), terms_view.edit_parent.get()) {
-                                                option { key: opt.value.clone(), value: opt.value, selected: opt.selected, {opt.label} }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        {term_fields(__scope, terms_view)}
                         div { class: "savebar",
                             if terms_view.edit_id.get().is_some() {
                                 button {
@@ -1954,7 +1754,17 @@ pub fn app() -> NodeHandle {
             // The link-candidate picker (reuses the media-modal chrome). Mounted only while
             // open AND on the MenuEditor view, so a session-expiry / navigation dismisses it.
             if menu.picker_open.get() && matches!(view.get(), View::MenuEditor) {
-                div { class: "media-modal",
+                // Escape closes it. The overlay covers the viewport and is focusable
+                // (`tabindex=-1`), so a click anywhere in it keeps the focus inside and
+                // its `onkeydown` hears Escape from every field and button in it.
+                div { class: "media-modal", tabindex: "-1",
+                    onkeydown: move |k: &KeyEventData| {
+                        if k.key != "Escape" {
+                            return false;
+                        }
+                        close_picker(menu);
+                        true
+                    },
                     div { class: "media-modal__plate", role: "dialog", aria-modal: "true", aria-label: "Add a menu item",
                         div { class: "media-modal__head",
                             h3 { class: "media-modal__title", "Add a menu item" }
@@ -1973,8 +1783,11 @@ pub fn app() -> NodeHandle {
                             // filtering (never a client-side re-filter, B3/SF8).
                             if menu.picker_tab.get().is_searchable() {
                                 div { class: "pickerfield",
+                                    // A plain input: it is named by `aria-label` with no
+                                    // visible label, which `TextInput` can't express.
                                     input {
-                                        class: "input", placeholder: "Search\u{2026}",
+                                        class: "input", r#type: "search", placeholder: "Search\u{2026}",
+                                        aria-label: "Search menu targets",
                                         value: {move || menu.picker_query.get()},
                                         oninput: move |v: String| { menu.picker_query.set(v); reload_candidates(menu); },
                                     }
@@ -2056,19 +1869,21 @@ pub fn app() -> NodeHandle {
                                 },
                                 PickerTab::Custom => div {
                                     div { class: "pickerfield",
-                                        label { "URL" }
-                                        input {
-                                            class: "input input--mono", placeholder: "/free-reads or https://\u{2026}",
-                                            value: {move || menu.custom_url.get()},
+                                        TextInput {
+                                            label: "URL", class: "field__mono",
+                                            placeholder: "/free-reads or https://\u{2026}",
+                                            spellcheck: false, inputmode: "url",
+                                            value_fn: move || menu.custom_url.get(),
                                             oninput: move |v: String| menu.custom_url.set(v),
+                                            onsubmit: move || add_custom_item(menu),
                                         }
                                     }
                                     div { class: "pickerfield",
-                                        label { "Label" }
-                                        input {
-                                            class: "input", placeholder: "Free Reads",
-                                            value: {move || menu.custom_label.get()},
+                                        TextInput {
+                                            label: "Label", placeholder: "Free Reads",
+                                            value_fn: move || menu.custom_label.get(),
                                             oninput: move |v: String| menu.custom_label.set(v),
+                                            onsubmit: move || add_custom_item(menu),
                                         }
                                     }
                                     if !menu.picker_err.get().is_empty() {
@@ -2193,6 +2008,8 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                         }
                     }
                     div { class: "termcheck__search",
+                        // A plain input: named by `aria-label` with no visible label,
+                        // which `TextInput` can't express.
                         input {
                             class: "input", r#type: "search",
                             aria-label: panel_filter_label(&tax),
@@ -2237,38 +2054,37 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                     } else {
                         div { class: "termcheck__scroll",
                             for row in checklist_row_vms(&hier_vocab(terms, &tax.key), &filter_text(terms, &tax.key)) {
-                                // The handler's own copy (rinch#3127): the `termcheck__name`
-                                // text also reads `row.name`.
+                                // The handler's own copies (rinch#3127): the checkbox's
+                                // label also reads `row.name`, and the handler outlives
+                                // this iteration's borrow of `tax`.
                                 let name = row.name.clone();
-                                label {
+                                let taxonomy = tax.key.clone();
+                                Checkbox {
                                     key: row.id,
                                     class: {if row.is_match { "termcheck__row termcheck__row--match" } else { "termcheck__row termcheck__row--ctx" }},
                                     style: format!("padding-left:{}rem", 0.5 + row.depth as f32 * 1.15),
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: {|| terms.selected_ids.get().contains(&row.id)},
-                                        oninput: move |_: String| {
-                                            let id = row.id;
-                                            let mut removed = false;
-                                            terms.selected_ids.update(|s| {
-                                                removed = s.remove(&id);
-                                                if !removed { s.insert(id); }
+                                    label: row.name.clone(),
+                                    checked_fn: move || terms.selected_ids.get().contains(&row.id),
+                                    onchange: move || {
+                                        let id = row.id;
+                                        let mut removed = false;
+                                        terms.selected_ids.update(|s| {
+                                            removed = s.remove(&id);
+                                            if !removed { s.insert(id); }
+                                        });
+                                        terms.sidecar.update(|m| {
+                                            m.insert(id, api::TermRefDto {
+                                                id, name: name.clone(), slug: String::new(), taxonomy: taxonomy.clone(),
                                             });
-                                            terms.sidecar.update(|m| {
-                                                m.insert(id, api::TermRefDto {
-                                                    id, name: name.clone(), slug: String::new(), taxonomy: tax.key.clone(),
-                                                });
-                                            });
-                                            terms.terms_gen.update(|g| *g += 1);
-                                            // C15/Q5: announce the outcome.
-                                            terms.live_announce.set(if removed {
-                                                format!("Removed {name}")
-                                            } else {
-                                                format!("Added {name}")
-                                            });
-                                        },
-                                    }
-                                    span { class: "termcheck__name", {row.name.clone()} }
+                                        });
+                                        terms.terms_gen.update(|g| *g += 1);
+                                        // C15/Q5: announce the outcome.
+                                        terms.live_announce.set(if removed {
+                                            format!("Removed {name}")
+                                        } else {
+                                            format!("Added {name}")
+                                        });
+                                    },
                                 }
                             }
                         }
@@ -2334,10 +2150,15 @@ fn TaxonomyPanel(tax: api::TaxonomyDto, terms: TermsCtx) -> NodeHandle {
                                 }
                             }
                         }
+                        // A plain input: it is the token field's ARIA combobox (role,
+                        // aria-expanded/-activedescendant) with its own key handling,
+                        // none of which `TextInput` passes through to its input.
                         input {
                             class: "input input--mono tokenfield__input",
                             role: "combobox",
-                            data-fp-tagbuffer: tax.key.clone(),
+                            // B7/B8 (`tag_keys`): this field's own key and blur events.
+                            onkeydown: move |k: &KeyEventData| tag_buffer_key(terms, &tax.key, &k.key),
+                            onblur: move || tag_buffer_blur(terms, &tax.key),
                             aria-label: panel_tag_label(&tax),
                             placeholder: panel_tag_placeholder(&tax),
                             // SF16/#11 a11y: the combobox pattern's own ARIA attributes.
@@ -3646,307 +3467,6 @@ fn mark_rejected_staged_tag(terms: TermsCtx, message: &str) {
     });
 }
 
-/// Install the B7 keyboard mechanism for every tag token-input, in ONE
-/// document-level `keydown` listener (the `install_escape_guard` idiom) rather than
-/// `onkeydown:`/`onsubmit:` in rsx — at the pinned rinch rev those attributes compile
-/// but silently become CLICK handlers (the rsx event map routes anything it doesn't
-/// recognize to `data-rid`), so an element-scoped keyboard handler here would be a
-/// silent no-op. Target-gated on `data-fp-tagbuffer="{taxonomy key}"` so the listener
-/// knows WHICH taxonomy's buffer to act on and never fires for a keystroke elsewhere
-/// on the page. `prevent_default` only on the keys actually consumed.
-///
-/// * Enter — accepts the active suggestion if one is highlighted, else commits the
-///   whole typed buffer as a chip (comma-splitting it too, in case of a paste that
-///   never fired `oninput`'s own scan).
-/// * ArrowDown/ArrowUp — moves the active suggestion index (wraps at the ends);
-///   no-op when the suggestion list is empty.
-/// * Backspace on an EMPTY buffer — two-step (Gutenberg behaviour): the first press
-///   just visually selects the last chip (todo: full press-again-to-remove needs a
-///   "selected chip" signal this pass keeps out of scope — see the S2 report); this
-///   pass implements the simpler, still-correct single-press remove, since a chip's
-///   only OTHER removal route (the pointer-only `×`) is always available regardless.
-/// * Escape — closes the suggestion list and explicitly KEEPS the buffer text (never
-///   clears it — Escape must not double as "discard what I typed").
-fn install_tag_buffer_guard(terms: TermsCtx) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let cb = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
-        let Some(taxonomy) = e
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|el| el.get_attribute("data-fp-tagbuffer"))
-        else {
-            return;
-        };
-        // C12: any key OTHER than Backspace cancels a pending "chip selected
-        // for removal" state (B7's two-step mandate is specifically Backspace-
-        // Backspace; typing a character, committing via Enter, arrowing
-        // through suggestions, or Escaping must never leave a stale selection
-        // that a LATER, unrelated Backspace press could go on to remove).
-        if e.key() != "Backspace" {
-            terms.backspace_selected.update(|m| {
-                m.remove(&taxonomy);
-            });
-        }
-        match e.key().as_str() {
-            "Enter" => {
-                e.prevent_default();
-                let active = terms.suggest_active.get().get(&taxonomy).copied();
-                let picked = active.and_then(|i| {
-                    terms
-                        .suggestions
-                        .get()
-                        .get(&taxonomy)
-                        .and_then(|list| list.get(i))
-                        .cloned()
-                });
-                match picked {
-                    Some(t) => {
-                        // C15/Q5: announce the accepted suggestion.
-                        terms.live_announce.set(format!("Added {}", t.name));
-                        terms.selected_ids.update(|s| {
-                            s.insert(t.id);
-                        });
-                        terms.sidecar.update(|m| {
-                            m.insert(
-                                t.id,
-                                api::TermRefDto {
-                                    id: t.id,
-                                    name: t.name,
-                                    slug: t.slug,
-                                    taxonomy: taxonomy.clone(),
-                                },
-                            );
-                        });
-                        terms.terms_gen.update(|g| *g += 1);
-                    }
-                    None => {
-                        let buf = terms
-                            .tag_buffer
-                            .get()
-                            .get(&taxonomy)
-                            .cloned()
-                            .unwrap_or_default();
-                        if !buf.trim().is_empty() {
-                            commit_tag_text(terms, &taxonomy, &buf);
-                        }
-                    }
-                }
-                terms.tag_buffer.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                terms.suggestions.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                terms.suggest_active.update(|m| {
-                    m.remove(&taxonomy);
-                });
-            }
-            "Backspace" => {
-                let empty = terms
-                    .tag_buffer
-                    .get()
-                    .get(&taxonomy)
-                    .is_none_or(|b| b.is_empty());
-                if !empty {
-                    return;
-                }
-                e.prevent_default();
-                let last = terms
-                    .staged
-                    .get()
-                    .iter()
-                    .rev()
-                    .find(|s| s.taxonomy == taxonomy)
-                    .map(|s| s.cid)
-                    .map(StagedOrAssigned::Staged)
-                    .or_else(|| {
-                        terms
-                            .sidecar
-                            .get()
-                            .values()
-                            .filter(|t| t.taxonomy == taxonomy)
-                            .map(|t| t.id)
-                            .max()
-                            .map(StagedOrAssigned::Assigned)
-                    });
-                let Some(candidate) = last else {
-                    // Nothing left to select or remove — also clears any
-                    // (now-stale, since its chip is gone) prior selection.
-                    terms.backspace_selected.update(|m| {
-                        m.remove(&taxonomy);
-                    });
-                    return;
-                };
-                // B7's two-step (Gutenberg behaviour) — the ONLY keyboard
-                // route to chip removal, since the chip's `×` is pointer-only.
-                // First press: SELECT (highlight) the last chip, remove
-                // nothing yet. Second CONSECUTIVE press, with the buffer
-                // still empty and the candidate still the SAME chip (nothing
-                // else was staged/removed/typed in between — re-derived fresh
-                // above, never trusted stale): remove it for real.
-                let candidate_name = backspace_candidate_name(terms, candidate);
-                let already_selected = terms.backspace_selected.get().get(&taxonomy).copied();
-                if already_selected == Some(candidate) {
-                    match candidate {
-                        StagedOrAssigned::Staged(cid) => {
-                            terms.staged.update(|v| v.retain(|s| s.cid != cid));
-                            terms.terms_gen.update(|g| *g += 1);
-                        }
-                        StagedOrAssigned::Assigned(id) => {
-                            terms.selected_ids.update(|s| {
-                                s.remove(&id);
-                            });
-                            terms.terms_gen.update(|g| *g += 1);
-                        }
-                    }
-                    terms.backspace_selected.update(|m| {
-                        m.remove(&taxonomy);
-                    });
-                    // C15/B7: the two-step's FINAL outcome.
-                    terms.live_announce.set(format!("Removed {candidate_name}"));
-                } else {
-                    terms.backspace_selected.update(|m| {
-                        m.insert(taxonomy.clone(), candidate);
-                    });
-                    // C15/B7: the two-step's FIRST press — B7 requires the
-                    // OUTCOME announced, and "selected, not yet removed" is
-                    // itself an outcome the user needs confirmed before
-                    // they commit to a second press.
-                    terms.live_announce.set(format!(
-                        "{candidate_name} selected \u{2014} press Backspace again to remove"
-                    ));
-                }
-            }
-            "ArrowDown" | "ArrowUp" => {
-                let len = terms
-                    .suggestions
-                    .get()
-                    .get(&taxonomy)
-                    .map(Vec::len)
-                    .unwrap_or(0);
-                if len == 0 {
-                    return;
-                }
-                e.prevent_default();
-                let cur = terms.suggest_active.get().get(&taxonomy).copied();
-                let next = match (e.key().as_str(), cur) {
-                    ("ArrowDown", None) => 0,
-                    ("ArrowDown", Some(i)) => (i + 1) % len,
-                    ("ArrowUp", None) => len - 1,
-                    ("ArrowUp", Some(i)) => (i + len - 1) % len,
-                    _ => unreachable!(),
-                };
-                terms.suggest_active.update(|m| {
-                    m.insert(taxonomy.clone(), next);
-                });
-            }
-            "Escape" => {
-                let had_suggestions = terms.suggestions.get().contains_key(&taxonomy);
-                if !had_suggestions {
-                    return;
-                }
-                e.prevent_default();
-                terms.suggestions.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                terms.suggest_active.update(|m| {
-                    m.remove(&taxonomy);
-                });
-                // The buffer text is deliberately left untouched.
-            }
-            _ => {}
-        }
-    });
-    let _ = doc.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
-    cb.forget();
-
-    // B8's blur-commits-the-buffer leg. rinch's rsx event map has no `onblur`
-    // mapping (it would silently become a click handler, per this function's own
-    // doc comment) — a real `focusout` listener (bubbles, unlike `blur`) instead.
-    // Re-fetches `document` rather than reusing the outer `doc` binding: `Closure`
-    // captures by move, and the keydown closure above already consumed it.
-    let Some(doc2) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let blur_cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
-        let Some(taxonomy) = e
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|el| el.get_attribute("data-fp-tagbuffer"))
-        else {
-            return;
-        };
-        let buf = terms
-            .tag_buffer
-            .get()
-            .get(&taxonomy)
-            .cloned()
-            .unwrap_or_default();
-        if !buf.trim().is_empty() {
-            commit_tag_text(terms, &taxonomy, &buf);
-            terms.tag_buffer.update(|m| {
-                m.remove(&taxonomy);
-            });
-        }
-        terms.suggestions.update(|m| {
-            m.remove(&taxonomy);
-        });
-        terms.suggest_active.update(|m| {
-            m.remove(&taxonomy);
-        });
-        // C12 hygiene: leaving the field entirely clears a pending "chip
-        // selected for removal" too — coming back later and pressing
-        // Backspace again should always start a fresh first press, never
-        // silently remove a chip the user selected in a previous visit.
-        terms.backspace_selected.update(|m| {
-            m.remove(&taxonomy);
-        });
-    });
-    let _ = doc2.add_event_listener_with_callback("focusout", blur_cb.as_ref().unchecked_ref());
-    blur_cb.forget();
-}
-
-/// Which side of the assignment a Backspace-on-empty-buffer removes: the most
-/// recently staged new chip for this taxonomy, else the highest-id assigned term
-/// (a stable, if arbitrary, "most recent" proxy — assignment order isn't tracked).
-/// `Copy`/`PartialEq` (review C12): a taxonomy's `backspace_selected` entry is
-/// this same value, compared against the freshly-recomputed "last chip" on the
-/// SECOND press to confirm it's still the same chip before removing it.
-#[derive(Clone, Copy, PartialEq)]
-enum StagedOrAssigned {
-    Staged(u64),
-    Assigned(u64),
-}
-
-/// C15: the display name for a Backspace-selection candidate — a small
-/// `staged`/`sidecar` lookup, only ever needed to build the live-region
-/// announcement text. Falls back to a generic word rather than panicking or
-/// showing nothing if the id has somehow already fallen out of both maps
-/// (should not happen — `candidate` is always re-derived fresh from these
-/// SAME maps immediately before this is called — but a stale announcement
-/// beats a missing one).
-fn backspace_candidate_name(terms: TermsCtx, candidate: StagedOrAssigned) -> String {
-    match candidate {
-        StagedOrAssigned::Staged(cid) => terms
-            .staged
-            .get()
-            .iter()
-            .find(|s| s.cid == cid)
-            .map(|s| s.name.clone())
-            .unwrap_or_else(|| "the tag".to_owned()),
-        StagedOrAssigned::Assigned(id) => terms
-            .sidecar
-            .get()
-            .get(&id)
-            .map(|t| t.name.clone())
-            .unwrap_or_else(|| "the tag".to_owned()),
-    }
-}
-
 /// Whether the signed-in user is an Administrator — the only role that manages
 /// settings. Decides whether to show the Settings nav; the server enforces
 /// `ManageSettings` on the endpoints regardless.
@@ -5105,82 +4625,12 @@ fn new_page(
     auth.view.set(View::Editor);
 }
 
-/// Add, replace, or remove a hyperlink on the current selection.
-///
-/// A link spans a text RANGE, so this needs a non-empty selection (unlike image
-/// insert, which drops an atom at the caret). rinch registers no string command to
-/// *add* a link — only `removeLink` — because a link carries an `href` and the
-/// arg-less `command(&str)` facade can't pass one; so the mark is built and
-/// dispatched through the general `update` path using the upstream
-/// `commands::toggle_link(href)` builder.
-///
-/// Flow: prompt for the URL, clear any link already on the selection (so re-linking
-/// *replaces* the target rather than layering a second `link` mark), and — for a
-/// non-empty, script-safe URL — apply the new link. Clearing the field and
-/// confirming removes the link; cancelling (Esc) changes nothing. The URL is checked
-/// with the SAME `ferropress_core::is_safe_href` policy the renderer enforces, so a
-/// rejected scheme (e.g. `javascript:`) is never stored — and the author is told why.
-fn edit_link_via_prompt(editor: Signal<EditorHandle>, notice: Signal<String>) {
-    let handle = editor.get();
-
-    if handle.selection().is_empty() {
-        notice.set("Select the text you want to link first.".to_owned());
-        return;
-    }
-
-    // Cancelling the prompt (Esc / no window) leaves the selection untouched.
-    let Some(input) =
-        web_sys::window().and_then(|w| w.prompt_with_message("Link URL:").ok().flatten())
-    else {
-        return;
-    };
-    let href = input.trim().to_owned();
-
-    // Validate BEFORE mutating anything, so a rejected URL never disturbs a link
-    // already on the selection. An empty URL is allowed here — it means "unlink".
-    // Report a whitespace/control fault distinctly from a bad scheme, so the author
-    // isn't told an otherwise-valid http(s) URL has the "wrong scheme" when the real
-    // problem is an embedded space.
-    if !href.is_empty() {
-        if href.chars().any(|c| c.is_control() || c.is_whitespace()) {
-            notice.set("Link URL can't contain spaces or control characters.".to_owned());
-            return;
-        }
-        if !ferropress_core::is_safe_href(&href) {
-            notice.set("Links must be http(s), mailto, or a site-relative path.".to_owned());
-            return;
-        }
-    }
-
-    // Clear any existing link on the range so a new URL replaces it cleanly (rather
-    // than stacking marks); an empty URL then simply leaves the text unlinked.
-    if handle.is_mark_active("link") {
-        handle.command("removeLink");
-    }
-    if href.is_empty() {
-        return;
-    }
-
-    // No named command carries an href, so run the `toggle_link` builder through the
-    // general dispatch path (which re-projects the DOM). The selection now has no
-    // link (cleared above), so `toggle_link` adds one.
-    let applied = handle.update(move |state| {
-        let command = rinch_editor_core::commands::toggle_link(href);
-        let mut tx = None;
-        command(state, Some(&mut |t| tx = Some(t)));
-        tx
-    });
-    if !applied {
-        notice.set("Couldn't add the link \u{2014} try selecting the text again.".to_owned());
-    }
-}
-
 /// Upload an image and set it as the post's featured image (no editor insert).
 ///
-/// Mirrors [`insert_image_via_picker`] — a hidden `<input type=file>` `.click()`ed
-/// synchronously in this trusted handler — but the chosen file becomes
+/// The same OS picker as the editor's image button ([`image_insert::open_image_picker`],
+/// so call it from a trusted click handler), but the chosen file becomes
 /// `featured_media` (the `featured` signal, echoed back on save) rather than an
-/// inline image, and there's no alt prompt (the featured control isn't inline text).
+/// inline image, and there's no alt text (the featured control isn't inline text).
 ///
 /// The upload runs async: if the editor has moved to a DIFFERENT document by the time
 /// it resolves (tracked via `editor_session`, like [`save_post`]'s stale guard), the
@@ -5191,30 +4641,10 @@ fn set_featured_via_picker(
     notice: Signal<String>,
     auth: AuthCtx,
 ) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let Some(input) = document
-        .create_element("input")
-        .ok()
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-    else {
-        return;
-    };
-    input.set_type("file");
-    let _ = input.set_attribute("accept", "image/*");
-
     // The document this pick belongs to. If the editor loads another before the
     // upload resolves, its result must not land on the now-current post.
     let pick_gen = editor_session.get();
-    let picker = input.clone();
-    let on_change = Closure::<dyn FnMut()>::new(move || {
-        let Some(file) = picker.files().and_then(|files| files.get(0)) else {
-            return;
-        };
+    image_insert::open_image_picker(move |file| {
         spawn_local(async move {
             let Ok(form) = web_sys::FormData::new() else {
                 notice.set("Your browser blocked the upload form.".to_owned());
@@ -5244,100 +4674,6 @@ fn set_featured_via_picker(
             }
         });
     });
-    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
-    on_change.forget();
-    input.click();
-}
-
-/// Open the OS image picker, upload the chosen file, and insert it at the caret.
-///
-/// The `<input type=file>` is created and `.click()`ed SYNCHRONOUSLY inside this
-/// (trusted) toolbar-button handler, so the browser opens the dialog — a file dialog
-/// must be initiated within a user gesture. The upload + insert then run async: we
-/// prompt for alt text, POST the bytes as multipart, and on success insert an `image`
-/// node whose `src` is the server-issued `/media/{id}` URL — the SAME URL the bridge
-/// reverses to a `media_id` on save and the public page renders, so the in-editor
-/// image matches the published page.
-///
-/// The upload runs async: if the editor has loaded a DIFFERENT document by the time it
-/// resolves (tracked via `editor_session`, like [`save_post`]'s stale guard), the
-/// image is NOT inserted — it was picked for a post that is no longer open.
-fn insert_image_via_picker(
-    editor: Signal<EditorHandle>,
-    editor_session: Signal<u64>,
-    notice: Signal<String>,
-    auth: AuthCtx,
-) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let Some(input) = document
-        .create_element("input")
-        .ok()
-        .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
-    else {
-        return;
-    };
-    input.set_type("file");
-    let _ = input.set_attribute("accept", "image/*");
-
-    // Fires when the user picks a file. `Closure::forget` intentionally leaks this
-    // one-shot handler (a few hundred bytes) so it outlives this function and is alive
-    // when the dialog resolves — the standard wasm-bindgen idiom for a detached DOM
-    // callback; image inserts are infrequent, so the leak is immaterial.
-    let pick_gen = editor_session.get();
-    let picker = input.clone();
-    let on_change = Closure::<dyn FnMut()>::new(move || {
-        let Some(file) = picker.files().and_then(|files| files.get(0)) else {
-            return;
-        };
-        spawn_local(async move {
-            // Alt text for accessibility. Cancelling the prompt yields an empty alt
-            // (the server's default too) rather than aborting the upload.
-            let alt = web_sys::window()
-                .and_then(|w| {
-                    w.prompt_with_message("Describe this image (alt text):")
-                        .ok()
-                        .flatten()
-                })
-                .unwrap_or_default();
-
-            let Ok(form) = web_sys::FormData::new() else {
-                notice.set("Your browser blocked the upload form.".to_owned());
-                return;
-            };
-            let _ = form.append_with_blob_and_filename("file", &file, &file.name());
-            let _ = form.append_with_str("alt", &alt);
-
-            let result = api::upload_media(form).await;
-            // The editor moved to another document while we were uploading: don't
-            // insert into it (a 401 is auth-wide, so it still routes to login).
-            if editor_session.get() != pick_gen {
-                if let Err(api::ApiError::Unauthorized) = result {
-                    auth.session_expired();
-                }
-                return;
-            }
-            match result {
-                Ok(resp) => {
-                    if !editor.get().insert_image(&resp.url, &alt) {
-                        notice.set(
-                            "Couldn't place the image \u{2014} click into the sheet, then insert again."
-                                .to_owned(),
-                        );
-                    }
-                }
-                Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                Err(api::ApiError::Message(e)) => notice.set(format!("Image upload failed: {e}")),
-            }
-        });
-    });
-    input.set_onchange(Some(on_change.as_ref().unchecked_ref()));
-    on_change.forget();
-    input.click();
 }
 
 /// The editor masthead's "you are here" label — the post title, or a neutral
@@ -5352,26 +4688,6 @@ fn masthead_title(title: &str) -> String {
 
 fn empty_tree() -> serde_json::Value {
     serde_json::json!({ "schema_version": 1, "blocks": [] })
-}
-
-/// One controlled-`<select>` option: value + label + whether it's the current
-/// selection. `selected` is computed against the signal value when the option list is
-/// built (via the reactive `for`), so the right option shows on load; after that the
-/// browser tracks the live selection natively and a programmatic change (open_page /
-/// new_page) rebuilds the editor arm fresh — so a `Copy` bool suffices, with no
-/// per-option reactive closure (which a non-`Copy` `String` value can't feed in a `for`
-/// body).
-#[derive(Clone, PartialEq)]
-struct SelectOpt {
-    value: String,
-    label: String,
-    selected: bool,
-}
-
-/// The option-value string for a parent id: the id as a string, or `""` for None
-/// (top-level).
-fn opt_value(id: Option<u64>) -> String {
-    id.map(|x| x.to_string()).unwrap_or_default()
 }
 
 /// Parse the Order field (WP `menu_order`) leniently: an empty field is 0 (the default),
@@ -5401,87 +4717,6 @@ fn template_arg(value: &str) -> Option<String> {
     } else {
         Some(v.to_owned())
     }
-}
-
-/// The Template `<select>` options, marking the one matching `current` selected. The
-/// server already includes the "Default" (empty value) entry, so this just annotates
-/// selection.
-fn template_opts(options: &[api::TemplateOption], current: &str) -> Vec<SelectOpt> {
-    options
-        .iter()
-        .map(|o| SelectOpt {
-            value: o.value.clone(),
-            label: o.label.clone(),
-            selected: o.value == current,
-        })
-        .collect()
-}
-
-/// Build the Parent `<select>` options: a top-level ("— None —") entry first, then every
-/// page EXCEPT `self_id` and its own subtree (a page can't be parented under itself or a
-/// descendant — the server enforces this too). `current` is the page's current parent,
-/// used to mark the selected option. `self_id`'s path is looked up in `pages` to exclude
-/// the subtree by path prefix; a brand-new page (`None`) excludes nothing.
-fn parent_options(
-    pages: &[api::PageSummary],
-    self_id: Option<u64>,
-    current: Option<u64>,
-) -> Vec<SelectOpt> {
-    let self_path = self_id
-        .and_then(|sid| pages.iter().find(|p| p.id == sid).map(|p| p.path.clone()))
-        .unwrap_or_default();
-    let subtree_prefix = if self_path.is_empty() {
-        None
-    } else {
-        Some(format!("{self_path}/"))
-    };
-    let current_str = opt_value(current);
-
-    let mut opts = vec![SelectOpt {
-        value: String::new(),
-        label: "\u{2014} None (top level) \u{2014}".to_owned(),
-        selected: current_str.is_empty(),
-    }];
-    for p in pages {
-        if Some(p.id) == self_id {
-            continue; // not itself
-        }
-        if let Some(prefix) = &subtree_prefix
-            && (p.path == self_path || p.path.starts_with(prefix.as_str()))
-        {
-            continue; // not a descendant
-        }
-        let indent = "\u{00A0}\u{00A0}".repeat(p.depth as usize);
-        let label = if p.title.trim().is_empty() {
-            format!("{indent}/{}", p.path)
-        } else {
-            format!("{indent}{}", p.title)
-        };
-        let value = p.id.to_string();
-        let selected = value == current_str;
-        opts.push(SelectOpt {
-            value,
-            label,
-            selected,
-        });
-    }
-    // If the current parent isn't among the candidates — e.g. it's outside an
-    // author-scoped page list (a Contributor/Author only sees pages they authored) or a
-    // stale list — still represent it as the selected option. Otherwise NO option is
-    // marked, the browser falls back to showing the first ("— None —") entry, which both
-    // misreports the page as top-level AND traps the author: re-selecting the already-shown
-    // "None" fires no change event, so an intended un-parent edit is silently dropped. With
-    // the current parent shown as selected, "None" becomes a real change the author can pick.
-    if let Some(pid) = current
-        && !opts.iter().any(|o| o.selected)
-    {
-        opts.push(SelectOpt {
-            value: pid.to_string(),
-            label: format!("#{pid} (current parent)"),
-            selected: true,
-        });
-    }
-    opts
 }
 
 /// The masthead avatar letter — the display name's (or username's) first char.
@@ -5589,74 +4824,6 @@ fn term_row_vms(terms: &[api::TermDto]) -> Vec<TermRowVm> {
             indent: format!("padding-left: {:.2}rem", 0.25 + t.depth as f32 * 1.25),
         })
         .collect()
-}
-
-/// The Parent `<select>` options for the term editor (SF10, Q4): a top-level
-/// ("— None —") entry first, then every OTHER term in the taxonomy except
-/// `self_id` and its own subtree — computed by walking `TermDto.parent`
-/// upward from each CANDIDATE term (mirroring the server's own
-/// `is_ancestor_or_self`, `ferropress-http::admin::terms`), never a
-/// depth-ordinal scan (`flatten_tree` can append an unreachable/cyclic row at
-/// depth 0 after the tree, which a depth-run scan would misclassify). A brand
-/// new term (`self_id: None`) excludes nothing. `current` (the term's current
-/// parent) marks the selected option; if it isn't among the candidates — a
-/// stale list, or a corrupt/foreign id — it is still represented so "None"
-/// becomes a real, clickable change rather than a silently-already-selected
-/// option a re-pick can't distinguish from (mirrors `parent_options`).
-fn term_parent_options(
-    list: &[api::TermDto],
-    self_id: Option<u64>,
-    current: Option<u64>,
-) -> Vec<SelectOpt> {
-    let current_str = opt_value(current);
-    let mut opts = vec![SelectOpt {
-        value: String::new(),
-        label: "\u{2014} None (top level) \u{2014}".to_owned(),
-        selected: current_str.is_empty(),
-    }];
-    for t in list {
-        if Some(t.id) == self_id {
-            continue; // not itself
-        }
-        if let Some(sid) = self_id {
-            // Walk UP from this candidate; if `self_id` appears, the candidate
-            // is self's own descendant (or self) — excluded.
-            let mut cur = Some(t.id);
-            let mut seen = HashSet::new();
-            let mut in_subtree = false;
-            while let Some(id) = cur {
-                if id == sid {
-                    in_subtree = true;
-                    break;
-                }
-                if !seen.insert(id) {
-                    break; // pre-existing cycle in stored data — stop walking
-                }
-                cur = list.iter().find(|x| x.id == id).and_then(|x| x.parent);
-            }
-            if in_subtree {
-                continue;
-            }
-        }
-        let indent = "\u{00A0}\u{00A0}".repeat(t.depth);
-        let value = t.id.to_string();
-        let selected = value == current_str;
-        opts.push(SelectOpt {
-            value,
-            label: format!("{indent}{}", t.name),
-            selected,
-        });
-    }
-    if let Some(pid) = current
-        && !opts.iter().any(|o| o.selected)
-    {
-        opts.push(SelectOpt {
-            value: pid.to_string(),
-            label: format!("#{pid} (current parent)"),
-            selected: true,
-        });
-    }
-    opts
 }
 
 /// Switch to the Categories cabinet (Q2): ensure the shared taxonomy
@@ -5853,7 +5020,7 @@ fn save_term(tv: TermsViewCtx) {
     let slug_trimmed = tv.edit_slug.get().trim().to_owned();
     if id.is_some() && slug_trimmed.is_empty() {
         tv.notice.set("A slug is required.".to_owned());
-        focus_field("term-editor-slug");
+        focus_field(TERM_SLUG_FIELD_ID);
         return;
     }
     let slug_arg = if slug_trimmed.is_empty() {
@@ -5910,7 +5077,7 @@ fn save_term(tv: TermsViewCtx) {
             Err(api::ApiError::Unauthorized) => tv.auth.session_expired(),
             Err(api::ApiError::Message(e)) => {
                 if e.to_lowercase().contains("slug") {
-                    focus_field("term-editor-slug");
+                    focus_field(TERM_SLUG_FIELD_ID);
                 }
                 tv.notice.set(e);
                 // C9/SF10: a re-parent 400/409 must "surface verbatim AND
@@ -6092,44 +5259,29 @@ fn is_editor_plus(user: &Option<UserDto>) -> bool {
     )
 }
 
-// ── one location-assignment row (a <select> of menus) ─────────────────────────
+// ── one location-assignment row (a Select of menus) ───────────────────────────
 
-/// One theme-location row in the Locations panel: a `<select>` of every menu (plus
-/// "none", plus an out-of-vocab "(current)" fallback for a stranded binding). Its own
-/// component so the reactive/option build is per-row. On change it assigns and RELOADS
-/// the locations list as the source of truth (reverting the control on a failed assign).
+/// One theme-location row in the Locations panel: a rinch `Select` of every menu
+/// (plus "none", plus an out-of-vocab "(current)" fallback for a stranded binding, see
+/// [`select_options::location_options`]). Its own component so the option build is
+/// per-row. On change it assigns and RELOADS the locations list as the source of
+/// truth; the control's value reads that list, so a failed assign reverts it.
 #[component]
 fn MenuLocationView(row: api::MenuLocationRow, lc: LocCtx) -> NodeHandle {
     let loc = row.location.clone();
-    let current_id = row.menu.as_ref().map(|m| m.id);
-    let menus = lc.list.get();
-    let current_present = current_id
-        .map(|id| menus.iter().any(|m| m.id == id))
-        .unwrap_or(true);
-
-    let mut opts: Vec<NodeHandle> = Vec::with_capacity(menus.len() + 2);
-    opts.push(
-        rsx! { option { value: "", selected: current_id.is_none(), "\u{2014} none \u{2014}" } },
-    );
-    // Consume `menus` (owned) so each option's static text moves in — mirrors the
-    // settings Select (a borrowed `m` would outlive its scope in the rsx effect).
-    for m in menus {
-        let selected = current_id == Some(m.id);
-        opts.push(rsx! { option { value: m.id.to_string(), selected: selected, {m.name} } });
-    }
-    // A bound menu that isn't among the options (a stranded/undeclared binding) → append
-    // it as an explicit selected "(current)" option so exactly one option stays marked and
-    // "— none —" is a real, change-firing choice (mirrors the settings Select fallback).
-    if let Some(id) = current_id
-        && !current_present
-    {
-        let label = row
-            .menu
-            .as_ref()
-            .map(|m| format!("{} (current)", m.name))
-            .unwrap_or_else(|| format!("menu #{id} (current)"));
-        opts.push(rsx! { option { value: id.to_string(), selected: true, {label} } });
-    }
+    let options = select_options::location_options(&lc.list.get(), row.menu.as_ref());
+    let bound_value = {
+        let loc = row.location.clone();
+        move || {
+            let bound = lc
+                .locations
+                .get()
+                .iter()
+                .find(|r| r.location == loc)
+                .and_then(|r| r.menu.as_ref().map(|m| m.id));
+            select_options::opt_value(bound)
+        }
+    };
 
     let row_class = if row.declared {
         "setrow"
@@ -6142,22 +5294,28 @@ fn MenuLocationView(row: api::MenuLocationRow, lc: LocCtx) -> NodeHandle {
     } else {
         row.label.clone()
     };
+    // The control's own (visually hidden) label: the row label, plus the stranded
+    // note the visible label shows beneath it.
+    let field_label = if declared {
+        label_text.clone()
+    } else {
+        format!("{label_text} (theme no longer declares this)")
+    };
     rsx! {
         div { class: row_class,
-            div { class: "setrow__label",
+            div { class: "setrow__label", aria-hidden: "true",
                 {label_text}
                 if !declared {
                     small { "theme no longer declares this" }
                 }
             }
             div { class: "setrow__control",
-                select {
-                    class: "select",
-                    oninput: move |v: String| {
-                        let id = v.parse::<u64>().ok();
-                        assign_menu_location(lc, &loc, id);
-                    },
-                    {opts}
+                Select {
+                    label: field_label,
+                    placeholder: select_options::empty_label(&options),
+                    data: options,
+                    value_fn: bound_value,
+                    onchange: move |v: String| assign_menu_location(lc, &loc, select_options::opt_id(&v)),
                 }
             }
         }
@@ -6241,6 +5399,9 @@ fn MenuRowView(
     // The descriptor right of the kind tag: a live URL input for a Custom item, else the
     // static resolved title. Built ONCE (kind can't change without remove+re-add).
     let detail_node = if is_custom {
+        // Plain inputs here and for the label below: in-row edits named by
+        // `aria-label`, with no visible label or field chrome (`TextInput` always
+        // renders its own visible label).
         rsx! {
             input {
                 class: "menurow__urlinput",
@@ -6379,17 +5540,11 @@ fn MenuRowView(
                 }
             }
             span { class: "menurow__actions",
-                label { class: "switch", title: "Open in a new tab",
-                    input {
-                        r#type: "checkbox", class: "menurow__newtab",
-                        checked: {move || edit.new_tab.get()},
-                        oninput: move |c: String| { if saving.get() { return; } edit.new_tab.set(c == "true"); dirty.set(true); },
-                    }
-                    span {
-                        class: {move || if edit.new_tab.get() { "switch__track is-on" } else { "switch__track" }},
-                        span { class: "switch__knob" }
-                    }
-                    span { class: "switch__text", style: "font-size:.66rem;text-transform:uppercase;letter-spacing:.06em", "new tab" }
+                Switch {
+                    label: "new tab", class: "menurow__newtab",
+                    "title": "Open in a new tab",
+                    checked_fn: move || edit.new_tab.get(),
+                    onchange: move || { if saving.get() { return; } edit.new_tab.update(|on| *on = !*on); dirty.set(true); },
                 }
                 button {
                     r#type: "button", class: "xbtn",
@@ -6451,25 +5606,6 @@ fn reload_menu_locations(lc: LocCtx) {
             Err(api::ApiError::Unauthorized) => lc.auth.session_expired(),
             // A failed locations fetch leaves the panel stale rather than blanking it.
             Err(api::ApiError::Message(_)) => {}
-        }
-    });
-}
-
-/// Prompt for a name and create a new (empty) menu, then open it in the editor.
-fn new_menu(menu: MenuCtx) {
-    let Some(name) = window_prompt("Name for the new menu", "New Menu") else {
-        return;
-    };
-    if name.trim().is_empty() {
-        return;
-    }
-    let name = name.trim().to_owned();
-    menu.notice.set(String::new());
-    spawn_local(async move {
-        match api::create_menu(&name, None).await {
-            Ok(m) => open_menu_editor(m.id, menu),
-            Err(api::ApiError::Unauthorized) => menu.auth.session_expired(),
-            Err(api::ApiError::Message(e)) => menu.notice.set(e),
         }
     });
 }
@@ -7546,14 +6682,6 @@ fn validate_custom_url(raw: &str) -> Result<String, String> {
     }
 }
 
-/// A native `window.prompt`, or `None` if dismissed / unavailable.
-fn window_prompt(message: &str, default: &str) -> Option<String> {
-    web_sys::window()?
-        .prompt_with_message_and_default(message, default)
-        .ok()
-        .flatten()
-}
-
 /// A native `window.confirm`. Defaults to `true` when unavailable (a browser always has it).
 fn confirm(message: &str) -> bool {
     web_sys::window()
@@ -7582,6 +6710,24 @@ fn focus_first_modal_input() {
             && let Ok(html) = el.dyn_into::<web_sys::HtmlElement>()
         {
             let _ = html.focus();
+        }
+    });
+}
+
+/// Focus a prefilled text field by id and select its text, on the next tick (as
+/// [`focus_field`]), so typing replaces the suggestion rather than appending to it —
+/// the way the browser's own `prompt()` dialog presented a default value.
+fn select_field(id: &str) {
+    use wasm_bindgen::JsCast;
+    let id = id.to_owned();
+    spawn_local(async move {
+        TimeoutFuture::new(0).await;
+        if let Some(doc) = web_sys::window().and_then(|w| w.document())
+            && let Some(el) = doc.get_element_by_id(&id)
+            && let Ok(input) = el.dyn_into::<web_sys::HtmlInputElement>()
+        {
+            let _ = input.focus();
+            input.select();
         }
     });
 }
@@ -7631,22 +6777,5 @@ fn install_beforeunload_guard(view: Signal<View>, guards: Vec<(Signal<bool>, Vie
         },
     );
     let _ = window.add_event_listener_with_callback("beforeunload", cb.as_ref().unchecked_ref());
-    cb.forget();
-}
-
-/// Install a document keydown listener that closes the picker on Escape.
-fn install_escape_guard(picker_open: Signal<bool>) {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen::closure::Closure;
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-        return;
-    };
-    let cb = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
-        if e.key() == "Escape" && picker_open.get() {
-            picker_open.set(false);
-            focus_add_item_button();
-        }
-    });
-    let _ = doc.add_event_listener_with_callback("keydown", cb.as_ref().unchecked_ref());
     cb.forget();
 }

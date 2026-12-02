@@ -80,21 +80,17 @@ web-sys = { version = "0.3", features = [
     "HtmlElement",
     "HtmlInputElement",
     "Blob",
+    # A picture pasted into or dropped on the editor arrives as bytes; it is posted
+    # as a typed Blob.
+    "BlobPropertyBag",
     "File",
     "FileList",
     "FormData",
-    # Menu editor: an unsaved-changes beforeunload guard, Escape-to-close on the picker
-    # modal, and focus-on-open — all via document/window event listeners.
+    # Menu/term editors: the unsaved-changes `beforeunload` guard, a window listener
+    # (rinch has no beforeunload equivalent). Element key/blur events are rsx's own
+    # `onkeydown`/`onblur` (rinch#1678/#2731).
     "EventTarget",
     "BeforeUnloadEvent",
-    "KeyboardEvent",
-    # Taxonomy tag token-input (Inc 3 S2): rinch's rsx event map has no `onblur`
-    # mapping (an `onblur:` attribute silently becomes a CLICK handler — the same
-    # footgun the design ruling documents for `onkeydown`/`onsubmit`), so the B8
-    # commit-buffer-on-blur guard is a real document-level `focusout` listener
-    # instead (`Event` for `.target()`).
-    "Event",
-    "FocusEvent",
 ] }
 
 # HTTP (fetch) + JSON + a small timer for the save toast.
