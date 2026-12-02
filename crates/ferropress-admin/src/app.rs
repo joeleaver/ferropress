@@ -657,7 +657,14 @@ pub fn app() -> NodeHandle {
 
     // Editor view. The handle lives in a Signal (Copy) so it flows into every
     // closure freely; `.get()` returns a clone of the underlying `Rc` editor.
-    let editor = Signal::new(create_editor());
+    // Markdown shortcuts are the bridge's, not rinch's: only those whose result a
+    // save keeps (no `---` rule, `[ ]` task list or `==` highlight). Installed
+    // before anything is loaded, as `add_plugin` resets the undo history.
+    let editor = Signal::new({
+        let handle = create_editor();
+        handle.add_plugin(std::rc::Rc::new(bridge::MarkdownShortcuts));
+        handle
+    });
     let current_id = Signal::new(Option::<u64>::None);
     // A monotonic "editing session" generation, bumped whenever a different document
     // is loaded into the shared editor (open a post / start a new one). A save
@@ -1189,7 +1196,7 @@ pub fn app() -> NodeHandle {
                                             spellcheck: "false",
                                             oninput: move |v: String| title.set(v),
                                         }
-                                        Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
+                                        Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
                                     }
                                 }
                                 div { class: "editor__below",
@@ -1237,7 +1244,7 @@ pub fn app() -> NodeHandle {
                                         spellcheck: "false",
                                         oninput: move |v: String| title.set(v),
                                     }
-                                    Editor { editor: editor.get(), content: "", markdown_shortcuts: true, tab_behavior: TabBehavior::IndentInListsAndTables }
+                                    Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
                                 }
                             }
                         }

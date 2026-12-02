@@ -38,10 +38,12 @@
 //! - **Block uids are regenerated on every save.** The editor's `DocNode` carries no
 //!   uid, so a saved tree gets fresh v4 uids. Stable-uid-across-edits matters only
 //!   to the (not-yet-wired) revision/diff feature; acceptable for the MVP.
-//! - **Embed / Custom** have no starter-kit node, so they are parked losslessly in a
-//!   `code_block` whose `language` is a reserved sentinel and reconstructed exactly on
-//!   the way back. They *display* as a code block in the editor (a rough edge), but no
-//!   author data is lost.
+//! - **Embed / Custom** are parked losslessly in a `code_block` whose `language` is a
+//!   reserved sentinel and reconstructed exactly on the way back. They *display* as a
+//!   code block in the editor (a rough edge), but no author data is lost. (The
+//!   starter kit's `embed` node is an atom the app must draw itself with a node view,
+//!   keyed by its `data-*` attributes; moving them onto it needs that node view in the
+//!   admin first.)
 //! - **Inline images mixed with text** — what the toolbar's insert-at-caret produces
 //!   inside a non-empty paragraph, heading, or blockquote — are **split out** into their
 //!   own top-level `Image` blocks, in document order, so no image is ever dropped. rinch
@@ -51,10 +53,14 @@
 //!   is stable across edits: `block_to_doc` re-wraps each `Image` in its own paragraph,
 //!   so a re-load converges rather than churning.
 //! - **Editor-only constructs** (horizontal rule, tables, task-list checkbox state,
-//!   multi-block list items) have no Ferropress representation. The MVP toolbar cannot
-//!   create them; a markdown-input-rule one degrades gracefully (dropped / flattened)
-//!   rather than corrupting surrounding prose. A `hard_break` (Shift+Enter) flattens to
-//!   a newline run so it reads as whitespace without merging the words it separated.
+//!   multi-block list items, an ordered list's `start`) and **attributes** (a
+//!   paragraph's or heading's `text_align`/`indent`, an image's `title`/`width`, a
+//!   link's `title`/`target`) have no Ferropress representation. Neither the toolbar
+//!   nor the editor's markdown shortcuts ([`MarkdownShortcuts`], which leaves out
+//!   rinch's `---`, `[ ] `, `==…==` and numbered-list `start`) create them; one that
+//!   arrives by pasting HTML degrades (dropped / flattened) rather than corrupting
+//!   surrounding prose. A `hard_break` (Shift+Enter) flattens to a newline run so it
+//!   reads as whitespace without merging the words it separated.
 
 use std::collections::BTreeMap;
 
@@ -63,11 +69,13 @@ use rinch_editor_core::serialize::DocNode;
 use rinch_editor_core::{Node, Schema};
 
 mod from_doc;
+mod input_rules;
 #[cfg(test)]
 mod tests;
 mod to_doc;
 
 use from_doc::blocks_from_node;
+pub use input_rules::{MarkdownShortcuts, markdown_shortcuts};
 use to_doc::{block_to_doc, branch};
 
 // ── The `src` convention for images + the Embed/Custom sentinels ─────────────────
