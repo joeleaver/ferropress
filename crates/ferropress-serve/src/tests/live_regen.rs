@@ -199,3 +199,70 @@ async fn live_regen_evicts_on_delete() {
         "the live regen loop must evict the deleted page's cache entry"
     );
 }
+
+/// Once the regen loop dies, request renders stop filling the cache: nothing is left to
+/// apply the next change, so a render cached now could stay stale with no eviction owed.
+/// The miss is still rendered and served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_killed_regen_loop_stops_request_renders_filling_the_cache() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
+    let id = seed_post(&store, SLUG, Status::Published).await;
+    let engine = Arc::new(ServeEngine::new(
+        Arc::clone(&store),
+        Arc::clone(&blobs),
+        Arc::new(NoCustomBlocks),
+    ));
+    let regen = Arc::clone(&engine);
+    let handle = tokio::spawn(async move {
+        let _ = regen.regen_loop().await;
+    });
+    // Wait until the loop is demonstrably running: it regenerated the post.
+    let mut running = false;
+    for i in 0..200u32 {
+        let mut patch: HashMap<String, Value> = HashMap::new();
+        patch.insert("title".to_owned(), Value::String(format!("touch {i}")));
+        store
+            .update(&TypeName::from(POST_TYPE), id, patch)
+            .await
+            .expect("touch update");
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        if blobs.exists(&cache_key(&format!("/{SLUG}"))).await.unwrap() {
+            running = true;
+            break;
+        }
+    }
+    assert!(running, "the regen loop must be running before it is killed");
+    assert!(
+        engine.prerender_cache().begin_render().tag().is_some(),
+        "a live loop's renders are tagged"
+    );
+
+    handle.abort();
+    let _ = handle.await;
+
+    // A page the dead loop never saw: a miss.
+    seed_post(&store, "after-the-loop", Status::Published).await;
+    let path = "/after-the-loop";
+    let served = serve_path(
+        &store,
+        &engine.prerender_cache().begin_render(),
+        &theme,
+        &NoCustomBlocks,
+        &SiteSettings::defaults(),
+        &AuthorDirectory::default(),
+        &crate::MenuSet::default(),
+        &crate::ContentIndex::default(),
+        &crate::TaxonomySet::default(),
+        path,
+    )
+    .await;
+    assert!(
+        matches!(served, crate::Resolved::Found(_)),
+        "the miss is still rendered and served; got {served:?}"
+    );
+    assert!(
+        !blobs.exists(&cache_key(path)).await.unwrap(),
+        "a render made after the regen loop died must not be cached"
+    );
+}

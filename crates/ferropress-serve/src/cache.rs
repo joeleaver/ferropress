@@ -30,6 +30,28 @@
 //! that could predate it, or covered by a rebuild's floor. So no write can put back bytes
 //! older than a change that already reached the cache.
 //!
+//! # A dead regen loop stops the fills
+//!
+//! The argument above needs this instance's regen loop to keep applying changes: a render
+//! tagged `(c, 0)` is safe only because every later commit will be applied, superseding it.
+//! Once the loop ends (the feed closed, the task returned, failed or panicked), nothing
+//! here will apply the next commit, and a render tagged at the last one applied could be
+//! cached stale with no eviction to follow; a restarted peer's floor covers only the
+//! versions it can see, and a commit that wrote no cell leaves none. So the loop holds a
+//! [`RegenRunning`] guard, and when it drops the clock is *poisoned*: from then on
+//! [`begin_render`](PrerenderCache::begin_render) hands out tickets with no tag, whose
+//! fills write nothing. The read path still serves cached entries and renders misses; it
+//! just stops caching them.
+//!
+//! # Restart cost
+//!
+//! A rebuild's `Everything` floor is an epoch above every version this store has seen, so
+//! it refuses the fills of every other instance until that instance applies its next
+//! commit (its clock is at most `(c, 0)`, below `(c, e + 1)`). After a rolling restart only
+//! the last instance to start fills the cache until the next commit. A floor at the store's
+//! head commit would refuse exactly the renders that could be stale and no others; that
+//! needs the store to report its head commit, which the change-feed port does not yet do.
+//!
 //! # Tombstone growth
 //!
 //! Evicting a key leaves a tombstone, and a deleted page's tombstone would otherwise stay
@@ -39,7 +61,7 @@
 //! that floor until this instance's clock catches up (a cache fill skipped, never a stale
 //! page). Floors themselves are bounded by the handful of prefixes the cache invalidates.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
@@ -59,14 +81,26 @@ pub(crate) fn commit_version(commit: u64) -> CellVersion {
 /// Cheap to clone; clones share the clock. Give the SAME value to the
 /// [`ServeEngine`](crate::ServeEngine) and to every read path that serves from it (the
 /// composition root takes it from [`ServeEngine::prerender_cache`](crate::ServeEngine::prerender_cache)),
-/// so request renders are tagged by the regen loop that keeps the cache current. A read
-/// path holding its own cache value is never wrong, only less cached: its clock never
-/// rises, so once the regen loop evicts an entry, that read path's renders of it are
-/// refused.
+/// so request renders are tagged by the regen loop that keeps the cache current.
+///
+/// A read path holding a value of its own (from [`new`](Self::new), not the engine's)
+/// never caches once a regen loop has started over the same blob store: its clock stays
+/// at [`CellVersion::ZERO`], and the startup floor every regen loop raises is above zero,
+/// so each of its fills is refused. It still serves what the regen-wired paths cached and
+/// renders every miss itself, so it is never wrong, only uncached.
 #[derive(Clone)]
 pub struct PrerenderCache {
     blobs: Arc<dyn BlobStore>,
-    clock: Arc<Mutex<CellVersion>>,
+    clock: Arc<Mutex<Clock>>,
+}
+
+/// The cache clock behind a [`PrerenderCache`] and all its clones.
+struct Clock {
+    /// The highest version this instance's renders may claim (module docs, "Versions").
+    version: CellVersion,
+    /// The regen loop that kept the clock truthful has ended (module docs, "A dead regen
+    /// loop stops the fills"). Never cleared.
+    poisoned: bool,
 }
 
 impl PrerenderCache {
@@ -74,8 +108,17 @@ impl PrerenderCache {
     pub fn new(blobs: Arc<dyn BlobStore>) -> Self {
         Self {
             blobs,
-            clock: Arc::new(Mutex::new(CellVersion::ZERO)),
+            clock: Arc::new(Mutex::new(Clock {
+                version: CellVersion::ZERO,
+                poisoned: false,
+            })),
         }
+    }
+
+    fn clock(&self) -> MutexGuard<'_, Clock> {
+        self.clock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// The blob store the cache lives in.
@@ -87,26 +130,46 @@ impl PrerenderCache {
     ///
     /// Take the ticket BEFORE reading anything the render bakes in, live handles included
     /// (the settings, taxonomy and author snapshots passed to the serve functions): the tag
-    /// claims the render saw every change applied up to it.
+    /// claims the render saw every change applied up to it. Once the regen loop has ended
+    /// the ticket carries no tag and its fills write nothing (module docs, "A dead regen
+    /// loop stops the fills").
     pub fn begin_render(&self) -> RenderTicket {
+        let clock = self.clock();
         RenderTicket {
             cache: self.clone(),
-            tag: self.now(),
+            tag: (!clock.poisoned).then_some(clock.version),
         }
     }
 
     fn now(&self) -> CellVersion {
-        *self
-            .clock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.clock().version
+    }
+
+    /// A guard for a running regen loop: dropping it, however the loop ends, poisons the
+    /// clock (module docs, "A dead regen loop stops the fills").
+    pub(crate) fn regen_running(&self) -> RegenRunning {
+        RegenRunning {
+            cache: self.clone(),
+        }
+    }
+
+    fn poison(&self) {
+        let mut clock = self.clock();
+        if !clock.poisoned {
+            clock.poisoned = true;
+            tracing::error!(
+                "the regen loop has ended: request renders are no longer written to the \
+                 prerender cache, which nothing here can keep current any more",
+            );
+        }
     }
 
     /// Evict `key` at this instance's clock, for a request-path writer that knows a cached
     /// entry just went stale but not the commit that staled it (the admin recording a
     /// page move). Unlike a plain delete it never removes something newer, a regen
     /// tombstone included, and it refuses renders older than the clock. The regen loop's
-    /// own eviction for that commit follows and supersedes it.
+    /// own eviction for that commit follows and supersedes it. It still evicts after the
+    /// clock is poisoned: a tombstone can only hide bytes, never bring stale ones back.
     pub async fn evict_now(&self, key: &BlobKey) -> CoreResult<()> {
         self.blobs
             .put_versioned(key, self.now(), CellWrite::Tombstone)
@@ -116,11 +179,8 @@ impl PrerenderCache {
 
     /// Raise the clock to `version` (never lower it).
     pub(crate) fn advance_to(&self, version: CellVersion) {
-        let mut clock = self
-            .clock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *clock = (*clock).max(version);
+        let mut clock = self.clock();
+        clock.version = clock.version.max(version);
     }
 
     /// The regen loop's write of `key` for commit `commit`.
@@ -173,10 +233,22 @@ impl PrerenderCache {
     }
 }
 
+/// Held by a running regen loop; see [`PrerenderCache::regen_running`].
+pub(crate) struct RegenRunning {
+    cache: PrerenderCache,
+}
+
+impl Drop for RegenRunning {
+    fn drop(&mut self) {
+        self.cache.poison();
+    }
+}
+
 /// One request render's handle on the cache, from [`PrerenderCache::begin_render`].
 pub struct RenderTicket {
     cache: PrerenderCache,
-    tag: CellVersion,
+    /// `None` once the regen loop has ended: the render is served, never cached.
+    tag: Option<CellVersion>,
 }
 
 impl RenderTicket {
@@ -186,17 +258,22 @@ impl RenderTicket {
     }
 
     /// Write a render through to the cache at this ticket's tag. Returns whether it was
-    /// written: `false` means something at least as new was there, and the render is
-    /// served uncached.
+    /// written: `false` means something at least as new was there, or the regen loop has
+    /// ended (module docs, "A dead regen loop stops the fills"), and the render is served uncached.
     pub async fn fill(&self, key: &BlobKey, bytes: Vec<u8>) -> CoreResult<bool> {
+        // Checked again here, not only at `begin_render`: a render in flight when the
+        // loop died may have missed a commit no one will now apply.
+        let Some(tag) = self.tag.filter(|_| !self.cache.clock().poisoned) else {
+            return Ok(false);
+        };
         self.cache
             .blobs
-            .put_versioned(key, self.tag, CellWrite::Bytes(bytes))
+            .put_versioned(key, tag, CellWrite::Bytes(bytes))
             .await
     }
 
-    /// The tag this ticket's writes carry.
-    pub fn tag(&self) -> CellVersion {
+    /// The tag this ticket's writes carry, or `None` if it writes nothing.
+    pub fn tag(&self) -> Option<CellVersion> {
         self.tag
     }
 }
@@ -219,13 +296,35 @@ mod tests {
         )));
         cache.advance_to(commit_version(5));
         cache.advance_to(commit_version(3));
-        assert_eq!(cache.begin_render().tag(), commit_version(5));
+        assert_eq!(cache.begin_render().tag(), Some(commit_version(5)));
         let clone = cache.clone();
         clone.advance_to(commit_version(9));
         assert_eq!(
             cache.begin_render().tag(),
-            commit_version(9),
+            Some(commit_version(9)),
             "clones share the clock"
         );
+    }
+
+    #[tokio::test]
+    async fn a_dead_regen_loop_stops_every_fill() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let key = BlobKey(format!("{CACHE_PREFIX}/page.json"));
+        let running = cache.regen_running();
+        let before = cache.begin_render();
+        assert!(before.tag().is_some(), "a live loop's renders are tagged");
+        drop(running);
+        assert_eq!(cache.clone().begin_render().tag(), None, "clones see the poison");
+        assert!(
+            !before.fill(&key, b"in flight".to_vec()).await.unwrap(),
+            "a render already in flight when the loop died is not written either"
+        );
+        let after = cache.begin_render();
+        assert!(!after.fill(&key, b"stale".to_vec()).await.unwrap());
+        cache.advance_to(commit_version(3));
+        assert_eq!(cache.begin_render().tag(), None, "poison is never cleared");
     }
 }

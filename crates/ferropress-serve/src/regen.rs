@@ -32,13 +32,21 @@ impl ServeEngine {
     /// state is current (the composition root) awaits `start_regen` itself
     /// before going live, then spawns `run_regen`.
     pub async fn regen_loop(&self) -> ferropress_core::error::Result<()> {
+        // Held across startup too: a loop that fails to start keeps nothing current.
+        let _running = self.cache.regen_running();
         let feed = self.start_regen().await?;
         self.run_regen(feed).await
     }
 
     /// Consume a feed opened by [`start_regen`](Self::start_regen), applying
     /// each change (see [`regen_loop`](Self::regen_loop)) until the feed ends.
+    ///
+    /// However this returns (the feed ended, or the task panicked or was dropped), the
+    /// cache clock is poisoned on the way out and request renders stop filling the cache:
+    /// nothing is left to apply the next change (see [`PrerenderCache`], "A dead regen loop
+    /// stops the fills").
     pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
+        let _running = self.cache.regen_running();
         // `tokio-stream`'s `StreamExt::next` drives the `BoxStream`, which is
         // `Unpin` (Box-pinned), so `next().await` on a plain `&mut` binding
         // works without an explicit `pin!`.
