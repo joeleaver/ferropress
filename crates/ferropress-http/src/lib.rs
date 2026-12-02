@@ -316,18 +316,26 @@ impl HttpServer {
     /// ([`CoreError::Unavailable`]); a mid-serve failure is a backend fault
     /// ([`CoreError::Store`]).
     pub async fn serve(self, addr: SocketAddr) -> ferropress_core::error::Result<()> {
-        let app = router(self.state);
-
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .map_err(|e| CoreError::Unavailable(format!("binding {addr}: {e}")))?;
 
         tracing::info!(%addr, "ferropress-http listening");
 
-        axum::serve(listener, app)
-            .await
-            .map_err(|e| CoreError::Store(format!("http serve loop failed: {e}")))
+        serve_listener(listener, router(self.state)).await
     }
+}
+
+/// Run the serve loop for `app` on an already-bound `listener` until shutdown.
+/// [`HttpServer::serve`] binds and then delegates here; a test binds an ephemeral
+/// port and drives the real loop over a socket.
+pub async fn serve_listener(
+    listener: tokio::net::TcpListener,
+    app: Router,
+) -> ferropress_core::error::Result<()> {
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| CoreError::Store(format!("http serve loop failed: {e}")))
 }
 
 /// Convenience free function mirroring the composition-root call shape
