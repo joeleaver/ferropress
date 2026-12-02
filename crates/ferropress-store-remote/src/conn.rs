@@ -6,18 +6,21 @@
 //!
 //!   * the async side keeps [`RemoteOptions::pool_size`] connections, each in a
 //!     slot that is emptied when its connection fails and re-dialled on next use;
-//!   * a request is retried on a fresh connection only when that is safe — the
-//!     request certainly never reached the server (connect failure, latched-dead
-//!     connection), or it is a read ([`Idempotency::Read`]) whose repeat cannot
-//!     change anything. A write whose connection dropped mid-flight is NOT
-//!     repeated (it may have committed); it fails `Unavailable` saying so;
-//!   * an engine write conflict means the write did not commit, so it is
-//!     re-run with a short linear backoff, bounded exactly like the embedded
-//!     adapter's `retry_write` (8 attempts).
+//!   * a failed request is retried per [`crate::retry`]: redialling with
+//!     bounded backoff while the server is down, but never re-sending a write
+//!     whose connection dropped mid-flight;
+//!   * a pooled connection may have died while idle (the server restarted or
+//!     the peer reset it) without the client noticing until its next request.
+//!     A read on it just fails over, but a write would surface "outcome
+//!     unknown" although the server never saw it. So before a write goes out
+//!     on a *reused* connection, that connection is validated with a ping; a
+//!     failed ping drops it and the write is sent on a freshly dialled one.
+//!     Only a connection dropping between the ping and the write's reply then
+//!     leaves the outcome genuinely unknown.
 
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::Instant;
 
 use ferropress_core::error::{CoreError, Result};
 use rhypedb_client::{AsyncClient, Client, ClientConfig, QueryResult};
@@ -25,64 +28,7 @@ use tokio::sync::Mutex;
 
 use crate::RemoteOptions;
 use crate::error::Failure;
-
-/// Whether a request may be repeated after its connection dropped mid-flight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Idempotency {
-    /// A read: repeating it is harmless.
-    Read,
-    /// A write: repeating it after an unknown outcome could apply it twice.
-    Write,
-}
-
-/// Write-conflict retry bound, matching the embedded adapter's `retry_write`.
-const MAX_CONFLICT_ATTEMPTS: u32 = 8;
-/// Transport attempts per request (the first try plus one fresh connection).
-const MAX_TRANSPORT_ATTEMPTS: u32 = 2;
-
-fn conflict_backoff(attempt: u32) -> Duration {
-    Duration::from_millis(2 * u64::from(attempt))
-}
-
-/// What the retry loop does after a failed attempt.
-enum Next {
-    Retry { backoff: Option<Duration> },
-    Fail(Failure),
-}
-
-/// The shared retry policy, for both the async and the sync connection.
-struct Attempts {
-    transport: u32,
-    conflicts: u32,
-}
-
-impl Attempts {
-    fn new() -> Self {
-        Self {
-            transport: 0,
-            conflicts: 0,
-        }
-    }
-
-    fn after(&mut self, failure: Failure, idem: Idempotency) -> Next {
-        match failure {
-            Failure::WriteConflict if self.conflicts + 1 < MAX_CONFLICT_ATTEMPTS => {
-                self.conflicts += 1;
-                Next::Retry {
-                    backoff: Some(conflict_backoff(self.conflicts)),
-                }
-            }
-            Failure::Transport { sent, .. }
-                if self.transport + 1 < MAX_TRANSPORT_ATTEMPTS
-                    && (!sent || idem == Idempotency::Read) =>
-            {
-                self.transport += 1;
-                Next::Retry { backoff: None }
-            }
-            other => Next::Fail(other),
-        }
-    }
-}
+use crate::retry::{Attempts, Backoff, Idempotency, Next};
 
 pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
     ClientConfig {
@@ -96,6 +42,7 @@ pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
 pub(crate) struct AsyncPool {
     addr: String,
     config: ClientConfig,
+    backoff: Backoff,
     slots: Vec<Mutex<Option<AsyncClient>>>,
     next: AtomicUsize,
 }
@@ -110,6 +57,7 @@ impl AsyncPool {
         Self {
             addr,
             config: client_config(opts),
+            backoff: Backoff::from_options(opts),
             slots,
             next: AtomicUsize::new(0),
         }
@@ -132,11 +80,20 @@ impl AsyncPool {
         self.slots[start].lock().await
     }
 
-    async fn attempt(&self, text: &str) -> std::result::Result<QueryResult, Failure> {
+    async fn attempt(
+        &self,
+        text: &str,
+        idem: Idempotency,
+    ) -> std::result::Result<QueryResult, Failure> {
         let mut slot = self.acquire().await;
         // Take the connection out while it is in use; it goes back only if it
         // is still healthy, so a latched-dead one is dropped and redialled.
-        let client = match slot.take() {
+        // A reused connection is validated before a write (module docs).
+        let reused = match slot.take() {
+            Some(c) if idem == Idempotency::Write => c.ping().await.ok().map(|()| c),
+            other => other,
+        };
+        let client = match reused {
             Some(c) => c,
             None => AsyncClient::connect_with(self.addr.as_str(), &self.config)
                 .await
@@ -151,11 +108,11 @@ impl AsyncPool {
 
     /// Run one query with the retry policy above.
     pub(crate) async fn query(&self, text: &str, idem: Idempotency) -> Result<QueryResult> {
-        let mut attempts = Attempts::new();
+        let mut attempts = Attempts::new(self.backoff);
         loop {
-            match self.attempt(text).await {
+            match self.attempt(text, idem).await {
                 Ok(r) => return Ok(r),
-                Err(f) => match attempts.after(f, idem) {
+                Err(f) => match attempts.after(f, idem, Instant::now()) {
                     Next::Retry { backoff } => {
                         if let Some(d) = backoff {
                             tokio::time::sleep(d).await;
@@ -183,6 +140,7 @@ impl AsyncPool {
 pub(crate) struct SyncConn {
     addr: String,
     config: ClientConfig,
+    backoff: Backoff,
     client: StdMutex<Option<Client>>,
 }
 
@@ -191,15 +149,21 @@ impl SyncConn {
         Self {
             addr,
             config: client_config(opts),
+            backoff: Backoff::from_options(opts),
             client: StdMutex::new(None),
         }
     }
 
-    fn attempt(&self, text: &str) -> std::result::Result<QueryResult, Failure> {
+    fn attempt(&self, text: &str, idem: Idempotency) -> std::result::Result<QueryResult, Failure> {
         // Recover a poisoned lock: the guarded value is just a connection handle,
         // and a failed connection is dropped below anyway.
         let mut slot = self.client.lock().unwrap_or_else(|p| p.into_inner());
-        let client = match slot.take() {
+        // A reused connection is validated before a write (module docs).
+        let reused = match slot.take() {
+            Some(c) if idem == Idempotency::Write => c.ping().ok().map(|()| c),
+            other => other,
+        };
+        let client = match reused {
             Some(c) => c,
             None => Client::connect_with(self.addr.as_str(), &self.config)
                 .map_err(Failure::from_client)?,
@@ -212,11 +176,11 @@ impl SyncConn {
     }
 
     pub(crate) fn query(&self, text: &str, idem: Idempotency) -> Result<QueryResult> {
-        let mut attempts = Attempts::new();
+        let mut attempts = Attempts::new(self.backoff);
         loop {
-            match self.attempt(text) {
+            match self.attempt(text, idem) {
                 Ok(r) => return Ok(r),
-                Err(f) => match attempts.after(f, idem) {
+                Err(f) => match attempts.after(f, idem, Instant::now()) {
                     Next::Retry { backoff } => {
                         if let Some(d) = backoff {
                             std::thread::sleep(d);
@@ -229,73 +193,27 @@ impl SyncConn {
     }
 }
 
+/// The one object a point query answers with. A create or update answers
+/// `Single`; `T.get(id)` answers a one-row list (its source is a row set that
+/// later steps could extend), so both shapes are accepted, but a list of any
+/// other length is a protocol surprise.
+pub(crate) fn one_object(what: &str, got: QueryResult) -> Result<rhypedb_wire::object::Object> {
+    match got {
+        QueryResult::Single(o) => Ok(o),
+        QueryResult::Objects(mut v) if v.len() == 1 => Ok(v.remove(0)),
+        other => Err(shape_error(what, &other)),
+    }
+}
+
 /// An unexpected result shape for a query (a protocol-level surprise, never a
 /// domain error).
 pub(crate) fn shape_error(what: &str, got: &QueryResult) -> CoreError {
     let shape = match got {
+        QueryResult::Objects(v) if v.len() == 1 => "a list of one",
         QueryResult::Objects(_) => "a list",
         QueryResult::Scored(_) => "a ranked list",
         QueryResult::Single(_) => "a single object",
         QueryResult::Done => "no result",
     };
     CoreError::Store(format!("{what}: unexpected result shape ({shape})"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn transport(sent: bool) -> Failure {
-        Failure::Transport {
-            message: "x".into(),
-            sent,
-        }
-    }
-
-    #[test]
-    fn writes_are_never_repeated_after_a_mid_flight_drop() {
-        let mut a = Attempts::new();
-        assert!(matches!(
-            a.after(transport(true), Idempotency::Write),
-            Next::Fail(_)
-        ));
-        // ...but a write that never left (connect failure) is retried once.
-        let mut a = Attempts::new();
-        assert!(matches!(
-            a.after(transport(false), Idempotency::Write),
-            Next::Retry { .. }
-        ));
-        assert!(matches!(
-            a.after(transport(false), Idempotency::Write),
-            Next::Fail(_)
-        ));
-    }
-
-    #[test]
-    fn reads_retry_once_on_a_fresh_connection() {
-        let mut a = Attempts::new();
-        assert!(matches!(
-            a.after(transport(true), Idempotency::Read),
-            Next::Retry { .. }
-        ));
-        assert!(matches!(
-            a.after(transport(true), Idempotency::Read),
-            Next::Fail(_)
-        ));
-    }
-
-    #[test]
-    fn write_conflicts_retry_with_the_embedded_bound() {
-        let mut a = Attempts::new();
-        for _ in 1..MAX_CONFLICT_ATTEMPTS {
-            assert!(matches!(
-                a.after(Failure::WriteConflict, Idempotency::Write),
-                Next::Retry { backoff: Some(_) }
-            ));
-        }
-        assert!(matches!(
-            a.after(Failure::WriteConflict, Idempotency::Write),
-            Next::Fail(Failure::WriteConflict)
-        ));
-    }
 }

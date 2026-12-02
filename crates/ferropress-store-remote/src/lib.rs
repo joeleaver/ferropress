@@ -45,6 +45,7 @@ mod convert;
 mod error;
 mod literal;
 mod query;
+mod retry;
 mod schema_check;
 mod store_impl;
 mod subscribe;
@@ -71,10 +72,15 @@ pub struct RemoteOptions {
     pub request_timeout: Duration,
     /// Async connections kept for the `RhypeStore` port.
     pub pool_size: usize,
-    /// First delay before redialling a dropped change-feed subscription.
+    /// First delay before redialling a dropped connection (a request's, after
+    /// its immediate first redial, or the change feed's subscription).
     pub reconnect_initial: Duration,
-    /// Cap on the (doubling) change-feed redial delay.
+    /// Cap on the (doubling) redial delay.
     pub reconnect_max: Duration,
+    /// How long one request keeps redialling a server that went away (e.g.
+    /// restarting under a running app) before failing `Unavailable`. The change
+    /// feed has no such bound: it redials for as long as the store lives.
+    pub reconnect_deadline: Duration,
 }
 
 impl Default for RemoteOptions {
@@ -86,6 +92,7 @@ impl Default for RemoteOptions {
             pool_size: 8,
             reconnect_initial: Duration::from_millis(100),
             reconnect_max: Duration::from_secs(5),
+            reconnect_deadline: Duration::from_secs(30),
         }
     }
 }

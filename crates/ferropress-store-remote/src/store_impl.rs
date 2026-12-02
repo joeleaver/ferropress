@@ -10,17 +10,15 @@ use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFil
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName};
 
-use crate::conn::{Idempotency, shape_error};
+use crate::conn::{one_object, shape_error};
 use crate::convert::from_wire_object;
 use crate::literal::require_type;
+use crate::retry::Idempotency;
 use crate::{RemoteStore, query, subscribe};
 
 /// The single object a `get`/`create`/`update` answers with.
 fn single(what: &str, r: QueryResult) -> Result<Object> {
-    match r {
-        QueryResult::Single(o) => Ok(from_wire_object(o)),
-        other => Err(shape_error(what, &other)),
-    }
+    one_object(what, r).map(from_wire_object)
 }
 
 /// The objects a list query answers with (`Single` counts as a list of one:

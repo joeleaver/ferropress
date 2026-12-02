@@ -26,9 +26,10 @@ use ferropress_core::{PAGE_TYPE, POST_TYPE, SETTING_TYPE, Status};
 use rhypedb_client::QueryResult;
 
 use crate::RemoteStore;
-use crate::conn::{Idempotency, shape_error};
+use crate::conn::{one_object, shape_error};
 use crate::convert::from_wire_object;
 use crate::query;
+use crate::retry::Idempotency;
 
 /// Serializes `set_meta`'s read-modify-write within this process, as the
 /// embedded adapter's `meta_write_lock` does.
@@ -105,10 +106,8 @@ impl ContentWriter for RemoteStore {
         fields.insert("block_tree".to_owned(), Value::Json(empty_body));
         fields.insert("created_at".to_owned(), Value::DateTime(now_millis()));
         let q = query::create(PAGE_TYPE, &fields)?;
-        match self.sync_conn().query(&q, Idempotency::Write)? {
-            QueryResult::Single(o) => Ok(o.id),
-            other => Err(shape_error("create_page_stub", &other)),
-        }
+        let created = self.sync_conn().query(&q, Idempotency::Write)?;
+        Ok(one_object("create_page_stub", created)?.id)
     }
 
     fn set_meta(
@@ -133,13 +132,10 @@ impl ContentWriter for RemoteStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-        let obj = match self
+        let current = self
             .sync_conn()
-            .query(&query::get(type_name, id)?, Idempotency::Read)?
-        {
-            QueryResult::Single(o) => from_wire_object(o),
-            other => return Err(shape_error("set_meta", &other)),
-        };
+            .query(&query::get(type_name, id)?, Idempotency::Read)?;
+        let obj = from_wire_object(one_object("set_meta", current)?);
         let mut meta = match obj.get("meta") {
             Some(Value::Json(serde_json::Value::Object(m))) => m.clone(),
             _ => serde_json::Map::new(),
@@ -156,13 +152,10 @@ impl ContentWriter for RemoteStore {
             "meta".to_owned(),
             Value::Json(serde_json::Value::Object(meta)),
         );
-        match self
+        let updated = self
             .sync_conn()
-            .query(&query::update(type_name, id, &patch)?, Idempotency::Write)?
-        {
-            QueryResult::Single(_) => Ok(()),
-            other => Err(shape_error("set_meta", &other)),
-        }
+            .query(&query::update(type_name, id, &patch)?, Idempotency::Write)?;
+        one_object("set_meta", updated).map(|_| ())
     }
 }
 
