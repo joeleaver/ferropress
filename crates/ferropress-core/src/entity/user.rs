@@ -4,6 +4,8 @@
 //! `user_status` int is dropped; an activation token is kept, plus the
 //! password-reset token/expiry pair the auth flow needs (single-site, stateless
 //! signed tokens — there is no Session entity, so the reset token lives here).
+//! A per-user `session_gen` lets those stateless tokens be revoked
+//! ([`crate::session`]).
 
 use time::OffsetDateTime;
 
@@ -33,6 +35,10 @@ pub struct User {
     pub password_reset_token: Option<String>,
     /// Expiry instant for `password_reset_token` (stored as a native `DateTime`).
     pub password_reset_expires: Option<OffsetDateTime>,
+    /// Session generation: signed into every admin session token and compared on
+    /// each request, so changing it (logout, password change) revokes every token
+    /// issued before. `0` for a user never revoked. See [`crate::session`].
+    pub session_gen: u64,
     pub created_at: OffsetDateTime,
     pub meta: serde_json::Value,
 

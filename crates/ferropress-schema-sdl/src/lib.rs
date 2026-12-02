@@ -34,7 +34,10 @@
 //! ride the `Post.post_type` discriminator (an `@indexed` scalar), not per-CPT
 //! SDL types. Auth is stateless signed tokens — there is no `Session` entity —
 //! but `User` carries `password_reset_token` (@indexed) + `password_reset_expires`
-//! for the reset flow. A `Comment` attaches to EITHER a `Post` OR a `Page`: it
+//! for the reset flow, and `session_gen` (u64), which every session token
+//! carries and the server compares on each request so logout and a password
+//! change can revoke the stateless tokens (a row without it reads as 0, so the
+//! additive open-time reconcile is the whole migration). A `Comment` attaches to EITHER a `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
 //!
@@ -82,6 +85,7 @@ type User {
     password_hash: String
     password_reset_token: String @indexed
     password_reset_expires: DateTime
+    session_gen: u64
     url: String
     bio: String
     plaintext: String
