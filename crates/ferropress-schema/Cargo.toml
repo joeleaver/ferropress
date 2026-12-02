@@ -23,4 +23,3 @@ anyhow = { workspace = true }
 tracing = { workspace = true }
 # The seed drives async store verbs from a sync CLI (one small runtime).
 tokio = { workspace = true }
-serde_json = { workspace = true }

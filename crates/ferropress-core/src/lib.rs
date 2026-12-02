@@ -30,6 +30,7 @@ pub mod ports;
 pub mod query;
 pub mod role;
 pub mod sanitize;
+pub mod seed;
 pub mod seo;
 pub mod status;
 pub mod store;

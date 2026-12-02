@@ -1690,7 +1690,6 @@ dependencies = [
  "ferropress-core",
  "ferropress-schema-sdl",
  "ferropress-store-embedded",
- "serde_json",
  "tokio",
  "tracing",
 ]
