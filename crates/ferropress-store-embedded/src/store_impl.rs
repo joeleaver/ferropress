@@ -101,7 +101,7 @@ impl RhypeStore for EmbeddedStore {
         let obj = join(
             tokio::task::spawn_blocking(move || {
                 let obj = retry_write(|| db.create(&type_name, db_fields.clone()))?;
-                vectorize::enqueue_written(&db, &vectorizer, &type_name, &[obj.id]);
+                vectorize::enqueue_written(&db, &vectorizer, &type_name, [(obj.id, &db_fields)]);
                 Ok(obj)
             })
             .await,
@@ -121,8 +121,8 @@ impl RhypeStore for EmbeddedStore {
         let objs = join(
             tokio::task::spawn_blocking(move || {
                 let objs = retry_write(|| db.create_batch(&type_name, db_rows.clone()))?;
-                let ids: Vec<u64> = objs.iter().map(|o| o.id).collect();
-                vectorize::enqueue_written(&db, &vectorizer, &type_name, &ids);
+                let written = objs.iter().map(|o| o.id).zip(db_rows.iter());
+                vectorize::enqueue_written(&db, &vectorizer, &type_name, written);
                 Ok(objs)
             })
             .await,
@@ -167,7 +167,7 @@ impl RhypeStore for EmbeddedStore {
         join(
             tokio::task::spawn_blocking(move || {
                 retry_write(|| db.update(&type_name, oid, db_patch.clone()))?;
-                vectorize::enqueue_written(&db, &vectorizer, &type_name, &[oid]);
+                vectorize::enqueue_written(&db, &vectorizer, &type_name, [(oid, &db_patch)]);
                 Ok(())
             })
             .await,
