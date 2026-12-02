@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use ferropress_core::PAGE_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::publish::stamp_first_publish;
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
@@ -372,6 +373,8 @@ pub async fn save(
     patch.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     patch.insert("template".to_owned(), Value::String(template));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
+    // The first publish dates the page; a later save never moves that date.
+    stamp_first_publish(&mut patch, new_status, Some(&current), now);
     state
         .store
         .update(&TypeName::from(PAGE_TYPE), ObjectId(id), patch)
@@ -531,6 +534,8 @@ pub async fn create(
     fields.insert("template".to_owned(), Value::String(template));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
+    // Created straight into Published: that is its first publish.
+    stamp_first_publish(&mut fields, status, None, now);
 
     let id = state
         .store

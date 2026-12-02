@@ -6,12 +6,14 @@
 //! `check`   — parse + validate the canonical SDL (cheap CI/pre-commit guard).
 //! `migrate` — open the embedded store under `--data-dir`, which runs rhypedb's
 //!             additive open-time reconcile (creating any missing types/fields),
-//!             then provision the default taxonomies (once per site, the same
-//!             code the server runs on every start) and report success.
+//!             then provision the default taxonomies (once per site) and date
+//!             any Published post/page with no `published_at` (the same code
+//!             the server runs on every start), and report success.
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
+use ferropress_core::publish::backfill_published_at;
 use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 
 #[derive(Parser)]
@@ -61,10 +63,11 @@ fn main() -> Result<()> {
             // server runs on every start (a site seeded before, even one whose
             // owner deleted a default since, is left alone). The store verbs are
             // async — one small runtime drives them.
-            let provisioned = tokio::runtime::Builder::new_current_thread()
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
-                .context("building the seed runtime")?
+                .context("building the seed runtime")?;
+            let provisioned = runtime
                 .block_on(provision_defaults(&store))
                 .context("provisioning the default taxonomies")?;
             match provisioned {
@@ -81,6 +84,21 @@ fn main() -> Result<()> {
                         }
                     }
                 }
+            }
+            // Date Published posts/pages written before the publish-date stamp
+            // existed (idempotent: a dated row is never touched).
+            let dated = runtime
+                .block_on(backfill_published_at(&store))
+                .context("backfilling publish dates")?;
+            eprintln!(
+                "backfill: dated {} published post(s)/page(s) from their creation time",
+                dated.updated
+            );
+            if dated.undatable > 0 {
+                eprintln!(
+                    "backfill: {} published post(s)/page(s) have no creation date and stay undated",
+                    dated.undatable
+                );
             }
             eprintln!(
                 "ok: store at {} opened + reconciled against the canonical schema",

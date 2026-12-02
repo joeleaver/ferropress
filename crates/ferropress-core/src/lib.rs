@@ -27,6 +27,7 @@ pub mod hook;
 pub mod ids;
 pub mod plugin_caps;
 pub mod ports;
+pub mod publish;
 pub mod query;
 pub mod role;
 pub mod sanitize;
