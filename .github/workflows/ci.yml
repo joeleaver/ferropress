@@ -17,10 +17,14 @@
 # - prebuilt binaries for CLI tools (nextest, wasm-bindgen) instead of compiling them.
 name: ci
 
+# Batched CI: work lands on a `batch/<name>` branch after local checks and one
+# review, and only the batch's PR into `main` runs this workflow. PRs into a
+# batch branch run nothing here.
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
