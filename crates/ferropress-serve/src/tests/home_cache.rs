@@ -218,128 +218,121 @@ async fn serve_front_static_read_through_then_hit() {
     }
 }
 
-/// A POST change EVICTS the home cache (the post may be in the galley), so the next request
-/// rebuilds it — the regen loop invalidates `/` rather than eagerly rebuilding it.
-#[tokio::test]
-async fn post_change_evicts_home_cache() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, theme) = boot(tmp.path());
-    let id = seed_post(&store, SLUG, Status::Published).await;
+/// Publishing a new post reshapes the cached front page and its pagination: the new post
+/// leads `/`, and the post it displaced moves to `/page/2`. Both pages a reader saw before
+/// are replaced, not served stale.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_post_leads_the_cached_front_page_and_pushes_the_rest_down() {
+    let mut site = super::live_site::LiveSite::new();
+    seed_setting(&site.store, "reading.posts_per_page", "1").await;
+    seed_titled_post(&site.store, "older", "Older", Status::Published).await;
+    site.start().await;
 
-    let settings = SiteSettings::defaults();
-    let engine = ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    )
-    .with_settings(SettingsHandle::new(settings.clone()));
-
-    let home_key = cache_key("/");
-    // Warm the home cache via a read.
-    let _ = serve_path(
-        &store,
-        &engine.prerender_cache().begin_render(),
-        &theme,
-        &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
-        "/",
-    )
-    .await;
+    let home = site.html("/").await;
     assert!(
-        blobs.exists(&home_key).await.unwrap(),
-        "home cache warmed by the read"
+        home.contains(&super::live_site::row_link("/older", "Older")),
+        "front page:\n{home}"
+    );
+    assert!(
+        matches!(site.serve("/page/2").await, crate::Resolved::NotFound),
+        "one post fills one page"
+    );
+    assert!(
+        site.blobs.get(&cache_key("/")).await.is_ok(),
+        "the front page is cached"
     );
 
-    // A post change evicts it.
-    engine
-        .apply_change(&change(ChangeKind::Update, id))
-        .await
-        .expect("apply post change");
-    assert!(
-        !blobs.exists(&home_key).await.unwrap(),
-        "a POST change must evict the home cache"
-    );
-
-    // The next read rebuilds it.
-    let _ = serve_path(
-        &store,
-        &engine.prerender_cache().begin_render(),
-        &theme,
-        &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
-        "/",
+    // The admin's create: the post, then its settling write.
+    let newer = seed_titled_post(&site.store, "newer", "Newer", Status::Published).await;
+    site.update(
+        POST_TYPE,
+        newer,
+        vec![("updated_at", Value::DateTime(1_700_000_000_000))],
     )
     .await;
+
+    let home = site
+        .html_once("/", "the front page leads with the new post", |html| {
+            html.contains(&super::live_site::row_link("/newer", "Newer"))
+        })
+        .await;
     assert!(
-        blobs.exists(&home_key).await.unwrap(),
-        "the next request rebuilds the home cache"
+        !home.contains("&#x2f;older"),
+        "the displaced post left page 1:\n{home}"
+    );
+    let second = site.html("/page/2").await;
+    assert!(
+        second.contains(&super::live_site::row_link("/older", "Older")),
+        "the displaced post moved to page 2:\n{second}"
     );
 }
 
-/// A PAGE change evicts the home cache ONLY when that page is the configured static front
-/// page; an edit to any other page leaves `/` cached (pages never appear in the galley).
-#[tokio::test]
-async fn page_change_evicts_home_only_for_the_configured_front_page() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, theme) = boot(tmp.path());
-
-    let front_id = seed_page(&store, "home-page", Status::Published, "Front body.").await;
-    let other_id = seed_page(&store, "other", Status::Published, "Other body.").await;
-    seed_setting(&store, "reading.show_on_front", "\"page\"").await;
-    seed_setting(&store, "reading.page_on_front", &front_id.0.to_string()).await;
-    let settings = crate::settings::load_site_settings(&store).await.unwrap();
-
-    let engine = ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    )
-    .with_settings(SettingsHandle::new(settings.clone()));
-
-    let home_key = cache_key("/");
-    // Warm the cache (a Static envelope).
-    let _ = serve_path(
-        &store,
-        &engine.prerender_cache().begin_render(),
-        &theme,
-        &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
-        "/",
+/// Editing the configured static front page replaces the cached `/`: the reader gets the
+/// new body. Editing any other page leaves `/` cached byte for byte (pages never appear in
+/// the galley), so it costs no rebuild.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn editing_the_static_front_page_replaces_the_cached_front_page() {
+    let mut site = super::live_site::LiveSite::new();
+    let front_id = seed_page(&site.store, "home-page", Status::Published, "Front body.").await;
+    let other_id = seed_page(&site.store, "other", Status::Published, "Other body.").await;
+    // The admin materializes every page's `path`, which keys its permalink.
+    for (id, path) in [(front_id, "home-page"), (other_id, "other")] {
+        site.update(
+            PAGE_TYPE,
+            id,
+            vec![("path", Value::String(path.to_owned()))],
+        )
+        .await;
+    }
+    seed_setting(&site.store, "reading.show_on_front", "\"page\"").await;
+    seed_setting(
+        &site.store,
+        "reading.page_on_front",
+        &front_id.0.to_string(),
     )
     .await;
-    assert!(blobs.exists(&home_key).await.unwrap(), "home cache warmed");
+    site.start().await;
 
-    // A change to a NON-front page does NOT evict `/`.
-    engine
-        .apply_change(&change_of(ChangeKind::Update, PAGE_TYPE, other_id.0, 1))
+    let home_key = cache_key("/");
+    assert!(site.html("/").await.contains("Front body."));
+    let cached_front = site
+        .blobs
+        .get(&home_key)
         .await
-        .expect("apply non-front page change");
-    assert!(
-        blobs.exists(&home_key).await.unwrap(),
-        "a non-front page edit must not evict the home cache"
+        .expect("the front page is cached");
+
+    // Another page's edit, then the front page's: once the second is served, the first
+    // has been applied too (the feed is ordered).
+    site.update(
+        PAGE_TYPE,
+        other_id,
+        vec![("block_tree", super::live_site::paragraph("Other, edited."))],
+    )
+    .await;
+    let other = site
+        .html_once("/other", "the other page shows its edit", |html| {
+            html.contains("Other, edited.")
+        })
+        .await;
+    assert!(!other.contains("Other body."));
+    assert_eq!(
+        site.blobs.get(&home_key).await.expect("still cached"),
+        cached_front,
+        "a non-front page edit must leave the cached front page alone"
     );
 
-    // A change to the CONFIGURED front page DOES evict `/`.
-    engine
-        .apply_change(&change_of(ChangeKind::Update, PAGE_TYPE, front_id.0, 2))
-        .await
-        .expect("apply front page change");
-    assert!(
-        !blobs.exists(&home_key).await.unwrap(),
-        "editing the configured front page must evict the home cache"
-    );
+    site.update(
+        PAGE_TYPE,
+        front_id,
+        vec![("block_tree", super::live_site::paragraph("Front, edited."))],
+    )
+    .await;
+    let home = site
+        .html_once("/", "the front page shows its edit", |html| {
+            html.contains("Front, edited.")
+        })
+        .await;
+    assert!(!home.contains("Front body."), "front page:\n{home}");
 }
 
 /// A chrome-only Setting change (`site.title`) refreshes the live snapshot but does NOT bust

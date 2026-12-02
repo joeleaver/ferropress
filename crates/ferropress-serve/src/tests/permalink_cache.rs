@@ -133,15 +133,22 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
     }
 }
 
-/// One regen step (via the loop's per-change handler) WRITES THROUGH a published
-/// post's HTML to the cache; flipping it to a draft and re-running the step
-/// EVICTS (deletes) the cache entry.
-#[tokio::test]
-async fn regen_write_through_then_eviction() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (store, blobs, _) = boot(tmp.path());
-    let id = seed_post(&store, SLUG, Status::Published).await;
+/// What one regen step must leave in a post's permalink cell.
+#[derive(Debug)]
+enum Expect {
+    /// The cell holds a render with this title.
+    Title(&'static str),
+    /// The cell holds nothing, and a reader gets a 404.
+    Gone,
+}
 
+/// One regen step per change kind and publish state, each over a permalink a reader
+/// cached BEFORE the store changed: the step must replace the stale render with the new
+/// one, or take the page down. Versions rise like a real feed's.
+#[tokio::test]
+async fn each_post_change_replaces_or_evicts_the_stale_permalink() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
     let engine = ServeEngine::new(
         Arc::clone(&store),
         Arc::clone(&blobs),
@@ -149,58 +156,150 @@ async fn regen_write_through_then_eviction() {
     );
     let path = format!("/{SLUG}");
     let key = cache_key(&path);
+    let (store_ref, engine_ref, theme_ref, path_ref) = (&store, &engine, &theme, &path);
+    let serve = move || async move {
+        serve_path(
+            store_ref,
+            &engine_ref.prerender_cache().begin_render(),
+            theme_ref,
+            &NoCustomBlocks,
+            &SiteSettings::defaults(),
+            &AuthorDirectory::default(),
+            &crate::MenuSet::default(),
+            &crate::ContentIndex::default(),
+            &crate::TaxonomySet::default(),
+            path_ref,
+        )
+        .await
+    };
+    let check = |step: &str, expect: Expect, cell: Option<Vec<u8>>| match (expect, cell) {
+        (Expect::Title(title), Some(bytes)) => {
+            let page: crate::content::CachedPage =
+                serde_json::from_slice(&bytes).expect("a page envelope");
+            assert_eq!(page.title, title, "{step}");
+        }
+        (Expect::Gone, None) => {}
+        (expect, cell) => panic!("{step}: expected {expect:?}, cell holds {cell:?}"),
+    };
+    let retitle = |title: &str, status: Status| {
+        let mut patch: HashMap<String, Value> = HashMap::new();
+        patch.insert("title".to_owned(), Value::String(title.to_owned()));
+        patch.insert(
+            "status".to_owned(),
+            Value::String(status.as_str().to_owned()),
+        );
+        patch
+    };
+    let post = TypeName::from(POST_TYPE);
 
-    // Nothing cached yet.
-    assert!(!blobs.exists(&key).await.unwrap(), "cache starts empty");
-
-    // --- WRITE-THROUGH: a Create/Update of a published post regenerates it. ---
+    // Create of a published post: written through before any reader asks.
+    let id = seed_post(&store, SLUG, Status::Published).await;
     engine
-        .apply_change(&change(ChangeKind::Update, id))
+        .apply_change(&change_of(ChangeKind::Create, POST_TYPE, id.0, 1))
         .await
-        .expect("regen step must succeed for a published post");
-
-    let cached = blobs
-        .get(&key)
-        .await
-        .expect("regen must write the envelope through to the cache");
-    let envelope: crate::content::CachedPage =
-        serde_json::from_slice(&cached).expect("regen cache entry is a page envelope");
-    assert!(
-        envelope.body.contains(&format!("<p>{PARAGRAPH_TEXT}</p>")),
-        "regenerated envelope must hold the rendered body; was:\n{}",
-        envelope.body,
-    );
-    // It matches a direct build of the same page (regen == on-demand build).
-    let built = engine
-        .build_page(&OutputPage { path: path.clone() })
-        .await
-        .expect("build_page ok")
-        .expect("published page builds to Some");
-    assert_eq!(
-        envelope, built,
-        "regen envelope must equal an on-demand build"
+        .unwrap();
+    check(
+        "create, published",
+        Expect::Title("Hello World"),
+        blobs.get(&key).await.ok(),
     );
 
-    // --- EVICTION: flip to a draft; the next regen step deletes the entry. ---
-    let mut patch: HashMap<String, Value> = HashMap::new();
-    patch.insert(
-        "status".to_owned(),
-        Value::String(Status::Draft.as_str().to_owned()),
-    );
+    // Update of a published post: the cached "Hello World" is replaced.
     store
-        .update(&TypeName::from(POST_TYPE), id, patch)
+        .update(&post, id, retitle("Retitled", Status::Published))
         .await
-        .expect("unpublishing the post");
+        .unwrap();
+    engine
+        .apply_change(&change_of(ChangeKind::Update, POST_TYPE, id.0, 2))
+        .await
+        .unwrap();
+    check(
+        "update, published",
+        Expect::Title("Retitled"),
+        blobs.get(&key).await.ok(),
+    );
+    assert!(matches!(serve().await, crate::Resolved::Found(html) if html.contains("Retitled")));
+
+    // Update to a draft: the cached page is evicted, never served stale.
+    store
+        .update(&post, id, retitle("Retitled", Status::Draft))
+        .await
+        .unwrap();
+    engine
+        .apply_change(&change_of(ChangeKind::Update, POST_TYPE, id.0, 3))
+        .await
+        .unwrap();
+    check("update, draft", Expect::Gone, blobs.get(&key).await.ok());
+    assert!(matches!(serve().await, crate::Resolved::NotFound));
+
+    // Republished, then deleted: the Delete (carrying the slug) evicts.
+    store
+        .update(&post, id, retitle("Back", Status::Published))
+        .await
+        .unwrap();
+    engine
+        .apply_change(&change_of(ChangeKind::Update, POST_TYPE, id.0, 4))
+        .await
+        .unwrap();
+    check(
+        "republished",
+        Expect::Title("Back"),
+        blobs.get(&key).await.ok(),
+    );
+    store.delete(&post, id).await.unwrap();
+    let mut delete = change_of(ChangeKind::Delete, POST_TYPE, id.0, 5);
+    delete.fields = Some(serde_json::json!({ "slug": SLUG }));
+    engine.apply_change(&delete).await.unwrap();
+    check("delete", Expect::Gone, blobs.get(&key).await.ok());
+    assert!(matches!(serve().await, crate::Resolved::NotFound));
+
+    // Create of a draft at the freed slug: nothing to cache.
+    let draft = seed_post(&store, SLUG, Status::Draft).await;
+    engine
+        .apply_change(&change_of(ChangeKind::Create, POST_TYPE, draft.0, 6))
+        .await
+        .unwrap();
+    check("create, draft", Expect::Gone, blobs.get(&key).await.ok());
+    assert!(matches!(serve().await, crate::Resolved::NotFound));
+}
+
+/// A feed may deliver a change again (at-least-once). A replayed Delete of an old post must
+/// not evict the page a NEWER post now publishes at the same slug.
+#[tokio::test]
+async fn a_replayed_delete_never_evicts_a_newer_page_at_the_same_slug() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, _) = boot(tmp.path());
+    let engine = ServeEngine::new(
+        Arc::clone(&store),
+        Arc::clone(&blobs),
+        Arc::new(NoCustomBlocks),
+    );
+    let key = cache_key(&format!("/{SLUG}"));
+
+    let old = seed_post(&store, SLUG, Status::Published).await;
+    store.delete(&TypeName::from(POST_TYPE), old).await.unwrap();
+    let mut delete = change_of(ChangeKind::Delete, POST_TYPE, old.0, 2);
+    delete.fields = Some(serde_json::json!({ "slug": SLUG }));
+    engine.apply_change(&delete).await.unwrap();
+
+    let new = seed_titled_post(&store, SLUG, "The New Tenant", Status::Published).await;
+    engine
+        .apply_change(&change_of(ChangeKind::Create, POST_TYPE, new.0, 3))
+        .await
+        .unwrap();
 
     engine
-        .apply_change(&change(ChangeKind::Update, id))
+        .apply_change(&delete)
         .await
-        .expect("regen step must succeed for an unpublished post");
-
-    assert!(
-        !blobs.exists(&key).await.unwrap(),
-        "regen must EVICT the cache entry once the entity is unpublished",
-    );
+        .expect("the replay applies");
+    let cached: crate::content::CachedPage = serde_json::from_slice(
+        &blobs
+            .get(&key)
+            .await
+            .expect("the replayed delete evicted the newer page"),
+    )
+    .unwrap();
+    assert_eq!(cached.title, "The New Tenant");
 }
 
 /// A `plugin.{id}.*` config change EVICTS exactly the cached pages whose block tree bakes a

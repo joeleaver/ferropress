@@ -303,8 +303,16 @@ async fn a_miss_render_never_outlives_a_move_of_its_page() {
         race.blobs.get(&cache_key(&old_path)).await.is_err(),
         "the old path's render from before the move outlived the move",
     );
+    let moved: crate::content::CachedPage = serde_json::from_slice(
+        &race
+            .blobs
+            .get(&cache_key("/moved"))
+            .await
+            .expect("the regen loop caches the new path"),
+    )
+    .expect("the cache holds a page envelope");
     assert!(
-        race.blobs.get(&cache_key("/moved")).await.is_ok(),
-        "the regen loop caches the new path",
+        moved.body.contains(PARAGRAPH_TEXT),
+        "the new path holds the moved post's render: {moved:?}"
     );
 }
