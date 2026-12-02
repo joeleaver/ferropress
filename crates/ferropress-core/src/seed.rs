@@ -50,6 +50,8 @@ pub const SEED_MARKER_KEY: &str = "core.seed.default_taxonomies";
 
 /// The marker's stored value (JSON, like every `Setting` value): the seed
 /// generation that completed. Generation 1 is the two [`DEFAULT_TAXONOMIES`].
+/// Today only the marker's presence is checked; the value is recorded so a
+/// later release that adds defaults can read it and seed just the new ones.
 pub const SEED_GENERATION: u32 = 1;
 
 /// What happened to one default during a seed run.
