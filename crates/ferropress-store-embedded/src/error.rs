@@ -78,7 +78,31 @@ fn map_engine_error(err: EngineError) -> CoreError {
         EngineError::UniqueViolation {
             type_name, field, ..
         } => CoreError::UniqueViolation { type_name, field },
+        // The embedding model is missing or still loading: semantic search
+        // cannot run right now, which is a backend availability state, not a
+        // data fault (a retry can succeed once the model loads).
+        EngineError::ModelUnavailable(msg) => CoreError::Unavailable(msg),
         // Everything else: keep the message, drop the type.
         other => CoreError::Store(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_unavailable_maps_to_core_unavailable() {
+        let mapped = map_engine_error(EngineError::ModelUnavailable("loading".into()));
+        assert!(
+            matches!(&mapped, CoreError::Unavailable(msg) if msg == "loading"),
+            "got {mapped:?}"
+        );
+    }
+
+    #[test]
+    fn type_not_found_maps_to_not_found_with_sentinel_id() {
+        let mapped = map_engine_error(EngineError::TypeNotFound("Post".into()));
+        assert!(matches!(mapped, CoreError::NotFound { id: 0, .. }));
     }
 }

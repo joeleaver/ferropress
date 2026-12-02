@@ -44,18 +44,25 @@ pub enum ApiError {
     BadRequest(String),
     /// 404 — no published entity / resource behind the request.
     NotFound,
+    /// 503 — a backend the request needs is temporarily unavailable (e.g. the
+    /// embedding model has not loaded). The cause is logged; the client gets a
+    /// generic body.
+    Unavailable(String),
     /// 500 — an internal/backend fault. The [`CoreError`] is logged; the client
     /// gets a generic body.
     Internal(CoreError),
 }
 
 /// Map a store/backend [`CoreError`] into a client-facing status. A store
-/// `NotFound` becomes a 404; everything else is an opaque 500 (logged on render).
+/// `NotFound` becomes a 404; an `Unavailable` backend (e.g. the embedding model
+/// is not loaded, so semantic search cannot run) a 503; everything else is an
+/// opaque 500 (logged on render).
 /// This lets handlers use `?` on store calls and still get the right status.
 impl From<CoreError> for ApiError {
     fn from(err: CoreError) -> Self {
         match err {
             CoreError::NotFound { .. } => ApiError::NotFound,
+            CoreError::Unavailable(msg) => ApiError::Unavailable(msg),
             other => ApiError::Internal(other),
         }
     }
@@ -66,6 +73,14 @@ impl IntoResponse for ApiError {
         let (status, message) = match self {
             ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
             ApiError::NotFound => (StatusCode::NOT_FOUND, "not found".to_owned()),
+            ApiError::Unavailable(cause) => {
+                // Log the cause; the body stays generic so internals never leak.
+                tracing::warn!(%cause, "island API backend unavailable");
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "temporarily unavailable".to_owned(),
+                )
+            }
             ApiError::Internal(err) => {
                 // Log the real cause; return a generic body so internals never leak.
                 tracing::error!(error = %err, "island API internal error");
