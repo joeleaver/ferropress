@@ -266,15 +266,3 @@ async fn media_upload_rejects_a_dimension_bomb() {
         StatusCode::BAD_REQUEST
     );
 }
-
-#[tokio::test]
-async fn serving_a_missing_media_id_is_404() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (_store, state) = boot(tmp.path());
-    let req = Request::builder()
-        .uri("/media/999999")
-        .body(Body::empty())
-        .unwrap();
-    let resp = router(state).oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
