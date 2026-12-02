@@ -276,9 +276,14 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     //     `<type>.<created|updated|deleted>` action per committed change, so plugins
     //     react to writes after the fact — decoupled from regen above. Shares the
     //     same `Arc<PluginHost>` dispatcher as the comment-create filter.
+    //     Subscribed before the server starts, so no write it takes is missed.
     let bridge = Arc::new(HookBridge::new(Arc::clone(&store), plugins.clone()));
+    let hook_feed = bridge
+        .start()
+        .await
+        .context("subscribing the hook bridge to the change feed")?;
     tokio::spawn(async move {
-        if let Err(e) = bridge.run().await {
+        if let Err(e) = bridge.run_feed(hook_feed).await {
             tracing::error!(error = %e, "hook bridge exited");
         }
     });

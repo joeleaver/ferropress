@@ -46,10 +46,25 @@ use crate::settings::load_site_settings;
 use crate::taxonomies::{TaxonomySet, load_taxonomies};
 use ferropress_render_form::SiteSettings;
 
-/// First retry delay when a rebuild step fails; doubles up to [`RESYNC_MAX_BACKOFF`].
-const RESYNC_FIRST_BACKOFF: Duration = Duration::from_millis(250);
-/// Cap on the retry delay between rebuild attempts.
-const RESYNC_MAX_BACKOFF: Duration = Duration::from_secs(10);
+/// How long a gap rebuild waits between attempts at a step that failed: `first`, doubling
+/// up to `max`. Set with [`ServeEngine::with_resync_backoff`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResyncBackoff {
+    /// The delay after the first failure.
+    pub first: Duration,
+    /// The cap the doubling delay never exceeds.
+    pub max: Duration,
+}
+
+impl Default for ResyncBackoff {
+    /// 250ms doubling to 10s: quick to recover from a blip, gentle on a store that is down.
+    fn default() -> Self {
+        Self {
+            first: Duration::from_millis(250),
+            max: Duration::from_secs(10),
+        }
+    }
+}
 
 /// The regen loop's change feed, subscribed by [`ServeEngine::start_regen`]
 /// before the state it keeps current was loaded. Consumed by
@@ -101,13 +116,17 @@ impl ServeEngine {
     /// in the feed and are applied afterwards, on top of the rebuilt state.
     pub(crate) async fn resync_all(&self, reason: &str) {
         tracing::warn!(%reason, "change feed gap: rebuilding all derived state from the store");
-        let floor = retry_until_ok("invalidating the prerender cache after a feed gap", || {
-            self.cache.supersede_all()
-        })
+        let floor = retry_until_ok(
+            self.resync_backoff,
+            "invalidating the prerender cache after a feed gap",
+            || self.cache.supersede_all(),
+        )
         .await;
-        let snapshot = retry_until_ok("reloading live state after a feed gap", || {
-            self.load_snapshot()
-        })
+        let snapshot = retry_until_ok(
+            self.resync_backoff,
+            "reloading live state after a feed gap",
+            || self.load_snapshot(),
+        )
         .await;
         self.publish_snapshot(snapshot);
         self.cache.advance_to(floor);
@@ -219,26 +238,25 @@ pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Draine
     drained
 }
 
-/// Run `op` until it succeeds, sleeping with capped exponential backoff
-/// ([`RESYNC_FIRST_BACKOFF`] doubling to [`RESYNC_MAX_BACKOFF`]) between failed
-/// attempts, each of which is logged with `what`.
-async fn retry_until_ok<T, F, Fut>(what: &str, mut op: F) -> T
+/// Run `op` until it succeeds, sleeping with capped exponential backoff (`backoff`) between
+/// failed attempts, each of which is logged with `what`.
+async fn retry_until_ok<T, F, Fut>(backoff: ResyncBackoff, what: &str, mut op: F) -> T
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = ferropress_core::error::Result<T>>,
 {
-    let mut backoff = RESYNC_FIRST_BACKOFF;
+    let mut delay = backoff.first;
     loop {
         match op().await {
             Ok(value) => return value,
             Err(e) => {
                 tracing::error!(
                     error = %e,
-                    retry_in_ms = backoff.as_millis() as u64,
+                    retry_in_ms = delay.as_millis() as u64,
                     "{what} failed; retrying",
                 );
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(RESYNC_MAX_BACKOFF);
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(backoff.max);
             }
         }
     }

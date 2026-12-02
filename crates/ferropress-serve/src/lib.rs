@@ -63,10 +63,10 @@ pub use content::{
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{FeedFormat, serve_feed};
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
-pub use hook_bridge::HookBridge;
+pub use hook_bridge::{HookBridge, HookFeed};
 pub use menus::{MAX_NAV_DEPTH, MenuHandle, MenuItemCtx, MenuNode, MenuSet, load_menus};
 pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects};
-pub use resync::RegenFeed;
+pub use resync::{RegenFeed, ResyncBackoff};
 pub use settings::{SettingsHandle, load_site_settings, load_values, overlay_settings};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
 pub use themes::{ThemeHandle, ThemeRegistry};
@@ -277,6 +277,8 @@ pub struct ServeEngine {
     /// gated on the handle (the read path caches archives regardless). `None` (tests) skips
     /// the reload; no archive resolves. Same handle the HTTP read path holds.
     taxonomies: Option<taxonomies::TaxonomyHandle>,
+    /// How a gap rebuild spaces its retries (see [`with_resync_backoff`](Self::with_resync_backoff)).
+    resync_backoff: ResyncBackoff,
 }
 
 impl ServeEngine {
@@ -299,6 +301,7 @@ impl ServeEngine {
             menus: None,
             content_index: None,
             taxonomies: None,
+            resync_backoff: ResyncBackoff::default(),
         }
     }
 
@@ -370,6 +373,13 @@ impl ServeEngine {
     /// evict runs whether or not a handle is wired.)
     pub fn with_taxonomies(mut self, taxonomies: taxonomies::TaxonomyHandle) -> Self {
         self.taxonomies = Some(taxonomies);
+        self
+    }
+
+    /// Space a gap rebuild's retries of a failed step by `backoff` instead of the default
+    /// ([`ResyncBackoff::default`]).
+    pub fn with_resync_backoff(mut self, backoff: ResyncBackoff) -> Self {
+        self.resync_backoff = backoff;
         self
     }
 
