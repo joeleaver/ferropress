@@ -55,7 +55,7 @@ fn paragraph_block_tree_json() -> serde_json::Value {
 /// `tempfile` dir. Returns the three handles the cache/regen paths take.
 fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, Arc<dyn BlobStore>, Arc<ThemeEngine>) {
     let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(dir.join("db")).expect("open embedded store"));
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
     let theme = Arc::new(content::default_theme().expect("default theme builds"));
     (store, blobs, theme)

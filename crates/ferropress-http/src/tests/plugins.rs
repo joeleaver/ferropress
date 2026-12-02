@@ -165,8 +165,7 @@ async fn serves_wiki_block_resolving_links_via_capability() {
     let tmp = tempfile::tempdir().expect("tempdir");
     // The CONCRETE store backs both the AppState's RhypeStore and the plugin host's
     // ContentReader capability (the composition root does the same coercion).
-    let store_concrete =
-        Arc::new(EmbeddedStore::open(tmp.path().join("db")).expect("open embedded store"));
+    let store_concrete = Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let store: Arc<dyn RhypeStore> = store_concrete.clone();
     let blobs = Arc::new(LocalFsBlobStore::new(tmp.path().join("blobs")));
     let theme = ferropress_serve::default_theme_handle().expect("default theme builds");

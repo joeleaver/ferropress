@@ -4,12 +4,27 @@
 # + schema-sdl; exactly one render impl), the store conformance suite against a
 # real rhypedb-server, and a zero-upstream portability leg that proves
 # ferropress-core builds with no external upstream at all.
+#
+# Speed: wall time is the slowest job, and nearly all of it is compiling, so:
+# - every job's build cache is written only from `main` (`save-if`). PR runs read
+#   main's caches and never write their own, which kept the repo over GitHub's
+#   10 GB cache limit and evicted main's caches until every run built cold;
+# - each thing is built once: `clippy --all-targets` type-checks everything a
+#   separate `cargo check` did, and the plugin-loading tests run in `test` (after
+#   building the plugins there) instead of re-running whole crates' suites;
+# - debug info is line tables only: backtraces keep file:line, while builds,
+#   links and caches get much smaller;
+# - prebuilt binaries for CLI tools (nextest, wasm-bindgen) instead of compiling them.
 name: ci
 
+# Batched CI: work lands on a `batch/<name>` branch after local checks and one
+# review, and only the batch's PR into `main` runs this workflow. PRs into a
+# batch branch run nothing here.
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,9 +32,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
-  fmt:
+  # The cheap structural gates, one runner and one small cache between them.
+  lints:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +45,24 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Enforces: core depends on no rhypedb/rinch/jkbase; only
+      # ferropress-store-embedded touches rhypedb-engine/-subscribe; only
+      # ferropress-store-remote touches rhypedb-client/-wire; only
+      # ferropress-store-embedded + ferropress-schema-sdl touch rhypedb-schema;
+      # all rhypedb-* deps share one git rev; no rinch dep in any workspace member
+      # (rinch is used only by the EXCLUDED ferropress-islands wasm crate).
+      - run: cargo run --manifest-path xtask/Cargo.toml -- dep-graph-lint
+      # Self-enforcing guard: ferropress core is a published, general-purpose CMS — a
+      # private consumer project's name (or assertions specific to it) must never leak in.
+      # See xtask/src/main.rs's BANNED_CONSUMER_NAMES + CLAUDE.md §4.
+      - run: cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
+      # Portability boundary: ferropress-core must build entirely on its own, naming
+      # ZERO external upstream (no rhypedb, no rinch, no jkbase). Building just this
+      # package — and nothing else in the workspace — proves the boundary holds.
+      - run: cargo build -p ferropress-core
 
   clippy:
     runs-on: ubuntu-latest
@@ -35,60 +71,59 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace --all-targets
-
+  # The workspace suite, once. The reference WASM plugins (Extism PDK) are EXCLUDED
+  # from the workspace, so they are built here first: the tests that LOAD the built
+  # wasm (the extism ABI conformance proofs in ferropress-plugin-host, the
+  # ferropress-http full-stack e2e for the custom-block renderer and the
+  # comment-moderation filter, and the ferropress-server feed-loop e2e for
+  # content:write via the real bridge) then run with everything else instead of
+  # skipping. nextest runs each test in its own process, in parallel; the workspace
+  # has no doctests for it to miss.
+  #
+  # No ONNX runtime here (onnx-dynamic: the build downloads none), and the embedded
+  # store does not embed content, so vector search is not exercised in this job. It
+  # IS run for real against the server in `remote-conformance`.
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      # No ONNX runtime here (onnx-dynamic: the build downloads none), and the
-      # embedded store does not embed new content yet, so vector search is not
-      # exercised in this job. It IS run for real against the server in
-      # `remote-conformance`.
-      - run: cargo test --workspace
-
-  dep-graph-lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      # Enforces: core depends on no rhypedb/rinch/jkbase; only
-      # ferropress-store-embedded touches rhypedb-engine/-subscribe; only
-      # ferropress-store-remote touches rhypedb-client/-wire; only
-      # ferropress-store-embedded + ferropress-schema-sdl touch rhypedb-schema;
-      # all rhypedb-* deps share one git rev; no rinch dep in any workspace member
-      # (rinch is used only by the EXCLUDED ferropress-islands wasm crate).
-      - run: cargo run --manifest-path xtask/Cargo.toml -- dep-graph-lint
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          workspaces: |
+            .
+            plugins/callout
+            plugins/comment-mod
+            plugins/audit-log
+            plugins/wiki
+            plugins/backlink-index
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - run: cargo run --manifest-path xtask/Cargo.toml -- build-plugins
+      - run: cargo nextest run --workspace
 
   # The RhypeStore conformance suite's remote half: every shared case plus the
   # remote pins (restart/Resync, documented gaps, real vector search) against a
   # rhypedb-server child built at the workspace's pinned rev, with its ONNX
   # embedder. The `remote` feature makes a missing server binary a failure, not
-  # a skip. (The embedded half runs in `test` above.)
+  # a skip. (The embedded half, on disk and in memory, runs in `test` above.)
   remote-conformance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The server binary is keyed on the manifest (which holds the pinned rev);
       # the embedding model is fetched once on first use and kept.
       - uses: actions/cache@v4
@@ -107,22 +142,13 @@ jobs:
           fi
       - run: cargo test -p ferropress-store-conformance --features remote
 
-  no-consumer-names-lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      # Self-enforcing guard: ferropress core is a published, general-purpose CMS — a
-      # private consumer project's name (or assertions specific to it) must never leak in.
-      # See xtask/src/main.rs's BANNED_CONSUMER_NAMES + CLAUDE.md §4.
-      - run: cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
-
-  # The public-site wasm islands crate (ferropress-islands) is EXCLUDED from the
-  # workspace, so the --workspace jobs above never touch it. Lint + build it for
-  # wasm32 and run wasm-bindgen so it can't silently rot. The wasm-bindgen CLI
-  # version MUST match the crate's `wasm-bindgen` dependency — bump both together.
-  islands-wasm:
+  # The crates EXCLUDED from the workspace that build for wasm32, so the
+  # --workspace jobs above never lint them: the public-site islands
+  # (ferropress-islands) and the reference plugins. Lint both for wasm32, then build
+  # the islands and run wasm-bindgen so they can't silently rot. (The plugins are
+  # built, and their wasm loaded, in `test`.) The wasm-bindgen CLI version MUST
+  # match the islands crate's `wasm-bindgen` dependency — bump both together.
+  islands-plugins-wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -132,11 +158,24 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             .
             crates/ferropress-islands
+            plugins/callout
+            plugins/comment-mod
+            plugins/audit-log
+            plugins/wiki
+            plugins/backlink-index
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.125
       - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo install wasm-bindgen-cli --version 0.2.125 --locked
+      - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/audit-log/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/wiki/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-islands
 
   # The admin SPA (ferropress-admin) + its BlockTree⇄DocNode bridge
@@ -156,61 +195,17 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             .
             crates/ferropress-admin
             crates/ferropress-editor-bridge
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.126
       - run: cargo clippy --manifest-path crates/ferropress-editor-bridge/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/ferropress-editor-bridge/Cargo.toml
       - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/ferropress-admin/Cargo.toml
-      - run: cargo install wasm-bindgen-cli --version 0.2.126 --locked
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-admin
-
-  # Reference WASM plugins (Extism PDK) are EXCLUDED from the workspace, so the
-  # --workspace jobs don't cover them. Lint + build them for wasm32, then run the
-  # tests that LOAD the built wasm — the extism ABI conformance proofs (the
-  # plugin-host integration tests, the ferropress-http full-stack e2e for the
-  # custom-block renderer and the comment-moderation filter, and the
-  # ferropress-server feed-loop e2e for content:write via the real bridge). These
-  # skip in the plain `test` job, where plugins aren't built.
-  plugins-wasm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            plugins/callout
-            plugins/comment-mod
-            plugins/audit-log
-            plugins/wiki
-            plugins/backlink-index
-      - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/audit-log/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/wiki/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo run --manifest-path xtask/Cargo.toml -- build-plugins
-      - run: cargo test -p ferropress-plugin-host
-      - run: cargo test -p ferropress-http
-      # Full-stack feed-loop e2e: real store + PluginHost + HookBridge + backlink-index
-      # wasm (skips if not built — but build-plugins above builds it).
-      - run: cargo test -p ferropress-server
-
-  # Portability boundary: ferropress-core must build entirely on its own, naming
-  # ZERO external upstream (no rhypedb, no rinch, no jkbase). Building just this
-  # package — and nothing else in the workspace — proves the boundary holds.
-  zero-upstream:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p ferropress-core

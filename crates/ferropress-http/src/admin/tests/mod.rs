@@ -12,7 +12,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt; // for `oneshot`
 
-use ferropress_auth::{SigningKey, hash_password};
+use ferropress_auth::SigningKey;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value, now_millis};
 use ferropress_core::{
@@ -115,7 +115,7 @@ const TTL_MS: i64 = 60 * 60 * 1000; // 1h
 
 fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(dir.join("db")).expect("open store"));
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
     let theme = ferropress_serve::default_theme_handle().expect("theme");
     let admin = AdminConfig {
@@ -165,7 +165,7 @@ async fn seed_user(
     f.insert("role".to_owned(), Value::String(role.to_owned()));
     f.insert(
         "password_hash".to_owned(),
-        Value::String(hash_password(password).expect("hash")),
+        Value::String(crate::test_hash::seeded_hash(password)),
     );
     f.insert("created_at".to_owned(), Value::DateTime(now_millis()));
     store

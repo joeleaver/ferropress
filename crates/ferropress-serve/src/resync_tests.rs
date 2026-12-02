@@ -19,6 +19,7 @@ use futures_core::stream::BoxStream;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
+use super::ResyncBackoff;
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_core::error::{CoreError, Result as CoreResult};
 use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
@@ -48,9 +49,9 @@ struct GapStore {
 }
 
 impl GapStore {
-    fn open(dir: &Path) -> Arc<Self> {
+    fn open() -> Arc<Self> {
         let inner: Arc<dyn RhypeStore> =
-            Arc::new(EmbeddedStore::open(dir.join("db")).expect("open embedded store"));
+            Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
         Arc::new(Self {
             inner,
             dropping: Arc::new(AtomicBool::new(false)),
@@ -219,14 +220,20 @@ async fn seed_term(store: &Arc<dyn RhypeStore>, taxonomy: ObjectId, slug: &str) 
 
 /// Wait (bounded) until `cond` holds; the loop applies events asynchronously.
 async fn eventually(what: &str, mut cond: impl AsyncFnMut() -> bool) {
-    for _ in 0..200 {
+    for _ in 0..1000 {
         if cond().await {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     panic!("timed out waiting for: {what}");
 }
+
+/// Retries a millisecond apart: the tests count the attempts, not how long they took.
+const FAST_BACKOFF: ResyncBackoff = ResyncBackoff {
+    first: Duration::from_millis(1),
+    max: Duration::from_millis(4),
+};
 
 /// Boot a regen loop over a [`GapStore`] with live settings + taxonomy handles,
 /// a published post (cached) and a `tags` taxonomy; returns everything a test
@@ -242,7 +249,7 @@ async fn boot_with_gap(
     ObjectId,
     ObjectId,
 ) {
-    let gap = GapStore::open(dir);
+    let gap = GapStore::open();
     let store: Arc<dyn RhypeStore> = gap.clone();
     let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
     let title = seed_setting(&store, "site.title", "\"Old title\"").await;
@@ -266,30 +273,18 @@ async fn boot_with_gap(
         Arc::new(NoCustomBlocks),
     )
     .with_settings(settings.clone())
-    .with_taxonomies(taxonomies.clone());
+    .with_taxonomies(taxonomies.clone())
+    .with_resync_backoff(FAST_BACKOFF);
     let engine = Arc::new(engine);
-    tokio::spawn(async move { engine.regen_loop().await });
-    // The loop subscribes asynchronously, so a write can race its subscription:
-    // keep making real changes until one is delivered and the page is cached.
-    let post = seed_post(&store, "hello").await;
-    let mut cached = false;
-    for i in 0..200u32 {
-        let mut patch: HashMap<String, Value> = HashMap::new();
-        patch.insert("title".to_owned(), s(&format!("touch {i}")));
-        store
-            .update(&TypeName::from(POST_TYPE), post, patch)
-            .await
-            .expect("touch");
-        tokio::time::sleep(Duration::from_millis(25)).await;
-        if blobs.exists(&cache_key("/hello")).await.expect("exists") {
-            cached = true;
-            break;
-        }
-    }
-    assert!(
-        cached,
-        "the live loop must prerender the post before the gap"
-    );
+    // Subscribed before the post is written, so its change is on the feed.
+    let feed = engine.start_regen().await.expect("start regen");
+    tokio::spawn(async move { engine.run_regen(feed).await });
+    seed_post(&store, "hello").await;
+    eventually(
+        "the live loop prerendered the post before the gap",
+        async || blobs.exists(&cache_key("/hello")).await.expect("exists"),
+    )
+    .await;
     (gap, store, blobs, settings, taxonomies, title, tags)
 }
 
@@ -435,12 +430,13 @@ fn engine_over(store: &Arc<dyn RhypeStore>, blobs: &Arc<dyn BlobStore>) -> Serve
         Arc::clone(blobs),
         Arc::new(NoCustomBlocks),
     )
+    .with_resync_backoff(FAST_BACKOFF)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resync_retries_dropping_the_cache_until_it_succeeds() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = GapStore::open();
     let flaky = FlakyBlobs::new(dir.path());
     let blobs: Arc<dyn BlobStore> = flaky.clone();
     blobs
@@ -468,7 +464,7 @@ async fn resync_retries_dropping_the_cache_until_it_succeeds() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn queued_gap_reports_cost_one_rebuild() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = GapStore::open();
     let flaky = FlakyBlobs::new(dir.path());
     let blobs: Arc<dyn BlobStore> = flaky.clone();
     let post = seed_post(&store, "queued").await;
@@ -509,7 +505,7 @@ async fn queued_gap_reports_cost_one_rebuild() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_drops_the_prerender_cache_a_previous_run_left() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = GapStore::open();
     let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
     // A page cached by the previous run; the store may have changed under it
     // while this instance was down, and no change event is owed for that.
@@ -530,7 +526,7 @@ async fn startup_drops_the_prerender_cache_a_previous_run_left() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_leaves_no_gap_between_the_boot_load_and_the_feed() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn RhypeStore> = GapStore::open(dir.path());
+    let store: Arc<dyn RhypeStore> = GapStore::open();
     let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path().join("blobs")));
     let title = seed_setting(&store, "site.title", "\"Boot title\"").await;
     let retitle = async |text: &str| {
