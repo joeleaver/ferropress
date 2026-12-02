@@ -134,8 +134,10 @@ pub(super) async fn record_move(
     let old_abs = format!("/{old_key}");
     let new_abs = format!("/{new_key}");
 
-    // 1. Evict the stale cache blob at the old path (best-effort).
-    if let Err(e) = state.blobs.delete(&cache_key(&old_abs)).await {
+    // 1. Evict the stale cache entry at the old path (best-effort). Versioned, never a plain
+    //    delete: a delete could remove the regen loop's tombstone for this move if that
+    //    landed first, and let a render of the old path back in.
+    if let Err(e) = state.cache.evict_now(&cache_key(&old_abs)).await {
         tracing::warn!(path = %old_abs, error = %e, "evicting the moved page's old cache blob failed");
     }
 

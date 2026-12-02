@@ -1,0 +1,164 @@
+//! The cached envelopes: the content-stable renders the prerender cache stores.
+
+use super::*;
+
+/// The cached, per-object render of a page: the expensive block-tree -> HTML body
+/// (with media `src`s already rewritten) plus the object's own metadata. This is
+/// what the prerender cache stores (serialized as JSON). The chrome is NOT baked
+/// in — it is composed live from the current [`SiteSettings`] on each request, so
+/// the envelope only ever needs regenerating when the *content* changes.
+///
+/// `#[serde(deny_unknown_fields)]` makes the envelope **fail-closed on any shape
+/// drift**: an envelope written by a different (older or newer) format — e.g. a
+/// pre-`author_id` envelope that still carries the old resolved `author` name key —
+/// fails to deserialize rather than deserializing to a lossy/wrong value. The read
+/// path ([`serve_path`]) already treats a deserialize failure as a miss and
+/// re-renders live, so a format change **self-heals on first access** instead of
+/// silently serving a stale/blank page. (The persistent blob cache has no schema
+/// version in its key and no prefix-delete, so this fail-closed-then-re-render is
+/// how a cache migration happens.)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CachedPage {
+    /// The entry's own title (the `<h1>` and part of the `<title>`).
+    pub title: String,
+    /// A short summary for the meta description / listing excerpt.
+    pub excerpt: String,
+    /// Publish instant (epoch millis, UTC) for the live-formatted dateline.
+    pub published_at: Option<i64>,
+    /// The author's `User` object id (posts only). The BYLINE NAME is **not** baked
+    /// here — it is resolved LIVE from the [`AuthorDirectory`](crate::authors) at
+    /// compose time, so an author rename is reflected on every one of their posts
+    /// with no page regeneration (the cross-entity byline-staleness fix). The *id*
+    /// itself is content-stable: it changes only when the post is re-linked to a
+    /// different author, which is a Post edit and regenerates this envelope.
+    ///
+    /// A pre-existing envelope that stored the resolved `author` NAME (and no
+    /// `author_id`) is a shape mismatch under `deny_unknown_fields`, so it fails to
+    /// deserialize and is re-rendered live on first access — the byline self-heals
+    /// rather than silently vanishing.
+    pub author_id: Option<u64>,
+    /// Featured image URL (`/media/{uuid}`) for the hero, if set.
+    pub featured_image: Option<String>,
+    /// Whether this is a `Post` (shows a byline) vs a `Page` (does not).
+    pub is_post: bool,
+    /// The `Post.terms` M:N membership as BAKED ids only (posts only; a `Page` has no
+    /// `terms` relation so this is always empty for one). The chip NAME + archive href are
+    /// **not** baked here — they are resolved LIVE from the current
+    /// [`TaxonomySet`](crate::taxonomies::TaxonomySet) at compose time (same discipline as
+    /// [`author_id`](Self::author_id)'s byline name), so a term rename/re-parent is
+    /// reflected on the next request with no page regeneration. Direct assignments only —
+    /// never rolled up to ancestors. `#[serde(default)]` so a pre-taxonomy legacy envelope
+    /// (missing this key entirely) deserializes to an empty chip list rather than failing
+    /// (the `template` field's precedent).
+    #[serde(default)]
+    pub term_ids: Vec<u64>,
+    /// The chosen theme template VALUE for a page (e.g. `"page-wide"`), or `None` for the
+    /// default single template. Content-stable (a template edit is a Page save that
+    /// regenerates this envelope), so it is cached rather than resolved live. Posts never set
+    /// it. Composed at request time via
+    /// [`template_name_for`](crate::templates::template_name_for), which falls back to the
+    /// default on an unknown/absent value — so a legacy envelope with no `template` key
+    /// deserializes to `None` (serde defaults a missing `Option`) and renders the default with
+    /// NO re-render.
+    #[serde(default)]
+    pub template: Option<String>,
+    /// Stored SEO metadata (canonical/description), if present.
+    pub seo: Option<Seo>,
+    /// The rendered, media-rewritten block body (emitted `| safe`).
+    pub body: String,
+}
+
+/// The cached front page: either a configured static [`Page`](CachedFront::Static) or the
+/// latest-posts [`galley`](CachedFront::Galley). Stored (serialized as JSON) at
+/// [`cache_key`](crate::cache_key)`("/")`. Like [`CachedPage`], it holds only
+/// **content-stable** data — the static case reuses the per-object envelope; the galley
+/// stores raw `published_at` millis + author ids. The chrome, datelines, and byline names
+/// are composed **live** in [`compose_front`], so a settings edit or an author rename is
+/// reflected with no `/` regeneration.
+///
+/// The regen loop never *builds* this — it only **evicts** `/` (and, for the galley, every
+/// paginated home page beyond it) when a change can reshape it (see
+/// [`ServeEngine::apply_change`](crate::ServeEngine)); the read path ([`serve_front`]) is the
+/// sole populator, rebuilding on the next request. An externally-tagged enum rejects an
+/// unknown variant tag on deserialize, and the inner structs are `deny_unknown_fields`, so any
+/// format drift fails to deserialize and self-heals on first access (the same discipline as
+/// [`CachedPage`]). D2's `Galley` shape change (tuple → struct, to bake `total`/`page` — the
+/// pager on a cache HIT must never touch the store) is one such drift: a pre-D2 `Galley([…])`
+/// blob fails this shape and self-heals via the SAME re-render-on-first-access path, a one-time
+/// cost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) enum CachedFront {
+    /// The configured static front page (a published `Page`): the SAME per-object envelope
+    /// its own permalink caches, composed with `is_home = true`. Boxed so the (much larger)
+    /// static variant does not bloat every galley envelope; the `Box` is transparent to serde
+    /// (the on-disk JSON is identical to an unboxed `CachedPage`). Never paginates — D2's
+    /// `/page/{n≥2}` on a static front is a 404 (nothing to paginate).
+    Static(Box<CachedPage>),
+    /// The latest-posts galley, one page's worth (newest first, capped at `posts_per_page`).
+    Galley {
+        rows: Vec<CachedHomePost>,
+        /// The FULL published-post count (before slicing to one page) — the pager's
+        /// `total_pages` arithmetic on a cache HIT must derive from this baked value, never a
+        /// store re-scan (the store-free-hit invariant).
+        total: usize,
+        /// The 1-based page number this envelope holds.
+        page: usize,
+    },
+}
+
+/// One content-stable galley row. The dateline is formatted and the byline name is resolved
+/// LIVE at compose time (from the settings + the author directory), so only the raw
+/// `published_at` millis + the author id are cached — an author rename or a date-format
+/// change needs no `/` regeneration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CachedHomePost {
+    /// The post title (galley card headline + link text).
+    pub title: String,
+    /// The post permalink (`"/<slug>"`).
+    pub url: String,
+    /// A short summary for the galley card.
+    pub excerpt: String,
+    /// Publish instant (epoch millis, UTC) for the live-formatted dateline.
+    pub published_at: Option<i64>,
+    /// The author's `User` id; the byline NAME is resolved live from the author directory.
+    pub author_id: Option<u64>,
+    /// The post's `terms` M:N membership as baked ids only — same discipline as
+    /// [`CachedPage::term_ids`], resolved to live chips at compose time. `#[serde(default)]`
+    /// for legacy-envelope missing-key tolerance (the `Option` fields above predate this
+    /// field and are NOT independently default-tolerant; only newly-added fields need it).
+    #[serde(default)]
+    pub term_ids: Vec<u64>,
+}
+
+/// The cached, content-stable render of a term archive listing (`/{taxonomy_key}/{chain}`):
+/// the rolled-up post rows (own term + every descendant, deduped, newest first) for ONE page.
+/// Like [`CachedFront::Galley`], the heading — the term's NAME and description — is NOT baked
+/// here: it is resolved LIVE from the current [`TaxonomySet`] at compose time, so a term rename
+/// needs no archive regeneration (a rename doesn't even reach here — the taxonomy slice's
+/// pinned strategy blunt-EVICTS every archive on any `Taxonomy`/`Term` change instead of
+/// precisely invalidating, so this envelope's `rows` are always rebuilt fresh on the next
+/// request after one anyway; the live-heading discipline is what keeps a *hit* correct too, in
+/// the window before that evict lands).
+///
+/// `page` exists from D1 on (always `1` here) so D2's `/page/{n}` pagination adds no new
+/// envelope shape — no blob migration when it lands, just a wider range of valid `page` values
+/// and `total`-derived page count. `deny_unknown_fields` for the same fail-closed-then-re-render
+/// self-heal every other envelope uses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CachedTermArchive {
+    /// The term this archive lists (its own posts ∪ every descendant's, deduped). Resolved
+    /// live at compose time for the heading name/description/href — never baked, so a rename
+    /// or re-parent needs no regeneration (though the blunt evict above rebuilds it anyway).
+    pub term_id: u64,
+    /// This page's rows, reusing [`CachedHomePost`] so a row's dateline/byline/chips resolve
+    /// identically to the front-page galley.
+    pub rows: Vec<CachedHomePost>,
+    /// The FULL deduped, published-only post count across the whole rollup (before slicing to
+    /// one page) — the archive heading's count and D2's page-count arithmetic.
+    pub total: usize,
+    /// The 1-based page number this envelope holds. Always `1` in D1.
+    pub page: usize,
+}

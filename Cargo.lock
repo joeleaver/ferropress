@@ -1578,6 +1578,7 @@ name = "ferropress-blob-localfs"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "fd-lock",
  "ferropress-core",
  "tempfile",
  "tokio",

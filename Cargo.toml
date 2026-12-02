@@ -156,6 +156,10 @@ imagesize = "0.13"
 cron = "0.12"
 rustls-acme = "0.13"
 dotenvy = "0.15"
+# Cross-process advisory file lock (flock / LockFileEx): serializes the localfs
+# blob store's versioned cache writes across every server sharing one root.
+# Already in the graph through wasmtime's system-interface.
+fd-lock = "4"
 
 # --- CLI / logging -----------------------------------------------------------
 clap = { version = "4", features = ["derive", "env"] }

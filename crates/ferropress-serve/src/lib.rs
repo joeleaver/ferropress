@@ -33,9 +33,11 @@ use ferropress_core::{
 use ferropress_render::CustomBlockRenderer;
 
 pub mod authors;
+mod cache;
 pub mod content;
 pub mod content_index;
 pub mod datefmt;
+mod evict;
 pub mod feed;
 pub mod hierarchy;
 pub mod hook_bridge;
@@ -52,6 +54,7 @@ pub mod themes;
 pub mod widgets;
 
 pub use authors::{AuthorDirectory, AuthorsHandle, load_author_directory};
+pub use cache::{PrerenderCache, RenderTicket};
 pub use content::{
     Resolved, default_theme, default_theme_handle, render_preview, resolve_path,
     resolve_published_entity, serve_path, slug_from_path, strip_page_suffix,
@@ -152,7 +155,7 @@ pub(crate) fn archive_cache_key(term_path: &str, page: usize) -> BlobKey {
 /// at [`cache_key`]`("/")` (`prerender/listing/index.html`, unchanged since before pagination
 /// existed — no blob migration for the common case); page ≥2 lives here instead, in its OWN
 /// reserved subtree, so widening/narrowing `posts_per_page` (or any change that reshapes the
-/// front page) can blunt-evict every later home page in one `delete_prefix` without touching
+/// front page) can blunt-evict every later home page in one prefix invalidation without touching
 /// page 1's key, the feed, or any permalink/term-archive blob. `page` (the reserved top-level
 /// slug — see `RESERVED_TOP_LEVEL_SLUGS` in `ferropress-http`) can never be a real Post/Page
 /// slug, so this subtree can never collide with permalink space either.
@@ -214,14 +217,17 @@ fn object_output_path(type_name: &str, obj: &Object) -> Option<String> {
 /// Drives prerender + incremental regeneration over the ports.
 ///
 /// Holds the collaborators the *envelope* build needs: the store (to read the
-/// changed entity + its metadata), the blob cache (to write-through / evict), and
+/// changed entity + its metadata), the prerender cache (to write-through / evict), and
 /// the custom-block renderer (to resolve plugin blocks) — so a regenerated
 /// envelope is byte-for-byte what a fresh [`serve_path`] render would cache. The
 /// chrome is NOT produced here: it is composed live at request time, so the regen
 /// loop needs no theme host (and a settings change never triggers regeneration).
 pub struct ServeEngine {
     store: Arc<dyn RhypeStore>,
-    blobs: Arc<dyn BlobStore>,
+    /// The prerender cache over the injected blob store, with this instance's cache clock
+    /// (see [`cache`]). Share it with the read path via
+    /// [`prerender_cache`](Self::prerender_cache).
+    cache: PrerenderCache,
     custom: Arc<dyn CustomBlockRenderer>,
     /// The live site-settings snapshot the read path composes chrome from. When
     /// present, a `Setting` change on the feed refreshes it (see
@@ -283,7 +289,7 @@ impl ServeEngine {
     ) -> Self {
         Self {
             store,
-            blobs,
+            cache: PrerenderCache::new(blobs),
             custom,
             settings: None,
             authors: None,
@@ -293,6 +299,13 @@ impl ServeEngine {
             content_index: None,
             taxonomies: None,
         }
+    }
+
+    /// The prerender cache this engine keeps current. Hand a clone to every read path that
+    /// serves from the same blob store (the HTTP state), so request renders carry this
+    /// engine's cache clock: see [`PrerenderCache`].
+    pub fn prerender_cache(&self) -> &PrerenderCache {
+        &self.cache
     }
 
     /// Wire the live [`SettingsHandle`] so the regen loop refreshes it whenever a

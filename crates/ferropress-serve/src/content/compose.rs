@@ -1,0 +1,458 @@
+//! Live composition: frame a cached envelope in chrome from the current settings.
+
+use super::*;
+
+/// Render a specific (possibly **unpublished**) object through the real public theme,
+/// **uncached**, for the authenticated new-tab draft preview.
+///
+/// This is the WordPress-style "preview draft in the real theme" path. It deliberately
+/// reuses the exact serve pipeline — [`cached_page_from_object`] (the one shared block
+/// renderer + media rewrite + metadata) framed by [`compose_single`] against the live
+/// [`SiteSettings`] — so a preview is byte-for-byte what publishing would produce,
+/// EXCEPT for the chrome preview banner and a forced `noindex`. It differs from
+/// [`serve_path`]/[`resolve_path`] in two ways only:
+///   * **No publish gate.** The caller (the admin preview route) has already loaded
+///     and authorized the object, so a draft/pending/scheduled entity renders instead
+///     of 404ing. The permalink read paths must never do this — only this authed path.
+///   * **No cache.** Nothing is read from or written to the prerender [`BlobStore`](ferropress_core::ports::BlobStore)
+///     cache, so previewing a draft can never populate the public cache with
+///     unpublished content, and a preview always reflects the object as it is *now*.
+///
+/// `mode` is [`RenderMode::Preview`]; `type_name` is the object's store type
+/// ([`POST_TYPE`]/[`PAGE_TYPE`]). The banner carries the object's status label.
+#[allow(clippy::too_many_arguments)]
+pub async fn render_preview(
+    store: &Arc<dyn RhypeStore>,
+    theme: &ThemeEngine,
+    custom: &dyn CustomBlockRenderer,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    type_name: &'static str,
+    obj: &Object,
+) -> Resolved {
+    let label = status_label(obj);
+    match cached_page_from_object(store, custom, RenderMode::Preview, type_name, obj).await {
+        // A preview shows the real theme's nav (composed from the live menus + index), but no
+        // item is ever "current": a draft has no public URL, so `current_path` is `None`.
+        Ok(page) => match compose_single(
+            theme,
+            settings,
+            authors,
+            menus,
+            index,
+            taxonomies,
+            &page,
+            false,
+            Some(&label),
+            None,
+        ) {
+            Ok(html) => Resolved::Found(html),
+            Err(e) => Resolved::Error(e),
+        },
+        Err(e) => Resolved::Error(e),
+    }
+}
+
+/// A human-friendly banner label for a preview from the object's raw `status`
+/// (`"draft"` → `"Draft"`). Empty/absent status falls back to `"Draft"` (a post always
+/// carries one; this is belt-and-suspenders).
+pub(super) fn status_label(obj: &Object) -> String {
+    let raw = str_field(obj, "status");
+    let mut chars = raw.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => "Draft".to_owned(),
+    }
+}
+
+/// Compose the final single-page HTML: frame the cached envelope in chrome, with
+/// the dateline formatted live per `settings.date_format` + `settings.timezone`.
+///
+/// `is_home` is `true` only when this page is standing in as the static front page
+/// (the masthead marks the Front-page nav link current); an ordinary permalink or
+/// preview passes `false`.
+///
+/// `preview_status` distinguishes the two callers: `None` is the ordinary public
+/// render; `Some(label)` is the authenticated draft preview, which surfaces the
+/// preview banner (the template reads `preview_status`) and forces `noindex`
+/// regardless of the site's search-engine-visibility setting — a private,
+/// unpublished view must never be indexable.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compose_single(
+    theme: &ThemeEngine,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    page: &CachedPage,
+    is_home: bool,
+    preview_status: Option<&str>,
+    current_path: Option<&str>,
+) -> Result<String, CoreError> {
+    let dateline = page
+        .published_at
+        .map(|ms| datefmt::format_datetime(ms, &settings.date_format, &settings.timezone));
+
+    // Resolve the byline name LIVE from the author directory (posts only): the
+    // envelope carries only the author id, so a `User` rename shows here on the next
+    // request with no page regeneration. An unknown id (e.g. a legacy envelope with
+    // no id, or an author since deleted) simply renders as no byline.
+    let author = if page.is_post {
+        page.author_id.and_then(|id| authors.name(id))
+    } else {
+        None
+    };
+
+    let mut site = SiteCtx::from(settings);
+    if preview_status.is_some() {
+        // A preview is an authenticated view of unpublished (or not-yet-live) content:
+        // keep it out of every index no matter what the site setting says.
+        site.noindex = true;
+    }
+
+    let ctx = SingleCtx {
+        page_title: page_title(&page.title, settings),
+        page_description: meta_description(page),
+        canonical: page.seo.as_ref().and_then(|s| s.canonical_url.as_deref()),
+        site,
+        is_home,
+        preview_status,
+        nav: menus.compose(index, taxonomies, current_path),
+        title: &page.title,
+        dateline,
+        kicker: None,
+        author,
+        author_initials: author.map(initials).unwrap_or_default(),
+        featured_image: page.featured_image.as_deref(),
+        terms: resolve_chips(taxonomies, &page.term_ids),
+        body: &page.body,
+    };
+
+    // Pick the page's chosen template (default single for a post, an unset page, or an
+    // unknown/dropped value — `template_name_for` is the membership-checked fallback).
+    theme
+        .render(template_name_for(page.template.as_deref()), &ctx)
+        // ThemeError does not convert to CoreError; carry its message so the HTTP
+        // layer can log it and return a generic 500.
+        .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+}
+
+/// Resolve the site root, or one of its paginated `/page/{n}` pages, **uncached** (the
+/// SSR-on-demand form used by [`resolve_path`] + tests): [`build_front`] the envelope, then
+/// [`compose_front`] it live. The cache-first hot path is [`serve_front`]; both share
+/// `build_front`/`compose_front`, so the cached and uncached front pages are byte-for-byte
+/// identical. `Ok(None)` from `build_front` (an out-of-range page, or `page >= 2` on a static
+/// front) is [`Resolved::NotFound`].
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn front_page(
+    store: &Arc<dyn RhypeStore>,
+    theme: &ThemeEngine,
+    custom: &dyn CustomBlockRenderer,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    page: usize,
+) -> Resolved {
+    match build_front(store, custom, settings, page).await {
+        Ok(Some(front)) => {
+            match compose_front(theme, settings, authors, menus, index, taxonomies, &front) {
+                Ok(html) => Resolved::Found(html),
+                Err(e) => Resolved::Error(e),
+            }
+        }
+        Ok(None) => Resolved::NotFound,
+        Err(e) => Resolved::Error(e),
+    }
+}
+
+/// Compose the final front-page HTML from a cached [`CachedFront`], live. The static case
+/// is framed exactly like its own permalink (only the `is_home` nav flag differs); the
+/// galley formats each row's dateline (from the live settings) and resolves its byline name
+/// (from the live [`AuthorDirectory`]) — so a settings edit or an author rename is reflected
+/// with no `/` regeneration, exactly as on the single-page path.
+pub(super) fn compose_front(
+    theme: &ThemeEngine,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    front: &CachedFront,
+) -> Result<String, CoreError> {
+    match front {
+        // A static front never paginates (page is always 1), so its own path (the site root)
+        // is always current.
+        CachedFront::Static(page) => compose_single(
+            theme,
+            settings,
+            authors,
+            menus,
+            index,
+            taxonomies,
+            page,
+            true,
+            None,
+            Some("/"),
+        ),
+        CachedFront::Galley { rows, total, page } => {
+            let posts: Vec<PostSummary> = rows
+                .iter()
+                .map(|p| PostSummary {
+                    title: p.title.clone(),
+                    url: p.url.clone(),
+                    excerpt: p.excerpt.clone(),
+                    dateline: p.published_at.map(|ms| {
+                        datefmt::format_datetime(ms, &settings.date_format, &settings.timezone)
+                    }),
+                    author: p
+                        .author_id
+                        .and_then(|id| authors.name(id))
+                        .map(str::to_owned),
+                    terms: resolve_chips(taxonomies, &p.term_ids),
+                })
+                .collect();
+
+            // This page's own path (EXACT-match aria_current: page 2+ is NOT current at "/").
+            let current_path = if *page > 1 {
+                format!("/page/{page}")
+            } else {
+                "/".to_owned()
+            };
+            let page_title = if *page > 1 {
+                format!("{} — Page {page}", settings.title_or_default())
+            } else {
+                settings.title_or_default().to_owned()
+            };
+            // Self-URL canonical on page 2+ (never point at page 1); page 1 keeps the plain
+            // galley's existing "no canonical of its own" behavior.
+            let canonical = (*page > 1)
+                .then(|| format!("{}{current_path}", settings.url.trim_end_matches('/')));
+            let pager = build_pager(*page, *total, settings.posts_per_page, "/", |n| {
+                format!("/page/{n}")
+            });
+
+            let ctx = HomeCtx {
+                page_title,
+                page_description: if settings.tagline.is_empty() {
+                    None
+                } else {
+                    Some(settings.tagline.clone())
+                },
+                canonical,
+                site: SiteCtx::from(settings),
+                // Only the ACTUAL site root counts as home for the theme's own fallback
+                // "Front page" link (which points at "/") — matches the EXACT-match discipline
+                // aria_current already uses everywhere else.
+                is_home: *page == 1,
+                preview_status: None,
+                nav: menus.compose(index, taxonomies, Some(&current_path)),
+                archive: None,
+                pager,
+                posts,
+            };
+
+            theme
+                .render(HOME_TEMPLATE, &ctx)
+                .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+        }
+    }
+}
+
+/// Compose a term archive's final HTML from its cached [`CachedTermArchive`] envelope, live —
+/// REUSES [`HOME_TEMPLATE`] (same shape as the front-page galley: an eyebrow + an `<ol>` of
+/// rows), with `archive: Some(ArchiveCtx { .. })` swapping the theme's eyebrow for the term's
+/// own heading. The heading's name/description, the canonical href, and the nav's
+/// `current_path` are ALL resolved live from `taxonomies` — the envelope bakes only `term_id`
+/// (identity-independence: a rename/re-parent needs no regeneration).
+///
+/// A term id the current [`TaxonomySet`] can no longer resolve (only reachable in the narrow
+/// window between a rename/delete and the taxonomy slice's blunt archive evict landing — see
+/// [`ServeEngine::apply_change`](crate::ServeEngine)) degrades to an EMPTY heading rather than
+/// erroring: the row list still renders, the page just self-heals fully once the evict catches
+/// up on the very next request.
+pub(super) fn compose_archive(
+    theme: &ThemeEngine,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    archive: &CachedTermArchive,
+) -> Result<String, CoreError> {
+    let entry = taxonomies.term(archive.term_id);
+    let name = entry.map(|e| e.name.clone()).unwrap_or_default();
+    let description = entry.and_then(|e| {
+        if e.description.trim().is_empty() {
+            None
+        } else {
+            Some(e.description.clone())
+        }
+    });
+    // The archive's own (page-1) href — the base every page's own path + the pager's hrefs
+    // are built from. `None` only in the narrow degrade window (see the doc comment above);
+    // every page then falls back to no current-path match and no canonical, still a safe
+    // (if unideal) render rather than a panic or an error.
+    let base_href = taxonomies.archive_href(archive.term_id);
+
+    // This page's own path (EXACT-match aria_current: page 2+ is not current at the base href).
+    let current_path = base_href.as_ref().map(|h| {
+        if archive.page > 1 {
+            format!("{h}/page/{}", archive.page)
+        } else {
+            h.clone()
+        }
+    });
+    let mut page_title = page_title(&name, settings);
+    if archive.page > 1 {
+        page_title = format!("{page_title} — Page {}", archive.page);
+    }
+    // Self-URL canonical (never point at page 1) once there IS a current path to point at.
+    let canonical = current_path
+        .as_deref()
+        .map(|p| format!("{}{p}", settings.url.trim_end_matches('/')));
+    let pager = base_href.as_deref().and_then(|base| {
+        build_pager(
+            archive.page,
+            archive.total,
+            settings.posts_per_page,
+            base,
+            |n| format!("{base}/page/{n}"),
+        )
+    });
+
+    let posts: Vec<PostSummary> = archive
+        .rows
+        .iter()
+        .map(|p| PostSummary {
+            title: p.title.clone(),
+            url: p.url.clone(),
+            excerpt: p.excerpt.clone(),
+            dateline: p
+                .published_at
+                .map(|ms| datefmt::format_datetime(ms, &settings.date_format, &settings.timezone)),
+            author: p
+                .author_id
+                .and_then(|id| authors.name(id))
+                .map(str::to_owned),
+            terms: resolve_chips(taxonomies, &p.term_ids),
+        })
+        .collect();
+
+    let ctx = HomeCtx {
+        page_title,
+        page_description: description.clone(),
+        canonical,
+        site: SiteCtx::from(settings),
+        is_home: false,
+        preview_status: None,
+        nav: menus.compose(index, taxonomies, current_path.as_deref()),
+        archive: Some(ArchiveCtx {
+            name,
+            description,
+            total: archive.total,
+        }),
+        pager,
+        posts,
+    };
+
+    theme
+        .render(HOME_TEMPLATE, &ctx)
+        .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+}
+
+/// One resolved pagination control for a listing (home or archive): hrefs for the adjacent
+/// pages + the current page / total pages, derived LIVE from a BAKED `total` + the LIVE
+/// `posts_per_page` — pure arithmetic, no store touch, so a cache HIT renders the pager with
+/// zero I/O. `None` when the whole listing fits on one page (no pager needed at all).
+#[derive(Serialize)]
+pub(super) struct PagerCtx {
+    /// Href of the next-OLDER page (`page + 1`), or `None` on the last page. The D3
+    /// endless-scroll loader's fetch target (`data-fp-next` in the theme markup).
+    older: Option<String>,
+    /// Href of the next-NEWER page (`page - 1`); page 2's "newer" is the bare base href
+    /// (never a `/page/1` URL — page 1 has no suffix). `None` on page 1.
+    newer: Option<String>,
+    page: usize,
+    total_pages: usize,
+}
+
+/// The page count a listing's baked `total` + the LIVE `posts_per_page` arithmetic yields —
+/// shared by [`build_pager`] (the composed pager's `total_pages`) and the out-of-range CHEAP
+/// GATE ([`home_range_gate`]/[`archive_range_gate`], F4) so the two can never independently
+/// drift on what "in range" means. Always at least 1 (an empty listing is still a valid single
+/// page, never zero pages).
+pub(super) fn total_pages(total: usize, posts_per_page: u32) -> usize {
+    let per_page = (posts_per_page as usize).max(1);
+    total.div_ceil(per_page).max(1)
+}
+
+/// Build [`PagerCtx`] for one listing page. `base_href` is page 1's own href (`"/"` for home,
+/// the archive's own [`TaxonomySet::archive_href`] for a term); `paged_href(n)` builds page
+/// `n`'s href for `n >= 2`.
+pub(super) fn build_pager(
+    page: usize,
+    total: usize,
+    posts_per_page: u32,
+    base_href: &str,
+    paged_href: impl Fn(usize) -> String,
+) -> Option<PagerCtx> {
+    let total_pages = total_pages(total, posts_per_page);
+    if total_pages <= 1 {
+        return None;
+    }
+    let newer = (page > 1).then(|| {
+        if page == 2 {
+            base_href.to_owned()
+        } else {
+            paged_href(page - 1)
+        }
+    });
+    let older = (page < total_pages).then(|| paged_href(page + 1));
+    Some(PagerCtx {
+        older,
+        newer,
+        page,
+        total_pages,
+    })
+}
+
+/// The document `<title>`: `"Entry — Site"`, or just the site title when the entry
+/// has none.
+pub(super) fn page_title(title: &str, settings: &SiteSettings) -> String {
+    let site = settings.title_or_default();
+    if title.trim().is_empty() {
+        site.to_owned()
+    } else {
+        format!("{title} — {site}")
+    }
+}
+
+/// The `<meta name="description">`: the stored SEO description, else the excerpt,
+/// else nothing.
+pub(super) fn meta_description(page: &CachedPage) -> Option<&str> {
+    page.seo
+        .as_ref()
+        .and_then(|s| s.meta_description.as_deref())
+        .or_else(|| {
+            if page.excerpt.trim().is_empty() {
+                None
+            } else {
+                Some(&page.excerpt)
+            }
+        })
+}
+
+/// Up to two uppercased initials from a display name (the byline avatar).
+pub(super) fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}

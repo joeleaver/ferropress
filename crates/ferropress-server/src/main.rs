@@ -217,6 +217,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // (the `comment.create` moderation filter runs through it); `plugins.clone()`
     // coerces `Arc<PluginHost>` to each trait object at the call site.
     let mut app_state = AppState::new(Arc::clone(&store), Arc::clone(&blobs), theme)
+        .with_prerender_cache(serve.prerender_cache().clone())
         .with_settings(settings.clone())
         .with_authors(authors.clone())
         .with_redirects(redirects.clone())

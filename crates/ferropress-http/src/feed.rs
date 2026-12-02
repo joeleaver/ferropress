@@ -34,9 +34,11 @@ pub async fn feed_atom(State(state): State<AppState>, headers: HeaderMap) -> Res
 /// headers. A backend/render fault is logged and returned as a generic 500 (never leaked).
 async fn render(state: AppState, headers: &HeaderMap, format: FeedFormat) -> Response {
     let origin = request_origin(headers);
+    // Taken before the live snapshots below are read (see `serve_page`).
+    let render = state.cache.begin_render();
     let xml = match ferropress_serve::serve_feed(
         &state.store,
-        &state.blobs,
+        &render,
         state.custom.as_ref(),
         &state.settings.current(),
         &state.authors.current(),

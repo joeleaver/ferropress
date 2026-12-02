@@ -1,0 +1,271 @@
+//! Content resolution + on-demand SSR (Ferropress v1 serving path).
+//!
+//! Given a request *path*, this resolves the published entity behind it, renders
+//! its block tree to HTML via [`ferropress_render`], and frames that body in page
+//! chrome via [`ferropress_theme`], consuming **live** site settings.
+//!
+//! ## The cache holds an *envelope*, chrome is composed live
+//!
+//! The expensive, per-object work — block tree -> HTML plus the media `src`
+//! rewrite — is cached as a [`CachedPage`] envelope (body + the object's own
+//! metadata). The **chrome** (masthead title/tagline, robots meta, the dateline's
+//! formatting) is composed at *request time* from the current [`SiteSettings`], so
+//! a settings change is reflected on the next request with **no page
+//! regeneration** — the serving model's "don't couple a global setting to every
+//! cached page" guardrail. [`serve_path`] deserializes the envelope and composes;
+//! the regen loop caches the envelope.
+//!
+//! ## Permalinks
+//!
+//! Published-only. A single-segment path `"/<slug>"` resolves a **published** `Post`
+//! by slug first, then a top-level **published** `Page` by its materialized `path`. A
+//! **nested** path `"/parent/child"` resolves a published `Page` by its full `path`
+//! (posts are always flat). The site root `"/"` (empty key) is the cached front page —
+//! a static page or the post galley (see [`serve_front`](serve::serve_front) / [`build_front`]).
+//!
+//! ## No block -> HTML logic here
+//!
+//! This module never inspects `BlockKind` or emits markup for a block: the one
+//! and only block dispatch lives in `ferropress-render` (the one-shared-renderer
+//! invariant). Here we only orchestrate store lookup -> `render` -> theme.
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Arc, LazyLock};
+
+use crate::cache::RenderTicket;
+use ferropress_core::error::CoreError;
+use ferropress_core::query::Edge;
+use ferropress_core::store::RhypeStore;
+use ferropress_core::value::{ObjectId, TypeName, Value};
+use ferropress_core::{
+    BlockTree, Compare, FilterSpec, MEDIA_TYPE, Object, PAGE_TYPE, POST_TYPE, Seo, Status,
+    TERM_TYPE, is_media_token, media_url,
+};
+use ferropress_render::{CustomBlockRenderer, RenderMode, render_with};
+use ferropress_render_form::SiteSettings;
+use ferropress_theme::{ThemeEngine, ThemeError};
+use serde::{Deserialize, Serialize};
+
+use crate::authors::AuthorDirectory;
+use crate::content_index::ContentIndex;
+use crate::datefmt;
+use crate::menus::{MenuItemCtx, MenuSet};
+use crate::taxonomies::TaxonomySet;
+use crate::templates::{HOME_TEMPLATE, template_name_for};
+use crate::{archive_cache_key, cache_key, home_page_cache_key};
+
+mod body;
+mod build;
+mod compose;
+mod context;
+mod envelope;
+mod lookup;
+mod serve;
+
+// The submodules share one namespace: each sees the others' items through `use super::*`.
+pub(crate) use self::body::*;
+pub(crate) use self::build::*;
+use self::compose::*;
+use self::context::*;
+pub(crate) use self::envelope::*;
+pub(crate) use self::lookup::*;
+
+pub use self::compose::render_preview;
+pub use self::lookup::resolve_published_entity;
+pub use self::serve::serve_path;
+
+/// Build a [`ThemeEngine`] for the **default** theme (the built-in letterpress "Composing
+/// Room" — `appearance.theme`'s default) from a builtin-only registry. The integration tests
+/// and any pre-settings boot use this; the composition root instead builds the registry from
+/// the themes dir ([`ThemeRegistry::load_dir`](crate::ThemeRegistry::load_dir)) and the theme
+/// named by the live `appearance.theme` setting. Kept as the zero-arg constructor so every test
+/// that just wants "a theme" gets the built-in one.
+pub fn default_theme() -> Result<ThemeEngine, ThemeError> {
+    crate::themes::ThemeRegistry::builtin().build(ferropress_render_form::DEFAULT_THEME)
+}
+
+/// A [`ThemeHandle`](crate::ThemeHandle) over a builtin-only registry — the test / pre-settings
+/// seam paralleling [`default_theme`]. The composition root instead builds the registry from the
+/// themes dir ([`ThemeRegistry::load_dir`](crate::ThemeRegistry::load_dir)) and seeds the handle
+/// with the theme named by the live `appearance.theme` setting. There is deliberately no
+/// `impl Default for ThemeHandle`: building a theme is fallible, so the constructor stays honest
+/// (a `Result`) rather than papering over a parse failure with a panic in `Default`.
+pub fn default_theme_handle() -> Result<crate::themes::ThemeHandle, ThemeError> {
+    crate::themes::ThemeHandle::new(
+        crate::themes::ThemeRegistry::builtin(),
+        ferropress_render_form::DEFAULT_THEME,
+    )
+}
+
+/// Outcome of resolving a request path to a fully rendered HTML document.
+///
+/// The HTTP layer maps these to status codes (`Found` -> 200, `NotFound` -> 404,
+/// `Error` -> 500). `Error` carries the underlying [`CoreError`] *for logging
+/// only* — the HTTP layer logs it and returns a generic 500 body, never leaking
+/// internals to the client.
+#[derive(Debug)]
+pub enum Resolved {
+    /// A published entity was found and rendered; the `String` is the final
+    /// HTML document (body + chrome).
+    Found(String),
+    /// No published Post or Page matched the path's slug.
+    NotFound,
+    /// A backend / parse / render fault occurred. The message is for the server
+    /// log; it must not be returned to the client.
+    Error(CoreError),
+}
+
+/// Derive the lookup **path key** from a request path.
+///
+/// Strips a single leading `'/'` and any trailing `'/'`; the remainder is the key.
+/// `"/"` (the site root) yields an empty key, which the read paths route to the
+/// front-page galley. A single segment (`"about"`) keys a Post slug or a top-level
+/// Page path; a nested key (`"about/team"`) keys a nested Page's materialized `path`
+/// (see [`resolve_published_entity`]).
+pub fn slug_from_path(path: &str) -> &str {
+    path.trim_start_matches('/').trim_end_matches('/')
+}
+
+/// Parse a trimmed path key's trailing STRUCTURAL `/page/{n}` pagination suffix, if any:
+/// `("category/fiction/page/3", 3)` on a match. Only `n >= 2` counts as a suffix — `n == 0`
+/// (non-numeric or zero) and `n == 1` both return `None`, so `/page/1` is never claimed here
+/// (its 301-to-bare is a SEPARATE, HTTP-layer rule; claiming it here would 200 it instead).
+///
+/// `n_str` must be the CANONICAL decimal spelling of `n` (`n_str == n.to_string()`) — a
+/// non-canonical spelling (`"02"`, `"+2"`, `"0000002"`) is rejected entirely (returns `None`,
+/// falling through to the ordinary permalink lookup, which then 404s) rather than silently
+/// normalized to `n` and served as a 200 duplicate of the canonical URL. Every page has
+/// exactly ONE canonical spelling; this is the enforcement point for `n >= 2` (the `/page/1`
+/// HTTP-layer rule enforces it separately for `n == 1` via an exact literal match).
+///
+/// This is a SYNTACTIC parse only — claim-only-on-resolve is the CALLER's job. `base` (the
+/// part before `/page/{n}`) may be empty (`"page/3"` → home page 3) or non-empty
+/// (`"category/fiction/page/3"` → `base = "category/fiction"`), and the caller must still
+/// check whether `base` actually resolves (empty ⇒ home; else [`TaxonomySet::resolve_archive_path`])
+/// before treating this as a paginated hit — otherwise a real nested Page whose OWN path
+/// happens to end in two segments that parse this way (`docs/page/3`, an actual Page at that
+/// exact materialized path) would be wrongly shadowed. When `base` doesn't resolve, the caller
+/// falls through with the ORIGINAL, un-stripped path — this function has no side effect on
+/// that decision.
+pub fn strip_page_suffix(term_path: &str) -> Option<(&str, usize)> {
+    let (rest, n_str) = term_path.rsplit_once('/')?;
+    let n: usize = n_str.parse().ok()?;
+    if n_str != n.to_string() {
+        return None;
+    }
+    if n < 2 {
+        return None;
+    }
+    if rest == "page" {
+        Some(("", n))
+    } else {
+        rest.strip_suffix("/page").map(|base| (base, n))
+    }
+}
+
+/// Resolve one term-archive PAGE **uncached** — the [`resolve_path`] twin of [`serve_archive`].
+/// `Ok(None)` from [`build_archive`] (an out-of-range page) maps to [`Resolved::NotFound`],
+/// exactly like an unresolvable permalink.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn resolve_archive_page(
+    store: &Arc<dyn RhypeStore>,
+    theme: &ThemeEngine,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    term_id: u64,
+    page: usize,
+) -> Resolved {
+    match build_archive(store, taxonomies, settings, term_id, page).await {
+        Ok(Some(archive)) => {
+            match compose_archive(theme, settings, authors, menus, index, taxonomies, &archive) {
+                Ok(html) => Resolved::Found(html),
+                Err(e) => Resolved::Error(e),
+            }
+        }
+        Ok(None) => Resolved::NotFound,
+        Err(e) => Resolved::Error(e),
+    }
+}
+
+/// Resolve a request path to a rendered HTML document (v1 SSR-on-demand, uncached).
+///
+/// The site root renders the front-page galley; any other path resolves the
+/// published `Post` then `Page` behind its slug, builds the [`CachedPage`]
+/// envelope, and composes chrome around it. The cache-first hot path is
+/// [`serve_path`]; this is the uncached form used by tests + `resolve` callers.
+#[allow(clippy::too_many_arguments)]
+pub async fn resolve_path(
+    store: &Arc<dyn RhypeStore>,
+    theme: &ThemeEngine,
+    custom: &dyn CustomBlockRenderer,
+    settings: &SiteSettings,
+    authors: &AuthorDirectory,
+    menus: &MenuSet,
+    index: &ContentIndex,
+    taxonomies: &TaxonomySet,
+    path: &str,
+) -> Resolved {
+    let term_path = slug_from_path(path);
+    if term_path.is_empty() {
+        return front_page(
+            store, theme, custom, settings, authors, menus, index, taxonomies, 1,
+        )
+        .await;
+    }
+
+    // A structural `/page/{n}` suffix, claim-only-on-resolve: only consumed when the stripped
+    // base actually resolves (empty -> home, else an archive chain) — otherwise fall through
+    // with the FULL original path/term_path below (covers a real nested Page whose own path
+    // happens to end `.../page/{n}`, e.g. `docs/page/3`).
+    if let Some((base, page)) = strip_page_suffix(term_path) {
+        if base.is_empty() {
+            return front_page(
+                store, theme, custom, settings, authors, menus, index, taxonomies, page,
+            )
+            .await;
+        }
+        if let Some(term_id) = taxonomies.resolve_archive_path(base) {
+            return resolve_archive_page(
+                store, theme, settings, authors, menus, index, taxonomies, term_id, page,
+            )
+            .await;
+        }
+    }
+
+    // Claim-only-on-resolve, mirroring `serve_path`'s archive branch (kept in parity here too,
+    // even though `resolve_path` has no production caller today — the uncached form must
+    // resolve the SAME set of paths the cache-first hot path does, or the two would silently
+    // diverge on what "this path exists" means). A bare taxonomy key (`/category`, no chain)
+    // does not resolve, so it falls through untouched to the ordinary permalink flow below.
+    if let Some(term_id) = taxonomies.resolve_archive_path(term_path) {
+        return resolve_archive_page(
+            store, theme, settings, authors, menus, index, taxonomies, term_id, 1,
+        )
+        .await;
+    }
+
+    match build_page(store, custom, path).await {
+        Ok(Some(page)) => {
+            match compose_single(
+                theme,
+                settings,
+                authors,
+                menus,
+                index,
+                taxonomies,
+                &page,
+                false,
+                None,
+                Some(path),
+            ) {
+                Ok(html) => Resolved::Found(html),
+                Err(e) => Resolved::Error(e),
+            }
+        }
+        Ok(None) => Resolved::NotFound,
+        Err(e) => Resolved::Error(e),
+    }
+}
