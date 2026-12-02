@@ -4,7 +4,8 @@
 //! file and the data dir, listens on ephemeral loopback ports, and is killed on
 //! drop. [`kill`](RhypedbServer::kill) + [`start_again`](RhypedbServer::start_again)
 //! restart it on the SAME ports and data dir, which is how the suite exercises
-//! the remote change feed's reconnect.
+//! the remote change feed's reconnect. Every start returns only once the server
+//! has bound both its ports.
 //!
 //! The binary is the one `xtask rhypedb-server` installs at the workspace's
 //! pinned rhypedb rev (`target/rhypedb-server/bin/rhypedb-server`), or
@@ -15,6 +16,7 @@ use std::fs::File;
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
@@ -46,13 +48,33 @@ fn server_bin() -> PathBuf {
     bin
 }
 
-/// An unused loopback port. The listener is dropped before the server binds,
-/// so another process could take the port in between; [`RhypedbServer::start`]
-/// surfaces that as a failed start with the server's log.
-fn free_port() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .expect("reserve an ephemeral port")
+/// Two distinct unused loopback ports, for the binary TCP and HTTP listeners.
+/// Both listeners are held until both ports are known, so the two differ; they
+/// are then dropped before the server binds, so another process (a parallel
+/// test's server, say) can take one in between. [`RhypedbServer::start`] picks
+/// fresh ports when that happens.
+fn free_ports() -> (SocketAddr, SocketAddr) {
+    let bind = || TcpListener::bind("127.0.0.1:0").expect("reserve an ephemeral port");
+    let (tcp, http) = (bind(), bind());
+    let addr = |l: &TcpListener| l.local_addr().expect("the reserved port's address");
+    (addr(&tcp), addr(&http))
+}
+
+/// How many times [`RhypedbServer::start`] picks fresh ports after losing them.
+const PORT_ATTEMPTS: u32 = 10;
+
+/// How long a start may take before it fails with the server's log.
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// What the server prints once both listeners are bound (after the HTTP one).
+const READY_LINE: &str = "rhypedb binary TCP listening on";
+
+/// Why a start did not come up.
+enum StartFailure {
+    /// Another process took one of the ports between [`free_ports`] and the bind.
+    PortTaken,
+    /// Anything else, with the reason for the panic message.
+    Other(String),
 }
 
 /// A running (or killed, restartable) rhypedb-server child.
@@ -66,7 +88,9 @@ pub struct RhypedbServer {
 }
 
 impl RhypedbServer {
-    /// Write the schema, pick ports, and start the server.
+    /// Write the schema, pick ports, and start the server, returning once it
+    /// listens on both. If a port was taken before the server could bind it,
+    /// the start is retried on fresh ports.
     pub fn start() -> Self {
         let dir = tempfile::tempdir().expect("server temp dir");
         std::fs::write(
@@ -74,15 +98,29 @@ impl RhypedbServer {
             ferropress_schema_sdl::schema_sdl(),
         )
         .expect("write the schema file");
+        let (tcp, http) = free_ports();
         let mut server = Self {
             bin: server_bin(),
             dir,
-            tcp: free_port(),
-            http: free_port(),
+            tcp,
+            http,
             child: None,
             starts: 0,
         };
-        server.start_again();
+        for _ in 1..PORT_ATTEMPTS {
+            match server.spawn() {
+                Ok(()) => return server,
+                Err(StartFailure::PortTaken) => (server.tcp, server.http) = free_ports(),
+                Err(StartFailure::Other(why)) => server.start_failed(&why),
+            }
+        }
+        if let Err(failure) = server.spawn() {
+            let why = match failure {
+                StartFailure::PortTaken => format!("its ports were taken {PORT_ATTEMPTS} times"),
+                StartFailure::Other(why) => why,
+            };
+            server.start_failed(&why);
+        }
         server
     }
 
@@ -129,8 +167,30 @@ impl RhypedbServer {
         std::fs::write(self.dir.path().join("schema.sdl"), sdl).expect("write the schema file");
     }
 
-    /// (Re)start the server on the same ports and data dir.
+    /// Restart the server on the same ports and data dir, returning once it
+    /// listens on both.
     pub fn start_again(&mut self) {
+        if let Err(failure) = self.spawn() {
+            let why = match failure {
+                StartFailure::PortTaken => "another process took one of its ports".to_owned(),
+                StartFailure::Other(why) => why,
+            };
+            self.start_failed(&why);
+        }
+    }
+
+    /// Panic with `why` and the server's log.
+    fn start_failed(&self, why: &str) -> ! {
+        panic!(
+            "rhypedb-server did not start on {} / {}: {why}\n{}",
+            self.http,
+            self.tcp,
+            self.log_tail()
+        )
+    }
+
+    /// Spawn the server and wait until it has bound both ports or exited.
+    fn spawn(&mut self) -> Result<(), StartFailure> {
         assert!(self.child.is_none(), "the server is already running");
         self.starts += 1;
         let log = File::create(self.log_path()).expect("server log file");
@@ -152,6 +212,39 @@ impl RhypedbServer {
             .spawn()
             .unwrap_or_else(|e| panic!("spawning {}: {e}", self.bin.display()));
         self.child = Some(child);
+        self.wait_listening()
+    }
+
+    /// Wait for the current run's log to say both listeners are bound. A server
+    /// that exits first failed to start; one that failed to bind a port says so
+    /// (`failed to bind <addr>: … Address already in use`) and exits.
+    fn wait_listening(&mut self) -> Result<(), StartFailure> {
+        let deadline = Instant::now() + START_TIMEOUT;
+        loop {
+            let log = std::fs::read_to_string(self.log_path()).unwrap_or_default();
+            if log.contains(READY_LINE) {
+                return Ok(());
+            }
+            let child = self.child.as_mut().expect("the server was just spawned");
+            if let Some(status) = child.try_wait().expect("poll the server process") {
+                self.child = None;
+                // Read again: the last lines may land after the check above.
+                let log = std::fs::read_to_string(self.log_path()).unwrap_or_default();
+                return Err(if log.contains("Address already in use") {
+                    StartFailure::PortTaken
+                } else {
+                    StartFailure::Other(format!("it exited ({status}) before listening"))
+                });
+            }
+            if Instant::now() >= deadline {
+                self.kill();
+                return Err(StartFailure::Other(format!(
+                    "it was not listening within {START_TIMEOUT:?}"
+                )));
+            }
+            // A child process gives no readiness event to wait on but its log.
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn log_path(&self) -> PathBuf {
