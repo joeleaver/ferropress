@@ -66,6 +66,10 @@ struct LoginBody<'a> {
 struct ErrorBody {
     #[serde(default)]
     error: String,
+    /// The request field the error is about (its JSON key, e.g. `"slug"`), when the
+    /// server attributes it to one — see [`Rejection::field`].
+    #[serde(default)]
+    field: Option<String>,
 }
 
 /// Outcome of the boot `me` check / a `login`, distinguishing "not signed in" (401)
@@ -164,6 +168,84 @@ async fn classify(resp: Response) -> ApiError {
     }
 }
 
+/// A save or create the server refused, as the editor shows it: the message, and the
+/// request field it names (`"slug"`, `"status"`, `"parent"`, …) so the editor can
+/// mark THAT field. `field` is `None` when the server names none (or the request
+/// never reached it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rejection {
+    pub message: String,
+    pub field: Option<String>,
+}
+
+/// The outcome of a failed post/page save or create. Kept apart from [`ApiError`]
+/// because only these four calls carry a field the editor can highlight.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SaveError {
+    /// 401 — the session is no longer valid; the caller should re-authenticate.
+    Unauthorized,
+    /// Anything else: the message, plus the field it is about when one is named.
+    Rejected(Rejection),
+}
+
+impl SaveError {
+    /// A failure with no field to point at (the request never reached the server,
+    /// or its response couldn't be read).
+    fn unattributed(message: impl Into<String>) -> Self {
+        SaveError::Rejected(Rejection {
+            message: message.into(),
+            field: None,
+        })
+    }
+}
+
+/// Classify a non-2xx save/create response: a 401 is a session problem; anything
+/// else is a [`Rejection`] carrying the server's message and field.
+async fn classify_save(resp: Response) -> SaveError {
+    let status = resp.status();
+    if status == 401 {
+        return SaveError::Unauthorized;
+    }
+    SaveError::Rejected(rejection_from(status, resp.json::<ErrorBody>().await.ok()))
+}
+
+/// Send one editor save/create (`req` with the JSON `body`) and read its success
+/// body as `T`; any failure is a [`SaveError`] (see [`classify_save`]).
+async fn send_save<B: Serialize, T: serde::de::DeserializeOwned>(
+    req: gloo_net::http::RequestBuilder,
+    body: &B,
+) -> Result<T, SaveError> {
+    let req = req
+        .credentials(RequestCredentials::SameOrigin)
+        .json(body)
+        .map_err(|e| SaveError::unattributed(e.to_string()))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|_| SaveError::unattributed(NETWORK_ERROR))?;
+    if !resp.ok() {
+        return Err(classify_save(resp).await);
+    }
+    resp.json::<T>()
+        .await
+        .map_err(|e| SaveError::unattributed(e.to_string()))
+}
+
+/// Build the [`Rejection`] for a failed response with HTTP `status` and its parsed
+/// body (`None` when it had none, or none that parsed).
+fn rejection_from(status: u16, body: Option<ErrorBody>) -> Rejection {
+    match body {
+        Some(b) if !b.error.is_empty() => Rejection {
+            message: b.error,
+            field: b.field.filter(|f| !f.is_empty()),
+        },
+        _ => Rejection {
+            message: format!("request failed ({status})"),
+            field: None,
+        },
+    }
+}
+
 /// Minimal percent-encoding for a query-string value (the search needle): encodes the
 /// characters that would break the `?q=` parameter. Enough for a title search; the
 /// server trims + lowercases anyway.
@@ -241,5 +323,58 @@ pub fn fmt_relative(ms: Option<i64>) -> String {
         } else {
             format!("{days}d ago")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ErrorBody, Rejection, rejection_from};
+
+    fn body(json: &str) -> Option<ErrorBody> {
+        Some(serde_json::from_str(json).expect("a valid error body"))
+    }
+
+    #[test]
+    fn a_rejection_carries_the_field_the_server_names() {
+        assert_eq!(
+            rejection_from(
+                409,
+                body(r#"{"error":"the slug \"x\" is already in use","field":"slug"}"#)
+            ),
+            Rejection {
+                message: r#"the slug "x" is already in use"#.to_owned(),
+                field: Some("slug".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn a_rejection_without_a_field_names_none() {
+        assert_eq!(
+            rejection_from(400, body(r#"{"error":"bad"}"#)),
+            Rejection {
+                message: "bad".to_owned(),
+                field: None
+            }
+        );
+        assert_eq!(
+            rejection_from(400, body(r#"{"error":"bad","field":""}"#)).field,
+            None
+        );
+    }
+
+    #[test]
+    fn an_unreadable_body_falls_back_to_the_status() {
+        assert_eq!(
+            rejection_from(502, None),
+            Rejection {
+                message: "request failed (502)".to_owned(),
+                field: None
+            }
+        );
+        assert_eq!(
+            rejection_from(500, body(r#"{"error":""}"#)).message,
+            "request failed (500)"
+        );
     }
 }

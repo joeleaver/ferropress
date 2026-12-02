@@ -7,7 +7,7 @@ use web_sys::RequestCredentials;
 use gloo_net::http::Request;
 
 use super::FeaturedMedia;
-use super::{ApiError, NETWORK_ERROR, classify};
+use super::{ApiError, NETWORK_ERROR, SaveError, classify, send_save};
 
 /// One term (category/tag) assigned to a post, resolved for the editor: the
 /// assignment panel's current-selection seed AND the chip/checklist label — mirrors
@@ -122,6 +122,10 @@ pub struct CreateRequest {
 #[derive(Deserialize)]
 pub struct PostSaveResponse {
     pub id: u64,
+    /// The slug the post was saved under (the server derives one from the title
+    /// when the editor sends an empty slug), so the editor shows what was stored.
+    #[serde(default)]
+    pub slug: String,
     #[serde(default)]
     pub terms: Vec<TermRefDto>,
 }
@@ -132,6 +136,10 @@ pub struct PostSaveResponse {
 #[derive(Deserialize)]
 pub struct PostCreateResponse {
     pub id: u64,
+    /// The slug the post was saved under (the server derives one from the title
+    /// when the editor sends an empty slug), so the editor shows what was stored.
+    #[serde(default)]
+    pub slug: String,
     #[serde(default)]
     pub terms: Vec<TermRefDto>,
 }
@@ -167,45 +175,18 @@ pub async fn get_post(id: u64) -> Result<PostDetail, ApiError> {
 }
 
 /// `PUT /admin/api/posts/{id}` — persist an edit; returns the AUTHORITATIVE post
-/// (SF4) the editor's assignment panel re-seeds from. On failure the server's
-/// `{ error }` message (e.g. a 409 slug clash, a 400 bad status transition) is
-/// surfaced verbatim; a 401 routes back to login.
-pub async fn save_post(id: u64, body: &SaveRequest) -> Result<PostSaveResponse, ApiError> {
-    let built = Request::put(&format!("/admin/api/posts/{id}"))
-        .credentials(RequestCredentials::SameOrigin)
-        .json(body);
-    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
-    let resp = req
-        .send()
-        .await
-        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
-    if !resp.ok() {
-        return Err(classify(resp).await);
-    }
-    resp.json::<PostSaveResponse>()
-        .await
-        .map_err(|e| ApiError::Message(e.to_string()))
+/// (SF4) the editor's assignment panel re-seeds from, and the stored slug. On
+/// failure the server's message and the field it names (e.g. a 409 slug clash, a
+/// 400 bad status transition) come back as a [`SaveError::Rejected`]; a 401 routes
+/// back to login.
+pub async fn save_post(id: u64, body: &SaveRequest) -> Result<PostSaveResponse, SaveError> {
+    send_save(Request::put(&format!("/admin/api/posts/{id}")), body).await
 }
 
-/// `POST /admin/api/posts` — create a new post; returns its new id + the
-/// AUTHORITATIVE terms (SF4). On failure the server's `{ error }` message (a 409
-/// slug clash, a 400 bad slug/status) is surfaced verbatim; a 401 routes back to
-/// login.
-pub async fn create_post(body: &CreateRequest) -> Result<PostCreateResponse, ApiError> {
-    let built = Request::post("/admin/api/posts")
-        .credentials(RequestCredentials::SameOrigin)
-        .json(body);
-    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
-    let resp = req
-        .send()
-        .await
-        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
-    if !resp.ok() {
-        return Err(classify(resp).await);
-    }
-    resp.json::<PostCreateResponse>()
-        .await
-        .map_err(|e| ApiError::Message(e.to_string()))
+/// `POST /admin/api/posts` — create a new post; returns its new id, the
+/// AUTHORITATIVE terms (SF4) and the stored slug. Failures as [`save_post`].
+pub async fn create_post(body: &CreateRequest) -> Result<PostCreateResponse, SaveError> {
+    send_save(Request::post("/admin/api/posts"), body).await
 }
 
 // ── request-shaping helpers ─────────────────────────────────────────────────────

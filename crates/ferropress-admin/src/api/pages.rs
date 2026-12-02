@@ -6,7 +6,7 @@ use web_sys::RequestCredentials;
 use gloo_net::http::Request;
 
 use super::FeaturedMedia;
-use super::{ApiError, NETWORK_ERROR, classify};
+use super::{ApiError, NETWORK_ERROR, SaveError, classify, send_save};
 
 // ── pages ────────────────────────────────────────────────────────────────────────
 //
@@ -138,42 +138,18 @@ pub async fn get_page(id: u64) -> Result<PageDetail, ApiError> {
         .map_err(|e| ApiError::Message(e.to_string()))
 }
 
-/// `PUT /admin/api/pages/{id}` — persist a page edit. On failure the server's
-/// `{ error }` message (409 path clash, 400 bad slug/status/template/parent, cycle) is
-/// surfaced verbatim; a 401 routes back to login.
-pub async fn save_page(id: u64, body: &SavePageRequest) -> Result<(), ApiError> {
-    let built = Request::put(&format!("/admin/api/pages/{id}"))
-        .credentials(RequestCredentials::SameOrigin)
-        .json(body);
-    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
-    let resp = req
-        .send()
-        .await
-        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
-    if !resp.ok() {
-        return Err(classify(resp).await);
-    }
-    Ok(())
+/// `PUT /admin/api/pages/{id}` — persist a page edit; returns the stored slug. On
+/// failure the server's message and the field it names (409 path clash, 400 bad
+/// slug/status/template/parent, cycle) come back as a [`SaveError::Rejected`]; a 401
+/// routes back to login.
+pub async fn save_page(id: u64, body: &SavePageRequest) -> Result<PageSaved, SaveError> {
+    send_save(Request::put(&format!("/admin/api/pages/{id}")), body).await
 }
 
-/// `POST /admin/api/pages` — create a new page; returns its new id. On failure the
-/// server's `{ error }` message is surfaced verbatim; a 401 routes back to login.
-pub async fn create_page(body: &CreatePageRequest) -> Result<u64, ApiError> {
-    let built = Request::post("/admin/api/pages")
-        .credentials(RequestCredentials::SameOrigin)
-        .json(body);
-    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
-    let resp = req
-        .send()
-        .await
-        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
-    if !resp.ok() {
-        return Err(classify(resp).await);
-    }
-    resp.json::<CreateResponse>()
-        .await
-        .map(|r| r.id)
-        .map_err(|e| ApiError::Message(e.to_string()))
+/// `POST /admin/api/pages` — create a new page; returns its new id and stored slug.
+/// Failures as [`save_page`].
+pub async fn create_page(body: &CreatePageRequest) -> Result<PageSaved, SaveError> {
+    send_save(Request::post("/admin/api/pages"), body).await
 }
 
 /// `GET /admin/api/templates` — the theme's page templates for the editor's Template
@@ -192,11 +168,15 @@ pub async fn list_templates() -> Result<Vec<TemplateOption>, ApiError> {
         .map_err(|e| ApiError::Message(e.to_string()))
 }
 
-/// `{ id }` from a successful page create (the rest of the response is ignored). Kept
-/// distinct from [`PostCreateResponse`] — a page has no `terms`, so widening this
-/// shared shape with a defaulted `terms` field would let a page create silently
-/// deserialize into a post-shaped path.
+/// `{ id, slug }` from a successful page save or create (the rest of the response is
+/// ignored). Kept distinct from [`PostCreateResponse`](super::PostCreateResponse) — a
+/// page has no `terms`, so widening this shared shape with a defaulted `terms` field
+/// would let a page save silently deserialize into a post-shaped path.
 #[derive(Deserialize)]
-struct CreateResponse {
-    id: u64,
+pub struct PageSaved {
+    pub id: u64,
+    /// The slug the page was saved under (derived from the title when the editor
+    /// sends an empty slug).
+    #[serde(default)]
+    pub slug: String,
 }

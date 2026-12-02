@@ -228,6 +228,7 @@ const ADMIN_CSS: &str = r#"
 .slugbox__host { color: var(--steel-2); }
 .slugbox input { border: 0; background: transparent; font: inherit; color: var(--ink); width: 16ch; padding: 0; }
 .slugbox input:focus { outline: none; }
+.slugbox--invalid { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
 
 .toolbar {
   display: flex; align-items: center; gap: .15rem; flex-wrap: wrap;
@@ -253,6 +254,9 @@ const ADMIN_CSS: &str = r#"
 }
 .sheet__inner { max-width: var(--measure); margin: 0 auto; }
 .editor__error { max-width: calc(var(--measure) + 6rem); margin: 0 auto 1rem; color: var(--minium-deep); font-size: .88rem; text-align: center; }
+/* The document or the taxonomy panels, when the last failed save named them. */
+.sheet--invalid { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium), var(--shadow); }
+.editor__below--invalid { outline: 1px solid var(--minium); outline-offset: .75rem; border-radius: var(--radius); }
 
 /* ── TAXONOMY PANELS (Categories/Tags, Post-only) ────────────────────
    SF5: ONE copy of the panel markup, always in the same DOM position

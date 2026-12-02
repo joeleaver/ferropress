@@ -107,6 +107,13 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
   font-size: .7rem; margin: 0; white-space: nowrap;
 }
 .metaitem .rinch-text-input__input { flex: 1; min-width: 0; }
+/* A meta field the last failed save named (see `app/editor_fields.rs`): its
+   label and control in minium, like the banner that explains it. */
+.metaitem--invalid > label,
+.metaitem--invalid :is(.rinch-select__label, .rinch-number-input__label) { color: var(--minium-deep); }
+.fp-admin .metaitem--invalid :is(.rinch-select__input, .btn) {
+  border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium);
+}
 
 /* ── set lines: the left column shows the label, the control keeps its
       own for assistive tech (visually hidden, like `.sr-only`) ──────── */
