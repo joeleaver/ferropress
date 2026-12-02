@@ -104,7 +104,7 @@ pub async fn put(
 /// loader — the SAME single overlay rule the site-settings read uses — passing a
 /// prefix-strip mapping, so the form and the plugin's own `fp_get_setting` reads
 /// resolve a setting identically and the two paths can never drift.
-async fn read_plugin_values(
+pub(super) async fn read_plugin_values(
     state: &AppState,
     id: &str,
     schema: &FormSchema,

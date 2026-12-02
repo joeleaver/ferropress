@@ -3546,19 +3546,30 @@ fn save_settings(
     });
 }
 
-/// Fetch the media library into `library` for the picker grid. A 401 routes back to
-/// login; any other failure shows the modal's error state.
+/// Fetch the whole media library into `library` for the picker grid, a page at a
+/// time (the list endpoint is paged; this grid is not). A 401 routes back to login;
+/// any other failure shows the modal's error state.
 fn load_media(library: Signal<Vec<api::MediaSummary>>, state: Signal<Load>, auth: AuthCtx) {
     state.set(Load::Loading);
     spawn_local(async move {
-        match api::list_media().await {
-            Ok(items) => {
-                library.set(items);
-                state.set(Load::Ready);
+        let mut items = Vec::new();
+        let mut page = 1;
+        loop {
+            match api::list_media(page, 100, "").await {
+                Ok(p) => {
+                    let last = page >= p.page_count();
+                    items.extend(p.items);
+                    if last {
+                        break;
+                    }
+                    page += 1;
+                }
+                Err(api::ApiError::Unauthorized) => return auth.session_expired(),
+                Err(api::ApiError::Message(_)) => return state.set(Load::Error),
             }
-            Err(api::ApiError::Unauthorized) => auth.session_expired(),
-            Err(api::ApiError::Message(_)) => state.set(Load::Error),
         }
+        library.set(items);
+        state.set(Load::Ready);
     });
 }
 

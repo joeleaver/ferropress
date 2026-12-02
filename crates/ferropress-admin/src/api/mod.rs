@@ -17,12 +17,14 @@ use web_sys::RequestCredentials;
 
 use gloo_net::http::{Request, Response};
 
+mod media;
 mod menus;
 mod pages;
 mod posts;
 mod site;
 mod terms;
 
+pub use media::*;
 pub use menus::*;
 pub use pages::*;
 pub use posts::*;
