@@ -58,11 +58,10 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      # onnx-dynamic means the build does not download ONNX, so the embedded
-      # adapter's in-process vector search is not run here: it needs
-      # ORT_DYLIB_PATH and the explicit `embedded-onnx` feature of
-      # ferropress-store-conformance. Vector search IS run for real against the
-      # server in `remote-conformance`.
+      # No ONNX runtime here (onnx-dynamic: the build downloads none), and the
+      # embedded store does not embed new content yet, so vector search is not
+      # exercised in this job. It IS run for real against the server in
+      # `remote-conformance`.
       - run: cargo test --workspace
 
   dep-graph-lint:

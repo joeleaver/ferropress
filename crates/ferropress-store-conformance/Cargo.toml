@@ -15,10 +15,6 @@ workspace = true
 # FERROPRESS_RHYPEDB_SERVER_BIN). With the feature on, a missing binary FAILS
 # the suite; CI's remote-conformance job enables it.
 remote = []
-# Run the embedded adapter's vector-search case, which embeds in process and so
-# needs an ONNX runtime library at ORT_DYLIB_PATH (the embedded engine is built
-# onnx-dynamic). With the feature on, a missing library FAILS the case.
-embedded-onnx = []
 
 [dependencies]
 ferropress-core = { workspace = true }

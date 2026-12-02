@@ -1,5 +1,12 @@
 //! The conformance suite against the embedded adapter, plus the embedded
 //! store's own pins (write origins, unambiguous `Page.parent` links).
+//!
+//! Vector search has no embedded case: the embedded store does not embed new
+//! content yet. Nothing enqueues `@vectorize` work for its writes at the pinned
+//! rhypedb rev (`Database::attach_vectorizer`, rhypedb#69), and enqueueing in
+//! the adapter must wait until it can tell whether an ONNX runtime is loadable
+//! without calling into ort, which deadlocks when it is not. Real vector search
+//! is covered against the server in `remote.rs`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -122,18 +129,4 @@ async fn page_parent_links() {
         links.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
         vec![parent]
     );
-}
-
-/// Embedded vector search embeds in process, which needs an ONNX runtime
-/// library: gated behind the explicit `embedded-onnx` feature, and FAILS (does
-/// not skip) when that feature is on and `ORT_DYLIB_PATH` is unset.
-#[cfg(feature = "embedded-onnx")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn vector_search() {
-    assert!(
-        std::env::var_os("ORT_DYLIB_PATH").is_some(),
-        "the embedded-onnx feature needs ORT_DYLIB_PATH pointing at libonnxruntime"
-    );
-    let (_dir, store) = open();
-    ferropress_store_conformance::cases::vector::single_writes_are_searchable(store.as_ref()).await;
 }
