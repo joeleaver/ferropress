@@ -15,7 +15,13 @@
 //! operation at the pinned rhypedb rev, the adapter returns an explicit
 //! `CoreError::Store` naming the gap rather than approximating:
 //!
-//!   * **`vector_search` with `restrict`** — no id-set form for `.similar`.
+//!   * **`vector_search` with `restrict`** — the query language can now
+//!     restrict `.similar` to an id set (`T.get_many([ids]).similar(..)`), but
+//!     the server sizes a restricted search differently from the embedded
+//!     `search_text` (it over-fetches `4k` candidates and widens `ef` to match),
+//!     so above the vectorizer's exact brute-force threshold the two can return
+//!     different hits. No caller restricts today; it stays refused rather than
+//!     adopted with that divergence.
 //!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
 //!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.
 //!   * **`Json(null)`** — the grammar's `null` is a field-level Null and a JSON

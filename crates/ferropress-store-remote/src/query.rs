@@ -220,12 +220,15 @@ pub(crate) fn filter(spec: &FilterSpec) -> Result<String> {
 /// keeps the pool at `k`, as the embedded `search_text(k, .., exact_rescore)`
 /// does); `false` sends an explicit `rerank: 0` so a server-wide
 /// `RHYPEDB_RERANK` default cannot switch it on. `ef` is always explicit.
-/// A `restrict` set has no query-language form and is refused.
+/// A `restrict` set is refused: `T.get_many([ids]).similar(..)` would express
+/// it, but the server sizes a restricted search differently from the embedded
+/// `search_text` (see the crate docs).
 pub(crate) fn similar(q: &VectorQuery) -> Result<String> {
     if q.restrict.is_some() {
         return Err(CoreError::Store(
-            "vector_search with `restrict` is not supported on a remote store: rhypedb's query \
-             language has no id-set restriction for `.similar`"
+            "vector_search with `restrict` is not supported on a remote store: rhypedb-server \
+             sizes a restricted `.similar` differently from the embedded search, so the two \
+             stores could return different hits"
                 .to_owned(),
         ));
     }

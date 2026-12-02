@@ -79,8 +79,8 @@ async fn plugin_writes_carry_their_origin() {
     origin::plugin_writes_carry_their_origin(store).await;
 }
 
-/// `restrict` has no query-language form: an explicit error, never a silently
-/// unrestricted search.
+/// `restrict` is refused (see the store-remote crate docs): an explicit error,
+/// never a silently unrestricted or differently sized search.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn vector_search_with_restrict_is_refused() {
     let server = RhypedbServer::start();
