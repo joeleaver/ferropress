@@ -10,10 +10,17 @@
 //! `vector_search` embeds the query text with the same model that vectorized the
 //! content (`all-MiniLM-L6-v2`, 384-dim). rhypedb-engine is built `onnx-dynamic`,
 //! so the ONNX Runtime shared library is **dlopen-ed at runtime** via the
-//! `ORT_DYLIB_PATH` environment variable, and the content must already be embedded
-//! (the embed worker runs in the background after a write). Where the model is not
-//! reachable the store returns an error, which surfaces here as a logged 500 — the
-//! endpoint is wired and correct, but real results require the model at runtime.
+//! `ORT_DYLIB_PATH` environment variable, and the content must already be embedded.
+//! Where the model is not reachable the store returns an error, which surfaces here
+//! as a logged 500 — the endpoint is wired and correct, but real results require
+//! the model at runtime.
+//!
+//! Which content is embedded depends on the store. A remote `rhypedb-server` embeds
+//! each object created or updated through it, in the background after the write
+//! (not yet objects from `create_batch`: rhypedb#64). The **embedded store embeds
+//! nothing that is written through it** (a known bug, fixed separately; see
+//! `ferropress-store-embedded`'s crate docs), so on it this endpoint finds no new
+//! content.
 //! The handler's mapping / ranking / publish-gating logic is exercised in tests
 //! with a store double, independent of ONNX.
 
