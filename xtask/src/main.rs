@@ -24,6 +24,9 @@
 //!     project's dir, given as an argument or via `FERROPRESS_EXTERNAL_THEME_DIR`. Core
 //!     carries no dependency on, or knowledge of, any particular consumer theme — this is for
 //!     a theme author to run against their OWN project (locally, or in their own CI).
+//!   * `rhypedb-server` — install `rhypedb-server` at the workspace's pinned
+//!     rhypedb rev into `target/rhypedb-server/` for the remote-store
+//!     conformance suite (see [`rhypedb_server`]).
 //!   * `no-consumer-names-lint` — self-enforcing guard: fails if any tracked file in this
 //!     repo mentions a banned consumer-project name (see [`BANNED_CONSUMER_NAMES`]). Core is
 //!     a published, general-purpose CMS; a private consumer project's name must never leak
@@ -37,11 +40,14 @@
 //! cargo run --manifest-path xtask/Cargo.toml -- build-admin
 //! cargo run --manifest-path xtask/Cargo.toml -- theme-contract-check
 //! cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
+//! cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server
 //! ```
 //!
 //! The lint uses `cargo metadata --no-deps` so it is fast and offline — it reads
 //! the *declared* dependencies of each workspace member without resolving or
 //! fetching the (git) upstreams it is auditing.
+
+mod rhypedb_server;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -97,9 +103,11 @@ fn main() -> Result<()> {
         Some("build-plugins") => build_plugins(),
         Some("theme-contract-check") => run_theme_contract_check(args.next()),
         Some("no-consumer-names-lint") => no_consumer_names_lint(),
+        Some("rhypedb-server") => rhypedb_server::install(),
         Some(other) => bail!(
             "unknown xtask subcommand {other:?} (expected `dep-graph`, `build-islands`, \
-             `build-admin`, `build-plugins`, `theme-contract-check`, or `no-consumer-names-lint`)"
+             `build-admin`, `build-plugins`, `theme-contract-check`, `no-consumer-names-lint`, \
+             or `rhypedb-server`)"
         ),
     }
 }
