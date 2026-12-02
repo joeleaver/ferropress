@@ -2,7 +2,8 @@
 //!
 //! This is the ONLY place concrete adapters are selected and injected into the
 //! ports (invariant #6). It boots, in one owned process:
-//!   * the embedded rhypedb store (`EmbeddedStore` -> `RhypeStore`),
+//!   * the rhypedb store (`EmbeddedStore`, or `RemoteStore` only when
+//!     explicitly configured -> `RhypeStore`; see [`store_select`]),
 //!   * the local-FS blob store (`LocalFsBlobStore` -> `BlobStore`),
 //!   * the env/dotenv secret store (`EnvSecretStore` -> `SecretStore`),
 //!   * the tokio-cron scheduler (`TokioCronScheduler` -> `Scheduler`),
@@ -14,24 +15,22 @@
 //! HTTP / serve / render / plugin host / DB engine are OWNED in process — not
 //! behind a port. Only the five data/edge ports above are injected.
 
+mod commands;
 mod config;
+mod store_select;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use uuid::Uuid;
 
-use ferropress_auth::{SigningKey, hash_password};
+use ferropress_auth::SigningKey;
 use ferropress_core::ports::{BlobStore, CertSource, Scheduler, SecretRef, SecretStore};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value, now_millis};
-use ferropress_core::{
-    Block, BlockKind, BlockTree, ContentReader, ContentWriter, InlineRun, POST_TYPE,
-    PluginSettingsReader, Status, USER_TYPE,
-};
 
+use crate::commands::{create_post_cmd, create_user_cmd};
+use crate::config::{Cli, Command, ServerConfig, TlsMode};
+use crate::store_select::{seed_on_start, select_store, with_plugin_capabilities};
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_cert_acme::{AcmeCertSource, AcmeConfig};
 use ferropress_http::{AdminConfig, AppState};
@@ -44,9 +43,6 @@ use ferropress_serve::{
     load_author_directory, load_content_index, load_menus, load_redirects, load_site_settings,
     load_taxonomies,
 };
-use ferropress_store_embedded::EmbeddedStore;
-
-use crate::config::{Cli, Command, CreateUserArgs, PostArgs, ServerConfig, TlsMode};
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
 /// admin API is disabled (a public-only deployment).
@@ -79,18 +75,16 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     let blobs = select_blob_store(&cfg);
     let scheduler = select_scheduler();
     let certs = select_cert_source(&cfg);
-    // The concrete store backs THREE ports. Coerce it to the synchronous
-    // `content:read` and `content:write` capabilities while it is still concrete,
-    // then re-bind `store` to the async data port the rest of the wiring uses.
-    // (`store.clone()` coerces on the result; `Arc::clone(&store)` would force
-    // `T = dyn …` and not unsize.)
-    let store = select_store(&cfg)?;
-    let content_reader: Arc<dyn ContentReader> = store.clone();
-    let content_writer: Arc<dyn ContentWriter> = store.clone();
-    // The same concrete store also backs the synchronous `plugin_settings` capability
-    // (a plugin reads its OWN config via `fp_get_setting`).
-    let plugin_settings_reader: Arc<dyn PluginSettingsReader> = store.clone();
-    let store: Arc<dyn RhypeStore> = store;
+    // The store (embedded by default; remote only when explicitly configured)
+    // backs FOUR ports: the async data port the rest of the wiring uses, and the
+    // plugin host's synchronous `content:read`, `content:write` and
+    // `plugin_settings` capabilities (wired into the host below).
+    let selected = select_store(&cfg.store).await?;
+    let store: Arc<dyn RhypeStore> = Arc::clone(&selected.store);
+
+    // Seed the default taxonomies on every start, on either backend. Idempotent:
+    // an existing default is left untouched.
+    seed_on_start(store.as_ref()).await?;
 
     // Backfill every page's materialized `path` scalar from its parent chain BEFORE the
     // read path + regen loop go live — the nested-permalink resolver keys pages on `path`,
@@ -188,19 +182,19 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // the regen loop (`ServeEngine`) — so a plugin-rendered block is byte-for-byte
     // identical whichever path produced the page. (`Arc<PluginHost>` coerces to
     // `Arc<dyn CustomBlockRenderer>` at each call site.)
-    // The same concrete store backs the synchronous `content:read` capability a
-    // plugin granted `read_store` reaches via `fp_lookup_slug`, AND the
-    // `content:write` capability a plugin granted `write_store` reaches via
-    // `fp_create_page_stub` / `fp_set_meta`. content:write is safe to wire here
-    // because every plugin write is stamped with PLUGIN_ORIGIN and the action-hook
-    // bridge (spawned below) subscribes with `exclude_origin = PLUGIN_ORIGIN`, so a
-    // plugin's own writes never re-trigger an action (the feed-loop guard); the
-    // regen loop stays unfiltered and still prerenders them. Deny-by-default is
-    // structural: an ungranted plugin never gets the host functions.
-    let mut plugins = PluginHost::new()
-        .with_content_reader(content_reader)
-        .with_content_writer(content_writer)
-        .with_plugin_settings(plugin_settings_reader);
+    // The selected store backs the synchronous `content:read` capability a
+    // plugin granted `read_store` reaches via `fp_lookup_slug`, `plugin_settings`
+    // (`fp_get_setting`), AND the `content:write` capability a plugin granted
+    // `write_store` reaches via `fp_create_page_stub` / `fp_set_meta`. On the
+    // embedded store content:write is safe to wire because every plugin write is
+    // stamped with PLUGIN_ORIGIN and the action-hook bridge (spawned below)
+    // subscribes with `exclude_origin = PLUGIN_ORIGIN`, so a plugin's own writes
+    // never re-trigger an action (the feed-loop guard); the regen loop stays
+    // unfiltered and still prerenders them. The remote store cannot stamp an
+    // origin, so there a content:write plugin is refused at load, by name.
+    // Deny-by-default is structural: an ungranted plugin never gets the host
+    // functions.
+    let mut plugins = with_plugin_capabilities(PluginHost::new(), &selected);
     plugins
         .load_dir(&cfg.plugins_dir)
         .context("loading plugins")?;
@@ -253,15 +247,23 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // constructed. (`serve` is spawned below; `plugins` is now injected.)
     let _ = (&scheduler, &certs);
 
-    // 3. Spawn the static-first regeneration loop as a background task BEFORE the
-    //    HTTP server boots. It subscribes to the change feed and write-throughs /
+    // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.
+    //    `start_regen` subscribes to the change feed FIRST, then reloads every
+    //    live handle seeded above and drops the prerender cache a previous run
+    //    left behind, and is awaited here. So no write is lost between the boot
+    //    loads above and the subscription, and none made while this instance
+    //    was down (another server on a shared remote store, an offline command)
+    //    is served stale from the old cache. The loop then write-throughs /
     //    evicts the prerender cache as content changes; the HTTP read path
-    //    (`serve_path`) serves from that cache and renders-on-miss. `regen_loop`
-    //    borrows `&self`, so move `serve` into the task and own it there.
+    //    (`serve_path`) serves from that cache and renders-on-miss.
     let serve = Arc::new(serve);
+    let feed = serve
+        .start_regen()
+        .await
+        .context("subscribing the regen loop and reloading live state")?;
     let regen = Arc::clone(&serve);
     tokio::spawn(async move {
-        if let Err(e) = regen.regen_loop().await {
+        if let Err(e) = regen.run_regen(feed).await {
             tracing::error!(error = %e, "regen loop exited");
         }
     });
@@ -309,129 +311,6 @@ async fn select_admin_config(
     }))
 }
 
-/// The `create-user` subcommand: seed a user (username + Argon2-hashed password +
-/// role) into the embedded store, then exit — so someone can sign in to the admin.
-async fn create_user_cmd(args: CreateUserArgs) -> Result<()> {
-    // Validate the role up front (a clear message beats a store-side failure). The
-    // snake_case strings mirror `Role`'s serde representation.
-    let role = args.role.to_ascii_lowercase();
-    if !matches!(
-        role.as_str(),
-        "subscriber" | "contributor" | "author" | "editor" | "administrator"
-    ) {
-        anyhow::bail!(
-            "invalid role {:?} (expected subscriber|contributor|author|editor|administrator)",
-            args.role
-        );
-    }
-
-    let store: Arc<dyn RhypeStore> = Arc::new(
-        EmbeddedStore::open(&args.data_dir)
-            .with_context(|| format!("opening embedded store at {}", args.data_dir.display()))?,
-    );
-
-    // Friendly duplicate check (slug is @unique, so the engine would reject it too).
-    let taken = !store
-        .filter(ferropress_core::query::FilterSpec {
-            type_name: TypeName::from(USER_TYPE),
-            field: "slug".to_owned(),
-            op: ferropress_core::query::Compare::Eq,
-            value: Value::String(args.username.clone()),
-            limit: Some(1),
-        })
-        .await
-        .context("checking for an existing username")?
-        .is_empty();
-    if taken {
-        anyhow::bail!("username {:?} already exists", args.username);
-    }
-
-    let hash =
-        hash_password(&args.password).map_err(|e| anyhow::anyhow!("hashing password: {e}"))?;
-    let display_name = args.display_name.unwrap_or_else(|| args.username.clone());
-    let email = args
-        .email
-        .unwrap_or_else(|| format!("{}@localhost", args.username));
-
-    let mut fields: FieldMap = HashMap::new();
-    fields.insert("slug".to_owned(), Value::String(args.username.clone()));
-    fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
-    fields.insert("email".to_owned(), Value::String(email));
-    fields.insert("display_name".to_owned(), Value::String(display_name));
-    fields.insert("role".to_owned(), Value::String(role.clone()));
-    fields.insert("password_hash".to_owned(), Value::String(hash));
-    fields.insert("created_at".to_owned(), Value::DateTime(now_millis()));
-
-    let id = store
-        .create(&TypeName::from(USER_TYPE), fields)
-        .await
-        .context("creating the user")?;
-    println!(
-        "created user id={} username={} role={role}",
-        id.0, args.username
-    );
-    Ok(())
-}
-
-/// The `post` subcommand: create a published post in the embedded store, then
-/// exit. Opens the SAME data dir the server reads, so a later `serve` (or a
-/// running server's render-on-demand) picks the post up at `/<slug>`.
-async fn create_post_cmd(args: PostArgs) -> Result<()> {
-    let store: Arc<dyn RhypeStore> = Arc::new(
-        EmbeddedStore::open(&args.data_dir)
-            .with_context(|| format!("opening embedded store at {}", args.data_dir.display()))?,
-    );
-    let id = create_post(&store, &args.slug, &args.title, &args.body).await?;
-    println!("created post id={} at /{}", id.0, args.slug);
-    Ok(())
-}
-
-/// Build a one-paragraph published post and insert it through the store port.
-/// Stamps the same full field set the admin `create` handler does — `uuid`,
-/// derived `plaintext` (the `@vectorize` source), `created_at`/`updated_at` — so a
-/// CLI-seeded post is indistinguishable from an editor-authored one. A CLI post has
-/// no `author` (there is no authenticated user on this path); that relation is set
-/// only through the admin API.
-async fn create_post(
-    store: &Arc<dyn RhypeStore>,
-    slug: &str,
-    title: &str,
-    body: &str,
-) -> Result<ObjectId> {
-    let tree = BlockTree::from_blocks(vec![Block {
-        uid: Uuid::now_v7().to_string(),
-        kind: BlockKind::Paragraph {
-            runs: vec![InlineRun {
-                text: body.to_owned(),
-                marks: Vec::new(),
-                href: None,
-            }],
-        },
-        children: Vec::new(),
-    }]);
-    let block_tree = tree.to_json_value().context("serializing the block tree")?;
-
-    let now = now_millis();
-    let mut fields: FieldMap = HashMap::new();
-    fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
-    fields.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    fields.insert(
-        "status".to_owned(),
-        Value::String(Status::Published.as_str().to_owned()),
-    );
-    fields.insert("title".to_owned(), Value::String(title.to_owned()));
-    fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
-    fields.insert("block_tree".to_owned(), Value::Json(block_tree));
-    fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
-    fields.insert("created_at".to_owned(), Value::DateTime(now));
-    fields.insert("updated_at".to_owned(), Value::DateTime(now));
-
-    store
-        .create(&TypeName::from(POST_TYPE), fields)
-        .await
-        .context("creating the post")
-}
-
 /// Select the `SecretStore` adapter: dotenv-seeded env when an env file is
 /// configured, otherwise plain process env.
 fn select_secret_store(cfg: &ServerConfig) -> Result<Arc<dyn SecretStore>> {
@@ -465,15 +344,4 @@ fn select_cert_source(cfg: &ServerConfig) -> Arc<dyn CertSource> {
         }),
     };
     Arc::new(source)
-}
-
-/// Select the embedded rhypedb store (the only adapter today). Returns the
-/// CONCRETE `Arc<EmbeddedStore>` — not a trait object — because it backs two ports:
-/// it coerces to `Arc<dyn RhypeStore>` for the async data path AND to
-/// `Arc<dyn ContentReader>` for the plugin host's synchronous `content:read`
-/// capability. Opening runs the additive schema reconcile.
-fn select_store(cfg: &ServerConfig) -> Result<Arc<EmbeddedStore>> {
-    let store = EmbeddedStore::open(&cfg.data_dir)
-        .with_context(|| format!("opening embedded store at {}", cfg.data_dir.display()))?;
-    Ok(Arc::new(store))
 }

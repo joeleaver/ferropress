@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use ferropress_core::hook::{HookDispatcher, HookEvent, HookKind};
 use ferropress_core::plugin_caps::PLUGIN_ORIGIN;
-use ferropress_core::query::{Change, ChangeKind, SubscribeFilter};
+use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
 
 /// Bridges the committed-change feed into action-hook dispatches. One per server,
@@ -70,8 +70,19 @@ impl HookBridge {
             "hook bridge subscribed to the change feed (excluding plugin-origin writes)"
         );
 
-        while let Some(change) = stream.next().await {
-            self.dispatch_change(&change).await;
+        while let Some(item) = stream.next().await {
+            match item {
+                FeedEvent::Change(change) => self.dispatch_change(&change).await,
+                // Actions are after-the-fact notifications of individual writes; a
+                // change missed in a feed gap cannot be reconstructed from the store
+                // (the store holds state, not the write history), so the bridge can
+                // only make the loss visible. Plugins that keep derived state must
+                // not rely on seeing every action.
+                FeedEvent::Resync { reason } => tracing::warn!(
+                    %reason,
+                    "change feed gap: action hooks for writes inside the gap were not dispatched"
+                ),
+            }
         }
 
         tracing::info!("hook bridge change feed ended");

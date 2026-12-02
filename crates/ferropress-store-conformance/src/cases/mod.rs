@@ -1,0 +1,10 @@
+//! The shared cases. Each takes the store under test as a trait object (plus,
+//! for the plugin ports, the port) and asserts only the port contract, so the
+//! same function runs against both adapters.
+
+pub mod crud;
+pub mod feed;
+pub mod filter;
+pub mod links;
+pub mod ports;
+pub mod vector;

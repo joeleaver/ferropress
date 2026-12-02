@@ -1,0 +1,27 @@
+[package]
+name = "ferropress-store-conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "One RhypeStore conformance suite run against both rhypedb adapters (embedded, and remote against a real rhypedb-server child). Test support only."
+
+[lints]
+workspace = true
+
+[features]
+# Run the remote half: needs the rhypedb-server binary at the workspace's pinned
+# rev (`cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server`, or
+# FERROPRESS_RHYPEDB_SERVER_BIN). With the feature on, a missing binary FAILS
+# the suite; CI's remote-conformance job enables it.
+remote = []
+
+[dependencies]
+ferropress-core = { workspace = true }
+ferropress-schema-sdl = { workspace = true }
+ferropress-store-embedded = { workspace = true }
+ferropress-store-remote = { workspace = true }
+tokio = { workspace = true }
+futures-util = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }

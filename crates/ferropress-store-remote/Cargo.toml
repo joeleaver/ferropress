@@ -1,0 +1,32 @@
+[package]
+name = "ferropress-store-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The networked rhypedb adapter: implements the RhypeStore port (and the plugin sync ports) against a remote rhypedb-server over rhypedb-client."
+
+[lints]
+workspace = true
+
+[dependencies]
+ferropress-core = { workspace = true }
+ferropress-schema-sdl = { workspace = true }
+
+# rhypedb UPSTREAM (git, pinned rev via [workspace.dependencies]). The client
+# speaks the binary TCP protocol; wire supplies its Object/Value types (the
+# client does not re-export them). The dep-graph lint confines both to this crate.
+rhypedb-client = { workspace = true }
+rhypedb-wire = { workspace = true }
+
+async-trait = { workspace = true }
+tokio = { workspace = true }
+futures-core = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+tracing = { workspace = true }
+# A random token names each change feed's heartbeat row (the canary).
+uuid = { workspace = true }
+# The binary protocol has no schema request; the schema check (at connect, and
+# after a reconnect) reads the server's HTTP `GET /schema` (an explicitly
+# configured address). Blocking, so the sync plugin ports can run it in place.
+ureq = { workspace = true }

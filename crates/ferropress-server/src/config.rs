@@ -7,6 +7,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
@@ -17,6 +18,121 @@ pub enum TlsMode {
     Proxy,
     /// Terminate TLS in-process via embedded ACME (rustls-acme).
     Acme,
+}
+
+/// Which rhypedb adapter backs the content store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum StoreBackend {
+    /// The in-process engine over a local data dir (the default).
+    Embedded,
+    /// A `rhypedb-server` reached over the network. Chosen only explicitly,
+    /// never as a fallback; needs `--rhypedb-addr` and `--rhypedb-http`.
+    Remote,
+}
+
+/// Store selection, shared by every subcommand that opens the store.
+#[derive(Debug, Clone, Args)]
+pub struct StoreArgs {
+    /// Store backend: `embedded` (default) or `remote`.
+    #[arg(long = "store", env = "FERROPRESS_STORE", value_enum, default_value_t = StoreBackend::Embedded)]
+    pub backend: StoreBackend,
+
+    /// Directory holding the embedded rhypedb database (embedded backend; must
+    /// match across the server and the admin subcommands).
+    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
+    pub data_dir: PathBuf,
+
+    /// The rhypedb server's binary TCP address, `host:port` (remote backend
+    /// only; required there). The env name is the one jkbase injects into the
+    /// apps it hosts, so it may be set while the backend is embedded: it is
+    /// then unused (and logged as such), never a reason to switch backends.
+    #[arg(long, env = "JKBASE_DB_TCP_ADDR")]
+    pub rhypedb_addr: Option<String>,
+
+    /// The rhypedb server's HTTP base URL, e.g. `http://db.internal:7000`, used
+    /// to verify its schema at connect and after every reconnect (remote
+    /// backend only; required there). It must reach the SAME server process as
+    /// `--rhypedb-addr`: the binary protocol cannot identify its server, so the
+    /// check trusts that pairing. Injected by jkbase like `JKBASE_DB_TCP_ADDR`,
+    /// and likewise unused unless the backend is explicitly `remote`.
+    #[arg(long, env = "JKBASE_DB_HTTP_URL")]
+    pub rhypedb_http: Option<String>,
+
+    /// Seconds between the remote change feed's canary rounds (remote backend
+    /// only): each writes a heartbeat that must come back on the feed's own
+    /// subscription, proving it still delivers. Keep it below the idle timeout
+    /// of every NAT or load balancer between this server and rhypedb (an AWS
+    /// NLB drops idle flows after 350s); the heartbeat is what keeps the
+    /// subscription's flow from idling.
+    #[arg(
+        long,
+        env = "FERROPRESS_RHYPEDB_FEED_CANARY_SECS",
+        default_value_t = 60
+    )]
+    pub rhypedb_feed_canary_secs: u64,
+}
+
+/// A validated store choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreSelection {
+    /// Open the embedded engine at this data dir.
+    Embedded { data_dir: PathBuf },
+    /// Connect to the rhypedb server at `addr` (TCP) / `http` (HTTP base),
+    /// running each change feed's canary every `canary_interval`.
+    Remote {
+        addr: String,
+        http: String,
+        canary_interval: Duration,
+    },
+}
+
+impl StoreArgs {
+    /// Validate the combination. The remote backend is chosen only by
+    /// `--store remote` (FERROPRESS_STORE=remote) and then needs both
+    /// addresses. With the embedded backend the addresses are ignored: jkbase
+    /// injects them into every app it hosts, so their presence alone must not
+    /// change (or fail) the store choice. See [`Self::unused_remote_addresses`].
+    pub fn selection(&self) -> Result<StoreSelection, String> {
+        match self.backend {
+            StoreBackend::Embedded => Ok(StoreSelection::Embedded {
+                data_dir: self.data_dir.clone(),
+            }),
+            StoreBackend::Remote => {
+                let need = |v: &Option<String>, flag: &str, env: &str| {
+                    v.clone()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| format!("`--store remote` needs {flag} ({env})"))
+                };
+                if self.rhypedb_feed_canary_secs == 0 {
+                    return Err(
+                        "--rhypedb-feed-canary-secs (FERROPRESS_RHYPEDB_FEED_CANARY_SECS) \
+                         must be at least 1"
+                            .to_owned(),
+                    );
+                }
+                Ok(StoreSelection::Remote {
+                    addr: need(&self.rhypedb_addr, "--rhypedb-addr", "JKBASE_DB_TCP_ADDR")?,
+                    http: need(&self.rhypedb_http, "--rhypedb-http", "JKBASE_DB_HTTP_URL")?,
+                    canary_interval: Duration::from_secs(self.rhypedb_feed_canary_secs),
+                })
+            }
+        }
+    }
+
+    /// The remote addresses that are set but unused because the backend is
+    /// embedded (so the caller can say so instead of ignoring them silently).
+    pub fn unused_remote_addresses(&self) -> Vec<&'static str> {
+        if self.backend == StoreBackend::Remote {
+            return Vec::new();
+        }
+        [
+            ("--rhypedb-addr (JKBASE_DB_TCP_ADDR)", &self.rhypedb_addr),
+            ("--rhypedb-http (JKBASE_DB_HTTP_URL)", &self.rhypedb_http),
+        ]
+        .into_iter()
+        .filter_map(|(name, v)| v.as_ref().map(|_| name))
+        .collect()
+    }
 }
 
 /// Top-level CLI: the `serve` and `post` subcommands.
@@ -42,9 +158,9 @@ pub enum Command {
 /// Arguments for `create-user`: seed a user with a password + role.
 #[derive(Debug, Args)]
 pub struct CreateUserArgs {
-    /// Directory holding the embedded rhypedb database (must match the server's).
-    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
-    pub data_dir: PathBuf,
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
 
     /// Login username (the unique `slug`).
     #[arg(long)]
@@ -70,9 +186,9 @@ pub struct CreateUserArgs {
 /// Arguments for `post`: create a published post from the command line.
 #[derive(Debug, Args)]
 pub struct PostArgs {
-    /// Directory holding the embedded rhypedb database (must match the server's).
-    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
-    pub data_dir: PathBuf,
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
 
     /// URL slug — the post is served at `/<slug>`.
     #[arg(long)]
@@ -91,9 +207,9 @@ pub struct PostArgs {
 /// and parameterize adapters.
 #[derive(Debug, Clone, Args)]
 pub struct ServerConfig {
-    /// Directory holding the embedded rhypedb database.
-    #[arg(long, env = "FERROPRESS_DATA_DIR", default_value = "./data/db")]
-    pub data_dir: PathBuf,
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
 
     /// Directory holding blobs: media originals + prerendered HTML output.
     #[arg(long, env = "FERROPRESS_BLOB_DIR", default_value = "./data/blobs")]
@@ -170,4 +286,124 @@ pub struct ServerConfig {
     /// Admin session lifetime, in hours (cookie Max-Age + token expiry).
     #[arg(long, env = "FERROPRESS_ADMIN_SESSION_HOURS", default_value_t = 168)]
     pub admin_session_hours: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store_args(args: &[&str]) -> StoreArgs {
+        let mut argv = vec![
+            "ferropress-server",
+            "post",
+            "--slug",
+            "s",
+            "--title",
+            "t",
+            "--body",
+            "b",
+        ];
+        argv.extend_from_slice(args);
+        match Cli::try_parse_from(argv).expect("parses").command {
+            Command::Post(p) => p.store,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn embedded_is_the_default() {
+        assert_eq!(
+            store_args(&["--data-dir", "/d"]).selection(),
+            Ok(StoreSelection::Embedded {
+                data_dir: PathBuf::from("/d")
+            })
+        );
+    }
+
+    #[test]
+    fn remote_needs_both_addresses() {
+        let err = store_args(&["--store", "remote", "--rhypedb-addr", "db:7001"])
+            .selection()
+            .expect_err("http missing");
+        assert!(err.contains("--rhypedb-http"), "{err}");
+        let err = store_args(&["--store", "remote", "--rhypedb-http", "http://db:7000"])
+            .selection()
+            .expect_err("addr missing");
+        assert!(err.contains("--rhypedb-addr"), "{err}");
+        assert_eq!(
+            store_args(&[
+                "--store",
+                "remote",
+                "--rhypedb-addr",
+                "db:7001",
+                "--rhypedb-http",
+                "http://db:7000"
+            ])
+            .selection(),
+            Ok(StoreSelection::Remote {
+                addr: "db:7001".to_owned(),
+                http: "http://db:7000".to_owned(),
+                canary_interval: Duration::from_secs(60),
+            })
+        );
+    }
+
+    #[test]
+    fn the_feed_canary_interval_is_configurable_and_never_zero() {
+        let remote = |secs: &str| {
+            store_args(&[
+                "--store",
+                "remote",
+                "--rhypedb-addr",
+                "db:7001",
+                "--rhypedb-http",
+                "http://db:7000",
+                "--rhypedb-feed-canary-secs",
+                secs,
+            ])
+            .selection()
+        };
+        assert!(matches!(
+            remote("30"),
+            Ok(StoreSelection::Remote { canary_interval, .. })
+                if canary_interval == Duration::from_secs(30)
+        ));
+        let err = remote("0").expect_err("a zero interval is refused");
+        assert!(err.contains("--rhypedb-feed-canary-secs"), "{err}");
+    }
+
+    #[test]
+    fn addresses_alone_never_switch_the_backend() {
+        let args = store_args(&[
+            "--data-dir",
+            "/d",
+            "--rhypedb-addr",
+            "127.0.0.1:4201",
+            "--rhypedb-http",
+            "http://127.0.0.1:4200",
+        ]);
+        assert_eq!(
+            args.selection(),
+            Ok(StoreSelection::Embedded {
+                data_dir: PathBuf::from("/d")
+            })
+        );
+        assert_eq!(args.unused_remote_addresses().len(), 2);
+        assert!(store_args(&[]).unused_remote_addresses().is_empty());
+    }
+
+    #[test]
+    fn the_jkbase_injected_env_names_are_the_address_env() {
+        let names = |id: &str| {
+            use clap::CommandFactory;
+            let cmd = Cli::command();
+            let post = cmd.find_subcommand("post").expect("post").clone();
+            post.get_arguments()
+                .find(|a| a.get_id() == id)
+                .and_then(|a| a.get_env())
+                .map(|e| e.to_string_lossy().into_owned())
+        };
+        assert_eq!(names("rhypedb_addr").as_deref(), Some("JKBASE_DB_TCP_ADDR"));
+        assert_eq!(names("rhypedb_http").as_deref(), Some("JKBASE_DB_HTTP_URL"));
+    }
 }

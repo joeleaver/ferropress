@@ -27,7 +27,9 @@ use rhypedb_engine::database::Database;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use ferropress_core::error::{CoreError, Result as CoreResult};
-use ferropress_core::query::{Change, Edge, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::query::{
+    Change, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
+};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
@@ -406,7 +408,10 @@ impl RhypeStore for EmbeddedStore {
             .collect())
     }
 
-    async fn subscribe(&self, filter: SubscribeFilter) -> CoreResult<BoxStream<'static, Change>> {
+    async fn subscribe(
+        &self,
+        filter: SubscribeFilter,
+    ) -> CoreResult<BoxStream<'static, FeedEvent>> {
         // Register with the engine's synchronous hub. `sub_id` is the explicit
         // unsubscribe handle, used by the drop guard below for deterministic
         // teardown.
@@ -467,11 +472,15 @@ impl Drop for SubscriptionStream {
 }
 
 impl Stream for SubscriptionStream {
-    type Item = Change;
+    type Item = FeedEvent;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         // `inner` is `Unpin` (so is the whole struct), so we can project safely.
-        Pin::new(&mut self.get_mut().inner).poll_next(cx)
+        // The in-process feed is lossless, so every item is a `Change` (this
+        // adapter never yields `FeedEvent::Resync`).
+        Pin::new(&mut self.get_mut().inner)
+            .poll_next(cx)
+            .map(|item| item.map(FeedEvent::Change))
     }
 }
 

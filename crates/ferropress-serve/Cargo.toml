@@ -20,6 +20,12 @@ ferropress-render-form = { workspace = true }
 # The change stream is awaited via tokio-stream's StreamExt; tokio drives the loop.
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
+# `RegenFeed` holds the store's subscription stream (`RhypeStore::subscribe`'s
+# `BoxStream`) between `start_regen` and `run_regen`.
+futures-core = { workspace = true }
+# `now_or_never`: the regen loop takes the feed's already-queued events
+# without waiting, to fold queued gap reports into one rebuild.
+futures-util = { workspace = true }
 # Public-theme date formatting (site.date_format / site.timezone): stored dates
 # are epoch millis, formatted live at request time. `time` for the calendar math,
 # `time-tz` for DST-correct named-zone resolution.
@@ -50,3 +56,4 @@ ferropress-blob-localfs = { workspace = true }
 tempfile = { workspace = true }
 # Assert the composed RSS/Atom feeds are well-formed XML (parse or fail the test).
 roxmltree = { workspace = true }
+async-trait = { workspace = true }

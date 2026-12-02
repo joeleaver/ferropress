@@ -30,6 +30,7 @@ pub mod ports;
 pub mod query;
 pub mod role;
 pub mod sanitize;
+pub mod seed;
 pub mod seo;
 pub mod status;
 pub mod store;
@@ -47,7 +48,8 @@ pub use ports::{
     SecretRef, SecretStore,
 };
 pub use query::{
-    Change, ChangeKind, Compare, Edge, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
+    Change, ChangeKind, Compare, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter,
+    VectorQuery,
 };
 pub use role::{Capability, Role};
 pub use sanitize::{SANDBOX_TOKENS, sanitize_widget_html};
