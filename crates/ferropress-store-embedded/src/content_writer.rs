@@ -30,7 +30,7 @@ use ferropress_core::query::Compare;
 use ferropress_core::value::{FieldMap, Value, now_millis};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, Status};
 
-use crate::{AdapterError, EmbeddedStore, convert};
+use crate::{AdapterError, EmbeddedStore, convert, vectorize};
 
 impl ContentWriter for EmbeddedStore {
     fn create_page_stub(&self, slug: &str, title: &str) -> CoreResult<u64> {
@@ -82,6 +82,7 @@ impl ContentWriter for EmbeddedStore {
                 Some(PLUGIN_ORIGIN),
             )
             .map_err(AdapterError::from)?;
+        vectorize::enqueue_written(self.db(), self.vectorizer(), PAGE_TYPE, &[obj.id]);
         Ok(obj.id)
     }
 
@@ -150,6 +151,7 @@ impl ContentWriter for EmbeddedStore {
                 Some(PLUGIN_ORIGIN),
             )
             .map_err(AdapterError::from)?;
+        vectorize::enqueue_written(self.db(), self.vectorizer(), type_name, &[id]);
         Ok(())
     }
 }

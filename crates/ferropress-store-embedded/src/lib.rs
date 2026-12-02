@@ -24,6 +24,7 @@ mod convert;
 mod error;
 mod plugin_settings;
 mod store_impl;
+mod vectorize;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -56,6 +57,16 @@ impl EmbeddedStore {
     /// open with `sync_on_commit` on, then build the vectorizer from the DB's
     /// catalog id maps and start the embed worker.
     pub fn open(data_dir: impl AsRef<Path>) -> CoreResult<Self> {
+        Self::open_with_embed_workers(data_dir, 1)
+    }
+
+    /// [`open`](Self::open) with `embed_workers` embed-worker threads. `0` starts
+    /// none, so the vectorize queue is never drained — tests use that to observe
+    /// exactly which writes enqueue jobs.
+    pub(crate) fn open_with_embed_workers(
+        data_dir: impl AsRef<Path>,
+        embed_workers: usize,
+    ) -> CoreResult<Self> {
         // 1. Parse + validate the canonical schema (parse error -> Core error).
         let schema = ferropress_schema_sdl::parsed_schema().map_err(AdapterError::from)?;
 
@@ -115,7 +126,9 @@ impl EmbeddedStore {
             )
             .map_err(AdapterError::from)?,
         );
-        vectorizer.start_worker(1);
+        if embed_workers > 0 {
+            vectorizer.start_worker(embed_workers);
+        }
 
         Ok(Self {
             db,
