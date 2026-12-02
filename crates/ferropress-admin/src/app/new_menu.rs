@@ -5,7 +5,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{MenuCtx, api, focus_field, open_menu_editor};
+use super::{MenuCtx, api, open_menu_editor, select_field};
 
 /// The name field's element id, so opening can move the keyboard into it.
 const NAME_FIELD_ID: &str = "fp-new-menu-name";
@@ -39,7 +39,7 @@ pub(super) fn new_menu_button(menu: MenuCtx) -> NodeHandle {
         name.set(DEFAULT_NAME.to_owned());
         error.set(String::new());
         open.set(true);
-        focus_field(NAME_FIELD_ID);
+        select_field(NAME_FIELD_ID);
     };
     let create = move || {
         if creating.get() {

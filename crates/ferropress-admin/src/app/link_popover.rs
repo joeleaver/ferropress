@@ -12,7 +12,7 @@ use rinch::prelude::*;
 use rinch_editor_core::Selection;
 use rinch_web::EditorHandle;
 
-use super::focus_field;
+use super::select_field;
 
 /// The URL field's element id, so opening can move the keyboard into it.
 const HREF_FIELD_ID: &str = "fp-link-href";
@@ -94,7 +94,7 @@ pub(super) fn link_popover(
         error.set(String::new());
         target.set(Some(range));
         open.set(true);
-        focus_field(HREF_FIELD_ID);
+        select_field(HREF_FIELD_ID);
     };
     let apply = move || {
         let Some(range) = target.get() else {

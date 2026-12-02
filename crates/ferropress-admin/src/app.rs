@@ -6714,6 +6714,24 @@ fn focus_first_modal_input() {
     });
 }
 
+/// Focus a prefilled text field by id and select its text, on the next tick (as
+/// [`focus_field`]), so typing replaces the suggestion rather than appending to it —
+/// the way the browser's own `prompt()` dialog presented a default value.
+fn select_field(id: &str) {
+    use wasm_bindgen::JsCast;
+    let id = id.to_owned();
+    spawn_local(async move {
+        TimeoutFuture::new(0).await;
+        if let Some(doc) = web_sys::window().and_then(|w| w.document())
+            && let Some(el) = doc.get_element_by_id(&id)
+            && let Ok(input) = el.dyn_into::<web_sys::HtmlInputElement>()
+        {
+            let _ = input.focus();
+            input.select();
+        }
+    });
+}
+
 /// Focus one element by id, on the next tick (so a just-mounted/reactively-swapped
 /// element exists in the DOM first) — the Terms/TermEditor SF16 focus-management
 /// idiom: a returned list's heading (`tabindex="-1"`, a landmark rather than a
