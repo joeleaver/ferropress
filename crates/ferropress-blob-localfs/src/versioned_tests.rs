@@ -93,7 +93,7 @@ async fn a_plain_blob_is_a_cell_at_version_zero() {
 }
 
 #[tokio::test]
-async fn older_than_removes_older_cells_and_floors_the_subtree() {
+async fn older_than_hides_older_cells_and_floors_the_subtree() {
     let (_dir, store) = store();
     store
         .put_versioned(&key("t/a.html"), V1, bytes("a"))
@@ -113,7 +113,7 @@ async fn older_than_removes_older_cells_and_floors_the_subtree() {
         .await
         .unwrap();
     assert_eq!(floor, V2);
-    assert_eq!(read(&store, "t/a.html").await, None, "older cell removed");
+    assert_eq!(read(&store, "t/a.html").await, None, "older cell hidden");
     assert_eq!(
         read(&store, "t/x/b.html").await.as_deref(),
         Some("b"),
@@ -190,7 +190,7 @@ async fn a_write_refused_by_a_floor_removes_the_cell_it_could_not_replace() {
 }
 
 #[tokio::test]
-async fn everything_removes_every_cell_and_floors_above_all_of_them() {
+async fn everything_hides_every_cell_and_floors_above_all_of_them() {
     let (_dir, store) = store();
     store
         .put_versioned(&key("c/a.html"), CellVersion(40), bytes("a"))
@@ -329,4 +329,151 @@ async fn concurrent_writers_over_one_root_leave_the_newest_cell() {
         read(&store, "shared/page.html").await.as_deref(),
         Some("64")
     );
+}
+
+#[tokio::test]
+async fn hidden_cells_are_absent_to_every_read_until_compaction_removes_them() {
+    let (dir, store) = store();
+    for (k, v) in [("h/a.html", V1), ("h/x/b.html", V1), ("h/c.html", V3)] {
+        store.put_versioned(&key(k), v, bytes(k)).await.unwrap();
+    }
+    store
+        .invalidate_prefix(&key("h"), PrefixInvalidation::OlderThan(V2))
+        .await
+        .unwrap();
+
+    // The invalidation wrote one floor and touched no cell...
+    assert!(dir.path().join("h/a.html").exists());
+    // ...yet no read sees the cells below it.
+    assert!(!store.exists(&key("h/a.html")).await.unwrap());
+    assert_eq!(read(&store, "h/x/b.html").await, None);
+    assert_eq!(
+        store.list_prefix(&key("h")).await.unwrap(),
+        vec![key("h/c.html")]
+    );
+    assert_eq!(
+        store.list_prefix(&key("h/a.html")).await.unwrap(),
+        Vec::<BlobKey>::new(),
+        "a hidden leaf lists nothing"
+    );
+
+    // Compaction removes the hidden files and keeps the visible one.
+    store.compact_tombstones(&key("h")).await.unwrap();
+    assert!(!dir.path().join("h/a.html").exists());
+    assert!(!dir.path().join("h/x/b.html").exists());
+    assert_eq!(read(&store, "h/c.html").await.as_deref(), Some("h/c.html"));
+    // The floor outlives the cells it hid.
+    assert!(
+        !store
+            .put_versioned(&key("h/a.html"), V1, bytes("stale"))
+            .await
+            .unwrap()
+    );
+}
+
+/// A plain blob is a cell at version zero, so a plain `put` under an invalidated prefix
+/// is hidden like any cell below the floor.
+#[tokio::test]
+async fn a_plain_put_under_a_floor_reads_as_absent() {
+    let (_dir, store) = store();
+    store
+        .invalidate_prefix(&key("f"), PrefixInvalidation::OlderThan(V1))
+        .await
+        .unwrap();
+    store.put(&key("f/plain.bin"), b"p".to_vec()).await.unwrap();
+    assert_eq!(read(&store, "f/plain.bin").await, None);
+    store.put(&key("g/plain.bin"), b"p".to_vec()).await.unwrap();
+    assert_eq!(read(&store, "g/plain.bin").await.as_deref(), Some("p"));
+}
+
+/// A fill never waits behind an invalidation: while another holder (a thread standing in
+/// for a floor update in any process) has the floors lock, versioned writes and reads
+/// still complete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fills_and_reads_never_wait_on_the_floors_lock() {
+    let dir = TempDir::new().unwrap();
+    let floors_lock = dir
+        .path()
+        .join(crate::floors::META_DIR)
+        .join("floors.lock");
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        crate::fsio::locked(&floors_lock, || {
+            held_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+            Ok(())
+        })
+        .unwrap();
+    });
+    held_rx.recv().unwrap();
+
+    let store = LocalFsBlobStore::new(dir.path());
+    let fill = async {
+        assert!(
+            store
+                .put_versioned(&key("w/page.html"), V2, bytes("filled"))
+                .await
+                .unwrap()
+        );
+        read(&store, "w/page.html").await
+    };
+    let filled = tokio::time::timeout(std::time::Duration::from_secs(10), fill)
+        .await
+        .expect("a fill completes while the floors lock is held");
+    assert_eq!(filled.as_deref(), Some("filled"));
+
+    release_tx.send(()).unwrap();
+    holder.join().unwrap();
+}
+
+/// Writers and invalidations from separate store values (standing in for separate
+/// processes) race over one subtree. Whatever the interleaving, no cell below the final
+/// floor stays visible.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
+    let dir = TempDir::new().unwrap();
+    let mut tasks = Vec::new();
+    for writer in 0..4u128 {
+        let store = LocalFsBlobStore::new(dir.path());
+        tasks.push(tokio::spawn(async move {
+            for round in 0..40u128 {
+                let version = CellVersion(round * 4 + writer + 1);
+                let k = key(&format!("r/p{}.html", round % 5));
+                store
+                    .put_versioned(&k, version, bytes(&version.0.to_string()))
+                    .await
+                    .unwrap();
+            }
+        }));
+    }
+    let invalidator = LocalFsBlobStore::new(dir.path());
+    tasks.push(tokio::spawn(async move {
+        for round in 0..20u128 {
+            invalidator
+                .invalidate_prefix(
+                    &key("r"),
+                    PrefixInvalidation::OlderThan(CellVersion(round * 8)),
+                )
+                .await
+                .unwrap();
+        }
+    }));
+    for task in tasks {
+        task.await.unwrap();
+    }
+
+    let store = LocalFsBlobStore::new(dir.path());
+    let floor = store
+        .invalidate_prefix(&key("r"), PrefixInvalidation::OlderThan(CellVersion::ZERO))
+        .await
+        .unwrap();
+    assert_eq!(floor, CellVersion(19 * 8), "floors only rise");
+    for listed in store.list_prefix(&key("r")).await.unwrap() {
+        let version: u128 = read(&store, &listed.0).await.unwrap().parse().unwrap();
+        assert!(
+            CellVersion(version) >= floor,
+            "{listed:?} at {version} is visible below the floor {floor:?}"
+        );
+    }
 }

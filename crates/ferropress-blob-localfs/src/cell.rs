@@ -8,7 +8,9 @@
 //!
 //! `kind` is [`KIND_BYTES`] or [`KIND_TOMBSTONE`] (a tombstone carries no bytes). One file per
 //! cell means a cell's version and bytes change together, in one atomic rename: there is no
-//! window, and no crash point, where a version describes bytes it was not written with.
+//! window where a version describes bytes it was not written with. The file is written and
+//! `fsync`ed before that rename, and its directory after it (see `fsio`), so there is no crash
+//! point where it does either, or where the cell is empty or torn.
 //!
 //! A file that does not start with [`MAGIC`] is a plain blob, which the port reads as a cell
 //! at [`CellVersion::ZERO`]. A plain `put` whose bytes happen to start with [`MAGIC`] is

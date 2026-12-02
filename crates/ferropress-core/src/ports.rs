@@ -100,26 +100,43 @@ pub trait BlobStore: Send + Sync + 'static {
     // [`CellVersion`] it was written at. A key holding a plain `put` blob
     // counts as a cell holding those bytes at `CellVersion::ZERO`.
     //
-    // A prefix can also carry a *floor*. The floor covering a key is the
-    // highest floor set on any prefix containing it (segment-aligned, as for
-    // `delete_prefix`). The floor stands in for the tombstones of keys nobody
-    // has written yet, so a subtree can be invalidated without enumerating it.
+    // A prefix can also carry floors, of two kinds. The floor of a kind
+    // covering a key is the highest floor of that kind set on any prefix
+    // containing it (segment-aligned, as for `delete_prefix`).
+    //
+    //   * An *invalidation floor* (`invalidate_prefix`) hides every cell
+    //     below it and refuses every write below it. It stands in for
+    //     tombstones on every key of the subtree, written or not, so a subtree
+    //     is invalidated without enumerating it. An adapter may leave hidden
+    //     cells stored until `compact_tombstones` removes them; no read sees
+    //     them.
+    //   * A *compaction floor* (`compact_tombstones`) refuses every write
+    //     below it but hides nothing: it stands in for the tombstones
+    //     compaction removed.
+    //
+    // A write is refused below either floor covering its key.
     //
     // `get`, `exists` and `list_prefix` see a cell's bytes, and treat a
-    // tombstone as absent. The plain `put`, `delete` and `delete_prefix` stay
+    // tombstone, or a cell below the invalidation floor covering it, as
+    // absent. The plain `put`, `delete` and `delete_prefix` stay
     // unconditional: they replace or remove cells, tombstones included, and
-    // leave floors alone.
+    // leave floors alone. A plain `put` writes a cell at `CellVersion::ZERO`,
+    // so under an invalidation floor above zero it reads as absent.
     //
     // Each versioned operation is atomic with respect to every other
     // versioned operation on the same store, from any process.
+    //
+    // Every write is durable when it returns: after a crash or power loss a
+    // key holds its previous cell or the complete new one, never a torn or
+    // empty one, and a floor once returned is never lost.
 
     /// Write `write` to the cell at `key` at `version`, unless that would
     /// replace something newer. Returns whether it was written.
     ///
     ///   * The cell holds a version above `version`: nothing changes, `false`.
-    ///   * `version` is below the floor covering `key`: the write is refused
-    ///     and the existing cell (no newer than `version`, so no newer than
-    ///     what was just refused) is removed, `false`.
+    ///   * `version` is below a floor covering `key` (of either kind): the
+    ///     write is refused and the existing cell (no newer than `version`, so
+    ///     no newer than what was just refused) is removed, `false`.
     ///   * Otherwise the cell becomes `write` at `version`, `true`. An equal
     ///     version replaces.
     async fn put_versioned(
@@ -129,27 +146,32 @@ pub trait BlobStore: Send + Sync + 'static {
         write: CellWrite,
     ) -> Result<bool>;
 
-    /// Invalidate the subtree under `prefix` (segment-aligned) and raise its
-    /// floor. Returns the floor now set on `prefix`.
+    /// Invalidate the subtree under `prefix` (segment-aligned) by raising its
+    /// invalidation floor. Returns the invalidation floor now set on `prefix`.
     ///
-    ///   * [`PrefixInvalidation::OlderThan`]`(v)`: remove every cell below `v`
-    ///     and raise the floor to at least `v`. Cells at or above `v` stay.
-    ///   * [`PrefixInvalidation::Everything`]`{ newer_than }`: remove every cell
-    ///     and raise the floor to the successor of the highest version among
-    ///     `newer_than`, the cells removed, and every floor on, under or
-    ///     covering `prefix`. Nothing written before the call can be written
-    ///     again afterwards, whatever version it carries.
+    ///   * [`PrefixInvalidation::OlderThan`]`(v)`: raise the floor to at least
+    ///     `v`, so every cell below `v` reads as absent. Cells at or above `v`
+    ///     stay visible.
+    ///   * [`PrefixInvalidation::Everything`]`{ newer_than }`: raise the floor
+    ///     to the successor of the highest version among `newer_than`, the
+    ///     cells in the subtree, and every floor (of either kind) on, under or
+    ///     covering `prefix`, so every cell reads as absent. Nothing written
+    ///     before the call can be written again afterwards, whatever version
+    ///     it carries. A write concurrent with the call may be ordered before
+    ///     it (and hidden) or after it (and kept).
     async fn invalidate_prefix(
         &self,
         prefix: &BlobKey,
         how: PrefixInvalidation,
     ) -> Result<CellVersion>;
 
-    /// Remove every tombstone under `prefix`, raising the prefix's floor to
-    /// the highest version removed. This bounds tombstone growth.
+    /// Remove every tombstone under `prefix`, raising the prefix's compaction
+    /// floor to the highest version removed, and remove any stored cell an
+    /// invalidation floor hides. This bounds the subtree's dead weight.
     ///
     /// Compaction never lets through a write that was refused before it: each
-    /// removed tombstone is replaced by a floor at least as high. It can
+    /// removed tombstone is replaced by a floor at least as high, and a hidden
+    /// cell's invalidation floor stays. Nothing visible changes. It can
     /// refuse writes that would have been accepted (a key that had no
     /// tombstone now sits under the raised floor), which costs a cache fill,
     /// never correctness.

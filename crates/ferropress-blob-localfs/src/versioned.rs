@@ -1,215 +1,122 @@
-//! The versioned-cell operations of the port, over the local filesystem.
+//! The versioned-cell operations of the port, and the reads that honor them, over the
+//! local filesystem.
 //!
-//! Every versioned operation runs under one exclusive advisory lock on
-//! `<root>/.ferropress-blob/lock` (flock on Unix, `LockFileEx` on Windows). The lock is per
-//! open file, so it serializes these operations between threads of one process AND between
-//! processes, which is what lets several servers share one blob root. Plain reads take no
-//! lock: every change a versioned operation makes to a cell file is a single rename or
-//! unlink, so a reader sees the old file or the new one.
+//! # Locks
 //!
-//! Prefix floors live in `<root>/.ferropress-blob/floors`, one line per prefix
-//! (`<version as 32 hex digits> <prefix as hex>`), rewritten whole (temp file + rename) under
-//! the lock. Their number is bounded by the distinct prefixes ever invalidated, a small fixed
-//! set for the serve cache; a floor dominated by a new floor on an ancestor is dropped.
+//! No operation holds a store-wide lock, and none holds a lock across a subtree walk:
 //!
-//! The functions here are blocking; the async port methods run them on the blocking pool.
+//!   * a **cell write** (`put_versioned`, and compaction's removals) holds the lock of the
+//!     cell's *stripe*, one of [`STRIPES`] lock files under `.ferropress-blob/locks/`
+//!     chosen by a fixed hash of the key (so every process picks the same one). Writes
+//!     to different keys rarely share a stripe, and one cell's read-check-write is
+//!     exclusive with every other write to that cell, from any process;
+//!   * a **floor update** holds the floors lock (see `floors`) for one small file rewrite;
+//!   * **reads** take no lock.
+//!
+//! A stripe lock is never held while taking the floors lock or another stripe lock, so the
+//! locks cannot deadlock.
+//!
+//! # Why the compare-and-set holds without a store-wide lock
+//!
+//! A cell is *visible* iff it holds bytes and its version is at least the hide floor
+//! covering it (see `floors`). Two invariants make every versioned operation behave as if
+//! it ran alone:
+//!
+//!   1. **A cell's version never decreases.** Only a stripe-locked write replaces a cell
+//!      file, and it does so only after reading the current version under the same lock.
+//!      Compaction removes a cell only under its stripe lock, after re-reading it, and only
+//!      when a floor at least as high as the cell already refuses every write it refused.
+//!   2. **Floors never decrease.** A floor update reads, raises and replaces the floors
+//!      file under the floors lock.
+//!
+//! A write reads the floors without a lock, so a floor can rise between that read and the
+//! write's rename. The write then lands below the new hide floor, which reads hide, or
+//! below the new refuse floor, which only ever stands in for tombstones that already
+//! refused it (compaction raises the refuse floor before removing any tombstone, and a
+//! write re-reads the cell under the stripe lock that the removal needs). Either way the
+//! outcome is the one the write would have had if it had landed just before the floor
+//! rose. So, at every key, the visible version never goes below a version a tombstone or
+//! a floor already reached.
+//!
+//! The functions here block; the async port methods run each one on the blocking pool as a
+//! single task.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use ferropress_core::error::{CoreError, Result as CoreResult};
+use ferropress_core::error::Result as CoreResult;
 use ferropress_core::ports::{CellVersion, CellWrite, PrefixInvalidation};
 
-use crate::cell::{self, HEADER_LEN, Header};
-use crate::{is_tmp_name, tmp_sibling};
+use crate::cell::{self, Header};
+use crate::floors::{Floors, META_DIR};
+use crate::fsio::{self, cells_under, read_file, read_header, remove_if_present, write_atomic};
 
-/// The reserved top-level directory holding the lock and the floors. `resolve` rejects any
-/// key that starts with it, so no blob can ever collide with it.
-pub(crate) const META_DIR: &str = ".ferropress-blob";
-const LOCK_FILE: &str = "lock";
-const FLOORS_FILE: &str = "floors";
+/// How many stripe locks cell writes are spread over.
+const STRIPES: u64 = 64;
 
-fn io_err(e: io::Error) -> CoreError {
-    CoreError::Store(e.to_string())
+/// Run `op` holding the stripe lock of `key` (module docs, "Locks").
+fn with_stripe<T>(root: &Path, key: &str, op: impl FnOnce() -> CoreResult<T>) -> CoreResult<T> {
+    let lock = root
+        .join(META_DIR)
+        .join("locks")
+        .join(format!("{:02}", stripe_of(key)));
+    fsio::locked(&lock, op)
 }
 
-/// Run `op` holding the store-wide exclusive lock.
-fn locked<T>(root: &Path, op: impl FnOnce() -> CoreResult<T>) -> CoreResult<T> {
-    let meta = root.join(META_DIR);
-    fs::create_dir_all(&meta).map_err(io_err)?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(meta.join(LOCK_FILE))
-        .map_err(io_err)?;
-    let mut lock = fd_lock::RwLock::new(file);
-    let _guard = lock.write().map_err(io_err)?;
-    op()
+/// The stripe of `key`: FNV-1a, fixed across builds and platforms, so every process
+/// sharing a root locks a key's cell through the same file.
+fn stripe_of(key: &str) -> u64 {
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    hash % STRIPES
 }
 
-/// The floors set on prefixes, keyed by normalized prefix (`a/b`, no trailing slash).
-struct Floors(BTreeMap<String, CellVersion>);
-
-impl Floors {
-    fn path(root: &Path) -> PathBuf {
-        root.join(META_DIR).join(FLOORS_FILE)
-    }
-
-    fn load(root: &Path) -> CoreResult<Self> {
-        let text = match fs::read_to_string(Self::path(root)) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self(BTreeMap::new())),
-            Err(e) => return Err(io_err(e)),
-        };
-        let mut floors = BTreeMap::new();
-        for line in text.lines().filter(|l| !l.is_empty()) {
-            let parsed = line.split_once(' ').and_then(|(version, prefix)| {
-                let version = u128::from_str_radix(version, 16).ok()?;
-                Some((unhex(prefix)?, CellVersion(version)))
-            });
-            let Some((prefix, version)) = parsed else {
-                return Err(CoreError::Store(format!(
-                    "malformed blob floor line {line:?}"
-                )));
-            };
-            floors.insert(prefix, version);
-        }
-        Ok(Self(floors))
-    }
-
-    fn save(&self, root: &Path) -> CoreResult<()> {
-        let mut text = String::new();
-        for (prefix, version) in &self.0 {
-            text.push_str(&format!("{:032x} {}\n", version.0, hex(prefix)));
-        }
-        write_atomic(&Self::path(root), text.as_bytes())
-    }
-
-    /// The highest floor on `key` itself or on any prefix containing it.
-    fn covering(&self, key: &str) -> CellVersion {
-        self.0
-            .iter()
-            .filter(|(prefix, _)| contains(prefix, key))
-            .map(|(_, v)| *v)
-            .max()
-            .unwrap_or_default()
-    }
-
-    /// The highest floor on any prefix strictly inside `prefix`.
-    fn highest_within(&self, prefix: &str) -> CellVersion {
-        self.0
-            .iter()
-            .filter(|(p, _)| p.as_str() != prefix && contains(prefix, p))
-            .map(|(_, v)| *v)
-            .max()
-            .unwrap_or_default()
-    }
-
-    /// Raise the floor on `prefix` to at least `version`, dropping floors inside it that it
-    /// now dominates. Returns the floor set on `prefix`.
-    fn raise(&mut self, prefix: &str, version: CellVersion) -> CellVersion {
-        let floor = self.0.get(prefix).copied().unwrap_or_default().max(version);
-        self.0
-            .retain(|p, v| p.as_str() == prefix || !contains(prefix, p) || *v > floor);
-        self.0.insert(prefix.to_owned(), floor);
-        floor
-    }
+/// Whether a file with `header` at `key` reads as a blob under `floors`.
+fn visible(header: Header, key: &str, floors: &Floors) -> bool {
+    !header.is_tombstone() && header.version() >= floors.hide_covering(key)
 }
 
-/// Whether the segment-aligned subtree `prefix` contains `key`.
-fn contains(prefix: &str, key: &str) -> bool {
-    key == prefix
-        || key
-            .strip_prefix(prefix)
-            .is_some_and(|rest| rest.starts_with('/'))
-}
-
-fn hex(s: &str) -> String {
-    s.bytes().map(|b| format!("{b:02x}")).collect()
-}
-
-fn unhex(s: &str) -> Option<String> {
-    let bytes = s
-        .as_bytes()
-        .chunks(2)
-        .map(|pair| match pair {
-            [hi, lo] => u8::from_str_radix(std::str::from_utf8(&[*hi, *lo]).ok()?, 16).ok(),
-            _ => None,
-        })
-        .collect::<Option<Vec<u8>>>()?;
-    String::from_utf8(bytes).ok()
-}
-
-/// Read the header of the file at `path`, or `None` if there is no file.
-pub(crate) fn read_header(path: &Path) -> CoreResult<Option<Header>> {
-    let mut file = match fs::File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io_err(e)),
+/// [`BlobStore::get`](ferropress_core::ports::BlobStore::get): the blob's bytes, or `None`
+/// if there is none, it is tombstoned, or a floor hides it.
+pub(crate) fn get(root: &Path, path: &Path, key: &str) -> CoreResult<Option<Vec<u8>>> {
+    // The cell is read BEFORE the floors: a floor raised after the cell read but before
+    // the floors read hides it (the read lands after the invalidation), and one raised
+    // after both is an invalidation that comes after this read.
+    let Some(file) = read_file(path)? else {
+        return Ok(None);
     };
-    let mut prefix = Vec::with_capacity(HEADER_LEN);
-    file.by_ref()
-        .take(HEADER_LEN as u64)
-        .read_to_end(&mut prefix)
-        .map_err(io_err)?;
-    cell::parse_header(&prefix).map(Some)
-}
-
-/// Write `bytes` to `path` through a sibling temp file and a rename.
-fn write_atomic(path: &Path, bytes: &[u8]) -> CoreResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(io_err)?;
+    let header = cell::parse_header(&file)?;
+    if !visible(header, key, &Floors::load(root)?) {
+        return Ok(None);
     }
-    let tmp = tmp_sibling(path);
-    fs::write(&tmp, bytes).map_err(io_err)?;
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        io_err(e)
-    })
+    cell::decode(file)
 }
 
-fn remove_if_present(path: &Path) -> CoreResult<()> {
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(io_err(e)),
-    }
-}
-
-/// Every cell file in the subtree at `path` (a directory, a single file, or nothing), with
-/// its header. The adapter's own temp files are skipped.
-fn cells_under(path: &Path) -> CoreResult<Vec<(PathBuf, Header)>> {
-    let meta = match fs::metadata(path) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(io_err(e)),
+/// [`BlobStore::exists`](ferropress_core::ports::BlobStore::exists).
+pub(crate) fn exists(root: &Path, path: &Path, key: &str) -> CoreResult<bool> {
+    let Some(header) = read_header(path)? else {
+        return Ok(false);
     };
-    if meta.is_file() {
-        return Ok(read_header(path)?
-            .map(|h| (path.to_owned(), h))
-            .into_iter()
-            .collect());
-    }
-    let mut out = Vec::new();
-    let mut dirs = vec![path.to_owned()];
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).map_err(io_err)? {
-            let entry = entry.map_err(io_err)?;
-            let child = entry.path();
-            if entry.file_type().map_err(io_err)?.is_dir() {
-                dirs.push(child);
-            } else if !is_tmp_name(&entry.file_name().to_string_lossy()) {
-                // A file removed between the listing and the read is simply gone.
-                if let Some(header) = read_header(&child)? {
-                    out.push((child, header));
-                }
-            }
-        }
-    }
-    Ok(out)
+    Ok(visible(header, key, &Floors::load(root)?))
+}
+
+/// [`BlobStore::list_prefix`](ferropress_core::ports::BlobStore::list_prefix): every visible
+/// key under the subtree, sorted. One walk, one floors read, on one blocking task.
+pub(crate) fn list(root: &Path, path: &Path, prefix: &str) -> CoreResult<Vec<String>> {
+    let found = cells_under(path, prefix)?;
+    let floors = Floors::load(root)?;
+    let mut keys: Vec<String> = found
+        .into_iter()
+        .filter(|f| visible(f.header, &f.key, &floors))
+        .map(|f| f.key)
+        .collect();
+    keys.sort();
+    Ok(keys)
+}
+
+/// [`BlobStore::put`](ferropress_core::ports::BlobStore::put): unconditional, durable.
+pub(crate) fn put_plain(path: &Path, bytes: Vec<u8>) -> CoreResult<()> {
+    write_atomic(path, &cell::encode_plain(bytes))
 }
 
 /// [`BlobStore::put_versioned`](ferropress_core::ports::BlobStore::put_versioned).
@@ -220,12 +127,14 @@ pub(crate) fn put(
     version: CellVersion,
     write: CellWrite,
 ) -> CoreResult<bool> {
-    locked(root, || {
+    with_stripe(root, key, || {
         let current = read_header(path)?;
         if current.is_some_and(|h| h.version() > version) {
             return Ok(false);
         }
-        if version < Floors::load(root)?.covering(key) {
+        if version < Floors::load(root)?.refuse_covering(key) {
+            // The refused write was newer than the cell (checked above), so the cell is
+            // stale: remove it rather than leave it readable below a refuse floor.
             if current.is_some() {
                 remove_if_present(path)?;
             }
@@ -237,66 +146,74 @@ pub(crate) fn put(
 }
 
 /// [`BlobStore::invalidate_prefix`](ferropress_core::ports::BlobStore::invalidate_prefix).
+///
+/// One floor write; the cells it hides stay on disk until compaction removes them.
+/// `Everything` first walks the subtree without a lock for the highest version in it, then
+/// floors above it: every cell written before the call is found by the walk, which is all
+/// the port promises (a write concurrent with the call is ordered either way).
 pub(crate) fn invalidate_prefix(
     root: &Path,
     path: &Path,
     prefix: &str,
     how: PrefixInvalidation,
 ) -> CoreResult<CellVersion> {
-    locked(root, || {
-        let mut floors = Floors::load(root)?;
-        let cells = cells_under(path)?;
-        let floor = match how {
-            PrefixInvalidation::OlderThan(version) => {
-                for (cell_path, header) in &cells {
-                    if header.version() < version {
-                        remove_if_present(cell_path)?;
-                    }
-                }
-                version
-            }
-            PrefixInvalidation::Everything { newer_than } => {
-                let highest = cells
-                    .iter()
-                    .map(|(_, h)| h.version())
-                    .chain([
-                        newer_than,
-                        floors.covering(prefix),
-                        floors.highest_within(prefix),
-                    ])
-                    .max()
-                    .unwrap_or_default();
-                for (cell_path, _) in &cells {
-                    remove_if_present(cell_path)?;
-                }
-                highest.successor()
-            }
-        };
-        let floor = floors.raise(prefix, floor);
-        floors.save(root)?;
-        Ok(floor)
-    })
+    match how {
+        PrefixInvalidation::OlderThan(version) => {
+            Floors::update(root, |floors| floors.raise_hide(prefix, version))
+        }
+        PrefixInvalidation::Everything { newer_than } => {
+            let highest_cell = cells_under(path, prefix)?
+                .iter()
+                .map(|f| f.header.version())
+                .max()
+                .unwrap_or_default();
+            Floors::update(root, |floors| {
+                let highest = highest_cell
+                    .max(newer_than)
+                    .max(floors.highest_around(prefix));
+                floors.raise_hide(prefix, highest.successor())
+            })
+        }
+    }
 }
 
 /// [`BlobStore::compact_tombstones`](ferropress_core::ports::BlobStore::compact_tombstones).
+///
+/// Walks without a lock, then: raises the refuse floor to the highest tombstone found, and
+/// only after that removes each tombstone, re-read under its stripe lock (module docs,
+/// invariant 1). Cells a hide floor already hides are removed too, the same way: the hide
+/// floor refuses everything they refused.
 pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> CoreResult<()> {
-    locked(root, || {
-        let mut highest = None;
-        for (cell_path, header) in cells_under(path)? {
-            if header.is_tombstone() {
-                remove_if_present(&cell_path)?;
-                highest = highest.max(Some(header.version()));
-            }
+    let found = cells_under(path, prefix)?;
+    let floors = Floors::load(root)?;
+    let mut tombstones = Vec::new();
+    let mut hidden = Vec::new();
+    for f in found {
+        if f.header.version() < floors.hide_covering(&f.key) {
+            hidden.push(f);
+        } else if f.header.is_tombstone() {
+            tombstones.push(f);
         }
-        // The floor is raised only after every tombstone it replaces is gone, all under the
-        // lock: no versioned write can see a removed tombstone without the floor.
-        if let Some(highest) = highest {
-            let mut floors = Floors::load(root)?;
-            floors.raise(prefix, highest);
-            floors.save(root)?;
+    }
+    if let Some(highest) = tombstones.iter().map(|f| f.header.version()).max() {
+        Floors::update(root, |floors| floors.raise_refuse(prefix, highest))?;
+        for f in &tombstones {
+            with_stripe(root, &f.key, || match read_header(&f.path)? {
+                Some(h) if h.is_tombstone() && h.version() <= highest => {
+                    remove_if_present(&f.path)
+                }
+                _ => Ok(()),
+            })?;
         }
-        Ok(())
-    })
+    }
+    for f in &hidden {
+        // Hide floors only rise, so a cell still at the version found is still hidden.
+        with_stripe(root, &f.key, || match read_header(&f.path)? {
+            Some(h) if h == f.header => remove_if_present(&f.path),
+            _ => Ok(()),
+        })?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -304,38 +221,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_prefix_contains_itself_and_its_subtree_only() {
-        assert!(contains("a/b", "a/b"));
-        assert!(contains("a/b", "a/b/c"));
-        assert!(!contains("a/b", "a/bc"));
-        assert!(!contains("a/b", "a"));
-    }
-
-    #[test]
-    fn prefixes_round_trip_through_hex_whatever_they_hold() {
-        let odd = "a b/new\nline/é";
-        assert_eq!(unhex(&hex(odd)).as_deref(), Some(odd));
-        assert_eq!(unhex("abc"), None);
-    }
-
-    #[test]
-    fn raising_a_floor_drops_the_floors_it_dominates() {
-        let mut floors = Floors(BTreeMap::new());
-        floors.raise("a/b/c", CellVersion(5));
-        floors.raise("a/b/d", CellVersion(50));
-        assert_eq!(floors.raise("a/b", CellVersion(10)), CellVersion(10));
-        assert!(!floors.0.contains_key("a/b/c"), "dominated floor dropped");
-        assert_eq!(
-            floors.covering("a/b/d/x"),
-            CellVersion(50),
-            "higher floor kept"
-        );
-        assert_eq!(floors.covering("a/b/c/x"), CellVersion(10));
-        assert_eq!(floors.covering("a/bc"), CellVersion::ZERO);
-        assert_eq!(
-            floors.raise("a/b", CellVersion(3)),
-            CellVersion(10),
-            "never lowers"
-        );
+    fn stripes_are_stable_and_spread() {
+        assert_eq!(stripe_of("prerender/a.json"), stripe_of("prerender/a.json"));
+        // FNV-1a of the empty key is the offset basis; pinning it pins the hash.
+        assert_eq!(stripe_of(""), 0xcbf2_9ce4_8422_2325 % STRIPES);
+        let used: std::collections::HashSet<u64> =
+            (0..1000).map(|i| stripe_of(&format!("prerender/p{i}.json"))).collect();
+        assert_eq!(used.len() as u64, STRIPES, "every stripe gets keys");
     }
 }
