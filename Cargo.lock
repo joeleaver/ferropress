@@ -1789,6 +1789,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferropress-store-conformance"
+version = "0.1.0"
+dependencies = [
+ "ferropress-core",
+ "ferropress-schema-sdl",
+ "ferropress-store-embedded",
+ "ferropress-store-remote",
+ "futures-util",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "ferropress-store-embedded"
 version = "0.1.0"
 dependencies = [
