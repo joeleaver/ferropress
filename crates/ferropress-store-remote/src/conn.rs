@@ -149,7 +149,8 @@ impl AsyncPool {
         result
     }
 
-    /// Run one query with the retry policy above.
+    /// Run one query with the retry policy above. Untagged: the async
+    /// `RhypeStore` writes carry no origin, as on the embedded store.
     pub(crate) async fn query(&self, text: &str, idem: Idempotency) -> Result<QueryResult> {
         let mut attempts = Attempts::new(self.backoff);
         loop {
@@ -223,7 +224,12 @@ impl SyncConn {
         }
     }
 
-    fn attempt(&self, text: &str, idem: Idempotency) -> std::result::Result<QueryResult, Failure> {
+    fn attempt(
+        &self,
+        text: &str,
+        idem: Idempotency,
+        origin: Option<u64>,
+    ) -> std::result::Result<QueryResult, Failure> {
         // Recover a poisoned lock: the guarded value is just a connection handle,
         // and a failed connection is dropped below anyway.
         let mut slot = self.client.lock().unwrap_or_else(|p| p.into_inner());
@@ -255,7 +261,10 @@ impl SyncConn {
                 }
             }
         };
-        let result = conn.client.query(text).map_err(Failure::from_client);
+        let result = conn
+            .client
+            .query_with_origin(text, origin)
+            .map_err(Failure::from_client);
         if matches!(result, Err(Failure::Transport { .. })) {
             self.reconnect.transport_failed();
         } else {
@@ -264,10 +273,24 @@ impl SyncConn {
         result
     }
 
+    /// Run one untagged query with the retry policy.
     pub(crate) fn query(&self, text: &str, idem: Idempotency) -> Result<QueryResult> {
+        self.run(text, idem, None)
+    }
+
+    /// Run one write, stamping `origin` on every change event it produces
+    /// (rhypedb's `ExecuteWithOrigin`/`QueryWithOrigin` frames), exactly as the
+    /// embedded engine's `*_with_origin` verbs do. A subscriber filtering with
+    /// `exclude_origin = origin` never sees it. Links and unlinks produce no
+    /// change events, tagged or not (rhypedb#66).
+    pub(crate) fn write_with_origin(&self, text: &str, origin: u64) -> Result<QueryResult> {
+        self.run(text, Idempotency::Write, Some(origin))
+    }
+
+    fn run(&self, text: &str, idem: Idempotency, origin: Option<u64>) -> Result<QueryResult> {
         let mut attempts = Attempts::new(self.backoff);
         loop {
-            match self.attempt(text, idem) {
+            match self.attempt(text, idem, origin) {
                 Ok(r) => return Ok(r),
                 Err(f) => match attempts.after(f, idem, Instant::now()) {
                     Next::Retry { backoff } => {

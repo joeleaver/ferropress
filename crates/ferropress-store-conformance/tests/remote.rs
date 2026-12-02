@@ -1,7 +1,7 @@
 //! The conformance suite against the remote adapter, each test on its own
 //! real `rhypedb-server` child (temp data dir, ephemeral ports), plus the
-//! remote store's own pins: its documented gaps (rhypedb#68, `restrict`, the
-//! create_batch embedding gap of rhypedb#64) and a feed that survives a server
+//! remote store's own pins: its documented gaps (`restrict`, a top-level JSON
+//! null), real server-side vector search, and a feed that survives a server
 //! restart.
 //!
 //! Runs only with the `remote` feature, which CI's remote-conformance job
@@ -13,11 +13,11 @@ use std::time::Duration;
 
 use ferropress_core::error::CoreError;
 use ferropress_core::plugin_caps::{ContentReader, ContentWriter};
-use ferropress_core::query::{ChangeKind, Compare, Edge, FeedEvent, FilterSpec, SubscribeFilter};
+use ferropress_core::query::{ChangeKind, Compare, FeedEvent, FilterSpec, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, TypeName};
+use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
-use ferropress_store_conformance::cases::{crud, feed, filter, links, ports, vector};
+use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports, vector};
 use ferropress_store_conformance::server::RhypedbServer;
 use ferropress_store_conformance::{fields, next_event, s};
 use ferropress_store_remote::RemoteOptions;
@@ -47,6 +47,8 @@ shared_cases!(
     crud::seed_twice_leaves_one_copy,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
+    links::same_target_relations_link_by_field,
+    links::inverse_fields_are_not_linkable,
     filter::comparison_operators,
     filter::string_equality_and_limit,
     feed::create_update_delete_events,
@@ -70,36 +72,15 @@ async fn sync_plugin_ports() {
     ports::content_writer_effects(store.as_ref(), stub).await;
 }
 
-/// Gap rhypedb#68: `Page.parent` is one of two Page→Page links, and the wire's
-/// `.link(target)` cannot name the field, so the adapter refuses explicitly
-/// rather than letting the server pick one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn page_parent_link_is_refused_naming_the_gap() {
+async fn plugin_writes_carry_their_origin() {
     let server = RhypedbServer::start();
-    let store = server.connect().await;
-    let page = TypeName::from(PAGE_TYPE);
-    let parent = store
-        .create(&page, fields([("slug", s("parent"))]))
-        .await
-        .expect("parent");
-    let child = store
-        .create(&page, fields([("slug", s("child"))]))
-        .await
-        .expect("child");
-    let edge = Edge {
-        type_name: page,
-        id: child,
-        field: "parent".to_owned(),
-    };
-    match store.link(&edge, parent, FieldMap::new()).await {
-        Err(CoreError::Store(msg)) => assert!(msg.contains("rhypedb#68"), "{msg}"),
-        other => panic!("expected the rhypedb#68 refusal, got {other:?}"),
-    }
-    assert!(store.get_links(&edge).await.expect("get_links").is_empty());
+    let store = Arc::new(server.connect().await);
+    origin::plugin_writes_carry_their_origin(store).await;
 }
 
-/// `restrict` has no query-language form: an explicit error, never a silently
-/// unrestricted search.
+/// `restrict` is refused (see the store-remote crate docs): an explicit error,
+/// never a silently unrestricted or differently sized search.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn vector_search_with_restrict_is_refused() {
     let server = RhypedbServer::start();
@@ -124,11 +105,11 @@ async fn json_null_write_is_refused() {
     }
 }
 
-/// Real semantic search through the server's own embedder: single-object
-/// creates and updates (Ferropress's write paths) are embedded server-side.
-/// Then the create_batch gap (rhypedb#64, until #69 lands upstream) is pinned:
-/// once a later single-created post is searchable, a batch-created one is still
-/// absent. Both live in one test so a cold model download happens once.
+/// Real semantic search through the server's own embedder. Every write path is
+/// embedded server-side: single-object creates and updates, and since the
+/// engine enqueues embedding jobs on every committed write (rhypedb#69, fixing
+/// #64) `create_batch` rows too. Both live in one test so a cold model download
+/// happens once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn vector_search() {
     let server = RhypedbServer::start();
@@ -139,37 +120,33 @@ async fn vector_search() {
     let batched = store
         .create_batch(
             &post,
-            vec![fields([
-                ("slug", s("batched")),
-                (
-                    "plaintext",
-                    s("Volcanic eruptions and flowing lava fields."),
-                ),
-            ])],
+            vec![
+                fields([
+                    ("slug", s("volcano")),
+                    (
+                        "plaintext",
+                        s("Volcanic eruptions and flowing lava fields."),
+                    ),
+                ]),
+                fields([
+                    ("slug", s("glacier")),
+                    ("plaintext", s("Glaciers carve valleys of ice and snow.")),
+                ]),
+            ],
         )
         .await
         .expect("batch");
-    let single = store
-        .create(
-            &post,
-            fields([
-                ("slug", s("single")),
-                (
-                    "plaintext",
-                    s("Volcanoes erupting with rivers of molten lava."),
-                ),
-            ]),
-        )
-        .await
-        .expect("single");
     let q = vector::query("volcano lava eruption", 10);
-    let hits = vector::search_until(&store, &q, |h| h.iter().any(|hit| hit.id == single)).await;
+    let hits = vector::search_until(&store, &q, |h| {
+        batched.iter().all(|id| h.iter().any(|hit| hit.id == *id))
+    })
+    .await;
     let ids: Vec<_> = hits.iter().map(|h| h.id).collect();
     assert!(ids.contains(&fox) && ids.contains(&tax), "{hits:?}");
-    assert!(
-        !ids.contains(&batched[0]),
-        "a create_batch row is now embedded server-side: rhypedb#64/#69 has landed, so \
-         drop this pin and the gap from the store-remote docs ({hits:?})"
+    assert_eq!(
+        hits.first().map(|h| h.id),
+        Some(batched[0]),
+        "the batch-created volcano post ranks first for a volcano query: {hits:?}"
     );
 }
 

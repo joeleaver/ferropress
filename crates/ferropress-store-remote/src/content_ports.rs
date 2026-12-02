@@ -3,14 +3,11 @@
 //! `PluginSettingsReader` (`plugin_settings`). Behaviour mirrors the embedded
 //! adapter's implementations field for field.
 //!
-//! ORIGIN GAP: the embedded `ContentWriter` stamps every write with
-//! [`PLUGIN_ORIGIN`](ferropress_core::plugin_caps::PLUGIN_ORIGIN) so the
-//! action-hook bridge (subscribed with `exclude_origin = PLUGIN_ORIGIN`) never
-//! re-dispatches a plugin's own write. rhypedb's wire protocol carries no write
-//! origin at the pinned rev (rhypedb#62 adds it), so these writes are UNTAGGED
-//! and would loop back through the bridge. The server therefore refuses to load
-//! any plugin granted `content:write` in remote mode; this implementation exists
-//! so the port is complete and is exercised by the conformance suite.
+//! Like the embedded `ContentWriter`, every write here is stamped with
+//! [`PLUGIN_ORIGIN`] (rhypedb's write-origin frames), so the action-hook bridge,
+//! subscribed with `exclude_origin = PLUGIN_ORIGIN`, never re-dispatches a
+//! plugin's own write: the `write → change → action → write` loop guard holds on
+//! a remote store exactly as on the embedded one.
 
 use std::sync::Mutex;
 
@@ -18,7 +15,7 @@ use ferropress_core::block::BlockTree;
 use ferropress_core::entity::plugin_setting_key;
 use ferropress_core::error::{CoreError, Result};
 use ferropress_core::plugin_caps::{
-    ContentReader, ContentWriter, PluginSettingsReader, PublishedRef,
+    ContentReader, ContentWriter, PLUGIN_ORIGIN, PluginSettingsReader, PublishedRef,
 };
 use ferropress_core::query::{Compare, FilterSpec};
 use ferropress_core::value::{FieldMap, Object, TypeName, Value, now_millis};
@@ -106,7 +103,7 @@ impl ContentWriter for RemoteStore {
         fields.insert("block_tree".to_owned(), Value::Json(empty_body));
         fields.insert("created_at".to_owned(), Value::DateTime(now_millis()));
         let q = query::create(PAGE_TYPE, &fields)?;
-        let created = self.sync_conn().query(&q, Idempotency::Write)?;
+        let created = self.sync_conn().write_with_origin(&q, PLUGIN_ORIGIN)?;
         Ok(one_object("create_page_stub", created)?.id)
     }
 
@@ -154,7 +151,7 @@ impl ContentWriter for RemoteStore {
         );
         let updated = self
             .sync_conn()
-            .query(&query::update(type_name, id, &patch)?, Idempotency::Write)?;
+            .write_with_origin(&query::update(type_name, id, &patch)?, PLUGIN_ORIGIN)?;
         one_object("set_meta", updated).map(|_| ())
     }
 }

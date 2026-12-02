@@ -1,23 +1,18 @@
 //! The conformance suite against the embedded adapter, plus the embedded
-//! store's own pins (write origins, unambiguous `Page.parent` links).
+//! store's own pins (a top-level JSON null round-trips).
 //!
 //! Vector search has no embedded case: the embedded store does not embed new
-//! content yet. Nothing enqueues `@vectorize` work for its writes at the pinned
-//! rhypedb rev (`Database::attach_vectorizer`, rhypedb#69), and enqueueing in
-//! the adapter must wait until it can tell whether an ONNX runtime is loadable
-//! without calling into ort, which deadlocks when it is not. Real vector search
-//! is covered against the server in `remote.rs`.
+//! content yet. The pinned rhypedb has the hook for it
+//! (`Database::attach_vectorizer`, rhypedb#69: the engine enqueues an embedding
+//! job on every committed write), but the store does not attach its vectorizer:
+//! with no ONNX runtime loadable, the embed worker deadlocks re-entrantly inside
+//! ort (rhypedb#70), and there is no way yet to tell whether one is loadable
+//! without calling into ort. Real vector search is covered against the server
+//! in `remote.rs`.
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use ferropress_core::PAGE_TYPE;
-use ferropress_core::plugin_caps::{ContentWriter, PLUGIN_ORIGIN};
-use ferropress_core::query::{Edge, FeedEvent, SubscribeFilter};
-use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{FieldMap, TypeName};
-use ferropress_store_conformance::cases::{crud, feed, filter, links, ports};
-use ferropress_store_conformance::{assert_quiet, fields, next_event, s};
+use ferropress_store_conformance::cases::{crud, feed, filter, links, origin, ports};
 use ferropress_store_embedded::EmbeddedStore;
 
 fn open() -> (tempfile::TempDir, Arc<EmbeddedStore>) {
@@ -50,6 +45,8 @@ shared_cases!(
     crud::seed_twice_leaves_one_copy,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
+    links::same_target_relations_link_by_field,
+    links::inverse_fields_are_not_linkable,
     filter::comparison_operators,
     filter::string_equality_and_limit,
     feed::create_update_delete_events,
@@ -72,34 +69,10 @@ async fn sync_plugin_ports() {
     ports::content_writer_effects(store.as_ref(), stub).await;
 }
 
-/// Embedded only: plugin writes carry `PLUGIN_ORIGIN`, which `exclude_origin`
-/// drops (the remote wire carries no origin, rhypedb#62).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn exclude_origin_drops_plugin_writes() {
+async fn plugin_writes_carry_their_origin() {
     let (_dir, store) = open();
-    let mut feed = store
-        .subscribe(SubscribeFilter {
-            type_name: Some(TypeName::from(PAGE_TYPE)),
-            object_id: None,
-            kinds: Vec::new(),
-            exclude_origin: Some(PLUGIN_ORIGIN),
-        })
-        .await
-        .expect("subscribe");
-    let writer = Arc::clone(&store);
-    tokio::task::spawn_blocking(move || writer.create_page_stub("plugin-made", "P"))
-        .await
-        .expect("join")
-        .expect("stub");
-    assert_quiet(&mut feed, Duration::from_millis(300)).await;
-    let id = store
-        .create(&TypeName::from(PAGE_TYPE), fields([("slug", s("by-hand"))]))
-        .await
-        .expect("create");
-    match next_event(&mut feed).await {
-        FeedEvent::Change(c) => assert_eq!(c.object_id, id),
-        other => panic!("expected the untagged create, got {other:?}"),
-    }
+    origin::plugin_writes_carry_their_origin(store).await;
 }
 
 /// The embedded engine stores a top-level JSON null as such.
@@ -110,35 +83,5 @@ async fn json_null_round_trips() {
     assert_eq!(
         got.expect("write"),
         ferropress_core::value::Value::Json(serde_json::Value::Null)
-    );
-}
-
-/// Embedded only: `Page.parent` links (the engine names the relation field);
-/// on remote this is the rhypedb#68 gap.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn page_parent_links() {
-    let (_dir, store) = open();
-    let page = TypeName::from(PAGE_TYPE);
-    let parent = store
-        .create(&page, fields([("slug", s("parent"))]))
-        .await
-        .expect("parent");
-    let child = store
-        .create(&page, fields([("slug", s("child"))]))
-        .await
-        .expect("child");
-    let edge = Edge {
-        type_name: page,
-        id: child,
-        field: "parent".to_owned(),
-    };
-    store
-        .link(&edge, parent, FieldMap::new())
-        .await
-        .expect("link");
-    let links = store.get_links(&edge).await.expect("get_links");
-    assert_eq!(
-        links.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
-        vec![parent]
     );
 }

@@ -57,17 +57,6 @@ const BLOCK_RENDER_EXPORT: &str = "render_block";
 // The host
 // ---------------------------------------------------------------------------
 
-/// How the host answers a plugin's `write_store` grant.
-enum ContentWrites {
-    /// No backend: the write host functions are not wired (the plugin fails to
-    /// instantiate on the unresolved imports).
-    Unwired,
-    /// Writes go to this backend.
-    Wired(Arc<dyn ContentWriter>),
-    /// Loading a `write_store` plugin is refused, for this reason.
-    Refused(String),
-}
-
 /// The plugin host. Owns the loaded plugins and the [`HookBus`]. One per server,
 /// shared as `Arc<PluginHost>`.
 ///
@@ -88,14 +77,13 @@ pub struct PluginHost {
     /// `read_store` grant has no effect (the `fp_lookup_slug` host function is not
     /// wired, so deny-by-default holds).
     content: Option<Arc<dyn ContentReader>>,
-    /// The `content:write` capability backend: unwired until injected via
-    /// [`with_content_writer`](Self::with_content_writer) (a `write_store` grant
-    /// then has no host functions, so deny-by-default holds), or refused outright
-    /// via [`refuse_content_writes`](Self::refuse_content_writes). Production
-    /// wires it on the embedded store, where the feed-loop guard holds (plugin
-    /// writes carry `PLUGIN_ORIGIN` and the action-hook bridge excludes it), and
-    /// refuses it where that guard cannot hold.
-    writes: ContentWrites,
+    /// The `content:write` capability backend. `None` until injected via
+    /// [`with_content_writer`](Self::with_content_writer); when absent, a plugin's
+    /// `write_store` grant has no host functions (the plugin fails to instantiate
+    /// on the unresolved imports, so deny-by-default holds). Production wires it
+    /// on both stores: each tags plugin writes with `PLUGIN_ORIGIN`, which the
+    /// action-hook bridge excludes, so the feed-loop guard holds.
+    content_writer: Option<Arc<dyn ContentWriter>>,
     /// The `plugin_settings` capability backend. `None` until injected via
     /// [`with_plugin_settings`](Self::with_plugin_settings); when absent, a plugin's
     /// `plugin_settings` grant has no effect (the `fp_get_setting` host function is
@@ -121,12 +109,12 @@ impl PluginHost {
             bus: HookBus::new(),
             catalog: HashMap::new(),
             content: None,
-            writes: ContentWrites::Unwired,
+            content_writer: None,
             settings_reader: None,
         }
     }
 
-    /// Inject the `content:read` capability backend (the embedded store's
+    /// Inject the `content:read` capability backend (the selected store's
     /// synchronous [`ContentReader`]). Plugins granted `read_store` then get the
     /// `fp_lookup_slug` host function backed by it. MUST be set before
     /// [`load_dir`](Self::load_dir) / [`load_plugin`](Self::load_plugin), since the
@@ -136,7 +124,7 @@ impl PluginHost {
         self
     }
 
-    /// Inject the `content:write` capability backend (the embedded store's
+    /// Inject the `content:write` capability backend (the selected store's
     /// synchronous [`ContentWriter`]). Plugins granted `write_store` then get the
     /// `fp_create_page_stub` / `fp_set_meta` host functions backed by it. MUST be
     /// set before [`load_dir`](Self::load_dir) / [`load_plugin`](Self::load_plugin).
@@ -150,22 +138,11 @@ impl PluginHost {
     /// filtered off the hub before they reach an action. It is therefore safe to wire
     /// this in production alongside the bridge (the composition root does).
     pub fn with_content_writer(mut self, writer: Arc<dyn ContentWriter>) -> Self {
-        self.writes = ContentWrites::Wired(writer);
+        self.content_writer = Some(writer);
         self
     }
 
-    /// Refuse the `content:write` capability: loading any plugin granted
-    /// `write_store` then FAILS with an error naming the plugin and `reason`,
-    /// instead of loading it with unresolved host functions. For a deployment
-    /// whose store cannot uphold the feed-loop guard (see
-    /// [`with_content_writer`](Self::with_content_writer)), e.g. a remote store
-    /// whose protocol carries no write origin. Replaces any injected writer.
-    pub fn refuse_content_writes(mut self, reason: impl Into<String>) -> Self {
-        self.writes = ContentWrites::Refused(reason.into());
-        self
-    }
-
-    /// Inject the `plugin_settings` capability backend (the embedded store's
+    /// Inject the `plugin_settings` capability backend (the selected store's
     /// synchronous [`PluginSettingsReader`]). Plugins granted `plugin_settings` then
     /// get the `fp_get_setting` host function backed by it — reading their OWN config
     /// (the host passes the calling plugin's id as the namespace; the stored value is
@@ -337,6 +314,3 @@ const _: fn() = || {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod write_refusal_tests;

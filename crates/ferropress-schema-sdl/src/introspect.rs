@@ -3,11 +3,10 @@
 //!
 //! Consumers today, all in the networked store adapter:
 //!   * [`relation`] — the shape of one relation field (its target type, whether it
-//!     is a virtual `@inverse`, whether it declares edge fields, and which OTHER
-//!     relation fields on the same source type point at the same target). The
-//!     networked adapter needs the target type to spell `.link(Target.get(id))`,
-//!     and the sibling list to know when rhypedb's query language cannot address
-//!     the relation unambiguously (it resolves a link by target type alone).
+//!     is a virtual `@inverse`, and whether it declares edge fields). The
+//!     networked adapter needs the target type to spell
+//!     `.link(.field, Target.get(id))`, and the edge-field flag to know when a
+//!     traversal cannot return what `get_links` must.
 //!   * [`schema_mismatches`] — a line-level, per-type comparison between a
 //!     server's live schema (as SDL) and the canonical one, so connecting to a
 //!     server provisioned with a different schema fails with a readable diff.
@@ -30,10 +29,6 @@ pub struct RelationShape {
     pub inverse: bool,
     /// Whether the relation declares `{ ... }` edge fields.
     pub has_edge_fields: bool,
-    /// The OTHER relation fields (forward or inverse) on the same source type
-    /// whose target is the same type, sorted. Empty means the relation is the
-    /// only one from its source type to its target type.
-    pub same_target_siblings: Vec<String>,
 }
 
 /// The canonical schema, parsed once. The parse error (if the SDL constant were
@@ -61,21 +56,10 @@ pub fn relation(type_name: &str, field: &str) -> Result<Option<RelationShape>, S
     let FieldType::Relation(rel) = &fd.field_type else {
         return Ok(None);
     };
-    let mut siblings: Vec<String> = td
-        .fields
-        .iter()
-        .filter(|other| other.name != fd.name)
-        .filter(|other| {
-            matches!(&other.field_type, FieldType::Relation(o) if o.target_type == rel.target_type)
-        })
-        .map(|other| other.name.clone())
-        .collect();
-    siblings.sort();
     Ok(Some(RelationShape {
         target: rel.target_type.clone(),
         inverse: fd.inverse().is_some(),
         has_edge_fields: !rel.edge_fields.is_empty(),
-        same_target_siblings: siblings,
     }))
 }
 
@@ -277,15 +261,14 @@ mod tests {
     }
 
     #[test]
-    fn relation_shape_reports_target_inverse_and_siblings() {
+    fn relation_shape_reports_target_and_inverse() {
         let parent = relation("Page", "parent").expect("ok").expect("relation");
         assert_eq!(parent.target, "Page");
         assert!(!parent.inverse);
-        assert_eq!(parent.same_target_siblings, vec!["children".to_owned()]);
 
         let terms = relation("Post", "terms").expect("ok").expect("relation");
         assert_eq!(terms.target, "Term");
-        assert!(terms.same_target_siblings.is_empty());
+        assert!(!terms.inverse);
 
         let objects = relation("Term", "objects").expect("ok").expect("relation");
         assert!(objects.inverse);

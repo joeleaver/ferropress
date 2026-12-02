@@ -9,11 +9,13 @@
 //!   * Build the `Vectorizer` (every entity has a `search` Vector field) and
 //!     start the embed worker, which serves `vector_search` queries. **Known
 //!     bug:** nothing enqueues embed jobs, so content written through this
-//!     store is never embedded and semantic search does not find it.
-//!     rhypedb-server enqueues in its query handler; the embedded engine leaves
-//!     it to the caller, and an in-adapter enqueue was reverted because the
-//!     embed worker deadlocks inside ort when no ONNX runtime is loadable
-//!     (rhypedb#70). It is fixed separately; the remote store does embed.
+//!     store is never embedded and semantic search does not find it. The
+//!     engine enqueues them itself once a vectorizer is attached
+//!     (`Database::attach_vectorizer`, rhypedb#69), but this store does not
+//!     attach one: with no ONNX runtime loadable, the embed worker deadlocks
+//!     re-entrantly inside ort (rhypedb#70), and nothing can yet tell whether a
+//!     runtime is loadable without calling into ort. It is fixed separately;
+//!     the remote store does embed.
 //!   * Implement `RhypeStore` by wrapping the engine's *synchronous* verbs in
 //!     `tokio::task::spawn_blocking`, and bridging the synchronous
 //!     `mpsc::Receiver<ChangeEvent>` change feed into an async `Stream` via a

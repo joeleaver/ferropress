@@ -9,19 +9,19 @@
 //! Semantics mirror the embedded adapter: the same `CoreError` variant for the
 //! same situation (see [`error`]), strict write validation against the canonical
 //! schema (see [`literal`]), the same result ordering, and write-conflict
-//! retries with the same bound. Where the remote protocol cannot express an
+//! retries with the same bound. The plugin `ContentWriter` tags its writes with
+//! `PLUGIN_ORIGIN` through rhypedb's write-origin frames, as the embedded one
+//! does in-process. Where the remote protocol cannot express an
 //! operation at the pinned rhypedb rev, the adapter returns an explicit
 //! `CoreError::Store` naming the gap rather than approximating:
 //!
-//!   * **ambiguous links** — `link`/`unlink` on a relation whose source type has
-//!     several relations to the same target type (`Page.parent`,
-//!     `MenuItem.parent`) fail; the query language picks the relation by target
-//!     type. Lifted by rhypedb#68.
-//!   * **write origins** — the wire protocol carries no write origin, so the
-//!     remote `ContentWriter`'s writes are UNTAGGED (no `PLUGIN_ORIGIN`). The
-//!     server refuses to load a `content:write` plugin in remote mode for that
-//!     reason. Lifted by rhypedb#62.
-//!   * **`vector_search` with `restrict`** — no id-set form for `.similar`.
+//!   * **`vector_search` with `restrict`** — the query language can now
+//!     restrict `.similar` to an id set (`T.get_many([ids]).similar(..)`), but
+//!     the server sizes a restricted search differently from the embedded
+//!     `search_text` (it over-fetches `4k` candidates and widens `ef` to match),
+//!     so above the vectorizer's exact brute-force threshold the two can return
+//!     different hits. No caller restricts today; it stays refused rather than
+//!     adopted with that divergence.
 //!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
 //!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.
 //!   * **`Json(null)`** — the grammar's `null` is a field-level Null and a JSON
@@ -30,13 +30,10 @@
 //!     rather than stored as `Value::Null` (the embedded store round-trips it).
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
-//! `get_many` loops single gets (a batched `Type.get_many([ids])` is
-//! rhypedb#63); the server enqueues vectorize work only for writes that answer
-//! with a single object, so `create` and `update` are embedded but objects
-//! written by `create_batch` are not until rhypedb#69 (fixing #64) lands — no
-//! production write path batches; link/unlink publish no change events
-//! (rhypedb#66, on the embedded engine too) — the admin writers already end
-//! every link mutation with a settling Update of the object (the
+//! `get_links_many` runs one traversal per source (the query language has no
+//! traversal that keeps targets grouped by source); link/unlink publish no
+//! change events, tagged or not (rhypedb#66, on the embedded engine too) — the
+//! admin writers already end every link mutation with a settling Update of the object (the
 //! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
 //! this adapter relies on nothing beyond that; subscriptions carry no keepalive
 //! (rhypedb#71), so each change feed proves its own subscription live with a

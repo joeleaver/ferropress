@@ -12,8 +12,8 @@
 //!
 //! The cases ([`cases`]) take the store as a trait object and assert only the
 //! port's contract. Behaviour that legitimately differs by adapter (the remote
-//! gaps named in `ferropress-store-remote`'s docs, the embedded store's write
-//! origins) is pinned by adapter-specific tests in the two test files.
+//! gaps named in `ferropress-store-remote`'s docs) is pinned by
+//! adapter-specific tests in the two test files.
 
 pub mod cases;
 pub mod proxy;

@@ -99,11 +99,11 @@ ferropress-http            = { path = "crates/ferropress-http" }
 # posture. Only ferropress-store-embedded enables engine/subscribe;
 # ferropress-schema-sdl uses rhypedb-schema (no ONNX feature surface at all);
 # only ferropress-store-remote uses client/wire (the networked adapter).
-rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
-rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1", default-features = false, features = ["onnx-dynamic"] }
-rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
-rhypedb-client = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1", features = ["async"] }
-rhypedb-wire = { git = "https://github.com/joeleaver/rhypedb.git", rev = "7b78190579661cc91508afea1ee1fe2bd54881a1" }
+rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862" }
+rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862", default-features = false, features = ["onnx-dynamic"] }
+rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862" }
+rhypedb-client = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862", features = ["async"] }
+rhypedb-wire = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862" }
 
 # --- Async runtime -----------------------------------------------------------
 tokio = { version = "1", features = ["full"] }
