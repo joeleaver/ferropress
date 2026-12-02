@@ -1,7 +1,7 @@
 //! rhypedb-free introspection of the canonical schema, for crates that must not
 //! name `rhypedb_schema` types (the dep-graph lint keeps rhypedb-schema here).
 //!
-//! Two consumers today, both in the networked store adapter:
+//! Consumers today, all in the networked store adapter:
 //!   * [`relation`] — the shape of one relation field (its target type, whether it
 //!     is a virtual `@inverse`, whether it declares edge fields, and which OTHER
 //!     relation fields on the same source type point at the same target). The
@@ -11,11 +11,15 @@
 //!   * [`schema_mismatches`] — a line-level, per-type comparison between a
 //!     server's live schema (as SDL) and the canonical one, so connecting to a
 //!     server provisioned with a different schema fails with a readable diff.
+//!   * [`field_kind`] / [`has_type`] — the declared kind of each field, so the
+//!     adapter can enforce the engine's strict value-type check client-side (the
+//!     text query language coerces literals by field type, which would otherwise
+//!     silently accept values the embedded engine rejects).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
-use rhypedb_schema::{FieldType, Schema, SchemaResult, TypeDef, emit_schema};
+use rhypedb_schema::{FieldType, ScalarType, Schema, SchemaResult, TypeDef, emit_schema};
 
 /// The shape of one relation field of the canonical schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +76,71 @@ pub fn relation(type_name: &str, field: &str) -> Result<Option<RelationShape>, S
         inverse: fd.inverse().is_some(),
         has_edge_fields: !rel.edge_fields.is_empty(),
         same_target_siblings: siblings,
+    }))
+}
+
+/// A scalar field's declared type, mirroring rhypedb's `ScalarType` one-to-one
+/// (same variant names, so `{:?}` renders identically to the engine's own
+/// type-mismatch messages).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScalarKind {
+    String,
+    U32,
+    U64,
+    I32,
+    I64,
+    F32,
+    F64,
+    Bool,
+    DateTime,
+    Bytes,
+    Json,
+}
+
+/// What kind of field `type.field` is in the canonical schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// A scalar column of the given type.
+    Scalar(ScalarKind),
+    /// A relation (`inverse` = a virtual, read-only `@inverse` back-relation).
+    Relation { inverse: bool },
+    /// A `Vector<N>` field (engine-managed; never written directly).
+    Vector,
+}
+
+/// Whether `type_name` is a type of the canonical schema.
+pub fn has_type(type_name: &str) -> Result<bool, String> {
+    Ok(canonical()?.get_type(type_name).is_some())
+}
+
+/// The kind of `type_name.field`, or `Ok(None)` when the type or field does not
+/// exist. Errors only if the canonical SDL itself fails to parse.
+pub fn field_kind(type_name: &str, field: &str) -> Result<Option<FieldKind>, String> {
+    let schema = canonical()?;
+    let Some(fd) = schema
+        .get_type(type_name)
+        .and_then(|td| td.get_field(field))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(match &fd.field_type {
+        FieldType::Scalar(st) => FieldKind::Scalar(match st {
+            ScalarType::String => ScalarKind::String,
+            ScalarType::U32 => ScalarKind::U32,
+            ScalarType::U64 => ScalarKind::U64,
+            ScalarType::I32 => ScalarKind::I32,
+            ScalarType::I64 => ScalarKind::I64,
+            ScalarType::F32 => ScalarKind::F32,
+            ScalarType::F64 => ScalarKind::F64,
+            ScalarType::Bool => ScalarKind::Bool,
+            ScalarType::DateTime => ScalarKind::DateTime,
+            ScalarType::Bytes => ScalarKind::Bytes,
+            ScalarType::Json => ScalarKind::Json,
+        }),
+        FieldType::Relation(_) => FieldKind::Relation {
+            inverse: fd.inverse().is_some(),
+        },
+        FieldType::Vector(_) => FieldKind::Vector,
     }))
 }
 
@@ -192,6 +261,22 @@ mod tests {
         assert!(objects.inverse);
 
         assert_eq!(relation("Post", "slug").expect("ok"), None);
+
+        assert_eq!(
+            field_kind("Post", "created_at").expect("ok"),
+            Some(FieldKind::Scalar(ScalarKind::DateTime))
+        );
+        assert_eq!(
+            field_kind("Page", "children").expect("ok"),
+            Some(FieldKind::Relation { inverse: true })
+        );
+        assert_eq!(
+            field_kind("Post", "search").expect("ok"),
+            Some(FieldKind::Vector)
+        );
+        assert_eq!(field_kind("Post", "nope").expect("ok"), None);
+        assert!(has_type("Post").expect("ok"));
+        assert!(!has_type("Nope").expect("ok"));
         assert_eq!(relation("Nope", "x").expect("ok"), None);
     }
 }
