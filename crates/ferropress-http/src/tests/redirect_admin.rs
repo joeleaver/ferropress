@@ -123,6 +123,50 @@ async fn a_non_ascii_redirect_matches_the_encoded_request_and_answers_encoded() 
     .await;
 }
 
+/// A source is decoded once, when it is typed, and never again: `/a%2541` is stored as
+/// `/a%41`, answers the request a browser sends for it (`/a%2541`), and is a different
+/// source from `/aA` (which a second decode would have made it).
+#[tokio::test]
+async fn an_escaped_percent_in_a_source_is_decoded_once() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("owner").await;
+    let add = |from: &'static str, to: &'static str| {
+        let cookie = cookie.clone();
+        let site = &site;
+        async move {
+            site.admin(
+                "POST",
+                "/admin/api/redirects",
+                &cookie,
+                serde_json::json!({ "from_path": from, "to_path": to }),
+            )
+            .await
+        }
+    };
+    let (code, json) = add("/a%2541", "/x").await;
+    assert_eq!(code, StatusCode::CREATED, "{json}");
+    assert_eq!(json["redirect"]["from_path"], "/a%41");
+    until_answers(
+        &site,
+        "/a%2541",
+        (StatusCode::MOVED_PERMANENTLY, Some("/x")),
+    )
+    .await;
+    let (status, _, _) = site.visit("/aA").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "/aA is not that source");
+
+    let (code, json) = add("/aA", "/y").await;
+    assert_eq!(code, StatusCode::CREATED, "no clash with /a%41: {json}");
+    until_answers(&site, "/aA", (StatusCode::MOVED_PERMANENTLY, Some("/y"))).await;
+    until_answers(
+        &site,
+        "/a%2541",
+        (StatusCode::MOVED_PERMANENTLY, Some("/x")),
+    )
+    .await;
+}
+
 /// The paths [`crate::route_paths::is_routed`] claims as explicit routes never reach the
 /// redirect table: a row written around the API (straight into the store) at each one is
 /// ignored. (`/admin` and `/_fp` are reserved namespaces, routed only when a bundle is

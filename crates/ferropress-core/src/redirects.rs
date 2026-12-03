@@ -5,9 +5,9 @@
 //! Three callers share this module, so none can disagree with another:
 //!   * the admin Redirects API (`ferropress-http`), which validates what a site
 //!     owner types before writing a row;
-//!   * the live redirect table (`ferropress-serve::redirects`), which keys rows and
-//!     request paths with [`lookup_key`] and builds each `Location` header with
-//!     [`Destination::location`];
+//!   * the live redirect table (`ferropress-serve::redirects`), which keys stored rows
+//!     with [`normalize_path`] and request paths with [`lookup_key`], and builds each
+//!     `Location` header with [`Destination::location`];
 //!   * the wasm admin SPA, which runs the same validators for inline errors before
 //!     a save is sent.
 //!
@@ -15,8 +15,10 @@
 //!
 //! Paths are stored **decoded**, as slugs are (`/café`, never `/caf%C3%A9`), with one
 //! leading `/` and no trailing `/` ([`normalize_path`]). A browser sends a request
-//! path encoded, so [`lookup_key`] decodes it before matching; a local `Location` is
-//! re-encoded with [`crate::encode_path`]. An off-site destination is stored as the
+//! path encoded, so [`lookup_key`] decodes it ONCE before matching. A stored source is
+//! already decoded, so it is keyed with [`normalize_path`] alone: decoding it again
+//! would turn a stored `/a%41` (requested as `/a%2541`) into `/aA`. A local `Location`
+//! is re-encoded with [`crate::encode_path`]. An off-site destination is stored as the
 //! `url` crate serializes it (already encoded, ASCII host).
 //!
 //! A source is matched on its path only: it carries no query or fragment. A local
@@ -67,7 +69,8 @@ pub fn status_label(code: u32) -> Option<&'static str> {
 
 /// Normalize a site path for redirect keying: one leading `/`, no trailing `/` (the
 /// root stays `"/"`). `"/about/team/"`, `"about/team"` and `"/about/team"` all become
-/// `"/about/team"`. Does not decode: see [`lookup_key`].
+/// `"/about/team"`. Does not decode: this is the key of a STORED path, which is already
+/// decoded; a request path is keyed with [`lookup_key`].
 pub fn normalize_path(path: &str) -> String {
     let trimmed = path.trim_matches('/');
     if trimmed.is_empty() {
@@ -77,10 +80,13 @@ pub fn normalize_path(path: &str) -> String {
     }
 }
 
-/// The key a REQUEST path is looked up under: percent-decoded, then
+/// The key a REQUEST path is looked up under: percent-decoded once, then
 /// [`normalize_path`]ed, so `/caf%C3%A9/` finds the row stored as `/café`. A path
 /// whose escapes don't decode to UTF-8 is keyed as sent (it can match no stored row,
 /// which are all valid UTF-8, unless one was stored that way verbatim).
+///
+/// Only for a path as a browser sends it: a stored source is already decoded and is
+/// keyed with [`normalize_path`].
 pub fn lookup_key(request_path: &str) -> String {
     match percent_decode_str(request_path).decode_utf8() {
         Ok(decoded) => normalize_path(&decoded),
@@ -154,16 +160,52 @@ impl Destination {
         }
     }
 
-    /// Read a STORED `to_path` for serving. A row this module wrote always parses;
-    /// a row from before these rules (or written by hand) that doesn't is served as
-    /// the local path it normalizes to, as the table always has, which can never
-    /// leave the site.
+    /// Read a STORED `to_path` (for serving, and for the loop and repoint checks). It is
+    /// already canonical, so it is split and normalized but never decoded again: a stored
+    /// `/a%41` (typed as `/a%2541`) stays `/a%41`. A row from before these rules (or written
+    /// by hand) that is neither a local path nor an `http(s)` URL with a host is served as
+    /// the local path it normalizes to, as the table always has, which can never leave the
+    /// site.
     pub fn from_stored(stored: &str) -> Destination {
-        parse_destination(stored).unwrap_or_else(|_| Destination::Local {
+        let s = stored.trim();
+        if has_web_scheme(s) {
+            if let Ok(url) = Url::parse(s)
+                && matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some_and(|h| !h.is_empty())
+            {
+                return Destination::External(url.to_string());
+            }
+        } else if s.starts_with('/') && !s.starts_with("//") {
+            let (path, suffix) = split_suffix(s);
+            return Destination::Local {
+                path: normalize_path(path),
+                suffix: suffix.to_owned(),
+            };
+        }
+        Destination::Local {
             path: normalize_path(stored),
             suffix: String::new(),
-        })
+        }
     }
+
+    /// What to put back in the form field when a stored destination is edited: the text
+    /// that [`parse_destination`] reads back as exactly this destination. A local path is
+    /// stored decoded, so each `%` in it is written `%25` (see [`source_as_typed`]); the
+    /// suffix and an off-site URL were stored as typed.
+    pub fn as_typed(&self) -> String {
+        match self {
+            Destination::Local { path, suffix } => format!("{}{suffix}", source_as_typed(path)),
+            Destination::External(url) => url.clone(),
+        }
+    }
+}
+
+/// What to put back in the form field when a stored source (or local path) is edited: the
+/// stored, decoded form with each `%` written `%25`, so [`validate_source`] decodes it back
+/// to exactly the stored value (`/a%41` is shown as `/a%2541`, not as `/a%41`, which would
+/// be saved as `/aA`). Everything else, non-ASCII included, is shown as stored.
+pub fn source_as_typed(stored: &str) -> String {
+    stored.replace('%', "%25")
 }
 
 /// Check where a redirect points and return it parsed: a local path (`/new-page`,
@@ -183,8 +225,7 @@ pub fn parse_destination(raw: &str) -> Result<Destination, InvalidInput> {
         return Err(err("an address can't contain spaces (write %20)"));
     }
     if s.starts_with('/') && !s.starts_with("//") {
-        let split = s.find(['?', '#']).unwrap_or(s.len());
-        let (path, suffix) = s.split_at(split);
+        let (path, suffix) = split_suffix(s);
         return Ok(Destination::Local {
             path: local_path(TO_FIELD, path)?,
             suffix: suffix.to_owned(),
@@ -284,6 +325,12 @@ fn local_path(field: &'static str, raw: &str) -> Result<String, InvalidInput> {
         }
     }
     Ok(normalize_path(&decoded))
+}
+
+/// Split a local destination at its first `?` or `#`: the path, then the suffix (empty
+/// when there is none).
+fn split_suffix(s: &str) -> (&str, &str) {
+    s.split_at(s.find(['?', '#']).unwrap_or(s.len()))
 }
 
 /// Refuse an over-long value.

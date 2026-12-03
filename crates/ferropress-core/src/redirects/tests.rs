@@ -186,3 +186,39 @@ fn chains_that_end_or_leave_the_site_are_not_loops() {
     let external = Destination::External("https://x.test/a".to_owned());
     assert!(check_no_loop("/a", &external, &table).is_ok());
 }
+
+#[test]
+fn a_stored_destination_is_never_decoded_again() {
+    // Typed `/a%2541?q=%41` → stored `/a%41?q=%41`; serving keeps `/a%41`.
+    let typed = parse_destination("/a%2541?q=%41").unwrap();
+    assert_eq!(typed.stored(), "/a%41?q=%41");
+    let stored = Destination::from_stored(&typed.stored());
+    assert_eq!(stored, typed);
+    assert_eq!(stored.location(), "/a%2541?q=%41");
+    assert_eq!(
+        Destination::from_stored("/caf\u{e9}/#top"),
+        Destination::Local {
+            path: "/caf\u{e9}".to_owned(),
+            suffix: "#top".to_owned(),
+        }
+    );
+}
+
+#[test]
+fn a_stored_value_put_back_in_the_form_saves_unchanged() {
+    for stored in ["/a%41", "/caf\u{e9}", "/100%", "/plain"] {
+        assert_eq!(
+            validate_source(&source_as_typed(stored)).unwrap(),
+            stored,
+            "{stored}"
+        );
+    }
+    assert_eq!(source_as_typed("/a%41"), "/a%2541");
+    assert_eq!(source_as_typed("/caf\u{e9}"), "/caf\u{e9}");
+    for stored in ["/a%41?x=%41", "/", "https://example.com/a%20b?c=1"] {
+        let dest = Destination::from_stored(stored);
+        let again = parse_destination(&dest.as_typed()).unwrap();
+        assert_eq!(again.stored(), stored, "{stored}");
+    }
+}
+

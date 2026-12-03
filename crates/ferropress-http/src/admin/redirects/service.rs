@@ -34,7 +34,7 @@ use std::collections::HashMap;
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::redirects::{
-    self, DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, lookup_key,
+    self, DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, normalize_path,
 };
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -211,7 +211,8 @@ fn check_against_other_redirects(
     Ok(())
 }
 
-/// Every stored redirect, keyed as the serve table keys it.
+/// Every stored redirect, keyed as the serve table keys a stored source: normalized, never
+/// decoded again (a new source is compared in its stored form, so the two agree).
 async fn table(state: &AppState) -> Result<Vec<TableRow>, AdminError> {
     Ok(state
         .store
@@ -223,7 +224,7 @@ async fn table(state: &AppState) -> Result<Vec<TableRow>, AdminError> {
             let to = str_field(row, "to_path")?;
             Some(TableRow {
                 id: row.id,
-                key: lookup_key(&from),
+                key: normalize_path(&from),
                 to: Destination::from_stored(&to),
             })
         })

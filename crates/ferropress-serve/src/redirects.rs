@@ -9,9 +9,9 @@
 //!
 //! Every rule about a row — its canonical paths, a local or off-site destination, the allowed
 //! statuses — lives in [`ferropress_core::redirects`], which this table, the admin API and the
-//! admin SPA share: a request path is keyed with [`lookup_key`] (percent-decoded,
-//! slash-normalized, exactly as a stored source is) and a hit's `Location` is
-//! [`Destination::location`].
+//! admin SPA share: a stored source is keyed with [`normalize_path`] (it is already decoded),
+//! a request path with [`lookup_key`] (percent-decoded once, then slash-normalized the same
+//! way), and a hit's `Location` is [`Destination::location`].
 //!
 //! The table is resolved **live**, exactly like [`SiteSettings`](crate::settings) and the
 //! [`AuthorDirectory`](crate::authors): an in-memory [`RedirectMap`] the regen loop refreshes
@@ -81,12 +81,12 @@ impl RedirectMap {
         map
     }
 
-    /// Insert one stored row. The source is keyed exactly as a request path is
-    /// ([`lookup_key`]); the destination is read with [`Destination::from_stored`]; a status
+    /// Insert one stored row. The source is stored decoded, so it is keyed with
+    /// [`normalize_path`] only (never decoded a second time); the destination is read with [`Destination::from_stored`]; a status
     /// outside 301/302/307/308 serves as the default 301. A self-redirect or a from-root entry
     /// is dropped so the table can never redirect the front page or loop on itself.
     fn insert(&mut self, from: &str, to: &str, status: u32) {
-        let from = lookup_key(from);
+        let from = normalize_path(from);
         let to = Destination::from_stored(to);
         if to.local_path() == Some(from.as_str()) || from == "/" {
             return;
@@ -273,6 +273,23 @@ mod tests {
         let map = RedirectMap::from_triples([triple("/café", "/thé?x=é", 301)]);
         let hit = map.lookup("/caf%C3%A9/").expect("the encoded path matches");
         assert_eq!(hit.to, "/th%C3%A9?x=%C3%A9");
+    }
+
+    #[test]
+    fn a_stored_source_is_never_decoded_a_second_time() {
+        // An owner who typed `/a%2541` stored `/a%41`; a browser asks for that path as
+        // `/a%2541`. Decoding the stored source again would key it as `/aA`.
+        let map = RedirectMap::from_triples([triple("/a%41", "/x", 301)]);
+        assert_eq!(map.lookup("/a%2541").expect("its own request").to, "/x");
+        assert!(map.lookup("/aA").is_none(), "not the twice-decoded path");
+        // And `/aA` is a different source that can sit beside it.
+        let map = RedirectMap::from_triples([
+            triple("/a%41", "/x", 301),
+            triple("/aA", "/y", 301),
+        ]);
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.lookup("/a%2541").unwrap().to, "/x");
+        assert_eq!(map.lookup("/aA").unwrap().to, "/y");
     }
 
     #[test]

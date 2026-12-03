@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use ferropress_core::input::InvalidInput;
 use ferropress_core::redirects::{
     DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, REDIRECT_STATUSES, SOURCE_TAKEN,
-    STATUS_FIELD, TO_FIELD, check_no_loop, lookup_key, parse_destination, status_label,
-    validate_source, validate_status,
+    STATUS_FIELD, TO_FIELD, check_no_loop, normalize_path, parse_destination, source_as_typed,
+    status_label, validate_source, validate_status,
 };
 use rinch::prelude::SelectOption;
 
@@ -40,11 +40,12 @@ impl RedirectForm {
         }
     }
 
-    /// The form for editing `row`.
+    /// The form for editing `row`: each path as it would be typed, so saving it unchanged
+    /// stores it unchanged (a stored `/a%41` is shown as `/a%2541`).
     pub(super) fn from_row(row: &RedirectRow) -> Self {
         RedirectForm {
-            from: row.from_path.clone(),
-            to: row.to_path.clone(),
+            from: source_as_typed(&row.from_path),
+            to: Destination::from_stored(&row.to_path).as_typed(),
             status: row.status_code.to_string(),
         }
     }
@@ -64,7 +65,8 @@ pub(super) fn check(
     let status =
         validate_status(Some(form.status.trim().parse().unwrap_or(0))).map_err(rejection)?;
     let others = || rows.iter().filter(|r| Some(r.id) != editing);
-    if others().any(|r| lookup_key(&r.from_path) == from) {
+    // Stored sources are already decoded: keyed as stored, never decoded again.
+    if others().any(|r| normalize_path(&r.from_path) == from) {
         return Err(Rejection {
             message: SOURCE_TAKEN.to_owned(),
             field: Some(FROM_FIELD.to_owned()),
@@ -73,7 +75,7 @@ pub(super) fn check(
     let table: HashMap<String, Destination> = others()
         .map(|r| {
             (
-                lookup_key(&r.from_path),
+                normalize_path(&r.from_path),
                 Destination::from_stored(&r.to_path),
             )
         })
@@ -238,6 +240,22 @@ mod tests {
         let rows = [row(1, "/caf\u{e9}", "/b")];
         let err = check(&form("/caf%C3%A9", "/x", "301"), None, &rows).unwrap_err();
         assert_eq!(err.message, SOURCE_TAKEN);
+    }
+
+    #[test]
+    fn a_stored_source_is_not_decoded_again() {
+        // `/a%41` (typed as `/a%2541`) and `/aA` are different sources.
+        let rows = [row(1, "/a%41", "/b")];
+        assert!(check(&form("/aA", "/x", "301"), None, &rows).is_ok());
+        let err = check(&form("/a%2541", "/x", "301"), None, &rows).unwrap_err();
+        assert_eq!(err.message, SOURCE_TAKEN);
+        // Opened for editing and saved unchanged, it keeps its stored form.
+        let r = row(1, "/a%41", "/to%41?q=%41");
+        let opened = RedirectForm::from_row(&r);
+        assert_eq!(opened.from, "/a%2541");
+        let body = check(&opened, Some(1), &rows).unwrap();
+        assert_eq!(body.from_path, "/a%41");
+        assert_eq!(body.to_path, "/to%41?q=%41");
     }
 
     #[test]
