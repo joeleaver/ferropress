@@ -391,3 +391,12 @@ async fn late_claimant_after_release_sees_the_admin() {
     let store = server.connect().await;
     bootstrap::late_claimant_after_release_sees_the_admin(Arc::new(store)).await;
 }
+
+/// Releasing the claim never deletes a row that has come to hold the claim's
+/// old id (an owned handle: the case wraps the store).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn release_never_deletes_a_reused_claim_id() {
+    let server = RhypedbServer::start();
+    let store = server.connect().await;
+    bootstrap::release_never_deletes_a_reused_claim_id(Arc::new(store)).await;
+}

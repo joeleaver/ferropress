@@ -263,43 +263,107 @@ pub async fn late_claimant_after_release_sees_the_admin(store: Arc<dyn RhypeStor
     };
     assert_eq!(claim_holder(store.as_ref()).await.expect("claim"), None);
 
-    let late = StaleFirstUserScan::new(store.clone());
+    let late = Interposed::new(store.clone(), Interleaving::StaleFirstUserScan);
     assert_eq!(
         provision(&late, "bob").await.expect("late start"),
         FirstAdmin::UsersExist
     );
-    assert!(late.hid_users(), "the late start never made its stale read");
+    assert!(late.fired(), "the late start never made its stale read");
     let rows = users(store.as_ref()).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, root);
     assert_eq!(claim_holder(store.as_ref()).await.expect("claim"), None);
 }
 
-/// A store whose FIRST `User` scan answers "none", as a start sees the store
-/// when its read happened before a concurrent start created the admin.
-/// Everything else goes straight to the wrapped store.
-struct StaleFirstUserScan {
-    inner: Arc<dyn RhypeStore>,
-    hid: AtomicBool,
+/// Releasing the claim deletes the row only while it is still the claim: if
+/// the claim's id has meanwhile come to name another `Setting` (a store that
+/// reuses a released id), the start leaves that row alone.
+pub async fn release_never_deletes_a_reused_claim_id(store: Arc<dyn RhypeStore>) {
+    let swapped = Interposed::new(store.clone(), Interleaving::ClaimIdReused);
+    assert!(matches!(
+        provision(&swapped, "root").await.expect("first start"),
+        FirstAdmin::Created(_)
+    ));
+    assert!(swapped.fired(), "the claim id was never swapped");
+    assert!(
+        !swapped.deleted_reused.load(Ordering::SeqCst),
+        "release deleted the row that now holds the claim's old id"
+    );
+    assert_eq!(users(store.as_ref()).await.len(), 1);
 }
 
-impl StaleFirstUserScan {
-    fn new(inner: Arc<dyn RhypeStore>) -> Self {
+/// A store that replays one of two interleavings a real store can produce,
+/// otherwise going straight to the wrapped store:
+///
+/// - [`Interleaving::StaleFirstUserScan`]: the FIRST `User` scan answers
+///   "none", as a start sees the store when its read happened before a
+///   concurrent start created the admin.
+/// - [`Interleaving::ClaimIdReused`]: just before the start creates its user,
+///   the claim row vanishes and its id comes back as an unrelated `Setting`
+///   (as if the store handed the released id out again). Deleting that id is
+///   recorded and refused, so a test can prove the start never tried.
+struct Interposed {
+    inner: Arc<dyn RhypeStore>,
+    mode: Interleaving,
+    /// The stale read was served / the claim id was swapped.
+    fired: AtomicBool,
+    /// The swapped-out claim id, once [`Interleaving::ClaimIdReused`] fired.
+    reused: std::sync::Mutex<Option<ObjectId>>,
+    /// A delete of the reused id was attempted.
+    deleted_reused: AtomicBool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Interleaving {
+    StaleFirstUserScan,
+    ClaimIdReused,
+}
+
+impl Interposed {
+    fn new(inner: Arc<dyn RhypeStore>, mode: Interleaving) -> Self {
         Self {
             inner,
-            hid: AtomicBool::new(false),
+            mode,
+            fired: AtomicBool::new(false),
+            reused: std::sync::Mutex::new(None),
+            deleted_reused: AtomicBool::new(false),
         }
     }
 
-    /// Whether the stale read has been served.
-    fn hid_users(&self) -> bool {
-        self.hid.load(Ordering::SeqCst)
+    /// Whether the interleaving actually happened.
+    fn fired(&self) -> bool {
+        self.fired.load(Ordering::SeqCst)
+    }
+
+    fn reused_id(&self) -> Option<ObjectId> {
+        *self.reused.lock().expect("reused lock")
     }
 }
 
 #[async_trait]
-impl RhypeStore for StaleFirstUserScan {
+impl RhypeStore for Interposed {
     async fn create(&self, type_: &TypeName, fields: FieldMap) -> CoreResult<ObjectId> {
+        if self.mode == Interleaving::ClaimIdReused
+            && *type_ == user_type()
+            && !self.fired.swap(true, Ordering::SeqCst)
+        {
+            let setting = TypeName::from(ferropress_core::SETTING_TYPE);
+            let claim = self
+                .inner
+                .filter(FilterSpec {
+                    type_name: setting.clone(),
+                    field: "key".to_owned(),
+                    op: ferropress_core::query::Compare::Eq,
+                    value: s(BOOTSTRAP_CLAIM_KEY),
+                    limit: None,
+                })
+                .await?
+                .into_iter()
+                .next()
+                .expect("the start holds the claim when it creates its user");
+            self.inner.delete(&setting, claim.id).await?;
+            *self.reused.lock().expect("reused lock") = Some(claim.id);
+        }
         self.inner.create(type_, fields).await
     }
 
@@ -312,6 +376,17 @@ impl RhypeStore for StaleFirstUserScan {
     }
 
     async fn get(&self, type_: &TypeName, id: ObjectId) -> CoreResult<Object> {
+        if self.reused_id() == Some(id) {
+            return Ok(Object {
+                type_name: type_.clone(),
+                id,
+                fields: fields([
+                    ("key", s("site.title")),
+                    ("value", s("\"Someone else's setting\"")),
+                    ("autoload", Value::Bool(true)),
+                ]),
+            });
+        }
         self.inner.get(type_, id).await
     }
 
@@ -320,7 +395,10 @@ impl RhypeStore for StaleFirstUserScan {
     }
 
     async fn scan(&self, type_: &TypeName) -> CoreResult<Vec<Object>> {
-        if *type_ == user_type() && !self.hid.swap(true, Ordering::SeqCst) {
+        if self.mode == Interleaving::StaleFirstUserScan
+            && *type_ == user_type()
+            && !self.fired.swap(true, Ordering::SeqCst)
+        {
             return Ok(Vec::new());
         }
         self.inner.scan(type_).await
@@ -331,6 +409,10 @@ impl RhypeStore for StaleFirstUserScan {
     }
 
     async fn delete(&self, type_: &TypeName, id: ObjectId) -> CoreResult<()> {
+        if self.reused_id() == Some(id) {
+            self.deleted_reused.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
         self.inner.delete(type_, id).await
     }
 

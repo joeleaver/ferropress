@@ -217,8 +217,18 @@ async fn users_found(store: &dyn RhypeStore) -> Result<FirstAdmin, BootstrapErro
 
 /// Delete the claim row `id`; already gone (released by a concurrent start
 /// that shared the claim) is not an error.
+///
+/// The row is read back first and deleted only while it is still the claim:
+/// an id this start remembered must never cost an unrelated `Setting` (for
+/// instance if the store handed a released id out again).
 async fn release(store: &dyn RhypeStore, id: ObjectId) -> Result<(), BootstrapError> {
-    match store.delete(&TypeName::from(SETTING_TYPE), id).await {
+    let setting = TypeName::from(SETTING_TYPE);
+    match store.get(&setting, id).await {
+        Ok(row) if is_claim_row(&row) => {}
+        Ok(_) | Err(CoreError::NotFound { .. }) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    match store.delete(&setting, id).await {
         Ok(()) | Err(CoreError::NotFound { .. }) => Ok(()),
         Err(e) => Err(e.into()),
     }
@@ -291,6 +301,11 @@ async fn claim_rows(store: &dyn RhypeStore) -> Result<Vec<Object>, CoreError> {
             limit: None,
         })
         .await
+}
+
+/// Whether `row` is the bootstrap claim (a `Setting` keyed [`BOOTSTRAP_CLAIM_KEY`]).
+fn is_claim_row(row: &Object) -> bool {
+    matches!(row.get("key"), Some(Value::String(key)) if key == BOOTSTRAP_CLAIM_KEY)
 }
 
 /// The username a claim row names.

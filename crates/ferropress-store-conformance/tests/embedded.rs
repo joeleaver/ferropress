@@ -241,3 +241,13 @@ async fn late_claimant_after_release_sees_the_admin() {
     let ((), store) = open_in_memory();
     bootstrap::late_claimant_after_release_sees_the_admin(store).await;
 }
+
+/// Releasing the claim never deletes a row that has come to hold the claim's
+/// old id (an owned handle: the case wraps the store).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn release_never_deletes_a_reused_claim_id() {
+    let (_dir, store) = open();
+    bootstrap::release_never_deletes_a_reused_claim_id(store).await;
+    let ((), store) = open_in_memory();
+    bootstrap::release_never_deletes_a_reused_claim_id(store).await;
+}
