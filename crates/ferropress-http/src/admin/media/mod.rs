@@ -61,7 +61,8 @@ pub use service::UploadInput;
 
 /// Max accepted image size, per file. The upload route sets a body limit a little
 /// above this (see [`api_routes`](super::api_routes)) to leave room for multipart
-/// framing; this constant is the semantic per-file cap the handler enforces.
+/// framing; this constant is the semantic per-file cap: the upload handler checks each
+/// multipart part against it, and [`service::upload`] checks the bytes it is given.
 pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 
 /// Max accepted alt-text length (bytes). Alt text is a short a11y description; a cap
@@ -194,6 +195,16 @@ pub async fn upload(
                     .bytes()
                     .await
                     .map_err(|e| multipart_error("reading the file", e))?;
+                // Refuse an oversized part as soon as it is read, whatever follows it
+                // (a later, smaller `file` part must not stand in for it).
+                // `service::upload` checks the size again for callers that don't come
+                // through multipart.
+                if data.len() > MAX_UPLOAD_BYTES {
+                    return Err(AdminError::BadRequest(format!(
+                        "image is too large ({} bytes; max {MAX_UPLOAD_BYTES})",
+                        data.len()
+                    )));
+                }
                 file_bytes = Some(data.to_vec());
             }
             Some("alt") => {

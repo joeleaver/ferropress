@@ -105,3 +105,40 @@ async fn a_body_over_the_routes_limit_is_refused_as_too_large() {
         "a refused upload stores nothing"
     );
 }
+
+#[tokio::test]
+async fn an_oversized_file_part_is_refused_even_when_a_small_one_follows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+
+    // Two `file` parts: the first over the cap, the second a valid tiny PNG. The whole
+    // body still fits under the route's body limit.
+    let (ct, mut body) = multipart_image(
+        "big.png",
+        "image/png",
+        &png_of_len(MAX_UPLOAD_BYTES + 1),
+        "",
+    );
+    let (_, small) = multipart_image("small.png", "image/png", &tiny_png(), "");
+    let close = b"--FerropressTestBoundary8f3a--\r\n";
+    body.truncate(body.len() - close.len());
+    body.extend_from_slice(&small);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/admin/api/media")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, ct)
+        .body(Body::from(body))
+        .unwrap();
+    let resp = router(state.clone()).oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        store
+            .scan(&TypeName::from(MEDIA_TYPE))
+            .await
+            .unwrap()
+            .is_empty(),
+        "the small part must not be stored in place of the refused one"
+    );
+}
