@@ -56,6 +56,7 @@ use crate::{archive_cache_key, cache_key, home_page_cache_key};
 
 mod body;
 mod build;
+mod chrome;
 mod compose;
 mod context;
 mod envelope;
@@ -71,8 +72,10 @@ use self::context::*;
 pub(crate) use self::envelope::*;
 pub(crate) use self::lookup::*;
 
+pub use self::chrome::{Chrome, ChromeSnapshot};
 pub use self::compose::render_preview;
 pub use self::lookup::resolve_published_entity;
+pub(crate) use self::not_found::escape_html;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
 pub use self::serve::serve_path;
 
@@ -172,21 +175,15 @@ pub fn strip_page_suffix(term_path: &str) -> Option<(&str, usize)> {
 pub(super) async fn resolve_archive_page(
     store: &Arc<dyn RhypeStore>,
     theme: &ThemeEngine,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     term_id: u64,
     page: usize,
 ) -> Resolved {
-    match build_archive(store, taxonomies, settings, term_id, page).await {
-        Ok(Some(archive)) => {
-            match compose_archive(theme, settings, authors, menus, index, taxonomies, &archive) {
-                Ok(html) => Resolved::Found(html),
-                Err(e) => Resolved::Error(e),
-            }
-        }
+    match build_archive(store, chrome.taxonomies, chrome.settings, term_id, page).await {
+        Ok(Some(archive)) => match compose_archive(theme, chrome, &archive) {
+            Ok(html) => Resolved::Found(html),
+            Err(e) => Resolved::Error(e),
+        },
         Ok(None) => Resolved::NotFound,
         Err(e) => Resolved::Error(e),
     }
@@ -203,19 +200,12 @@ pub async fn resolve_path(
     store: &Arc<dyn RhypeStore>,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     path: &str,
 ) -> Resolved {
     let term_path = slug_from_path(path);
     if term_path.is_empty() {
-        return front_page(
-            store, theme, custom, settings, authors, menus, index, taxonomies, 1,
-        )
-        .await;
+        return front_page(store, theme, custom, chrome, 1).await;
     }
 
     // A structural `/page/{n}` suffix, claim-only-on-resolve: only consumed when the stripped
@@ -224,16 +214,10 @@ pub async fn resolve_path(
     // happens to end `.../page/{n}`, e.g. `docs/page/3`).
     if let Some((base, page)) = strip_page_suffix(term_path) {
         if base.is_empty() {
-            return front_page(
-                store, theme, custom, settings, authors, menus, index, taxonomies, page,
-            )
-            .await;
+            return front_page(store, theme, custom, chrome, page).await;
         }
-        if let Some(term_id) = taxonomies.resolve_archive_path(base) {
-            return resolve_archive_page(
-                store, theme, settings, authors, menus, index, taxonomies, term_id, page,
-            )
-            .await;
+        if let Some(term_id) = chrome.taxonomies.resolve_archive_path(base) {
+            return resolve_archive_page(store, theme, chrome, term_id, page).await;
         }
     }
 
@@ -242,31 +226,15 @@ pub async fn resolve_path(
     // resolve the SAME set of paths the cache-first hot path does, or the two would silently
     // diverge on what "this path exists" means). A bare taxonomy key (`/category`, no chain)
     // does not resolve, so it falls through untouched to the ordinary permalink flow below.
-    if let Some(term_id) = taxonomies.resolve_archive_path(term_path) {
-        return resolve_archive_page(
-            store, theme, settings, authors, menus, index, taxonomies, term_id, 1,
-        )
-        .await;
+    if let Some(term_id) = chrome.taxonomies.resolve_archive_path(term_path) {
+        return resolve_archive_page(store, theme, chrome, term_id, 1).await;
     }
 
     match build_page(store, custom, path).await {
-        Ok(Some(page)) => {
-            match compose_single(
-                theme,
-                settings,
-                authors,
-                menus,
-                index,
-                taxonomies,
-                &page,
-                false,
-                None,
-                Some(path),
-            ) {
-                Ok(html) => Resolved::Found(html),
-                Err(e) => Resolved::Error(e),
-            }
-        }
+        Ok(Some(page)) => match compose_single(theme, chrome, &page, false, None, Some(path)) {
+            Ok(html) => Resolved::Found(html),
+            Err(e) => Resolved::Error(e),
+        },
         Ok(None) => Resolved::NotFound,
         Err(e) => Resolved::Error(e),
     }

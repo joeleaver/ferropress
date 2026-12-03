@@ -9,7 +9,8 @@
 //! Two islands:
 //!   * [`comments::comments_island`] → `#fp-comments` — live comments over
 //!     `/api/comments` (list approved + post a pending comment).
-//!   * [`search::search_island`] → `#fp-search` — semantic search over
+//!   * [`search::search_island`] → `#fp-search` (the masthead) and every
+//!     `[data-fp-island="search"]` (a Search widget) — semantic search over
 //!     `/api/search`.
 //!
 //! Built to a wasm32 `cdylib` by `cargo xtask build-islands` and served at
@@ -36,5 +37,22 @@ pub fn start() {
 
     let theme = ThemeProviderProps::default();
     rinch_web::mount_selector("#fp-search", theme.clone(), search::search_island);
+    mount_search_widgets(&theme);
     rinch_web::mount_selector("#fp-comments", theme, comments::comments_island);
+}
+
+/// Mount the search island into every Search widget on the page (a sidebar can hold more
+/// than one, so this is every match, not the first like `mount_selector`).
+fn mount_search_widgets(theme: &ThemeProviderProps) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let Ok(hosts) = doc.query_selector_all(r#"[data-fp-island="search"]"#) else {
+        return;
+    };
+    for i in 0..hosts.length() {
+        if let Some(host) = hosts.item(i).and_then(|n| n.dyn_into::<web_sys::Element>().ok()) {
+            rinch_web::mount_into(&host, theme.clone(), search::search_island);
+        }
+    }
 }

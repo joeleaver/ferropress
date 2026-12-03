@@ -48,11 +48,20 @@ mod auth;
 /// password change), token validity, `Cookie` parsing, and the cookie set.
 mod session;
 
+/// Users (Administrator-only): create, role change, password reset, delete, guards.
+mod users;
+
+/// Your own profile: display name and password.
+mod profile;
+
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;
 
 /// The publish date: stamped on first publish, kept after, and what public listings order by.
 mod publish_date;
+
+/// The editable publish date: backdating, scheduling, validation and its role gate.
+mod publish_date_edit;
 
 /// Per-author ownership scoping (EditOwnContent / Publish* gating / author backfill).
 mod role_scoping;

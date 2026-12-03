@@ -38,10 +38,10 @@ use ferropress_plugin_host::PluginHost;
 use ferropress_sched_tokiocron::TokioCronScheduler;
 use ferropress_secrets_env::EnvSecretStore;
 use ferropress_serve::{
-    AuthorsHandle, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle, ServeEngine,
-    SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry, backfill_page_paths,
-    load_author_directory, load_content_index, load_menus, load_redirects, load_site_settings,
-    load_taxonomies,
+    AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle,
+    ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
+    WidgetHandle, backfill_page_paths, load_author_directory, load_content_index, load_menus,
+    load_redirects, load_site_settings, load_taxonomies, load_widget_board,
 };
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
@@ -164,6 +164,18 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             .context("loading taxonomies")?,
     );
 
+    // Build the live widget board from the store ONCE at boot: every rendering area's widget
+    // bodies, pre-rendered. The SAME handle is shared with the HTTP read path (`AppState`, which
+    // frames every page's widget areas from it) and the regen loop (`ServeEngine`), which
+    // rebuilds it on a `Widget` change or a change to any data a placed widget reads — so a
+    // widget edit, or a new post in a Recent Posts widget, re-frames every page with NO page
+    // regeneration (widgets are live chrome, like menus).
+    let widgets = WidgetHandle::new(
+        load_widget_board(&store)
+            .await
+            .context("loading widget board")?,
+    );
+
     // 2. Build the owned subsystems over the ports.
     // Discover the installed public themes from the themes dir (on top of the always-present
     // built-in default) and build the page-chrome theme named by the live `appearance.theme`
@@ -212,7 +224,8 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_theme(theme.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
-        .with_taxonomies(taxonomies.clone());
+        .with_taxonomies(taxonomies.clone())
+        .with_widgets(widgets.clone());
     // Serve the built wasm island bundle at `/_fp/islands` (the page chrome emits
     // the matching mount points + boot script). Built by `cargo xtask build-islands`.
     // The same plugin host is the custom-block renderer AND the hook dispatcher
@@ -226,6 +239,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
         .with_taxonomies(taxonomies.clone())
+        .with_widgets(widgets.clone())
         .with_islands_dir(cfg.islands_dir.clone())
         .with_custom_renderer(plugins.clone())
         .with_hook_dispatcher(plugins.clone())
@@ -245,10 +259,15 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         );
     }
 
-    // Wired but not yet driven in v1: the scheduler and cert source come online in
-    // later increments. Named so the composition seam is real and they stay
-    // constructed. (`serve` is spawned below; `plugins` is now injected.)
-    let _ = (&scheduler, &certs);
+    // Scheduled publishing: the admin save arms a one-shot per Scheduled post/page on
+    // the `Scheduler` port; firing it publishes the entry (an ordinary status write,
+    // which the regen loop below turns into the usual page/home/archive/feed rebuild).
+    let publisher = ScheduledPublisher::new(Arc::clone(&store), scheduler, Clock::system());
+    app_state = app_state.with_scheduled_publisher(Arc::clone(&publisher));
+
+    // Wired but not yet driven in v1: the cert source comes online in a later
+    // increment. Named so the composition seam is real and it stays constructed.
+    let _ = &certs;
 
     // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.
     //    `start_regen` subscribes to the change feed FIRST, then reloads every
@@ -270,6 +289,21 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             tracing::error!(error = %e, "regen loop exited");
         }
     });
+
+    // 3a. Timers live only in memory: publish every Scheduled post/page whose time
+    //     passed while the server was down, and re-arm the rest. After the regen loop
+    //     is subscribed (so these publishes regenerate like any other), before the
+    //     site takes requests.
+    let recovery = publisher
+        .recover()
+        .await
+        .context("recovering scheduled publishes")?;
+    tracing::info!(
+        published = recovery.published,
+        armed = recovery.armed,
+        undated = recovery.undated,
+        "scheduled publishes recovered",
+    );
 
     // 3b. Spawn the change-feed -> ACTION hook bridge: an INDEPENDENT subscription
     //     (the engine hub fans out to every subscriber) that dispatches a

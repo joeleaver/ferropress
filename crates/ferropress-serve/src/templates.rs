@@ -50,7 +50,10 @@ pub fn template_name_for(value: Option<&str>) -> &'static str {
 /// The shared chrome: `<head>` (title/description/robots/canonical), the letterpress
 /// masthead (live `site.title`/`site.tagline` + the `#fp-search` island mount), the
 /// colophon, the inline stylesheet, and the island boot script. Child templates fill
-/// `{% block main %}`.
+/// `{% block main %}`. The `sidebar` widget area renders as a rail beside the main column
+/// (`{% block rail %}`, with `{% block gauge_mod %}` switching the grid on), and the `footer`
+/// area as a row above the colophon nav; a template that must span the page (page-wide)
+/// empties both rail blocks.
 pub const BASE_SRC: &str = r##"<!doctype html>
 <html lang="en">
 <head>
@@ -244,6 +247,39 @@ main { padding: 2.4rem 0 3rem; }
 .article__foot { max-width: var(--measure); margin: 2.6rem auto 0; }
 .press-rule { height: 6px; margin-bottom: 1.6rem; opacity: .4;
   background-image: repeating-linear-gradient(90deg, var(--rule-ink) 0 1px, transparent 1px 12px); }
+/* Widget areas — the sidebar rail beside the reading column, and a row above the colophon.
+   The theme frames each widget (`.widget` + heading); the body arrives pre-rendered. */
+.gauge--rail { max-width: 70rem; display: grid; grid-template-columns: minmax(0, 1fr) 15rem;
+  gap: 3rem; align-items: start; }
+.rail { display: flex; flex-direction: column; gap: 2rem; padding-top: .4rem; }
+.widget__title { font-family: var(--ff-mono); font-size: .72rem; font-weight: 600;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--steel); margin: 0 0 .8rem;
+  padding-bottom: .45rem; border-bottom: 1px solid var(--rule); }
+.widget { font-size: .92rem; color: var(--ink-2); }
+.widget p { margin: 0 0 .7rem; line-height: 1.55; }
+.widget a { color: var(--ink); text-decoration: none; }
+.widget a:hover { color: var(--minium-deep); }
+.fp-widget-list, .fp-widget-menu ul, .fp-widget-pages ul { list-style: none; margin: 0; padding: 0; }
+.fp-widget-list li, .fp-widget-menu li, .fp-widget-pages li { padding: .32rem 0; }
+.fp-widget-menu ul ul, .fp-widget-pages ul ul { padding-left: .9rem; }
+.fp-widget-list time { display: block; font-family: var(--ff-mono);
+  font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--steel-2); }
+.fp-widget-count { font-family: var(--ff-mono); font-size: .68rem; color: var(--steel-2); }
+.fp-tag-cloud { display: flex; flex-wrap: wrap; gap: .3rem .7rem; align-items: baseline; margin: 0; }
+.fp-widget-comment__author { font-weight: 600; color: var(--ink); }
+.fp-widget-image { margin: 0; }
+.fp-widget-image img { display: block; width: 100%; height: auto; border-radius: var(--radius); }
+.fp-widget-image figcaption { font-family: var(--ff-mono); font-size: .7rem; color: var(--steel); margin-top: .4rem; }
+.fp-newsletter__headline { font-weight: 600; color: var(--ink); }
+.fp-newsletter__label { display: block; font-family: var(--ff-mono); font-size: .7rem; color: var(--steel); }
+.fp-newsletter input { display: block; width: 100%; box-sizing: border-box; font: inherit; margin-top: .3rem;
+  padding: .45rem .55rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-raise); }
+.fp-newsletter button { margin-top: .5rem; font: inherit; font-size: .8rem; padding: .4rem .8rem;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); color: var(--steel); }
+.fp-newsletter__status, .fp-newsletter__privacy { font-family: var(--ff-mono); font-size: .68rem;
+  color: var(--steel-2); margin: .5rem 0 0; }
+.colophon-widgets { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 2rem; padding: 1.8rem 0 .6rem; }
 /* Colophon */
 .colophon { margin-top: 3rem; padding: 2rem 0 3rem; }
 .colophon__inner { display: flex; align-items: center; justify-content: space-between;
@@ -252,6 +288,10 @@ main { padding: 2.4rem 0 3rem; }
 .colophon a { color: var(--steel); text-decoration: none; }
 .colophon a:hover { color: var(--minium-deep); }
 .colophon__mark { display: inline-flex; align-items: center; gap: .5rem; }
+@media (max-width: 900px) {
+  .gauge--rail { grid-template-columns: minmax(0, 1fr); max-width: 52rem; }
+  .rail { border-top: 1px solid var(--rule); padding-top: 2rem; }
+}
 @media (max-width: 640px) {
   .mastnav { gap: 1rem; }
   .proof__title a { font-size: 1.45rem; }
@@ -261,6 +301,7 @@ main { padding: 2.4rem 0 3rem; }
 {% endraw %}</style>
 </head>
 <body>
+{%- macro widget_area(items) -%}{% for w in items %}<section class="widget widget--{{ w.kind }}">{% if w.title %}<h2 class="widget__title">{{ w.title }}</h2>{% endif %}{{ w.html | safe }}</section>{% endfor %}{%- endmacro -%}
 {%- macro navtree(items, listid, flyout) -%}<ul class="navtree"{% if listid and flyout %} id="{{ listid }}"{% endif %}>{% for item in items %}{% set subid = listid ~ "-" ~ loop.index %}<li{% if item.children and flyout %} class="has-sub"{% endif %}>{% if item.href %}<a href="{{ item.href }}"{% if item.aria_current %} aria-current="page"{% endif %}{% if item.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>{% if item.children and flyout %}<button type="button" class="navsub-toggle" aria-expanded="false" aria-controls="{{ subid }}" aria-label="Show submenu for {{ item.label }}"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>{% endif %}{% elif flyout and item.children %}<button type="button" class="navtree__label navsub-toggle" aria-expanded="false" aria-controls="{{ subid }}">{{ item.label }}<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true" style="margin-left:.3rem"><path d="M1 3l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>{% else %}<span class="navtree__label">{{ item.label }}</span>{% endif %}{% if item.children %}{{ navtree(item.children, subid, flyout) }}{% endif %}</li>{% endfor %}</ul>{%- endmacro -%}
 <a class="skip" href="#main">Skip to content</a>
 {% if preview_status %}<div class="preview-bar" role="status"><span class="preview-bar__tag">Preview</span><span class="preview-bar__msg">{{ preview_status }} &middot; a private draft, not the public page</span></div>
@@ -281,13 +322,17 @@ main { padding: 2.4rem 0 3rem; }
 </header>
 <div class="ruler" aria-hidden="true"></div>
 <main id="main">
-  <div class="gauge">
+  <div class="gauge{% block gauge_mod %}{% if widgets.sidebar %} gauge--rail{% endif %}{% endblock %}">
+    <div class="column">
 {% block main %}{% endblock %}
+    </div>
+    {% block rail %}{% if widgets.sidebar %}<aside class="rail" aria-label="Sidebar" data-fp-area="sidebar">{{ widget_area(widgets.sidebar) }}</aside>{% endif %}{% endblock %}
   </div>
 </main>
 <footer class="colophon">
   <div class="ruler" aria-hidden="true" style="opacity:.35"></div>
   <div class="gauge">
+    {% if widgets.footer %}<div class="colophon-widgets" data-fp-area="footer">{{ widget_area(widgets.footer) }}</div>{% endif %}
     {% if nav.footer %}<nav class="colophon-nav" aria-label="Footer">{{ navtree(nav.footer, "nav-footer", false) }}</nav>
     {% else %}<div class="colophon__inner">
       <span class="colophon__mark"><span class="regmark"><svg width="13" height="13" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="6.2" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.5v5M10 13.5v5M1.5 10h5M13.5 10h5" stroke="currentColor" stroke-width="1.6"/></svg></span> &copy; {{ site.title }}</span>
@@ -533,6 +578,8 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
 /// full-width layout while every context variable (`is_home`, `preview_status`, byline,
 /// dateline, featured image) composes exactly as on the default template.
 pub const PAGE_WIDE_SRC: &str = r##"{% extends "base.html" %}
+{% block gauge_mod %}{% endblock %}
+{% block rail %}{% endblock %}
 {% block main %}
     <article class="article--wide">
       <header class="article__head">

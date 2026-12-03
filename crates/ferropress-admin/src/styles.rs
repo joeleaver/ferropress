@@ -17,6 +17,7 @@ use web_sys::Document;
 
 mod media;
 mod rinch_skin;
+mod widgets;
 
 const STYLE_ID: &str = "fp-admin-style";
 
@@ -37,8 +38,9 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}",
+        "{ADMIN_CSS}{}{}{}",
         media::MEDIA_CSS,
+        widgets::WIDGETS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));
     if let Some(head) = doc.head() {
@@ -166,6 +168,13 @@ const ADMIN_CSS: &str = r#"
 .masthead__here { color: #A9ADB2; font-weight: 500; font-size: .9rem; }
 .masthead__spacer { flex: 1; }
 .masthead__user { display: flex; align-items: center; gap: .5rem; color: #C7CACF; font-size: .88rem; }
+button.masthead__user {
+  background: transparent; border: 0; border-bottom: 2px solid transparent; border-top: 2px solid transparent;
+  font: inherit; font-size: .88rem; padding: 0 .4rem; align-self: stretch; cursor: pointer;
+}
+button.masthead__user:hover { color: #fff; }
+button.masthead__user:focus-visible { outline: 2px solid var(--minium); outline-offset: -2px; }
+button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium); }
 .masthead__avatar {
   width: 24px; height: 24px; border-radius: 50%; background: var(--minium); color: #fff;
   display: grid; place-items: center; font-weight: 600; font-size: .72rem; text-transform: uppercase;
@@ -244,6 +253,17 @@ const ADMIN_CSS: &str = r#"
 .slugbox input { border: 0; background: transparent; font: inherit; color: var(--ink); width: 16ch; padding: 0; }
 .slugbox input:focus { outline: none; }
 .slugbox--invalid { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
+/* The publish date: a date/time control in the slug box's frame, then the site zone. */
+.pubdate {
+  display: inline-flex; align-items: center; gap: .5rem; background: var(--paper-sink);
+  border: 1px solid var(--rule); border-radius: var(--radius); padding: .2rem .5rem;
+  font-family: var(--ff-mono); font-size: .85rem; color: var(--ink);
+}
+.pubdate input { border: 0; background: transparent; font: inherit; color: var(--ink); padding: 0; }
+.pubdate input:focus { outline: none; }
+.pubdate__zone { color: var(--steel-2); font-size: .75rem; }
+.pubdate__now { font-size: .85rem; color: var(--ink); }
+.metaitem--invalid .pubdate { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
 
 .toolbar {
   display: flex; align-items: center; gap: .15rem; flex-wrap: wrap;

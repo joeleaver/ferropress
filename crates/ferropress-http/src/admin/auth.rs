@@ -17,6 +17,7 @@ use ferropress_core::role::Role;
 use ferropress_core::session::{revoke_sessions, session_gen};
 use ferropress_core::value::{TypeName, Value, now_millis};
 
+use super::publish_date::site_zone;
 use super::session::{authenticate, role_of};
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
@@ -38,9 +39,13 @@ pub struct UserDto {
     pub role: Role,
 }
 
+/// `{ user, timezone }` — the login / `me` response. `timezone` is the site time
+/// zone the editor's publish dates are in (see [`super::publish_date`]), so a new,
+/// never-saved entry can show and pick dates on the site's clock too.
 #[derive(Serialize)]
 pub struct SessionResponse {
     pub user: UserDto,
+    pub timezone: String,
 }
 
 /// `POST /admin/api/login` — verify credentials, mint a session token, set the
@@ -95,7 +100,10 @@ pub async fn login(
     };
     Ok((
         AppendHeaders([(SET_COOKIE, cookie)]),
-        Json(SessionResponse { user: dto }),
+        Json(SessionResponse {
+            user: dto,
+            timezone: site_zone(&state),
+        }),
     ))
 }
 
@@ -127,7 +135,7 @@ pub async fn logout(
 
 /// `GET /admin/api/me` — the current session's user, as read by the extractor
 /// on this request (a deleted user or a revoked session is already a 401 there).
-pub async fn me(who: AuthedUser) -> Json<SessionResponse> {
+pub async fn me(State(state): State<AppState>, who: AuthedUser) -> Json<SessionResponse> {
     Json(SessionResponse {
         user: UserDto {
             id: who.id.0,
@@ -135,5 +143,6 @@ pub async fn me(who: AuthedUser) -> Json<SessionResponse> {
             display_name: who.display_name,
             role: who.role,
         },
+        timezone: site_zone(&state),
     })
 }

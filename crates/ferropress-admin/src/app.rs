@@ -39,11 +39,17 @@ mod nav_bar;
 mod new_menu;
 mod page_editor;
 mod post_editor;
+mod profile;
+mod publish_date;
 mod select_options;
 mod tag_keys;
 mod term_form;
 mod terms_list;
 mod toolbar;
+mod users;
+mod users_model;
+mod users_view;
+mod widgets;
 
 use editor_fields::{EditorField, Invalid};
 use login::login_plate;
@@ -54,10 +60,15 @@ use nav_bar::{NavCtx, admin_nav};
 use new_menu::new_menu_button;
 use page_editor::{PageMeta, new_page, open_page, preview_page, save_page};
 use post_editor::{new_post, open_post, preview_post, save_post};
+use profile::{ProfileScreen, profile_view};
+use publish_date::{PublishDate, publish_date_field, save_label_now};
 use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
 use term_form::{TERM_SLUG_FIELD_ID, term_fields};
 use terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_label, terms_list};
 use toolbar::editor_toolbar;
+use users::UsersScreen;
+use users_view::users_view;
+use widgets::{WidgetsScreen, widgets_view};
 
 /// Which of the three views is showing. `Boot` is the transient initial state while
 /// the session cookie is checked.
@@ -80,6 +91,12 @@ enum View {
     TermEditor,
     /// The media library: browse, upload, alt text, delete (`media_library`).
     Media,
+    /// The theme's widget areas: add, remove, reorder, edit (`widgets`, Editor+).
+    Widgets,
+    /// The accounts list and one account's editor (`users`, Administrator-only).
+    Users,
+    /// Your own display name and password (`profile`, every role).
+    Profile,
 }
 
 /// Which content type the shared List + Editor views are working on. Posts are flat
@@ -131,6 +148,9 @@ struct AuthCtx {
     /// to the next session (and the nav would lose its taxonomy entries).
     vocab_load: Signal<VocabLoad>,
     vocab_gen: Signal<u64>,
+    /// The site time zone publish dates are shown and chosen in (from the session,
+    /// refreshed by every loaded or saved entry); see [`publish_date`].
+    site_timezone: Signal<String>,
 }
 
 impl AuthCtx {
@@ -405,6 +425,7 @@ impl Default for AuthCtx {
             vocab_hierarchical_terms: Signal::new(HashMap::new()),
             vocab_load: Signal::new(VocabLoad::default()),
             vocab_gen: Signal::new(0),
+            site_timezone: Signal::new(String::new()),
         }
     }
 }
@@ -702,6 +723,8 @@ struct EditorCtx {
     auth: AuthCtx,
     /// The media picker (Set featured image, Insert image).
     picker: Picker,
+    /// The publish date (backdating / scheduling).
+    publish: PublishDate,
 }
 
 #[component]
@@ -806,11 +829,14 @@ pub fn app() -> NodeHandle {
         vocab_hierarchical_terms,
         vocab_load,
         vocab_gen,
+        site_timezone: Signal::new(String::new()),
     };
 
     // The media picker (one modal for every "choose an image") and the Media screen.
     let picker = Picker::new(view, auth);
     let media_screen = MediaScreen::new(notice, view, auth);
+    let users_screen = UsersScreen::new(view, me_user, auth);
+    let profile_screen = ProfileScreen::new(view, me_user, auth);
 
     // Taxonomy vocabulary + the open post's live category/tag assignment (Inc 3).
     // `terms.notice`/`terms.auth` alias the SAME `notice`/`auth` signals the rest of
@@ -855,6 +881,7 @@ pub fn app() -> NodeHandle {
         toast,
         auth,
         picker,
+        publish: PublishDate::new(),
     };
     // Taxonomy MANAGEMENT (View::Terms/TermEditor) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
@@ -884,16 +911,6 @@ pub fn app() -> NodeHandle {
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
     let menu = MenuCtx::new(view, notice, toast, auth);
-    // Guard a browser tab-close/reload while a menu edit is unsaved (the in-app exit
-    // paths are guarded by a confirm; this catches the ones the app can't intercept).
-    // SF16 widens this to also cover an unsaved View::TermEditor.
-    install_beforeunload_guard(
-        menu.view,
-        vec![
-            (menu.dirty, View::MenuEditor),
-            (terms_view.dirty, View::TermEditor),
-        ],
-    );
 
     // The host media picker handed to every settings form: open the picker and, on a
     // choice, hand the field's sink the chosen media. Held in a Signal (Copy) so the
@@ -906,11 +923,26 @@ pub fn app() -> NodeHandle {
         );
     }));
 
+    let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
+
+    // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
+    // widget editor (the in-app exit paths are guarded by a confirm; this catches the
+    // ones the app can't intercept).
+    install_beforeunload_guard(
+        menu.view,
+        vec![
+            (menu.dirty, View::MenuEditor),
+            (terms_view.dirty, View::TermEditor),
+            (widgets_screen.dirty, View::Widgets),
+        ],
+    );
+
     // Boot: pick login vs list from the session cookie (`GET /admin/api/me`).
     spawn_local(async move {
         match api::me().await {
-            api::Auth::User(user) => {
-                me_user.set(Some(user));
+            api::Auth::User(session) => {
+                me_user.set(Some(session.user));
+                auth.site_timezone.set(session.timezone);
                 // Boot/login always land on the Post galley (the module contract). Reset
                 // `kind` explicitly so a re-login within the same app instance — after the
                 // user had switched to Pages before a logout/session-expiry — doesn't render
@@ -942,6 +974,9 @@ pub fn app() -> NodeHandle {
         terms_view,
         menu,
         media: media_screen,
+        widgets: widgets_screen,
+        users: users_screen,
+        profile: profile_screen,
         plugins_list,
         plugins_state,
         settings_load,
@@ -1133,7 +1168,7 @@ pub fn app() -> NodeHandle {
                                     EntityKind::Post => save_post(editor_ctx),
                                     EntityKind::Page => save_page(editor_ctx, page_meta),
                                 },
-                                {move || if saving.get() { "Saving\u{2026}" } else { "Save" }}
+                                {move || if saving.get() { "Saving\u{2026}" } else { save_label_now(editor_ctx) }}
                             }
                         }
                     }
@@ -1141,6 +1176,7 @@ pub fn app() -> NodeHandle {
                         div { class: "editor__meta",
                             {slug_field(__scope, editor_ctx)}
                             {status_field(__scope, editor_ctx)}
+                            {publish_date_field(__scope, editor_ctx)}
                             {featured_field(__scope, editor_ctx)}
                             // ── Page-only hierarchy meta (hidden while editing a Post) ──
                             if matches!(kind.get(), EntityKind::Page) {
@@ -1309,6 +1345,9 @@ pub fn app() -> NodeHandle {
 
                 // ── PLUGINS (THE CABINET) — pick a plugin to configure ─────────
                 View::Media => div { {media_view(__scope, media_screen)} },
+                View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
+                View::Users => div { {users_view(__scope, users_screen)} },
+                View::Profile => div { {profile_view(__scope, profile_screen)} },
 
                 View::Plugins => div {
                     header { class: "masthead",

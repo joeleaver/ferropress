@@ -5,11 +5,13 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::editor_fields::EditorField;
 use super::editor_send::{
-    flash_saved, load_document, open_preview_tab, preview_failed, read_sheet, rejection_or_login,
-    seed_common, settle_slug, show_editor, show_server_rejection, slug_to_send, start_blank,
-    start_sending, steer_preview,
+    Common, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
+    rejection_or_login, seed_common, settle_slug, show_editor, show_rejection,
+    show_server_rejection, slug_to_send, start_blank, start_sending, steer_preview,
 };
+use super::publish_date::{self, DateSaved, DateSent};
 use super::{EditorCtx, EntityKind, api};
 
 /// The page-only editor fields: the parent page (None = top-level), the sibling
@@ -39,11 +41,15 @@ pub(super) fn open_page(id: u64, ectx: EditorCtx, meta: PageMeta) {
                 }
                 seed_common(
                     ectx,
-                    detail.id,
-                    detail.title,
-                    detail.slug,
-                    detail.status,
-                    detail.featured_media,
+                    Common {
+                        id: detail.id,
+                        title: detail.title,
+                        slug: detail.slug,
+                        status: detail.status,
+                        featured: detail.featured_media,
+                        publish_date: detail.publish_date,
+                        timezone: detail.timezone,
+                    },
                 );
                 meta.parent.set(detail.parent);
                 meta.menu_order.set(detail.menu_order.to_string());
@@ -79,6 +85,8 @@ struct PageSend {
     existing: Option<u64>,
     raw_slug: String,
     request: api::SavePageRequest,
+    /// The publish date and status it sent, to show what the server stored.
+    date: DateSent,
     save_gen: u64,
 }
 
@@ -87,6 +95,13 @@ fn begin_page_send(ectx: EditorCtx, meta: PageMeta) -> Option<PageSend> {
         return None;
     }
     let block_tree = read_sheet(ectx)?;
+    let date = match publish_date::begin(ectx) {
+        Ok(date) => date,
+        Err(msg) => {
+            show_rejection(ectx, Some(EditorField::PublishDate), msg);
+            return None;
+        }
+    };
     let (raw_slug, slug) = slug_to_send(ectx);
     Some(PageSend {
         existing: ectx.current_id.get(),
@@ -100,7 +115,9 @@ fn begin_page_send(ectx: EditorCtx, meta: PageMeta) -> Option<PageSend> {
             parent: meta.parent.get(),
             menu_order: parse_menu_order(&meta.menu_order.get()),
             template: template_arg(&meta.template.get()),
+            publish_date: date.field.clone(),
         },
+        date,
         save_gen: ectx.editor_session.get(),
     })
 }
@@ -122,6 +139,7 @@ async fn persist_page(
                 parent: req.parent,
                 menu_order: req.menu_order,
                 template: req.template,
+                publish_date: req.publish_date,
             })
             .await
         }
@@ -142,6 +160,15 @@ async fn send_page(ectx: EditorCtx, send: PageSend) -> Result<Option<u64>, Optio
                 ectx.current_id.set(Some(saved.id));
             }
             settle_slug(ectx, &send.raw_slug, saved.slug, &status);
+            publish_date::settle(
+                ectx,
+                &send.date,
+                DateSaved {
+                    status: saved.status,
+                    publish_date: saved.publish_date,
+                    timezone: saved.timezone,
+                },
+            );
             Ok(Some(saved.id))
         }
         Err(api::SaveError::Unauthorized) => Err(Some(api::SaveError::Unauthorized)),

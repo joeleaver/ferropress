@@ -74,6 +74,13 @@ pub struct PostDetail {
     /// how the server stores membership) — the assignment panels' initial seed.
     #[serde(default)]
     pub terms: Vec<TermRefDto>,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`), or `None` when the entry has none.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// The site time zone `publish_date` is in.
+    #[serde(default)]
+    pub timezone: String,
 }
 
 /// `PUT /admin/api/posts/{id}` body.
@@ -95,6 +102,10 @@ pub struct SaveRequest {
     /// Inline new tags to create-or-reuse and assign, ADDITIVE on top of `terms` (or
     /// the current membership when `terms` is `None`). Flat taxonomies only.
     pub new_terms: Option<Vec<NewTermRequest>>,
+    /// The publish date to set (see [`super::DateSend`]); left out of the body when
+    /// the author didn't touch the date, so the stored one is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_date: super::DateSend,
 }
 
 /// `POST /admin/api/posts` body — create a new post. Same shape as [`SaveRequest`]
@@ -112,6 +123,10 @@ pub struct CreateRequest {
     pub terms: Option<Vec<u64>>,
     /// Inline new tags to create-or-reuse and assign (see [`NewTermRequest`]).
     pub new_terms: Option<Vec<NewTermRequest>>,
+    /// The publish date to set (see [`super::DateSend`]); left out of the body when
+    /// the author didn't touch the date, so the stored one is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_date: super::DateSend,
 }
 
 /// `PUT /admin/api/posts/{id}` response (SF4): the AUTHORITATIVE terms after the
@@ -128,6 +143,16 @@ pub struct PostSaveResponse {
     pub slug: String,
     #[serde(default)]
     pub terms: Vec<TermRefDto>,
+    /// The status stored: a publish dated in the future comes back `scheduled`.
+    #[serde(default)]
+    pub status: String,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`), or `None` when the entry has none.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// The site time zone `publish_date` is in.
+    #[serde(default)]
+    pub timezone: String,
 }
 
 /// `POST /admin/api/posts` response (SF4): the newly assigned id + the AUTHORITATIVE
@@ -142,6 +167,16 @@ pub struct PostCreateResponse {
     pub slug: String,
     #[serde(default)]
     pub terms: Vec<TermRefDto>,
+    /// The status stored: a publish dated in the future comes back `scheduled`.
+    #[serde(default)]
+    pub status: String,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`), or `None` when the entry has none.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// The site time zone `publish_date` is in.
+    #[serde(default)]
+    pub timezone: String,
 }
 
 /// `GET /admin/api/posts` — every non-trashed post, most-recently-touched first.
@@ -211,7 +246,40 @@ pub fn dirty_terms(current: &[u64], snapshot: &[u64]) -> Option<Vec<u64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::dirty_terms;
+    use super::{SaveRequest, dirty_terms};
+
+    fn save_body(publish_date: super::super::DateSend) -> serde_json::Value {
+        serde_json::to_value(SaveRequest {
+            title: "t".to_owned(),
+            slug: "s".to_owned(),
+            status: "published".to_owned(),
+            block_tree: serde_json::json!({}),
+            featured_media: None,
+            terms: None,
+            new_terms: None,
+            publish_date,
+        })
+        .expect("serialize")
+    }
+
+    #[test]
+    fn an_untouched_date_is_left_out_so_the_stored_one_is_kept() {
+        let body = save_body(None);
+        assert!(body.get("publish_date").is_none(), "{body}");
+    }
+
+    #[test]
+    fn publish_immediately_sends_null_and_a_chosen_date_sends_the_wall_clock() {
+        assert_eq!(
+            save_body(Some(None))["publish_date"],
+            serde_json::Value::Null
+        );
+        assert!(save_body(Some(None)).get("publish_date").is_some());
+        assert_eq!(
+            save_body(Some(Some("2027-03-04T05:06".to_owned())))["publish_date"],
+            "2027-03-04T05:06"
+        );
+    }
 
     #[test]
     fn dirty_terms_unchanged_sends_none_regardless_of_order() {

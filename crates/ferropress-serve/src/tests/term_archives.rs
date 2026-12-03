@@ -1,6 +1,7 @@
 //! Term archives: claim-only-on-resolve routing and the rollup.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 // ---------------------------------------------------------------------------
 // Term archives: claim-only-on-resolve routing + the rollup
@@ -56,11 +57,14 @@ async fn root_archive_lists_own_and_descendant_posts_deduped() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await
@@ -106,11 +110,14 @@ async fn child_archive_lists_only_its_own_posts() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction/space-opera",
     )
     .await
@@ -148,11 +155,14 @@ async fn a_draft_post_is_excluded_from_the_archive() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await
@@ -193,11 +203,14 @@ async fn an_unresolvable_archive_chain_falls_through_to_the_page() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/other-team",
     )
     .await
@@ -239,11 +252,14 @@ async fn the_archive_wins_over_a_page_at_the_same_path() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await
@@ -274,11 +290,14 @@ async fn an_empty_archive_is_a_valid_page_not_404() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await
@@ -330,11 +349,14 @@ async fn archive_description_renders_when_set_and_is_absent_when_empty() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await
@@ -354,11 +376,14 @@ async fn archive_description_renders_when_set_and_is_absent_when_empty() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/tag/poetry",
     )
     .await
@@ -399,11 +424,14 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         path,
     )
     .await
@@ -416,11 +444,14 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         path,
     )
     .await
@@ -433,11 +464,14 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         path,
     )
     .await
@@ -481,11 +515,14 @@ async fn archive_write_through_uses_the_term_archive_cache_key() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await;
@@ -541,11 +578,14 @@ async fn archive_hit_with_a_foreign_baked_term_id_is_treated_as_a_miss_and_self_
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction",
     )
     .await
@@ -593,11 +633,14 @@ async fn a_bare_taxonomy_key_falls_through_to_404() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category",
     )
     .await

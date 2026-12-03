@@ -32,8 +32,9 @@ use ferropress_core::store::RhypeStore;
 use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::{
-    AuthorsHandle, ContentIndexHandle, MenuHandle, PrerenderCache, RedirectHandle, Resolved,
-    SettingsHandle, TaxonomyHandle, ThemeHandle,
+    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, MenuHandle, PrerenderCache,
+    RedirectHandle, Resolved, ScheduledPublisher, SettingsHandle, TaxonomyHandle, ThemeHandle,
+    WidgetHandle,
 };
 
 pub mod admin;
@@ -109,6 +110,12 @@ pub struct AppState {
     /// (no term resolves) until the composition root seeds it via
     /// [`with_taxonomies`](Self::with_taxonomies).
     pub taxonomies: TaxonomyHandle,
+    /// The live widget board the public read path frames every page's widget areas from. The
+    /// SAME handle is given to the `ServeEngine` regen loop, which rebuilds it on a `Widget`
+    /// change and on any change to data a placed widget reads — so a widget edit re-frames
+    /// every page with no page regeneration (widgets are live chrome). Defaults to an empty
+    /// board until seeded via [`with_widgets`](Self::with_widgets).
+    pub widgets: WidgetHandle,
     /// Directory holding the built wasm island bundle (the `wasm-bindgen` output
     /// of `ferropress-islands`). When set, it is served at `/_fp/islands`; `None`
     /// (e.g. in tests) simply omits that route.
@@ -171,6 +178,23 @@ pub struct AppState {
     /// lock set as a fourth, independent leaf. Widget edits are rare, so this is
     /// near-uncontended.
     pub widget_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes the admin Users writes (create, role/profile edit, password
+    /// reset, delete) so the guards that read other rows first — the last
+    /// Administrator, the caller still being an Administrator, a free username —
+    /// hold when the write lands. Without it, two Administrators demoting each other
+    /// at once would both pass and leave the site with none. A fifth independent
+    /// leaf: never held together with any other lock here. The profile endpoints
+    /// (a user editing only their own row) don't take it.
+    pub user_lock: Arc<tokio::sync::Mutex<()>>,
+    /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
+    /// whether a chosen publish date is in the future (Scheduled). The system clock
+    /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
+    /// which shares the publisher's clock so both agree on what is due.
+    pub clock: Clock,
+    /// Publishes Scheduled posts/pages at their time. The admin save arms (or
+    /// disarms) an entry's schedule after storing it. `None` (e.g. tests that never
+    /// schedule) refuses a save that would schedule, since nothing would fire it.
+    pub publisher: Option<Arc<ScheduledPublisher>>,
 }
 
 impl AppState {
@@ -189,6 +213,7 @@ impl AppState {
             menus: MenuHandle::default(),
             content_index: ContentIndexHandle::default(),
             taxonomies: TaxonomyHandle::default(),
+            widgets: WidgetHandle::default(),
             islands_dir: None,
             custom: Arc::new(NoCustomBlocks),
             hooks: Arc::new(NoHooks),
@@ -198,6 +223,9 @@ impl AppState {
             menu_lock: Arc::new(tokio::sync::Mutex::new(())),
             taxonomy_lock: Arc::new(tokio::sync::Mutex::new(())),
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
+            user_lock: Arc::new(tokio::sync::Mutex::new(())),
+            clock: Clock::system(),
+            publisher: None,
         }
     }
 
@@ -262,6 +290,26 @@ impl AppState {
         self
     }
 
+    /// Share the live [`WidgetHandle`] the public read path frames widget areas from — the
+    /// same handle the `ServeEngine` regen loop rebuilds, like [`with_menus`](Self::with_menus).
+    pub fn with_widgets(mut self, widgets: WidgetHandle) -> Self {
+        self.widgets = widgets;
+        self
+    }
+
+    /// One consistent set of the live chrome snapshots for a render, taken together so a
+    /// page is framed from a single moment of every handle.
+    pub(crate) fn chrome(&self) -> ChromeSnapshot {
+        ChromeSnapshot {
+            settings: self.settings.current(),
+            authors: self.authors.current(),
+            menus: self.menus.current(),
+            index: self.content_index.current(),
+            taxonomies: self.taxonomies.current(),
+            widgets: self.widgets.current(),
+        }
+    }
+
     /// Serve the wasm island bundle from `dir` (the `dist/` output of
     /// `cargo xtask build-islands`) at `/_fp/islands`.
     pub fn with_islands_dir(mut self, dir: PathBuf) -> Self {
@@ -294,6 +342,14 @@ impl AppState {
     /// policy). Without this, `/admin*` is not routed at all.
     pub fn with_admin(mut self, admin: AdminConfig) -> Self {
         self.admin = Some(admin);
+        self
+    }
+
+    /// Arm scheduled publishes through `publisher`, and take its clock as the
+    /// admin's "now".
+    pub fn with_scheduled_publisher(mut self, publisher: Arc<ScheduledPublisher>) -> Self {
+        self.clock = publisher.clock().clone();
+        self.publisher = Some(publisher);
         self
     }
 }
@@ -500,16 +556,13 @@ async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
     // The render's cache ticket is taken BEFORE the live snapshots below are read: its tag
     // claims the render saw every change the regen loop had applied by then.
     let render = state.cache.begin_render();
+    let chrome = state.chrome();
     match ferropress_serve::serve_path(
         &state.store,
         &render,
         &state.theme.current(),
         state.custom.as_ref(),
-        &state.settings.current(),
-        &state.authors.current(),
-        &state.menus.current(),
-        &state.content_index.current(),
-        &state.taxonomies.current(),
+        &chrome.chrome(),
         &path,
     )
     .await

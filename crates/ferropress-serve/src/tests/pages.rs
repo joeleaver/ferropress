@@ -1,6 +1,7 @@
 //! Page hierarchy, nested permalinks, redirects, and page templates.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 // --- Page hierarchy: materialized-path backfill + the self-inverse `children` edge ---
 
@@ -169,11 +170,14 @@ async fn nested_page_resolves_at_its_full_path_only() {
                 &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
                 &theme,
                 &NoCustomBlocks,
-                &SiteSettings::defaults(),
-                &AuthorDirectory::default(),
-                &crate::MenuSet::default(),
-                &crate::ContentIndex::default(),
-                &crate::TaxonomySet::default(),
+                &Chrome {
+                    settings: &SiteSettings::defaults(),
+                    authors: &AuthorDirectory::default(),
+                    menus: &crate::MenuSet::default(),
+                    index: &crate::ContentIndex::default(),
+                    taxonomies: &crate::TaxonomySet::default(),
+                    widgets: &WidgetBoard::default(),
+                },
                 path,
             )
             .await
@@ -351,11 +355,14 @@ async fn a_page_template_renders_a_different_layout() {
                 &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
                 &theme,
                 &NoCustomBlocks,
-                &SiteSettings::defaults(),
-                &AuthorDirectory::default(),
-                &crate::MenuSet::default(),
-                &crate::ContentIndex::default(),
-                &crate::TaxonomySet::default(),
+                &Chrome {
+                    settings: &SiteSettings::defaults(),
+                    authors: &AuthorDirectory::default(),
+                    menus: &crate::MenuSet::default(),
+                    index: &crate::ContentIndex::default(),
+                    taxonomies: &crate::TaxonomySet::default(),
+                    widgets: &WidgetBoard::default(),
+                },
                 path,
             )
             .await
@@ -418,11 +425,14 @@ async fn front_page_that_is_a_page_honors_its_template() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await

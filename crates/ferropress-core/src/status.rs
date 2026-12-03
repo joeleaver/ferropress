@@ -36,8 +36,11 @@ impl Status {
             (Draft, Pending | Published | Scheduled | Trashed) => true,
             (Pending, Draft | Published | Scheduled | Trashed) => true,
             (Scheduled, Published | Draft | Trashed) => true,
-            (Published, Private | Draft | Trashed) => true,
-            (Private, Published | Draft | Trashed) => true,
+            // Re-dating a live entry into the future takes it off the site until then
+            // (WordPress does the same).
+            (Published, Private | Draft | Scheduled | Trashed) => true,
+            // Like a live entry, a private one re-dated into the future waits for it.
+            (Private, Published | Draft | Scheduled | Trashed) => true,
             (Trashed, Draft) => true, // restore
             (a, b) if a == b => true, // idempotent no-op
             _ => false,
@@ -107,5 +110,14 @@ mod tests {
         assert!(!Status::Draft.is_publish_state());
         assert!(!Status::Pending.is_publish_state());
         assert!(!Status::Trashed.is_publish_state());
+    }
+
+    #[test]
+    fn a_live_or_private_entry_may_be_rescheduled_but_not_sent_back_to_review() {
+        for from in [Status::Published, Status::Private] {
+            assert!(from.can_transition_to(Status::Scheduled), "{from:?}");
+            assert!(!from.can_transition_to(Status::Pending), "{from:?}");
+        }
+        assert!(Status::Scheduled.can_transition_to(Status::Published));
     }
 }

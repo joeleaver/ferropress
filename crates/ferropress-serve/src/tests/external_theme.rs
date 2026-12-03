@@ -1,6 +1,7 @@
 //! The generic, env-driven external-theme contract checker.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 // ---------------------------------------------------------------------------
 // External-theme contract checker — a GENERIC, env-driven structural check any theme
@@ -20,6 +21,18 @@ use super::*;
 /// real; every caller below treats that as "nothing to check" and returns cleanly, so this
 /// module never fails on a machine with no external theme project checked out.
 fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
+    external_themes()
+        .into_iter()
+        .map(|(id, engine, _)| (id, engine))
+        .collect()
+}
+
+/// One external theme: its id, its engine, and its declared widget areas (`(key, label)`).
+type ExternalTheme = (String, ThemeEngine, Vec<(String, String)>);
+
+/// [`external_theme_engines`] plus each theme's declared widget areas, for the widget-area
+/// contract check.
+fn external_themes() -> Vec<ExternalTheme> {
     let dir = match std::env::var("FERROPRESS_EXTERNAL_THEME_DIR") {
         Ok(dir) => dir,
         Err(_) => {
@@ -32,7 +45,7 @@ fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
         }
     };
     let registry = crate::themes::ThemeRegistry::load_dir(std::path::Path::new(&dir));
-    let found: Vec<(String, ThemeEngine)> = registry
+    let found: Vec<ExternalTheme> = registry
         .choices()
         .into_iter()
         .filter(|c| c.value != ferropress_render_form::DEFAULT_THEME)
@@ -40,7 +53,8 @@ fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
             let engine = registry
                 .build(&c.value)
                 .expect("a registered external theme must build");
-            (c.value, engine)
+            let areas = registry.widget_areas(&c.value);
+            (c.value, engine, areas)
         })
         .collect();
     assert_external_themes_found(&dir, found.len());
@@ -99,8 +113,59 @@ fn contract_probe_base_ctx() -> serde_json::Value {
     serde_json::json!({
         "page_title": "Sample", "page_description": null, "canonical": null,
         "site": {"title": "Sample Site", "tagline": "", "url": "https://example.com", "logo": null, "noindex": false},
-        "preview_status": null, "nav": {},
+        "preview_status": null, "nav": {}, "widgets": {},
     })
+}
+
+/// Every widget area an external theme DECLARES (`[widget_areas]` in its `theme.toml`) must
+/// actually render: a probe widget placed in that area alone has its title and its body
+/// surfaced on both a single page and the front page, and the body unescaped (`| safe`, since
+/// core hands the theme pre-sanitized HTML). Nothing is assumed about the theme's own wrapper
+/// markup; a theme that declares no areas has nothing to check.
+#[tokio::test]
+async fn external_theme_renders_every_declared_widget_area() {
+    const PROBE_TITLE: &str = "Contract-Probe-Widget-Title-w4r7z2";
+    const PROBE_HOOK: &str = r#"data-fp-widget="contract-probe-w4r7z2""#;
+
+    for (id, engine, areas) in external_themes() {
+        for (area, _) in &areas {
+            let widgets = serde_json::json!({ area.as_str(): [{
+                "id": 1, "kind": "text", "title": PROBE_TITLE,
+                "html": format!("<div {PROBE_HOOK}><p>probe</p></div>"),
+            }]});
+            let mut single_ctx = contract_probe_base_ctx();
+            single_ctx["is_home"] = serde_json::json!(false);
+            single_ctx["title"] = serde_json::json!("Sample Post");
+            single_ctx["body"] = serde_json::json!("<p>Sample body.</p>");
+            single_ctx["terms"] = serde_json::json!([]);
+            single_ctx["widgets"] = widgets.clone();
+            let mut home_ctx = contract_probe_base_ctx();
+            home_ctx["is_home"] = serde_json::json!(true);
+            home_ctx["posts"] = serde_json::json!([]);
+            home_ctx["widgets"] = widgets;
+            // Every page must render with the area filled; the area itself must show up
+            // somewhere (a theme may give it only to some page kinds). Render all of them
+            // BEFORE looking for the area, so none is skipped once one shows it.
+            let pages: Vec<String> = [
+                (crate::templates::SINGLE_TEMPLATE, &single_ctx),
+                (crate::templates::HOME_TEMPLATE, &home_ctx),
+            ]
+            .into_iter()
+            .map(|(template, ctx)| {
+                engine.render(template, ctx).unwrap_or_else(|e| {
+                    panic!("{id}: {template} must render with a `{area}` widget: {e}")
+                })
+            })
+            .collect();
+            assert!(
+                pages
+                    .iter()
+                    .any(|html| html.contains(PROBE_TITLE) && html.contains(PROBE_HOOK)),
+                "{id}: the declared `{area}` widget area must render its widgets' title and \
+                 unescaped body on a single or home page"
+            );
+        }
+    }
 }
 
 /// An external theme's pager markup must carry the three D3 endless-scroll hook attributes
@@ -369,11 +434,14 @@ async fn endless_scroll_script_is_a_structural_noop_on_a_single_post_page() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &format!("/{SLUG}"),
     )
     .await

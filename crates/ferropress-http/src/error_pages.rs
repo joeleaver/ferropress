@@ -41,14 +41,8 @@ pub(crate) fn api_not_found() -> Response {
 
 /// The themed public 404 for `path`, with status 404.
 pub(crate) fn page_not_found(state: &AppState, path: &str) -> Response {
-    let html = ferropress_serve::render_not_found(
-        &state.theme.current(),
-        &state.settings.current(),
-        &state.menus.current(),
-        &state.content_index.current(),
-        &state.taxonomies.current(),
-        path,
-    );
+    let html =
+        ferropress_serve::render_not_found(&state.theme.current(), &state.chrome().chrome(), path);
     (StatusCode::NOT_FOUND, Html(html)).into_response()
 }
 

@@ -42,8 +42,9 @@ pub(super) fn login_plate(
         signing_in.set(true);
         spawn_local(async move {
             match api::login(&u, &p).await {
-                api::Auth::User(user) => {
-                    auth.me_user.set(Some(user));
+                api::Auth::User(session) => {
+                    auth.me_user.set(Some(session.user));
+                    auth.site_timezone.set(session.timezone);
                     // Land on the Post galley; reset `kind` so a re-login after
                     // visiting Pages doesn't strand the user on a stale Pages surface
                     // (see the boot handler in `app`).

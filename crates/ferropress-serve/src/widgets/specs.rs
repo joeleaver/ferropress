@@ -5,11 +5,10 @@
 //! (later slices) — there is no separate wasm-embedded copy (MF14): the admin
 //! renders whatever schema this module ships, never a hand-maintained mirror.
 //!
-//! Compose functions (`config -> WidgetCtx`) are **not** here. They land in
-//! Increment 2, once the serving-side handles a real compose reads from exist
-//! (`MenuSet::compose_menu`, `ContentIndex`, a `MediaIndexHandle`, a
-//! `CommentsHandle`) — see [`WidgetSpec`]'s doc. This module ships only the
-//! closed roster + its config vocabulary.
+//! Each spec also names its renderer ([`WidgetSpec::render`], in
+//! [`super::render`]) and the store data that renderer reads
+//! ([`WidgetSpec::needs`]); the widget board ([`super::board`]) loads exactly
+//! that data and pre-renders every widget's body HTML once per relevant change.
 //!
 //! ## The v1 roster (12 kinds; owner-ruled 2026-08-19)
 //!
@@ -33,11 +32,12 @@
 
 use ferropress_render_form::{ControlKind, Field, FormSchema, FormSection, TextFormat};
 
-/// One entry in the widget kind registry: its identity, admin-facing copy, and
-/// config schema. Deliberately carries NO `compose` member yet (Increment 2
-/// adds it once every kind has a real `config -> WidgetCtx` function to
-/// attach — see the module doc).
-#[derive(Debug, Clone, PartialEq)]
+use super::render::{self, RenderFn};
+use super::sources::Needs;
+
+/// One entry in the widget kind registry: its identity, admin-facing copy,
+/// config schema, and the renderer that turns a stored config into body HTML.
+#[derive(Debug, Clone)]
 pub struct WidgetSpec {
     /// Stable snake_case id, stored verbatim in `Widget.kind`. Never renamed —
     /// a rename would strand every existing row as an "unknown kind" the next
@@ -51,6 +51,15 @@ pub struct WidgetSpec {
     /// own section `help`, below).
     pub description: &'static str,
     pub schema: FormSchema,
+    /// The store data [`render`](Self::render) reads. The board loads only the
+    /// union of what the widgets actually placed need, and rebuilds only when a
+    /// change touches one of those types.
+    pub(crate) needs: Needs,
+    /// Render one widget's BODY (the theme supplies the wrapper + title) from its
+    /// stored `config` and the loaded [`Sources`]. `None` means there is nothing
+    /// to show (an image with no picture, a menu that no longer exists, an empty
+    /// list), and the widget is left out of its area.
+    pub(crate) render: RenderFn,
 }
 
 /// The closed v1 widget registry, in the admin add-picker's display order.
@@ -124,6 +133,8 @@ fn text_spec() -> WidgetSpec {
                 visible_when: None,
             }],
         ),
+        needs: Needs::NONE,
+        render: render::text,
     }
 }
 
@@ -148,6 +159,8 @@ fn custom_html_spec() -> WidgetSpec {
                 visible_when: None,
             }],
         ),
+        needs: Needs::NONE,
+        render: render::custom_html,
     }
 }
 
@@ -199,6 +212,8 @@ fn newsletter_spec() -> WidgetSpec {
                 ),
             ],
         ),
+        needs: Needs::NONE,
+        render: render::newsletter,
     }
 }
 
@@ -236,6 +251,8 @@ fn recent_posts_spec() -> WidgetSpec {
                 },
             ],
         ),
+        needs: Needs::RECENT_POSTS,
+        render: render::recent_posts,
     }
 }
 
@@ -261,6 +278,8 @@ fn recent_comments_spec() -> WidgetSpec {
                 visible_when: None,
             }],
         ),
+        needs: Needs::RECENT_COMMENTS,
+        render: render::recent_comments,
     }
 }
 
@@ -283,6 +302,8 @@ fn categories_spec() -> WidgetSpec {
                 visible_when: None,
             }],
         ),
+        needs: Needs::TERMS,
+        render: render::categories,
     }
 }
 
@@ -308,6 +329,8 @@ fn tag_cloud_spec() -> WidgetSpec {
                 visible_when: None,
             }],
         ),
+        needs: Needs::TERMS,
+        render: render::tag_cloud,
     }
 }
 
@@ -330,6 +353,8 @@ fn nav_menu_spec() -> WidgetSpec {
                 visible_when: None,
             }],
         ),
+        needs: Needs::NAV_MENU,
+        render: render::nav_menu,
     }
 }
 
@@ -342,6 +367,8 @@ fn pages_spec() -> WidgetSpec {
         label: "Pages",
         description: "A list of the site's published pages.",
         schema: FormSchema { sections: vec![] },
+        needs: Needs::CONTENT,
+        render: render::pages,
     }
 }
 
@@ -351,6 +378,8 @@ fn search_spec() -> WidgetSpec {
         label: "Search",
         description: "A search box.",
         schema: FormSchema { sections: vec![] },
+        needs: Needs::NONE,
+        render: render::search,
     }
 }
 
@@ -360,6 +389,8 @@ fn meta_spec() -> WidgetSpec {
         label: "Meta",
         description: "Login/logout, admin, and feed links — the classic \"Meta\" widget.",
         schema: FormSchema { sections: vec![] },
+        needs: Needs::NONE,
+        render: render::meta,
     }
 }
 
@@ -398,6 +429,8 @@ fn image_spec() -> WidgetSpec {
                 },
             ],
         ),
+        needs: Needs::MEDIA,
+        render: render::image,
     }
 }
 

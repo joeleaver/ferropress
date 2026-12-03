@@ -27,6 +27,8 @@ pub(super) const FEATURED_ID: &str = "fp-featured";
 pub(super) const PARENT_ID: &str = "fp-page-parent";
 /// The page Template picker's trigger id.
 pub(super) const TEMPLATE_ID: &str = "fp-page-template";
+/// The publish date control (the date/time input, or "Set date" while it has none).
+pub(super) const PUBLISH_DATE_ID: &str = "fp-publish-date";
 /// The editor's error banner, which an invalid control names in `aria-describedby`.
 pub(super) const ERROR_BANNER_ID: &str = "fp-editor-error";
 
@@ -42,6 +44,8 @@ pub(super) enum EditorField {
     Terms,
     Parent,
     Template,
+    /// The publish date (a malformed or nonexistent time, or a schedule without one).
+    PublishDate,
 }
 
 impl EditorField {
@@ -56,6 +60,7 @@ impl EditorField {
             "terms" | "new_terms" => Self::Terms,
             "parent" => Self::Parent,
             "template" => Self::Template,
+            "publish_date" => Self::PublishDate,
             _ => return None,
         })
     }
@@ -70,6 +75,7 @@ impl EditorField {
             Self::FeaturedImage => Some(FEATURED_ID),
             Self::Parent => Some(PARENT_ID),
             Self::Template => Some(TEMPLATE_ID),
+            Self::PublishDate => Some(PUBLISH_DATE_ID),
             Self::Body | Self::Terms => None,
         }
     }
@@ -199,6 +205,7 @@ mod tests {
             ("new_terms", EditorField::Terms),
             ("parent", EditorField::Parent),
             ("template", EditorField::Template),
+            ("publish_date", EditorField::PublishDate),
         ];
         for (wire, field) in cases {
             assert_eq!(EditorField::from_wire(wire), Some(field), "{wire}");
