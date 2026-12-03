@@ -18,6 +18,8 @@ use crate::api::UserDto;
 pub(super) enum NavTarget {
     Posts,
     Pages,
+    /// Comment moderation (Editor+, `CommentModerate`).
+    Comments,
     /// One taxonomy's term list, by taxonomy key (`"category"`, `"tag"`, or a
     /// custom one).
     Taxonomy(String),
@@ -42,6 +44,7 @@ impl NavTarget {
         match self {
             NavTarget::Posts => "posts".to_owned(),
             NavTarget::Pages => "pages".to_owned(),
+            NavTarget::Comments => "comments".to_owned(),
             NavTarget::Taxonomy(key) => format!("taxonomy:{key}"),
             NavTarget::Taxonomies => "taxonomies".to_owned(),
             NavTarget::Media => "media".to_owned(),
@@ -62,7 +65,8 @@ enum Access {
     Anyone,
     /// Author, Editor and Administrator (`UploadMedia`).
     AuthorPlus,
-    /// Editor and Administrator (`ManageMenus` / `ManageTerms` / `ManageWidgets`).
+    /// Editor and Administrator (`ManageMenus` / `ManageTerms` / `ManageWidgets` /
+    /// `CommentModerate`).
     EditorPlus,
     /// Administrator only (`ManageUsers` / `ManagePlugins` / `ManageSettings`).
     Admin,
@@ -88,12 +92,16 @@ enum Slot {
 
 /// The nav, in display order. Taxonomies sit next to Posts because they
 /// classify posts (WordPress puts Categories and Tags under Posts); Media
-/// follows them, before Pages, as in WordPress.
+/// follows them, before Pages, as in WordPress, and Comments follows Pages.
 const NAV: &[(Slot, Access)] = &[
     (Slot::Screen(NavTarget::Posts, "Posts"), Access::Anyone),
     (Slot::PerTaxonomy, Access::EditorPlus),
     (Slot::Screen(NavTarget::Media, "Media"), Access::AuthorPlus),
     (Slot::Screen(NavTarget::Pages, "Pages"), Access::Anyone),
+    (
+        Slot::Screen(NavTarget::Comments, "Comments"),
+        Access::EditorPlus,
+    ),
     (Slot::Screen(NavTarget::Menus, "Menus"), Access::EditorPlus),
     (
         Slot::Screen(NavTarget::Widgets, "Widgets"),
@@ -182,6 +190,7 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Profile => None,
         View::Menus | View::MenuEditor => Some(NavTarget::Menus),
         View::Widgets => Some(NavTarget::Widgets),
+        View::Comments => Some(NavTarget::Comments),
         View::Plugins => Some(NavTarget::Plugins),
         View::Settings => Some(match route.settings_target {
             SettingsTarget::Site => NavTarget::Settings,
@@ -247,6 +256,7 @@ mod tests {
                 "Genres",
                 "Media",
                 "Pages",
+                "Comments",
                 "Menus",
                 "Widgets",
                 "Users",
@@ -273,6 +283,7 @@ mod tests {
                 "Genres",
                 "Media",
                 "Pages",
+                "Comments",
                 "Menus",
                 "Widgets"
             ],
@@ -304,7 +315,15 @@ mod tests {
             let entries = nav_entries(&user("editor"), load, &vocab());
             assert_eq!(
                 labels(&entries),
-                ["Posts", "Taxonomies", "Media", "Pages", "Menus", "Widgets"],
+                [
+                    "Posts",
+                    "Taxonomies",
+                    "Media",
+                    "Pages",
+                    "Comments",
+                    "Menus",
+                    "Widgets"
+                ],
                 "{load:?}"
             );
             assert_eq!(entries[1].target, NavTarget::Taxonomies);
@@ -316,7 +335,7 @@ mod tests {
         let entries = nav_entries(&user("editor"), VocabLoad::Ready, &[]);
         assert_eq!(
             labels(&entries),
-            ["Posts", "Media", "Pages", "Menus", "Widgets"]
+            ["Posts", "Media", "Pages", "Comments", "Menus", "Widgets"]
         );
     }
 
@@ -371,6 +390,7 @@ mod tests {
             (View::Plugins, Some(NavTarget::Plugins)),
             (View::Settings, Some(NavTarget::Settings)),
             (View::Widgets, Some(NavTarget::Widgets)),
+            (View::Comments, Some(NavTarget::Comments)),
             (View::Users, Some(NavTarget::Users)),
             (View::Profile, None),
             (View::Boot, None),
@@ -417,6 +437,7 @@ mod tests {
             View::Menus,
             View::MenuEditor,
             View::Widgets,
+            View::Comments,
             View::Plugins,
             View::Settings,
         ] {
@@ -464,7 +485,15 @@ mod tests {
             );
             assert_eq!(
                 labels(&entries),
-                ["Posts", "Taxonomies", "Media", "Pages", "Menus", "Widgets"]
+                [
+                    "Posts",
+                    "Taxonomies",
+                    "Media",
+                    "Pages",
+                    "Comments",
+                    "Menus",
+                    "Widgets"
+                ]
             );
         });
         scope.dispose();
