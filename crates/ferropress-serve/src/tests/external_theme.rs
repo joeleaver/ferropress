@@ -435,9 +435,20 @@ async fn external_theme_omits_search_without_a_backend() {
         let mut home = no_search(contract_probe_base_ctx());
         home["is_home"] = serde_json::json!(true);
         home["posts"] = serde_json::json!([]);
+        let mut archive = no_search(contract_probe_base_ctx());
+        archive["is_home"] = serde_json::json!(false);
+        archive["pager"] = serde_json::Value::Null;
+        archive["posts"] = serde_json::json!([]);
+        archive["archive"] =
+            serde_json::json!({"name": "Sample Term", "description": "A sample.", "total": 0});
         let mut shapes = vec![
             ("single.html", crate::templates::SINGLE_TEMPLATE, single),
             ("home.html", crate::templates::HOME_TEMPLATE, home),
+            (
+                "home.html (archive)",
+                crate::templates::HOME_TEMPLATE,
+                archive,
+            ),
         ];
         if engine.has_template(crate::templates::NOT_FOUND_TEMPLATE) {
             shapes.push((
@@ -450,6 +461,8 @@ async fn external_theme_omits_search_without_a_backend() {
             let html = engine
                 .render(template, &ctx)
                 .unwrap_or_else(|e| panic!("{id}: {name} must render: {e}"));
+            // Either attribute quoting counts as a mount.
+            let html = html.replace('\'', "\"");
             assert!(
                 !html.contains(r#"id="fp-search""#) && !html.contains(r#"data-fp-island="search""#),
                 "{id}: {name} mounts search although `features.search` is false; \
