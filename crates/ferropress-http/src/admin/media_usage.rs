@@ -20,7 +20,7 @@
 //! link removal emits no change event, so the regen loop would keep serving the
 //! prerendered page with an `<img>` that now 404s. Image blocks, settings and
 //! widget configs hold the id/uuid as plain data that no cascade reaches at all.
-//! So [`super::media_library::delete`] asks this module first and answers 409
+//! So [`super::media::service::delete`] asks this module first and answers 409
 //! while anything still uses the media; the author removes those uses (the list
 //! names each one) and then deletes.
 //!
