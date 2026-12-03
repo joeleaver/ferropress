@@ -144,8 +144,9 @@ async fn external_theme_renders_every_declared_widget_area() {
             home_ctx["posts"] = serde_json::json!([]);
             home_ctx["widgets"] = widgets;
             // Every page must render with the area filled; the area itself must show up
-            // somewhere (a theme may give it only to some page kinds).
-            let shown = [
+            // somewhere (a theme may give it only to some page kinds). Render all of them
+            // BEFORE looking for the area, so none is skipped once one shows it.
+            let pages: Vec<String> = [
                 (crate::templates::SINGLE_TEMPLATE, &single_ctx),
                 (crate::templates::HOME_TEMPLATE, &home_ctx),
             ]
@@ -155,9 +156,11 @@ async fn external_theme_renders_every_declared_widget_area() {
                     panic!("{id}: {template} must render with a `{area}` widget: {e}")
                 })
             })
-            .any(|html| html.contains(PROBE_TITLE) && html.contains(PROBE_HOOK));
+            .collect();
             assert!(
-                shown,
+                pages
+                    .iter()
+                    .any(|html| html.contains(PROBE_TITLE) && html.contains(PROBE_HOOK)),
                 "{id}: the declared `{area}` widget area must render its widgets' title and \
                  unescaped body on a single or home page"
             );
