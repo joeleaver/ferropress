@@ -438,34 +438,15 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> ferropress_core::error:
 /// `wasm-bindgen` output), not content, so it is served straight from the build dir
 /// via [`ServeDir`].
 pub fn router(state: AppState) -> Router {
-    // The media route is built from the shared URL prefix so it can never drift from
-    // `ferropress_core::media_url` (what the serve rewrite + editor emit). `{token}` is
-    // the `Media.uuid`.
-    let media_route = format!("{}{{token}}", ferropress_core::MEDIA_URL_PREFIX);
-    let mut app = Router::new()
-        .route("/healthz", get(healthz))
-        // Island API: the rhypedb-backed JSON endpoints the public-site islands
-        // call. Semantic search over `Post.search`; live comments (list approved +
-        // accept a pending comment) over the `Comment` entity. See [`island`].
-        .route("/api/search", get(island::search::search))
-        .route(
-            "/api/comments",
-            get(island::comments::list).post(island::comments::create),
-        )
-        // Public media originals (`GET /media/{id}`) — un-authenticated, served on
-        // every deployment (not gated on `admin`). See [`media`].
-        .route(&media_route, get(media::serve))
-        // Public syndication feeds (`GET /feed.xml` RSS, `GET /feed.atom` Atom) — explicit
-        // routes BEFORE the fallback so a post/page slug can never shadow them; un-authenticated
-        // and served on every deployment. See [`feed`].
-        .route("/feed.xml", get(feed::feed_rss))
-        .route("/feed.atom", get(feed::feed_atom))
-        // Search-engine documents (`/robots.txt`, `/sitemap.xml` + its `/sitemap-{n}.xml` parts)
-        // — explicit routes before the fallback, un-authenticated, on every deployment. See
-        // [`seo`].
-        .route("/robots.txt", get(seo::robots))
-        .route("/sitemap.xml", get(seo::sitemap))
-        .route("/sitemap-{file}", get(seo::sitemap_part))
+    // Every public route before the fallback — health, the island APIs, media originals,
+    // feeds and the search-engine documents — comes from the ONE table in
+    // [`route_paths`], which is also what the admin Redirects API reads to refuse a redirect
+    // that could never fire. Add a public route THERE, never with a `.route(…)` here.
+    let mut app = Router::new();
+    for route in route_paths::PublicRoute::ALL {
+        app = app.route(&route.pattern(), route.handler());
+    }
+    let mut app = app
         // Static-first hot path is the fallback: it consults the prerender
         // BlobStore cache first (via `ferropress_serve::serve_path`) and only
         // falls through to an on-demand SSR render — populating the cache — on a
@@ -476,7 +457,7 @@ pub fn router(state: AppState) -> Router {
     // a bundle dir is configured. `ServeDir`'s mime_guess returns the right
     // `text/javascript` + `application/wasm` content types for ESM + wasm loading.
     if let Some(dir) = &state.islands_dir {
-        app = app.nest_service("/_fp/islands", ServeDir::new(dir));
+        app = app.nest_service(route_paths::ISLANDS_MOUNT, ServeDir::new(dir));
     }
 
     // Admin API + SPA, only when configured. The API (login/session-guarded posts)
@@ -491,9 +472,12 @@ pub fn router(state: AppState) -> Router {
                 // and every link points there); `/admin/` 301s to it rather than serving a
                 // second copy of the shell. The SPA keeps its screens in memory, not in the
                 // URL, so there are no deeper client routes to serve the shell for.
-                .route("/admin", get(admin::shell))
-                .route("/admin/", get(admin::redirect_to_shell))
-                .nest_service("/_fp/admin", ServeDir::new(dir));
+                .route(route_paths::ADMIN_SHELL, get(admin::shell))
+                .route(
+                    &format!("{}/", route_paths::ADMIN_SHELL),
+                    get(admin::redirect_to_shell),
+                )
+                .nest_service(route_paths::ADMIN_BUNDLE_MOUNT, ServeDir::new(dir));
         }
     }
 
@@ -505,7 +489,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Liveness probe. Always 200 once the process is up and routing.
-async fn healthz() -> impl IntoResponse {
+pub(crate) async fn healthz() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
 

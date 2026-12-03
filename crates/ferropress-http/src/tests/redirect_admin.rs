@@ -167,27 +167,28 @@ async fn an_escaped_percent_in_a_source_is_decoded_once() {
     .await;
 }
 
-/// The paths [`crate::route_paths::is_routed`] claims as explicit routes never reach the
-/// redirect table: a row written around the API (straight into the store) at each one is
-/// ignored. (`/admin` and `/_fp` are reserved namespaces, routed only when a bundle is
-/// configured, so they are not part of this check.)
+/// Every route in the router's table ([`crate::route_paths::PublicRoute::ALL`]), plus the API
+/// namespaces, never reaches the redirect table: a row written around the API (straight into
+/// the store) at each one is ignored, and `is_routed` claims each, so the API refuses it.
+/// (`/admin` and `/_fp` are reserved namespaces, routed only when a bundle is configured, so
+/// they are not part of this check.)
 #[tokio::test]
 async fn every_claimed_path_is_answered_before_the_redirect_table() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (store, state) = boot_state(tmp.path());
-    let claimed = [
-        "/healthz",
-        "/feed.xml",
-        "/feed.atom",
-        "/robots.txt",
-        "/sitemap.xml",
-        "/sitemap-1.xml",
-        "/media/abc",
-        "/api/search",
-        "/api/anything",
-        "/admin/api/posts",
-    ];
-    for path in claimed {
+    // A concrete path for each pattern: its tail `{param}` filled with one segment.
+    let mut claimed: Vec<String> = crate::route_paths::PublicRoute::ALL
+        .iter()
+        .map(|route| {
+            let pattern = route.pattern();
+            match pattern.split_once('{') {
+                Some((prefix, _)) => format!("{prefix}1.xml"),
+                None => pattern.into_owned(),
+            }
+        })
+        .collect();
+    claimed.extend(["/api/anything", "/admin/api/posts"].map(str::to_owned));
+    for path in &claimed {
         assert!(crate::route_paths::is_routed(path), "{path}");
         seed_redirect(&store, path, "/elsewhere").await;
     }
@@ -196,7 +197,7 @@ async fn every_claimed_path_is_answered_before_the_redirect_table() {
             .await
             .expect("load redirects"),
     ));
-    for path in claimed {
+    for path in &claimed {
         let response = router(state.clone())
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await
