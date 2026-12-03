@@ -7,12 +7,12 @@
 //! surface (MCP) calls too, with the caller's [`AuthedUser`].
 //!
 //! ## Auth split (WP-faithful)
-//! * READ endpoints ([`list_taxonomies`], [`list`]) gate on `EditOwnContent`
+//! * READ endpoints ([`fn@list_taxonomies`], [`fn@list`]) gate on `EditOwnContent`
 //!   (Contributor+): anyone who can edit content needs the vocabulary to pick from.
-//! * Term WRITE endpoints ([`create`], [`update`], [`delete`]) gate on `ManageTerms`
+//! * Term WRITE endpoints ([`fn@create`], [`fn@update`], [`fn@delete`]) gate on `ManageTerms`
 //!   (Editor+, WP's `manage_categories`).
 //! * The ONE sub-Editor creation route is the post save's inline tag creation
-//!   ([`create_term_core`] via `posts::save`/`create`): tags-only (a NON-hierarchical
+//!   (`create_term_core` via `posts::save`/`create`): tags-only (a NON-hierarchical
 //!   taxonomy), gated by the post-edit gate, never by `ManageTerms`.
 //! * Taxonomy rows themselves have NO create/delete endpoint in v1 — they are
 //!   provisioned by the `ferropress-schema` migrate tool (deleting one cascades to
@@ -37,7 +37,7 @@
 //!   delete (the re-homed children + their subtrees). An UNCHANGED path is never
 //!   re-checked — a later-arising occupant must not brick name-only edits. The guard
 //!   is BIDIRECTIONAL: the page handlers run the reverse check
-//!   ([`all_term_archive_paths`]) while holding `taxonomy_lock`, so neither creation
+//!   (`all_term_archive_paths`) while holding `taxonomy_lock`, so neither creation
 //!   order can land a page and a term archive on one path.
 //! * **Reserved slugs**: `page` (the pagination path token — `/…/page/2` must never
 //!   be parseable as a term) and `feed` (future per-archive feeds) are forbidden term
@@ -63,12 +63,12 @@
 //! * This module's operations ([`service`]) take ONLY `taxonomy_lock`, never either of
 //!   the other two, so they can't close a cycle.
 //! * Page create/save take all three, in that order, and call
-//!   [`all_term_archive_paths`] with `taxonomy_lock` held.
-//! * A post save that moves its slug takes `redirect_lock`, then assigns terms (the
-//!   inline tag creation through [`create_term_core`]), which takes `taxonomy_lock`
-//!   inside it.
+//!   `all_term_archive_paths` with `taxonomy_lock` held.
+//! * A post create, and a post save that moves its slug, take `redirect_lock`, then
+//!   assign terms (the inline tag creation through `create_term_core`), which takes
+//!   `taxonomy_lock` inside it.
 //!
-//! [`create_term_core`] does NOT lock: its caller holds `taxonomy_lock` already.
+//! `create_term_core` does NOT lock: its caller holds `taxonomy_lock` already.
 //!
 //! Deriveds: `Term.plaintext` (the `@vectorize` source) is `name + description`,
 //! refreshed on every write. The stored `Term.count` column is intentionally DEAD —

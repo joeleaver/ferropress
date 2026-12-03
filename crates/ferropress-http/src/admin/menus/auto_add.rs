@@ -12,7 +12,7 @@ use crate::AppState;
 use crate::admin::AdminError;
 use crate::fields::i32_field;
 
-/// Append a Page-target [`MenuItem`] to `menu`'s top level (the auto-add-new-pages hook).
+/// Append a Page-target [`MenuItem`](ferropress_core::MenuItem) to `menu`'s top level (the auto-add-new-pages hook).
 /// IDEMPOTENT: if the menu already targets `page_id` this is a no-op, so a re-publish or
 /// re-parent can't add a duplicate. Mirrors `save_items`' create+link discipline — a failed
 /// `link` DELETES the just-created orphan (an unlinked `MenuItem` is invisible to

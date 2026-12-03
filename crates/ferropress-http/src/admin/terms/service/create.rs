@@ -19,7 +19,7 @@ use crate::admin::{AdminError, AuthedUser, content_ops};
 use crate::fields::str_field;
 
 /// Create a term (`ManageTerms`, Editor+; `POST /admin/api/terms`) under
-/// `taxonomy_lock`, through [`create_term_core`]. An unknown taxonomy key is
+/// `taxonomy_lock`, through `create_term_core`. An unknown taxonomy key is
 /// [`AdminError::NotFound`].
 pub async fn create(
     state: &AppState,

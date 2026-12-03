@@ -13,9 +13,8 @@ use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops, reconcile_to_one};
 use crate::fields::str_field;
 
-/// Delete a term (`ManageTerms`; `DELETE /admin/api/terms/{id}`) under
-/// `taxonomy_lock`. Child handling
-/// is WP-faithful (`wp_delete_term`): the children are RE-PARENTED to the deleted
+/// Delete a term (`ManageTerms`; `DELETE /admin/api/terms/{id}`) under `taxonomy_lock`.
+/// Child handling is WP-faithful (`wp_delete_term`): the children are RE-PARENTED to the deleted
 /// term's OWN parent first; for a root term that means becoming roots, which the
 /// SDL default (`parent @on_delete(remove)` unlinks, never cascades — proven in
 /// the store tests) already produces without any re-link. Every post's membership
@@ -23,7 +22,7 @@ use crate::fields::str_field;
 /// term that never existed.
 ///
 /// Re-homing changes every child's (parent, slug) pair AND shortens its (and its
-/// whole subtree's) archive path — the same moves [`super::update`] guards — so delete runs
+/// whole subtree's) archive path — the same moves [`fn@super::update`] guards — so delete runs
 /// the same checks over the simulated post-delete tree and 409s (naming the
 /// offending child) rather than silently violating per-sibling uniqueness or
 /// landing a promoted archive path on a live post/page. Delete must not be the one

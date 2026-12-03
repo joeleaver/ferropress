@@ -6,14 +6,14 @@
 //! a `widget_order` ordinal within that area. Unlike menus/terms, a `Widget` has
 //! NO SDL relations — every mutation (create/update/delete/reorder) is therefore
 //! its OWN eventful `ChangeEvent`, so there is no `touch_*` settle-write anywhere
-//! in this module (contrast `menus.rs`'s `touch_menu`, needed only because a menu
+//! in this module (contrast the menus module's `touch_menu`, needed only because a menu
 //! edit's relation `link`/`unlink` calls are eventless).
 //!
 //! The write contract is deliberately SPLIT (the T7 design ruling), not a
 //! whole-area reconcile PUT like menus' whole-tree save:
 //!   * per-widget lifecycle — [`create`] / [`update`] / [`delete`] — each acts on
 //!     exactly one widget; [`update`] carries a terms-style `expected_rev`
-//!     (mirrors `terms.rs`'s optimistic-concurrency token) and touches `title`+
+//!     (mirrors the terms module's optimistic-concurrency token) and touches `title`+
 //!     `config` ONLY, never `area`/`widget_order`.
 //!   * ONE whole-board ordering endpoint — [`reorder`] — reassigns `area` +
 //!     `widget_order` for LISTED EXISTING ids only; it can never create or
@@ -63,7 +63,7 @@ use rows::{bumped_meta, rev_of};
 
 /// One widget row on the wire — the composite GET's `widgets` array AND every
 /// per-widget write's authoritative response. `rev` is `Widget.meta._rev` (the
-/// [`UpdateWidgetRequest::expected_rev`] optimistic-concurrency token, terms.rs's
+/// [`UpdateWidgetRequest::expected_rev`] optimistic-concurrency token, the terms module's
 /// SF12 idiom).
 #[derive(Clone, Serialize)]
 pub struct WidgetRow {
@@ -82,7 +82,7 @@ pub struct WidgetRow {
 /// One area row in the composite GET's `areas` list: a theme-DECLARED area, the
 /// reserved [`INACTIVE_AREA`](ferropress_serve::INACTIVE_AREA) parking column (`system: true`), or a STRANDED area
 /// (a distinct `Widget.area` value that is neither) — the menus `locations`
-/// `declared: false` row shape (`menus.rs:917-941`), with `system` as the extra
+/// `declared: false` row shape (`menus::service::locations`), with `system` as the extra
 /// flag distinguishing the permanent parking column from a genuinely orphaned one.
 #[derive(Serialize)]
 pub struct WidgetAreaRow {
@@ -124,7 +124,7 @@ pub struct CreateWidgetRequest {
 }
 
 /// `PUT /admin/api/widgets/{id}` body — title+config ONLY, never area/order (T7).
-/// `expected_rev` is REQUIRED (unlike `terms.rs`'s optional back-compat token):
+/// `expected_rev` is REQUIRED (unlike the terms module's optional back-compat token):
 /// this is a brand-new contract with no pre-existing client to stay compatible
 /// with, so every save is precondition-checked, always.
 #[derive(Deserialize)]
@@ -243,8 +243,8 @@ pub async fn create(
 }
 
 /// `PUT /admin/api/widgets/{id}` — update `title` + `config` ONLY. Terms-style
-/// `expected_rev`: 409 BEFORE any other work on a mismatch (`terms.rs:427-432`
-/// precedent), so a stale form can never silently clobber a concurrent edit.
+/// `expected_rev`: 409 BEFORE any other work on a mismatch (the precedent is
+/// `terms::service::update`'s `expected_rev` check), so a stale form can never silently clobber a concurrent edit.
 /// Document-replace + kind-specific sanitize (MF11); the response echoes the
 /// FINAL stored config so the author sees exactly what survived.
 pub async fn update(
@@ -265,7 +265,7 @@ pub async fn update(
         .await?;
 
     // Stale-rev refusal FIRST — right after the fresh read, before any other
-    // work (the terms.rs SF12 discipline).
+    // work (the terms module's SF12 discipline).
     let current_rev = rev_of(&current);
     if body.expected_rev != current_rev {
         return Err(AdminError::Conflict(
@@ -312,7 +312,7 @@ pub async fn update(
 }
 
 /// `DELETE /admin/api/widgets/{id}` — the ONLY way a widget is destroyed. 404 for
-/// an id that never existed (an explicit `get` first, the menus.rs precedent, so
+/// an id that never existed (an explicit `get` first, the menus module's precedent, so
 /// this answers 404 rather than any store-specific delete-of-missing behavior).
 pub async fn delete(
     State(state): State<AppState>,

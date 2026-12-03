@@ -75,7 +75,7 @@ pub struct ListTermsQuery {
     #[serde(default)]
     pub counts: Option<u8>,
     /// Case-insensitive substring match on name OR slug (mirrors the link-candidate
-    /// picker's own `needle`, `menus.rs`'s `LinkCandidateQuery`) — funds bounded tag
+    /// picker's own `needle`, the menus `LinkCandidateQuery`) — funds bounded tag
     /// suggestions (design ruling Q5/Q8) without dumping the whole vocabulary.
     #[serde(default)]
     pub q: Option<String>,

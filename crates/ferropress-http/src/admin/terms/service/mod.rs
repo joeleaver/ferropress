@@ -1,14 +1,14 @@
 //! The Terms service: every operation, rule, capability check and lock behind the
 //! admin Terms API, callable by any admin surface (the HTTP handlers in [`super`]
 //! today, MCP next) with the caller's [`AuthedUser`]. No transport types: inputs are
-//! the plain request shapes in [`super::model`], outputs the response DTOs, errors
+//! the plain request shapes re-exported from [`super`] ([`super::CreateTermRequest`] …), outputs the response DTOs, errors
 //! [`AdminError`] (each variant maps to the HTTP status the handlers return).
 //!
-//! * Reads ([`list_taxonomies`], [`list`]) require `EditOwnContent` and take no lock.
-//! * Writes ([`create`], [`update`], [`delete`]) require `ManageTerms` and run under
+//! * Reads ([`fn@list_taxonomies`], [`fn@list`]) require `EditOwnContent` and take no lock.
+//! * Writes ([`fn@create`], [`fn@update`], [`fn@delete`]) require `ManageTerms` and run under
 //!   [`AppState::taxonomy_lock`] — the ONLY lock this module takes (see the lock-order
 //!   section of [`super`]).
-//! * [`create_term_core`] is the single term-creation path, shared with the post save's
+//! * `create_term_core` is the single term-creation path, shared with the post save's
 //!   inline tag creation; its caller holds `taxonomy_lock`.
 
 mod create;

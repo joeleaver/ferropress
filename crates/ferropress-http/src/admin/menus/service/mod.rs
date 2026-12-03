@@ -1,7 +1,7 @@
 //! The Menus service: every operation, rule, capability check and lock behind the
 //! admin Menus API, callable by any admin surface (the HTTP handlers in [`super`]
 //! today, MCP next) with the caller's [`AuthedUser`]. No transport types: inputs are
-//! the plain request shapes in [`super::model`], outputs the response DTOs, errors
+//! the plain request shapes re-exported from [`super`] ([`super::SaveItemsRequest`] …), outputs the response DTOs, errors
 //! [`AdminError`] (each variant maps to the HTTP status the handlers return).
 //!
 //! Every operation requires [`Capability::ManageMenus`] (Editor+). Writes run under
@@ -10,7 +10,7 @@
 //! * Menus: [`list`], [`get_one`], [`create`], [`update`], [`delete`].
 //! * The item tree: [`save_items`] (the whole-tree reconcile).
 //! * The "add item" picker: [`link_candidates`].
-//! * Theme locations: [`locations`], [`assign_location`].
+//! * Theme locations: [`fn@locations`], [`fn@assign_location`].
 
 mod candidates;
 mod items;
