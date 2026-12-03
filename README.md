@@ -26,6 +26,13 @@ database engine, all in-process.
   deny-by-default, with structural capabilities.
 - **Portable by construction:** the core carries no hosting-vendor lock-in; self-hostable as a single binary.
 
+## Install
+
+Each release ships a prebuilt archive for x86_64 Linux. It contains the server
+binary, the browser bundles and the reference plugins, so you don't compile
+anything. [docs/releases.md](docs/releases.md) covers the archive's layout, how
+to verify a download, a Dockerfile and how a release is cut.
+
 ## License
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option.
