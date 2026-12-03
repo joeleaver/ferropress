@@ -477,9 +477,23 @@ fn run_theme_contract_check(dir_arg: Option<String>) -> Result<()> {
 /// (the `ferropress-no-fellstone-in-core` policy: ferropress is a published, general-purpose
 /// CMS; a private consumer project's name — or assertions specific to it — must never leak
 /// into it, since the dependency direction only ever runs consumer -> core, never the
-/// reverse). Extend this list if another private consumer project's name is ever mentioned in
-/// core by mistake.
-const BANNED_CONSUMER_NAMES: &[&str] = &["fellstone"];
+/// reverse). Add every consumer project here as it appears, so its name can never slip in.
+///
+/// Each entry names the consumer PROJECT, not the people or accounts behind it: the
+/// `joeleaver.com` blog is banned by its domain, because the bare owner name is also the
+/// GitHub account that legitimately hosts ferropress and its upstreams
+/// (`github.com/joeleaver/rinch` in manifests and lockfiles).
+const BANNED_CONSUMER_NAMES: &[&str] = &["fellstone", "joeleaver.com"];
+
+/// The [`BANNED_CONSUMER_NAMES`] entries that `text` mentions, matched case-insensitively.
+fn banned_mentions(text: &str) -> Vec<&'static str> {
+    let lower = text.to_lowercase();
+    BANNED_CONSUMER_NAMES
+        .iter()
+        .copied()
+        .filter(|name| lower.contains(&name.to_lowercase()))
+        .collect()
+}
 
 /// Self-enforcing guard for the policy above: grep every tracked file in the repo (via `git
 /// ls-files`, so it automatically respects `.gitignore` and only checks PUBLISHED content)
@@ -517,11 +531,8 @@ fn no_consumer_names_lint() -> Result<()> {
             continue; // a binary asset — nothing to grep
         };
         scanned += 1;
-        let lower = text.to_lowercase();
-        for name in BANNED_CONSUMER_NAMES {
-            if lower.contains(&name.to_lowercase()) {
-                violations.push(format!("{rel_path}: mentions {name:?}"));
-            }
+        for name in banned_mentions(text) {
+            violations.push(format!("{rel_path}: mentions {name:?}"));
         }
     }
 
@@ -545,7 +556,35 @@ fn no_consumer_names_lint() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::rhypedb_edge_allowed;
+    use super::{banned_mentions, rhypedb_edge_allowed};
+
+    #[test]
+    fn consumer_names_are_caught_case_insensitively() {
+        assert_eq!(banned_mentions("theme for Fellstone Tales"), ["fellstone"]);
+        assert_eq!(
+            banned_mentions("deploy notes for https://JoeLeaver.com/blog"),
+            ["joeleaver.com"]
+        );
+        assert_eq!(
+            banned_mentions("fellstone and joeleaver.com"),
+            ["fellstone", "joeleaver.com"]
+        );
+    }
+
+    #[test]
+    fn the_hosting_github_account_is_not_a_consumer_name() {
+        // Manifests and lockfiles name the GitHub account that hosts ferropress and its
+        // upstreams; that must never trip the consumer-name lint.
+        assert!(
+            banned_mentions(
+                r#"rinch = { git = "https://github.com/joeleaver/rinch", rev = "8c5da40" }"#
+            )
+            .is_empty()
+        );
+        assert!(
+            banned_mentions("repository = \"https://github.com/joeleaver/ferropress\"").is_empty()
+        );
+    }
 
     #[test]
     fn rhypedb_edges_are_allowed_per_crate() {
