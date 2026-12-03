@@ -393,6 +393,9 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
 .sheet [data-pm-editor] code { font-family: var(--ff-mono); font-size: .88em; background: var(--paper-sink); padding: .1em .35em; border-radius: 2px; }
 .sheet [data-pm-editor] pre { background: var(--paper-sink); padding: 1rem; border-radius: var(--radius); overflow: auto; }
 .sheet [data-pm-editor] pre code { background: transparent; padding: 0; }
+/* An inserted image keeps its stored size, but never draws wider than the column
+   (a 1600px photo otherwise pushes the whole admin sideways). */
+.sheet [data-pm-editor] img { max-width: 100%; height: auto; }
 
 /* ── TOAST ────────────────────────────────────────────────────────── */
 .toast {
