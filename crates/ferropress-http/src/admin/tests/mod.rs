@@ -115,6 +115,9 @@ mod widget_config;
 /// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
 /// automatic moved-page rows.
 mod redirects;
+/// Redirect origins: content can't take an administrator's redirect's path, and still
+/// retires an automatic one.
+mod redirect_origin;
 
 // ---------------------------------------------------------------------------
 // Harness

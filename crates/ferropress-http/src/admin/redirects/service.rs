@@ -13,28 +13,44 @@
 //! * **the front page or a live term archive owns it** (`/page/2`, `/category/news`): the
 //!   serve path checks that first and shows the archive instead of any redirect. 409.
 //! * **a post or page uses it**, in any status. Serving consults the redirect table
-//!   BEFORE content, and the content side keeps the invariant that live content is never
-//!   a redirect source (creating or moving content onto a path deletes the redirect from
-//!   it); a draft is included because publishing it doesn't re-check. So content wins,
-//!   and the API refuses rather than write a row that would hide it. 409.
+//!   BEFORE content, so a redirect there would hide the content; a draft is included
+//!   because publishing it doesn't re-check. 409.
 //! * **another redirect already starts there** (`from_path` is `@unique`): a clear 409,
 //!   never an overwrite.
 //! * **it would loop**: to itself, or round a chain of other redirects back to itself. 400.
 //!
+//! ## Automatic and manual rows
+//!
+//! Every row this API writes is **manual** ([`RedirectOrigin::Manual`]), and so is an
+//! automatic row once edited here: the administrator has made it theirs. Rows recorded when
+//! a post or page moved are **automatic** (a row from before the origin was stored reads as
+//! automatic too). The difference is what content writes may do at a redirect's source:
+//!
+//! * creating or moving a post or page onto the source of an **automatic** row retires
+//!   that row: it only forwarded a URL content had left, and content is back;
+//! * creating or moving a post or page onto the source of a **manual** row is refused (409,
+//!   naming the redirect and saying an administrator must delete it first), in any status,
+//!   a draft included. Content never deletes an administrator's redirect, and a user
+//!   without [`Capability::ManageRedirects`] can't remove one by taking its path.
+//!
+//! So a redirect and a post or page never share a path, whichever is written first.
+//!
 //! ## Concurrency
 //!
 //! Writes run under [`AppState::redirect_lock`], so the uniqueness and loop checks hold
-//! when the write lands. A post or page can be created on the same path concurrently
-//! (content writes don't take this lock), so occupancy is checked again AFTER the write and
-//! the write undone on a clash: with the content side deleting any redirect from a path it
-//! takes AFTER its own write, every interleaving ends with content winning.
+//! when the write lands. The admin's post and page writes take the same lock from their
+//! own manual-redirect check until their path is written, so neither side's check can pass
+//! before the other side's row commits. Content written outside the admin (a plugin, the
+//! CLI) doesn't take it, so occupancy is checked again AFTER this API's write and the write
+//! undone on a clash.
 
 use std::collections::HashMap;
 
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::redirects::{
-    self, DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, normalize_path,
+    self, DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, MANUAL_FIELD, RedirectOrigin,
+    normalize_path,
 };
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -106,7 +122,8 @@ pub async fn create(
     Ok(row_of(&state.store.get(&redirect_type(), id).await?))
 }
 
-/// Change a redirect (all three fields); answers it as stored. A missing id is a 404.
+/// Change a redirect (all three fields); answers it as stored. A missing id is a 404. The
+/// row is manual from then on, an automatic one included.
 pub async fn update(
     state: &AppState,
     who: &AuthedUser,
@@ -231,21 +248,28 @@ async fn table(state: &AppState) -> Result<Vec<TableRow>, AdminError> {
         .collect())
 }
 
-/// The stored fields of a valid input.
+/// The stored fields of a valid input: an administrator's row, so a manual one.
 fn fields_of(valid: &Valid) -> FieldMap {
     let mut fields = FieldMap::new();
     fields.insert("from_path".to_owned(), Value::String(valid.from.clone()));
     fields.insert("to_path".to_owned(), Value::String(valid.to.stored()));
     fields.insert("status_code".to_owned(), Value::U32(valid.status));
+    fields.insert(MANUAL_FIELD.to_owned(), RedirectOrigin::Manual.stored());
     fields
 }
 
-/// The three fields of `before`, to undo an update with.
+/// The fields of `before`, to undo an update with. Its origin is restored as it read
+/// (a row stored without the field was automatic, and is written back as such).
 fn restorable_fields(before: &Object) -> FieldMap {
-    ["from_path", "to_path", "status_code"]
+    let mut fields: FieldMap = ["from_path", "to_path", "status_code"]
         .into_iter()
         .filter_map(|f| Some((f.to_owned(), before.get(f)?.clone())))
-        .collect()
+        .collect();
+    fields.insert(
+        MANUAL_FIELD.to_owned(),
+        RedirectOrigin::of_row(before).stored(),
+    );
+    fields
 }
 
 /// A stored row as the API shows it.
@@ -258,6 +282,7 @@ fn row_of(row: &Object) -> RedirectRow {
             Some(Value::U32(code)) => *code,
             _ => DEFAULT_REDIRECT_STATUS,
         },
+        origin: RedirectOrigin::of_row(row),
     }
 }
 

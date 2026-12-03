@@ -24,6 +24,11 @@
 //! A source is matched on its path only: it carries no query or fragment. A local
 //! destination may carry both; they pass through to the `Location` verbatim
 //! (non-ASCII bytes percent-encoded).
+//!
+//! ## Origin
+//!
+//! A row is automatic (recorded when content moved) or manual (an administrator's);
+//! content writes may retire only the first. See [`RedirectOrigin`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,6 +36,9 @@ use ammonia::Url;
 use percent_encoding::percent_decode_str;
 
 use crate::input::InvalidInput;
+
+mod origin;
+pub use origin::{MANUAL_FIELD, RedirectOrigin};
 
 /// The redirect statuses a row may carry: 301 (moved permanently), 302 (found),
 /// 307 (temporary, method kept) and 308 (permanent, method kept).

@@ -2,14 +2,20 @@
 //! Administrator-only ([`Capability::ManageRedirects`]):
 //!
 //! * `GET /admin/api/redirects` — every redirect, by `from_path`: the ones a site owner
-//!   added AND the ones recorded automatically when a page or post moved.
-//! * `POST /admin/api/redirects` — add one (201).
-//! * `PUT /admin/api/redirects/{id}` — change one (all three fields).
+//!   added AND the ones recorded automatically when a page or post moved, each with its
+//!   `origin` (`"manual"` or `"auto"`).
+//! * `POST /admin/api/redirects` — add one (201); it is `"manual"`.
+//! * `PUT /admin/api/redirects/{id}` — change one (all three fields); it is `"manual"` from
+//!   then on, an automatic one included.
 //! * `DELETE /admin/api/redirects/{id}` — remove one (204), automatic ones included.
 //!
 //! A body is `{ "from_path": "/old", "to_path": "/new" | "https://…", "status_code": 301 }`
 //! (`status_code` optional, default 301). A rejected value is a 400 — or a 409 for a clash
 //! with something that already exists — naming the field, in the admin's usual error shape.
+//!
+//! A manual redirect's source can't be taken by a post or page: creating or moving one
+//! onto it is refused until an administrator deletes the redirect. An automatic one is
+//! retired by content that takes its path. See [`service`].
 //!
 //! The handlers only parse the request and shape the response; the work, every rule and the
 //! capability check live in [`service`], the layer any other admin surface (MCP) calls too.
@@ -30,6 +36,8 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
+use ferropress_core::redirects::RedirectOrigin;
+
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
@@ -45,6 +53,9 @@ pub struct RedirectRow {
     pub to_path: String,
     /// 301, 302, 307 or 308.
     pub status_code: u32,
+    /// `"manual"` (an administrator's: content can't take its path) or `"auto"` (recorded
+    /// when content moved: content that takes its path retires it).
+    pub origin: RedirectOrigin,
 }
 
 /// `GET /admin/api/redirects` body.

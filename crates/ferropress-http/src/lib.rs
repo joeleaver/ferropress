@@ -162,12 +162,14 @@ pub struct AppState {
     /// It ALSO serializes the bidirectional term-archive-vs-page-path collision guard:
     /// the term side checks page paths and the page side checks term archive paths, so
     /// BOTH sides' check + row commit must run under this one lock or each side's check
-    /// can pass before the other's commit. Hence the ONE sanctioned lock nesting:
-    /// the page handlers acquire [`hierarchy_lock`](Self::hierarchy_lock) THEN
-    /// `taxonomy_lock` — always in that order, never the reverse (term handlers take
-    /// only `taxonomy_lock`, so no cycle is possible). [`menu_lock`](Self::menu_lock)
-    /// is never combined with either. Term/page edits are rare, so this is
-    /// near-uncontended.
+    /// can pass before the other's commit. Hence a sanctioned lock nesting: the page
+    /// handlers acquire [`hierarchy_lock`](Self::hierarchy_lock), then
+    /// [`redirect_lock`](Self::redirect_lock), THEN `taxonomy_lock`, and a post write
+    /// that takes `redirect_lock` assigns terms (taking `taxonomy_lock`) inside it. The
+    /// one order is **hierarchy → redirect → taxonomy**, never the reverse (term handlers
+    /// take only `taxonomy_lock`, the Redirects API only `redirect_lock`, so no cycle is
+    /// possible). [`menu_lock`](Self::menu_lock) is never combined with any of them.
+    /// Term/page edits are rare, so this is near-uncontended.
     pub taxonomy_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes `Widget`-mutating admin writes (per-widget create/update/delete +
     /// the whole-board order PUT) so the capacity caps (`MAX_WIDGETS_PER_AREA`/
@@ -176,9 +178,9 @@ pub struct AppState {
     /// touches no page, term, or menu row: this lock is NEVER acquired nested with
     /// [`hierarchy_lock`](Self::hierarchy_lock), [`taxonomy_lock`](Self::taxonomy_lock),
     /// or [`menu_lock`](Self::menu_lock), and none of those three is ever acquired
-    /// while holding this one — the ONE sanctioned nesting remains
-    /// `hierarchy_lock` → `taxonomy_lock` documented above; this lock joins the
-    /// lock set as a fourth, independent leaf. Widget edits are rare, so this is
+    /// while holding this one — the only sanctioned nesting remains
+    /// `hierarchy_lock` → `redirect_lock` → `taxonomy_lock` documented above; this lock
+    /// joins the lock set as an independent leaf. Widget edits are rare, so this is
     /// near-uncontended.
     pub widget_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes the admin Users writes (create, role/profile edit, password
@@ -197,8 +199,12 @@ pub struct AppState {
     pub comment_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes the admin Redirects writes (create, edit, delete) so the checks that read
     /// the other rows first — a free `from_path`, no redirect loop — hold when the write
-    /// lands. A seventh independent leaf: never held together with any other lock. (A moved
-    /// page's automatic redirect is written without it; its own guards keep it loop-free.)
+    /// lands. The admin's post and page writes that take a new path hold it too, from their
+    /// check that no administrator's (manual) redirect starts at that path until their path
+    /// is written and their automatic redirects recorded, so a manual redirect and content
+    /// can never both claim one path. Order: after [`hierarchy_lock`](Self::hierarchy_lock)
+    /// and before [`taxonomy_lock`](Self::taxonomy_lock) (see there); the Redirects API
+    /// holds it alone.
     pub redirect_lock: Arc<tokio::sync::Mutex<()>>,
     /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock

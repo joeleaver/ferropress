@@ -331,6 +331,20 @@ pub async fn save(
         );
     }
 
+    // A NEW slug must not be the source of an administrator's redirect (an automatic one is
+    // retired by `record_move` below). The lock is held from this check until that
+    // bookkeeping is done, so such a redirect can't be created in between; an unchanged slug
+    // takes nothing new and needs neither. Lock order: `AppState::redirect_lock`.
+    let _redirects = if slug != old_slug {
+        let guard = state.redirect_lock.lock().await;
+        content_ops::ensure_no_manual_redirect_at(&state, &slug)
+            .await
+            .on_field("slug")?;
+        Some(guard)
+    } else {
+        None
+    };
+
     if !current_status.can_transition_to(new_status) {
         return Err(AdminError::BadRequest(format!(
             "cannot change status from {} to {}",
@@ -498,6 +512,13 @@ pub async fn create(
             AdminError::Conflict(format!("the slug {slug:?} is already in use")).on_field("slug"),
         );
     }
+    // Nor may it be the source of an administrator's redirect (an automatic one is retired
+    // below). Held from this check until that shadow-guard, so such a redirect can't be
+    // created in between. Lock order: `AppState::redirect_lock`.
+    let _redirects = state.redirect_lock.lock().await;
+    content_ops::ensure_no_manual_redirect_at(&state, &slug)
+        .await
+        .on_field("slug")?;
 
     let mut fields: FieldMap = HashMap::new();
     fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
@@ -584,8 +605,8 @@ pub async fn create(
         .update(&TypeName::from(POST_TYPE), id, settle)
         .await?;
 
-    // Shadow-guard: a live post now occupies this slug → drop any stale 301 FROM it (e.g. a
-    // path freed by an earlier rename that this new post reuses).
+    // Shadow-guard: a live post now occupies this slug → drop any stale automatic 301 FROM it
+    // (e.g. a path freed by an earlier rename that this new post reuses).
     content_ops::retire_redirects_at(&state, &slug).await?;
     publish_date::sync_schedule(&state, POST_TYPE, id, &publish).await?;
 

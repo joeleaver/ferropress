@@ -300,9 +300,12 @@ pub async fn save(
     // Serialize hierarchy mutations from here: the cycle check + path-uniqueness pre-flight and
     // the writes must be atomic w.r.t. another concurrent re-parent.
     let hierarchy_guard = state.hierarchy_lock.lock().await;
-    // Nested INSIDE the hierarchy lock — the ONE sanctioned nesting (see
-    // `AppState::taxonomy_lock`): the term-archive collision check below and the
-    // path writes must be atomic w.r.t. concurrent TERM writes, whose own
+    // Then the redirect lock (order: hierarchy → redirect → taxonomy; see
+    // `AppState::redirect_lock`): the manual-redirect check below and the path writes must
+    // be atomic w.r.t. an administrator creating a redirect at a path this save moves onto.
+    let redirect_guard = state.redirect_lock.lock().await;
+    // Nested INSIDE both — see `AppState::taxonomy_lock`: the term-archive collision check
+    // below and the path writes must be atomic w.r.t. concurrent TERM writes, whose own
     // archive-path guard runs under this same lock. Without it, each side's check
     // can pass before the other side's row commits and a page and a term archive
     // land on one path (which the Inc-2 archive resolver would silently shadow).
@@ -377,6 +380,11 @@ pub async fn save(
                 ))
                 .on_field(path_field));
             }
+            // Nor may a moved path be the source of an administrator's redirect (an
+            // automatic one is retired by `record_move` below).
+            content_ops::ensure_no_manual_redirect_at(&state, path)
+                .await
+                .on_field(path_field)?;
         }
     }
 
@@ -426,10 +434,11 @@ pub async fn save(
 
     backfill_author(&state, ObjectId(id), &who, author).await;
 
-    // Release both locks BEFORE the auto-add hook (it takes `menu_lock` itself). Fire when
+    // Release every lock BEFORE the auto-add hook (it takes `menu_lock` itself). Fire when
     // this save leaves the page as a published TOP-LEVEL page AND it just crossed into that state —
     // either by becoming published (WordPress's transition trigger) or by re-parenting to top level.
     drop(taxonomy_guard);
+    drop(redirect_guard);
     drop(hierarchy_guard);
     let now_published_top = new_status.is_publish_state() && body.parent.is_none();
     let became_published = !current_status.is_publish_state() && new_status.is_publish_state();
@@ -524,8 +533,9 @@ pub async fn create(
     let title = body.title.clone();
 
     let hierarchy_guard = state.hierarchy_lock.lock().await;
-    // Nested INSIDE the hierarchy lock — the one sanctioned nesting (see
+    // Then the redirect and taxonomy locks, in that order (see `AppState::redirect_lock`,
     // `AppState::taxonomy_lock` and the identical block in `save`).
+    let redirect_guard = state.redirect_lock.lock().await;
     let taxonomy_guard = state.taxonomy_lock.lock().await;
 
     // Validate the parent (no self on create; a fresh page has no id yet) and compute the path.
@@ -552,6 +562,11 @@ pub async fn create(
         ))
         .on_field("slug"));
     }
+    // Nor may it be the source of an administrator's redirect (an automatic one is retired
+    // below, once the page exists).
+    content_ops::ensure_no_manual_redirect_at(&state, &path)
+        .await
+        .on_field("slug")?;
 
     let mut fields: FieldMap = FieldMap::new();
     fields.insert("uuid".to_owned(), Value::String(Uuid::now_v7().to_string()));
@@ -603,13 +618,14 @@ pub async fn create(
         return Err(e.into());
     }
 
-    // Shadow-guard: a live page now occupies this path → drop any stale 301 FROM it.
+    // Shadow-guard: a live page now occupies this path → drop any stale automatic 301 FROM it.
     content_ops::retire_redirects_at(&state, &path).await?;
     publish_date::sync_schedule(&state, PAGE_TYPE, id, &publish).await?;
 
-    // Release both locks BEFORE the auto-add hook — it takes `menu_lock` itself, never
-    // nested under either. A newly-published top-level page joins every auto-add menu.
+    // Release every lock BEFORE the auto-add hook — it takes `menu_lock` itself, never
+    // nested under any of them. A newly-published top-level page joins every auto-add menu.
     drop(taxonomy_guard);
+    drop(redirect_guard);
     drop(hierarchy_guard);
     if published && is_top_level {
         super::menus::auto_add_top_level_page(&state, id.0, &title).await;
