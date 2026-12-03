@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ferropress · Widgets (mockup)</title>
+<!--
+  HTML-first mockup for the admin "Appearance → Widgets" screen (CLAUDE.md §2), in the
+  established "composing room" identity (tokens + .menurow/.rbtn/.tag/.field idioms lifted from
+  menus-mockup.html / src/styles.rs). The rinch port mirrors this structure and these classes.
+  Screen jobs: pick an area (the theme's declared areas, the Inactive parking area, and any
+  stranded area the theme no longer declares); see its widgets in site order; add a widget of
+  any kind; reorder (▲▼, or move to another area from the editor); edit a widget's title and
+  settings inline; remove one.
+-->
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+:root{
+  --paper:#EEEFEA; --paper-sink:#E5E6E0; --paper-raise:#F5F6F1; --ink:#17191C; --ink-2:#383B40;
+  --steel:#6B6F76; --steel-2:#9CA0A6; --rule:#D3D4CD; --rule-ink:#2C2F34; --minium:#C23A18;
+  --minium-hi:#D6431E; --minium-deep:#9A2E11; --ochre:#8A6412; --green:#2E6A4E; --steel-tag:#566069;
+  --radius:3px; --shadow:0 1px 0 var(--rule),0 12px 32px -20px rgba(23,25,28,.4);
+  --ff-display:"Zilla Slab",Georgia,serif; --ff-ui:"IBM Plex Sans",system-ui,sans-serif; --ff-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important} /* author rule beats a display:grid/flex class on a hidden node */
+body{margin:0;background:var(--paper);color:var(--ink-2);font-family:var(--ff-ui);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer}
+.ruler{height:6px;background-image:repeating-linear-gradient(90deg,var(--rule-ink) 0 1px,transparent 1px 12px);opacity:.5}
+.regmark{display:inline-flex;align-items:center;color:var(--minium)}
+.masthead{background:var(--ink);color:#E7E8E2;border-bottom:1px solid #000}
+.masthead__bar{display:flex;align-items:center;gap:1rem;padding:0 1.25rem;height:52px;max-width:68rem;margin:0 auto}
+.masthead__brand{display:flex;align-items:center;gap:.5rem;font-family:var(--ff-display);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:1.02rem;color:#F3F4EE}
+.masthead__sep{color:#4A4D53}
+.masthead__here{color:#A9ADB2;font-weight:500;font-size:.9rem}
+.masthead__spacer{flex:1}
+.masthead .btn--quiet{color:#A9ADB2}
+.masthead .btn--quiet:hover{color:#fff}
+.wrap{max-width:68rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;padding:.5rem 1rem;border:1px solid transparent;border-radius:var(--radius);font-weight:600;font-size:.92rem}
+.btn:active{transform:translateY(1px)}
+.btn--primary{background:var(--minium);color:#FCF6F2;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 1px 0 var(--minium-deep)}
+.btn--primary:hover{background:var(--minium-hi)}
+.btn--ghost{background:transparent;color:var(--ink-2);border-color:var(--rule)}
+.btn--ghost:hover{background:var(--paper-sink);border-color:var(--steel-2)}
+.btn--quiet{background:transparent;color:var(--steel);padding:.4rem .5rem}
+.btn--quiet:hover{color:var(--ink)}
+.btn--danger{background:transparent;color:var(--minium-deep);border-color:#D8C4BC}
+.btn--danger:hover{background:#F3E7E2;border-color:var(--minium)}
+
+.galley__head{display:flex;align-items:baseline;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:.6rem;margin-bottom:1rem}
+.galley__title{font-family:var(--ff-display);font-weight:600;font-size:1.7rem;color:var(--ink);margin:0}
+.galley__count{font-family:var(--ff-mono);font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
+
+.panel{background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.2rem 1.4rem;margin-bottom:1.5rem}
+.panel__title{font-family:var(--ff-display);font-weight:600;font-size:1.15rem;color:var(--ink);margin:0 0 .2rem;padding-bottom:.6rem;border-bottom:2px solid var(--ink)}
+.panel__note{margin:.5rem 0 0;font-size:.82rem;color:var(--steel)}
+.select{font-family:var(--ff-mono);font-size:.82rem;padding:.35rem 1.6rem .35rem .6rem;border:1px solid var(--rule);border-radius:var(--radius);color:var(--ink);
+  background:var(--paper-sink) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1l4 4 4-4' stroke='%236B6F76' stroke-width='1.5' fill='none'/></svg>") no-repeat right .55rem center;appearance:none;-webkit-appearance:none}
+.select:focus{outline:none;border-color:var(--minium)}
+.input{width:100%;padding:.45rem .6rem;background:var(--paper-sink);border:1px solid var(--rule);border-bottom:2px solid #C6C7C0;border-radius:var(--radius);color:var(--ink);font-family:var(--ff-ui);font-size:.92rem}
+.input:focus{outline:none;background:var(--paper-raise);border-color:var(--steel);border-bottom-color:var(--minium)}
+.input--mono{font-family:var(--ff-mono);font-size:.85rem}
+.rbtn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid var(--rule);border-radius:2px;color:var(--ink-2);font-size:.8rem;line-height:1}
+.rbtn:hover:not(.is-off){background:var(--paper-sink);border-color:var(--steel-2)}
+.rbtn.is-off{color:var(--steel-2);border-color:transparent;opacity:.4;cursor:default}
+.tag{font-family:var(--ff-mono);font-size:.64rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:.12rem .4rem;border-radius:2px;border:1.5px solid currentColor;white-space:nowrap}
+.xbtn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid transparent;border-radius:2px;color:var(--steel);font-size:1rem}
+.xbtn:hover{color:var(--minium-deep);border-color:#D8C4BC;background:#F3E7E2}
+.emptytree{padding:1.6rem;text-align:center;color:var(--steel);border:1px dashed var(--rule);border-radius:var(--radius)}
+.field{margin-bottom:.9rem}
+.field>label{display:block;font-size:.7rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--steel);margin-bottom:.35rem}
+.note{margin:.3rem 0 0;font-size:.8rem;color:var(--minium-deep)}
+:focus-visible{outline:2px solid var(--minium);outline-offset:2px}
+
+/* ── The screen: area case (left) + the open area's stack (right) ─────────────────── */
+.wlayout{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:2rem;align-items:start}
+.case{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.case__item{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:.5rem;width:100%;
+  padding:.7rem .6rem;background:transparent;border:0;border-bottom:1px solid var(--rule);
+  text-align:left;font:inherit;color:var(--ink-2);position:relative}
+.case__item:hover{background:var(--paper-raise)}
+.case__item[aria-current="true"]{background:var(--paper-raise);color:var(--ink)}
+.case__item[aria-current="true"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--minium)}
+.case__name{font-family:var(--ff-display);font-weight:500;font-size:1.05rem}
+.case__key{display:block;font-family:var(--ff-mono);font-size:.7rem;color:var(--steel);margin-top:.1rem}
+.case__count{font-family:var(--ff-mono);font-size:.78rem;color:var(--steel);min-width:1.6rem;text-align:right}
+.case__item--system .case__name{color:var(--steel)}
+.case__item--stranded .case__name{color:var(--ochre)}
+.case__note{margin:.8rem 0 0;font-size:.8rem;color:var(--steel)}
+
+.stack__head{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;border-bottom:2px solid var(--ink);padding-bottom:.55rem;margin-bottom:.9rem}
+.stack__title{font-family:var(--ff-display);font-weight:600;font-size:1.45rem;color:var(--ink);margin:0}
+.stack__hint{font-size:.85rem;color:var(--steel);margin:-.4rem 0 .9rem}
+.stack__hint--warn{color:var(--ochre)}
+.wlist{list-style:none;margin:0;padding:0}
+
+/* one widget row (.menurow idiom) + its inline editor */
+.wrow{background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);margin-bottom:.45rem}
+.wrow.is-open{border-color:var(--steel-2);box-shadow:var(--shadow)}
+.wrow__line{display:grid;grid-template-columns:auto 1fr auto;gap:.75rem;align-items:center;padding:.55rem .65rem}
+.wrow__reorder{display:inline-flex;gap:2px}
+.wrow__body{min-width:0;display:flex;align-items:baseline;gap:.6rem;flex-wrap:wrap}
+.wrow__title{font-family:var(--ff-display);font-weight:500;font-size:1.02rem;color:var(--ink)}
+.wrow__title--none{color:var(--steel);font-style:italic}
+.wrow__actions{display:inline-flex;align-items:center;gap:.4rem}
+.tag--kind{color:var(--steel-tag)}
+.tag--unknown{color:var(--minium-deep);border-style:dashed}
+.wedit{border-top:1px solid var(--rule);padding:1rem 1.1rem 1.1rem;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 1.2rem}
+.wedit .field--wide{grid-column:1/-1}
+.wedit textarea.input{min-height:6rem;resize:vertical;font-family:var(--ff-mono);font-size:.82rem}
+.wedit__foot{grid-column:1/-1;display:flex;align-items:center;gap:.6rem;margin-top:.3rem}
+.wedit__spacer{flex:1}
+.field>.check{display:inline-flex;align-items:center;gap:.45rem;margin:0;font-size:.9rem;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink-2)}
+.dirty{font-family:var(--ff-mono);font-size:.72rem;color:var(--ochre)}
+.err{font-size:.82rem;color:var(--minium-deep);margin:.2rem 0 0}
+
+/* the add tray: every kind, one click adds it to the open area */
+.tray{margin-top:1.6rem}
+.tray__head{font-family:var(--ff-display);font-weight:600;font-size:1.1rem;color:var(--ink);margin:0 0 .6rem}
+.tray__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.5rem}
+.kind{display:flex;flex-direction:column;gap:.2rem;padding:.65rem .75rem;text-align:left;font:inherit;color:inherit;
+  background:transparent;border:1px dashed var(--steel-2);border-radius:var(--radius)}
+.kind:hover{background:var(--paper-raise);border-style:solid;border-color:var(--minium)}
+.kind__name{font-weight:600;color:var(--ink);font-size:.92rem}
+.kind__name::before{content:"+ ";color:var(--minium)}
+.kind__desc{font-size:.8rem;color:var(--steel);line-height:1.35}
+
+@media (max-width:820px){
+  .wlayout{grid-template-columns:minmax(0,1fr);gap:1.2rem}
+  .case{display:flex;overflow-x:auto;border-top:0;border-bottom:2px solid var(--ink)}
+  .case__item{flex:0 0 auto;width:auto;border-bottom:0;border-right:1px solid var(--rule)}
+  .case__item[aria-current="true"]::before{top:auto;right:0;width:auto;height:3px}
+  .wedit{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="ruler"></div>
+<header class="masthead">
+  <div class="masthead__bar">
+    <span class="masthead__brand"><span class="regmark" style="font-size:1.05rem">⊕</span> Ferropress</span>
+    <span class="masthead__sep">·</span>
+    <span class="masthead__here">Widgets</span>
+    <span class="masthead__spacer"></span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="galley__head">
+    <h1 class="galley__title">Widgets</h1>
+    <span class="galley__count">6 placed</span>
+  </div>
+
+  <div class="wlayout">
+    <nav aria-label="Widget areas">
+      <ul class="case">
+        <li><button class="case__item" aria-current="false"><span><span class="case__name">Footer</span><span class="case__key">footer</span></span><span class="case__count">1</span></button></li>
+        <li><button class="case__item" aria-current="true"><span><span class="case__name">Sidebar</span><span class="case__key">sidebar</span></span><span class="case__count">4</span></button></li>
+        <li><button class="case__item case__item--system" aria-current="false"><span><span class="case__name">Inactive</span><span class="case__key">kept, not shown</span></span><span class="case__count">1</span></button></li>
+        <li><button class="case__item case__item--stranded" aria-current="false"><span><span class="case__name">old-rail</span><span class="case__key">not in this theme</span></span><span class="case__count">0</span></button></li>
+      </ul>
+      <p class="case__note">Areas come from the active theme. Widgets in Inactive are kept but not shown.</p>
+    </nav>
+
+    <section aria-labelledby="stackTitle">
+      <div class="stack__head">
+        <h2 class="stack__title" id="stackTitle">Sidebar</h2>
+        <span class="galley__count">4 widgets</span>
+      </div>
+      <p class="stack__hint">Shown beside posts and pages, top to bottom in this order.</p>
+
+      <ol class="wlist">
+        <li class="wrow">
+          <div class="wrow__line">
+            <span class="wrow__reorder"><button class="rbtn is-off" aria-label="Move Search up" aria-disabled="true">▲</button><button class="rbtn" aria-label="Move Search down">▼</button></span>
+            <span class="wrow__body"><span class="tag tag--kind">Search</span><span class="wrow__title wrow__title--none">No title</span></span>
+            <span class="wrow__actions"><button class="btn btn--quiet" aria-expanded="false">Edit</button><button class="xbtn" aria-label="Remove Search">✕</button></span>
+          </div>
+        </li>
+        <li class="wrow is-open">
+          <div class="wrow__line">
+            <span class="wrow__reorder"><button class="rbtn" aria-label="Move Recent Posts up">▲</button><button class="rbtn" aria-label="Move Recent Posts down">▼</button></span>
+            <span class="wrow__body"><span class="tag tag--kind">Recent Posts</span><span class="wrow__title">From the press</span></span>
+            <span class="wrow__actions"><button class="btn btn--quiet" aria-expanded="true">Close</button><button class="xbtn" aria-label="Remove Recent Posts">✕</button></span>
+          </div>
+          <form class="wedit" onsubmit="return false">
+            <div class="field field--wide"><label for="t2">Title</label><input class="input" id="t2" value="From the press"></div>
+            <div class="field"><label for="c2">Number of posts</label><input class="input input--mono" id="c2" type="number" value="5" min="1" max="20"></div>
+            <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" checked> Show post dates</label></div>
+            <div class="field"><label for="m2">Area</label>
+              <select class="select" id="m2"><option>Footer</option><option selected>Sidebar</option><option>Inactive</option></select></div>
+            <div class="wedit__foot">
+              <button class="btn btn--primary">Save widget</button>
+              <button class="btn btn--ghost">Cancel</button>
+              <span class="dirty">● unsaved changes</span>
+            </div>
+          </form>
+        </li>
+        <li class="wrow">
+          <div class="wrow__line">
+            <span class="wrow__reorder"><button class="rbtn" aria-label="Move Categories up">▲</button><button class="rbtn" aria-label="Move Categories down">▼</button></span>
+            <span class="wrow__body"><span class="tag tag--kind">Categories</span><span class="wrow__title">Sections</span></span>
+            <span class="wrow__actions"><button class="btn btn--quiet" aria-expanded="false">Edit</button><button class="xbtn" aria-label="Remove Categories">✕</button></span>
+          </div>
+        </li>
+        <li class="wrow">
+          <div class="wrow__line">
+            <span class="wrow__reorder"><button class="rbtn" aria-label="Move Text up">▲</button><button class="rbtn is-off" aria-label="Move Text down" aria-disabled="true">▼</button></span>
+            <span class="wrow__body"><span class="tag tag--kind">Text</span><span class="wrow__title">About the press</span></span>
+            <span class="wrow__actions"><button class="btn btn--quiet" aria-expanded="false">Edit</button><button class="xbtn" aria-label="Remove Text">✕</button></span>
+          </div>
+        </li>
+      </ol>
+
+      <div class="tray">
+        <h3 class="tray__head">Add to Sidebar</h3>
+        <div class="tray__grid">
+          <button class="kind"><span class="kind__name">Text</span><span class="kind__desc">A heading and a few paragraphs.</span></button>
+          <button class="kind"><span class="kind__name">Recent Posts</span><span class="kind__desc">Your newest published posts.</span></button>
+          <button class="kind"><span class="kind__name">Recent Comments</span><span class="kind__desc">The latest approved comments.</span></button>
+          <button class="kind"><span class="kind__name">Categories</span><span class="kind__desc">Every category with posts in it.</span></button>
+          <button class="kind"><span class="kind__name">Tag Cloud</span><span class="kind__desc">Tags, sized by how often they're used.</span></button>
+          <button class="kind"><span class="kind__name">Navigation Menu</span><span class="kind__desc">One of your menus.</span></button>
+          <button class="kind"><span class="kind__name">Pages</span><span class="kind__desc">Your published pages, nested.</span></button>
+          <button class="kind"><span class="kind__name">Search</span><span class="kind__desc">A search box.</span></button>
+          <button class="kind"><span class="kind__name">Image</span><span class="kind__desc">A picture from the media library.</span></button>
+          <button class="kind"><span class="kind__name">Custom HTML</span><span class="kind__desc">Your own markup, cleaned of scripts.</span></button>
+          <button class="kind"><span class="kind__name">Newsletter</span><span class="kind__desc">A sign-up form (not taking sign-ups yet).</span></button>
+          <button class="kind"><span class="kind__name">Meta</span><span class="kind__desc">Log in and feed links.</span></button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

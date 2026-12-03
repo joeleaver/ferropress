@@ -18,6 +18,7 @@ use super::nav::{self, NavTarget, Route};
 use super::profile::ProfileScreen;
 use super::terms_list::open_terms_view;
 use super::users::UsersScreen;
+use super::widgets::WidgetsScreen;
 use super::{
     AuthCtx, EntityKind, Load, MenuCtx, SettingsTarget, TermsCtx, TermsViewCtx, View, api,
     avatar_initial, before_leaving_editor, display_name, menu_editor_may_leave, open_menus,
@@ -44,6 +45,7 @@ pub(super) struct NavCtx {
     pub(super) terms_view: TermsViewCtx,
     pub(super) menu: MenuCtx,
     pub(super) media: MediaScreen,
+    pub(super) widgets: WidgetsScreen,
     pub(super) users: UsersScreen,
     pub(super) profile: ProfileScreen,
     pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
@@ -64,6 +66,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
         }
         View::MenuEditor => menu_editor_may_leave(ctx.menu),
         View::TermEditor => term_editor_may_leave(ctx.terms_view),
+        View::Widgets => ctx.widgets.may_leave(),
         View::Users => ctx.users.may_leave(),
         View::Profile => ctx.profile.may_leave(),
         _ => true,
@@ -115,6 +118,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Taxonomies => open_terms_view(ctx.terms_view),
         NavTarget::Media => ctx.media.open(),
         NavTarget::Menus => open_menus(ctx.menu),
+        NavTarget::Widgets => ctx.widgets.open(),
         NavTarget::Users => ctx.users.open(),
         NavTarget::Plugins => open_plugins(
             ctx.plugins_list,

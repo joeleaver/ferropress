@@ -49,6 +49,7 @@ mod toolbar;
 mod users;
 mod users_model;
 mod users_view;
+mod widgets;
 
 use editor_fields::{EditorField, Invalid};
 use login::login_plate;
@@ -67,6 +68,7 @@ use terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_lab
 use toolbar::editor_toolbar;
 use users::UsersScreen;
 use users_view::users_view;
+use widgets::{WidgetsScreen, widgets_view};
 
 /// Which of the three views is showing. `Boot` is the transient initial state while
 /// the session cookie is checked.
@@ -89,6 +91,8 @@ enum View {
     TermEditor,
     /// The media library: browse, upload, alt text, delete (`media_library`).
     Media,
+    /// The theme's widget areas: add, remove, reorder, edit (`widgets`, Editor+).
+    Widgets,
     /// The accounts list and one account's editor (`users`, Administrator-only).
     Users,
     /// Your own display name and password (`profile`, every role).
@@ -907,16 +911,6 @@ pub fn app() -> NodeHandle {
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
     let menu = MenuCtx::new(view, notice, toast, auth);
-    // Guard a browser tab-close/reload while a menu edit is unsaved (the in-app exit
-    // paths are guarded by a confirm; this catches the ones the app can't intercept).
-    // SF16 widens this to also cover an unsaved View::TermEditor.
-    install_beforeunload_guard(
-        menu.view,
-        vec![
-            (menu.dirty, View::MenuEditor),
-            (terms_view.dirty, View::TermEditor),
-        ],
-    );
 
     // The host media picker handed to every settings form: open the picker and, on a
     // choice, hand the field's sink the chosen media. Held in a Signal (Copy) so the
@@ -928,6 +922,20 @@ pub fn app() -> NodeHandle {
             std::rc::Rc::new(move |chosen: Chosen| sink(chosen.id, chosen.url)),
         );
     }));
+
+    let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
+
+    // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
+    // widget editor (the in-app exit paths are guarded by a confirm; this catches the
+    // ones the app can't intercept).
+    install_beforeunload_guard(
+        menu.view,
+        vec![
+            (menu.dirty, View::MenuEditor),
+            (terms_view.dirty, View::TermEditor),
+            (widgets_screen.dirty, View::Widgets),
+        ],
+    );
 
     // Boot: pick login vs list from the session cookie (`GET /admin/api/me`).
     spawn_local(async move {
@@ -966,6 +974,7 @@ pub fn app() -> NodeHandle {
         terms_view,
         menu,
         media: media_screen,
+        widgets: widgets_screen,
         users: users_screen,
         profile: profile_screen,
         plugins_list,
@@ -1336,6 +1345,7 @@ pub fn app() -> NodeHandle {
 
                 // ── PLUGINS (THE CABINET) — pick a plugin to configure ─────────
                 View::Media => div { {media_view(__scope, media_screen)} },
+                View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
                 View::Users => div { {users_view(__scope, users_screen)} },
                 View::Profile => div { {profile_view(__scope, profile_screen)} },
 

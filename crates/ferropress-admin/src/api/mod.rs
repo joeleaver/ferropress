@@ -24,6 +24,7 @@ mod posts;
 mod site;
 mod terms;
 mod users;
+mod widgets;
 
 pub use media::*;
 pub use menus::*;
@@ -32,6 +33,7 @@ pub use posts::*;
 pub use site::*;
 pub use terms::*;
 pub use users::*;
+pub use widgets::*;
 
 /// The signed-in user (safe public shape; never the password hash).
 #[derive(Clone, PartialEq, Deserialize)]
