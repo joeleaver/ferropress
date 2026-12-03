@@ -13,6 +13,8 @@ use serde::Deserialize;
 pub struct Metadata {
     pub packages: Vec<Package>,
     pub target_directory: PathBuf,
+    /// The workspace cargo resolved for the manifest (itself, for a standalone crate).
+    pub workspace_root: PathBuf,
 }
 
 #[derive(Deserialize)]

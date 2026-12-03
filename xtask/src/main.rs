@@ -58,6 +58,8 @@
 //! fetching the (git) upstreams it is auditing.
 
 mod cargo_meta;
+#[cfg(test)]
+mod nested_workspace_guard;
 mod release;
 mod rhypedb_server;
 mod wasm_bindgen_lint;
