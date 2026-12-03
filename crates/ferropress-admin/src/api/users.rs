@@ -8,10 +8,10 @@
 use serde::{Deserialize, Serialize};
 use web_sys::RequestCredentials;
 
-use gloo_net::http::{Request, RequestBuilder};
+use gloo_net::http::Request;
 
 use super::{
-    ApiError, NETWORK_ERROR, SaveError, Session, UserDto, classify, classify_save, send_save,
+    ApiError, NETWORK_ERROR, SaveError, Session, UserDto, classify, send_empty, send_save,
 };
 
 /// The roles, highest first, as `(api value, label)`.
@@ -181,24 +181,6 @@ pub async fn change_password(current_password: &str, new_password: &str) -> Resu
         new_password,
     };
     send_empty(Request::put("/admin/api/profile/password"), Some(&body)).await
-}
-
-/// Send a write whose success has no body (204).
-async fn send_empty<B: Serialize>(req: RequestBuilder, body: Option<&B>) -> Result<(), SaveError> {
-    let req = req.credentials(RequestCredentials::SameOrigin);
-    let req = match body {
-        Some(body) => req.json(body),
-        None => req.build(),
-    }
-    .map_err(|e| SaveError::unattributed(e.to_string()))?;
-    let resp = req
-        .send()
-        .await
-        .map_err(|_| SaveError::unattributed(NETWORK_ERROR))?;
-    if !resp.ok() {
-        return Err(classify_save(resp).await);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -312,6 +312,7 @@ mod live_site;
 mod media_serving;
 mod plugins;
 mod publish_flow;
+mod redirect_admin;
 mod redirects;
 mod scheduled_publish;
 mod seo;

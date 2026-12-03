@@ -35,6 +35,8 @@ pub(super) enum NavTarget {
     Widgets,
     Users,
     Plugins,
+    /// Redirects from old addresses (Tools → Redirection, in WordPress terms).
+    Redirects,
     Settings,
 }
 
@@ -52,6 +54,7 @@ impl NavTarget {
             NavTarget::Widgets => "widgets".to_owned(),
             NavTarget::Users => "users".to_owned(),
             NavTarget::Plugins => "plugins".to_owned(),
+            NavTarget::Redirects => "redirects".to_owned(),
             NavTarget::Settings => "settings".to_owned(),
         }
     }
@@ -109,6 +112,10 @@ const NAV: &[(Slot, Access)] = &[
     ),
     (Slot::Screen(NavTarget::Users, "Users"), Access::Admin),
     (Slot::Screen(NavTarget::Plugins, "Plugins"), Access::Admin),
+    (
+        Slot::Screen(NavTarget::Redirects, "Redirects"),
+        Access::Admin,
+    ),
     (Slot::Screen(NavTarget::Settings, "Settings"), Access::Admin),
 ];
 
@@ -186,6 +193,7 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::TermEditor => Some(NavTarget::Taxonomy(route.edit_taxonomy.to_owned())),
         View::Media => Some(NavTarget::Media),
         View::Users => Some(NavTarget::Users),
+        View::Redirects => Some(NavTarget::Redirects),
         // Opened from your name in the bar, not a nav entry.
         View::Profile => None,
         View::Menus | View::MenuEditor => Some(NavTarget::Menus),
@@ -261,6 +269,7 @@ mod tests {
                 "Widgets",
                 "Users",
                 "Plugins",
+                "Redirects",
                 "Settings"
             ],
         );
@@ -392,6 +401,7 @@ mod tests {
             (View::Widgets, Some(NavTarget::Widgets)),
             (View::Comments, Some(NavTarget::Comments)),
             (View::Users, Some(NavTarget::Users)),
+            (View::Redirects, Some(NavTarget::Redirects)),
             (View::Profile, None),
             (View::Boot, None),
             (View::Login, None),
@@ -438,6 +448,8 @@ mod tests {
             View::MenuEditor,
             View::Widgets,
             View::Comments,
+            View::Users,
+            View::Redirects,
             View::Plugins,
             View::Settings,
         ] {

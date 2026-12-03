@@ -22,6 +22,7 @@ mod media;
 mod menus;
 mod pages;
 mod posts;
+mod redirects;
 mod site;
 mod terms;
 mod users;
@@ -32,6 +33,7 @@ pub use media::*;
 pub use menus::*;
 pub use pages::*;
 pub use posts::*;
+pub use redirects::*;
 pub use site::*;
 pub use terms::*;
 pub use users::*;
@@ -240,6 +242,27 @@ async fn send_save<B: Serialize, T: serde::de::DeserializeOwned>(
     resp.json::<T>()
         .await
         .map_err(|e| SaveError::unattributed(e.to_string()))
+}
+
+/// Send a write whose success has no body (204).
+async fn send_empty<B: Serialize>(
+    req: gloo_net::http::RequestBuilder,
+    body: Option<&B>,
+) -> Result<(), SaveError> {
+    let req = req.credentials(RequestCredentials::SameOrigin);
+    let req = match body {
+        Some(body) => req.json(body),
+        None => req.build(),
+    }
+    .map_err(|e| SaveError::unattributed(e.to_string()))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|_| SaveError::unattributed(NETWORK_ERROR))?;
+    if !resp.ok() {
+        return Err(classify_save(resp).await);
+    }
+    Ok(())
 }
 
 /// Build the [`Rejection`] for a failed response with HTTP `status` and its parsed

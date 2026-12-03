@@ -41,6 +41,7 @@ mod page_editor;
 mod post_editor;
 mod profile;
 mod publish_date;
+mod redirects;
 mod select_options;
 mod taxonomy;
 mod term_form;
@@ -63,6 +64,7 @@ use page_editor::{PageMeta, new_page, open_page, preview_page, save_page};
 use post_editor::{new_post, open_post, preview_post, save_post};
 use profile::{ProfileScreen, profile_view};
 use publish_date::{PublishDate, publish_date_field, save_label_now};
+use redirects::{RedirectsScreen, redirects_view};
 use taxonomy::{
     StagedOrAssigned, StagedTag, TaxonomyPanel, TermsCtx, VocabLoad, before_leaving_editor,
     commit_buffers_for_save, fetch_hierarchical_trees, invalidate_vocab, load_vocab,
@@ -103,6 +105,8 @@ enum View {
     Comments,
     /// The accounts list and one account's editor (`users`, Administrator-only).
     Users,
+    /// Every redirect, and one redirect's form (`redirects`, Administrator-only).
+    Redirects,
     /// Your own display name and password (`profile`, every role).
     Profile,
 }
@@ -424,6 +428,7 @@ pub fn app() -> NodeHandle {
     let picker = Picker::new(view, auth);
     let media_screen = MediaScreen::new(notice, view, auth);
     let users_screen = UsersScreen::new(view, me_user, auth);
+    let redirects_screen = RedirectsScreen::new(view, auth);
     let profile_screen = ProfileScreen::new(view, me_user, auth);
 
     // Taxonomy vocabulary + the open post's live category/tag assignment (Inc 3).
@@ -567,6 +572,7 @@ pub fn app() -> NodeHandle {
         widgets: widgets_screen,
         comments: comments_screen,
         users: users_screen,
+        redirects: redirects_screen,
         profile: profile_screen,
         plugins_list,
         plugins_state,
@@ -942,6 +948,7 @@ pub fn app() -> NodeHandle {
                 View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
                 View::Comments => div { {comments_view(__scope, comments_screen)} },
                 View::Users => div { {users_view(__scope, users_screen)} },
+                View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
                 View::Profile => div { {profile_view(__scope, profile_screen)} },
 
                 View::Plugins => div {

@@ -105,9 +105,46 @@ pub fn slugify(text: &str) -> Option<String> {
     if slug.is_empty() { None } else { Some(slug) }
 }
 
+/// Percent-encode a root-relative URL path for a place that requires RFC 3986 URLs (the
+/// sitemap protocol, a redirect's `Location` header). Every byte outside the unreserved set, `/`, and the sub-delims a path may
+/// carry literally is `%XX`-encoded, so a non-ASCII slug (`/café`) becomes `/caf%C3%A9`. An
+/// already-encoded `%` is encoded again on purpose: slugs are stored decoded, so a literal `%`
+/// in one is data, not an escape.
+pub fn encode_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for b in path.bytes() {
+        let keep = b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'.'
+                    | b'_'
+                    | b'~'
+                    | b'/'
+                    | b'!'
+                    | b'$'
+                    | b'\''
+                    | b'('
+                    | b')'
+                    | b'*'
+                    | b'+'
+                    | b','
+                    | b';'
+                    | b'='
+                    | b':'
+                    | b'@'
+            );
+        if keep {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_safe_href, slugify};
+    use super::{encode_path, is_safe_href, slugify};
 
     #[test]
     fn allows_http_https_and_mailto_any_case() {
@@ -207,5 +244,12 @@ mod tests {
         for text in ["", "   ", "---", "!!!", "日本語", "★★★"] {
             assert_eq!(slugify(text), None, "{text:?} should slugify to None");
         }
+    }
+
+    #[test]
+    fn encode_path_escapes_non_ascii_spaces_and_reserved_query_chars() {
+        assert_eq!(encode_path("/café/a b"), "/caf%C3%A9/a%20b");
+        assert_eq!(encode_path("/a?b#c%d"), "/a%3Fb%23c%25d");
+        assert_eq!(encode_path("/plain-slug_1.x~"), "/plain-slug_1.x~");
     }
 }

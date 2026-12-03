@@ -39,7 +39,12 @@
 //! change can revoke the stateless tokens (a row without it reads as 0; the
 //! embedded store's additive open-time reconcile adds the field, while a remote
 //! rhypedb server, whose schema must match exactly, needs `session_gen` added to
-//! its schema before this build connects). A `Comment` attaches to EITHER a
+//! its schema before this build connects). `Redirect.manual` (Bool) was added the
+//! same way: `true` on a row an administrator made through the Redirects API, and a
+//! row without it (every row from before that API) reads as an automatic one,
+//! recorded when content moved (`ferropress_core::redirects::RedirectOrigin`); a
+//! remote server needs `manual: Bool` added to its `Redirect` type before this build
+//! connects. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -278,6 +283,7 @@ type Redirect {
     from_path: String @unique
     to_path: String
     status_code: u32
+    manual: Bool
 }
 
 type Widget {
