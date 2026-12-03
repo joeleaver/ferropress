@@ -10,7 +10,7 @@ use super::{ApiError, NETWORK_ERROR, classify};
 
 // ── nav menus ────────────────────────────────────────────────────────────────────
 //
-// The menu editor's DTOs mirror `ferropress-http/src/admin/menus.rs`. The item
+// The menu editor's DTOs mirror `ferropress-http/src/admin/menus/model.rs`. The item
 // `target` REUSES `ferropress_core::LinkTarget` directly (the admin crate already deps
 // core) rather than a hand-mirrored enum, so the tagged JSON can't drift and a `Term`
 // (or any future variant) round-trips through GET→edit→PUT unchanged. The whole-tree PUT

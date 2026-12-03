@@ -37,7 +37,7 @@ const REDIRECT_STATUS: u32 = 301;
 /// feed surfaces. `robots.txt` and `sitemap.xml` are the exact paths of those public routes
 /// (registered before the page fallback, so content there would be unreachable), as is every
 /// `sitemap-{n}.xml` sitemap-part path ([`crate::seo::is_sitemap_part`]). Terms reserve the same tokens at EVERY level (see
-/// `terms::RESERVED_TERM_SLUGS`) because the archive grammar strips a trailing
+/// `terms::fields::RESERVED_TERM_SLUGS`) because the archive grammar strips a trailing
 /// `/page/{N}` anywhere; content paths only ever collide at the ROOT.
 const RESERVED_TOP_LEVEL_SLUGS: &[&str] = &["page", "feed", "robots.txt", "sitemap.xml"];
 

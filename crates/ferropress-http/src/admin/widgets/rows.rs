@@ -41,7 +41,7 @@ pub(super) fn widget_row_from_object(obj: &Object) -> WidgetRow {
 
 /// The current `Widget.meta._rev` counter (default `0` for a never-touched
 /// widget) — the [`UpdateWidgetRequest::expected_rev`] token, and what
-/// [`WidgetRow`] echoes. Unlike `terms.rs`'s `rev_of`, a freshly created widget
+/// [`WidgetRow`] echoes. Unlike the terms module's `rev_of`, a freshly created widget
 /// starts at `0` (not `1`): create never calls a settle-touch (T7 — no relation
 /// to settle), so there is no second write to bump it during creation.
 pub(super) fn rev_of(obj: &Object) -> i64 {
@@ -55,7 +55,7 @@ pub(super) fn rev_of(obj: &Object) -> i64 {
 }
 
 /// The NEXT `meta` JSON value with `_rev` incremented by one from `obj`'s CURRENT
-/// meta (preserving any other meta keys), plus that new rev. Mirrors `terms.rs`'s
+/// meta (preserving any other meta keys), plus that new rev. Mirrors the terms module's
 /// `bumped_meta` — bumped in the SAME patch as the scalar update, so `update`'s
 /// own write IS what advances the precondition token (no separate touch call:
 /// a `Widget` has no relation to settle).
