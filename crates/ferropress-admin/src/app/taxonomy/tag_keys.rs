@@ -5,7 +5,8 @@
 //! know its taxonomy from the closure, not from a DOM attribute. The logic is plain
 //! Rust over [`TermsCtx`] signals, so it is unit-tested natively below.
 
-use super::{TermsCtx, api, commit_tag_text};
+use super::{TermsCtx, commit_tag_text};
+use crate::api;
 
 /// Which side of the assignment a Backspace-on-empty-buffer removes: the most
 /// recently staged new chip for this taxonomy, else the highest-id assigned term
@@ -14,7 +15,7 @@ use super::{TermsCtx, api, commit_tag_text};
 /// this same value, compared against the freshly-recomputed "last chip" on the
 /// SECOND press to confirm it's still the same chip before removing it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum StagedOrAssigned {
+pub(in crate::app) enum StagedOrAssigned {
     Staged(u64),
     Assigned(u64),
 }
@@ -33,7 +34,7 @@ pub(super) enum StagedOrAssigned {
 ///   is the keyboard route to chip removal; the chip's `×` is the pointer route.
 /// * Escape — closes the suggestion list and KEEPS the buffer text (Escape must not
 ///   double as "discard what I typed"); not consumed when no list is open.
-pub(super) fn tag_buffer_key(terms: TermsCtx, taxonomy: &str, key: &str) -> bool {
+pub(in crate::app) fn tag_buffer_key(terms: TermsCtx, taxonomy: &str, key: &str) -> bool {
     // C12: any key OTHER than Backspace cancels a pending "chip selected for
     // removal" state (B7's two-step mandate is specifically Backspace-Backspace;
     // typing a character, committing via Enter, arrowing through suggestions, or
@@ -70,7 +71,7 @@ pub(super) fn tag_buffer_key(terms: TermsCtx, taxonomy: &str, key: &str) -> bool
 
 /// B8's blur leg: leaving `taxonomy`'s tag buffer commits any typed text as chips,
 /// closes its suggestion list, and drops a pending Backspace selection.
-pub(super) fn tag_buffer_blur(terms: TermsCtx, taxonomy: &str) {
+pub(in crate::app) fn tag_buffer_blur(terms: TermsCtx, taxonomy: &str) {
     let buf = terms
         .tag_buffer
         .get()
