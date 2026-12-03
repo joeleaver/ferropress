@@ -17,6 +17,7 @@ use web_sys::Document;
 
 mod comments;
 mod media;
+mod menus;
 mod rinch_skin;
 mod widgets;
 
@@ -39,8 +40,9 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}{}",
         media::MEDIA_CSS,
+        menus::MENUS_CSS,
         widgets::WIDGETS_CSS,
         comments::COMMENTS_CSS,
         rinch_skin::RINCH_SKIN_CSS
@@ -149,6 +151,15 @@ const ADMIN_CSS: &str = r#"
 .btn--ghost:hover { background: var(--paper-sink); border-color: var(--steel-2); }
 .btn--quiet { background: transparent; color: var(--steel); padding: .4rem .5rem; }
 .btn--quiet:hover { color: var(--ink); }
+.btn--danger { background: transparent; color: var(--minium-deep); border-color: #D8C4BC; }
+.btn--danger:hover { background: #F3E7E2; border-color: var(--minium); }
+/* The foot of an edit form: its destructive action, and the unsaved-changes mark. */
+.savebar {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rule);
+}
+.savebar:empty { display: none; }
+.dirtydot { font-family: var(--ff-mono); font-size: .74rem; letter-spacing: .06em; color: var(--ochre); }
 
 .login__footer {
   text-align: center; padding: 1.5rem; font-family: var(--ff-mono);
