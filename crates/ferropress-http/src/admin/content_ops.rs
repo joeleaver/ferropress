@@ -154,7 +154,8 @@ pub(super) async fn is_taken(
 ///   2. shadow-guard — drop any automatic redirect FROM the new path (it is a live page now);
 ///   3. chain-collapse — any redirect pointing TO the old path now points TO the new one
 ///      (`X→old` becomes `X→new`, keeping any `?query`/`#fragment` on it), so a chain never
-///      forms;
+///      forms. This includes MANUAL redirects: an administrator's redirect to a page keeps
+///      following that page when it moves, and stays manual;
 ///   4. upsert the redirect `old→new` (its create/update rides the feed → the live table).
 ///
 /// A no-op when the path did not actually change.
