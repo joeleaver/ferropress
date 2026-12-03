@@ -14,6 +14,8 @@
 //!         the EXCLUDED `ferropress-islands` wasm crate, which the workspace
 //!         metadata never sees).
 //!       * jkbase must never appear in the graph at all.
+//!   * `wasm-bindgen-version-lint` — fail unless every tracked `Cargo.lock` locks the same
+//!     `wasm-bindgen` and every CI `wasm-bindgen@<version>` CLI pin is that version.
 //!   * `build-islands` — compile the excluded `ferropress-islands` wasm `cdylib`
 //!     and run `wasm-bindgen` into `crates/ferropress-islands/dist/` (the bundle
 //!     the server serves at `/_fp/islands`).
@@ -48,6 +50,7 @@
 //! fetching the (git) upstreams it is auditing.
 
 mod rhypedb_server;
+mod wasm_bindgen_lint;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -103,11 +106,12 @@ fn main() -> Result<()> {
         Some("build-plugins") => build_plugins(),
         Some("theme-contract-check") => run_theme_contract_check(args.next()),
         Some("no-consumer-names-lint") => no_consumer_names_lint(),
+        Some("wasm-bindgen-version-lint") => wasm_bindgen_lint::run(&repo_root()?),
         Some("rhypedb-server") => rhypedb_server::install(),
         Some(other) => bail!(
             "unknown xtask subcommand {other:?} (expected `dep-graph`, `build-islands`, \
              `build-admin`, `build-plugins`, `theme-contract-check`, `no-consumer-names-lint`, \
-             or `rhypedb-server`)"
+             `wasm-bindgen-version-lint` or `rhypedb-server`)"
         ),
     }
 }

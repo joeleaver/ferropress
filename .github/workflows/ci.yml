@@ -59,6 +59,9 @@ jobs:
       # private consumer project's name (or assertions specific to it) must never leak in.
       # See xtask/src/main.rs's BANNED_CONSUMER_NAMES + CLAUDE.md §4.
       - run: cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
+      # One wasm-bindgen version everywhere: every Cargo.lock that locks it, and every
+      # `wasm-bindgen@<version>` CLI pin below, must agree (bump them together).
+      - run: cargo run --manifest-path xtask/Cargo.toml -- wasm-bindgen-version-lint
       # Portability boundary: ferropress-core must build entirely on its own, naming
       # ZERO external upstream (no rhypedb, no rinch, no jkbase). Building just this
       # package — and nothing else in the workspace — proves the boundary holds.
@@ -147,7 +150,8 @@ jobs:
   # (ferropress-islands) and the reference plugins. Lint both for wasm32, then build
   # the islands and run wasm-bindgen so they can't silently rot. (The plugins are
   # built, and their wasm loaded, in `test`.) The wasm-bindgen CLI version MUST
-  # match the islands crate's `wasm-bindgen` dependency — bump both together.
+  # match the locked `wasm-bindgen` of every wasm crate — one version repo-wide, enforced
+  # by `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
   islands-plugins-wasm:
     runs-on: ubuntu-latest
     steps:
@@ -169,7 +173,7 @@ jobs:
             plugins/backlink-index
       - uses: taiki-e/install-action@v2
         with:
-          tool: wasm-bindgen@0.2.125
+          tool: wasm-bindgen@0.2.126
       - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
@@ -183,8 +187,9 @@ jobs:
   # jobs above never touch them. Lint the SPA for wasm32, lint + host-test the
   # bridge (its round-trip fidelity tests are the correctness gate for the seam,
   # and only run here since the crate is out of the workspace), then build the
-  # wasm bundle. The wasm-bindgen CLI version MUST match the crate's `wasm-bindgen`
-  # (bumped from the islands' 0.2.125 by the newer rinch pin) — bump both together.
+  # wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen`
+  # — one version repo-wide (shared with the islands), enforced by
+  # `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
   admin-wasm:
     runs-on: ubuntu-latest
     steps:
