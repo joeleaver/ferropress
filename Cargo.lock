@@ -1773,6 +1773,7 @@ dependencies = [
 name = "ferropress-store-conformance"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "ferropress-core",
  "ferropress-schema-sdl",
  "ferropress-store-embedded",

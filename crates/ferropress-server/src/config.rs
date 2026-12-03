@@ -148,7 +148,14 @@ Secrets (environment or --env-file only; no flags):
           it; an existing user is never changed, so a password changed later
           is kept. Set both or neither: one alone, or a password under 8
           characters, fails startup. Safe to leave set, and can be removed
-          after the first boot.";
+          after the first boot. If every user is deleted later, the next start
+          with these set creates the first administrator again (any username).
+          A start that stopped part-way through creating the account leaves
+          it claimed for its username, and a start configured with another
+          username then fails, naming the claimed one. To recover, either
+          start with the claimed username (it finishes the job), or create any
+          user with `create-user` (the next start sees users and drops the
+          claim).";
 
 /// Top-level CLI: the `serve` and `post` subcommands.
 #[derive(Debug, Parser)]

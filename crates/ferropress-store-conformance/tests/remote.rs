@@ -53,6 +53,8 @@ shared_cases!(
     bootstrap::existing_user_is_left_alone,
     bootstrap::interrupted_bootstrap_is_finished,
     bootstrap::claim_for_another_username_creates_nothing,
+    bootstrap::claim_left_beside_a_user_is_dropped,
+    bootstrap::emptied_store_bootstraps_a_new_username,
     publish::backfill_dates_only_undated_published_rows,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
@@ -379,4 +381,13 @@ async fn differently_configured_starts_create_one_admin() {
     let server = RhypedbServer::start();
     let (a, b) = (server.connect().await, server.connect().await);
     bootstrap::differently_configured_starts_create_one_admin(&a, &b).await;
+}
+
+/// A start that claims after the admin's start released the claim sees the
+/// admin and creates nothing (an owned handle: the case wraps the store).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_claimant_after_release_sees_the_admin() {
+    let server = RhypedbServer::start();
+    let store = server.connect().await;
+    bootstrap::late_claimant_after_release_sees_the_admin(Arc::new(store)).await;
 }

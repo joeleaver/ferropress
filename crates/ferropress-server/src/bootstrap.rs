@@ -11,9 +11,10 @@
 //!   it ([`ValidatedAccount`]), with the administrator role.
 //! * It is created only when the store has no users, and never changes an
 //!   existing user, so the secrets can stay set across restarts (a changed
-//!   password is never reset) and can be removed after the first boot.
-//!   Concurrent starts against one store create one account at most: see
-//!   [`ferropress_core::bootstrap`].
+//!   password is never reset) and can be removed after the first boot. A
+//!   store whose users are all deleted later gets one again, under whatever
+//!   username is then configured. Concurrent starts against one store create
+//!   one account at most: see [`ferropress_core::bootstrap`].
 
 use anyhow::{Context, Result};
 

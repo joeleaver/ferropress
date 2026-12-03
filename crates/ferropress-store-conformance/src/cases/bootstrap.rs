@@ -1,16 +1,26 @@
 //! Provisioning the first administrator from deployment configuration
 //! (`ferropress_core::bootstrap::provision_first_admin`): created only on a
 //! store with no users, never touching an existing one, finished after an
-//! interrupted start, and exactly one account however many starts race.
+//! interrupted start, exactly one account however many starts race, and the
+//! claim released once it is done, so a store emptied of users later
+//! bootstraps again.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use async_trait::async_trait;
+use futures_util::stream::BoxStream;
 
 use ferropress_core::USER_TYPE;
 use ferropress_core::bootstrap::{
     BOOTSTRAP_CLAIM_KEY, BootstrapError, FirstAdmin, claim_holder, provision_first_admin,
 };
+use ferropress_core::error::Result as CoreResult;
+use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
 use ferropress_core::role::Role;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::users::{NewUser, new_user_fields};
-use ferropress_core::value::{Object, TypeName, Value};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use crate::{fields, s};
 
@@ -59,8 +69,8 @@ async fn write_claim(store: &dyn RhypeStore, username: &str) {
         .expect("write the claim");
 }
 
-/// A fresh store gets the administrator and the claim; the next start finds
-/// users and does not even build the account.
+/// A fresh store gets the administrator, and the claim is released once it
+/// exists; the next start finds users and does not even build the account.
 pub async fn fresh_store_gets_one_admin(store: &dyn RhypeStore) {
     let FirstAdmin::Created(id) = provision(store, "root").await.expect("first start") else {
         panic!("a fresh store must get its admin");
@@ -69,10 +79,7 @@ pub async fn fresh_store_gets_one_admin(store: &dyn RhypeStore) {
     assert_eq!(row.get("slug"), Some(&s("root")));
     assert_eq!(row.get("role"), Some(&s("administrator")));
     assert_eq!(row.get("password_hash"), Some(&s(HASH)));
-    assert_eq!(
-        claim_holder(store).await.expect("claim"),
-        Some("root".to_owned())
-    );
+    assert_eq!(claim_holder(store).await.expect("claim"), None);
 
     let again = provision_first_admin(store, "root", || -> Result<NewUser, String> {
         panic!("a store with users must not build the account")
@@ -106,7 +113,8 @@ pub async fn existing_user_is_left_alone(store: &dyn RhypeStore) {
 }
 
 /// A start that claimed and then stopped before creating the user is finished
-/// by the next start with the same configuration.
+/// by the next start with the same configuration, which then releases the
+/// claim.
 pub async fn interrupted_bootstrap_is_finished(store: &dyn RhypeStore) {
     write_claim(store, "root").await;
     assert!(matches!(
@@ -116,6 +124,43 @@ pub async fn interrupted_bootstrap_is_finished(store: &dyn RhypeStore) {
     let rows = users(store).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].get("slug"), Some(&s("root")));
+    assert_eq!(claim_holder(store).await.expect("claim"), None);
+}
+
+/// A start that stopped after creating its user but before releasing the
+/// claim: the next start, with any configuration, finds users, creates
+/// nothing, and drops the leftover claim, so an emptied store can bootstrap
+/// again under another username.
+pub async fn claim_left_beside_a_user_is_dropped(store: &dyn RhypeStore) {
+    store
+        .create(&user_type(), new_user_fields(admin("root")))
+        .await
+        .expect("seed the admin");
+    write_claim(store, "root").await;
+    assert_eq!(
+        provision(store, "bob").await.expect("restart"),
+        FirstAdmin::UsersExist
+    );
+    assert_eq!(claim_holder(store).await.expect("claim"), None);
+    assert_eq!(users(store).await.len(), 1);
+}
+
+/// After a completed bootstrap, deleting every user leaves a store that a
+/// start configured with a DIFFERENT username bootstraps: the old claim is
+/// gone, so nothing locks the store out.
+pub async fn emptied_store_bootstraps_a_new_username(store: &dyn RhypeStore) {
+    let FirstAdmin::Created(root) = provision(store, "root").await.expect("first") else {
+        panic!("a fresh store must get its admin");
+    };
+    store.delete(&user_type(), root).await.expect("delete root");
+    let FirstAdmin::Created(bob) = provision(store, "bob").await.expect("second") else {
+        panic!("a store with no users must get its admin again");
+    };
+    let rows = users(store).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, bob);
+    assert_eq!(rows[0].get("slug"), Some(&s("bob")));
+    assert_eq!(claim_holder(store).await.expect("claim"), None);
 }
 
 /// A claim for another username, with no user yet, makes this start create
@@ -132,6 +177,16 @@ pub async fn claim_for_another_username_creates_nothing(store: &dyn RhypeStore) 
         other => panic!("expected ClaimedForOther, got {other:?}"),
     }
     assert!(users(store).await.is_empty());
+    // The claim is untouched, and its own username still finishes the job.
+    assert_eq!(
+        claim_holder(store).await.expect("claim"),
+        Some("alice".to_owned())
+    );
+    assert!(matches!(
+        provision(store, "alice").await.expect("alice restarts"),
+        FirstAdmin::Created(_)
+    ));
+    assert_eq!(claim_holder(store).await.expect("claim"), None);
 }
 
 /// Starts racing on one fresh store, through two handles on it (separate
@@ -190,7 +245,123 @@ pub async fn differently_configured_starts_create_one_admin(
     let rows = users(a).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, created[0]);
-    // The one account is the claim holder's.
-    let holder = claim_holder(a).await.expect("claim").expect("claimed");
-    assert_eq!(rows[0].get("slug"), Some(&s(&holder)));
+    // The one account is one of the configured names, and every start that
+    // held the claim released it.
+    let slug = rows[0].get("slug").cloned();
+    assert!(names.iter().any(|n| slug == Some(s(n))), "{slug:?}");
+    assert_eq!(claim_holder(a).await.expect("claim"), None);
+}
+
+/// A start that read "no users" before the admin existed, then won the claim
+/// the admin's start had just released (simulated by hiding the users from
+/// its first read): its re-check after claiming sees the admin, so it creates
+/// nothing and releases the claim it took. Without the re-check this start
+/// would create a second administrator.
+pub async fn late_claimant_after_release_sees_the_admin(store: Arc<dyn RhypeStore>) {
+    let FirstAdmin::Created(root) = provision(store.as_ref(), "root").await.expect("first") else {
+        panic!("a fresh store must get its admin");
+    };
+    assert_eq!(claim_holder(store.as_ref()).await.expect("claim"), None);
+
+    let late = StaleFirstUserScan::new(store.clone());
+    assert_eq!(
+        provision(&late, "bob").await.expect("late start"),
+        FirstAdmin::UsersExist
+    );
+    assert!(late.hid_users(), "the late start never made its stale read");
+    let rows = users(store.as_ref()).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, root);
+    assert_eq!(claim_holder(store.as_ref()).await.expect("claim"), None);
+}
+
+/// A store whose FIRST `User` scan answers "none", as a start sees the store
+/// when its read happened before a concurrent start created the admin.
+/// Everything else goes straight to the wrapped store.
+struct StaleFirstUserScan {
+    inner: Arc<dyn RhypeStore>,
+    hid: AtomicBool,
+}
+
+impl StaleFirstUserScan {
+    fn new(inner: Arc<dyn RhypeStore>) -> Self {
+        Self {
+            inner,
+            hid: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether the stale read has been served.
+    fn hid_users(&self) -> bool {
+        self.hid.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl RhypeStore for StaleFirstUserScan {
+    async fn create(&self, type_: &TypeName, fields: FieldMap) -> CoreResult<ObjectId> {
+        self.inner.create(type_, fields).await
+    }
+
+    async fn create_batch(
+        &self,
+        type_: &TypeName,
+        rows: Vec<FieldMap>,
+    ) -> CoreResult<Vec<ObjectId>> {
+        self.inner.create_batch(type_, rows).await
+    }
+
+    async fn get(&self, type_: &TypeName, id: ObjectId) -> CoreResult<Object> {
+        self.inner.get(type_, id).await
+    }
+
+    async fn get_many(&self, type_: &TypeName, ids: &[ObjectId]) -> CoreResult<Vec<Object>> {
+        self.inner.get_many(type_, ids).await
+    }
+
+    async fn scan(&self, type_: &TypeName) -> CoreResult<Vec<Object>> {
+        if *type_ == user_type() && !self.hid.swap(true, Ordering::SeqCst) {
+            return Ok(Vec::new());
+        }
+        self.inner.scan(type_).await
+    }
+
+    async fn update(&self, type_: &TypeName, id: ObjectId, patch: FieldMap) -> CoreResult<()> {
+        self.inner.update(type_, id, patch).await
+    }
+
+    async fn delete(&self, type_: &TypeName, id: ObjectId) -> CoreResult<()> {
+        self.inner.delete(type_, id).await
+    }
+
+    async fn link(&self, from: &Edge, to: ObjectId, edge_fields: FieldMap) -> CoreResult<()> {
+        self.inner.link(from, to, edge_fields).await
+    }
+
+    async fn unlink(&self, from: &Edge, to: ObjectId) -> CoreResult<()> {
+        self.inner.unlink(from, to).await
+    }
+
+    async fn get_links(&self, from: &Edge) -> CoreResult<Vec<(ObjectId, FieldMap)>> {
+        self.inner.get_links(from).await
+    }
+
+    async fn filter(&self, spec: FilterSpec) -> CoreResult<Vec<Object>> {
+        self.inner.filter(spec).await
+    }
+
+    async fn vector_search(&self, query: VectorQuery) -> CoreResult<Vec<ScoredId>> {
+        self.inner.vector_search(query).await
+    }
+
+    fn semantic_search(&self) -> bool {
+        self.inner.semantic_search()
+    }
+
+    async fn subscribe(
+        &self,
+        filter: SubscribeFilter,
+    ) -> CoreResult<BoxStream<'static, FeedEvent>> {
+        self.inner.subscribe(filter).await
+    }
 }
