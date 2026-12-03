@@ -112,6 +112,10 @@ mod widget_order;
 /// replace-not-merge) and the composite GET's `refs`.
 mod widget_config;
 
+/// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
+/// automatic moved-page rows.
+mod redirects;
+
 // ---------------------------------------------------------------------------
 // Harness
 // ---------------------------------------------------------------------------

@@ -1,0 +1,169 @@
+//! Redirects a site owner manages through the admin API, end to end: a created redirect
+//! serves its status and `Location` on the public site, an edit changes both, and a deleted
+//! one stops — through the live site's real regen loop, which reloads the redirect table off
+//! the change feed. Also: every path the router claims really is answered before the
+//! redirect table, so the API is right to refuse a redirect from it.
+
+use std::time::Duration;
+
+use super::live_site::boot_live;
+use super::redirects::seed_redirect;
+use super::*;
+
+/// GET `path` until its (status, `Location`) is `want`; panics with the last answer after a
+/// bounded wait. The regen loop applies a write asynchronously, so the first read after an
+/// admin write may still see the previous table.
+async fn until_answers(
+    site: &super::live_site::LiveSite,
+    path: &str,
+    want: (StatusCode, Option<&str>),
+) {
+    let mut last = None;
+    for _ in 0..4000 {
+        let (status, location, _) = site.visit(path).await;
+        if (status, location.as_deref()) == want {
+            return;
+        }
+        last = Some((status, location));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("GET {path}: wanted {want:?}, last answer {last:?}");
+}
+
+#[tokio::test]
+async fn a_managed_redirect_serves_changes_and_stops_on_the_public_site() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("owner").await;
+
+    // Before: an ordinary 404.
+    let (status, _, _) = site.visit("/wp/sms-opt-in/").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (code, json) = site
+        .admin(
+            "POST",
+            "/admin/api/redirects",
+            &cookie,
+            serde_json::json!({ "from_path": "/wp/sms-opt-in/", "to_path": "/sms-opt-in" }),
+        )
+        .await;
+    assert_eq!(code, StatusCode::CREATED, "{json}");
+    let id = json["redirect"]["id"].as_u64().expect("id");
+    // With or without the trailing slash the browser sent.
+    until_answers(
+        &site,
+        "/wp/sms-opt-in/",
+        (StatusCode::MOVED_PERMANENTLY, Some("/sms-opt-in")),
+    )
+    .await;
+    until_answers(
+        &site,
+        "/wp/sms-opt-in",
+        (StatusCode::MOVED_PERMANENTLY, Some("/sms-opt-in")),
+    )
+    .await;
+
+    // Edit: a temporary redirect to another site.
+    let (code, json) = site
+        .admin(
+            "PUT",
+            &format!("/admin/api/redirects/{id}"),
+            &cookie,
+            serde_json::json!({
+                "from_path": "/wp/sms-opt-in",
+                "to_path": "https://example.com/opt-in?src=old",
+                "status_code": 307,
+            }),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{json}");
+    until_answers(
+        &site,
+        "/wp/sms-opt-in",
+        (
+            StatusCode::TEMPORARY_REDIRECT,
+            Some("https://example.com/opt-in?src=old"),
+        ),
+    )
+    .await;
+
+    // Delete: the path is an ordinary 404 again.
+    let (code, _) = site
+        .admin(
+            "DELETE",
+            &format!("/admin/api/redirects/{id}"),
+            &cookie,
+            serde_json::Value::Null,
+        )
+        .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    until_answers(&site, "/wp/sms-opt-in", (StatusCode::NOT_FOUND, None)).await;
+}
+
+#[tokio::test]
+async fn a_non_ascii_redirect_matches_the_encoded_request_and_answers_encoded() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("owner").await;
+    let (code, json) = site
+        .admin(
+            "POST",
+            "/admin/api/redirects",
+            &cookie,
+            serde_json::json!({ "from_path": "/café", "to_path": "/thé", "status_code": 308 }),
+        )
+        .await;
+    assert_eq!(code, StatusCode::CREATED, "{json}");
+    until_answers(
+        &site,
+        "/caf%C3%A9",
+        (StatusCode::PERMANENT_REDIRECT, Some("/th%C3%A9")),
+    )
+    .await;
+}
+
+/// The paths [`crate::route_paths::is_routed`] claims as explicit routes never reach the
+/// redirect table: a row written around the API (straight into the store) at each one is
+/// ignored. (`/admin` and `/_fp` are reserved namespaces, routed only when a bundle is
+/// configured, so they are not part of this check.)
+#[tokio::test]
+async fn every_claimed_path_is_answered_before_the_redirect_table() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+    let claimed = [
+        "/healthz",
+        "/feed.xml",
+        "/feed.atom",
+        "/robots.txt",
+        "/sitemap.xml",
+        "/sitemap-1.xml",
+        "/media/abc",
+        "/api/search",
+        "/api/anything",
+        "/admin/api/posts",
+    ];
+    for path in claimed {
+        assert!(crate::route_paths::is_routed(path), "{path}");
+        seed_redirect(&store, path, "/elsewhere").await;
+    }
+    let state = state.with_redirects(ferropress_serve::RedirectHandle::new(
+        ferropress_serve::load_redirects(&store)
+            .await
+            .expect("load redirects"),
+    ));
+    for path in claimed {
+        let response = router(state.clone())
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_ne!(
+            response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok()),
+            Some("/elsewhere"),
+            "{path} reached the redirect table"
+        );
+    }
+}

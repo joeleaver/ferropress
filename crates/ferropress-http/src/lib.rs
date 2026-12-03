@@ -44,6 +44,7 @@ mod fields;
 pub mod island;
 pub mod media;
 mod public_doc;
+mod route_paths;
 pub mod seo;
 
 pub use admin::AdminConfig;
@@ -194,6 +195,11 @@ pub struct AppState {
     /// linked, so a permanent delete of the parent can't cascade over it. A sixth
     /// independent leaf: never held together with any other lock.
     pub comment_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes the admin Redirects writes (create, edit, delete) so the checks that read
+    /// the other rows first — a free `from_path`, no redirect loop — hold when the write
+    /// lands. A seventh independent leaf: never held together with any other lock. (A moved
+    /// page's automatic redirect is written without it; its own guards keep it loop-free.)
+    pub redirect_lock: Arc<tokio::sync::Mutex<()>>,
     /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock
     /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
@@ -233,6 +239,7 @@ impl AppState {
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
             user_lock: Arc::new(tokio::sync::Mutex::new(())),
             comment_lock: Arc::new(tokio::sync::Mutex::new(())),
+            redirect_lock: Arc::new(tokio::sync::Mutex::new(())),
             clock: Clock::system(),
             publisher: None,
         }
