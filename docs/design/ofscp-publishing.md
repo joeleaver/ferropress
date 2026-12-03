@@ -522,7 +522,8 @@ Brief quotes, as of 2026-12-03:
   frames … Absent: cursor tracking, reconnect/backoff, replay dedupe".
 - **Gaps the oracle is taking to the owner:** the truncation signal is not required or in the
   schema (S1), and REST history cannot find edits or deletes though §8.5 says it can (S2).
-
-Two follow-up questions (a single-message `GET`; any draft concept) were sent later. The spec text
-answers both (no `GET …/messages/{messageId}` is defined, hence S3; Q4 above: no drafts), and this
-doc relies only on that text.
+- **Single-message read (Q10):** "Not in spec. The only routes on `…/messages/{messageId}` are
+  `PATCH` and `DELETE`"; to re-read one message a client pages history or takes the copy from a WS
+  `message.updated`. "This is a real gap: it is raised with Joe as Q103" (our S3).
+- **Drafts (Q11):** "posting a message is publishing it"; "out of scope rather than a gap. A blog
+  that wants drafts keeps them itself, or treats a private channel … as its drafts space."
