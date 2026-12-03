@@ -113,6 +113,9 @@ impl RhypeStore for GapStore {
     async fn vector_search(&self, q: VectorQuery) -> CoreResult<Vec<ScoredId>> {
         self.inner.vector_search(q).await
     }
+    fn semantic_search(&self) -> bool {
+        self.inner.semantic_search()
+    }
     async fn subscribe(&self, f: SubscribeFilter) -> CoreResult<BoxStream<'static, FeedEvent>> {
         let mut inner = self.inner.subscribe(f).await?;
         let dropping = Arc::clone(&self.dropping);

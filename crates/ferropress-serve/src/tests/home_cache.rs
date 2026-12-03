@@ -38,6 +38,7 @@ async fn serve_front_galley_read_through_populates_cache() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -122,6 +123,7 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -171,6 +173,7 @@ async fn serve_front_static_read_through_then_hit() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -213,6 +216,7 @@ async fn serve_front_static_read_through_then_hit() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -381,6 +385,7 @@ async fn setting_change_evicts_home_only_for_front_shaping_keys() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -446,6 +451,7 @@ async fn home_galley_byline_stays_live_on_cached_front_without_regen() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -494,6 +500,7 @@ async fn home_galley_byline_stays_live_on_cached_front_without_regen() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -547,6 +554,7 @@ async fn corrupt_home_cache_entry_is_rejected_and_self_heals() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -595,6 +603,7 @@ async fn delete_evicts_home_even_without_a_slug_on_the_change() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )

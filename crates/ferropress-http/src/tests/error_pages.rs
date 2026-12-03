@@ -137,12 +137,12 @@ async fn an_unknown_public_path_renders_the_themed_404_page() {
 
     let (_, _, body) = send(&state, Method::GET, "/no-such-page").await;
     // The built-in theme's chrome framed it: its masthead nameplate carrying the live site
-    // title, and the search island mount.
+    // title. The embedded store has no search backend, so the masthead offers no search box.
     assert!(
         body.contains("class=\"nameplate\"") && body.contains(SITE_TITLE),
         "the 404 is framed by the theme's masthead; body was:\n{body}"
     );
-    assert!(body.contains("id=\"fp-search\""), "body was:\n{body}");
+    assert!(!body.contains("id=\"fp-search\""), "body was:\n{body}");
     // Its own content: the heading, the requested path, and a way home.
     assert!(body.contains(&format!("<title>Page not found — {SITE_TITLE}</title>")));
     assert!(

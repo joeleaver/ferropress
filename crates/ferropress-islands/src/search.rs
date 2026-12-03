@@ -1,10 +1,9 @@
 //! The semantic-search island: a query box that calls `GET /api/search` and
 //! lists matching published posts (title links to the post; excerpt below).
 //!
-//! Search runs on the button click (Enter-to-search needs raw key handling rinch
-//! does not yet expose on bare inputs — a later refinement). Real results require
-//! the server's ONNX embedding model at runtime; without it the API errors and
-//! the island shows a graceful "unavailable" state.
+//! Search runs on Enter in the box or on the button. The page mounts this island
+//! only when the server has a search backend (the theme's `features.search`, the
+//! Search widget); a search that still fails shows a graceful "unavailable" state.
 
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -46,6 +45,31 @@ pub fn search_island() -> NodeHandle {
     let results = Signal::new(Vec::<SearchHit>::new());
     let state = Signal::new(State::Idle);
 
+    // Run the typed query (Enter in the box and the button share it). A blank query
+    // clears the results; a second run while one is in flight is ignored.
+    let run = move || {
+        let q = query.get().trim().to_owned();
+        if q.is_empty() {
+            state.set(State::Idle);
+            results.set(Vec::new());
+            return;
+        }
+        if matches!(state.get(), State::Searching) {
+            return;
+        }
+        state.set(State::Searching);
+        spawn_local(async move {
+            match api::fetch_search(&q).await {
+                Ok(hits) => {
+                    let empty = hits.is_empty();
+                    results.set(hits);
+                    state.set(if empty { State::Empty } else { State::Results });
+                }
+                Err(_) => state.set(State::Error),
+            }
+        });
+    };
+
     rsx! {
         section { class: "fp-island",
             h2 { class: "fp-h2", "Search" }
@@ -54,35 +78,23 @@ pub fn search_island() -> NodeHandle {
                     class: "fp-input",
                     r#type: "search",
                     placeholder: "Search the site…",
+                    aria-label: "Search the site",
                     oninput: move |v: String| query.set(v),
+                    // Enter searches (consumed, so no form or browser default acts on it).
+                    onkeydown: move |k: &KeyEventData| {
+                        if k.key != "Enter" {
+                            return false;
+                        }
+                        run();
+                        true
+                    },
                 }
                 button {
                     class: "fp-btn",
                     // No reactive `disabled` (see the comments island): the handler
                     // guards against a concurrent search and the label swaps to
                     // "Searching…" for feedback.
-                    onclick: move || {
-                        let q = query.get().trim().to_owned();
-                        if q.is_empty() {
-                            state.set(State::Idle);
-                            results.set(Vec::new());
-                            return;
-                        }
-                        if matches!(state.get(), State::Searching) {
-                            return;
-                        }
-                        state.set(State::Searching);
-                        spawn_local(async move {
-                            match api::fetch_search(&q).await {
-                                Ok(hits) => {
-                                    let empty = hits.is_empty();
-                                    results.set(hits);
-                                    state.set(if empty { State::Empty } else { State::Results });
-                                }
-                                Err(_) => state.set(State::Error),
-                            }
-                        });
-                    },
+                    onclick: run,
                     {move || if matches!(state.get(), State::Searching) { "Searching…" } else { "Search" }}
                 }
             }

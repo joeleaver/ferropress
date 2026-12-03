@@ -34,6 +34,7 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -59,6 +60,7 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         POST_TYPE,
         &obj,
@@ -120,6 +122,7 @@ async fn front_page_renders_configured_static_page() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -166,6 +169,7 @@ async fn front_page_falls_back_to_galley_for_unpublished_target() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -218,6 +222,7 @@ async fn logo_resolves_and_renders_in_masthead() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &format!("/{SLUG}"),
     )
@@ -330,6 +335,7 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -376,6 +382,7 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -466,6 +473,7 @@ async fn home_galley_byline_resolves_from_the_directory() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -534,6 +542,7 @@ async fn legacy_format_envelope_is_rejected_and_self_heals() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )

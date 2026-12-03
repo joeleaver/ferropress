@@ -160,7 +160,7 @@ async fn every_kind_renders_its_body_from_live_data() {
         ("g_tags", "tag_cloud", serde_json::json!({"max_tags": 10})),
         ("h_menu", "nav_menu", serde_json::json!({"menu": menu.0})),
         ("i_pages", "pages", serde_json::json!({})),
-        ("j_search", "search", serde_json::json!({})),
+        // The Search widget renders only on a store that searches: `search_feature.rs`.
         ("k_meta", "meta", serde_json::json!({})),
         (
             "l_image",
@@ -215,7 +215,6 @@ async fn every_kind_renders_its_body_from_live_data() {
     let menu_html = html("h_menu");
     assert!(menu_html.contains("Neighbour Press") && menu_html.contains("https://example.org/"));
     assert!(html("i_pages").contains("About the Press"));
-    assert!(html("j_search").contains(r#"data-fp-island="search""#));
     let meta = html("k_meta");
     assert!(meta.contains(r#"href="/admin""#) && meta.contains(r#"href="/feed.xml""#));
     let image = html("l_image");

@@ -40,6 +40,7 @@ async fn render(
             index: &index,
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         path,
     )

@@ -3,6 +3,19 @@
 use super::*;
 use crate::widgets::{WidgetBoard, WidgetCtx};
 
+/// The optional public-site capabilities this server can actually provide, exposed to every
+/// template as `features.*` so a theme offers only what works. A server fact (which store
+/// adapter runs), not a setting: it is never cached into a page body.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Features {
+    /// The search island has a backend (the store answers semantic search,
+    /// [`RhypeStore::semantic_search`]). When `false` a theme must not mount `#fp-search`
+    /// (or any `data-fp-island="search"`): the box could only ever say "unavailable".
+    ///
+    /// [`RhypeStore::semantic_search`]: ferropress_core::store::RhypeStore::semantic_search
+    pub search: bool,
+}
+
 /// Everything a page's chrome is composed from at request time, borrowed from the live
 /// handles' current snapshots: the site settings, author bylines, nav menus, the content
 /// index menu targets resolve through, the taxonomy set, and the widget board. A cached
@@ -15,6 +28,7 @@ pub struct Chrome<'a> {
     pub index: &'a ContentIndex,
     pub taxonomies: &'a TaxonomySet,
     pub widgets: &'a WidgetBoard,
+    pub features: Features,
 }
 
 impl Chrome<'_> {
@@ -36,6 +50,7 @@ pub struct ChromeSnapshot {
     pub index: Arc<ContentIndex>,
     pub taxonomies: Arc<TaxonomySet>,
     pub widgets: Arc<WidgetBoard>,
+    pub features: Features,
 }
 
 impl ChromeSnapshot {
@@ -47,6 +62,7 @@ impl ChromeSnapshot {
             index: &self.index,
             taxonomies: &self.taxonomies,
             widgets: &self.widgets,
+            features: self.features,
         }
     }
 }

@@ -25,6 +25,10 @@ impl RhypeStore for MockSearchStore {
         Ok(self.scored.clone())
     }
 
+    fn semantic_search(&self) -> bool {
+        true
+    }
+
     async fn get_many(&self, _type_: &TypeName, ids: &[ObjectId]) -> CoreResult<Vec<Object>> {
         // Mirror the engine: return objects whose id is requested, sorted by
         // id (NOT score order) — the handler must restore ranking itself.

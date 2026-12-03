@@ -32,7 +32,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::{
-    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, MenuHandle, PrerenderCache,
+    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, MenuHandle, PrerenderCache,
     RedirectHandle, Resolved, ScheduledPublisher, SettingsHandle, TaxonomyHandle, ThemeHandle,
     WidgetHandle,
 };
@@ -316,6 +316,9 @@ impl AppState {
             index: self.content_index.current(),
             taxonomies: self.taxonomies.current(),
             widgets: self.widgets.current(),
+            features: Features {
+                search: self.store.semantic_search(),
+            },
         }
     }
 

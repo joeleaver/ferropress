@@ -267,6 +267,7 @@ mod pages;
 mod pagination;
 mod permalink_cache;
 mod preview_and_bylines;
+mod search_feature;
 mod seo_meta;
 mod settings_theme;
 mod sitemap;

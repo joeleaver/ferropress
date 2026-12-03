@@ -74,7 +74,7 @@ pub(crate) use self::envelope::*;
 pub(crate) use self::lookup::*;
 pub(crate) use self::summary::*;
 
-pub use self::chrome::{Chrome, ChromeSnapshot};
+pub use self::chrome::{Chrome, ChromeSnapshot, Features};
 pub use self::compose::render_preview;
 pub use self::lookup::resolve_published_entity;
 pub(crate) use self::not_found::escape_html;

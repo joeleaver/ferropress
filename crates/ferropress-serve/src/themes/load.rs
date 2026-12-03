@@ -306,6 +306,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "is_home": is_home,
         "preview_status": null,
         "nav": menus,
+        "features": {"search": true},
         "title": "Sample Post",
         "dateline": "January 1, 2026",
         "kicker": "Notes",

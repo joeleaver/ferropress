@@ -372,13 +372,14 @@ fn page_list(
 }
 
 /// A mount for the public search island, the same island the masthead mounts (the islands
-/// bundle mounts it into every `data-fp-island="search"`). Without a search backend it
-/// reports that search is unavailable, exactly as the masthead box does.
-pub(crate) fn search(_: &WidgetConfig, _: &Sources) -> Option<String> {
-    Some(
+/// bundle mounts it into every `data-fp-island="search"`). Nothing without a search backend
+/// (the theme's masthead box follows the same `features.search` fact): a box that can only
+/// answer "unavailable" is not offered.
+pub(crate) fn search(_: &WidgetConfig, sources: &Sources) -> Option<String> {
+    sources.search.then(|| {
         r#"<div class="fp-widget-search" data-fp-widget="search" data-fp-island="search"></div>"#
-            .to_owned(),
-    )
+            .to_owned()
+    })
 }
 
 /// The classic Meta links: sign in, and the site's two feeds.
