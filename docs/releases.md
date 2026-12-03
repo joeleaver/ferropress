@@ -36,7 +36,7 @@ ferropress-<version>-x86_64-linux/
 │   ├── ferropress_admin.js
 │   └── ferropress_admin_bg.wasm
 ├── plugins/                 the reference plugins, one dir each
-│   └── <name>/plugin.toml + <name>.wasm
+│   └── <name>/              plugin.toml + its wasm (e.g. wiki/ferropress_plugin_wiki.wasm)
 ├── LICENSE-MIT
 ├── LICENSE-APACHE
 └── README.md
