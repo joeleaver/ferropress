@@ -120,8 +120,9 @@ async fn a_future_date_schedules_and_null_publishes_immediately() {
     assert_eq!(code, StatusCode::OK, "{resp}");
     assert_eq!(scheduler.pending(), vec![T0 + 2 * DAY]);
 
-    // "Publish immediately": live now, dated now, nothing left armed.
-    let now = serde_json::json!({ "status": "published", "publish_date": null });
+    // "Publish immediately", as the editor sends it (the status it shows, the date
+    // cleared): live now, dated now, nothing left armed.
+    let now = serde_json::json!({ "status": "scheduled", "publish_date": null });
     let (code, resp) = send(
         &state,
         "PUT",
@@ -147,8 +148,6 @@ async fn bad_dates_are_refused_on_the_publish_date_field() {
         (serde_json::json!("2026-02-30T10:00"), "published"),
         // Spring-forward: 02:30 doesn't happen in Denver that night.
         (serde_json::json!("2026-03-08T02:30"), "published"),
-        // Scheduling with no date at all.
-        (serde_json::Value::Null, "scheduled"),
     ] {
         let body = post_save_body(
             "bad",
@@ -158,6 +157,12 @@ async fn bad_dates_are_refused_on_the_publish_date_field() {
         assert_eq!(code, StatusCode::BAD_REQUEST, "{date}: {resp}");
         assert_eq!(resp["field"], "publish_date", "{date}: {resp}");
     }
+
+    // Scheduling a new entry with no date at all.
+    let body = post_save_body("undated", serde_json::json!({ "status": "scheduled" }));
+    let (code, resp) = do_create(&state, &cookie, body).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST, "{resp}");
+    assert_eq!(resp["field"], "publish_date", "{resp}");
 }
 
 #[tokio::test]

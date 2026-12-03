@@ -119,7 +119,8 @@ impl std::fmt::Display for PublishDateError {
 /// * A date in the future with `Published` or `Scheduled` requested → `Scheduled`;
 ///   a date at or before `now` (or none) → `Published`. So "Publish" with a future
 ///   date schedules, and "Schedule" with a date that has already come publishes.
-/// * `Scheduled` with no date at all is refused.
+/// * `Scheduled` with the date cleared (`Clear`, "Publish immediately") publishes
+///   now; `Scheduled` keeping a date it doesn't have is refused.
 /// * Every other status is stored as requested, keeping the chosen date (a draft may
 ///   carry the date it will publish at).
 /// * A `Published` result with no date is dated `now` (the first-publish stamp).
@@ -138,6 +139,9 @@ pub fn resolve_publish(
     let status = match (requested, chosen) {
         (Status::Published | Status::Scheduled, Some(at)) if at > now => Status::Scheduled,
         (Status::Published | Status::Scheduled, Some(_)) => Status::Published,
+        // "Publish immediately" on a scheduled entry: the editor still sends the
+        // status it shows, so a cleared date is what asks for the publish now.
+        (Status::Scheduled, None) if choice == DateChoice::Clear => Status::Published,
         (Status::Scheduled, None) => return Err(PublishDateError::ScheduledWithoutDate),
         (other, _) => other,
     };
@@ -293,6 +297,13 @@ mod tests {
             (r.status, r.published_at, r.date_changed),
             (Status::Published, Some(NOW), true)
         );
+        // The editor shows a scheduled entry as Scheduled, and sends that status
+        // with the cleared date: that too publishes now.
+        let r = resolve(Status::Scheduled, DateChoice::Clear, Some(NOW + 1)).unwrap();
+        assert_eq!(
+            (r.status, r.published_at, r.date_changed),
+            (Status::Published, Some(NOW), true)
+        );
     }
 
     #[test]
@@ -312,10 +323,6 @@ mod tests {
 
     #[test]
     fn scheduling_needs_a_date() {
-        assert_eq!(
-            resolve(Status::Scheduled, DateChoice::Clear, None),
-            Err(PublishDateError::ScheduledWithoutDate)
-        );
         assert_eq!(
             resolve(Status::Scheduled, DateChoice::Keep, None),
             Err(PublishDateError::ScheduledWithoutDate)
