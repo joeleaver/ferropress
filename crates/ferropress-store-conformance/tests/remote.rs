@@ -18,7 +18,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
 use ferropress_store_conformance::cases::{
-    crud, feed, filter, links, origin, ports, publish, seed, vector,
+    bootstrap, crud, feed, filter, links, origin, ports, publish, seed, vector,
 };
 use ferropress_store_conformance::server::RhypedbServer;
 use ferropress_store_conformance::{fields, next_event, s};
@@ -49,6 +49,10 @@ shared_cases!(
     seed::fresh_store_is_seeded_once,
     seed::deleted_or_rekeyed_default_stays_gone,
     seed::unmarked_seed_is_completed,
+    bootstrap::fresh_store_gets_one_admin,
+    bootstrap::existing_user_is_left_alone,
+    bootstrap::interrupted_bootstrap_is_finished,
+    bootstrap::claim_for_another_username_creates_nothing,
     publish::backfill_dates_only_undated_published_rows,
     links::to_many_links_and_traversal,
     links::to_one_link_and_missing_source,
@@ -358,4 +362,21 @@ async fn concurrent_first_boots_seed_once() {
     let server = RhypedbServer::start();
     let (a, b) = (server.connect().await, server.connect().await);
     seed::concurrent_first_boots_seed_once(&a, &b).await;
+}
+
+/// Servers starting against one remote database race the bootstrap admin over
+/// two separate connections.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn concurrent_starts_create_one_admin() {
+    let server = RhypedbServer::start();
+    let (a, b) = (server.connect().await, server.connect().await);
+    bootstrap::concurrent_starts_create_one_admin(&a, &b).await;
+}
+
+/// The same race with differently configured servers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn differently_configured_starts_create_one_admin() {
+    let server = RhypedbServer::start();
+    let (a, b) = (server.connect().await, server.connect().await);
+    bootstrap::differently_configured_starts_create_one_admin(&a, &b).await;
 }
