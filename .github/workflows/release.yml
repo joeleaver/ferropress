@@ -130,17 +130,57 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release-assets/*.tar.gz
+      # `--verify-tag` only checks that the tag exists. If the tag was moved after
+      # the guards ran, a release made from it would sit on the new commit while
+      # carrying assets built from `github.sha`. So the tag must name exactly
+      # `github.sha` before the release exists, again before the draft goes
+      # public, and once more after; on a mismatch the release is taken down
+      # (deleted while a draft, turned back into one once public) and the job fails.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.guards.outputs.version }}
           PRERELEASE: ${{ needs.guards.outputs.prerelease }}
         run: |
+          # The commit the tag names now, through an annotated tag object if any.
+          tag_commit() {
+            local ref type sha
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME") || return 1
+            type=$(jq -r .object.type <<<"$ref")
+            sha=$(jq -r .object.sha <<<"$ref")
+            while [ "$type" = tag ]; do
+              ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha") || return 1
+              type=$(jq -r .object.type <<<"$ref")
+              sha=$(jq -r .object.sha <<<"$ref")
+            done
+            [ "$type" = commit ] || return 1
+            echo "$sha"
+          }
+          tag_is_built_commit() {
+            local now
+            now=$(tag_commit) || now="(unreadable)"
+            if [ "$now" != "$GITHUB_SHA" ]; then
+              echo "::error::$GITHUB_REF_NAME now names $now, but this release was checked and built from $GITHUB_SHA; the tag was moved, so nothing is published"
+              return 1
+            fi
+          }
+
+          tag_is_built_commit
           flags=()
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
+            --draft \
             --title "Ferropress $VERSION" \
             --generate-notes \
             "${flags[@]}"
+          if ! tag_is_built_commit; then
+            gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes
+            exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          if ! tag_is_built_commit; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=true
+            exit 1
+          fi

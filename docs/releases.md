@@ -187,7 +187,10 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
      plugin loaded) on a stock `debian:bookworm-slim`.
    - **`publish`:** attests the archive's provenance, then runs `gh release create`
      with the three assets. Only this job gets a write token. A SemVer
-     pre-release tag (`v0.2.0-rc.1`) is published as a GitHub pre-release.
+     pre-release tag (`v0.2.0-rc.1`) is published as a GitHub pre-release. The
+     tag must still name the commit the guards checked and `build` built: if it
+     was moved meanwhile, the job fails and takes down the release it made (the
+     release is created as a draft and made public only once that holds).
 
    If a guard fails, nothing is published. Fix the problem on `main`, delete the
    tag (`git push origin :v0.1.0` and `git tag -d v0.1.0`), and tag again.
