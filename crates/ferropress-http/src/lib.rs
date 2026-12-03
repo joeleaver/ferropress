@@ -188,7 +188,9 @@ pub struct AppState {
     pub user_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes comment moderation writes (a status action, a permanent delete) so the
     /// status check each one makes and the write it guards can't interleave with another
-    /// moderator's. A sixth independent leaf: never held together with any other lock.
+    /// moderator's. A public reply also holds it from its parent check until it is
+    /// linked, so a permanent delete of the parent can't cascade over it. A sixth
+    /// independent leaf: never held together with any other lock.
     pub comment_lock: Arc<tokio::sync::Mutex<()>>,
     /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock
