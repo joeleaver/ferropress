@@ -11,9 +11,9 @@ use std::collections::HashMap;
 
 use ferropress_core::input::InvalidInput;
 use ferropress_core::redirects::{
-    DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, REDIRECT_STATUSES, RedirectOrigin, SOURCE_TAKEN,
-    STATUS_FIELD, TO_FIELD, check_no_loop, normalize_path, parse_destination, source_as_typed,
-    status_label, validate_source, validate_status,
+    DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, REDIRECT_STATUSES, RedirectOrigin,
+    SOURCE_TAKEN, STATUS_FIELD, TO_FIELD, check_no_loop, normalize_path, parse_destination,
+    source_as_typed, status_label, validate_source, validate_status,
 };
 use rinch::prelude::SelectOption;
 

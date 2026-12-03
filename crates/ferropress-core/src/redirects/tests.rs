@@ -230,10 +230,17 @@ fn repointing_moves_the_path_and_keeps_the_query_and_fragment() {
         "/new?x=1#top"
     );
     assert_eq!(
-        Destination::from_stored("/old/").repointed("/old", "/new").unwrap().stored(),
+        Destination::from_stored("/old/")
+            .repointed("/old", "/new")
+            .unwrap()
+            .stored(),
         "/new"
     );
-    assert!(Destination::from_stored("/older").repointed("/old", "/new").is_none());
+    assert!(
+        Destination::from_stored("/older")
+            .repointed("/old", "/new")
+            .is_none()
+    );
     assert!(
         Destination::from_stored("https://x.test/old")
             .repointed("/old", "/new")

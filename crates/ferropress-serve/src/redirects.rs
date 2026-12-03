@@ -283,10 +283,7 @@ mod tests {
         assert_eq!(map.lookup("/a%2541").expect("its own request").to, "/x");
         assert!(map.lookup("/aA").is_none(), "not the twice-decoded path");
         // And `/aA` is a different source that can sit beside it.
-        let map = RedirectMap::from_triples([
-            triple("/a%41", "/x", 301),
-            triple("/aA", "/y", 301),
-        ]);
+        let map = RedirectMap::from_triples([triple("/a%41", "/x", 301), triple("/aA", "/y", 301)]);
         assert_eq!(map.len(), 2);
         assert_eq!(map.lookup("/a%2541").unwrap().to, "/x");
         assert_eq!(map.lookup("/aA").unwrap().to, "/y");

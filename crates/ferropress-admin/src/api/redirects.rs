@@ -104,7 +104,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(one.redirect.id, 1);
-        assert_eq!(one.redirect.origin, RedirectOrigin::Auto, "absent: automatic");
+        assert_eq!(
+            one.redirect.origin,
+            RedirectOrigin::Auto,
+            "absent: automatic"
+        );
     }
 
     /// The body goes on the wire under the server's field names.

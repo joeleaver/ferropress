@@ -21,9 +21,7 @@ use crate::value::{Object, Value};
 pub const MANUAL_FIELD: &str = "manual";
 
 /// Who made a redirect (see the module docs).
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RedirectOrigin {
     /// Recorded when a post's slug, or a page's slug or parent, changed. Content
