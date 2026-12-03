@@ -186,6 +186,10 @@ pub struct AppState {
     /// leaf: never held together with any other lock here. The profile endpoints
     /// (a user editing only their own row) don't take it.
     pub user_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes comment moderation writes (a status action, a permanent delete) so the
+    /// status check each one makes and the write it guards can't interleave with another
+    /// moderator's. A sixth independent leaf: never held together with any other lock.
+    pub comment_lock: Arc<tokio::sync::Mutex<()>>,
     /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock
     /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
@@ -224,6 +228,7 @@ impl AppState {
             taxonomy_lock: Arc::new(tokio::sync::Mutex::new(())),
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
             user_lock: Arc::new(tokio::sync::Mutex::new(())),
+            comment_lock: Arc::new(tokio::sync::Mutex::new(())),
             clock: Clock::system(),
             publisher: None,
         }

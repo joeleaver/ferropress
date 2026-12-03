@@ -35,6 +35,7 @@ use ferropress_core::value::{FieldMap, ObjectId};
 use crate::AppState;
 
 pub mod auth;
+pub mod comments;
 mod content_ops;
 pub mod media;
 pub mod media_library;
@@ -395,6 +396,16 @@ pub fn api_routes() -> Router<AppState> {
             get(widgets::composite_get).post(widgets::create),
         )
         .route("/admin/api/widgets/order", put(widgets::reorder))
+        .route("/admin/api/comments", get(comments::list))
+        .route("/admin/api/comments/counts", get(comments::counts))
+        .route(
+            "/admin/api/comments/{id}",
+            axum::routing::delete(comments::delete),
+        )
+        .route(
+            "/admin/api/comments/{id}/{action}",
+            post(comments::moderate),
+        )
         .route(
             "/admin/api/widgets/{id}",
             put(widgets::update).delete(widgets::delete),
