@@ -992,7 +992,10 @@ pub fn app() -> NodeHandle {
                             button {
                                 class: "btn btn--quiet",
                                 style: "width:auto",
-                                title: "Save, then open this draft in the real theme (new tab)",
+                                title: {move || editor_send::preview_title(&editor_ctx.status.get(), match kind.get() {
+                                    EntityKind::Post => "post",
+                                    EntityKind::Page => "page",
+                                })},
                                 onclick: move || match kind.get() {
                                     EntityKind::Post => preview_post(editor_ctx),
                                     EntityKind::Page => preview_page(editor_ctx, page_meta),

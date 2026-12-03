@@ -149,6 +149,31 @@ pub(super) async fn flash_saved(ectx: EditorCtx) {
     ectx.toast.set(false);
 }
 
+/// The Preview button's tooltip. Preview SAVES first (the preview route renders the
+/// stored entry), so it says what that save does for the status the entry is about
+/// to be saved with: a published entry's live page changes too. `noun` is "post" or
+/// "page".
+pub(super) fn preview_title(status: &str, noun: &str) -> String {
+    match status {
+        "published" => format!(
+            "Save your changes, then open this {noun} in a new tab. Saving updates the live {noun} too."
+        ),
+        "scheduled" => {
+            format!(
+                "Save, then open this scheduled {noun} in a new tab, as it will look when it goes live."
+            )
+        }
+        "private" => format!("Save, then open this private {noun} in a new tab."),
+        "draft" => {
+            "Save this draft, then open it in a new tab to see how it will look on the site."
+                .to_owned()
+        }
+        _ => {
+            format!("Save, then open this {noun} in a new tab to see how it will look on the site.")
+        }
+    }
+}
+
 /// Open the preview tab NOW, in the trusted click, so the pop-up blocker lets it
 /// through (an `open()` from an async continuation isn't user-initiated). It starts
 /// blank; [`steer_preview`] points it at the draft once the save lands.
@@ -198,4 +223,24 @@ pub(super) fn rejection_or_login(ectx: EditorCtx, error: api::SaveError) -> Opti
 /// Show the editor view.
 pub(super) fn show_editor(ectx: EditorCtx) {
     ectx.auth.view.set(View::Editor);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preview_title;
+
+    #[test]
+    fn a_published_entry_is_never_called_a_draft() {
+        let title = preview_title("published", "post");
+        assert!(!title.contains("draft"), "{title}");
+        assert!(title.contains("live post"), "{title}");
+    }
+
+    #[test]
+    fn each_status_names_what_the_save_does() {
+        assert!(preview_title("draft", "page").contains("draft"));
+        assert!(preview_title("pending", "post").contains("this post"));
+        assert!(preview_title("scheduled", "page").contains("scheduled page"));
+        assert!(preview_title("private", "post").contains("private post"));
+    }
 }
