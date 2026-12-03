@@ -268,7 +268,7 @@ fn post_rejected(ectx: EditorCtx, rejection: api::Rejection, again: &str) {
             ectx,
             Some(EditorField::Terms),
             format!(
-                "One of this post's categories/tags no longer exists, so nothing was saved. It's been removed here \u{2014} click {again} again."
+                "A category or tag on this post has been deleted, so nothing was saved. It's been taken off this post \u{2014} click {again} again."
             ),
         );
         return;
