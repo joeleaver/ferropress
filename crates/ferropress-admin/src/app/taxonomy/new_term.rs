@@ -49,7 +49,9 @@ struct Form {
     open_on: Signal<Option<u64>>,
     name: Signal<String>,
     parent: Signal<Option<u64>>,
-    creating: Signal<bool>,
+    /// The document a create is in flight for, if any. Busy only while that is
+    /// still the open document, so a slow reply never locks the next post's form.
+    creating: Signal<Option<u64>>,
     error: Signal<String>,
 }
 
@@ -57,12 +59,16 @@ impl Form {
     fn is_open(self, terms: TermsCtx) -> bool {
         self.open_on.get() == Some(terms.document.get())
     }
+
+    fn is_creating(self, terms: TermsCtx) -> bool {
+        self.creating.get() == Some(terms.document.get())
+    }
 }
 
 /// Create the typed term, then tick it on the post that was open when the author
 /// asked for it, and refresh the checklist so its row appears.
 fn create(form: Form, terms: TermsCtx, tax: api::TaxonomyDto) {
-    if form.creating.get() {
+    if form.is_creating(terms) {
         return;
     }
     let name = form.name.get().trim().to_owned();
@@ -77,16 +83,21 @@ fn create(form: Form, terms: TermsCtx, tax: api::TaxonomyDto) {
     let parent = form.parent.get();
     let document = terms.document.get();
     let auth = terms.auth;
-    form.creating.set(true);
+    form.creating.set(Some(document));
     form.error.set(String::new());
     spawn_local(async move {
         let result = api::create_term(&tax.key, &name, None, "", parent).await;
-        form.creating.set(false);
+        if form.creating.get() == Some(document) {
+            form.creating.set(None);
+        }
+        // A reply for a post the editor has since left touches nothing the
+        // author may now be typing into; the new category still joins the list.
+        let still_open = terms.document.get() == document;
         match result {
             Ok(created) => {
-                form.name.set(String::new());
-                form.parent.set(None);
-                if terms.document.get() == document {
+                if still_open {
+                    form.name.set(String::new());
+                    form.parent.set(None);
                     let term = api::TermRefDto {
                         id: created.id,
                         name: created.name,
@@ -96,12 +107,15 @@ fn create(form: Form, terms: TermsCtx, tax: api::TaxonomyDto) {
                     set_term_assigned(terms, term, true);
                 }
                 refresh_vocab(terms, auth);
-                if form.is_open(terms) {
+                if still_open && form.is_open(terms) {
                     focus_field(&name_field_id(&tax.key));
                 }
             }
             Err(api::ApiError::Unauthorized) => auth.session_expired(),
-            Err(api::ApiError::Message(m)) => form.error.set(create_error_text(&m, &tax)),
+            Err(api::ApiError::Message(m)) if still_open => {
+                form.error.set(create_error_text(&m, &tax))
+            }
+            Err(api::ApiError::Message(_)) => {}
         }
     });
 }
@@ -113,7 +127,7 @@ pub(in crate::app) fn NewTermForm(tax: api::TaxonomyDto, terms: TermsCtx) -> Nod
         open_on: Signal::new(None),
         name: Signal::new(String::new()),
         parent: Signal::new(None),
-        creating: Signal::new(false),
+        creating: Signal::new(None),
         error: Signal::new(String::new()),
     };
     let one = singularize(&tax.label);
@@ -164,12 +178,12 @@ pub(in crate::app) fn NewTermForm(tax: api::TaxonomyDto, terms: TermsCtx) -> Nod
                     div { class: "newterm__actions",
                         button {
                             class: "btn btn--primary",
-                            disabled: {move || form.creating.get()},
+                            disabled: {move || form.is_creating(terms)},
                             onclick: {
                                 let tax = tax_create.clone();
                                 move || create(form, terms, tax.clone())
                             },
-                            {move || if form.creating.get() { "Adding\u{2026}".to_owned() } else { add_label.clone() }}
+                            {move || if form.is_creating(terms) { "Adding\u{2026}".to_owned() } else { add_label.clone() }}
                         }
                         button {
                             class: "btn btn--quiet",
