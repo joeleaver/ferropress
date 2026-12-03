@@ -18,7 +18,12 @@ pub(super) async fn seed_term(
     let mut t: HashMap<String, Value> = HashMap::new();
     t.insert("key".to_owned(), Value::String(taxonomy_key.to_owned()));
     t.insert("label".to_owned(), Value::String(taxonomy_key.to_owned()));
-    t.insert("hierarchical".to_owned(), Value::Bool(true));
+    // WordPress's defaults: `tag` is flat (rendered as chips), anything else hierarchical
+    // (rendered on the "Filed under" line).
+    t.insert(
+        "hierarchical".to_owned(),
+        Value::Bool(taxonomy_key != "tag"),
+    );
     t.insert("multiple".to_owned(), Value::Bool(true));
     t.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
     let tax_id = store
@@ -207,37 +212,28 @@ async fn term_chips_render_with_name_and_href() {
         other => panic!("expected Found, got {other:?}"),
     };
 
-    assert!(
-        html.contains("class=\"chips\""),
-        "the chip list must render; was:\n{html}"
-    );
     // Hrefs are HTML-entity-escaped by the theme's autoescape (`/` -> `&#x2f;`, the same
     // discipline every other chrome URL — canonical, featured image, logo — already carries),
-    // which the browser decodes back to `/`.
-    let debut_chip = "class=\"chip\" href=\"&#x2f;tag&#x2f;debut\">Debut</a>";
-    let fiction_chip = "class=\"chip\" href=\"&#x2f;category&#x2f;fiction\">Fiction</a>";
-    let space_opera_chip =
-        "class=\"chip\" href=\"&#x2f;category&#x2f;fiction&#x2f;space-opera\">Space Opera</a>";
+    // which the browser decodes back to `/`. The flat `tag` term is a chip; the hierarchical
+    // `category` terms are set apart on the "Filed under" line, never as chips.
+    let debut_chip = "class=\"chip\" href=\"&#x2f;tag&#x2f;debut\" rel=\"tag\">Debut</a>";
+    let fiction_link = "<a href=\"&#x2f;category&#x2f;fiction\" rel=\"category\">Fiction</a>";
+    let space_opera_link =
+        "<a href=\"&#x2f;category&#x2f;fiction&#x2f;space-opera\" rel=\"category\">Space Opera</a>";
     assert!(
         html.contains(debut_chip),
-        "the Debut chip (a different taxonomy) must show its name + archive href; was:\n{html}"
+        "the Debut chip must show its name + archive href; was:\n{html}"
     );
+    assert_eq!(
+        html.matches("class=\"chip\"").count(),
+        1,
+        "only the tag is a chip:\n{html}"
+    );
+    let filed = format!("<p class=\"filed\">Filed under {fiction_link}, {space_opera_link}</p>");
     assert!(
-        html.contains(fiction_chip),
-        "the Fiction chip must show its name + archive href; was:\n{html}"
-    );
-    assert!(
-        html.contains(space_opera_chip),
-        "the Space Opera chip's href must be the FULL ancestor chain, not just its own slug; was:\n{html}"
-    );
-    let (debut_pos, fiction_pos, space_opera_pos) = (
-        html.find(debut_chip).unwrap(),
-        html.find(fiction_chip).unwrap(),
-        html.find(space_opera_chip).unwrap(),
-    );
-    assert!(
-        debut_pos < fiction_pos && fiction_pos < space_opera_pos,
-        "chips must render name-sorted (Debut, Fiction, Space Opera), not link order; was:\n{html}"
+        html.contains(&filed),
+        "categories render name-sorted on the filed line, the child's href the FULL ancestor \
+         chain; was:\n{html}"
     );
 
     // The envelope bakes only the ids — Term.slug/name/parent are NOT stored redundantly.
@@ -373,6 +369,7 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
         is_post: true,
         term_ids: vec![999_999],
         template: None,
+        summary: String::new(),
         seo: None,
         body: "<p>Body</p>".to_owned(),
     };
@@ -440,8 +437,8 @@ async fn galley_rows_render_term_chips_from_baked_ids() {
         other => panic!("expected Found, got {other:?}"),
     };
     assert!(
-        html.contains("class=\"chip\" href=\"&#x2f;category&#x2f;fiction\">Fiction</a>"),
-        "the galley row's chip must show its name + archive href; was:\n{html}"
+        html.contains("<a href=\"&#x2f;category&#x2f;fiction\" rel=\"category\">Fiction</a>"),
+        "the galley row's category must show its name + archive href; was:\n{html}"
     );
 }
 
@@ -459,6 +456,7 @@ fn legacy_envelope_without_term_ids_deserializes_to_empty() {
         "featured_image": null,
         "is_post": true,
         "template": null,
+        "summary": "",
         "seo": null,
         "body": "<p>x</p>"
     });

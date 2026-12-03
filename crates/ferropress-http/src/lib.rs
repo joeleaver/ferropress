@@ -43,6 +43,8 @@ pub mod feed;
 mod fields;
 pub mod island;
 pub mod media;
+mod public_doc;
+pub mod seo;
 
 pub use admin::AdminConfig;
 
@@ -442,6 +444,12 @@ pub fn router(state: AppState) -> Router {
         // and served on every deployment. See [`feed`].
         .route("/feed.xml", get(feed::feed_rss))
         .route("/feed.atom", get(feed::feed_atom))
+        // Search-engine documents (`/robots.txt`, `/sitemap.xml` + its `/sitemap-{n}.xml` parts)
+        // — explicit routes before the fallback, un-authenticated, on every deployment. See
+        // [`seo`].
+        .route("/robots.txt", get(seo::robots))
+        .route("/sitemap.xml", get(seo::sitemap))
+        .route("/sitemap-{file}", get(seo::sitemap_part))
         // Static-first hot path is the fallback: it consults the prerender
         // BlobStore cache first (via `ferropress_serve::serve_path`) and only
         // falls through to an on-demand SSR render — populating the cache — on a
@@ -493,7 +501,7 @@ async fn healthz() -> impl IntoResponse {
 /// `Resolved` outcome maps to a status code exactly as before; the cache is
 /// best-effort inside `serve_path`, so a blob fault degrades to SSR rather than a
 /// 500. The real cause of a 500 is logged but never leaked.
-async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
+pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
 
     // An unknown path under a machine-API namespace is a JSON 404 whatever the method — never

@@ -6,7 +6,7 @@
 use super::live_site::{LiveSite, row_link};
 use super::*;
 
-const RUST_CHIP: &str = r#"<a class="chip" href="&#x2f;tag&#x2f;rust">Rust</a>"#;
+const RUST_CHIP: &str = r#"<a class="chip" href="&#x2f;tag&#x2f;rust" rel="tag">Rust</a>"#;
 
 /// Bump a term's `meta`, the settling write the admin makes after a term's own links.
 async fn touch_term(site: &LiveSite, term: ObjectId, rev: i64) {

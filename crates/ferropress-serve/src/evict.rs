@@ -100,6 +100,16 @@ impl ServeEngine {
         self.cache.evict(&feed::feed_cache_key(), commit).await
     }
 
+    /// Evict the sitemap prerender cache entry (`prerender/listing/sitemap.json`) at commit
+    /// `commit` — a tombstone no older build can replace. Called for every `Post`, `Page`,
+    /// `Taxonomy` and `Term` change: any of them can add, drop, move or re-date a sitemap URL
+    /// (membership edits are eventless links, so the scheme is blunt like the archives').
+    pub(super) async fn evict_sitemap(&self, commit: u64) -> CoreResult<()> {
+        self.cache
+            .evict(&crate::sitemap::sitemap_cache_key(), commit)
+            .await
+    }
+
     /// Blunt-evict the ENTIRE term-archive cache subtree ([`TERM_ARCHIVE_CACHE_PREFIX`]) —
     /// one floor at commit `commit` over the subtree, the taxonomy slice's pinned invalidation strategy
     /// (membership/hierarchy edits are eventless links no precise scheme can track; see the

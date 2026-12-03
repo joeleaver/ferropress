@@ -29,7 +29,7 @@
 //! and only block dispatch lives in `ferropress-render` (the one-shared-renderer
 //! invariant). Here we only orchestrate store lookup -> `render` -> theme.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use crate::cache::RenderTicket;
@@ -63,6 +63,7 @@ mod envelope;
 mod lookup;
 mod not_found;
 mod serve;
+mod summary;
 
 // The submodules share one namespace: each sees the others' items through `use super::*`.
 pub(crate) use self::body::*;
@@ -71,6 +72,7 @@ use self::compose::*;
 use self::context::*;
 pub(crate) use self::envelope::*;
 pub(crate) use self::lookup::*;
+pub(crate) use self::summary::*;
 
 pub use self::chrome::{Chrome, ChromeSnapshot};
 pub use self::compose::render_preview;

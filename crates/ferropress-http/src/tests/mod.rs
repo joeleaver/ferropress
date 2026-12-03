@@ -314,4 +314,5 @@ mod plugins;
 mod publish_flow;
 mod redirects;
 mod scheduled_publish;
+mod seo;
 mod serve_loop;
