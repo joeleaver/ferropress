@@ -190,7 +190,8 @@ fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> 
     .context("writing the archive README")?;
 
     let archive = format!("{name}.tar.gz");
-    pack(root, &stage, &name, &out.join(format!("{name}.tar")))?;
+    let epoch = archive_epoch(root)?;
+    pack(&stage, &name, &out.join(format!("{name}.tar")), &epoch)?;
     std::fs::remove_dir_all(&stage).context("removing the staging dir")?;
 
     let sum = sha256sum(out, &[&archive])?;
@@ -241,25 +242,70 @@ fn clear_output_dir(out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Pack `stage/<name>` into `tar_path`, then gzip it to `<tar_path>.gz`. GNU tar
-/// with sorted names, root ownership and one fixed mtime, and `gzip -n`, so the
-/// same inputs give a byte-identical archive. The mtime is `SOURCE_DATE_EPOCH`
-/// when set, else the commit time of `HEAD`.
-fn pack(root: &Path, stage: &Path, name: &str, tar_path: &Path) -> Result<()> {
-    let epoch = match std::env::var("SOURCE_DATE_EPOCH") {
-        Ok(e) => e,
-        Err(_) => {
-            let out = Command::new("git")
-                .args(["log", "-1", "--format=%ct"])
-                .current_dir(root)
-                .output()
-                .context("failed to run `git log` for the archive mtime")?;
-            if !out.status.success() {
-                bail!("`git log` failed: {}", String::from_utf8_lossy(&out.stderr));
+/// The archive's file mtime: `SOURCE_DATE_EPOCH` when set, else the commit time
+/// of `HEAD`.
+fn archive_epoch(root: &Path) -> Result<String> {
+    if let Ok(epoch) = std::env::var("SOURCE_DATE_EPOCH") {
+        return Ok(epoch);
+    }
+    let out = Command::new("git")
+        .args(["log", "-1", "--format=%ct"])
+        .current_dir(root)
+        .output()
+        .context("failed to run `git log` for the archive mtime")?;
+    if !out.status.success() {
+        bail!("`git log` failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    Ok(String::from_utf8(out.stdout)?.trim().to_owned())
+}
+
+/// Mode of every dir in the archive, and of its one executable, the server binary.
+const DIR_MODE: u32 = 0o755;
+/// Mode of every other file in the archive.
+const FILE_MODE: u32 = 0o644;
+
+/// Give `top` and everything under it the archive's fixed modes: dirs and
+/// `top/ferropress-server` [`DIR_MODE`], every other file [`FILE_MODE`]. Staged
+/// files otherwise keep the modes the build machine's umask gave them (umask 002
+/// makes them group-writable), so the archive's bytes would depend on it.
+fn normalize_modes(top: &Path) -> Result<()> {
+    fn walk(dir: &Path, server: &Path) -> Result<()> {
+        set_mode(dir, DIR_MODE)?;
+        for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let path = entry.path();
+            if kind.is_dir() {
+                walk(&path, server)?;
+            } else if kind.is_file() {
+                set_mode(&path, if path == server { DIR_MODE } else { FILE_MODE })?;
+            } else {
+                bail!("{} is not a regular file or dir", path.display());
             }
-            String::from_utf8(out.stdout)?.trim().to_owned()
         }
-    };
+        Ok(())
+    }
+    walk(top, &top.join(SERVER_PACKAGE))
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+        .with_context(|| format!("setting the mode of {}", path.display()))
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _mode: u32) -> Result<()> {
+    bail!("`dist` builds a Linux archive with Unix file modes: run it on Linux")
+}
+
+/// Pack `stage/<name>` into `tar_path`, then gzip it to `<tar_path>.gz`. Fixed
+/// modes ([`normalize_modes`]), GNU tar with sorted names, root ownership and the
+/// one mtime `epoch`, and `gzip -n`, so the same inputs give a byte-identical
+/// archive whatever the build machine's umask.
+fn pack(stage: &Path, name: &str, tar_path: &Path, epoch: &str) -> Result<()> {
+    normalize_modes(&stage.join(name))?;
     let status = Command::new("tar")
         .args(["--sort=name", "--owner=0", "--group=0", "--numeric-owner"])
         .arg(format!("--mtime=@{epoch}"))
@@ -329,6 +375,74 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{is_dist_output, is_semver, version_from_tag};
+
+    /// Stage a small archive tree whose dirs and files were written under
+    /// `umask` (as the build's outputs and `dist`'s own staging would be), pack
+    /// it, and return the archive's bytes and its `tar -tv` listing.
+    #[cfg(unix)]
+    fn pack_under_umask(umask: u32) -> (Vec<u8>, String) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let (stage, name) = (tmp.path().join(".stage"), "ferropress-0.1.0-x86_64-linux");
+        let top = stage.join(name);
+        // (path, contents, the mode it was created with before the umask)
+        let files: [(&str, &[u8], u32); 4] = [
+            ("ferropress-server", b"\x7fELF", 0o777),
+            ("README.md", b"# Ferropress", 0o666),
+            ("islands/ferropress_islands_bg.wasm", b"\0asm", 0o666),
+            // wasm-ld writes its output executable; the archive must not keep that.
+            ("plugins/hello/hello.wasm", b"\0asm", 0o777),
+        ];
+        for (path, bytes, mode) in files {
+            let path = top.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & !umask))
+                .unwrap();
+        }
+        for dir in [&stage, &top, &top.join("islands"), &top.join("plugins")] {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o777 & !umask)).unwrap();
+        }
+        let tar = tmp.path().join(format!("{name}.tar"));
+        super::pack(&stage, name, &tar, "1700000000").unwrap();
+        let gz = tar.with_extension("tar.gz");
+        let listing = std::process::Command::new("tar")
+            .args(["--numeric-owner", "-tvzf"])
+            .arg(&gz)
+            .output()
+            .unwrap();
+        assert!(listing.status.success());
+        (
+            std::fs::read(&gz).unwrap(),
+            String::from_utf8(listing.stdout).unwrap(),
+        )
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_archive_does_not_depend_on_the_umask() {
+        let (group_writable, listing) = pack_under_umask(0o002);
+        let (default, _) = pack_under_umask(0o022);
+        assert!(
+            group_writable == default,
+            "umask 002 and 022 gave different archives:\n{listing}"
+        );
+        // Only dirs and the server are executable, and nothing is group- or
+        // world-writable.
+        for line in listing.lines() {
+            let (mode, path) = (&line[..10], line.rsplit(' ').next().unwrap());
+            let want = if path.ends_with('/') || path.ends_with("/ferropress-server") {
+                if path.ends_with('/') {
+                    "drwxr-xr-x"
+                } else {
+                    "-rwxr-xr-x"
+                }
+            } else {
+                "-rw-r--r--"
+            };
+            assert_eq!(mode, want, "{line}");
+        }
+    }
 
     #[test]
     fn only_dist_output_is_cleared() {
