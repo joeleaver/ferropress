@@ -66,16 +66,17 @@ Three cooperating mechanisms, each needed for correctness:
    `subscribed` reports truncation. Because truncation may go unsignalled (section 1.1), a reconnect
    after an outage longer than a configured window (default 1 hour) also triggers a sweep (item 3). Pages are applied in order. A finished forward walk has no
    cursor past its last item (§7.2: `nextCursor` is present only when more items exist, and
-   `prevCursor` marks a page's *first* item), so the resume point is taken afterwards: read one
-   `backward` page with no cursor (the newest items), apply it (idempotently), and store its
-   `prevCursor`, which marks the newest item; that cursor is valid as `since` because the cursor
+   `prevCursor` marks a page's *first* item), so the resume point is taken afterwards: read
+   `backward` pages from the newest item, applying each (idempotently), until a page reaches an item
+   the forward walk already saw, so nothing posted meanwhile is skipped; then store the first
+   page's `prevCursor`, which marks the newest item; that cursor is valid as `since` because the cursor
    spaces are shared (§7.2). An empty channel has no cursor yet and is read from the start next
    time. (S7 in section 5.2 asks for a simpler way.)
 3. **Reconciliation sweep.** A scheduled job (the `Scheduler` port; default every 6 hours, plus
    on demand) walks the channel's **whole** history `backward`. It ingests every `article` by the
    pinned author it finds, **linked or not** (so an article skipped by an unsignalled truncation is
    still picked up), and compares every linked article's `editedAt`/`deletedAt` and content hash
-   with what the blog holds. It repairs anything missed (a provider that omitted a cursor, a silent
+   with what the blog holds (an unlinked tombstone is ignored, as in section 1.3). It repairs anything missed (a provider that omitted a cursor, a silent
    truncation, a bug, a reaped tombstone that the blog never saw deleted). A linked article that is
    **absent** from a **complete** walk was reaped (§7.1: providers **MAY** reap tombstones) and is
    treated as deleted. A walk that ends in an error, or in a `404` (the channel became unreadable,
@@ -100,8 +101,13 @@ needs no identity and no secrets, so it is the first phase to ship (section 7).
   (oracle, Q5), so `editedAt` is the ordering token. It is not enough on its own: §2.5 allows
   one-second timestamps, so two edits within a second share an `editedAt`. Ordering therefore comes
   from **serialisation**: the sweep and backfill run inside the binding's single worker (the lease
-  holder, below), and each REST page is fetched and applied with live-event application paused, so
-  any edit made after a page was read arrives later as an event and is applied after it.
+  holder, below). Before each REST page is fetched, already-queued live events are applied; then
+  live-event application is paused while the page is fetched and applied, so any edit made after
+  the read arrives later as an event and is applied after it. Cursors are opaque (§7.2) and cannot
+  be compared, so one transient remains: an event for an older same-second edit that arrives while
+  the page is being fetched is applied after it and briefly rolls the post back; the newer edit's
+  event follows it in channel order (§7.1) and restores the post. The cost is one extra revision,
+  never a stale end state.
   Duplicates and replays are therefore harmless.
 - **Deletes are matched through the link.** A `message.deleted` event carries only group, channel,
   message id, cursor and `deletedAt` (§7.1), with no author or type, so it acts only on a message
