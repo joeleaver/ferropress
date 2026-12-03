@@ -54,6 +54,9 @@ mod users;
 /// Your own profile: display name and password.
 mod profile;
 
+// API tokens: mint / list / revoke, and bearer authentication.
+mod api_tokens;
+
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;
 

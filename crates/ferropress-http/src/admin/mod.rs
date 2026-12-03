@@ -34,6 +34,7 @@ use ferropress_core::value::{FieldMap, ObjectId};
 
 use crate::AppState;
 
+pub mod api_tokens;
 pub mod auth;
 pub mod comments;
 mod content_ops;
@@ -302,6 +303,15 @@ pub fn api_routes() -> Router<AppState> {
         // Your own profile (any role): display name, and password (needs the current one).
         .route("/admin/api/profile", put(profile::update))
         .route("/admin/api/profile/password", put(profile::change_password))
+        // Your API tokens (bearer credentials for MCP clients): any role, own tokens only.
+        .route(
+            "/admin/api/profile/tokens",
+            get(api_tokens::list).post(api_tokens::create),
+        )
+        .route(
+            "/admin/api/profile/tokens/{id}",
+            axum::routing::delete(api_tokens::revoke),
+        )
         // Users (WP's Users screen): all `ManageUsers` (Administrator).
         .route("/admin/api/users", get(users::list).post(users::create))
         .route(
