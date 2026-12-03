@@ -202,10 +202,7 @@ fn check_against_other_redirects(
 ) -> Result<(), AdminError> {
     let others = || table.iter().filter(|row| Some(row.id) != except);
     if others().any(|row| row.key == valid.from) {
-        return Err(AdminError::Conflict(
-            "a redirect from this path already exists; edit that one instead".to_owned(),
-        ))
-        .on_field(FROM_FIELD);
+        return Err(AdminError::Conflict(redirects::SOURCE_TAKEN.to_owned())).on_field(FROM_FIELD);
     }
     let chains: HashMap<String, Destination> = others()
         .map(|row| (row.key.clone(), row.to.clone()))
@@ -267,10 +264,9 @@ fn row_of(row: &Object) -> RedirectRow {
 /// a moved page's automatic redirect landing in between) is still a 409 on the field.
 fn unique_to_conflict(err: CoreError) -> AdminError {
     match err {
-        CoreError::UniqueViolation { .. } => AdminError::Conflict(
-            "a redirect from this path already exists; edit that one instead".to_owned(),
-        )
-        .on_field(FROM_FIELD),
+        CoreError::UniqueViolation { .. } => {
+            AdminError::Conflict(redirects::SOURCE_TAKEN.to_owned()).on_field(FROM_FIELD)
+        }
         other => other.into(),
     }
 }

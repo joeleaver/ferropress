@@ -49,6 +49,10 @@ pub const TO_FIELD: &str = "to_path";
 /// See [`FROM_FIELD`].
 pub const STATUS_FIELD: &str = "status_code";
 
+/// The refusal for a `from_path` another redirect already starts from (the API's
+/// 409, and the SPA's check against the list it shows).
+pub const SOURCE_TAKEN: &str = "a redirect from this path already exists; edit that one instead";
+
 /// A status's reason phrase, for a picker or a list (`None` for a status a
 /// redirect can't have).
 pub fn status_label(code: u32) -> Option<&'static str> {
