@@ -29,8 +29,13 @@ on:
     branches: [main]
   workflow_call:
 
+# A newer run on the same ref cancels an older one. The group also names the
+# workflow that started the run: when release.yml calls this one, the `github`
+# context is the caller's, so `github.workflow` is `release` there and `ci` here.
+# A release run (a tag, or a dry run dispatched on `main`) therefore never shares
+# a group with, and never cancels or is cancelled by, `main`'s own push CI.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
