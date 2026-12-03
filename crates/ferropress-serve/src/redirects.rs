@@ -3,12 +3,20 @@
 //! When a `Page` (or `Post`) is renamed or re-parented its public URL moves. Rather than
 //! 404 the old URL (correct, but link-losing) the admin handler records a
 //! [`Redirect`](ferropress_core::REDIRECT_TYPE)`{from_path, to_path, status_code}` so the old
-//! URL **301s** to the new one — SEO-preserving, WP parity.
+//! URL **301s** to the new one — SEO-preserving, WP parity. Site owners also manage rows by
+//! hand (the admin Redirects screen, WordPress's Redirection plugin), including redirects to
+//! another site and 302/307/308 statuses.
+//!
+//! Every rule about a row — its canonical paths, a local or off-site destination, the allowed
+//! statuses — lives in [`ferropress_core::redirects`], which this table, the admin API and the
+//! admin SPA share: a request path is keyed with [`lookup_key`] (percent-decoded,
+//! slash-normalized, exactly as a stored source is) and a hit's `Location` is
+//! [`Destination::location`].
 //!
 //! The table is resolved **live**, exactly like [`SiteSettings`](crate::settings) and the
 //! [`AuthorDirectory`](crate::authors): an in-memory [`RedirectMap`] the regen loop refreshes
-//! off the change feed. A `Redirect` create/delete rides the feed to EVERY instance, so the
-//! HTTP read path 301s the moved URL on every node with no page regeneration — the
+//! off the change feed. A `Redirect` create/update/delete rides the feed to EVERY instance, so
+//! the HTTP read path answers it on every node with no page regeneration — the
 //! multi-instance-correct property the per-instance alternatives (an in-memory old-path map,
 //! or an admin-only local eviction) could not offer. [`load_redirects`] seeds it at boot and
 //! fully reloads it on each `Redirect` change (redirects are low-volume, so a full rescan is
@@ -20,39 +28,52 @@ use std::sync::Arc;
 
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::Result;
+use ferropress_core::redirects::{
+    DEFAULT_REDIRECT_STATUS, Destination, REDIRECT_STATUSES, lookup_key,
+};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{TypeName, Value};
 use parking_lot::RwLock;
 
-/// The default redirect status when a `Redirect` row carries none — a permanent move.
-const DEFAULT_STATUS: u16 = 301;
+/// Normalize a site path for redirect keying — re-exported from
+/// [`ferropress_core::redirects`], the one copy every caller shares.
+pub use ferropress_core::redirects::normalize_path;
 
-/// A hard cap on how many redirect hops [`RedirectMap::lookup`] will follow. Write-time
-/// chain-collapse means a chain should never form, so this is purely a defensive bound so a
-/// stale/hand-edited chain (or cycle) can never loop or 301 to a further redirect.
+/// A hard cap on how many redirect hops [`RedirectMap::lookup`] will follow. A moved page's
+/// chain is collapsed at write time and the admin API refuses a hand-made loop, so this is a
+/// defensive bound: a long hand-made chain, or a cycle written around the API, can never loop
+/// or make a request walk the table unboundedly.
 const MAX_REDIRECT_HOPS: usize = 8;
 
 /// A redirect target: where to send the browser + the HTTP status to use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RedirectTarget {
-    /// The absolute destination path (the `Location` header value), e.g. `"/company/team"`.
+    /// The `Location` header value: a percent-encoded local path (`"/company/team"`), or an
+    /// absolute `http(s)` URL on another site.
     pub to: String,
-    /// The HTTP redirect status (301 permanent for a moved page; 302 otherwise).
+    /// The HTTP redirect status: 301, 302, 307 or 308.
     pub status: u16,
 }
 
-/// In-memory map from a normalized request path (absolute, no trailing slash) to its
-/// redirect target. Cheap to clone (reloaded wholesale on a `Redirect` change) and read (a
+/// One row of the table: where it points, and with which status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    to: Destination,
+    status: u16,
+}
+
+/// In-memory map from a canonical source path (decoded, absolute, no trailing slash) to its
+/// redirect. Cheap to clone (reloaded wholesale on a `Redirect` change) and read (a
 /// `HashMap` lookup, no store round-trip).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RedirectMap {
-    by_from: HashMap<String, RedirectTarget>,
+    by_from: HashMap<String, Entry>,
 }
 
 impl RedirectMap {
-    /// Build a map from `(from_path, to_path, status)` triples — for tests + the loader.
-    /// Paths are normalized; a self-redirect or a from-root entry is dropped (never a loop).
-    pub fn from_triples(triples: impl IntoIterator<Item = (String, String, u16)>) -> Self {
+    /// Build a map from stored `(from_path, to_path, status)` triples — for tests + the loader.
+    /// See [`insert`](Self::insert) for how each is read.
+    pub fn from_triples(triples: impl IntoIterator<Item = (String, String, u32)>) -> Self {
         let mut map = RedirectMap::default();
         for (from, to, status) in triples {
             map.insert(&from, &to, status);
@@ -60,37 +81,60 @@ impl RedirectMap {
         map
     }
 
-    /// Insert one redirect, normalizing both paths. A self-redirect (`from == to`) or a
-    /// from-root entry is dropped so the table can never 301 the front page or loop on itself.
-    fn insert(&mut self, from: &str, to: &str, status: u16) {
-        let from = normalize_path(from);
-        let to = normalize_path(to);
-        if from == to || from == "/" {
+    /// Insert one stored row. The source is keyed exactly as a request path is
+    /// ([`lookup_key`]); the destination is read with [`Destination::from_stored`]; a status
+    /// outside 301/302/307/308 serves as the default 301. A self-redirect or a from-root entry
+    /// is dropped so the table can never redirect the front page or loop on itself.
+    fn insert(&mut self, from: &str, to: &str, status: u32) {
+        let from = lookup_key(from);
+        let to = Destination::from_stored(to);
+        if to.local_path() == Some(from.as_str()) || from == "/" {
             return;
         }
-        self.by_from.insert(from, RedirectTarget { to, status });
+        let status = if REDIRECT_STATUSES.contains(&status) {
+            status
+        } else {
+            DEFAULT_REDIRECT_STATUS
+        };
+        let status = u16::try_from(status).expect("every redirect status fits a u16");
+        self.by_from.insert(from, Entry { to, status });
     }
 
-    /// Resolve a request path to its FINAL redirect target, following a (defensive) chain to
-    /// its terminus — bounded by [`MAX_REDIRECT_HOPS`] with a visited-set, so a stray chain or
-    /// cycle can never loop. `None` when the path is not a redirect source. Write-time
-    /// chain-collapse means the common case is a single hop.
+    /// Resolve a request path to its FINAL redirect target, following a chain to its
+    /// terminus — bounded by [`MAX_REDIRECT_HOPS`] with a visited-set, so a stray chain or
+    /// cycle can never loop. `None` when the path is not a redirect source.
+    ///
+    /// `path` is the request path as the browser sent it (percent-encoded). A chain is only
+    /// followed through LOCAL destinations — an off-site one ends it. A collapsed chain's
+    /// status is what the hops promise together ([`combine_status`]): permanent only if every
+    /// hop is, method-preserving only if every hop is.
     pub fn lookup(&self, path: &str) -> Option<RedirectTarget> {
-        let start = normalize_path(path);
-        let mut target = self.by_from.get(&start)?.clone();
-        let mut seen: HashSet<String> = HashSet::from([start]);
+        let start = lookup_key(path);
+        let first = self.by_from.get(&start)?;
+        let mut to = &first.to;
+        let mut status = first.status;
+        let mut seen: HashSet<&str> = HashSet::from([start.as_str()]);
         for _ in 0..MAX_REDIRECT_HOPS {
-            // Stop if the destination is itself a redirect source we've already visited (a
-            // cycle), or a fresh one we can collapse through.
-            if !seen.insert(target.to.clone()) {
+            // Stop at an off-site destination, at one we've already visited (a cycle), or at
+            // one that is no redirect source; else collapse through it.
+            let Some(next_key) = to.local_path() else {
+                break;
+            };
+            if !seen.insert(next_key) {
                 break;
             }
-            match self.by_from.get(&target.to) {
-                Some(next) => target = next.clone(),
+            match self.by_from.get(next_key) {
+                Some(next) => {
+                    to = &next.to;
+                    status = combine_status(status, next.status);
+                }
                 None => break,
             }
         }
-        Some(target)
+        Some(RedirectTarget {
+            to: to.location(),
+            status,
+        })
     }
 
     /// Number of redirects in the table (tests + tracing).
@@ -104,16 +148,17 @@ impl RedirectMap {
     }
 }
 
-/// Normalize a site path for redirect keying: ensure a single leading `/` and drop any
-/// trailing `/` (the root stays `"/"`). So `"/about/team/"`, `"about/team"`, and
-/// `"/about/team"` all normalize to `"/about/team"` — matching how a browser sends the path
-/// and how the admin handler records it.
-pub fn normalize_path(path: &str) -> String {
-    let trimmed = path.trim_matches('/');
-    if trimmed.is_empty() {
-        "/".to_owned()
-    } else {
-        format!("/{trimmed}")
+/// The status of two redirect hops collapsed into one. It is permanent (301/308) only when
+/// both are — else a browser would cache, forever, a hop the owner marked temporary — and
+/// method-preserving (307/308) only when both are.
+fn combine_status(a: u16, b: u16) -> u16 {
+    let permanent = matches!(a, 301 | 308) && matches!(b, 301 | 308);
+    let keeps_method = matches!(a, 307 | 308) && matches!(b, 307 | 308);
+    match (permanent, keeps_method) {
+        (true, true) => 308,
+        (true, false) => 301,
+        (false, true) => 307,
+        (false, false) => 302,
     }
 }
 
@@ -130,8 +175,8 @@ pub async fn load_redirects(store: &Arc<dyn RhypeStore>) -> Result<RedirectMap> 
             continue;
         };
         let status = match r.get("status_code") {
-            Some(Value::U32(c)) => u16::try_from(*c).unwrap_or(DEFAULT_STATUS),
-            _ => DEFAULT_STATUS,
+            Some(Value::U32(c)) => *c,
+            _ => DEFAULT_REDIRECT_STATUS,
         };
         map.insert(from, to, status);
     }
@@ -180,18 +225,13 @@ impl Default for RedirectHandle {
 mod tests {
     use super::*;
 
-    #[test]
-    fn normalize_is_slash_canonical() {
-        assert_eq!(normalize_path("/about/team/"), "/about/team");
-        assert_eq!(normalize_path("about/team"), "/about/team");
-        assert_eq!(normalize_path("/about/team"), "/about/team");
-        assert_eq!(normalize_path("/"), "/");
-        assert_eq!(normalize_path(""), "/");
+    fn triple(from: &str, to: &str, status: u32) -> (String, String, u32) {
+        (from.to_owned(), to.to_owned(), status)
     }
 
     #[test]
     fn lookup_matches_regardless_of_trailing_slash() {
-        let map = RedirectMap::from_triples([("about".to_owned(), "/company".to_owned(), 301)]);
+        let map = RedirectMap::from_triples([triple("about", "/company", 301)]);
         let hit = map.lookup("/about/").expect("trailing slash still matches");
         assert_eq!(hit.to, "/company");
         assert_eq!(hit.status, 301);
@@ -201,9 +241,9 @@ mod tests {
     #[test]
     fn self_and_root_redirects_are_dropped() {
         let map = RedirectMap::from_triples([
-            ("about".to_owned(), "/about".to_owned(), 301), // self → dropped
-            ("/".to_owned(), "/home".to_owned(), 301),      // from root → dropped
-            ("old".to_owned(), "/new".to_owned(), 301),
+            triple("about", "/about", 301), // self → dropped
+            triple("/", "/home", 301),      // from root → dropped
+            triple("old", "/new", 301),
         ]);
         assert_eq!(map.len(), 1);
         assert!(map.lookup("/about").is_none());
@@ -214,10 +254,7 @@ mod tests {
     #[test]
     fn lookup_follows_a_chain_to_its_terminus() {
         // a → b → c should resolve /a straight to /c (defensive collapse at read time).
-        let map = RedirectMap::from_triples([
-            ("a".to_owned(), "/b".to_owned(), 301),
-            ("b".to_owned(), "/c".to_owned(), 301),
-        ]);
+        let map = RedirectMap::from_triples([triple("a", "/b", 301), triple("b", "/c", 301)]);
         assert_eq!(map.lookup("/a").unwrap().to, "/c");
         assert_eq!(map.lookup("/b").unwrap().to, "/c");
     }
@@ -225,12 +262,59 @@ mod tests {
     #[test]
     fn lookup_terminates_on_a_cycle() {
         // a → b → a: the bounded, visited-guarded follow must not loop.
-        let map = RedirectMap::from_triples([
-            ("a".to_owned(), "/b".to_owned(), 301),
-            ("b".to_owned(), "/a".to_owned(), 301),
-        ]);
+        let map = RedirectMap::from_triples([triple("a", "/b", 301), triple("b", "/a", 301)]);
         // Whichever terminus it settles on, it must return (not hang) and be one of the two.
         let hit = map.lookup("/a").expect("still resolves");
         assert!(hit.to == "/a" || hit.to == "/b");
+    }
+
+    #[test]
+    fn an_encoded_request_path_matches_its_decoded_row_and_location_is_encoded() {
+        let map = RedirectMap::from_triples([triple("/café", "/thé?x=é", 301)]);
+        let hit = map.lookup("/caf%C3%A9/").expect("the encoded path matches");
+        assert_eq!(hit.to, "/th%C3%A9?x=%C3%A9");
+    }
+
+    #[test]
+    fn an_off_site_destination_is_served_verbatim_and_ends_a_chain() {
+        let map = RedirectMap::from_triples([
+            triple("/a", "/b", 308),
+            triple("/b", "https://example.com/x?y=1", 302),
+        ]);
+        let hit = map.lookup("/a").expect("resolves");
+        assert_eq!(hit.to, "https://example.com/x?y=1");
+        // A temporary hop makes the collapsed redirect temporary.
+        assert_eq!(hit.status, 302);
+        assert_eq!(map.lookup("/b").unwrap().status, 302);
+    }
+
+    #[test]
+    fn a_collapsed_chain_is_permanent_or_method_preserving_only_if_every_hop_is() {
+        for (a, b, want) in [
+            (301, 301, 301),
+            (308, 308, 308),
+            (301, 308, 301),
+            (308, 307, 307),
+            (307, 307, 307),
+            (301, 302, 302),
+            (302, 308, 302),
+            (301, 307, 302),
+        ] {
+            let map = RedirectMap::from_triples([triple("/a", "/b", a), triple("/b", "/c", b)]);
+            let hit = map.lookup("/a").unwrap();
+            assert_eq!((hit.to.as_str(), hit.status), ("/c", want), "{a} then {b}");
+        }
+    }
+
+    #[test]
+    fn each_allowed_status_is_served_and_any_other_is_a_301() {
+        for code in [301, 302, 307, 308] {
+            let map = RedirectMap::from_triples([triple("/a", "/b", code)]);
+            assert_eq!(u32::from(map.lookup("/a").unwrap().status), code);
+        }
+        for code in [200, 303, 404, 0] {
+            let map = RedirectMap::from_triples([triple("/a", "/b", code)]);
+            assert_eq!(map.lookup("/a").unwrap().status, 301, "{code}");
+        }
     }
 }
