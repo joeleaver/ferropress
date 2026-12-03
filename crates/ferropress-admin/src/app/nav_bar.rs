@@ -18,6 +18,7 @@ use super::comments::CommentsScreen;
 use super::media_library::MediaScreen;
 use super::nav::{self, NavTarget, Route};
 use super::profile::ProfileScreen;
+use super::redirects::RedirectsScreen;
 use super::terms_list::open_terms_view;
 use super::users::UsersScreen;
 use super::widgets::WidgetsScreen;
@@ -51,6 +52,7 @@ pub(super) struct NavCtx {
     pub(super) widgets: WidgetsScreen,
     pub(super) comments: CommentsScreen,
     pub(super) users: UsersScreen,
+    pub(super) redirects: RedirectsScreen,
     pub(super) profile: ProfileScreen,
     pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
     pub(super) plugins_state: Signal<Load>,
@@ -72,6 +74,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
         View::TermEditor => term_editor_may_leave(ctx.terms_view),
         View::Widgets => ctx.widgets.may_leave(),
         View::Users => ctx.users.may_leave(),
+        View::Redirects => ctx.redirects.may_leave(),
         View::Profile => ctx.profile.may_leave(),
         _ => true,
     }
@@ -125,6 +128,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Widgets => ctx.widgets.open(),
         NavTarget::Comments => ctx.comments.open(),
         NavTarget::Users => ctx.users.open(),
+        NavTarget::Redirects => ctx.redirects.open(),
         NavTarget::Plugins => open_plugins(
             ctx.plugins_list,
             ctx.plugins_state,

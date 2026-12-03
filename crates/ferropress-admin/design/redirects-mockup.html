@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ferropress · Redirects (mockup)</title>
+<!--
+  HTML-first mockup for the admin Redirects screen (CLAUDE.md §2), in the established
+  "composing room" identity (tokens + .masthead/.galley/.row/.panel/.setrow idioms from
+  mockup.html and src/styles.rs). The rinch port mirrors this structure and these classes.
+  Screen jobs: see every redirect (the owner's own and the ones a moved page made) as
+  "from → to" with its status; add one, with each field's mistake shown under that field
+  before anything is sent; edit one; delete one after a confirm. It sits in the nav beside
+  Users and Settings (Administrator only).
+-->
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+:root{
+  --paper:#EEEFEA; --paper-sink:#E5E6E0; --paper-raise:#F5F6F1; --ink:#17191C; --ink-2:#383B40;
+  --steel:#6B6F76; --steel-2:#9CA0A6; --rule:#D3D4CD; --rule-ink:#2C2F34; --minium:#C23A18;
+  --minium-hi:#D6431E; --minium-deep:#9A2E11; --ochre:#8A6412; --green:#2E6A4E; --steel-tag:#566069;
+  --radius:3px; --shadow:0 1px 0 var(--rule),0 12px 32px -20px rgba(23,25,28,.4);
+  --ff-display:"Zilla Slab",Georgia,serif; --ff-ui:"IBM Plex Sans",system-ui,sans-serif; --ff-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink-2);font-family:var(--ff-ui);font-size:15px;line-height:1.5}
+button{font-family:inherit;cursor:pointer}
+.ruler{height:6px;background-image:repeating-linear-gradient(90deg,var(--rule-ink) 0 1px,transparent 1px 12px);opacity:.5}
+.masthead{background:var(--ink);color:#E7E8E2;border-bottom:1px solid #000}
+.masthead__bar{display:flex;align-items:center;gap:1rem;padding:.5rem 1.25rem;min-height:52px;max-width:68rem;margin:0 auto}
+.masthead__here{color:#A9ADB2;font-weight:500;font-size:.9rem}
+.masthead__sep{color:#4A4D53}
+.masthead__spacer{flex:1}
+.masthead .btn--quiet{color:#A9ADB2}
+.wrap{max-width:68rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:.62rem 1.1rem;border:1px solid transparent;border-radius:var(--radius);font-weight:600;font-size:.92rem}
+.btn--primary{background:var(--minium);color:#FCF6F2}
+.btn--quiet{background:transparent;color:var(--steel);padding:.4rem .5rem}
+.btn--danger{background:transparent;color:var(--minium-deep);border-color:#D8C4BC}
+.galley__head{display:flex;align-items:baseline;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:.6rem;margin-bottom:.25rem}
+.galley__title{font-family:var(--ff-display);font-weight:600;font-size:1.7rem;color:var(--ink);margin:0}
+.galley__count{font-family:var(--ff-mono);font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
+.galley__state{padding:1.2rem .25rem;color:var(--steel)}
+.row{display:grid;align-items:center;gap:1rem;padding:.85rem .5rem .85rem .25rem;border:0;border-bottom:1px solid var(--rule);width:100%;background:transparent;text-align:left;font:inherit}
+.row:hover{background:var(--paper-raise)}
+.row__edit{font-size:.82rem;font-weight:600;color:var(--steel)}
+.row:hover .row__edit{color:var(--minium-deep)}
+.panel{background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.4rem 1.6rem .4rem;margin-bottom:1.5rem}
+.panel__title{font-family:var(--ff-display);font-weight:600;font-size:1.2rem;color:var(--ink);margin:0 0 .2rem;padding-bottom:.7rem;border-bottom:2px solid var(--ink)}
+.panel__note{margin:.6rem 0 0;font-size:.85rem;color:var(--steel)}
+.setrow{display:grid;grid-template-columns:13rem 1fr;gap:.4rem 1.6rem;align-items:start;padding:1rem 0;border-bottom:1px solid var(--rule)}
+.setrow:last-child{border-bottom:0}
+.setrow__label{font-size:.78rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--steel);padding-top:.5rem}
+.input{width:100%;padding:.55rem .7rem;background:var(--paper-sink);border:1px solid var(--rule);border-bottom:2px solid #C6C7C0;border-radius:var(--radius);color:var(--ink);font-family:var(--ff-mono);font-size:.88rem}
+.input--bad{border-color:var(--minium);border-bottom-color:var(--minium)}
+.help{margin:.35rem 0 0;font-size:.8rem;color:var(--steel)}
+.error{margin:.35rem 0 0;font-size:.8rem;color:var(--minium-deep)}
+
+/* ── redirects.rs → REDIRECTS_CSS starts here ─────────────────────────────────── */
+/* A redirect row: from → to, then its status stamp and the edit cue. */
+.redir{grid-template-columns:minmax(0,1fr) auto auto}
+.redir__route{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .6rem;min-width:0;font-family:var(--ff-mono);font-size:.9rem}
+.redir__from{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.redir__arrow{color:var(--minium)}
+.redir__to{color:var(--steel);overflow-wrap:anywhere}
+.redir__off{font-family:var(--ff-ui);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--steel-tag)}
+/* Permanent (301/308) is a solid stamp; temporary (302/307) a dashed one. */
+.stamp{font-family:var(--ff-mono);font-size:.68rem;font-weight:500;letter-spacing:.12em;text-transform:uppercase;padding:.18rem .5rem;border-radius:2px;border:1.5px solid currentColor;white-space:nowrap}
+.stamp--permanent{color:var(--green)}
+.stamp--temporary{color:var(--ochre);border-style:dashed}
+.redir__intro{margin:.9rem 0 .4rem;font-size:.88rem;color:var(--steel);max-width:44rem}
+.redir__empty{padding:2rem 1.6rem;margin-top:1rem;text-align:center;color:var(--steel);border:1px dashed var(--rule);border-radius:var(--radius)}
+@media (max-width:820px){.redir{grid-template-columns:minmax(0,1fr) auto}.redir .row__edit{display:none}}
+/* ── REDIRECTS_CSS ends ────────────────────────────────────────────────────────── */
+</style>
+</head>
+<body>
+<!-- 1. The list -->
+<header class="masthead"><div class="ruler"></div>
+  <div class="masthead__bar">
+    <span class="masthead__here">Redirects</span><span class="masthead__spacer"></span>
+    <button class="btn btn--primary">+ Add redirect</button>
+  </div>
+</header>
+<main class="wrap">
+  <div class="galley__head"><h2 class="galley__title">Redirects</h2><span class="galley__count">3 redirects</span></div>
+  <p class="redir__intro">Send visitors from an old address to a new one. Moving a page adds one here for you.</p>
+  <div>
+    <button class="row redir">
+      <span class="redir__route"><span class="redir__from">/wp/sms-opt-in</span><span class="redir__arrow">→</span><span class="redir__to">/sms-opt-in</span></span>
+      <span class="stamp stamp--permanent">301</span><span class="row__edit">Edit →</span>
+    </button>
+    <button class="row redir">
+      <span class="redir__route"><span class="redir__from">/spring-sale</span><span class="redir__arrow">→</span><span class="redir__to">https://shop.example.com/sale</span><span class="redir__off">other site</span></span>
+      <span class="stamp stamp--temporary">307</span><span class="row__edit">Edit →</span>
+    </button>
+    <button class="row redir">
+      <span class="redir__route"><span class="redir__from">/about-us</span><span class="redir__arrow">→</span><span class="redir__to">/about</span></span>
+      <span class="stamp stamp--permanent">301</span><span class="row__edit">Edit →</span>
+    </button>
+  </div>
+  <div class="redir__empty">No redirects yet. Add one to send an old address somewhere new.</div>
+</main>
+
+<!-- 2. Adding one, with an inline mistake -->
+<header class="masthead" style="margin-top:3rem"><div class="ruler"></div>
+  <div class="masthead__bar">
+    <button class="btn btn--quiet">← Redirects</button><span class="masthead__sep">·</span>
+    <span class="masthead__here">New redirect</span><span class="masthead__spacer"></span>
+    <button class="btn btn--primary">Add redirect</button>
+  </div>
+</header>
+<main class="wrap">
+  <div class="galley__head"><h2 class="galley__title">Add a redirect</h2><span class="galley__count"></span></div>
+  <div class="panel">
+    <div class="setrow"><div class="setrow__label">From</div><div>
+      <input class="input input--bad" value="wp/sms-opt-in" />
+      <p class="error">a path starts with a single /</p></div></div>
+    <div class="setrow"><div class="setrow__label">To</div><div>
+      <input class="input" value="/sms-opt-in" />
+      <p class="help">A path on this site (/new-page) or a full https:// address.</p></div></div>
+    <div class="setrow"><div class="setrow__label">Status</div><div>
+      <select class="input"><option>301 · Moved Permanently</option><option>302 · Found</option><option>307 · Temporary Redirect</option><option>308 · Permanent Redirect</option></select>
+      <p class="help">301 for a move that's for good; 302 or 307 while it's temporary.</p></div></div>
+  </div>
+  <div class="panel">
+    <h3 class="panel__title">Delete redirect</h3>
+    <p class="panel__note">Visitors to /wp/sms-opt-in will get “not found” again.</p>
+    <button class="btn btn--danger" style="margin:.6rem 0 1rem">Delete redirect</button>
+  </div>
+</main>
+</body>
+</html>
