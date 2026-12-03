@@ -100,7 +100,7 @@ fn redirect_list(screen: RedirectsScreen) -> NodeHandle {
     rsx! {
         div {
             p { class: "redir__intro",
-                "Send visitors from an old address to a new one. Moving a post or page adds one here for you."
+                "Send visitors from an old address to a new one. Moving a post or page adds one here for you (Automatic); a post or page created at its old address replaces it. One you add by hand stays until you delete it: no post or page can use its address."
             }
             if matches!(load.get(), Load::Loading) {
                 div { class: "galley__state", "Loading\u{2026}" }
@@ -128,6 +128,11 @@ fn redirect_list(screen: RedirectsScreen) -> NodeHandle {
                             if model::is_external(&row.to_path) {
                                 span { class: "redir__off", "other site" }
                             }
+                        }
+                        span {
+                            class: model::origin_class(row.origin),
+                            title: row.origin.description(),
+                            {row.origin.label()}
                         }
                         span {
                             class: model::stamp_class(row.status_code),
@@ -213,6 +218,13 @@ fn redirect_form(screen: RedirectsScreen, editing: bool) -> NodeHandle {
                             },
                         }
                     }
+                }
+            }
+            if editing {
+                p { class: "panel__note redir__note",
+                    {move || screen.editing.with(|e| e.as_ref()
+                        .map(|e| model::origin_note(e.origin))
+                        .unwrap_or_default())}
                 }
             }
             if editing {

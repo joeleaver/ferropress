@@ -3,6 +3,7 @@
 //! Every write returns a [`SaveError`], so a refusal names the field it is about
 //! (`from_path`, `to_path`, `status_code`) and the form can mark it.
 
+use ferropress_core::redirects::RedirectOrigin;
 use serde::{Deserialize, Serialize};
 use web_sys::RequestCredentials;
 
@@ -21,6 +22,10 @@ pub struct RedirectRow {
     pub to_path: String,
     #[serde(default)]
     pub status_code: u32,
+    /// An administrator's redirect (content can't take its path) or one recorded when
+    /// content moved. A server that doesn't send it means automatic.
+    #[serde(default)]
+    pub origin: RedirectOrigin,
 }
 
 #[derive(Deserialize)]
@@ -85,18 +90,21 @@ mod tests {
     #[test]
     fn reads_the_servers_redirects() {
         let json = r#"{"redirects":[{"id":7,"from_path":"/wp/sms-opt-in",
-            "to_path":"/sms-opt-in","status_code":301},
+            "to_path":"/sms-opt-in","status_code":301,"origin":"manual"},
             {"id":9,"from_path":"/sale","to_path":"https://shop.example.com/",
-             "status_code":307}]}"#;
+             "status_code":307,"origin":"auto"}]}"#;
         let list: RedirectList = serde_json::from_str(json).unwrap();
         assert_eq!(list.redirects.len(), 2);
         assert_eq!(list.redirects[0].from_path, "/wp/sms-opt-in");
         assert_eq!(list.redirects[1].status_code, 307);
+        assert_eq!(list.redirects[0].origin, RedirectOrigin::Manual);
+        assert_eq!(list.redirects[1].origin, RedirectOrigin::Auto);
         let one: RedirectResponse = serde_json::from_str(
             r#"{"redirect":{"id":1,"from_path":"/a","to_path":"/b","status_code":308}}"#,
         )
         .unwrap();
         assert_eq!(one.redirect.id, 1);
+        assert_eq!(one.redirect.origin, RedirectOrigin::Auto, "absent: automatic");
     }
 
     /// The body goes on the wire under the server's field names.

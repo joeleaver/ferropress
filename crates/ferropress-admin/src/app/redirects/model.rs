@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use ferropress_core::input::InvalidInput;
 use ferropress_core::redirects::{
-    DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, REDIRECT_STATUSES, SOURCE_TAKEN,
+    DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, REDIRECT_STATUSES, RedirectOrigin, SOURCE_TAKEN,
     STATUS_FIELD, TO_FIELD, check_no_loop, normalize_path, parse_destination, source_as_typed,
     status_label, validate_source, validate_status,
 };
@@ -139,6 +139,28 @@ pub(super) fn stamp_title(code: u32) -> String {
     status_label(code).unwrap_or_default().to_owned()
 }
 
+/// The origin tag's class: a manual redirect is marked, an automatic one is quiet.
+pub(super) fn origin_class(origin: RedirectOrigin) -> &'static str {
+    match origin {
+        RedirectOrigin::Manual => "redir__origin redir__origin--manual",
+        RedirectOrigin::Auto => "redir__origin",
+    }
+}
+
+/// The editor's note on what the redirect's origin means for it, and for saving it.
+pub(super) fn origin_note(origin: RedirectOrigin) -> &'static str {
+    match origin {
+        RedirectOrigin::Manual => {
+            "Added by an administrator. No post or page can use its From path until it is deleted."
+        }
+        RedirectOrigin::Auto => {
+            "Recorded automatically when a post or page moved; a post or page created at its \
+             From path replaces it. Saving it here makes it an administrator\u{2019}s redirect, \
+             which no post or page can replace."
+        }
+    }
+}
+
 /// Whether a stored `to_path` leaves the site.
 pub(super) fn is_external(to_path: &str) -> bool {
     matches!(Destination::from_stored(to_path), Destination::External(_))
@@ -171,6 +193,7 @@ mod tests {
             from_path: from.to_owned(),
             to_path: to.to_owned(),
             status_code: 301,
+            origin: RedirectOrigin::Auto,
         }
     }
 
@@ -344,6 +367,12 @@ mod tests {
         assert_eq!(count_label(1), "1 redirect");
         assert_eq!(count_label(0), "0 redirects");
         assert_eq!(count_label(3), "3 redirects");
+        assert_eq!(
+            origin_class(RedirectOrigin::Manual),
+            "redir__origin redir__origin--manual"
+        );
+        assert_eq!(origin_class(RedirectOrigin::Auto), "redir__origin");
+        assert!(origin_note(RedirectOrigin::Auto).contains("Saving it here"));
     }
 
     #[test]

@@ -57,8 +57,11 @@ button{font-family:inherit;cursor:pointer}
 .error{margin:.35rem 0 0;font-size:.8rem;color:var(--minium-deep)}
 
 /* ── redirects.rs → REDIRECTS_CSS starts here ─────────────────────────────────── */
-/* A redirect row: from → to, then its status stamp and the edit cue. */
-.redir{grid-template-columns:minmax(0,1fr) auto auto}
+/* A redirect row: from → to, then who made it, its status stamp and the edit cue. */
+.redir{grid-template-columns:minmax(0,1fr) auto auto auto}
+.redir__origin{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--steel-tag)}
+.redir__origin--manual{color:var(--ink);font-weight:600}
+.redir__note{margin:.9rem 0 0;font-size:.85rem;color:var(--steel);max-width:44rem}
 .redir__route{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .6rem;min-width:0;font-family:var(--ff-mono);font-size:.9rem}
 .redir__from{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
 .redir__arrow{color:var(--minium)}
@@ -70,7 +73,7 @@ button{font-family:inherit;cursor:pointer}
 .stamp--temporary{color:var(--ochre);border-style:dashed}
 .redir__intro{margin:.9rem 0 .4rem;font-size:.88rem;color:var(--steel);max-width:44rem}
 .redir__empty{padding:2rem 1.6rem;margin-top:1rem;text-align:center;color:var(--steel);border:1px dashed var(--rule);border-radius:var(--radius)}
-@media (max-width:820px){.redir{grid-template-columns:minmax(0,1fr) auto}.redir .row__edit{display:none}}
+@media (max-width:820px){.redir{grid-template-columns:minmax(0,1fr) auto auto}.redir .row__edit{display:none}}
 /* ── REDIRECTS_CSS ends ────────────────────────────────────────────────────────── */
 </style>
 </head>
@@ -84,19 +87,19 @@ button{font-family:inherit;cursor:pointer}
 </header>
 <main class="wrap">
   <div class="galley__head"><h2 class="galley__title">Redirects</h2><span class="galley__count">3 redirects</span></div>
-  <p class="redir__intro">Send visitors from an old address to a new one. Moving a page adds one here for you.</p>
+  <p class="redir__intro">Send visitors from an old address to a new one. Moving a post or page adds one here for you (Automatic); a post or page created at its old address replaces it. One you add by hand stays until you delete it: no post or page can use its address.</p>
   <div>
     <button class="row redir">
       <span class="redir__route"><span class="redir__from">/wp/sms-opt-in</span><span class="redir__arrow">→</span><span class="redir__to">/sms-opt-in</span></span>
-      <span class="stamp stamp--permanent">301</span><span class="row__edit">Edit →</span>
+      <span class="redir__origin redir__origin--manual">Added by hand</span><span class="stamp stamp--permanent">301</span><span class="row__edit">Edit →</span>
     </button>
     <button class="row redir">
       <span class="redir__route"><span class="redir__from">/spring-sale</span><span class="redir__arrow">→</span><span class="redir__to">https://shop.example.com/sale</span><span class="redir__off">other site</span></span>
-      <span class="stamp stamp--temporary">307</span><span class="row__edit">Edit →</span>
+      <span class="redir__origin redir__origin--manual">Added by hand</span><span class="stamp stamp--temporary">307</span><span class="row__edit">Edit →</span>
     </button>
     <button class="row redir">
       <span class="redir__route"><span class="redir__from">/about-us</span><span class="redir__arrow">→</span><span class="redir__to">/about</span></span>
-      <span class="stamp stamp--permanent">301</span><span class="row__edit">Edit →</span>
+      <span class="redir__origin">Automatic</span><span class="stamp stamp--permanent">301</span><span class="row__edit">Edit →</span>
     </button>
   </div>
   <div class="redir__empty">No redirects yet. Add one to send an old address somewhere new.</div>
