@@ -128,6 +128,7 @@ pub(super) fn compose_single(
         nav: chrome
             .menus
             .compose(chrome.index, chrome.taxonomies, current_path),
+        features: chrome.features,
         widgets: chrome.widget_areas(),
         title: &page.title,
         dateline,
@@ -279,6 +280,7 @@ pub(super) fn compose_front(
                 nav: chrome
                     .menus
                     .compose(chrome.index, chrome.taxonomies, Some(&current_path)),
+                features: chrome.features,
                 widgets: chrome.widget_areas(),
                 archive: None,
                 pager,
@@ -376,6 +378,7 @@ pub(super) fn compose_archive(
         nav: chrome
             .menus
             .compose(chrome.index, chrome.taxonomies, current_path.as_deref()),
+        features: chrome.features,
         widgets: chrome.widget_areas(),
         archive: Some(ArchiveCtx {
             name,

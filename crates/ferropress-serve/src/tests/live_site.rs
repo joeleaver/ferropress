@@ -151,6 +151,7 @@ impl LiveSite {
                 index: &self.content_index.current(),
                 taxonomies: &self.taxonomies.current(),
                 widgets: &self.widgets.current(),
+                features: crate::Features::default(),
             },
             path,
         )

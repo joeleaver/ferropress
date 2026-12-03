@@ -33,6 +33,7 @@ async fn home_page_2_serves_the_next_slice_with_self_canonical_and_title() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/page/2",
     )
@@ -99,6 +100,7 @@ async fn archive_page_2_serves_the_next_slice_with_self_canonical_and_title() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction/page/2",
     )
@@ -154,6 +156,7 @@ async fn home_out_of_range_page_is_404_with_no_write_through() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/page/2",
     )
@@ -191,6 +194,7 @@ async fn archive_out_of_range_page_is_404_with_no_write_through() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction/page/2",
     )
@@ -234,6 +238,7 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/page/2",
     )
@@ -265,6 +270,7 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/page/999999",
     )
@@ -300,6 +306,7 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction/page/2",
     )
@@ -332,6 +339,7 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction/page/999999",
     )
@@ -373,6 +381,7 @@ async fn nested_page_shaped_like_a_pager_suffix_falls_through() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/docs/page/3",
     )
@@ -454,6 +463,7 @@ async fn static_front_page_2_is_404() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/page/2",
     )
@@ -604,6 +614,7 @@ async fn old_tuple_variant_galley_blob_self_heals() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -655,6 +666,7 @@ async fn pager_hooks_present_in_built_in_theme_markup() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )

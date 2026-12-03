@@ -113,7 +113,7 @@ fn contract_probe_base_ctx() -> serde_json::Value {
     serde_json::json!({
         "page_title": "Sample", "page_description": null, "canonical": null,
         "site": {"title": "Sample Site", "tagline": "", "url": "https://example.com", "logo": null, "noindex": false},
-        "preview_status": null, "nav": {}, "widgets": {},
+        "preview_status": null, "nav": {}, "widgets": {}, "features": {"search": true},
     })
 }
 
@@ -416,6 +416,49 @@ async fn external_theme_smoke_renders_every_canonical_shape() {
     }
 }
 
+/// A theme offers search only when the server has a backend for it: with `features.search`
+/// false, no page shape mounts the search island (`#fp-search` or any
+/// `data-fp-island="search"`), since that box could only ever answer "unavailable". Nothing is
+/// asserted about whether or where a theme offers search when it IS available.
+#[tokio::test]
+async fn external_theme_omits_search_without_a_backend() {
+    let no_search = |mut ctx: serde_json::Value| {
+        ctx["features"] = serde_json::json!({"search": false});
+        ctx
+    };
+    for (id, engine) in external_theme_engines() {
+        let mut single = no_search(contract_probe_base_ctx());
+        single["is_home"] = serde_json::json!(false);
+        single["title"] = serde_json::json!("Sample Post");
+        single["body"] = serde_json::json!("<p>Sample body.</p>");
+        single["terms"] = serde_json::json!([]);
+        let mut home = no_search(contract_probe_base_ctx());
+        home["is_home"] = serde_json::json!(true);
+        home["posts"] = serde_json::json!([]);
+        let mut shapes = vec![
+            ("single.html", crate::templates::SINGLE_TEMPLATE, single),
+            ("home.html", crate::templates::HOME_TEMPLATE, home),
+        ];
+        if engine.has_template(crate::templates::NOT_FOUND_TEMPLATE) {
+            shapes.push((
+                "404.html",
+                crate::templates::NOT_FOUND_TEMPLATE,
+                no_search(crate::themes::not_found_sample_context()),
+            ));
+        }
+        for (name, template, ctx) in shapes {
+            let html = engine
+                .render(template, &ctx)
+                .unwrap_or_else(|e| panic!("{id}: {name} must render: {e}"));
+            assert!(
+                !html.contains(r#"id="fp-search""#) && !html.contains(r#"data-fp-island="search""#),
+                "{id}: {name} mounts search although `features.search` is false; \
+                 wrap the mount in `{{% if features.search %}}`"
+            );
+        }
+    }
+}
+
 /// The endless-scroll script lives in the SHARED base chrome (present on every page, matching
 /// where the APG disclosure-nav controller already lives), so a single-post permalink page —
 /// which has no pager at all — still ships the script text, but the DOM hooks it depends on
@@ -441,6 +484,7 @@ async fn endless_scroll_script_is_a_structural_noop_on_a_single_post_page() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &format!("/{SLUG}"),
     )

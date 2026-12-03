@@ -49,7 +49,7 @@ pub fn template_name_for(value: Option<&str>) -> &'static str {
 
 /// The shared chrome: `<head>` (title/description/robots/canonical + the `meta.*` Open Graph /
 /// Twitter card tags), the letterpress
-/// masthead (live `site.title`/`site.tagline` + the `#fp-search` island mount), the
+/// masthead (live `site.title`/`site.tagline` + the `#fp-search` island mount when `features.search`), the
 /// colophon, the inline stylesheet, and the island boot script. Child templates fill
 /// `{% block main %}`. The `sidebar` widget area renders as a rail beside the main column
 /// (`{% block rail %}`, with `{% block gauge_mod %}` switching the grid on), and the `footer`
@@ -345,7 +345,7 @@ main { padding: 2.4rem 0 3rem; }
     {% endif %}{% if site.tagline %}<p class="tagline">{{ site.tagline }}</p>{% endif %}
     <nav class="mastnav" aria-label="Primary" data-fp-disclosure>
       {% if nav.primary %}{{ navtree(nav.primary, "nav-primary", true) }}{% else %}<a href="/" {% if is_home %}aria-current="page"{% endif %}>Front page</a>{% endif %}
-      <div id="fp-search"></div>
+      {% if features.search %}<div id="fp-search"></div>{% endif %}
     </nav>
   </div>
 </header>

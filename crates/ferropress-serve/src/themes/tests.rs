@@ -287,6 +287,7 @@ fn not_found_with(engine: &ThemeEngine, path: &str) -> String {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         path,
     )

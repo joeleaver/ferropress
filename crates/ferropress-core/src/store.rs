@@ -98,6 +98,13 @@ pub trait RhypeStore: Send + Sync + 'static {
     /// Semantic / vector search over a `@vectorize`d field.
     async fn vector_search(&self, query: VectorQuery) -> Result<Vec<ScoredId>>;
 
+    /// Whether this store answers [`vector_search`](Self::vector_search) at all: `false`
+    /// when the adapter has no vectorizer and refuses every search up front. It is a fixed
+    /// property of the adapter, not a health check — a store that searches can still fail
+    /// one query. The public site offers search (the theme's `features.search`, the Search
+    /// widget) only when this is `true`. Every adapter states it; there is no default.
+    fn semantic_search(&self) -> bool;
+
     /// Subscribe to the change feed. Returns a `'static` boxed async stream of
     /// [`FeedEvent`]s: committed changes in commit order, plus a
     /// [`FeedEvent::Resync`] wherever the adapter could not guarantee a lossless

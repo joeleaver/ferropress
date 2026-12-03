@@ -177,6 +177,7 @@ async fn nested_page_resolves_at_its_full_path_only() {
                     index: &crate::ContentIndex::default(),
                     taxonomies: &crate::TaxonomySet::default(),
                     widgets: &WidgetBoard::default(),
+                    features: crate::Features::default(),
                 },
                 path,
             )
@@ -362,6 +363,7 @@ async fn a_page_template_renders_a_different_layout() {
                     index: &crate::ContentIndex::default(),
                     taxonomies: &crate::TaxonomySet::default(),
                     widgets: &WidgetBoard::default(),
+                    features: crate::Features::default(),
                 },
                 path,
             )
@@ -451,6 +453,7 @@ async fn front_page_that_is_a_page_honors_its_template() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )

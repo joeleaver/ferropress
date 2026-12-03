@@ -53,6 +53,8 @@ pub(super) struct SingleCtx<'a> {
     /// projection). The theme loops the location(s) it declares, falling back to its default
     /// chrome for any location absent from this map. See [`MenuSet::compose`].
     pub(super) nav: BTreeMap<String, Vec<MenuItemCtx>>,
+    /// What the server can offer beyond static pages (`features.search`), see [`Features`].
+    pub(super) features: Features,
     /// The rendered widget areas, keyed by area (`"sidebar"`, `"footer"`, …). The theme
     /// loops the areas it declares; an area with nothing to show is absent. See
     /// [`crate::WidgetBoard`].
@@ -100,6 +102,8 @@ pub(super) struct HomeCtx<'a> {
     /// [`SingleCtx::nav`], so the shared base chrome's `menus.*` loops resolve identically on
     /// every listing shape.
     pub(super) nav: BTreeMap<String, Vec<MenuItemCtx>>,
+    /// What the server can offer beyond static pages (`features.search`), see [`Features`].
+    pub(super) features: Features,
     /// The rendered widget areas, keyed by area (`"sidebar"`, `"footer"`, …). The theme
     /// loops the areas it declares; an area with nothing to show is absent. See
     /// [`crate::WidgetBoard`].

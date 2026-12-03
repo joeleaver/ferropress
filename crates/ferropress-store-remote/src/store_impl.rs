@@ -208,6 +208,12 @@ impl RhypeStore for RemoteStore {
         }
     }
 
+    /// rhypedb-server embeds every committed write with its own vectorizer, so a remote
+    /// store searches.
+    fn semantic_search(&self) -> bool {
+        true
+    }
+
     async fn subscribe(&self, filter: SubscribeFilter) -> Result<BoxStream<'static, FeedEvent>> {
         subscribe::open(self, filter).await
     }

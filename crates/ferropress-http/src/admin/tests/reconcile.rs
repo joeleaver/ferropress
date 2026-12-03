@@ -72,6 +72,9 @@ impl RhypeStore for CountingStore {
     async fn vector_search(&self, query: VectorQuery) -> CoreResult<Vec<ScoredId>> {
         self.inner.vector_search(query).await
     }
+    fn semantic_search(&self) -> bool {
+        self.inner.semantic_search()
+    }
     async fn subscribe(&self, f: SubscribeFilter) -> CoreResult<BoxStream<'static, FeedEvent>> {
         self.inner.subscribe(f).await
     }

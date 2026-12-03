@@ -203,6 +203,7 @@ async fn term_chips_render_with_name_and_href() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -278,6 +279,7 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies1,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -321,6 +323,7 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies2,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -390,6 +393,7 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -428,6 +432,7 @@ async fn galley_rows_render_term_chips_from_baked_ids() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/",
     )
@@ -490,6 +495,7 @@ async fn a_page_renders_no_chip_markup() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/about",
     )
