@@ -38,6 +38,9 @@ clap = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+# A map-backed `SecretStore` in the bootstrap-admin tests (the port is an
+# `async_trait`), so they never touch the process environment.
+async-trait = { workspace = true }
 # The full-stack feed-loop e2e drives a REAL EmbeddedStore + PluginHost + HookBridge
 # with the real backlink-index wasm (wasm-gated; skips if not built). It reaches the
 # subsystems this crate already depends on — no new production edge.

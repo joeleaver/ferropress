@@ -15,6 +15,8 @@
 //! HTTP / serve / render / plugin host / DB engine are OWNED in process — not
 //! behind a port. Only the five data/edge ports above are injected.
 
+mod accounts;
+mod bootstrap;
 mod commands;
 mod config;
 mod store_select;
@@ -28,6 +30,7 @@ use ferropress_auth::SigningKey;
 use ferropress_core::ports::{BlobStore, CertSource, Scheduler, SecretRef, SecretStore};
 use ferropress_core::store::RhypeStore;
 
+use crate::bootstrap::{bootstrap_admin_config, provision_bootstrap_admin};
 use crate::commands::{create_post_cmd, create_user_cmd, set_password_cmd};
 use crate::config::{Cli, Command, ServerConfig, TlsMode};
 use crate::store_select::{seed_on_start, select_store, with_plugin_capabilities};
@@ -73,6 +76,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     //    *boot* is deferred at the bottom rather than panicking mid-wiring.)
     // ----------------------------------------------------------------------
     let secrets = select_secret_store(&cfg)?;
+    // The bootstrap admin's secrets are checked before anything is opened, so a
+    // half-set or invalid pair fails startup at once.
+    let bootstrap_admin = bootstrap_admin_config(secrets.as_ref()).await?;
     let blobs = select_blob_store(&cfg);
     let scheduler = select_scheduler();
     let certs = select_cert_source(&cfg);
@@ -87,6 +93,13 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // seeded once; later starts write nothing, so a deleted default stays gone)
     // and date any Published post/page that predates the publish-date stamp.
     seed_on_start(store.as_ref()).await?;
+
+    // Create the first administrator from the bootstrap secrets, if they are set
+    // and the store has no users (a hosted install with no shell for
+    // `create-user`). Never touches an existing user; see `bootstrap`.
+    if let Some(account) = bootstrap_admin {
+        provision_bootstrap_admin(store.as_ref(), account).await?;
+    }
 
     // Backfill every page's materialized `path` scalar from its parent chain BEFORE the
     // read path + regen loop go live — the nested-permalink resolver keys pages on `path`,

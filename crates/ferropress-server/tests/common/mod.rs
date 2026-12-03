@@ -1,5 +1,8 @@
 //! A `ferropress-server` binary harness shared by the end-to-end tests: run the
 //! one-shot subcommands, and start `serve` on an embedded store.
+//!
+//! Each e2e test binary compiles its own copy and uses only some helpers.
+#![allow(dead_code)]
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -46,24 +49,13 @@ impl Server {
     /// Start `serve` on `work/db` (embedded store) with the admin API enabled,
     /// and wait until it accepts connections.
     pub fn start(work: &Path) -> Self {
+        Self::start_with_env(work, &[])
+    }
+
+    /// [`Self::start`], with `env` set on the server process as well.
+    pub fn start_with_env(work: &Path, env: &[(&str, &str)]) -> Self {
         let addr = free_addr();
-        let mut child = Command::new(BIN)
-            .current_dir(work)
-            .args(["serve", "--data-dir"])
-            .arg(work.join("db"))
-            .arg("--blob-dir")
-            .arg(work.join("blobs"))
-            .args([
-                "--bind",
-                &addr.to_string(),
-                "--admin-cookie-secure",
-                "false",
-            ])
-            .env(
-                "FERROPRESS_ADMIN_SECRET",
-                "00112233445566778899aabbccddeeff",
-            )
-            .env_remove("FERROPRESS_STORE")
+        let mut child = serve_command(work, addr, env)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -136,6 +128,46 @@ impl Drop for Server {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// Run `serve` with `env`, expecting it to fail before it listens; its stderr.
+pub fn serve_fails(work: &Path, env: &[(&str, &str)]) -> String {
+    let output = serve_command(work, free_addr(), env)
+        .output()
+        .expect("run ferropress-server serve");
+    assert!(
+        !output.status.success(),
+        "`serve` was expected to fail at startup"
+    );
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// `serve` on `work/db` (embedded store) at `addr`, admin API enabled, with
+/// `env` set. The bootstrap-admin secrets are cleared first, so only `env`
+/// can set them.
+fn serve_command(work: &Path, addr: SocketAddr, env: &[(&str, &str)]) -> Command {
+    let mut command = Command::new(BIN);
+    command
+        .current_dir(work)
+        .args(["serve", "--data-dir"])
+        .arg(work.join("db"))
+        .arg("--blob-dir")
+        .arg(work.join("blobs"))
+        .args([
+            "--bind",
+            &addr.to_string(),
+            "--admin-cookie-secure",
+            "false",
+        ])
+        .env(
+            "FERROPRESS_ADMIN_SECRET",
+            "00112233445566778899aabbccddeeff",
+        )
+        .env_remove("FERROPRESS_STORE")
+        .env_remove("FERROPRESS_BOOTSTRAP_ADMIN_USER")
+        .env_remove("FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD")
+        .envs(env.iter().copied());
+    command
 }
 
 /// A loopback address with a port nothing is listening on right now.

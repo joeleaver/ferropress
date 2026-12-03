@@ -135,6 +135,21 @@ impl StoreArgs {
     }
 }
 
+/// The secrets `serve` reads from the environment (or `--env-file`), which have
+/// no flag: shown after the options in `serve --help`.
+const SERVE_SECRETS_HELP: &str = "\
+Secrets (environment or --env-file only; no flags):
+  FERROPRESS_ADMIN_SECRET
+          Signs admin sessions. Unset: the admin API and /admin are disabled.
+  FERROPRESS_BOOTSTRAP_ADMIN_USER, FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD
+          Create the first administrator at startup, with the same rules and
+          password hashing as `create-user`: the way to get the first account
+          on a hosted install with no shell. Only a store with NO users gets
+          it; an existing user is never changed, so a password changed later
+          is kept. Set both or neither: one alone, or a password under 8
+          characters, fails startup. Safe to leave set, and can be removed
+          after the first boot.";
+
 /// Top-level CLI: the `serve` and `post` subcommands.
 #[derive(Debug, Parser)]
 #[command(name = "ferropress-server", about = "Ferropress server + admin")]
@@ -147,11 +162,14 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Run the owned HTTP server.
+    #[command(after_help = SERVE_SECRETS_HELP)]
     Serve(ServerConfig),
     /// Create a published post, then exit (admin / seeding).
     Post(PostArgs),
     /// Create an admin user (username + password + role), then exit. Seeds the
-    /// first account so someone can sign in to the admin.
+    /// first account so someone can sign in to the admin. (With no shell, as on a
+    /// hosted install, `serve` creates the first one from the
+    /// FERROPRESS_BOOTSTRAP_ADMIN_* secrets instead: see `serve --help`.)
     CreateUser(CreateUserArgs),
     /// Set an existing user's password, then exit. Also signs that user out
     /// everywhere: every admin session issued before the change stops working.

@@ -1747,6 +1747,7 @@ name = "ferropress-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "clap",
  "ferropress-auth",
  "ferropress-blob-localfs",
