@@ -47,6 +47,7 @@ pub mod posts;
 pub mod preview;
 pub mod profile;
 pub mod publish_date;
+pub mod redirects;
 mod session;
 mod setting_refs;
 mod setting_store;
@@ -342,6 +343,16 @@ pub fn api_routes() -> Router<AppState> {
             get(menus::get_one).put(menus::update).delete(menus::delete),
         )
         .route("/admin/api/menus/{id}/items", put(menus::save_items))
+        // Redirects (WP's Redirection plugin): list/add/edit/delete, the automatic
+        // moved-page rows included. All `ManageRedirects` (Administrator).
+        .route(
+            "/admin/api/redirects",
+            get(redirects::list).post(redirects::create),
+        )
+        .route(
+            "/admin/api/redirects/{id}",
+            put(redirects::update).delete(redirects::delete),
+        )
         // Taxonomies + terms (WP Categories/Tags). Reads are open to any content
         // editor (the assignment panel needs the vocabulary); term writes are
         // `ManageTerms` (Editor+). Taxonomy rows have NO create/delete endpoint —

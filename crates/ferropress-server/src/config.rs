@@ -135,9 +135,38 @@ impl StoreArgs {
     }
 }
 
-/// Top-level CLI: the `serve` and `post` subcommands.
+/// The secrets `serve` reads from the environment (or `--env-file`), which have
+/// no flag: shown after the options in `serve --help`.
+const SERVE_SECRETS_HELP: &str = "\
+Secrets (environment or --env-file only; no flags):
+  FERROPRESS_ADMIN_SECRET
+          Signs admin sessions. Unset: the admin API and /admin are disabled.
+  FERROPRESS_BOOTSTRAP_ADMIN_USER, FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD
+          Create the first administrator at startup, with the same rules and
+          password hashing as `create-user`: the way to get the first account
+          on a hosted install with no shell. Only a store with NO users gets
+          it; an existing user is never changed, so a password changed later
+          is kept. Set both or neither: one alone, or a password under 8
+          characters, fails startup. Safe to leave set, and can be removed
+          after the first boot. If every user is deleted later, the next start
+          with these set creates the first administrator again (any username).
+          A start that stopped part-way through creating the account leaves
+          it claimed for its username, and a start configured with another
+          username then fails, naming the claimed one. To recover, either
+          start with the claimed username (it finishes the job), or create any
+          user with `create-user` (the next start sees users and drops the
+          claim).";
+
+/// Top-level CLI: the `serve`, `post`, `create-user` and `set-password` subcommands.
+///
+/// `--version` prints the crate version (the release version: a release tag must
+/// equal it, see `docs/releases.md`).
 #[derive(Debug, Parser)]
-#[command(name = "ferropress-server", about = "Ferropress server + admin")]
+#[command(
+    name = "ferropress-server",
+    about = "Ferropress server + admin",
+    version
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -147,11 +176,14 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Run the owned HTTP server.
+    #[command(after_help = SERVE_SECRETS_HELP)]
     Serve(ServerConfig),
     /// Create a published post, then exit (admin / seeding).
     Post(PostArgs),
     /// Create an admin user (username + password + role), then exit. Seeds the
-    /// first account so someone can sign in to the admin.
+    /// first account so someone can sign in to the admin. (With no shell, as on a
+    /// hosted install, `serve` creates the first one from the
+    /// FERROPRESS_BOOTSTRAP_ADMIN_* secrets instead: see `serve --help`.)
     CreateUser(CreateUserArgs),
     /// Set an existing user's password, then exit. Also signs that user out
     /// everywhere: every admin session issued before the change stops working.
@@ -329,6 +361,17 @@ mod tests {
             Command::Post(p) => p.store,
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn version_flag_prints_the_crate_version() {
+        let err = Cli::try_parse_from(["ferropress-server", "--version"])
+            .expect_err("--version exits through clap's display path");
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(
+            err.to_string(),
+            format!("ferropress-server {}\n", env!("CARGO_PKG_VERSION"))
+        );
     }
 
     #[test]

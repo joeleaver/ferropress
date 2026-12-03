@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
 use ferropress_store_conformance::cases::{
-    crud, feed, filter, links, origin, ports, publish, seed, vector,
+    bootstrap, crud, feed, filter, links, origin, ports, publish, seed, vector,
 };
 use ferropress_store_embedded::EmbeddedStore;
 
@@ -60,6 +60,12 @@ macro_rules! all_shared_cases {
             seed::fresh_store_is_seeded_once,
             seed::deleted_or_rekeyed_default_stays_gone,
             seed::unmarked_seed_is_completed,
+            bootstrap::fresh_store_gets_one_admin,
+            bootstrap::existing_user_is_left_alone,
+            bootstrap::interrupted_bootstrap_is_finished,
+            bootstrap::claim_for_another_username_creates_nothing,
+            bootstrap::claim_left_beside_a_user_is_dropped,
+            bootstrap::emptied_store_bootstraps_a_new_username,
             publish::backfill_dates_only_undated_published_rows,
             links::to_many_links_and_traversal,
             links::to_one_link_and_missing_source,
@@ -204,4 +210,44 @@ fn vector_search_refusal_child() {
 async fn concurrent_first_boots_seed_once() {
     let (_dir, store) = open();
     seed::concurrent_first_boots_seed_once(store.as_ref(), store.as_ref()).await;
+}
+
+/// Racing bootstrap-admin starts, sharing one handle as above, on disk and in
+/// memory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_starts_create_one_admin() {
+    let (_dir, store) = open();
+    bootstrap::concurrent_starts_create_one_admin(store.as_ref(), store.as_ref()).await;
+    let ((), store) = open_in_memory();
+    bootstrap::concurrent_starts_create_one_admin(store.as_ref(), store.as_ref()).await;
+}
+
+/// Racing bootstrap-admin starts configured with different usernames.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn differently_configured_starts_create_one_admin() {
+    let (_dir, store) = open();
+    bootstrap::differently_configured_starts_create_one_admin(store.as_ref(), store.as_ref()).await;
+    let ((), store) = open_in_memory();
+    bootstrap::differently_configured_starts_create_one_admin(store.as_ref(), store.as_ref()).await;
+}
+
+/// A start that claims after the admin's start released the claim sees the
+/// admin and creates nothing. Takes an owned handle (it wraps the store), so
+/// it is registered here rather than in the shared list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn late_claimant_after_release_sees_the_admin() {
+    let (_dir, store) = open();
+    bootstrap::late_claimant_after_release_sees_the_admin(store).await;
+    let ((), store) = open_in_memory();
+    bootstrap::late_claimant_after_release_sees_the_admin(store).await;
+}
+
+/// Releasing the claim never deletes a row that has come to hold the claim's
+/// old id (an owned handle: the case wraps the store).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn release_never_deletes_a_reused_claim_id() {
+    let (_dir, store) = open();
+    bootstrap::release_never_deletes_a_reused_claim_id(store).await;
+    let ((), store) = open_in_memory();
+    bootstrap::release_never_deletes_a_reused_claim_id(store).await;
 }

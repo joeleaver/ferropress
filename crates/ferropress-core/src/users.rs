@@ -28,32 +28,7 @@ pub const MAX_DISPLAY_NAME_CHARS: usize = 100;
 /// The longest email address (RFC 5321's path limit).
 pub const MAX_EMAIL_CHARS: usize = 254;
 
-/// An account input that breaks a rule, naming the input it concerns.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidInput {
-    /// The request field at fault (`username`, `email`, `display_name`,
-    /// `password`, `role`).
-    pub field: &'static str,
-    /// A message fit to show the person who typed the value.
-    pub message: String,
-}
-
-impl InvalidInput {
-    fn new(field: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            field,
-            message: message.into(),
-        }
-    }
-}
-
-impl std::fmt::Display for InvalidInput {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.field, self.message)
-    }
-}
-
-impl std::error::Error for InvalidInput {}
+pub use crate::input::InvalidInput;
 
 /// Check a login name and return it trimmed. Letters, digits and `. _ - @` only
 /// (WordPress's set, less the space), at most [`MAX_USERNAME_CHARS`].

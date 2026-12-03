@@ -21,14 +21,17 @@
 //!   `CertSource` — each with exactly one baseline adapter in the workspace.
 
 pub mod block;
+pub mod bootstrap;
 pub mod entity;
 pub mod error;
 pub mod hook;
 pub mod ids;
+pub mod input;
 pub mod plugin_caps;
 pub mod ports;
 pub mod publish;
 pub mod query;
+pub mod redirects;
 pub mod role;
 pub mod sanitize;
 pub mod seed;
@@ -59,5 +62,5 @@ pub use sanitize::{SANDBOX_TOKENS, sanitize_widget_html};
 pub use seo::{Robots, Seo};
 pub use status::{CommentStatus, Status};
 pub use store::RhypeStore;
-pub use url::{is_safe_href, slugify};
+pub use url::{encode_path, is_safe_href, slugify};
 pub use value::{FieldMap, Object, ObjectId, TypeName, Value};

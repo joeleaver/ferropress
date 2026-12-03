@@ -59,43 +59,6 @@ pub(crate) fn abs_url_strict(base: &str, path: &str) -> Option<String> {
     (!base.is_empty()).then(|| format!("{base}{path}"))
 }
 
-/// Percent-encode a root-relative URL path for a document that requires RFC 3986 URLs (the
-/// sitemap protocol). Every byte outside the unreserved set, `/`, and the sub-delims a path may
-/// carry literally is `%XX`-encoded, so a non-ASCII slug (`/café`) becomes `/caf%C3%A9`. An
-/// already-encoded `%` is encoded again on purpose: slugs are stored decoded, so a literal `%`
-/// in one is data, not an escape.
-pub(crate) fn encode_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for b in path.bytes() {
-        let keep = b.is_ascii_alphanumeric()
-            || matches!(
-                b,
-                b'-' | b'.'
-                    | b'_'
-                    | b'~'
-                    | b'/'
-                    | b'!'
-                    | b'$'
-                    | b'\''
-                    | b'('
-                    | b')'
-                    | b'*'
-                    | b'+'
-                    | b','
-                    | b';'
-                    | b'='
-                    | b':'
-                    | b'@'
-            );
-        if keep {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// Entity-escape `& < > " '` and DROP XML-1.0-illegal characters, in a SINGLE pass.
 ///
 /// The sole escaper for both text nodes and attribute values — one correctly-ordered pass (each
@@ -148,12 +111,5 @@ mod tests {
             Some("https://e.com/a")
         );
         assert_eq!(abs_url_strict("", "/a"), None);
-    }
-
-    #[test]
-    fn encode_path_escapes_non_ascii_spaces_and_reserved_query_chars() {
-        assert_eq!(encode_path("/café/a b"), "/caf%C3%A9/a%20b");
-        assert_eq!(encode_path("/a?b#c%d"), "/a%3Fb%23c%25d");
-        assert_eq!(encode_path("/plain-slug_1.x~"), "/plain-slug_1.x~");
     }
 }

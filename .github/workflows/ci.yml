@@ -19,16 +19,27 @@ name: ci
 
 # Batched CI: work lands on a `batch/<name>` branch after local checks and one
 # review, and only the batch's PR into `main` runs this workflow. PRs into a
-# batch branch run nothing here.
+# batch branch run nothing here. The release workflow (release.yml) also calls
+# this whole workflow on the tagged commit (`workflow_call`) and publishes only if
+# it passes, so these commands are written once.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
 
+# A newer run on the same ref cancels an older one. The group also names the
+# workflow that started the run: when release.yml calls this one, the `github`
+# context is the caller's, so `github.workflow` is `release` there and `ci` here.
+# A release run (a tag, or a dry run dispatched on `main`) therefore never shares
+# a group with, and never cancels or is cancelled by, `main`'s own push CI.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# Third-party actions are pinned by full commit SHA (with the tag or branch they
+# were taken from), as in release.yml: this workflow gates release publishing.
 
 env:
   CARGO_TERM_COLOR: always
@@ -40,12 +51,12 @@ jobs:
   lints:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
       - run: cargo fmt --all -- --check
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Enforces: core depends on no rhypedb/rinch/jkbase; only
@@ -59,6 +70,14 @@ jobs:
       # private consumer project's name (or assertions specific to it) must never leak in.
       # See xtask/src/main.rs's BANNED_CONSUMER_NAMES + CLAUDE.md §4.
       - run: cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
+      # One wasm-bindgen version everywhere: every Cargo.lock that locks it, and every
+      # `wasm-bindgen@<version>` CLI pin below, must agree (bump them together).
+      - run: cargo run --manifest-path xtask/Cargo.toml -- wasm-bindgen-version-lint
+      # xtask is outside the workspace, so the --workspace jobs never format-check,
+      # lint or test it (its release packaging and tag guard included).
+      - run: cargo fmt --manifest-path xtask/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path xtask/Cargo.toml
       # Portability boundary: ferropress-core must build entirely on its own, naming
       # ZERO external upstream (no rhypedb, no rinch, no jkbase). Building just this
       # package — and nothing else in the workspace — proves the boundary holds.
@@ -67,11 +86,11 @@ jobs:
   clippy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -91,11 +110,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
@@ -105,7 +124,7 @@ jobs:
             plugins/audit-log
             plugins/wiki
             plugins/backlink-index
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-nextest
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-plugins
@@ -119,18 +138,18 @@ jobs:
   remote-conformance:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The server binary is keyed on the manifest (which holds the pinned rev);
       # the embedding model is fetched once on first use and kept.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/rhypedb-server
           key: rhypedb-server-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'xtask/src/rhypedb_server.rs') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/fastembed-cache
           key: fastembed-cache-${{ runner.os }}-${{ hashFiles('Cargo.toml') }}
@@ -147,16 +166,17 @@ jobs:
   # (ferropress-islands) and the reference plugins. Lint both for wasm32, then build
   # the islands and run wasm-bindgen so they can't silently rot. (The plugins are
   # built, and their wasm loaded, in `test`.) The wasm-bindgen CLI version MUST
-  # match the islands crate's `wasm-bindgen` dependency — bump both together.
+  # match the locked `wasm-bindgen` of every wasm crate — one version repo-wide, enforced
+  # by `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
   islands-plugins-wasm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
@@ -167,9 +187,9 @@ jobs:
             plugins/audit-log
             plugins/wiki
             plugins/backlink-index
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
-          tool: wasm-bindgen@0.2.125
+          tool: wasm-bindgen@0.2.126
       - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
@@ -183,24 +203,25 @@ jobs:
   # jobs above never touch them. Lint the SPA for wasm32, lint + host-test the
   # bridge (its round-trip fidelity tests are the correctness gate for the seam,
   # and only run here since the crate is out of the workspace), then build the
-  # wasm bundle. The wasm-bindgen CLI version MUST match the crate's `wasm-bindgen`
-  # (bumped from the islands' 0.2.125 by the newer rinch pin) — bump both together.
+  # wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen`
+  # — one version repo-wide (shared with the islands), enforced by
+  # `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
   admin-wasm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             .
             crates/ferropress-admin
             crates/ferropress-editor-bridge
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
       - run: cargo clippy --manifest-path crates/ferropress-editor-bridge/Cargo.toml --all-targets -- -D warnings

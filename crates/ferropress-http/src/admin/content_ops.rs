@@ -12,10 +12,15 @@
 //!     the old URL forwards instead of 404ing. This is the write half of the redirect
 //!     subsystem whose serve half lives in `ferropress-serve::redirects`.
 //!   * [`retire_redirects_at`] — the shadow-guard on create: a live page taking a path drops
-//!     any redirect FROM that path so a stale 301 can't mask it.
+//!     any AUTOMATIC redirect FROM that path so a stale 301 can't mask it.
+//!   * [`ensure_no_manual_redirect_at`] — the other half: content can't take a path an
+//!     administrator's (MANUAL) redirect starts from. Checked before the write, under
+//!     [`AppState::redirect_lock`], which the caller holds from that check until its
+//!     redirect bookkeeping is done (see `admin::redirects::service`).
 
 use ferropress_core::query::{Compare, FilterSpec};
-use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
+use ferropress_core::redirects::{Destination, MANUAL_FIELD, RedirectOrigin};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, REDIRECT_TYPE};
 use ferropress_serve::cache_key;
 
@@ -140,13 +145,17 @@ pub(super) async fn is_taken(
 }
 
 /// Bookkeeping when a permalink MOVES from `old_key` to `new_key` (trimmed path keys, e.g.
-/// `about/team`). Order is load-bearing: the caller must have ALREADY written the new `path`
-/// scalar (so `resolve(old)` yields nothing) before calling this, then:
+/// `about/team`). Order is load-bearing: the caller must have ALREADY refused a new path a
+/// manual redirect starts from ([`ensure_no_manual_redirect_at`], under
+/// [`AppState::redirect_lock`], still held) and written the new `path` scalar (so
+/// `resolve(old)` yields nothing) before calling this, then:
 ///   1. evict the stale cache blob at the old path (best-effort — a fault just means a stale
 ///      blob lingers until the next reshaping change, and the 301 below forwards regardless);
-///   2. shadow-guard — drop any redirect FROM the new path (it is a live page now);
+///   2. shadow-guard — drop any automatic redirect FROM the new path (it is a live page now);
 ///   3. chain-collapse — any redirect pointing TO the old path now points TO the new one
-///      (`X→old` becomes `X→new`), so a chain never forms;
+///      (`X→old` becomes `X→new`, keeping any `?query`/`#fragment` on it), so a chain never
+///      forms. This includes MANUAL redirects: an administrator's redirect to a page keeps
+///      following that page when it moves, and stays manual;
 ///   4. upsert the redirect `old→new` (its create/update rides the feed → the live table).
 ///
 /// A no-op when the path did not actually change.
@@ -168,20 +177,23 @@ pub(super) async fn record_move(
         tracing::warn!(path = %old_abs, error = %e, "evicting the moved page's old cache blob failed");
     }
 
-    // 2. Shadow-guard: the new path is a live page → it must not be a redirect SOURCE.
-    delete_redirects_from(state, &new_abs).await?;
+    // 2. Shadow-guard: the new path is a live page → it must not be a redirect SOURCE. (A
+    //    manual one was refused before the write, so only automatic rows are left there.)
+    retire_auto_redirects_from(state, &new_abs).await?;
 
     // 3. Chain-collapse: repoint any `X→old` to `X→new` (and drop a would-be self-redirect).
-    for (id, from) in redirects_pointing_to(state, &old_abs).await? {
+    //    Matched on the destination's PATH, so `X→/old?x=1#top` becomes `X→/new?x=1#top`.
+    for (id, from, repointed) in redirects_pointing_to(state, &old_abs, &new_abs).await? {
         if from == new_abs {
-            // `new→old` would become `new→new`; new is live, so just retire it.
+            // `new→old` would become `new→new`; new is live, so just retire it. (It is an
+            // automatic row: a manual one from `new` was refused before the write.)
             state
                 .store
                 .delete(&TypeName::from(REDIRECT_TYPE), id)
                 .await?;
         } else {
             let mut patch: FieldMap = FieldMap::new();
-            patch.insert("to_path".to_owned(), Value::String(new_abs.clone()));
+            patch.insert("to_path".to_owned(), Value::String(repointed));
             state
                 .store
                 .update(&TypeName::from(REDIRECT_TYPE), id, patch)
@@ -194,20 +206,53 @@ pub(super) async fn record_move(
     Ok(())
 }
 
-/// Drop any redirect whose `from_path` equals `path_abs` — the shadow-guard so a live page at
-/// `path_abs` is never masked by a stale 301. Used by [`record_move`] (the new path) and by a
-/// create at a previously-redirected path ([`retire_redirects_at`]).
+/// Drop any AUTOMATIC redirect whose `from_path` equals `path_abs` — the shadow-guard so a
+/// live page at `path_abs` is never masked by a stale 301. Used by [`record_move`] (the new
+/// path) and by a create at a previously-redirected path. The caller has already refused the
+/// path if a manual redirect starts there ([`ensure_no_manual_redirect_at`]).
 pub(super) async fn retire_redirects_at(
     state: &AppState,
     path_key: &str,
 ) -> Result<(), AdminError> {
-    delete_redirects_from(state, &format!("/{path_key}")).await
+    retire_auto_redirects_from(state, &format!("/{path_key}")).await
 }
 
-/// Delete every `Redirect` whose `from_path` == `from_abs` (`from_path` is `@unique`, so at
-/// most one — but we tolerate legacy duplicates).
-async fn delete_redirects_from(state: &AppState, from_abs: &str) -> Result<(), AdminError> {
-    let rows = state
+/// Refuse a post or page path (a trimmed path key, as stored) that an administrator's
+/// manual redirect starts from: a 409 naming the redirect and saying an administrator must
+/// delete it first. Content never deletes a manual redirect (only automatic ones, which
+/// [`retire_redirects_at`] retires), and a user who can't manage redirects can't remove one
+/// by creating a draft at its path. The caller names the field (`slug` or `parent`) and
+/// holds [`AppState::redirect_lock`] from this check until its write and bookkeeping are
+/// done, so a redirect created meanwhile can't slip in between.
+pub(super) async fn ensure_no_manual_redirect_at(
+    state: &AppState,
+    path_key: &str,
+) -> Result<(), AdminError> {
+    let from_abs = format!("/{path_key}");
+    match redirects_from(state, &from_abs)
+        .await?
+        .into_iter()
+        .find(|row| RedirectOrigin::of_row(row).is_manual())
+    {
+        None => Ok(()),
+        Some(row) => {
+            let to = match row.get("to_path") {
+                Some(Value::String(to)) => to.as_str(),
+                _ => "",
+            };
+            Err(AdminError::Conflict(format!(
+                "the redirect from {from_abs:?} to {to:?} uses this path; an administrator \
+                 added it, so an administrator must delete it (under Redirects) before a \
+                 post or page can use this path"
+            )))
+        }
+    }
+}
+
+/// Every `Redirect` whose `from_path` == `from_abs` (`from_path` is `@unique`, so at most
+/// one — but we tolerate legacy duplicates).
+async fn redirects_from(state: &AppState, from_abs: &str) -> Result<Vec<Object>, AdminError> {
+    Ok(state
         .store
         .filter(FilterSpec {
             type_name: TypeName::from(REDIRECT_TYPE),
@@ -216,8 +261,16 @@ async fn delete_redirects_from(state: &AppState, from_abs: &str) -> Result<(), A
             value: Value::String(from_abs.to_owned()),
             limit: Some(8),
         })
-        .await?;
-    for o in rows {
+        .await?)
+}
+
+/// Delete every AUTOMATIC `Redirect` whose `from_path` == `from_abs`. A manual one is never
+/// deleted by a content write.
+async fn retire_auto_redirects_from(state: &AppState, from_abs: &str) -> Result<(), AdminError> {
+    for o in redirects_from(state, from_abs).await? {
+        if RedirectOrigin::of_row(&o).is_manual() {
+            continue;
+        }
         state
             .store
             .delete(&TypeName::from(REDIRECT_TYPE), o.id)
@@ -226,30 +279,33 @@ async fn delete_redirects_from(state: &AppState, from_abs: &str) -> Result<(), A
     Ok(())
 }
 
-/// `(id, from_path)` of every redirect whose `to_path` == `to_abs`. `to_path` is unindexed, so
-/// this scans the (low-volume) redirect table.
+/// `(id, from_path, repointed to_path)` of every redirect whose destination's local path is
+/// `old_abs` (whatever `?query`/`#fragment` follows it), with that path moved to `new_abs`.
+/// Destinations are compared as stored ([`Destination::from_stored`]), so `/old/` and
+/// `/old?x=1` match and `/older` or an off-site URL doesn't. `to_path` is unindexed, so this
+/// scans the (low-volume) redirect table.
 async fn redirects_pointing_to(
     state: &AppState,
-    to_abs: &str,
-) -> Result<Vec<(ObjectId, String)>, AdminError> {
+    old_abs: &str,
+    new_abs: &str,
+) -> Result<Vec<(ObjectId, String, String)>, AdminError> {
     let mut out = Vec::new();
     for o in state.store.scan(&TypeName::from(REDIRECT_TYPE)).await? {
-        let to = match o.get("to_path") {
-            Some(Value::String(s)) => s.as_str(),
-            _ => continue,
+        let (Some(Value::String(from)), Some(Value::String(to))) =
+            (o.get("from_path"), o.get("to_path"))
+        else {
+            continue;
         };
-        if to == to_abs {
-            let from = match o.get("from_path") {
-                Some(Value::String(s)) => s.clone(),
-                _ => continue,
-            };
-            out.push((o.id, from));
+        if let Some(repointed) = Destination::from_stored(to).repointed(old_abs, new_abs) {
+            out.push((o.id, from.clone(), repointed.stored()));
         }
     }
     Ok(out)
 }
 
-/// Create or update the redirect `from_abs → to_abs` (301). A self-redirect is never written.
+/// Create or update the automatic redirect `from_abs → to_abs` (301). A self-redirect is
+/// never written, and neither is a manual row at `from_abs` overwritten: that is an
+/// administrator's, and theirs to change.
 async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Result<(), AdminError> {
     if from_abs == to_abs {
         return Ok(());
@@ -266,17 +322,15 @@ async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Resu
         );
         return Ok(());
     }
-    let existing = state
-        .store
-        .filter(FilterSpec {
-            type_name: TypeName::from(REDIRECT_TYPE),
-            field: "from_path".to_owned(),
-            op: Compare::Eq,
-            value: Value::String(from_abs.to_owned()),
-            limit: Some(1),
-        })
-        .await?;
+    let existing = redirects_from(state, from_abs).await?;
     if let Some(o) = existing.into_iter().next() {
+        if RedirectOrigin::of_row(&o).is_manual() {
+            tracing::debug!(
+                from = %from_abs,
+                "keeping an administrator's redirect from a path content moved away from"
+            );
+            return Ok(());
+        }
         let mut patch: FieldMap = FieldMap::new();
         patch.insert("to_path".to_owned(), Value::String(to_abs.to_owned()));
         patch.insert("status_code".to_owned(), Value::U32(REDIRECT_STATUS));
@@ -289,6 +343,7 @@ async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Resu
         fields.insert("from_path".to_owned(), Value::String(from_abs.to_owned()));
         fields.insert("to_path".to_owned(), Value::String(to_abs.to_owned()));
         fields.insert("status_code".to_owned(), Value::U32(REDIRECT_STATUS));
+        fields.insert(MANUAL_FIELD.to_owned(), RedirectOrigin::Auto.stored());
         state
             .store
             .create(&TypeName::from(REDIRECT_TYPE), fields)

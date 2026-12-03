@@ -15,6 +15,7 @@ use ferropress_core::users;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value, now_millis};
 use ferropress_core::{Block, BlockKind, BlockTree, InlineRun, POST_TYPE, Status, USER_TYPE};
 
+use crate::accounts::ValidatedAccount;
 use crate::config::{CreateUserArgs, PostArgs, SetPasswordArgs};
 use crate::store_select::select_store;
 
@@ -24,15 +25,14 @@ use crate::store_select::select_store;
 /// the admin Users screen ([`ferropress_core::users`]).
 pub async fn create_user_cmd(args: CreateUserArgs) -> Result<()> {
     // Validate everything up front (a clear message beats a store-side failure).
-    let role = users::parse_role(&args.role)?;
-    let username = users::validate_username(&args.username)?;
-    users::validate_password(&args.password)?;
-    let display_name =
-        users::validate_display_name(args.display_name.as_deref().unwrap_or(&username))?;
-    let email = match args.email {
-        Some(email) => users::validate_email(&email)?,
-        None => format!("{username}@localhost"),
-    };
+    let account = ValidatedAccount::new(
+        &args.username,
+        &args.password,
+        &args.role,
+        args.display_name.as_deref(),
+        args.email.as_deref(),
+    )?;
+    let (username, email) = (account.username().to_owned(), account.email().to_owned());
 
     let store = select_store(&args.store).await?.store;
 
@@ -52,15 +52,8 @@ pub async fn create_user_cmd(args: CreateUserArgs) -> Result<()> {
         anyhow::bail!("email {email:?} is already used by another account");
     }
 
-    let password_hash =
-        hash_password(&args.password).map_err(|e| anyhow::anyhow!("hashing password: {e}"))?;
-    let fields = users::new_user_fields(users::NewUser {
-        username: username.clone(),
-        display_name,
-        email,
-        role,
-        password_hash,
-    });
+    let role = account.role();
+    let fields = users::new_user_fields(account.into_new_user()?);
     let id = store
         .create(&TypeName::from(USER_TYPE), fields)
         .await

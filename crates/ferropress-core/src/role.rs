@@ -51,6 +51,10 @@ pub enum Capability {
     ManageUsers,
     ManagePlugins,
     ManageThemes,
+    /// List, add, edit and delete the site's `Redirect`s (Administrator tier, as
+    /// WordPress's Redirection plugin gates its screen on `manage_options`): a
+    /// redirect can send any of the site's URLs to another site.
+    ManageRedirects,
 }
 
 impl Role {
@@ -73,7 +77,13 @@ impl Role {
         // lower tiers; implemented explicitly to stay exhaustive + auditable.
         match self {
             Role::Administrator => {
-                caps.extend([ManageUsers, ManagePlugins, ManageThemes, ManageSettings]);
+                caps.extend([
+                    ManageUsers,
+                    ManagePlugins,
+                    ManageThemes,
+                    ManageSettings,
+                    ManageRedirects,
+                ]);
                 caps.extend(Role::Editor.capabilities());
             }
             Role::Editor => {
@@ -157,5 +167,18 @@ mod tests {
         assert!(!Role::Author.has(Capability::ManageWidgets));
         assert!(Role::Editor.has(Capability::ManageWidgets));
         assert!(Role::Administrator.has(Capability::ManageWidgets));
+    }
+
+    #[test]
+    fn manage_redirects_is_administrator_only() {
+        for role in [
+            Role::Subscriber,
+            Role::Contributor,
+            Role::Author,
+            Role::Editor,
+        ] {
+            assert!(!role.has(Capability::ManageRedirects), "{role:?}");
+        }
+        assert!(Role::Administrator.has(Capability::ManageRedirects));
     }
 }

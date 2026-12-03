@@ -14,11 +14,19 @@
 //!         the EXCLUDED `ferropress-islands` wasm crate, which the workspace
 //!         metadata never sees).
 //!       * jkbase must never appear in the graph at all.
+//!   * `wasm-bindgen-version-lint` — fail unless every tracked `Cargo.lock` locks the same
+//!     `wasm-bindgen` and every CI `wasm-bindgen@<version>` CLI pin is that version.
 //!   * `build-islands` — compile the excluded `ferropress-islands` wasm `cdylib`
 //!     and run `wasm-bindgen` into `crates/ferropress-islands/dist/` (the bundle
-//!     the server serves at `/_fp/islands`).
+//!     the server serves at `/_fp/islands`). See [`wasm_build`].
 //!   * `build-admin` — the same, for the excluded `ferropress-admin` admin-SPA
 //!     `cdylib` → `crates/ferropress-admin/dist/` (served at `/_fp/admin`).
+//!   * `build-plugins` — build the reference plugins into `plugins/dist/<name>/`.
+//!   * `dist [--out DIR]` — build all of the above plus the release server binary
+//!     and pack the release archive + checksums (default `target/dist/`). See
+//!     [`release`] and `docs/releases.md`.
+//!   * `release-version-check <tag>` — the release workflow's guard: the tag must be
+//!     `v<semver>` and name the `ferropress-server` version.
 //!   * `theme-contract-check [DIR]` — run ferropress-serve's GENERIC external-theme contract
 //!     checker (`cargo test -p ferropress-serve --lib external_theme`) against a real theme
 //!     project's dir, given as an argument or via `FERROPRESS_EXTERNAL_THEME_DIR`. Core
@@ -38,6 +46,8 @@
 //! cargo run --manifest-path xtask/Cargo.toml -- dep-graph
 //! cargo run --manifest-path xtask/Cargo.toml -- build-islands
 //! cargo run --manifest-path xtask/Cargo.toml -- build-admin
+//! cargo run --manifest-path xtask/Cargo.toml -- build-plugins
+//! cargo run --manifest-path xtask/Cargo.toml -- dist
 //! cargo run --manifest-path xtask/Cargo.toml -- theme-contract-check
 //! cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
 //! cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server
@@ -47,7 +57,11 @@
 //! the *declared* dependencies of each workspace member without resolving or
 //! fetching the (git) upstreams it is auditing.
 
+mod cargo_meta;
+mod release;
 mod rhypedb_server;
+mod wasm_bindgen_lint;
+mod wasm_build;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -98,16 +112,20 @@ fn main() -> Result<()> {
     match args.next().as_deref() {
         // `dep-graph-lint` is the name CI invokes; `dep-graph` is the short form.
         Some("dep-graph") | Some("dep-graph-lint") | None => dep_graph_lint(),
-        Some("build-islands") => build_islands(),
-        Some("build-admin") => build_admin(),
-        Some("build-plugins") => build_plugins(),
+        Some("build-islands") => wasm_build::build_islands(),
+        Some("build-admin") => wasm_build::build_admin(),
+        Some("build-plugins") => wasm_build::build_plugins(),
+        Some("dist") => release::dist(&args.collect::<Vec<_>>()),
+        Some("release-version-check") => release::version_check(args.next()),
         Some("theme-contract-check") => run_theme_contract_check(args.next()),
         Some("no-consumer-names-lint") => no_consumer_names_lint(),
+        Some("wasm-bindgen-version-lint") => wasm_bindgen_lint::run(&repo_root()?),
         Some("rhypedb-server") => rhypedb_server::install(),
         Some(other) => bail!(
             "unknown xtask subcommand {other:?} (expected `dep-graph`, `build-islands`, \
-             `build-admin`, `build-plugins`, `theme-contract-check`, `no-consumer-names-lint`, \
-             or `rhypedb-server`)"
+             `build-admin`, `build-plugins`, `dist`, `release-version-check`, \
+             `theme-contract-check`, `no-consumer-names-lint`, `wasm-bindgen-version-lint` or \
+             `rhypedb-server`)"
         ),
     }
 }
@@ -119,214 +137,6 @@ fn repo_root() -> Result<PathBuf> {
         .parent()
         .context("xtask manifest has no parent directory")?
         .to_path_buf())
-}
-
-/// Build the public-site wasm islands bundle: compile the excluded
-/// `ferropress-islands` `cdylib` for `wasm32-unknown-unknown` (release), then run
-/// `wasm-bindgen --target web` to emit the JS + `_bg.wasm` into
-/// `crates/ferropress-islands/dist/`.
-///
-/// `wasm-bindgen` (the CLI) must match the crate's `wasm-bindgen` version exactly;
-/// a mismatch produces a clear error from the tool. Install with
-/// `cargo install wasm-bindgen-cli --version <crate version>`.
-fn build_islands() -> Result<()> {
-    let root = repo_root()?;
-    let manifest = root.join("crates/ferropress-islands/Cargo.toml");
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-
-    // 1. Compile the wasm cdylib (release).
-    let status = Command::new(&cargo)
-        .args([
-            "build",
-            "--manifest-path",
-            &manifest.to_string_lossy(),
-            "--target",
-            "wasm32-unknown-unknown",
-            "--release",
-        ])
-        .status()
-        .context("failed to run `cargo build` for ferropress-islands")?;
-    if !status.success() {
-        bail!("ferropress-islands wasm build failed");
-    }
-
-    // 2. wasm-bindgen into dist/. The excluded crate has its OWN target dir.
-    let wasm = root.join(
-        "crates/ferropress-islands/target/wasm32-unknown-unknown/release/ferropress_islands.wasm",
-    );
-    let dist = root.join("crates/ferropress-islands/dist");
-    let status = Command::new("wasm-bindgen")
-        .args([
-            "--target",
-            "web",
-            "--no-typescript",
-            "--out-name",
-            "ferropress_islands",
-            "--out-dir",
-            &dist.to_string_lossy(),
-            &wasm.to_string_lossy(),
-        ])
-        .status()
-        .context(
-            "failed to run `wasm-bindgen` — install the matching CLI with \
-             `cargo install wasm-bindgen-cli --version <ferropress-islands' wasm-bindgen version>`",
-        )?;
-    if !status.success() {
-        bail!("wasm-bindgen failed");
-    }
-
-    println!("build-islands: OK -> {}", dist.display());
-    Ok(())
-}
-
-/// Build the admin SPA wasm bundle: compile the excluded `ferropress-admin`
-/// `cdylib` for `wasm32-unknown-unknown` (release), then run `wasm-bindgen
-/// --target web` to emit the JS + `_bg.wasm` into `crates/ferropress-admin/dist/`.
-///
-/// Same shape + `wasm-bindgen`-version caveat as [`build_islands`]: the CLI must
-/// match the crate's `wasm-bindgen` dependency exactly (install with
-/// `cargo install wasm-bindgen-cli --version <that>`). The server serves the
-/// output at `/_fp/admin` and the shell boots `ferropress_admin.js` /
-/// `ferropress_admin_bg.wasm`.
-fn build_admin() -> Result<()> {
-    let root = repo_root()?;
-    let manifest = root.join("crates/ferropress-admin/Cargo.toml");
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-
-    // 1. Compile the wasm cdylib (release).
-    let status = Command::new(&cargo)
-        .args([
-            "build",
-            "--manifest-path",
-            &manifest.to_string_lossy(),
-            "--target",
-            "wasm32-unknown-unknown",
-            "--release",
-        ])
-        .status()
-        .context("failed to run `cargo build` for ferropress-admin")?;
-    if !status.success() {
-        bail!("ferropress-admin wasm build failed");
-    }
-
-    // 2. wasm-bindgen into dist/. The excluded crate has its OWN target dir.
-    let wasm = root.join(
-        "crates/ferropress-admin/target/wasm32-unknown-unknown/release/ferropress_admin.wasm",
-    );
-    let dist = root.join("crates/ferropress-admin/dist");
-    let status = Command::new("wasm-bindgen")
-        .args([
-            "--target",
-            "web",
-            "--no-typescript",
-            "--out-name",
-            "ferropress_admin",
-            "--out-dir",
-            &dist.to_string_lossy(),
-            &wasm.to_string_lossy(),
-        ])
-        .status()
-        .context(
-            "failed to run `wasm-bindgen` — install the matching CLI with \
-             `cargo install wasm-bindgen-cli --version <ferropress-admin' wasm-bindgen version>`",
-        )?;
-    if !status.success() {
-        bail!("wasm-bindgen failed");
-    }
-
-    println!("build-admin: OK -> {}", dist.display());
-    Ok(())
-}
-
-/// Build every reference plugin under `plugins/` to `wasm32-unknown-unknown`
-/// (release) and assemble its loadable bundle — `plugin.toml` + the produced wasm
-/// — into `plugins/dist/<name>/`, which the server loads via `--plugins-dir`.
-///
-/// A plugin dir qualifies if it has BOTH a `Cargo.toml` and a `plugin.toml`
-/// (the `dist` dir itself is skipped). Extism loads raw wasm, so there is no
-/// wasm-bindgen step.
-fn build_plugins() -> Result<()> {
-    let root = repo_root()?;
-    let plugins_dir = root.join("plugins");
-    let dist = plugins_dir.join("dist");
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-
-    if !plugins_dir.is_dir() {
-        println!("build-plugins: no plugins/ dir; nothing to build");
-        return Ok(());
-    }
-
-    let mut built = 0usize;
-    for entry in std::fs::read_dir(&plugins_dir).context("reading plugins/")? {
-        let dir = entry.context("reading a plugins/ entry")?.path();
-        if !dir.is_dir() {
-            continue;
-        }
-        let name = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if name == "dist" {
-            continue;
-        }
-        let manifest = dir.join("Cargo.toml");
-        let plugin_toml = dir.join("plugin.toml");
-        if !manifest.exists() || !plugin_toml.exists() {
-            continue;
-        }
-
-        // 1. Compile to wasm32 (release).
-        let status = Command::new(&cargo)
-            .args([
-                "build",
-                "--manifest-path",
-                &manifest.to_string_lossy(),
-                "--target",
-                "wasm32-unknown-unknown",
-                "--release",
-            ])
-            .status()
-            .with_context(|| format!("running cargo build for plugin {name}"))?;
-        if !status.success() {
-            bail!("plugin {name} wasm build failed");
-        }
-
-        // 2. Locate the produced cdylib wasm (top of the release dir).
-        let release = dir.join("target/wasm32-unknown-unknown/release");
-        let wasm = find_wasm(&release)?;
-
-        // 3. Assemble plugins/dist/<name>/{plugin.toml, <wasm>}.
-        let out = dist.join(&name);
-        std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
-        std::fs::copy(&plugin_toml, out.join("plugin.toml"))
-            .with_context(|| format!("copying plugin.toml for {name}"))?;
-        let wasm_file = wasm.file_name().context("wasm path has no file name")?;
-        std::fs::copy(&wasm, out.join(wasm_file))
-            .with_context(|| format!("copying wasm for {name}"))?;
-
-        built += 1;
-        println!("  built plugin {name} -> {}", out.display());
-    }
-
-    println!(
-        "build-plugins: OK ({built} plugin(s)) -> {}",
-        dist.display()
-    );
-    Ok(())
-}
-
-/// Find the single cdylib `.wasm` at the top of a cargo release dir (deps live in
-/// `release/deps/`, which this does not descend into).
-fn find_wasm(release_dir: &Path) -> Result<PathBuf> {
-    let read = std::fs::read_dir(release_dir)
-        .with_context(|| format!("reading {}", release_dir.display()))?;
-    for entry in read {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "wasm") {
-            return Ok(path);
-        }
-    }
-    bail!("no .wasm produced in {}", release_dir.display())
 }
 
 /// Enforce the dependency-graph invariants. Returns `Ok(())` when clean, or an

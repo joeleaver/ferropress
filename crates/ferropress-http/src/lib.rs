@@ -44,6 +44,7 @@ mod fields;
 pub mod island;
 pub mod media;
 mod public_doc;
+mod route_paths;
 pub mod seo;
 
 pub use admin::AdminConfig;
@@ -161,12 +162,14 @@ pub struct AppState {
     /// It ALSO serializes the bidirectional term-archive-vs-page-path collision guard:
     /// the term side checks page paths and the page side checks term archive paths, so
     /// BOTH sides' check + row commit must run under this one lock or each side's check
-    /// can pass before the other's commit. Hence the ONE sanctioned lock nesting:
-    /// the page handlers acquire [`hierarchy_lock`](Self::hierarchy_lock) THEN
-    /// `taxonomy_lock` — always in that order, never the reverse (term handlers take
-    /// only `taxonomy_lock`, so no cycle is possible). [`menu_lock`](Self::menu_lock)
-    /// is never combined with either. Term/page edits are rare, so this is
-    /// near-uncontended.
+    /// can pass before the other's commit. Hence a sanctioned lock nesting: the page
+    /// handlers acquire [`hierarchy_lock`](Self::hierarchy_lock), then
+    /// [`redirect_lock`](Self::redirect_lock), THEN `taxonomy_lock`, and a post write
+    /// that takes `redirect_lock` assigns terms (taking `taxonomy_lock`) inside it. The
+    /// one order is **hierarchy → redirect → taxonomy**, never the reverse (term handlers
+    /// take only `taxonomy_lock`, the Redirects API only `redirect_lock`, so no cycle is
+    /// possible). [`menu_lock`](Self::menu_lock) is never combined with any of them.
+    /// Term/page edits are rare, so this is near-uncontended.
     pub taxonomy_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes `Widget`-mutating admin writes (per-widget create/update/delete +
     /// the whole-board order PUT) so the capacity caps (`MAX_WIDGETS_PER_AREA`/
@@ -175,9 +178,9 @@ pub struct AppState {
     /// touches no page, term, or menu row: this lock is NEVER acquired nested with
     /// [`hierarchy_lock`](Self::hierarchy_lock), [`taxonomy_lock`](Self::taxonomy_lock),
     /// or [`menu_lock`](Self::menu_lock), and none of those three is ever acquired
-    /// while holding this one — the ONE sanctioned nesting remains
-    /// `hierarchy_lock` → `taxonomy_lock` documented above; this lock joins the
-    /// lock set as a fourth, independent leaf. Widget edits are rare, so this is
+    /// while holding this one — the only sanctioned nesting remains
+    /// `hierarchy_lock` → `redirect_lock` → `taxonomy_lock` documented above; this lock
+    /// joins the lock set as an independent leaf. Widget edits are rare, so this is
     /// near-uncontended.
     pub widget_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes the admin Users writes (create, role/profile edit, password
@@ -194,6 +197,15 @@ pub struct AppState {
     /// linked, so a permanent delete of the parent can't cascade over it. A sixth
     /// independent leaf: never held together with any other lock.
     pub comment_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes the admin Redirects writes (create, edit, delete) so the checks that read
+    /// the other rows first — a free `from_path`, no redirect loop — hold when the write
+    /// lands. The admin's post and page writes that take a new path hold it too, from their
+    /// check that no administrator's (manual) redirect starts at that path until their path
+    /// is written and their automatic redirects recorded, so a manual redirect and content
+    /// can never both claim one path. Order: after [`hierarchy_lock`](Self::hierarchy_lock)
+    /// and before [`taxonomy_lock`](Self::taxonomy_lock) (see there); the Redirects API
+    /// holds it alone.
+    pub redirect_lock: Arc<tokio::sync::Mutex<()>>,
     /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock
     /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
@@ -233,6 +245,7 @@ impl AppState {
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
             user_lock: Arc::new(tokio::sync::Mutex::new(())),
             comment_lock: Arc::new(tokio::sync::Mutex::new(())),
+            redirect_lock: Arc::new(tokio::sync::Mutex::new(())),
             clock: Clock::system(),
             publisher: None,
         }
@@ -425,34 +438,15 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> ferropress_core::error:
 /// `wasm-bindgen` output), not content, so it is served straight from the build dir
 /// via [`ServeDir`].
 pub fn router(state: AppState) -> Router {
-    // The media route is built from the shared URL prefix so it can never drift from
-    // `ferropress_core::media_url` (what the serve rewrite + editor emit). `{token}` is
-    // the `Media.uuid`.
-    let media_route = format!("{}{{token}}", ferropress_core::MEDIA_URL_PREFIX);
-    let mut app = Router::new()
-        .route("/healthz", get(healthz))
-        // Island API: the rhypedb-backed JSON endpoints the public-site islands
-        // call. Semantic search over `Post.search`; live comments (list approved +
-        // accept a pending comment) over the `Comment` entity. See [`island`].
-        .route("/api/search", get(island::search::search))
-        .route(
-            "/api/comments",
-            get(island::comments::list).post(island::comments::create),
-        )
-        // Public media originals (`GET /media/{id}`) — un-authenticated, served on
-        // every deployment (not gated on `admin`). See [`media`].
-        .route(&media_route, get(media::serve))
-        // Public syndication feeds (`GET /feed.xml` RSS, `GET /feed.atom` Atom) — explicit
-        // routes BEFORE the fallback so a post/page slug can never shadow them; un-authenticated
-        // and served on every deployment. See [`feed`].
-        .route("/feed.xml", get(feed::feed_rss))
-        .route("/feed.atom", get(feed::feed_atom))
-        // Search-engine documents (`/robots.txt`, `/sitemap.xml` + its `/sitemap-{n}.xml` parts)
-        // — explicit routes before the fallback, un-authenticated, on every deployment. See
-        // [`seo`].
-        .route("/robots.txt", get(seo::robots))
-        .route("/sitemap.xml", get(seo::sitemap))
-        .route("/sitemap-{file}", get(seo::sitemap_part))
+    // Every public route before the fallback — health, the island APIs, media originals,
+    // feeds and the search-engine documents — comes from the ONE table in
+    // [`route_paths`], which is also what the admin Redirects API reads to refuse a redirect
+    // that could never fire. Add a public route THERE, never with a `.route(…)` here.
+    let mut app = Router::new();
+    for route in route_paths::PublicRoute::ALL {
+        app = app.route(&route.pattern(), route.handler());
+    }
+    let mut app = app
         // Static-first hot path is the fallback: it consults the prerender
         // BlobStore cache first (via `ferropress_serve::serve_path`) and only
         // falls through to an on-demand SSR render — populating the cache — on a
@@ -463,7 +457,7 @@ pub fn router(state: AppState) -> Router {
     // a bundle dir is configured. `ServeDir`'s mime_guess returns the right
     // `text/javascript` + `application/wasm` content types for ESM + wasm loading.
     if let Some(dir) = &state.islands_dir {
-        app = app.nest_service("/_fp/islands", ServeDir::new(dir));
+        app = app.nest_service(route_paths::ISLANDS_MOUNT, ServeDir::new(dir));
     }
 
     // Admin API + SPA, only when configured. The API (login/session-guarded posts)
@@ -478,9 +472,12 @@ pub fn router(state: AppState) -> Router {
                 // and every link points there); `/admin/` 301s to it rather than serving a
                 // second copy of the shell. The SPA keeps its screens in memory, not in the
                 // URL, so there are no deeper client routes to serve the shell for.
-                .route("/admin", get(admin::shell))
-                .route("/admin/", get(admin::redirect_to_shell))
-                .nest_service("/_fp/admin", ServeDir::new(dir));
+                .route(route_paths::ADMIN_SHELL, get(admin::shell))
+                .route(
+                    &format!("{}/", route_paths::ADMIN_SHELL),
+                    get(admin::redirect_to_shell),
+                )
+                .nest_service(route_paths::ADMIN_BUNDLE_MOUNT, ServeDir::new(dir));
         }
     }
 
@@ -492,7 +489,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Liveness probe. Always 200 once the process is up and routing.
-async fn healthz() -> impl IntoResponse {
+pub(crate) async fn healthz() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
 
