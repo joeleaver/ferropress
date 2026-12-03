@@ -1,6 +1,7 @@
 //! Home-page cache keys, rebuilds after eviction, and drift self-healing.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 /// The front page (empty slug) and a permalink whose slug is literally `index` (or a nested
 /// slug) must NOT share a cache key. Before the two-namespace scheme both mapped to
@@ -97,11 +98,14 @@ async fn home_rebuild_honors_new_posts_per_page_after_eviction() {
         &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings0,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings0,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await;
@@ -134,11 +138,14 @@ async fn home_rebuild_honors_new_posts_per_page_after_eviction() {
         &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings1,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings1,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await;
@@ -181,11 +188,14 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
         &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -232,11 +242,14 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
         &engine.prerender_cache().begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -292,11 +305,14 @@ async fn structurally_drifted_home_envelope_is_rejected_and_self_heals() {
             &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
             &theme,
             &NoCustomBlocks,
-            &SiteSettings::defaults(),
-            &AuthorDirectory::default(),
-            &crate::MenuSet::default(),
-            &crate::ContentIndex::default(),
-            &crate::TaxonomySet::default(),
+            &Chrome {
+                settings: &SiteSettings::defaults(),
+                authors: &AuthorDirectory::default(),
+                menus: &crate::MenuSet::default(),
+                index: &crate::ContentIndex::default(),
+                taxonomies: &crate::TaxonomySet::default(),
+                widgets: &WidgetBoard::default(),
+            },
             "/",
         )
         .await
@@ -364,11 +380,14 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -381,11 +400,14 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -398,11 +420,14 @@ async fn cached_and_uncached_front_page_are_byte_for_byte_identical() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await

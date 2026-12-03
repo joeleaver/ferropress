@@ -1,6 +1,7 @@
 //! Draft preview, the front page, logos, and live byline resolution.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 /// `render_preview` renders an UNPUBLISHED draft through the real theme — the
 /// publish gate `serve_path` enforces is bypassed — WITHOUT touching the cache, and
@@ -26,11 +27,14 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await;
@@ -48,11 +52,14 @@ async fn render_preview_serves_a_draft_uncached_with_banner_and_noindex() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         POST_TYPE,
         &obj,
     )
@@ -106,11 +113,14 @@ async fn front_page_renders_configured_static_page() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -149,11 +159,14 @@ async fn front_page_falls_back_to_galley_for_unpublished_target() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -198,11 +211,14 @@ async fn logo_resolves_and_renders_in_masthead() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &format!("/{SLUG}"),
     )
     .await
@@ -307,11 +323,14 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir1,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &dir1,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -350,11 +369,14 @@ async fn byline_resolves_live_from_the_author_directory_without_regen() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir2,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &dir2,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -437,11 +459,14 @@ async fn home_galley_byline_resolves_from_the_directory() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -502,11 +527,14 @@ async fn legacy_format_envelope_is_rejected_and_self_heals() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &dir,
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &dir,
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await

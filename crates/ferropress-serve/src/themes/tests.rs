@@ -2,6 +2,7 @@
 
 use super::load::{archive_and_is_home_pairing_is_valid, sample_context};
 use super::*;
+use crate::{AuthorDirectory, Chrome, WidgetBoard};
 use std::sync::Arc;
 
 /// Write a minimal valid on-disk theme (manifest + the four canonical templates) into
@@ -279,10 +280,14 @@ fn choices_appends_an_unavailable_current_theme() {
 fn not_found_with(engine: &ThemeEngine, path: &str) -> String {
     crate::render_not_found(
         engine,
-        &ferropress_render_form::SiteSettings::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &ferropress_render_form::SiteSettings::default(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         path,
     )
 }
@@ -349,4 +354,72 @@ fn a_disk_theme_whose_404_fails_to_render_is_rejected() {
         !reg.choices().iter().any(|c| c.value == "bad404"),
         "a shipped 404.html is held to registered ⇒ renderable"
     );
+}
+
+/// Append `extra` TOML to a written theme's manifest.
+fn append_manifest(parent: &Path, id: &str, extra: &str) {
+    let path = parent.join(id).join("theme.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(extra);
+    std::fs::write(path, text).unwrap();
+}
+
+fn areas(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(k, l)| ((*k).to_owned(), (*l).to_owned()))
+        .collect()
+}
+
+#[test]
+fn widget_areas_come_from_the_manifest_and_follow_the_live_theme() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "AURORA-MARK");
+    append_manifest(
+        tmp.path(),
+        "aurora",
+        "[widget_areas]\nrail = \"Right Rail\"\nbelow-post = \"  \"\n",
+    );
+    write_theme(tmp.path(), "bare", "BARE-MARK");
+    let reg = ThemeRegistry::load_dir(tmp.path());
+
+    assert_eq!(
+        reg.widget_areas(DEFAULT_THEME),
+        areas(&[("footer", "Footer"), ("sidebar", "Sidebar")]),
+        "the built-in theme declares a sidebar and a footer"
+    );
+    assert_eq!(
+        reg.widget_areas("aurora"),
+        areas(&[("below-post", "below-post"), ("rail", "Right Rail")]),
+        "key order; a blank label falls back to the key"
+    );
+    assert!(reg.widget_areas("bare").is_empty(), "no table, no areas");
+
+    let handle = ThemeHandle::new(reg, DEFAULT_THEME).expect("handle builds");
+    assert_eq!(handle.widget_areas().len(), 2);
+    handle.swap_to("aurora");
+    assert_eq!(
+        handle.widget_areas(),
+        areas(&[("below-post", "below-post"), ("rail", "Right Rail")])
+    );
+    handle.swap_to("bare");
+    assert!(handle.widget_areas().is_empty());
+}
+
+#[test]
+fn a_theme_with_a_bad_widget_area_key_is_rejected() {
+    for bad in [
+        "_system = \"Reserved\"",
+        "\"two words\" = \"Spaced\"",
+        "\"a.b\" = \"Dotted\"",
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        write_theme(tmp.path(), "aurora", "AURORA-MARK");
+        append_manifest(tmp.path(), "aurora", &format!("[widget_areas]\n{bad}\n"));
+        let reg = ThemeRegistry::load_dir(tmp.path());
+        assert!(
+            !reg.choices().iter().any(|c| c.value == "aurora"),
+            "{bad}: a theme declaring an unplaceable area is not admitted"
+        );
+    }
 }

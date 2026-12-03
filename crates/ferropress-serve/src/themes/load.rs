@@ -2,6 +2,7 @@
 //! smoke-render every production shape so the registry's `registered ⇒ renderable` invariant
 //! holds (a broken theme is rejected at load, never on a live page).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use ferropress_core::entity::is_valid_plugin_id;
@@ -46,6 +47,7 @@ pub(super) fn load_theme(
         Some(map) if !map.is_empty() => map.into_iter().collect(),
         _ => default_locations(),
     };
+    let widget_areas = widget_areas(manifest.widget_areas)?;
     let sources = ThemeSources {
         label,
         base: read("base.html")?,
@@ -54,6 +56,7 @@ pub(super) fn load_theme(
         page_wide: read("page-wide.html")?,
         not_found: read_optional(&dir.join(NOT_FOUND_TEMPLATE))?,
         locations,
+        widget_areas,
     };
 
     // registered ⇒ renderable: compile all four templates AND smoke-render each in EVERY
@@ -211,6 +214,33 @@ fn read_optional(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+/// Validate a manifest's `[widget_areas]` table into `(key, label)` pairs in key order. A key
+/// must be a valid area key (the plugin-id charset) without the `_` prefix, which is reserved
+/// for system areas such as the inactive parking area; a blank label falls back to the key. A
+/// bad key rejects the whole theme, so an area the admin could never place a widget into is
+/// caught at load.
+fn widget_areas(table: Option<BTreeMap<String, String>>) -> Result<Vec<(String, String)>, String> {
+    table
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(key, label)| {
+            if !is_valid_plugin_id(&key) || key.starts_with('_') {
+                return Err(format!(
+                    "invalid widget area key {key:?} (expected letters, digits, `-` or `_`, \
+                     not starting with `_`)"
+                ));
+            }
+            let label = label.trim();
+            let label = if label.is_empty() {
+                key.clone()
+            } else {
+                label.to_owned()
+            };
+            Ok((key, label))
+        })
+        .collect()
+}
+
 /// The probe context for `404.html`: the shared chrome fields of [`sample_context`] with the
 /// not-found fields `render_not_found` sets (`title`, the requested `path`, `noindex`). Shared
 /// with the external-theme contract check so both validate the same shape.
@@ -250,7 +280,7 @@ pub(super) fn archive_and_is_home_pairing_is_valid(ctx: &serde_json::Value) -> b
 /// branch a real request hits is exercised; all other fields are present so a well-formed theme
 /// renders cleanly (MiniJinja is lenient on undefined, so the check flags structural errors — bad
 /// `extends`/`include`/block/syntax — not missing optional data).
-pub(super) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_json::Value {
+pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_json::Value {
     // A representative nav map covering every shape the theme's `nav.*` loops must render: a
     // current top-level link, an external new-tab link, and an unresolvable PARENT (href:null)
     // that survives as a label-only entry keeping a resolvable child — plus a footer location.
@@ -284,6 +314,24 @@ pub(super) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "featured_image": null,
         "terms": [{"name": "Fiction", "href": "/category/fiction"}, {"name": "Space Opera", "href": "/tag/space-opera"}],
         "body": "<p>Sample <strong>body</strong>.</p>",
-        "posts": posts
+        "posts": posts,
+        "widgets": sample_widgets()
+    })
+}
+
+/// A representative `widgets` map: a sidebar with a titled and an untitled widget, and a footer
+/// area, so a theme's `{% for w in widgets.<area> %}` loops are smoke-rendered at load.
+fn sample_widgets() -> serde_json::Value {
+    serde_json::json!({
+        "sidebar": [
+            {"id": 1, "kind": "recent_posts", "title": "Recent Posts",
+             "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"recent_posts\"><li><a href=\"/sample-post\">Sample Post</a></li></ul>"},
+            {"id": 2, "kind": "text", "title": "",
+             "html": "<div class=\"fp-widget-text\" data-fp-widget=\"text\"><p>Hello.</p></div>"}
+        ],
+        "footer": [
+            {"id": 3, "kind": "meta", "title": "Meta",
+             "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"meta\"><li><a href=\"/admin\">Log in</a></li></ul>"}
+        ]
     })
 }

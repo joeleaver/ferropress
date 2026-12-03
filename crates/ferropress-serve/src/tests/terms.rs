@@ -1,6 +1,7 @@
 //! Taxonomies, the archive-subtree evict, and live term chips.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 // ---------------------------------------------------------------------------
 // Taxonomies: the live TaxonomyHandle reload + the blunt archive-subtree evict
@@ -190,11 +191,14 @@ async fn term_chips_render_with_name_and_href() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -271,11 +275,14 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies1,
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies1,
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -311,11 +318,14 @@ async fn term_chips_resolve_live_and_survive_a_rename_without_regen() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies2,
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies2,
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -376,11 +386,14 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -411,11 +424,14 @@ async fn galley_rows_render_term_chips_from_baked_ids() {
         &store,
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -469,11 +485,14 @@ async fn a_page_renders_no_chip_markup() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/about",
     )
     .await

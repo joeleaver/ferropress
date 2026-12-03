@@ -270,7 +270,7 @@ pub(crate) async fn recent_published_posts(
 /// [`recent_published_posts`] (the front-page galley + feed) and [`rollup_published_posts`]
 /// (the term-archive listing), so the home page and every archive can never disagree on
 /// tie-breaking — a single ordering, not two independently-maintained ones.
-pub(super) fn sort_newest_first(objects: &mut [Object]) {
+pub(crate) fn sort_newest_first(objects: &mut [Object]) {
     objects.sort_by(|a, b| {
         let key = |o: &Object| {
             (

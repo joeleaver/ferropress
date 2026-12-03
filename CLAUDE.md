@@ -48,7 +48,8 @@ file mentions a banned consumer-project name.)
 What core DOES ship is a **generic, env-driven external-theme contract checker** —
 `crates/ferropress-serve/src/tests.rs`'s `external_theme_engines()` and its `external_theme_*`
 tests — structural checks only (the `data-fp-*` hook attributes; that `terms`/`archive` context
-fields reach the render somewhere via injected probe values), asserting nothing about any theme's
+fields, and a widget in every widget area the theme declares, reach the render somewhere via
+injected probe values), asserting nothing about any theme's
 own copy, class names, or scripts. A theme author (in their OWN project, not this one) points it at
 their theme dir to verify they still honor the shared render contract:
 

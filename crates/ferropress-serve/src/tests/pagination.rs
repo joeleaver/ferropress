@@ -1,6 +1,7 @@
 //! Pagination: /page/{n}, the shared pager, and posts_per_page evictions.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 // ---------------------------------------------------------------------------
 // D2 pagination: /page/{n}, the shared pager, and posts_per_page widen-evict
@@ -25,11 +26,14 @@ async fn home_page_2_serves_the_next_slice_with_self_canonical_and_title() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/page/2",
     )
     .await
@@ -88,11 +92,14 @@ async fn archive_page_2_serves_the_next_slice_with_self_canonical_and_title() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction/page/2",
     )
     .await
@@ -140,11 +147,14 @@ async fn home_out_of_range_page_is_404_with_no_write_through() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/page/2",
     )
     .await
@@ -174,11 +184,14 @@ async fn archive_out_of_range_page_is_404_with_no_write_through() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction/page/2",
     )
     .await
@@ -214,11 +227,14 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/page/2",
     )
     .await
@@ -242,11 +258,14 @@ async fn out_of_range_home_page_arms_the_range_gate_on_a_cold_cache() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/page/999999",
     )
     .await
@@ -274,11 +293,14 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction/page/2",
     )
     .await
@@ -303,11 +325,14 @@ async fn out_of_range_archive_page_arms_the_range_gate_on_a_cold_cache() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/category/fiction/page/999999",
     )
     .await
@@ -341,11 +366,14 @@ async fn nested_page_shaped_like_a_pager_suffix_falls_through() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &taxonomies,
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &taxonomies,
+            widgets: &WidgetBoard::default(),
+        },
         "/docs/page/3",
     )
     .await
@@ -419,11 +447,14 @@ async fn static_front_page_2_is_404() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/page/2",
     )
     .await
@@ -566,11 +597,14 @@ async fn old_tuple_variant_galley_blob_self_heals() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await
@@ -614,11 +648,14 @@ async fn pager_hooks_present_in_built_in_theme_markup() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &settings,
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &settings,
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         "/",
     )
     .await

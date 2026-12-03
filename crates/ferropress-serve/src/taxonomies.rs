@@ -160,6 +160,11 @@ impl TaxonomySet {
         self.taxonomies.get(key)
     }
 
+    /// Every taxonomy key, in key order.
+    pub fn taxonomy_keys(&self) -> impl Iterator<Item = &str> {
+        self.taxonomies.keys().map(String::as_str)
+    }
+
     /// A term's live entry, if the id is a known term.
     pub fn term(&self, id: u64) -> Option<&TermEntry> {
         self.terms.get(&id)

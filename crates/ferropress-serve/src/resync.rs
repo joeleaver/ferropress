@@ -4,7 +4,7 @@
 //! The regen loop keeps two kinds of state derived from the change feed: the
 //! live in-memory handles the read path composes from (site settings + the
 //! active theme, the author directory, redirects, nav menus, the content index,
-//! the taxonomy set) and the prerender cache. Both are maintained incrementally,
+//! the taxonomy set, the widget board) and the prerender cache. Both are maintained incrementally,
 //! one change at a time, so both are only correct if the loop saw every change
 //! since they were last built from the store.
 //!
@@ -44,6 +44,7 @@ use crate::menus::{MenuSet, load_menus};
 use crate::redirects::{RedirectMap, load_redirects};
 use crate::settings::load_site_settings;
 use crate::taxonomies::{TaxonomySet, load_taxonomies};
+use crate::widgets::{WidgetBoard, load_widget_board};
 use ferropress_render_form::SiteSettings;
 
 /// How long a gap rebuild waits between attempts at a step that failed: `first`, doubling
@@ -82,6 +83,7 @@ struct Snapshot {
     menus: Option<MenuSet>,
     content_index: Option<ContentIndex>,
     taxonomies: Option<TaxonomySet>,
+    widgets: Option<WidgetBoard>,
 }
 
 impl ServeEngine {
@@ -160,6 +162,10 @@ impl ServeEngine {
                 Some(_) => Some(load_taxonomies(&self.store).await?),
                 None => None,
             },
+            widgets: match self.widgets {
+                Some(_) => Some(load_widget_board(&self.store).await?),
+                None => None,
+            },
         })
     }
 
@@ -187,6 +193,9 @@ impl ServeEngine {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.taxonomies, snapshot.taxonomies) {
+            handle.set(next);
+        }
+        if let (Some(handle), Some(next)) = (&self.widgets, snapshot.widgets) {
             handle.set(next);
         }
     }

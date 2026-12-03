@@ -60,9 +60,9 @@ pub use authors::{AuthorDirectory, AuthorsHandle, load_author_directory};
 pub use cache::{PrerenderCache, RenderTicket};
 pub use clock::{Clock, ManualTime};
 pub use content::{
-    NOT_FOUND_TITLE, Resolved, default_theme, default_theme_handle, render_not_found,
-    render_preview, resolve_path, resolve_published_entity, serve_path, slug_from_path,
-    status_page, strip_page_suffix,
+    Chrome, ChromeSnapshot, NOT_FOUND_TITLE, Resolved, default_theme, default_theme_handle,
+    render_not_found, render_preview, resolve_path, resolve_published_entity, serve_path,
+    slug_from_path, status_page, strip_page_suffix,
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{FeedFormat, serve_feed};
@@ -75,7 +75,10 @@ pub use scheduled::{Fired, Recovery, ScheduledPublisher};
 pub use settings::{SettingsHandle, load_site_settings, load_values, overlay_settings};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
 pub use themes::{ThemeHandle, ThemeRegistry};
-pub use widgets::{WidgetSpec, widget_specs};
+pub use widgets::{
+    INACTIVE_AREA, WidgetBoard, WidgetCtx, WidgetHandle, WidgetSpec, load_widget_board,
+    widget_specs,
+};
 
 /// Identifies one prerendered output page. The serve cache is keyed by the path
 /// (URL path -> `BlobKey`); a content change maps to the set of `OutputPage`s it
@@ -284,6 +287,12 @@ pub struct ServeEngine {
     taxonomies: Option<taxonomies::TaxonomyHandle>,
     /// How a gap rebuild spaces its retries (see [`with_resync_backoff`](Self::with_resync_backoff)).
     resync_backoff: ResyncBackoff,
+    /// The live widget board the read path frames every page's widget areas from. When
+    /// present, it is rebuilt on a `Widget` change and on any change to a type the placed
+    /// widgets read (see [`WidgetBoard::depends_on`]) — after the change's other effects, so
+    /// a rebuild never reads around them. No page is evicted: widget areas are live chrome.
+    /// `None` (tests) skips the rebuild. Same handle the HTTP read path holds.
+    widgets: Option<WidgetHandle>,
 }
 
 impl ServeEngine {
@@ -307,6 +316,7 @@ impl ServeEngine {
             content_index: None,
             taxonomies: None,
             resync_backoff: ResyncBackoff::default(),
+            widgets: None,
         }
     }
 
@@ -385,6 +395,15 @@ impl ServeEngine {
     /// ([`ResyncBackoff::default`]).
     pub fn with_resync_backoff(mut self, backoff: ResyncBackoff) -> Self {
         self.resync_backoff = backoff;
+        self
+    }
+
+    /// Wire the live [`WidgetHandle`] so the regen loop rebuilds the board whenever a change
+    /// can alter a widget area. Pass the SAME handle the HTTP read path holds, so a widget
+    /// edit (or a newly published post a Recent Posts widget lists) re-frames every page on
+    /// the next request, evicting no cached page.
+    pub fn with_widgets(mut self, widgets: WidgetHandle) -> Self {
+        self.widgets = Some(widgets);
         self
     }
 

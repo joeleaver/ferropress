@@ -1,4 +1,4 @@
-//! Widgets (split write contract, Increment 1 backend, S4): CRUD, capability gate,
+//! Widgets (split write contract, S4): CRUD, the composite GET's area list, capability gate,
 //! stale-rev guard, unknown-kind rows, and create/update input hygiene.
 
 use super::*;
@@ -67,11 +67,14 @@ async fn widget_crud_roundtrip_and_composite_get_shape() {
     assert_eq!(inactive["system"], true);
     assert_eq!(inactive["declared"], false);
     assert_eq!(inactive["label"], "Inactive");
-    // A widget's own area isn't theme-declared yet (Inc 1 has no
-    // theme.widget_areas() seam plugged in) — surfaced as stranded, not hidden.
+    // The live theme's declared areas lead, in its key order, then the parking
+    // column (the built-in theme declares `footer` and `sidebar`).
+    let keys: Vec<&str> = areas.iter().map(|a| a["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["footer", "sidebar", "_inactive"], "{dto}");
     let sidebar_row = areas.iter().find(|a| a["key"] == "sidebar").unwrap();
-    assert_eq!(sidebar_row["declared"], false);
+    assert_eq!(sidebar_row["declared"], true);
     assert_eq!(sidebar_row["system"], false);
+    assert_eq!(sidebar_row["label"], "Sidebar");
 
     let (st, updated) = do_json(
         &state,
@@ -359,4 +362,28 @@ async fn title_over_the_length_cap_is_rejected_on_create_and_update() {
     )
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+}
+
+/// A stored widget whose area the live theme no longer declares is surfaced as a
+/// STRANDED area after the parking column (never hidden), so the admin can move it.
+#[tokio::test]
+async fn an_area_the_theme_does_not_declare_is_listed_as_stranded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    seed_user(&store, "ed", "hunter2hunter2", "editor").await;
+    let cookie = login_cookie(&state, "ed").await;
+    seed_widget_direct(&store, "old-rail", 0, "text", "", serde_json::json!({})).await;
+
+    let (st, dto) = do_json(&state, "GET", "/admin/api/widgets", &cookie, None).await;
+    assert_eq!(st, StatusCode::OK, "{dto}");
+    let areas = dto["areas"].as_array().unwrap();
+    let keys: Vec<&str> = areas.iter().map(|a| a["key"].as_str().unwrap()).collect();
+    assert_eq!(
+        keys,
+        ["footer", "sidebar", "_inactive", "old-rail"],
+        "{dto}"
+    );
+    let stranded = areas.last().unwrap();
+    assert_eq!(stranded["declared"], false);
+    assert_eq!(stranded["system"], false);
 }

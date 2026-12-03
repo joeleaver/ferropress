@@ -40,8 +40,8 @@ use ferropress_secrets_env::EnvSecretStore;
 use ferropress_serve::{
     AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle,
     ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
-    backfill_page_paths, load_author_directory, load_content_index, load_menus, load_redirects,
-    load_site_settings, load_taxonomies,
+    WidgetHandle, backfill_page_paths, load_author_directory, load_content_index, load_menus,
+    load_redirects, load_site_settings, load_taxonomies, load_widget_board,
 };
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
@@ -164,6 +164,18 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             .context("loading taxonomies")?,
     );
 
+    // Build the live widget board from the store ONCE at boot: every rendering area's widget
+    // bodies, pre-rendered. The SAME handle is shared with the HTTP read path (`AppState`, which
+    // frames every page's widget areas from it) and the regen loop (`ServeEngine`), which
+    // rebuilds it on a `Widget` change or a change to any data a placed widget reads — so a
+    // widget edit, or a new post in a Recent Posts widget, re-frames every page with NO page
+    // regeneration (widgets are live chrome, like menus).
+    let widgets = WidgetHandle::new(
+        load_widget_board(&store)
+            .await
+            .context("loading widget board")?,
+    );
+
     // 2. Build the owned subsystems over the ports.
     // Discover the installed public themes from the themes dir (on top of the always-present
     // built-in default) and build the page-chrome theme named by the live `appearance.theme`
@@ -212,7 +224,8 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_theme(theme.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
-        .with_taxonomies(taxonomies.clone());
+        .with_taxonomies(taxonomies.clone())
+        .with_widgets(widgets.clone());
     // Serve the built wasm island bundle at `/_fp/islands` (the page chrome emits
     // the matching mount points + boot script). Built by `cargo xtask build-islands`.
     // The same plugin host is the custom-block renderer AND the hook dispatcher
@@ -226,6 +239,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
         .with_taxonomies(taxonomies.clone())
+        .with_widgets(widgets.clone())
         .with_islands_dir(cfg.islands_dir.clone())
         .with_custom_renderer(plugins.clone())
         .with_hook_dispatcher(plugins.clone())

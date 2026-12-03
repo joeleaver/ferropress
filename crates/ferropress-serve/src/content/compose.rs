@@ -25,11 +25,7 @@ pub async fn render_preview(
     store: &Arc<dyn RhypeStore>,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     type_name: &'static str,
     obj: &Object,
 ) -> Resolved {
@@ -37,18 +33,7 @@ pub async fn render_preview(
     match cached_page_from_object(store, custom, RenderMode::Preview, type_name, obj).await {
         // A preview shows the real theme's nav (composed from the live menus + index), but no
         // item is ever "current": a draft has no public URL, so `current_path` is `None`.
-        Ok(page) => match compose_single(
-            theme,
-            settings,
-            authors,
-            menus,
-            index,
-            taxonomies,
-            &page,
-            false,
-            Some(&label),
-            None,
-        ) {
+        Ok(page) => match compose_single(theme, chrome, &page, false, Some(&label), None) {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -83,31 +68,27 @@ pub(super) fn status_label(obj: &Object) -> String {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compose_single(
     theme: &ThemeEngine,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     page: &CachedPage,
     is_home: bool,
     preview_status: Option<&str>,
     current_path: Option<&str>,
 ) -> Result<String, CoreError> {
-    let dateline = page
-        .published_at
-        .map(|ms| datefmt::format_datetime(ms, &settings.date_format, &settings.timezone));
+    let dateline = page.published_at.map(|ms| {
+        datefmt::format_datetime(ms, &chrome.settings.date_format, &chrome.settings.timezone)
+    });
 
     // Resolve the byline name LIVE from the author directory (posts only): the
     // envelope carries only the author id, so a `User` rename shows here on the next
     // request with no page regeneration. An unknown id (e.g. a legacy envelope with
     // no id, or an author since deleted) simply renders as no byline.
     let author = if page.is_post {
-        page.author_id.and_then(|id| authors.name(id))
+        page.author_id.and_then(|id| chrome.authors.name(id))
     } else {
         None
     };
 
-    let mut site = SiteCtx::from(settings);
+    let mut site = SiteCtx::from(chrome.settings);
     if preview_status.is_some() {
         // A preview is an authenticated view of unpublished (or not-yet-live) content:
         // keep it out of every index no matter what the site setting says.
@@ -115,20 +96,23 @@ pub(super) fn compose_single(
     }
 
     let ctx = SingleCtx {
-        page_title: page_title(&page.title, settings),
+        page_title: page_title(&page.title, chrome.settings),
         page_description: meta_description(page),
         canonical: page.seo.as_ref().and_then(|s| s.canonical_url.as_deref()),
         site,
         is_home,
         preview_status,
-        nav: menus.compose(index, taxonomies, current_path),
+        nav: chrome
+            .menus
+            .compose(chrome.index, chrome.taxonomies, current_path),
+        widgets: chrome.widget_areas(),
         title: &page.title,
         dateline,
         kicker: None,
         author,
         author_initials: author.map(initials).unwrap_or_default(),
         featured_image: page.featured_image.as_deref(),
-        terms: resolve_chips(taxonomies, &page.term_ids),
+        terms: resolve_chips(chrome.taxonomies, &page.term_ids),
         body: &page.body,
     };
 
@@ -152,20 +136,14 @@ pub(super) async fn front_page(
     store: &Arc<dyn RhypeStore>,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     page: usize,
 ) -> Resolved {
-    match build_front(store, custom, settings, page).await {
-        Ok(Some(front)) => {
-            match compose_front(theme, settings, authors, menus, index, taxonomies, &front) {
-                Ok(html) => Resolved::Found(html),
-                Err(e) => Resolved::Error(e),
-            }
-        }
+    match build_front(store, custom, chrome.settings, page).await {
+        Ok(Some(front)) => match compose_front(theme, chrome, &front) {
+            Ok(html) => Resolved::Found(html),
+            Err(e) => Resolved::Error(e),
+        },
         Ok(None) => Resolved::NotFound,
         Err(e) => Resolved::Error(e),
     }
@@ -178,28 +156,13 @@ pub(super) async fn front_page(
 /// with no `/` regeneration, exactly as on the single-page path.
 pub(super) fn compose_front(
     theme: &ThemeEngine,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     front: &CachedFront,
 ) -> Result<String, CoreError> {
     match front {
         // A static front never paginates (page is always 1), so its own path (the site root)
         // is always current.
-        CachedFront::Static(page) => compose_single(
-            theme,
-            settings,
-            authors,
-            menus,
-            index,
-            taxonomies,
-            page,
-            true,
-            None,
-            Some("/"),
-        ),
+        CachedFront::Static(page) => compose_single(theme, chrome, page, true, None, Some("/")),
         CachedFront::Galley { rows, total, page } => {
             let posts: Vec<PostSummary> = rows
                 .iter()
@@ -208,13 +171,17 @@ pub(super) fn compose_front(
                     url: p.url.clone(),
                     excerpt: p.excerpt.clone(),
                     dateline: p.published_at.map(|ms| {
-                        datefmt::format_datetime(ms, &settings.date_format, &settings.timezone)
+                        datefmt::format_datetime(
+                            ms,
+                            &chrome.settings.date_format,
+                            &chrome.settings.timezone,
+                        )
                     }),
                     author: p
                         .author_id
-                        .and_then(|id| authors.name(id))
+                        .and_then(|id| chrome.authors.name(id))
                         .map(str::to_owned),
-                    terms: resolve_chips(taxonomies, &p.term_ids),
+                    terms: resolve_chips(chrome.taxonomies, &p.term_ids),
                 })
                 .collect();
 
@@ -225,33 +192,40 @@ pub(super) fn compose_front(
                 "/".to_owned()
             };
             let page_title = if *page > 1 {
-                format!("{} — Page {page}", settings.title_or_default())
+                format!("{} — Page {page}", chrome.settings.title_or_default())
             } else {
-                settings.title_or_default().to_owned()
+                chrome.settings.title_or_default().to_owned()
             };
             // Self-URL canonical on page 2+ (never point at page 1); page 1 keeps the plain
             // galley's existing "no canonical of its own" behavior.
-            let canonical = (*page > 1)
-                .then(|| format!("{}{current_path}", settings.url.trim_end_matches('/')));
-            let pager = build_pager(*page, *total, settings.posts_per_page, "/", |n| {
+            let canonical = (*page > 1).then(|| {
+                format!(
+                    "{}{current_path}",
+                    chrome.settings.url.trim_end_matches('/')
+                )
+            });
+            let pager = build_pager(*page, *total, chrome.settings.posts_per_page, "/", |n| {
                 format!("/page/{n}")
             });
 
             let ctx = HomeCtx {
                 page_title,
-                page_description: if settings.tagline.is_empty() {
+                page_description: if chrome.settings.tagline.is_empty() {
                     None
                 } else {
-                    Some(settings.tagline.clone())
+                    Some(chrome.settings.tagline.clone())
                 },
                 canonical,
-                site: SiteCtx::from(settings),
+                site: SiteCtx::from(chrome.settings),
                 // Only the ACTUAL site root counts as home for the theme's own fallback
                 // "Front page" link (which points at "/") — matches the EXACT-match discipline
                 // aria_current already uses everywhere else.
                 is_home: *page == 1,
                 preview_status: None,
-                nav: menus.compose(index, taxonomies, Some(&current_path)),
+                nav: chrome
+                    .menus
+                    .compose(chrome.index, chrome.taxonomies, Some(&current_path)),
+                widgets: chrome.widget_areas(),
                 archive: None,
                 pager,
                 posts,
@@ -278,14 +252,10 @@ pub(super) fn compose_front(
 /// up on the very next request.
 pub(super) fn compose_archive(
     theme: &ThemeEngine,
-    settings: &SiteSettings,
-    authors: &AuthorDirectory,
-    menus: &MenuSet,
-    index: &ContentIndex,
-    taxonomies: &TaxonomySet,
+    chrome: &Chrome<'_>,
     archive: &CachedTermArchive,
 ) -> Result<String, CoreError> {
-    let entry = taxonomies.term(archive.term_id);
+    let entry = chrome.taxonomies.term(archive.term_id);
     let name = entry.map(|e| e.name.clone()).unwrap_or_default();
     let description = entry.and_then(|e| {
         if e.description.trim().is_empty() {
@@ -298,7 +268,7 @@ pub(super) fn compose_archive(
     // are built from. `None` only in the narrow degrade window (see the doc comment above);
     // every page then falls back to no current-path match and no canonical, still a safe
     // (if unideal) render rather than a panic or an error.
-    let base_href = taxonomies.archive_href(archive.term_id);
+    let base_href = chrome.taxonomies.archive_href(archive.term_id);
 
     // This page's own path (EXACT-match aria_current: page 2+ is not current at the base href).
     let current_path = base_href.as_ref().map(|h| {
@@ -308,19 +278,19 @@ pub(super) fn compose_archive(
             h.clone()
         }
     });
-    let mut page_title = page_title(&name, settings);
+    let mut page_title = page_title(&name, chrome.settings);
     if archive.page > 1 {
         page_title = format!("{page_title} — Page {}", archive.page);
     }
     // Self-URL canonical (never point at page 1) once there IS a current path to point at.
     let canonical = current_path
         .as_deref()
-        .map(|p| format!("{}{p}", settings.url.trim_end_matches('/')));
+        .map(|p| format!("{}{p}", chrome.settings.url.trim_end_matches('/')));
     let pager = base_href.as_deref().and_then(|base| {
         build_pager(
             archive.page,
             archive.total,
-            settings.posts_per_page,
+            chrome.settings.posts_per_page,
             base,
             |n| format!("{base}/page/{n}"),
         )
@@ -333,14 +303,18 @@ pub(super) fn compose_archive(
             title: p.title.clone(),
             url: p.url.clone(),
             excerpt: p.excerpt.clone(),
-            dateline: p
-                .published_at
-                .map(|ms| datefmt::format_datetime(ms, &settings.date_format, &settings.timezone)),
+            dateline: p.published_at.map(|ms| {
+                datefmt::format_datetime(
+                    ms,
+                    &chrome.settings.date_format,
+                    &chrome.settings.timezone,
+                )
+            }),
             author: p
                 .author_id
-                .and_then(|id| authors.name(id))
+                .and_then(|id| chrome.authors.name(id))
                 .map(str::to_owned),
-            terms: resolve_chips(taxonomies, &p.term_ids),
+            terms: resolve_chips(chrome.taxonomies, &p.term_ids),
         })
         .collect();
 
@@ -348,10 +322,13 @@ pub(super) fn compose_archive(
         page_title,
         page_description: description.clone(),
         canonical,
-        site: SiteCtx::from(settings),
+        site: SiteCtx::from(chrome.settings),
         is_home: false,
         preview_status: None,
-        nav: menus.compose(index, taxonomies, current_path.as_deref()),
+        nav: chrome
+            .menus
+            .compose(chrome.index, chrome.taxonomies, current_path.as_deref()),
+        widgets: chrome.widget_areas(),
         archive: Some(ArchiveCtx {
             name,
             description,

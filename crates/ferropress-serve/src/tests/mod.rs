@@ -270,6 +270,8 @@ mod preview_and_bylines;
 mod settings_theme;
 mod term_archives;
 mod terms;
+mod widgets;
+mod widgets_live;
 
 // Fixtures defined beside the tests that introduced them, shared with the other test modules.
 use self::hook_bridge::change_of;

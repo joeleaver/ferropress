@@ -1,6 +1,7 @@
 //! The permalink prerender cache: read-through, hits, regen write-through and plugin evictions.
 
 use super::*;
+use crate::{Chrome, WidgetBoard};
 
 /// On a cache MISS, `serve_path` renders the published post AND populates the
 /// cache (read-through / write-on-miss): afterwards the cache holds the rendered
@@ -26,11 +27,14 @@ async fn serve_path_read_through_populates_cache() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -102,11 +106,14 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
         &PrerenderCache::new(Arc::clone(&blobs)).begin_render(),
         &theme,
         &NoCustomBlocks,
-        &SiteSettings::defaults(),
-        &AuthorDirectory::default(),
-        &crate::MenuSet::default(),
-        &crate::ContentIndex::default(),
-        &crate::TaxonomySet::default(),
+        &Chrome {
+            settings: &SiteSettings::defaults(),
+            authors: &AuthorDirectory::default(),
+            menus: &crate::MenuSet::default(),
+            index: &crate::ContentIndex::default(),
+            taxonomies: &crate::TaxonomySet::default(),
+            widgets: &WidgetBoard::default(),
+        },
         &path,
     )
     .await
@@ -163,11 +170,14 @@ async fn each_post_change_replaces_or_evicts_the_stale_permalink() {
             &engine_ref.prerender_cache().begin_render(),
             theme_ref,
             &NoCustomBlocks,
-            &SiteSettings::defaults(),
-            &AuthorDirectory::default(),
-            &crate::MenuSet::default(),
-            &crate::ContentIndex::default(),
-            &crate::TaxonomySet::default(),
+            &Chrome {
+                settings: &SiteSettings::defaults(),
+                authors: &AuthorDirectory::default(),
+                menus: &crate::MenuSet::default(),
+                index: &crate::ContentIndex::default(),
+                taxonomies: &crate::TaxonomySet::default(),
+                widgets: &WidgetBoard::default(),
+            },
             path_ref,
         )
         .await
