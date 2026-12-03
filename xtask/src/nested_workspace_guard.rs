@@ -47,12 +47,21 @@ fn excluded_crates(root: &Path) -> Result<Vec<PathBuf>> {
 /// Copy every tracked or not-yet-committed (but not ignored) file of the repo.
 fn copy_tree(root: &Path, dest: &Path) -> Result<()> {
     let out = Command::new("git")
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        .args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])
         .current_dir(root)
         .output()
         .context("running git ls-files")?;
     if !out.status.success() {
-        bail!("git ls-files failed: {}", String::from_utf8_lossy(&out.stderr));
+        bail!(
+            "git ls-files failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     for rel in out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let rel = Path::new(std::str::from_utf8(rel)?);
