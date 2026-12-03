@@ -144,6 +144,9 @@ html-escape = "0.2"
 # crate's `Url` at its root, so no separate `url` dep is needed for the
 # iframe-src https-only scheme check.
 ammonia = "4"
+# Percent-decoding of redirect paths (ferropress-core's `redirects`): a request path
+# arrives encoded (`/caf%C3%A9`) while paths are stored decoded, as slugs are.
+percent-encoding = "2"
 
 # --- Media -------------------------------------------------------------------
 # Header-only image sniffing: validates an upload really is a known image and

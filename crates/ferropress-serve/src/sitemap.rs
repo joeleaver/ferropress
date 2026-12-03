@@ -43,8 +43,9 @@ use time::format_description::well_known::Rfc3339;
 use crate::cache::RenderTicket;
 use crate::content::{is_published, sort_newest_first, str_field};
 use crate::datefmt;
-use crate::site_url::{abs_url, encode_path, resolve_base, xml_escape};
+use crate::site_url::{abs_url, resolve_base, xml_escape};
 use crate::taxonomies::TaxonomySet;
+use ferropress_core::encode_path;
 
 /// The most URLs one sitemap file may list (sitemaps.org protocol limit).
 pub const SITEMAP_MAX_URLS: usize = 50_000;
