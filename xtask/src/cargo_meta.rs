@@ -13,7 +13,9 @@ use serde::Deserialize;
 pub struct Metadata {
     pub packages: Vec<Package>,
     pub target_directory: PathBuf,
-    /// The workspace cargo resolved for the manifest (itself, for a standalone crate).
+    /// The workspace cargo resolved for the manifest (itself, for a standalone crate). Read by the
+    /// nested-checkout guard test only.
+    #[cfg(test)]
     pub workspace_root: PathBuf,
 }
 
