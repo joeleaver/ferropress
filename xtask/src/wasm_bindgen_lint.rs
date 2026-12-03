@@ -5,8 +5,8 @@
 //! `ferropress-islands` / `ferropress-admin` / `ferropress-editor-bridge` crates). If
 //! they drift apart a consumer building both wasm bundles needs two CLI installs. This
 //! lint fails unless every tracked `Cargo.lock` that locks `wasm-bindgen` agrees on one
-//! version, and every CLI pin in the CI workflow (`wasm-bindgen@<version>`) is that
-//! same version.
+//! version (and holds only one), and every CLI pin in every tracked GitHub workflow is
+//! that same version.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,75 +14,101 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-/// The CI workflow whose `wasm-bindgen@<version>` install pins are checked.
-const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
+/// A CLI pin: (workflow file, 1-based line, version).
+pub type Pin = (String, usize, String);
 
-/// The locked `wasm-bindgen` version in a `Cargo.lock`, if it locks one. (Only the
-/// crate itself is matched, not `wasm-bindgen-futures` / `-macro` / `-shared`.)
-pub fn locked_version(lock: &str) -> Option<String> {
+/// The locked `wasm-bindgen` versions in a `Cargo.lock`: every entry, so two versions
+/// in one lock (itself drift) are visible. Only the crate itself is matched, not
+/// `wasm-bindgen-futures` / `-macro` / `-shared`.
+pub fn locked_versions(lock: &str) -> Vec<String> {
+    let mut found = Vec::new();
     let mut lines = lock.lines();
     while let Some(line) = lines.next() {
-        if line == "name = \"wasm-bindgen\"" {
-            let version = lines.next()?.strip_prefix("version = \"")?;
-            return Some(version.strip_suffix('"')?.to_string());
+        if line == "name = \"wasm-bindgen\""
+            && let Some(v) = lines
+                .next()
+                .and_then(|l| l.strip_prefix("version = \""))
+                .and_then(|l| l.strip_suffix('"'))
+        {
+            found.push(v.to_string());
         }
     }
-    None
+    found
 }
 
-/// Every `wasm-bindgen@<version>` pin in a workflow file, with its 1-based line.
+/// The leading `0.2.126`-style version token of `s`.
+fn version_token(s: &str) -> &str {
+    let end = s
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(s.len());
+    &s[..end]
+}
+
+/// Every wasm-bindgen CLI version pin in a workflow file, with its 1-based line:
+/// `wasm-bindgen@X`, `wasm-bindgen-cli@X`, and a `--version X` / `--version=X` on a line
+/// that names `wasm-bindgen-cli` (e.g. `cargo install`). Comment lines are skipped.
 pub fn cli_pins(workflow: &str) -> Vec<(usize, String)> {
     let mut pins = Vec::new();
     for (i, line) in workflow.lines().enumerate() {
         if line.trim_start().starts_with('#') {
             continue;
         }
-        let mut rest = line;
-        while let Some(at) = rest.find("wasm-bindgen@") {
-            let after = &rest[at + "wasm-bindgen@".len()..];
-            let end = after
-                .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-                .unwrap_or(after.len());
-            pins.push((i + 1, after[..end].to_string()));
-            rest = &after[end..];
+        for marker in ["wasm-bindgen@", "wasm-bindgen-cli@"] {
+            let mut rest = line;
+            while let Some(at) = rest.find(marker) {
+                let after = &rest[at + marker.len()..];
+                let v = version_token(after);
+                pins.push((i + 1, v.to_string()));
+                rest = &after[v.len()..];
+            }
+        }
+        if line.contains("wasm-bindgen-cli") {
+            let mut rest = line;
+            while let Some(at) = rest.find("--version") {
+                let after = &rest[at + "--version".len()..];
+                let after = after.trim_start_matches([' ', '=']);
+                let v = version_token(after);
+                pins.push((i + 1, v.to_string()));
+                rest = after;
+            }
         }
     }
     pins
 }
 
-/// Problems with a set of (source, version) pairs: empty when they all agree and at
-/// least one lockfile and one CLI pin exist (so the lint can't pass vacuously).
-pub fn disagreements(locks: &BTreeMap<String, String>, pins: &[(usize, String)]) -> Vec<String> {
+/// Problems with a set of lockfile and CLI-pin versions: empty when they all agree and
+/// at least one lockfile and one CLI pin exist (so the lint can't pass vacuously).
+pub fn disagreements(locks: &BTreeMap<String, Vec<String>>, pins: &[Pin]) -> Vec<String> {
     let mut problems = Vec::new();
     if locks.is_empty() {
         problems.push("no tracked Cargo.lock locks wasm-bindgen".to_string());
     }
     if pins.is_empty() {
-        problems.push(format!(
-            "{CI_WORKFLOW} has no `wasm-bindgen@<version>` CLI pin"
-        ));
+        problems.push("no workflow has a wasm-bindgen CLI version pin".to_string());
     }
-    let mut all: Vec<(String, &str)> = locks
-        .iter()
-        .map(|(f, v)| (format!("{f} (locked)"), v.as_str()))
-        .collect();
-    all.extend(
-        pins.iter()
-            .map(|(line, v)| (format!("{CI_WORKFLOW}:{line} (CLI pin)"), v.as_str())),
-    );
+    let mut all: Vec<(String, &str)> = Vec::new();
+    for (f, vs) in locks {
+        for v in vs {
+            all.push((format!("{f} (locked)"), v.as_str()));
+        }
+    }
+    for (f, line, v) in pins {
+        all.push((format!("{f}:{line} (CLI pin)"), v.as_str()));
+    }
     if let Some((_, first)) = all.first().cloned() {
         for (src, v) in &all {
             if *v != first {
-                problems.push(format!("{src} is {v}, expected {first}"));
+                problems.push(format!("{src} is {v:?}, expected {first:?}"));
             }
         }
     }
     problems
 }
 
-pub fn run(root: &Path) -> Result<()> {
+fn git_ls_files(root: &Path, patterns: &[&str]) -> Result<Vec<String>> {
     let output = Command::new("git")
-        .args(["ls-files", "*Cargo.lock"])
+        .arg("ls-files")
+        .args(patterns)
         .current_dir(root)
         .output()
         .context("failed to run `git ls-files`")?;
@@ -92,24 +118,43 @@ pub fn run(root: &Path) -> Result<()> {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect())
+}
+
+pub fn run(root: &Path) -> Result<()> {
     let mut locks = BTreeMap::new();
-    for rel in String::from_utf8_lossy(&output.stdout).lines() {
-        let text = std::fs::read_to_string(root.join(rel))
+    for rel in git_ls_files(root, &["*Cargo.lock"])? {
+        let text = std::fs::read_to_string(root.join(&rel))
             .with_context(|| format!("failed to read {rel}"))?;
-        if let Some(v) = locked_version(&text) {
-            locks.insert(rel.to_string(), v);
+        let versions = locked_versions(&text);
+        if !versions.is_empty() {
+            locks.insert(rel, versions);
         }
     }
-    let workflow = std::fs::read_to_string(root.join(CI_WORKFLOW))
-        .with_context(|| format!("failed to read {CI_WORKFLOW}"))?;
-    let pins = cli_pins(&workflow);
+    let workflows = git_ls_files(
+        root,
+        &[".github/workflows/*.yml", ".github/workflows/*.yaml"],
+    )?;
+    let mut pins: Vec<Pin> = Vec::new();
+    for rel in &workflows {
+        let text = std::fs::read_to_string(root.join(rel))
+            .with_context(|| format!("failed to read {rel}"))?;
+        for (line, v) in cli_pins(&text) {
+            pins.push((rel.clone(), line, v));
+        }
+    }
 
     let problems = disagreements(&locks, &pins);
     if problems.is_empty() {
         println!(
-            "wasm-bindgen-version lint: OK ({} lockfile(s) and {} CLI pin(s) all agree)",
+            "wasm-bindgen-version lint: OK ({} lockfile(s) and {} CLI pin(s) in {} workflow(s) \
+             all agree)",
             locks.len(),
-            pins.len()
+            pins.len(),
+            workflows.len()
         );
         Ok(())
     } else {
@@ -130,11 +175,33 @@ mod tests {
     const LOCK: &str = "[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.126\"\n\n\
         [[package]]\nname = \"wasm-bindgen-futures\"\nversion = \"0.4.76\"\n";
 
+    fn pin(file: &str, line: usize, v: &str) -> Pin {
+        (file.to_string(), line, v.to_string())
+    }
+
+    fn locks(pairs: &[(&str, &str)]) -> BTreeMap<String, Vec<String>> {
+        pairs
+            .iter()
+            .map(|(f, v)| (f.to_string(), vec![v.to_string()]))
+            .collect()
+    }
+
     #[test]
     fn reads_only_the_wasm_bindgen_crate_itself() {
-        assert_eq!(locked_version(LOCK).as_deref(), Some("0.2.126"));
+        assert_eq!(locked_versions(LOCK), vec!["0.2.126"]);
         let futures_only = "[[package]]\nname = \"wasm-bindgen-futures\"\nversion = \"0.4.76\"\n";
-        assert_eq!(locked_version(futures_only), None);
+        assert!(locked_versions(futures_only).is_empty());
+    }
+
+    #[test]
+    fn two_versions_in_one_lock_is_drift() {
+        let two = "[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.125\"\n\n\
+            [[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.126\"\n";
+        assert_eq!(locked_versions(two), vec!["0.2.125", "0.2.126"]);
+        let locks: BTreeMap<_, _> = [("a".to_string(), locked_versions(two))].into();
+        let d = disagreements(&locks, &[pin("ci.yml", 1, "0.2.125")]);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].starts_with("a "));
     }
 
     #[test]
@@ -143,27 +210,50 @@ mod tests {
         assert_eq!(cli_pins(wf), vec![(2, "0.2.126".to_string())]);
     }
 
-    fn locks(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(f, v)| (f.to_string(), v.to_string()))
-            .collect()
+    #[test]
+    fn matches_every_pin_syntax() {
+        let wf = "tool: wasm-bindgen-cli@0.2.1\n\
+                  run: cargo install wasm-bindgen-cli --version 0.2.2\n\
+                  run: cargo install --version=0.2.3 wasm-bindgen-cli\n\
+                  run: cargo install wasm-bindgen-cli --locked --version=0.2.4 --force\n\
+                  run: cargo install cargo-nextest --version 0.9.1\n";
+        let got: Vec<_> = cli_pins(wf).into_iter().collect();
+        assert_eq!(
+            got,
+            vec![
+                (1, "0.2.1".to_string()),
+                (2, "0.2.2".to_string()),
+                (3, "0.2.3".to_string()),
+                (4, "0.2.4".to_string()),
+            ]
+        );
     }
 
     #[test]
     fn agreement_passes_and_each_kind_of_drift_fails() {
-        let pin = [(10, "0.2.126".to_string())];
-        assert!(disagreements(&locks(&[("a", "0.2.126"), ("b", "0.2.126")]), &pin).is_empty());
+        let p = [pin("ci.yml", 10, "0.2.126")];
+        assert!(disagreements(&locks(&[("a", "0.2.126"), ("b", "0.2.126")]), &p).is_empty());
         // Lockfile drift.
-        let p = disagreements(&locks(&[("a", "0.2.126"), ("b", "0.2.125")]), &pin);
-        assert_eq!(p.len(), 1);
-        assert!(p[0].starts_with("b "));
+        let d = disagreements(&locks(&[("a", "0.2.126"), ("b", "0.2.125")]), &p);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].starts_with("b "));
         // CLI pin drift.
-        let p = disagreements(&locks(&[("a", "0.2.126")]), &[(10, "0.2.125".to_string())]);
-        assert_eq!(p.len(), 1);
-        assert!(p[0].contains("ci.yml:10"));
+        let d = disagreements(&locks(&[("a", "0.2.126")]), &[pin("ci.yml", 10, "0.2.125")]);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].contains("ci.yml:10"));
         // Never passes vacuously.
-        assert!(!disagreements(&locks(&[]), &pin).is_empty());
+        assert!(!disagreements(&locks(&[]), &p).is_empty());
         assert!(!disagreements(&locks(&[("a", "0.2.126")]), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_pin_in_any_workflow_file_is_checked() {
+        let pins = [
+            pin(".github/workflows/ci.yml", 3, "0.2.126"),
+            pin(".github/workflows/release.yaml", 7, "0.2.125"),
+        ];
+        let d = disagreements(&locks(&[("a", "0.2.126")]), &pins);
+        assert_eq!(d.len(), 1);
+        assert!(d[0].contains("release.yaml:7"));
     }
 }
