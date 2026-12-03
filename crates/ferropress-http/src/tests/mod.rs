@@ -312,4 +312,5 @@ mod media_serving;
 mod plugins;
 mod publish_flow;
 mod redirects;
+mod scheduled_publish;
 mod serve_loop;

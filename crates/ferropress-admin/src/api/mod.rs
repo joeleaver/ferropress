@@ -45,10 +45,13 @@ pub struct UserDto {
     pub role: String,
 }
 
-/// `{ user }` — the login / `me` response envelope.
+/// `{ user, timezone }` — the login / `me` response envelope.
 #[derive(Deserialize)]
-struct SessionResponse {
-    user: UserDto,
+pub struct Session {
+    pub user: UserDto,
+    /// The site time zone publish dates are shown and chosen in (`UTC` when unset).
+    #[serde(default)]
+    pub timezone: String,
 }
 
 /// A post's featured image: the Media `id` (echoed back on save to set the relation)
@@ -79,8 +82,8 @@ struct ErrorBody {
 /// Outcome of the boot `me` check / a `login`, distinguishing "not signed in" (401)
 /// from a real error so the SPA can route to the login view rather than an error.
 pub enum Auth {
-    /// Signed in as this user.
-    User(UserDto),
+    /// Signed in: the user, and the site time zone.
+    User(Session),
     /// 401 — no / invalid session (show the login view).
     Anonymous,
     /// A network or unexpected server error (message for the console/UI).
@@ -95,8 +98,8 @@ pub async fn me() -> Auth {
         .send()
         .await
     {
-        Ok(resp) if resp.ok() => match resp.json::<SessionResponse>().await {
-            Ok(s) => Auth::User(s.user),
+        Ok(resp) if resp.ok() => match resp.json::<Session>().await {
+            Ok(s) => Auth::User(s),
             Err(e) => Auth::Error(e.to_string()),
         },
         Ok(resp) if resp.status() == 401 => Auth::Anonymous,
@@ -117,8 +120,8 @@ pub async fn login(username: &str, password: &str) -> Auth {
         Err(e) => return Auth::Error(e.to_string()),
     };
     match req.send().await {
-        Ok(resp) if resp.ok() => match resp.json::<SessionResponse>().await {
-            Ok(s) => Auth::User(s.user),
+        Ok(resp) if resp.ok() => match resp.json::<Session>().await {
+            Ok(s) => Auth::User(s),
             Err(e) => Auth::Error(e.to_string()),
         },
         Ok(resp) if resp.status() == 401 => Auth::Anonymous,
@@ -276,6 +279,12 @@ async fn error_message(resp: Response) -> String {
 }
 
 // ── display helpers ──────────────────────────────────────────────────────────────
+
+/// A save's `publish_date` field, three-way like the server's: `None` leaves it out
+/// of the body (keep the stored date), `Some(None)` sends `null` ("Publish
+/// immediately": no chosen date), and `Some(Some(local))` sends that wall-clock in
+/// the site's time zone (`YYYY-MM-DDTHH:MM[:SS]`).
+pub type DateSend = Option<Option<String>>;
 
 /// The author-facing statuses, in ladder order: `(api value, label)`. Excludes
 /// `trashed` (the API already hides trashed posts from the list).

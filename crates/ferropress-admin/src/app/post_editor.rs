@@ -6,10 +6,11 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::editor_fields::EditorField;
 use super::editor_send::{
-    flash_saved, load_document, open_preview_tab, preview_failed, read_sheet, rejection_or_login,
-    seed_common, settle_slug, show_editor, show_rejection, show_server_rejection, slug_to_send,
-    start_blank, start_sending, steer_preview,
+    Common, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
+    rejection_or_login, seed_common, settle_slug, show_editor, show_rejection,
+    show_server_rejection, slug_to_send, start_blank, start_sending, steer_preview,
 };
+use super::publish_date::{self, DateSaved, DateSent};
 use super::{
     EditorCtx, StagedTag, api, commit_buffers_for_save, invalidate_vocab, load_vocab,
     mark_rejected_staged_tag, missing_term_id, multiple_cap_message, reseed_terms, seed_terms,
@@ -47,11 +48,15 @@ pub(super) fn open_post(id: u64, ectx: EditorCtx) {
                 // the old terms, or vice versa (B5's atomic-seed requirement).
                 seed_common(
                     ectx,
-                    detail.id,
-                    detail.title,
-                    detail.slug,
-                    detail.status,
-                    detail.featured_media,
+                    Common {
+                        id: detail.id,
+                        title: detail.title,
+                        slug: detail.slug,
+                        status: detail.status,
+                        featured: detail.featured_media,
+                        publish_date: detail.publish_date,
+                        timezone: detail.timezone,
+                    },
                 );
                 seed_terms(terms, &detail.terms);
                 load_document(ectx, &detail.block_tree, "post");
@@ -83,6 +88,8 @@ struct PostSend {
     /// changed meanwhile.
     raw_slug: String,
     request: api::SaveRequest,
+    /// The publish date and status it sent, to show what the server stored.
+    date: DateSent,
     /// The staged inline tags sent as `new_terms`, for the B6 reseed.
     sent_staged: Vec<StagedTag>,
     /// The document this send belongs to (`editor_session`) and the assignment
@@ -98,6 +105,7 @@ struct PostSaved {
     id: u64,
     slug: String,
     terms: Vec<api::TermRefDto>,
+    date: DateSaved,
 }
 
 /// Read a post send from the editor, or show why it can't go (another send in
@@ -117,6 +125,13 @@ fn begin_post_send(ectx: EditorCtx) -> Option<PostSend> {
         show_rejection(ectx, Some(EditorField::Terms), msg);
         return None;
     }
+    let date = match publish_date::begin(ectx) {
+        Ok(date) => date,
+        Err(msg) => {
+            show_rejection(ectx, Some(EditorField::PublishDate), msg);
+            return None;
+        }
+    };
     let (raw_slug, slug) = slug_to_send(ectx);
     // SF1 dirty-send: only send a `terms` field when the live selection actually
     // differs from the last-known-persisted snapshot — an untouched panel must
@@ -144,7 +159,9 @@ fn begin_post_send(ectx: EditorCtx) -> Option<PostSend> {
             featured_media: ectx.featured.get().map(|f| f.id),
             terms: terms_arg,
             new_terms,
+            publish_date: date.field.clone(),
         },
+        date,
         sent_staged,
         save_gen: ectx.editor_session.get(),
         terms_gen: terms.terms_gen.get(),
@@ -161,6 +178,11 @@ async fn persist_post(
             id: r.id,
             slug: r.slug,
             terms: r.terms,
+            date: DateSaved {
+                status: r.status,
+                publish_date: r.publish_date,
+                timezone: r.timezone,
+            },
         }),
         None => api::create_post(&api::CreateRequest {
             title: req.title,
@@ -170,12 +192,18 @@ async fn persist_post(
             featured_media: req.featured_media,
             terms: req.terms,
             new_terms: req.new_terms,
+            publish_date: req.publish_date,
         })
         .await
         .map(|r| PostSaved {
             id: r.id,
             slug: r.slug,
             terms: r.terms,
+            date: DateSaved {
+                status: r.status,
+                publish_date: r.publish_date,
+                timezone: r.timezone,
+            },
         }),
     }
 }
@@ -198,6 +226,7 @@ async fn send_post(ectx: EditorCtx, send: PostSend) -> Result<Option<u64>, Optio
                 ectx.current_id.set(Some(saved.id));
             }
             settle_slug(ectx, &send.raw_slug, saved.slug, &status);
+            publish_date::settle(ectx, &send.date, saved.date);
             reseed_terms(ectx.terms, terms_gen_moved, &send.sent_staged, &saved.terms);
             Ok(Some(saved.id))
         }

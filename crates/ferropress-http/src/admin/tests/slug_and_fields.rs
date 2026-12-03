@@ -304,9 +304,9 @@ async fn post_save_errors_name_the_failing_field() {
         StatusCode::BAD_REQUEST,
         "status",
     );
-    // An illegal transition (published → scheduled) is the status's fault too.
+    // An illegal transition (published → pending) is the status's fault too.
     assert_field(
-        save(serde_json::json!({"title": "t", "slug": "mine", "status": "scheduled", "block_tree": tree})).await,
+        save(serde_json::json!({"title": "t", "slug": "mine", "status": "pending", "block_tree": tree})).await,
         StatusCode::BAD_REQUEST,
         "status",
     );

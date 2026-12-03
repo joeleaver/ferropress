@@ -40,6 +40,7 @@ mod new_menu;
 mod page_editor;
 mod post_editor;
 mod profile;
+mod publish_date;
 mod select_options;
 mod tag_keys;
 mod term_form;
@@ -59,6 +60,7 @@ use new_menu::new_menu_button;
 use page_editor::{PageMeta, new_page, open_page, preview_page, save_page};
 use post_editor::{new_post, open_post, preview_post, save_post};
 use profile::{ProfileScreen, profile_view};
+use publish_date::{PublishDate, publish_date_field, save_label_now};
 use tag_keys::{StagedOrAssigned, tag_buffer_blur, tag_buffer_key};
 use term_form::{TERM_SLUG_FIELD_ID, term_fields};
 use terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_label, terms_list};
@@ -142,6 +144,9 @@ struct AuthCtx {
     /// to the next session (and the nav would lose its taxonomy entries).
     vocab_load: Signal<VocabLoad>,
     vocab_gen: Signal<u64>,
+    /// The site time zone publish dates are shown and chosen in (from the session,
+    /// refreshed by every loaded or saved entry); see [`publish_date`].
+    site_timezone: Signal<String>,
 }
 
 impl AuthCtx {
@@ -416,6 +421,7 @@ impl Default for AuthCtx {
             vocab_hierarchical_terms: Signal::new(HashMap::new()),
             vocab_load: Signal::new(VocabLoad::default()),
             vocab_gen: Signal::new(0),
+            site_timezone: Signal::new(String::new()),
         }
     }
 }
@@ -713,6 +719,8 @@ struct EditorCtx {
     auth: AuthCtx,
     /// The media picker (Set featured image, Insert image).
     picker: Picker,
+    /// The publish date (backdating / scheduling).
+    publish: PublishDate,
 }
 
 #[component]
@@ -817,6 +825,7 @@ pub fn app() -> NodeHandle {
         vocab_hierarchical_terms,
         vocab_load,
         vocab_gen,
+        site_timezone: Signal::new(String::new()),
     };
 
     // The media picker (one modal for every "choose an image") and the Media screen.
@@ -868,6 +877,7 @@ pub fn app() -> NodeHandle {
         toast,
         auth,
         picker,
+        publish: PublishDate::new(),
     };
     // Taxonomy MANAGEMENT (View::Terms/TermEditor) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
@@ -922,8 +932,9 @@ pub fn app() -> NodeHandle {
     // Boot: pick login vs list from the session cookie (`GET /admin/api/me`).
     spawn_local(async move {
         match api::me().await {
-            api::Auth::User(user) => {
-                me_user.set(Some(user));
+            api::Auth::User(session) => {
+                me_user.set(Some(session.user));
+                auth.site_timezone.set(session.timezone);
                 // Boot/login always land on the Post galley (the module contract). Reset
                 // `kind` explicitly so a re-login within the same app instance — after the
                 // user had switched to Pages before a logout/session-expiry — doesn't render
@@ -1148,7 +1159,7 @@ pub fn app() -> NodeHandle {
                                     EntityKind::Post => save_post(editor_ctx),
                                     EntityKind::Page => save_page(editor_ctx, page_meta),
                                 },
-                                {move || if saving.get() { "Saving\u{2026}" } else { "Save" }}
+                                {move || if saving.get() { "Saving\u{2026}" } else { save_label_now(editor_ctx) }}
                             }
                         }
                     }
@@ -1156,6 +1167,7 @@ pub fn app() -> NodeHandle {
                         div { class: "editor__meta",
                             {slug_field(__scope, editor_ctx)}
                             {status_field(__scope, editor_ctx)}
+                            {publish_date_field(__scope, editor_ctx)}
                             {featured_field(__scope, editor_ctx)}
                             // ── Page-only hierarchy meta (hidden while editing a Post) ──
                             if matches!(kind.get(), EntityKind::Page) {

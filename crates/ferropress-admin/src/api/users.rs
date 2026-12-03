@@ -11,8 +11,7 @@ use web_sys::RequestCredentials;
 use gloo_net::http::{Request, RequestBuilder};
 
 use super::{
-    ApiError, NETWORK_ERROR, SaveError, SessionResponse, UserDto, classify, classify_save,
-    send_save,
+    ApiError, NETWORK_ERROR, SaveError, Session, UserDto, classify, classify_save, send_save,
 };
 
 /// The roles, highest first, as `(api value, label)`.
@@ -160,7 +159,7 @@ struct ProfileBody<'a> {
 
 /// `PUT /admin/api/profile` — your display name; returns your session user.
 pub async fn update_profile(display_name: &str) -> Result<UserDto, SaveError> {
-    send_save::<_, SessionResponse>(
+    send_save::<_, Session>(
         Request::put("/admin/api/profile"),
         &ProfileBody { display_name },
     )

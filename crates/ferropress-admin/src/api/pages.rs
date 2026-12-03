@@ -64,6 +64,13 @@ pub struct PageDetail {
     pub template: Option<String>,
     #[serde(default)]
     pub featured_media: Option<FeaturedMedia>,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`), or `None` when the entry has none.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// The site time zone `publish_date` is in.
+    #[serde(default)]
+    pub timezone: String,
 }
 
 /// `PUT /admin/api/pages/{id}` body. Same hierarchy fields as [`CreatePageRequest`];
@@ -82,6 +89,10 @@ pub struct SavePageRequest {
     pub menu_order: i32,
     /// The theme template value, or `None`/`""` for the default.
     pub template: Option<String>,
+    /// The publish date to set (see [`super::DateSend`]); left out of the body when
+    /// the author didn't touch the date, so the stored one is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_date: super::DateSend,
 }
 
 /// `POST /admin/api/pages` body — create a new page.
@@ -95,6 +106,10 @@ pub struct CreatePageRequest {
     pub parent: Option<u64>,
     pub menu_order: i32,
     pub template: Option<String>,
+    /// The publish date to set (see [`super::DateSend`]); left out of the body when
+    /// the author didn't touch the date, so the stored one is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_date: super::DateSend,
 }
 
 /// One theme page-template option from `GET /admin/api/templates`, for the editor's
@@ -168,8 +183,8 @@ pub async fn list_templates() -> Result<Vec<TemplateOption>, ApiError> {
         .map_err(|e| ApiError::Message(e.to_string()))
 }
 
-/// `{ id, slug }` from a successful page save or create (the rest of the response is
-/// ignored). Kept distinct from [`PostCreateResponse`](super::PostCreateResponse) — a
+/// `{ id, slug, status, publish_date, timezone }` from a successful page save or
+/// create (the rest of the response is ignored). Kept distinct from [`PostCreateResponse`](super::PostCreateResponse) — a
 /// page has no `terms`, so widening this shared shape with a defaulted `terms` field
 /// would let a page save silently deserialize into a post-shaped path.
 #[derive(Deserialize)]
@@ -179,4 +194,14 @@ pub struct PageSaved {
     /// sends an empty slug).
     #[serde(default)]
     pub slug: String,
+    /// The status stored: a publish dated in the future comes back `scheduled`.
+    #[serde(default)]
+    pub status: String,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`), or `None` when the entry has none.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// The site time zone `publish_date` is in.
+    #[serde(default)]
+    pub timezone: String,
 }

@@ -43,6 +43,8 @@ uuid = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# `ManualScheduler`: the scheduled-publish tests fire schedules by hand, never sleep.
+ferropress-serve = { workspace = true, features = ["test-support"] }
 # The end-to-end test drives the real router against a real embedded store +
 # local-FS blobs (proving store -> render -> theme -> http). Depending on
 # `ferropress-store-embedded` here pulls NO rhypedb edge into http's own

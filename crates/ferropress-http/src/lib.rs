@@ -32,8 +32,8 @@ use ferropress_core::store::RhypeStore;
 use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::{
-    AuthorsHandle, ContentIndexHandle, MenuHandle, PrerenderCache, RedirectHandle, Resolved,
-    SettingsHandle, TaxonomyHandle, ThemeHandle,
+    AuthorsHandle, Clock, ContentIndexHandle, MenuHandle, PrerenderCache, RedirectHandle, Resolved,
+    ScheduledPublisher, SettingsHandle, TaxonomyHandle, ThemeHandle,
 };
 
 pub mod admin;
@@ -179,6 +179,15 @@ pub struct AppState {
     /// leaf: never held together with any other lock here. The profile endpoints
     /// (a user editing only their own row) don't take it.
     pub user_lock: Arc<tokio::sync::Mutex<()>>,
+    /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
+    /// whether a chosen publish date is in the future (Scheduled). The system clock
+    /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
+    /// which shares the publisher's clock so both agree on what is due.
+    pub clock: Clock,
+    /// Publishes Scheduled posts/pages at their time. The admin save arms (or
+    /// disarms) an entry's schedule after storing it. `None` (e.g. tests that never
+    /// schedule) refuses a save that would schedule, since nothing would fire it.
+    pub publisher: Option<Arc<ScheduledPublisher>>,
 }
 
 impl AppState {
@@ -207,6 +216,8 @@ impl AppState {
             taxonomy_lock: Arc::new(tokio::sync::Mutex::new(())),
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
             user_lock: Arc::new(tokio::sync::Mutex::new(())),
+            clock: Clock::system(),
+            publisher: None,
         }
     }
 
@@ -303,6 +314,14 @@ impl AppState {
     /// policy). Without this, `/admin*` is not routed at all.
     pub fn with_admin(mut self, admin: AdminConfig) -> Self {
         self.admin = Some(admin);
+        self
+    }
+
+    /// Arm scheduled publishes through `publisher`, and take its clock as the
+    /// admin's "now".
+    pub fn with_scheduled_publisher(mut self, publisher: Arc<ScheduledPublisher>) -> Self {
+        self.clock = publisher.clock().clone();
+        self.publisher = Some(publisher);
         self
     }
 }

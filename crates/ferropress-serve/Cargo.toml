@@ -8,6 +8,11 @@ description = "Static-first hybrid orchestration: prerender cache + an increment
 [lints]
 workspace = true
 
+[features]
+# `scheduled::ManualScheduler`: a Scheduler whose one-shots fire only when a test
+# says so, for the scheduled-publish tests here and in ferropress-http.
+test-support = ["dep:async-trait"]
+
 [dependencies]
 ferropress-core = { workspace = true }
 # Render/theme are the page-production collaborators the regen loop calls into.
@@ -29,7 +34,8 @@ futures-util = { workspace = true }
 # Public-theme date formatting (site.date_format / site.timezone): stored dates
 # are epoch millis, formatted live at request time. `time` for the calendar math,
 # `time-tz` for DST-correct named-zone resolution.
-time = { workspace = true }
+# `macros` for the compile-time wall-clock format descriptions (`wallclock`).
+time = { workspace = true, features = ["macros"] }
 time-tz = { workspace = true }
 # The hook bridge builds each change's action-hook JSON payload; the page-cache
 # envelope + theme contexts derive Serialize/Deserialize.
@@ -44,6 +50,7 @@ parking_lot = { workspace = true }
 # Parses each on-disk theme's `theme.toml` manifest when the theme registry scans
 # the themes dir at boot (mirrors the plugin host's plugin.toml parsing).
 toml = { workspace = true }
+async-trait = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The cache + regen tests drive a REAL embedded store and local-FS blobs (no

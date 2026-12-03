@@ -7,6 +7,7 @@ use gloo_timers::future::TimeoutFuture;
 use rinch_editor_core::Schema;
 
 use super::editor_fields::{self, EditorField};
+use super::publish_date;
 use super::{EditorCtx, View, api, focus_field};
 
 /// An empty `BlockTree`: what a new entry starts from, and the fallback when a
@@ -46,6 +47,7 @@ pub(super) fn start_blank(ectx: EditorCtx) {
     ectx.slug_follows.set(true);
     ectx.status.set("draft".to_owned());
     ectx.featured.set(None);
+    ectx.publish.seed(None);
     ectx.current_id.set(None);
     let schema = Schema::starter_kit();
     if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
@@ -53,16 +55,30 @@ pub(super) fn start_blank(ectx: EditorCtx) {
     }
 }
 
+/// The fields every entry has, as an entry was loaded with them.
+pub(super) struct Common {
+    pub id: u64,
+    pub title: String,
+    pub slug: String,
+    pub status: String,
+    pub featured: Option<api::FeaturedMedia>,
+    /// The publish date, a site wall-clock, and the site zone it is in.
+    pub publish_date: Option<String>,
+    pub timezone: String,
+}
+
 /// Seed the fields every entry has from a loaded one; the slug follows the title
 /// only while the entry is unpublished and its slug is still the title's.
-pub(super) fn seed_common(
-    ectx: EditorCtx,
-    id: u64,
-    title: String,
-    slug: String,
-    status: String,
-    featured: Option<api::FeaturedMedia>,
-) {
+pub(super) fn seed_common(ectx: EditorCtx, loaded: Common) {
+    let Common {
+        id,
+        title,
+        slug,
+        status,
+        featured,
+        publish_date,
+        timezone,
+    } = loaded;
     ectx.invalid.set(None);
     ectx.slug_follows
         .set(editor_fields::follows_title(&status, &slug, &title));
@@ -70,6 +86,7 @@ pub(super) fn seed_common(
     ectx.slug.set(slug);
     ectx.status.set(status);
     ectx.featured.set(featured);
+    publish_date::seed_loaded(ectx, publish_date, timezone);
     ectx.current_id.set(Some(id));
 }
 

@@ -60,6 +60,9 @@ mod posts;
 /// The publish date: stamped on first publish, kept after, and what public listings order by.
 mod publish_date;
 
+/// The editable publish date: backdating, scheduling, validation and its role gate.
+mod publish_date_edit;
+
 /// Per-author ownership scoping (EditOwnContent / Publish* gating / author backfill).
 mod role_scoping;
 
