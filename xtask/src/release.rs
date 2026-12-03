@@ -1,0 +1,332 @@
+//! Release packaging: `dist` builds everything a self-host install needs and
+//! packs it into one versioned archive with its checksums, and
+//! `release-version-check` is the release workflow's tag guard.
+//!
+//! The archive (`ferropress-<version>-x86_64-linux.tar.gz`) unpacks to one
+//! top-level dir:
+//!
+//! ```text
+//! ferropress-<version>-x86_64-linux/
+//!   ferropress-server        the server binary
+//!   islands/                 public-site islands bundle   (--islands-dir)
+//!   admin/                   admin SPA bundle             (--admin-dir)
+//!   plugins/<name>/          reference plugins            (--plugins-dir)
+//!   LICENSE-MIT  LICENSE-APACHE  README.md
+//! ```
+//!
+//! Next to it go `<archive>.sha256` and `SHA256SUMS` (both `sha256sum` format).
+//! The layout is documented for users in `docs/releases.md`; keep them in step.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use crate::wasm_build::{self, reset_dir};
+use crate::{cargo_meta, repo_root};
+
+/// The only target a release archive is built for today.
+const TARGET: &str = "x86_64-linux";
+
+/// The package whose version is the release version.
+const SERVER_PACKAGE: &str = "ferropress-server";
+
+/// The archive's own README; `{version}` is replaced with the release version.
+const ARCHIVE_README: &str = include_str!("../assets/archive-README.md");
+
+/// Files copied verbatim from the repo root into the archive.
+const LICENSE_FILES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
+
+/// The workspace's `ferropress-server` version and its cargo target dir.
+fn workspace_metadata() -> Result<(String, PathBuf)> {
+    let meta = cargo_meta::read(&repo_root()?.join("Cargo.toml"))?;
+    let version = meta
+        .packages
+        .into_iter()
+        .find(|p| p.name == SERVER_PACKAGE)
+        .with_context(|| format!("no `{SERVER_PACKAGE}` package in the workspace"))?
+        .version;
+    Ok((version, meta.target_directory))
+}
+
+/// Whether `v` is a SemVer 2.0 version: `MAJOR.MINOR.PATCH`, numeric parts
+/// without leading zeros, then an optional `-prerelease` and `+build`.
+fn is_semver(v: &str) -> bool {
+    let (rest, build) = match v.split_once('+') {
+        Some((r, b)) => (r, Some(b)),
+        None => (v, None),
+    };
+    let (core, pre) = match rest.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (rest, None),
+    };
+    let numeric = |s: &str| {
+        !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'))
+    };
+    let ident =
+        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let parts: Vec<&str> = core.split('.').collect();
+    let core_ok = parts.len() == 3 && parts.iter().all(|p| numeric(p));
+    let pre_ok = pre.is_none_or(|p| {
+        p.split('.')
+            .all(|id| ident(id) && (!id.bytes().all(|b| b.is_ascii_digit()) || numeric(id)))
+    });
+    let build_ok = build.is_none_or(|b| b.split('.').all(ident));
+    core_ok && pre_ok && build_ok
+}
+
+/// The release version a tag names, or why the tag is not a release tag for a
+/// workspace at `crate_version`.
+fn version_from_tag(tag: &str, crate_version: &str) -> Result<String> {
+    let tag = tag.strip_prefix("refs/tags/").unwrap_or(tag);
+    let Some(version) = tag.strip_prefix('v') else {
+        bail!("release tag {tag:?} must be `v<semver>`, e.g. `v0.1.0`");
+    };
+    if !is_semver(version) {
+        bail!("release tag {tag:?} must be `v<semver>`, e.g. `v0.1.0`");
+    }
+    if version != crate_version {
+        bail!(
+            "release tag {tag:?} names version {version}, but `{SERVER_PACKAGE}` is version \
+             {crate_version}: bump the workspace version (root Cargo.toml) in a PR first, or \
+             tag the commit that has it"
+        );
+    }
+    Ok(version.to_owned())
+}
+
+/// `release-version-check <tag>`: fail unless the tag is `v<semver>` and names the
+/// `ferropress-server` version. Under GitHub Actions it also writes `version=` and
+/// `prerelease=` (a SemVer pre-release such as `0.2.0-rc.1`) to `GITHUB_OUTPUT`.
+pub fn version_check(tag: Option<String>) -> Result<()> {
+    let tag = tag.context("usage: release-version-check <tag>, e.g. v0.1.0")?;
+    let (crate_version, _) = workspace_metadata()?;
+    let version = version_from_tag(&tag, &crate_version)?;
+    let prerelease = version.split('+').next().unwrap_or("").contains('-');
+    if let Some(out) = std::env::var_os("GITHUB_OUTPUT") {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&out)
+            .context("opening GITHUB_OUTPUT")?;
+        writeln!(f, "version={version}\nprerelease={prerelease}")
+            .context("writing GITHUB_OUTPUT")?;
+    }
+    println!("release-version-check: OK (tag {tag} = {SERVER_PACKAGE} {version})");
+    Ok(())
+}
+
+/// `dist [--out DIR]`: build the server (release, `--locked`), the islands and
+/// admin bundles and the reference plugins, then package them. The output dir
+/// (default `<target>/dist`) is emptied first and then holds exactly the archive,
+/// its `.sha256` and `SHA256SUMS`.
+pub fn dist(args: &[String]) -> Result<()> {
+    let out = match args {
+        [] => None,
+        [flag, dir] if flag == "--out" => Some(PathBuf::from(dir)),
+        _ => bail!("usage: dist [--out DIR]"),
+    };
+    let root = repo_root()?;
+    let (version, target_dir) = workspace_metadata()?;
+
+    wasm_build::build_islands()?;
+    wasm_build::build_admin()?;
+    wasm_build::build_plugins()?;
+
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let status = Command::new(&cargo)
+        .args(["build", "--release", "--locked", "-p", SERVER_PACKAGE])
+        .current_dir(&root)
+        .status()
+        .context("failed to run `cargo build` for the server")?;
+    if !status.success() {
+        bail!("{SERVER_PACKAGE} release build failed");
+    }
+
+    let out = out.unwrap_or_else(|| target_dir.join("dist"));
+    let server = target_dir.join("release").join(SERVER_PACKAGE);
+    package(&root, &version, &server, &out)
+}
+
+/// Stage the archive dir, pack it reproducibly, and write its checksums.
+fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> {
+    let name = format!("ferropress-{version}-{TARGET}");
+    reset_dir(out)?;
+    let stage = out.join(".stage");
+    let top = stage.join(&name);
+    std::fs::create_dir_all(&top).with_context(|| format!("creating {}", top.display()))?;
+
+    copy_file(server, &top.join(SERVER_PACKAGE))?;
+    let bundles = [
+        ("islands", wasm_build::islands_dist()?, "ferropress_islands"),
+        ("admin", wasm_build::admin_dist()?, "ferropress_admin"),
+    ];
+    for (dir, src, stem) in &bundles {
+        for file in [format!("{stem}.js"), format!("{stem}_bg.wasm")] {
+            if !src.join(&file).is_file() {
+                bail!(
+                    "{} has no {file}: the {dir} bundle was not built",
+                    src.display()
+                );
+            }
+        }
+        copy_tree(src, &top.join(dir))?;
+    }
+    let plugins = wasm_build::plugins_dist()?;
+    copy_tree(&plugins, &top.join("plugins"))?;
+    if std::fs::read_dir(top.join("plugins"))?.next().is_none() {
+        bail!(
+            "{} is empty: no reference plugin was built",
+            plugins.display()
+        );
+    }
+    for license in LICENSE_FILES {
+        copy_file(&root.join(license), &top.join(license))?;
+    }
+    std::fs::write(
+        top.join("README.md"),
+        ARCHIVE_README.replace("{version}", version),
+    )
+    .context("writing the archive README")?;
+
+    let archive = format!("{name}.tar.gz");
+    pack(root, &stage, &name, &out.join(format!("{name}.tar")))?;
+    std::fs::remove_dir_all(&stage).context("removing the staging dir")?;
+
+    let sum = sha256sum(out, &[&archive])?;
+    std::fs::write(out.join(format!("{archive}.sha256")), &sum)?;
+    // Every asset of the release; today that is the one archive.
+    std::fs::write(out.join("SHA256SUMS"), &sum)?;
+
+    println!("dist: OK -> {}", out.join(&archive).display());
+    print!("{sum}");
+    Ok(())
+}
+
+/// Pack `stage/<name>` into `tar_path`, then gzip it to `<tar_path>.gz`. GNU tar
+/// with sorted names, root ownership and one fixed mtime, and `gzip -n`, so the
+/// same inputs give a byte-identical archive. The mtime is `SOURCE_DATE_EPOCH`
+/// when set, else the commit time of `HEAD`.
+fn pack(root: &Path, stage: &Path, name: &str, tar_path: &Path) -> Result<()> {
+    let epoch = match std::env::var("SOURCE_DATE_EPOCH") {
+        Ok(e) => e,
+        Err(_) => {
+            let out = Command::new("git")
+                .args(["log", "-1", "--format=%ct"])
+                .current_dir(root)
+                .output()
+                .context("failed to run `git log` for the archive mtime")?;
+            if !out.status.success() {
+                bail!("`git log` failed: {}", String::from_utf8_lossy(&out.stderr));
+            }
+            String::from_utf8(out.stdout)?.trim().to_owned()
+        }
+    };
+    let status = Command::new("tar")
+        .args(["--sort=name", "--owner=0", "--group=0", "--numeric-owner"])
+        .arg(format!("--mtime=@{epoch}"))
+        .arg("--format=gnu")
+        .arg("-C")
+        .arg(stage)
+        .arg("-cf")
+        .arg(tar_path)
+        .arg(name)
+        .status()
+        .context("failed to run `tar` (GNU tar is required)")?;
+    if !status.success() {
+        bail!("tar failed");
+    }
+    let status = Command::new("gzip")
+        .args(["-n", "-9", "-f"])
+        .arg(tar_path)
+        .status()
+        .context("failed to run `gzip`")?;
+    if !status.success() {
+        bail!("gzip failed");
+    }
+    Ok(())
+}
+
+/// `sha256sum <files>` run in `dir`, so each line names the bare file name (the
+/// form `sha256sum -c` checks next to the downloaded files).
+fn sha256sum(dir: &Path, files: &[&str]) -> Result<String> {
+    let out = Command::new("sha256sum")
+        .args(files)
+        .current_dir(dir)
+        .output()
+        .context("failed to run `sha256sum`")?;
+    if !out.status.success() {
+        bail!("sha256sum failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    Ok(String::from_utf8(out.stdout)?)
+}
+
+/// Copy one file, keeping its permissions (the server binary stays executable).
+fn copy_file(from: &Path, to: &Path) -> Result<()> {
+    std::fs::copy(from, to)
+        .with_context(|| format!("copying {} to {}", from.display(), to.display()))?;
+    Ok(())
+}
+
+/// Copy the regular files and dirs under `from` into `to` (created). Anything else
+/// (a symlink, a socket) is an error: a release archive must not carry a link that
+/// points outside it.
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to).with_context(|| format!("creating {}", to.display()))?;
+    for entry in std::fs::read_dir(from).with_context(|| format!("reading {}", from.display()))? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        if kind.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else if kind.is_file() {
+            copy_file(&src, &dst)?;
+        } else {
+            bail!("{} is not a regular file or dir", src.display());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_semver, version_from_tag};
+
+    #[test]
+    fn semver_is_checked_strictly() {
+        for ok in [
+            "0.1.0",
+            "1.2.3",
+            "10.0.0-rc.1",
+            "1.0.0-alpha-1.2",
+            "1.0.0+build.5",
+        ] {
+            assert!(is_semver(ok), "{ok} is semver");
+        }
+        for bad in [
+            "0.1", "01.0.0", "1.2.3.4", "1.2.x", "1.0.0-", "1.0.0-01", "1.0.0+", "",
+        ] {
+            assert!(!is_semver(bad), "{bad} is not semver");
+        }
+    }
+
+    #[test]
+    fn the_tag_must_name_the_crate_version() {
+        assert_eq!(version_from_tag("v0.1.0", "0.1.0").unwrap(), "0.1.0");
+        assert_eq!(
+            version_from_tag("refs/tags/v0.1.0", "0.1.0").unwrap(),
+            "0.1.0"
+        );
+        let mismatch = version_from_tag("v0.2.0", "0.1.0").unwrap_err().to_string();
+        assert!(
+            mismatch.contains("0.2.0") && mismatch.contains("0.1.0"),
+            "{mismatch}"
+        );
+        for bad in ["0.1.0", "v0.1", "version-0.1.0", "v0.1.0.1"] {
+            assert!(
+                version_from_tag(bad, "0.1.0").is_err(),
+                "{bad} must be refused"
+            );
+        }
+    }
+}
