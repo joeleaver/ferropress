@@ -63,6 +63,10 @@ pub(crate) struct CachedPage {
     /// NO re-render.
     #[serde(default)]
     pub template: Option<String>,
+    /// The auto-summary of the body ([`tree_summary`]) — the meta/Open Graph description when
+    /// neither the SEO description nor the excerpt is set. Baked with the body it is derived
+    /// from, so the two always change together.
+    pub summary: String,
     /// Stored SEO metadata (canonical/description), if present.
     pub seo: Option<Seo>,
     /// The rendered, media-rewritten block body (emitted `| safe`).
@@ -118,7 +122,8 @@ pub(crate) struct CachedHomePost {
     pub title: String,
     /// The post permalink (`"/<slug>"`).
     pub url: String,
-    /// A short summary for the galley card.
+    /// A short summary for the galley card: the author's excerpt, else the body's
+    /// auto-summary ([`excerpt_or_summary`]).
     pub excerpt: String,
     /// Publish instant (epoch millis, UTC) for the live-formatted dateline.
     pub published_at: Option<i64>,
@@ -130,6 +135,10 @@ pub(crate) struct CachedHomePost {
     /// field and are NOT independently default-tolerant; only newly-added fields need it).
     #[serde(default)]
     pub term_ids: Vec<u64>,
+    /// The post's featured image as a site-relative `/media/{uuid}` URL — the listing
+    /// thumbnail. Baked like [`CachedPage::featured_image`]: choosing an image is a Post save
+    /// whose settling update evicts every listing that shows this row.
+    pub featured_image: Option<String>,
 }
 
 /// The cached, content-stable render of a term archive listing (`/{taxonomy_key}/{chain}`):

@@ -92,6 +92,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
         is_post: true,
         term_ids: Vec::new(),
         template: None,
+        summary: String::new(),
         seo: None,
         body: SENTINEL_BODY.to_owned(),
     };

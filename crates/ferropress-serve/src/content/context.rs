@@ -33,8 +33,16 @@ impl<'a> From<&'a SiteSettings> for SiteCtx<'a> {
 #[derive(Serialize)]
 pub(super) struct SingleCtx<'a> {
     pub(super) page_title: String,
+    /// The `<meta name="description">`: the SEO description, else the excerpt, else the body's
+    /// auto-summary (see [`meta_description`]).
     pub(super) page_description: Option<&'a str>,
-    pub(super) canonical: Option<&'a str>,
+    /// The `<link rel="canonical">`: the stored SEO canonical override, else this page's own
+    /// URL against "Site address" (root-relative when that is unset — see
+    /// [`crate::site_url`]). The static front page's own permalink is canonical to `/`.
+    /// `None` on the draft preview, which has no public URL.
+    pub(super) canonical: Option<String>,
+    /// The share-card (Open Graph / Twitter) fields — see [`MetaCtx`].
+    pub(super) meta: MetaCtx,
     pub(super) site: SiteCtx<'a>,
     pub(super) is_home: bool,
     /// `Some(status label)` on the authenticated draft preview → the chrome shows the
@@ -73,14 +81,15 @@ pub(super) struct HomeCtx<'a> {
     /// is a `String` resolved live from the [`TaxonomySet`] snapshot inside `compose_archive`'s
     /// own stack frame, not borrowed from a longer-lived caller argument.
     pub(super) page_description: Option<String>,
-    /// This page's own self-URL (`settings.url` + its own href). `None` on home page 1 (which
-    /// has no canonical target of its own today); an archive sets it from page 1 on (D1), home
-    /// only from page 2 on. Never points at a DIFFERENT page — a paginated page is canonical
+    /// This page's own self-URL ("Site address" + its own href; root-relative when that is
+    /// unset). Never points at a DIFFERENT page — a paginated page is canonical
     /// to itself, not to page 1. (An archive whose term id the live `TaxonomySet` can no
     /// longer resolve — the narrow `compose_archive` degrade window — also gets `None` here;
     /// see its doc comment.) Built the same way [`SingleCtx::canonical`] is — a
     /// `<link rel="canonical">` the base chrome emits when set.
     pub(super) canonical: Option<String>,
+    /// The share-card (Open Graph / Twitter) fields — see [`MetaCtx`].
+    pub(super) meta: MetaCtx,
     pub(super) site: SiteCtx<'a>,
     pub(super) is_home: bool,
     /// Always `None` — neither the front page nor an archive is ever previewed; declared so
@@ -104,6 +113,66 @@ pub(super) struct HomeCtx<'a> {
     pub(super) posts: Vec<PostSummary>,
 }
 
+/// The share-card fields every page exposes to its theme as `meta.*` — what the built-in theme
+/// emits as Open Graph (`og:*`) and Twitter card (`twitter:*`) tags. Composed live from the
+/// envelope + current settings. The two URL fields are ABSOLUTE or absent: the Open Graph
+/// protocol has no relative URLs, so with "Site address" unset they are `None` (see
+/// [`crate::site_url`]).
+#[derive(Serialize)]
+pub(super) struct MetaCtx {
+    /// The entry's own title (no site-name suffix); the site title on the home galley.
+    pub(super) title: String,
+    /// Same text as the `<meta name="description">` (`page_description`).
+    pub(super) description: Option<String>,
+    /// `og:type`: `"article"` for a post, `"website"` for everything else.
+    #[serde(rename = "type")]
+    pub(super) kind: &'static str,
+    /// `og:site_name`: the site title.
+    pub(super) site_name: String,
+    /// `og:url`: the canonical URL when it is absolute.
+    pub(super) url: Option<String>,
+    /// `og:image`: the featured image as an absolute URL.
+    pub(super) image: Option<String>,
+    /// `twitter:card`: `"summary_large_image"` with an image, else `"summary"`.
+    pub(super) twitter_card: &'static str,
+}
+
+impl MetaCtx {
+    /// Build the card fields. `canonical` is the page's canonical URL (absolute or not);
+    /// `image_path` its featured image's site-relative `/media/{uuid}` URL.
+    pub(super) fn new(
+        settings: &SiteSettings,
+        title: &str,
+        description: Option<&str>,
+        is_article: bool,
+        canonical: Option<&str>,
+        image_path: Option<&str>,
+    ) -> Self {
+        let base = crate::site_url::site_base(settings);
+        let image = image_path.and_then(|p| crate::site_url::abs_url_strict(base, p));
+        let site_name = settings.title_or_default().to_owned();
+        MetaCtx {
+            title: if title.trim().is_empty() {
+                site_name.clone()
+            } else {
+                title.to_owned()
+            },
+            description: description.map(str::to_owned),
+            kind: if is_article { "article" } else { "website" },
+            site_name,
+            url: canonical
+                .filter(|c| c.starts_with("https://") || c.starts_with("http://"))
+                .map(str::to_owned),
+            twitter_card: if image.is_some() {
+                "summary_large_image"
+            } else {
+                "summary"
+            },
+            image,
+        }
+    }
+}
+
 /// The term-archive heading: name + description + the FULL rolled-up post count (before
 /// pagination slicing). Resolved LIVE from the current [`TaxonomySet`] at compose time — the
 /// envelope bakes only `term_id` (see [`CachedTermArchive`]), so a rename/re-parent needs no
@@ -125,6 +194,8 @@ pub(super) struct PostSummary {
     pub(super) author: Option<String>,
     /// This row's term chips — the galley twin of [`SingleCtx::terms`].
     pub(super) terms: Vec<TermChipCtx>,
+    /// The post's featured image (`/media/{uuid}`) — the listing thumbnail — if set.
+    pub(super) featured_image: Option<String>,
 }
 
 /// One resolved term chip: display name + canonical archive href. Both fields are resolved
@@ -135,6 +206,12 @@ pub(super) struct PostSummary {
 pub(super) struct TermChipCtx {
     pub(super) name: String,
     pub(super) href: String,
+    /// The owning taxonomy's key (`"category"`, `"tag"`, …).
+    pub(super) taxonomy: String,
+    /// Whether the owning taxonomy is hierarchical (category-like) rather than flat
+    /// (tag-like) — themes show the two kinds distinctly (the built-in theme files a post
+    /// "under" its categories and lists its tags as chips).
+    pub(super) hierarchical: bool,
 }
 
 /// Resolve baked `term_ids` to their live chips — direct assignments only, never rolled up
@@ -147,9 +224,20 @@ pub(super) fn resolve_chips(taxonomies: &TaxonomySet, term_ids: &[u64]) -> Vec<T
     let mut resolved: Vec<(u64, TermChipCtx)> = term_ids
         .iter()
         .filter_map(|&id| {
-            let name = taxonomies.term(id)?.name.clone();
+            let entry = taxonomies.term(id)?;
             let href = taxonomies.archive_href(id)?;
-            Some((id, TermChipCtx { name, href }))
+            let hierarchical = taxonomies
+                .taxonomy(&entry.taxonomy_key)
+                .is_some_and(|t| t.hierarchical);
+            Some((
+                id,
+                TermChipCtx {
+                    name: entry.name.clone(),
+                    href,
+                    taxonomy: entry.taxonomy_key.clone(),
+                    hierarchical,
+                },
+            ))
         })
         .collect();
     resolved.sort_by(|(a_id, a), (b_id, b)| {

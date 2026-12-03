@@ -36,8 +36,8 @@ async fn reserved_root_slugs_and_archive_path_collisions_are_rejected() {
     seed_taxonomy(&store, "category", true, true).await;
     let ed = login_cookie(&state, "ed").await;
 
-    // Top-level content can't occupy the pagination/feed URL bases.
-    for reserved in ["page", "feed"] {
+    // Top-level content can't occupy the pagination / feed / search-engine-file URLs.
+    for reserved in ["page", "feed", "robots.txt", "sitemap.xml", "sitemap-2.xml"] {
         let (st, body) = do_create(
             &state,
             &ed,

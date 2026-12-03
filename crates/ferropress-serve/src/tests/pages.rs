@@ -400,12 +400,31 @@ fn legacy_envelope_without_template_deserializes_to_none() {
         "author_id": null,
         "featured_image": null,
         "is_post": false,
+        "summary": "",
         "seo": null,
         "body": "<p>x</p>"
     });
     let page: crate::content::CachedPage =
         serde_json::from_value(json).expect("a pre-template envelope must still deserialize");
     assert_eq!(page.template, None);
+}
+
+/// Unlike `template`, `summary` has NO serde default: an envelope cached before it existed
+/// must fail to deserialize, so the read path rebuilds it and the page gets its derived
+/// `<meta name="description">` — a defaulted empty summary would silently serve none.
+#[test]
+fn a_pre_summary_envelope_is_rejected_so_it_rebuilds() {
+    let json = serde_json::json!({
+        "title": "Legacy",
+        "excerpt": "",
+        "published_at": null,
+        "author_id": null,
+        "featured_image": null,
+        "is_post": false,
+        "seo": null,
+        "body": "<p>x</p>"
+    });
+    assert!(serde_json::from_value::<crate::content::CachedPage>(json).is_err());
 }
 
 #[tokio::test]
