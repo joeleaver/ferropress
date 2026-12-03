@@ -6,7 +6,10 @@
 //! * `vocab` — fetching the vocabulary and tag suggestions.
 //! * `view_model` — pure helpers deriving what the panels render.
 //! * `assign` — committing tags, seeding/reseeding the assignment around a save.
-//! * `panel` — the `TaxonomyPanel` component itself.
+//! * `panel` — the `TaxonomyPanel` component, which renders one of:
+//!   * `checklist` — a hierarchical taxonomy's checklist, with `new_term`'s
+//!     inline "+ New category" form;
+//!   * `tag_field` — a flat taxonomy's tag token field.
 //! * `tag_keys` — the tag field's keyboard and blur behaviour.
 
 use std::collections::{HashMap, HashSet};
@@ -17,7 +20,10 @@ use super::AuthCtx;
 use crate::api;
 
 mod assign;
+mod checklist;
+mod new_term;
 mod panel;
+mod tag_field;
 mod tag_keys;
 mod view_model;
 mod vocab;
@@ -25,11 +31,11 @@ mod vocab;
 #[cfg(test)]
 mod tests;
 
+use assign::commit_tag_text;
 pub(in crate::app) use assign::{
     before_leaving_editor, commit_buffers_for_save, mark_rejected_staged_tag, missing_term_id,
     multiple_cap_message, reseed_terms, seed_terms,
 };
-use assign::commit_tag_text;
 pub(in crate::app) use panel::TaxonomyPanel;
 pub(in crate::app) use tag_keys::StagedOrAssigned;
 pub(in crate::app) use view_model::singularize;
@@ -110,6 +116,11 @@ pub(in crate::app) struct TermsCtx {
     /// B6 in-flight-change detector: a save's completion merges rather than
     /// overwrites when this moved on while the request was in flight.
     pub(in crate::app) terms_gen: Signal<u64>,
+    /// Which document this assignment belongs to: bumped by every [`seed_terms`]
+    /// (a document opened or created blank). Async work that ends by assigning a
+    /// term (a category created from the panel) checks it, so a reply landing after
+    /// the author switched posts never ticks that term on the wrong one.
+    pub(in crate::app) document: Signal<u64>,
 
     // ── the tag token-input's transient UI state, keyed by taxonomy key (B7, Q5) ──
     pub(in crate::app) tag_buffer: Signal<HashMap<String, String>>,
@@ -188,6 +199,7 @@ impl Default for TermsCtx {
             next_staged_cid: Signal::new(0),
             terms_snapshot: Signal::new(Vec::new()),
             terms_gen: Signal::new(0),
+            document: Signal::new(0),
             tag_buffer: Signal::new(HashMap::new()),
             suggestions: Signal::new(HashMap::new()),
             suggest_gen: Signal::new(0),

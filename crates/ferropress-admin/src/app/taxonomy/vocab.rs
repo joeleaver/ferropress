@@ -68,8 +68,28 @@ pub(in crate::app) fn load_vocab(terms: TermsCtx, auth: AuthCtx) {
         return;
     }
     terms.vocab_load.set(VocabLoad::Loading);
+    fetch_vocab(terms, auth);
+}
+
+/// Re-fetch the vocabulary after this editor itself changed it (a category added
+/// from the panel), WITHOUT dropping back to "Loading…": the checklist keeps showing
+/// what it has until the fresh copy lands. It also supersedes any load already in
+/// flight, which may have been answered before the change.
+pub(in crate::app) fn refresh_vocab(terms: TermsCtx, auth: AuthCtx) {
+    fetch_vocab(terms, auth);
+}
+
+/// One vocabulary fetch: every taxonomy plus each hierarchical one's tree, applied
+/// only if no later fetch started meanwhile (`vocab_gen`). A failure marks the load
+/// failed unless a vocabulary is already showing, which is then kept as it is.
+fn fetch_vocab(terms: TermsCtx, auth: AuthCtx) {
     let load_gen = terms.vocab_gen.get() + 1;
     terms.vocab_gen.set(load_gen);
+    let failed = move || {
+        if terms.vocab_gen.get() == load_gen && terms.vocab_load.get() != VocabLoad::Ready {
+            terms.vocab_load.set(VocabLoad::Error);
+        }
+    };
     spawn_local(async move {
         let taxonomies = match api::list_taxonomies().await {
             Ok(v) => v,
@@ -78,9 +98,7 @@ pub(in crate::app) fn load_vocab(terms: TermsCtx, auth: AuthCtx) {
                 return;
             }
             Err(api::ApiError::Message(_)) => {
-                if terms.vocab_gen.get() == load_gen {
-                    terms.vocab_load.set(VocabLoad::Error);
-                }
+                failed();
                 return;
             }
         };
@@ -91,14 +109,12 @@ pub(in crate::app) fn load_vocab(terms: TermsCtx, auth: AuthCtx) {
                 return;
             }
             Err(api::ApiError::Message(_)) => {
-                if terms.vocab_gen.get() == load_gen {
-                    terms.vocab_load.set(VocabLoad::Error);
-                }
+                failed();
                 return;
             }
         };
-        // A later `load_vocab` call (e.g. a fast Posts-list -> new-post sequence)
-        // already superseded this one — never let a slow response win.
+        // A later fetch (e.g. a fast Posts-list -> new-post sequence) already
+        // superseded this one — never let a slow response win.
         if terms.vocab_gen.get() != load_gen {
             return;
         }
@@ -115,7 +131,12 @@ pub(in crate::app) fn load_vocab(terms: TermsCtx, auth: AuthCtx) {
 /// `suggest_gen` against a slow/out-of-order response, not a timer — a fast typist's
 /// intermediate keystrokes each fire a request, but only the LAST one's response is
 /// ever applied.
-pub(in crate::app) fn load_suggestions(terms: TermsCtx, taxonomy: String, buffer: String, auth: AuthCtx) {
+pub(in crate::app) fn load_suggestions(
+    terms: TermsCtx,
+    taxonomy: String,
+    buffer: String,
+    auth: AuthCtx,
+) {
     let needle = buffer.trim().to_owned();
     if needle.is_empty() {
         terms.suggestions.update(|m| {

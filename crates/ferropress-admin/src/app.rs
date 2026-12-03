@@ -689,6 +689,7 @@ pub fn app() -> NodeHandle {
         next_staged_cid: Signal::new(0u64),
         terms_snapshot: Signal::new(Vec::<u64>::new()),
         terms_gen: Signal::new(0u64),
+        document: Signal::new(0u64),
         tag_buffer: Signal::new(HashMap::<String, String>::new()),
         suggestions: Signal::new(HashMap::<String, Vec<api::TermDto>>::new()),
         suggest_gen: Signal::new(0u64),

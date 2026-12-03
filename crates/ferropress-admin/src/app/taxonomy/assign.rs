@@ -6,10 +6,10 @@ use std::collections::{HashMap, HashSet};
 use rinch::prelude::*;
 
 use super::view_model::{is_reserved_term_slug, singularize};
-use crate::app::terms_list::taxonomy_label;
 use super::{StagedTag, TermsCtx};
 use crate::api;
 use crate::app::EntityKind;
+use crate::app::terms_list::taxonomy_label;
 
 /// Commit one tag-buffer SEGMENT (already comma-split) as a chip: a slug match
 /// against the taxonomy's current (already server-fetched) suggestion list reuses
@@ -195,7 +195,10 @@ pub(in crate::app) fn reseed_terms(
 /// tooling this repo ships (no taxonomy is ever created `multiple: false`), but the
 /// design ruling frames this as forward-looking, not something to skip because it
 /// can't be exercised yet.
-pub(in crate::app) fn multiple_cap_message(message: &str, taxonomies: &[api::TaxonomyDto]) -> Option<String> {
+pub(in crate::app) fn multiple_cap_message(
+    message: &str,
+    taxonomies: &[api::TaxonomyDto],
+) -> Option<String> {
     let rest = message.strip_prefix("taxonomy \"")?;
     let (key, rest) = rest.split_once('"')?;
     if !rest.starts_with(" accepts a single term per post; got ") {
@@ -296,6 +299,7 @@ pub(in crate::app) fn seed_terms(terms: TermsCtx, seed: &[api::TermRefDto]) {
     // longer open, to whoever is listening on the NEW one.
     terms.live_announce.set(String::new());
     terms.terms_gen.update(|g| *g += 1);
+    terms.document.update(|d| *d += 1);
     // C4 fix: `load_suggestions` only guards a fetch against a SLOWER/OUT-OF-
     // ORDER response for the SAME document (`suggest_gen`) — it has no way to
     // know the document itself changed underneath it. Without this bump, a
@@ -305,4 +309,37 @@ pub(in crate::app) fn seed_terms(terms: TermsCtx, seed: &[api::TermRefDto]) {
     // wrong post. Bumping here — on every document switch, not just every
     // keystroke — invalidates any such in-flight fetch immediately.
     terms.suggest_gen.update(|g| *g += 1);
+}
+
+/// Assign (`assigned`) or unassign one term, as a checklist row's control now
+/// shows it. It SETS the state the control reports rather than toggling: a toggle
+/// inverts whenever the control and the state disagree, or one change reaches the
+/// handler twice — the checkbox desync this replaced. A no-op when the term is
+/// already in that state (nothing to announce, nothing dirty).
+pub(in crate::app) fn set_term_assigned(terms: TermsCtx, term: api::TermRefDto, assigned: bool) {
+    let id = term.id;
+    let mut changed = false;
+    terms.selected_ids.update(|s| {
+        changed = if assigned {
+            s.insert(id)
+        } else {
+            s.remove(&id)
+        };
+    });
+    if !changed {
+        return;
+    }
+    let name = term.name.clone();
+    if assigned {
+        terms.sidecar.update(|m| {
+            m.insert(id, term);
+        });
+    }
+    terms.terms_gen.update(|g| *g += 1);
+    // C15/Q5: announce the outcome.
+    terms.live_announce.set(if assigned {
+        format!("Added {name}")
+    } else {
+        format!("Removed {name}")
+    });
 }

@@ -1,17 +1,18 @@
 //! Unit tests for the taxonomy picker's pure helpers and seeding.
 
-use super::{TermsCtx, VocabLoad, multiple_cap_message, seed_terms};
 use super::assign::rejected_tag_slug;
+use super::assign::set_term_assigned;
+use super::{TermsCtx, VocabLoad, multiple_cap_message, seed_terms};
 use crate::api;
 
 fn taxonomy(id: u64, key: &str, label: &str) -> api::TaxonomyDto {
-api::TaxonomyDto {
-    id,
-    key: key.to_owned(),
-    label: label.to_owned(),
-    hierarchical: false,
-    multiple: false,
-}
+    api::TaxonomyDto {
+        id,
+        key: key.to_owned(),
+        label: label.to_owned(),
+        hierarchical: false,
+        multiple: false,
+    }
 }
 // SF13/#12: this 409's live trigger needs a page WHOSE OWN materialized path
 // happens to collide with a NOT-YET-EXISTING tag's archive path — real but
@@ -121,3 +122,55 @@ fn multiple_cap_message_is_none_for_an_unrelated_message() {
     assert_eq!(multiple_cap_message("", &[]), None);
 }
 
+fn term_ref(id: u64, name: &str) -> api::TermRefDto {
+    api::TermRefDto {
+        id,
+        name: name.to_owned(),
+        slug: name.to_lowercase(),
+        taxonomy: "category".to_owned(),
+    }
+}
+
+// The checklist row reports the state its control now shows, and the assignment is
+// SET to it — never toggled. A toggle is what let the box and the assignment drift
+// apart (the box showed the opposite): a repeated or late report must not flip it.
+#[test]
+fn a_checklist_row_sets_the_assignment_its_control_reports() {
+    let terms = TermsCtx::default();
+    set_term_assigned(terms, term_ref(5, "News"), true);
+    assert!(terms.selected_ids.get().contains(&5));
+    assert_eq!(
+        terms
+            .sidecar
+            .get()
+            .get(&5)
+            .map(|t| t.name.clone())
+            .as_deref(),
+        Some("News")
+    );
+    assert_eq!(terms.live_announce.get(), "Added News");
+    let after_first = terms.terms_gen.get();
+
+    // The same report again changes nothing: still assigned, not dirtied again.
+    set_term_assigned(terms, term_ref(5, "News"), true);
+    assert!(terms.selected_ids.get().contains(&5));
+    assert_eq!(terms.terms_gen.get(), after_first);
+
+    set_term_assigned(terms, term_ref(5, "News"), false);
+    assert!(!terms.selected_ids.get().contains(&5));
+    assert_eq!(terms.live_announce.get(), "Removed News");
+    assert_ne!(terms.terms_gen.get(), after_first);
+
+    set_term_assigned(terms, term_ref(5, "News"), false);
+    assert!(!terms.selected_ids.get().contains(&5));
+}
+
+// A category created from the panel is ticked only on the document it was asked
+// for: `seed_terms` (every document switch) moves `document` on.
+#[test]
+fn seed_terms_marks_a_new_document() {
+    let terms = TermsCtx::default();
+    let before = terms.document.get();
+    seed_terms(terms, &[]);
+    assert_ne!(terms.document.get(), before);
+}

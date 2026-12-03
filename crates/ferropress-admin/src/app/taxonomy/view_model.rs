@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-
 use super::{StagedOrAssigned, StagedTag, TermsCtx};
 use crate::api;
 
@@ -84,13 +83,18 @@ pub(in crate::app) fn panel_loading_text(tax: &api::TaxonomyDto) -> String {
     format!("Loading {}\u{2026}", tax.label.to_lowercase())
 }
 pub(in crate::app) fn panel_error_text(tax: &api::TaxonomyDto) -> String {
-    format!(
-        "Couldn't load {} \u{2014} your existing assignments are preserved.",
-        tax.label.to_lowercase()
-    )
+    let label = tax.label.to_lowercase();
+    format!("Couldn't load the list of {label}. The {label} already on this post are kept.")
 }
-pub(in crate::app) fn panel_empty_text(tax: &api::TaxonomyDto) -> String {
-    format!("No {} exist yet.", tax.label.to_lowercase())
+/// An empty taxonomy: point at the way forward — the add form right below for a
+/// role that may add terms, else who can.
+pub(in crate::app) fn panel_empty_text(tax: &api::TaxonomyDto, can_add: bool) -> String {
+    let label = tax.label.to_lowercase();
+    if can_add {
+        format!("No {label} yet. Add the first one below.")
+    } else {
+        format!("No {label} yet. An editor or administrator can add them.")
+    }
 }
 /// C14: DISTINCT from `panel_empty_text` — the vocabulary is real and loaded,
 /// the current filter text just doesn't match any of it. Conflating this with
@@ -101,6 +105,21 @@ pub(in crate::app) fn panel_empty_text(tax: &api::TaxonomyDto) -> String {
 /// analogous situation.
 pub(in crate::app) fn panel_no_match_text(tax: &api::TaxonomyDto) -> String {
     format!("No matching {}.", tax.label.to_lowercase())
+}
+/// Shown while the checklist is filtered: why some rows are greyed.
+pub(in crate::app) fn panel_filter_note(tax: &api::TaxonomyDto) -> String {
+    format!(
+        "Matching {} are in bold; the ones they sit under are shown in grey.",
+        tax.label.to_lowercase()
+    )
+}
+/// How the tag field works, in the author's terms.
+pub(in crate::app) fn panel_tag_note(tax: &api::TaxonomyDto) -> String {
+    let one = singularize(&tax.label);
+    let label = tax.label.to_lowercase();
+    format!(
+        "Press Enter or type a comma after each {one}. New {label} are added to the site when you save the post."
+    )
 }
 pub(in crate::app) fn panel_tag_label(tax: &api::TaxonomyDto) -> String {
     format!("Add a {}", singularize(&tax.label))
@@ -231,11 +250,15 @@ pub(in crate::app) fn taxonomy_vocab_is_empty(terms: TermsCtx, taxonomy: &str) -
 pub(in crate::app) struct ChecklistRowVm {
     pub(in crate::app) id: u64,
     pub(in crate::app) name: String,
+    pub(in crate::app) slug: String,
     pub(in crate::app) is_match: bool,
     pub(in crate::app) depth: usize,
 }
 
-pub(in crate::app) fn checklist_row_vms(vocab: &[api::TermDto], filter: &str) -> Vec<ChecklistRowVm> {
+pub(in crate::app) fn checklist_row_vms(
+    vocab: &[api::TermDto],
+    filter: &str,
+) -> Vec<ChecklistRowVm> {
     checklist_rows(vocab, filter)
         .into_iter()
         .map(|t| ChecklistRowVm {
@@ -243,6 +266,7 @@ pub(in crate::app) fn checklist_row_vms(vocab: &[api::TermDto], filter: &str) ->
             is_match: checklist_row_is_match(&t, filter),
             depth: t.depth,
             name: t.name,
+            slug: t.slug,
         })
         .collect()
 }
