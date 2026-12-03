@@ -157,9 +157,16 @@ Secrets (environment or --env-file only; no flags):
           user with `create-user` (the next start sees users and drops the
           claim).";
 
-/// Top-level CLI: the `serve` and `post` subcommands.
+/// Top-level CLI: the `serve`, `post`, `create-user` and `set-password` subcommands.
+///
+/// `--version` prints the crate version (the release version: a release tag must
+/// equal it, see `docs/releases.md`).
 #[derive(Debug, Parser)]
-#[command(name = "ferropress-server", about = "Ferropress server + admin")]
+#[command(
+    name = "ferropress-server",
+    about = "Ferropress server + admin",
+    version
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -354,6 +361,17 @@ mod tests {
             Command::Post(p) => p.store,
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn version_flag_prints_the_crate_version() {
+        let err = Cli::try_parse_from(["ferropress-server", "--version"])
+            .expect_err("--version exits through clap's display path");
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(
+            err.to_string(),
+            format!("ferropress-server {}\n", env!("CARGO_PKG_VERSION"))
+        );
     }
 
     #[test]
