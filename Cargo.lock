@@ -1747,6 +1747,7 @@ name = "ferropress-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "clap",
  "ferropress-auth",
  "ferropress-blob-localfs",
@@ -1772,6 +1773,7 @@ dependencies = [
 name = "ferropress-store-conformance"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "ferropress-core",
  "ferropress-schema-sdl",
  "ferropress-store-embedded",

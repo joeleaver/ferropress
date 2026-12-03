@@ -17,6 +17,7 @@ workspace = true
 remote = []
 
 [dependencies]
+async-trait = { workspace = true }
 ferropress-core = { workspace = true }
 ferropress-schema-sdl = { workspace = true }
 ferropress-store-embedded = { workspace = true }

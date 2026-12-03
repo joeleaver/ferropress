@@ -21,6 +21,7 @@
 //!   `CertSource` — each with exactly one baseline adapter in the workspace.
 
 pub mod block;
+pub mod bootstrap;
 pub mod entity;
 pub mod error;
 pub mod hook;

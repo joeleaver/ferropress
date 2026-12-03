@@ -2,6 +2,7 @@
 //! for the plugin ports, the port) and asserts only the port contract, so the
 //! same function runs against both adapters.
 
+pub mod bootstrap;
 pub mod crud;
 pub mod feed;
 pub mod filter;
