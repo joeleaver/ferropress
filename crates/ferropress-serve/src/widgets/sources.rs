@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use ferropress_core::error::Result;
+use ferropress_core::error::{CoreError, Result};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
 use ferropress_core::{
@@ -20,7 +20,7 @@ use ferropress_render_form::SiteSettings;
 
 use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::content::{is_published, str_field};
-use crate::content_index::{ContentIndex, load_content_index};
+use crate::content_index::{ContentIndex, href_from_fields, load_content_index};
 use crate::menus::{MenuNode, load_menu_forest};
 use crate::settings::load_site_settings;
 use crate::taxonomies::{TaxonomySet, load_taxonomies};
@@ -212,14 +212,19 @@ pub(crate) async fn load_sources(
         }
         if needs.recent_posts {
             crate::content::sort_newest_first(&mut published);
+            // The same href rule the content index uses; a post with no slug has no
+            // public URL, so it is left out rather than linked to the home page.
             sources.recent_posts = published
                 .iter()
-                .take(MAX_LIST_ITEMS)
-                .map(|obj| PostItem {
-                    title: str_field(obj, "title"),
-                    href: format!("/{}", str_field(obj, "slug")),
-                    published_at: obj.get("published_at").and_then(Value::as_datetime),
+                .filter_map(|obj| {
+                    let href = href_from_fields(POST_TYPE, |f| Some(str_field(obj, f)))?;
+                    Some(PostItem {
+                        title: str_field(obj, "title"),
+                        href,
+                        published_at: obj.get("published_at").and_then(Value::as_datetime),
+                    })
                 })
+                .take(MAX_LIST_ITEMS)
                 .collect();
         }
     }
@@ -230,14 +235,15 @@ pub(crate) async fn load_sources(
     }
     if needs.menus {
         for &id in &referenced.menus {
-            // A deleted menu has no row; its widget renders nothing.
-            if store
-                .get(&TypeName::from(MENU_TYPE), ObjectId(id))
-                .await
-                .is_ok()
-            {
-                let forest = load_menu_forest(store, ObjectId(id)).await?;
-                sources.menus.insert(id, forest);
+            // A deleted menu has no row; its widget renders nothing. Any other read
+            // failure fails the rebuild (so the change is retried), never a silent drop.
+            match store.get(&TypeName::from(MENU_TYPE), ObjectId(id)).await {
+                Ok(_) => {
+                    let forest = load_menu_forest(store, ObjectId(id)).await?;
+                    sources.menus.insert(id, forest);
+                }
+                Err(CoreError::NotFound { .. }) => {}
+                Err(e) => return Err(e),
             }
         }
     }

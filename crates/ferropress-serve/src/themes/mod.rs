@@ -90,7 +90,8 @@ struct ThemeManifest {
     menus: Option<BTreeMap<String, String>>,
     /// The widget areas the theme renders, as a `[widget_areas]` table of
     /// `key = "Human Label"`. Absent/empty → none. Keys use the area-key charset (ASCII
-    /// letters, digits, `-`, `_`; no leading `_`, which is reserved for system areas).
+    /// letters, digits, `-`, `_`; no leading `_`, which is reserved for system areas). A
+    /// template reaches a key with a `-` by subscript: `widgets["below-post"]`.
     widget_areas: Option<BTreeMap<String, String>>,
 }
 

@@ -69,8 +69,9 @@ async fn a_widget_change_reframes_cached_pages() {
     )
     .await;
     apply(&site, ChangeKind::Update, WIDGET_TYPE, id).await;
+    let parked = site.html("/alpha").await;
     assert!(
-        !site.html("/alpha").await.contains(RAIL),
+        !parked.contains(RAIL) && !parked.contains("Bulletin"),
         "a parked widget leaves the page"
     );
 }
