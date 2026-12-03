@@ -95,16 +95,40 @@ pub(super) fn compose_single(
         site.noindex = true;
     }
 
+    let description = meta_description(page);
+    let canonical = page
+        .seo
+        .as_ref()
+        .and_then(|s| s.canonical_url.as_deref())
+        .filter(|c| !c.trim().is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            current_path.map(|path| {
+                let base = crate::site_url::site_base(chrome.settings);
+                crate::site_url::abs_url(base, &canonical_path(chrome, path, is_home))
+            })
+        });
+    let meta = MetaCtx::new(
+        chrome.settings,
+        &page.title,
+        description,
+        page.is_post,
+        canonical.as_deref(),
+        page.featured_image.as_deref(),
+    );
+
     let ctx = SingleCtx {
         page_title: page_title(&page.title, chrome.settings),
-        page_description: meta_description(page),
-        canonical: page.seo.as_ref().and_then(|s| s.canonical_url.as_deref()),
+        page_description: description,
+        canonical,
+        meta,
         site,
         is_home,
         preview_status,
         nav: chrome
             .menus
             .compose(chrome.index, chrome.taxonomies, current_path),
+        features: chrome.features,
         widgets: chrome.widget_areas(),
         title: &page.title,
         dateline,
@@ -123,6 +147,52 @@ pub(super) fn compose_single(
         // ThemeError does not convert to CoreError; carry its message so the HTTP
         // layer can log it and return a generic 500.
         .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+}
+
+/// The root-relative path a single page is canonical at: `/` for the front page — both when
+/// served AT `/` (`is_home`) and when the configured static front page is reached at its own
+/// permalink (the sitemap lists it once, at `/`) — else the request path, normalized the way
+/// the resolver keys it (one leading `/`, no trailing `/`).
+pub(super) fn canonical_path(chrome: &Chrome<'_>, request_path: &str, is_home: bool) -> String {
+    if is_home {
+        return "/".to_owned();
+    }
+    let path = format!("/{}", slug_from_path(request_path));
+    let front_href = chrome
+        .settings
+        .front_page_id
+        .and_then(|id| chrome.index.href_of(PAGE_TYPE, id));
+    if front_href.as_deref() == Some(path.as_str()) {
+        "/".to_owned()
+    } else {
+        path
+    }
+}
+
+/// Shape cached listing rows into the theme's [`PostSummary`] rows: the dateline formatted and
+/// the byline name + chips resolved LIVE (from the settings, the author directory and the
+/// taxonomy set). Shared by the home galley and term archives so the two never drift.
+pub(super) fn post_summaries(chrome: &Chrome<'_>, rows: &[CachedHomePost]) -> Vec<PostSummary> {
+    rows.iter()
+        .map(|p| PostSummary {
+            title: p.title.clone(),
+            url: p.url.clone(),
+            excerpt: p.excerpt.clone(),
+            dateline: p.published_at.map(|ms| {
+                datefmt::format_datetime(
+                    ms,
+                    &chrome.settings.date_format,
+                    &chrome.settings.timezone,
+                )
+            }),
+            author: p
+                .author_id
+                .and_then(|id| chrome.authors.name(id))
+                .map(str::to_owned),
+            terms: resolve_chips(chrome.taxonomies, &p.term_ids),
+            featured_image: p.featured_image.clone(),
+        })
+        .collect()
 }
 
 /// Resolve the site root, or one of its paginated `/page/{n}` pages, **uncached** (the
@@ -164,26 +234,7 @@ pub(super) fn compose_front(
         // is always current.
         CachedFront::Static(page) => compose_single(theme, chrome, page, true, None, Some("/")),
         CachedFront::Galley { rows, total, page } => {
-            let posts: Vec<PostSummary> = rows
-                .iter()
-                .map(|p| PostSummary {
-                    title: p.title.clone(),
-                    url: p.url.clone(),
-                    excerpt: p.excerpt.clone(),
-                    dateline: p.published_at.map(|ms| {
-                        datefmt::format_datetime(
-                            ms,
-                            &chrome.settings.date_format,
-                            &chrome.settings.timezone,
-                        )
-                    }),
-                    author: p
-                        .author_id
-                        .and_then(|id| chrome.authors.name(id))
-                        .map(str::to_owned),
-                    terms: resolve_chips(chrome.taxonomies, &p.term_ids),
-                })
-                .collect();
+            let posts = post_summaries(chrome, rows);
 
             // This page's own path (EXACT-match aria_current: page 2+ is NOT current at "/").
             let current_path = if *page > 1 {
@@ -196,26 +247,30 @@ pub(super) fn compose_front(
             } else {
                 chrome.settings.title_or_default().to_owned()
             };
-            // Self-URL canonical on page 2+ (never point at page 1); page 1 keeps the plain
-            // galley's existing "no canonical of its own" behavior.
-            let canonical = (*page > 1).then(|| {
-                format!(
-                    "{}{current_path}",
-                    chrome.settings.url.trim_end_matches('/')
-                )
-            });
+            // Self-URL canonical on every page (page 2+ is canonical to itself, never page 1).
+            let canonical = Some(crate::site_url::abs_url(
+                crate::site_url::site_base(chrome.settings),
+                &current_path,
+            ));
+            let description = (!chrome.settings.tagline.trim().is_empty())
+                .then(|| chrome.settings.tagline.clone());
+            let meta = MetaCtx::new(
+                chrome.settings,
+                "",
+                description.as_deref(),
+                false,
+                canonical.as_deref(),
+                None,
+            );
             let pager = build_pager(*page, *total, chrome.settings.posts_per_page, "/", |n| {
                 format!("/page/{n}")
             });
 
             let ctx = HomeCtx {
                 page_title,
-                page_description: if chrome.settings.tagline.is_empty() {
-                    None
-                } else {
-                    Some(chrome.settings.tagline.clone())
-                },
+                page_description: description,
                 canonical,
+                meta,
                 site: SiteCtx::from(chrome.settings),
                 // Only the ACTUAL site root counts as home for the theme's own fallback
                 // "Front page" link (which points at "/") — matches the EXACT-match discipline
@@ -225,6 +280,7 @@ pub(super) fn compose_front(
                 nav: chrome
                     .menus
                     .compose(chrome.index, chrome.taxonomies, Some(&current_path)),
+                features: chrome.features,
                 widgets: chrome.widget_areas(),
                 archive: None,
                 pager,
@@ -285,7 +341,20 @@ pub(super) fn compose_archive(
     // Self-URL canonical (never point at page 1) once there IS a current path to point at.
     let canonical = current_path
         .as_deref()
-        .map(|p| format!("{}{p}", chrome.settings.url.trim_end_matches('/')));
+        .map(|p| crate::site_url::abs_url(crate::site_url::site_base(chrome.settings), p));
+    // An archive's description is its term's; a term without one falls back to the site
+    // tagline, so every listing still carries a description.
+    let page_description = description.clone().or_else(|| {
+        (!chrome.settings.tagline.trim().is_empty()).then(|| chrome.settings.tagline.clone())
+    });
+    let meta = MetaCtx::new(
+        chrome.settings,
+        &name,
+        page_description.as_deref(),
+        false,
+        canonical.as_deref(),
+        None,
+    );
     let pager = base_href.as_deref().and_then(|base| {
         build_pager(
             archive.page,
@@ -296,38 +365,20 @@ pub(super) fn compose_archive(
         )
     });
 
-    let posts: Vec<PostSummary> = archive
-        .rows
-        .iter()
-        .map(|p| PostSummary {
-            title: p.title.clone(),
-            url: p.url.clone(),
-            excerpt: p.excerpt.clone(),
-            dateline: p.published_at.map(|ms| {
-                datefmt::format_datetime(
-                    ms,
-                    &chrome.settings.date_format,
-                    &chrome.settings.timezone,
-                )
-            }),
-            author: p
-                .author_id
-                .and_then(|id| chrome.authors.name(id))
-                .map(str::to_owned),
-            terms: resolve_chips(chrome.taxonomies, &p.term_ids),
-        })
-        .collect();
+    let posts = post_summaries(chrome, &archive.rows);
 
     let ctx = HomeCtx {
         page_title,
-        page_description: description.clone(),
+        page_description,
         canonical,
+        meta,
         site: SiteCtx::from(chrome.settings),
         is_home: false,
         preview_status: None,
         nav: chrome
             .menus
             .compose(chrome.index, chrome.taxonomies, current_path.as_deref()),
+        features: chrome.features,
         widgets: chrome.widget_areas(),
         archive: Some(ArchiveCtx {
             name,
@@ -410,19 +461,16 @@ pub(super) fn page_title(title: &str, settings: &SiteSettings) -> String {
     }
 }
 
-/// The `<meta name="description">`: the stored SEO description, else the excerpt,
-/// else nothing.
+/// The `<meta name="description">`: the stored SEO description, else the excerpt, else the
+/// body's auto-summary, else nothing (an empty body).
 pub(super) fn meta_description(page: &CachedPage) -> Option<&str> {
+    let non_empty = |s: &str| !s.trim().is_empty();
     page.seo
         .as_ref()
         .and_then(|s| s.meta_description.as_deref())
-        .or_else(|| {
-            if page.excerpt.trim().is_empty() {
-                None
-            } else {
-                Some(&page.excerpt)
-            }
-        })
+        .filter(|s| non_empty(s))
+        .or_else(|| non_empty(&page.excerpt).then_some(page.excerpt.as_str()))
+        .or_else(|| non_empty(&page.summary).then_some(page.summary.as_str()))
 }
 
 /// Up to two uppercased initials from a display name (the byline avatar).

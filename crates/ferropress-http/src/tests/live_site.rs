@@ -15,7 +15,8 @@ use ferropress_core::value::now_millis;
 use ferropress_render::NoCustomBlocks;
 use ferropress_serve::{
     ContentIndexHandle, MenuHandle, RedirectHandle, ServeEngine, SettingsHandle, TaxonomyHandle,
-    load_content_index, load_menus, load_redirects, load_site_settings, load_taxonomies,
+    WidgetHandle, load_content_index, load_menus, load_redirects, load_site_settings,
+    load_taxonomies, load_widget_board,
 };
 
 use super::*;
@@ -60,6 +61,7 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
     let content_index =
         ContentIndexHandle::new(load_content_index(&store).await.expect("content index"));
     let taxonomies = TaxonomyHandle::new(load_taxonomies(&store).await.expect("taxonomies"));
+    let widgets = WidgetHandle::new(load_widget_board(&store).await.expect("widget board"));
 
     let engine = ServeEngine::new(
         Arc::clone(&store),
@@ -72,7 +74,8 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
     .with_theme(theme.clone())
     .with_menus(menus.clone())
     .with_content_index(content_index.clone())
-    .with_taxonomies(taxonomies.clone());
+    .with_taxonomies(taxonomies.clone())
+    .with_widgets(widgets.clone());
 
     let state = AppState::new(Arc::clone(&store), Arc::clone(&blobs), theme)
         .with_prerender_cache(engine.prerender_cache().clone())
@@ -82,6 +85,7 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
         .with_menus(menus)
         .with_content_index(content_index)
         .with_taxonomies(taxonomies)
+        .with_widgets(widgets)
         .with_admin(AdminConfig {
             signing_key: Arc::new(SigningKey::derive_from_secret("live-site-test-secret")),
             bundle_dir: None,

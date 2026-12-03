@@ -15,7 +15,9 @@
 
 use web_sys::Document;
 
+mod comments;
 mod media;
+mod menus;
 mod rinch_skin;
 mod widgets;
 
@@ -38,9 +40,11 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}{}",
         media::MEDIA_CSS,
+        menus::MENUS_CSS,
         widgets::WIDGETS_CSS,
+        comments::COMMENTS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));
     if let Some(head) = doc.head() {
@@ -147,6 +151,15 @@ const ADMIN_CSS: &str = r#"
 .btn--ghost:hover { background: var(--paper-sink); border-color: var(--steel-2); }
 .btn--quiet { background: transparent; color: var(--steel); padding: .4rem .5rem; }
 .btn--quiet:hover { color: var(--ink); }
+.btn--danger { background: transparent; color: var(--minium-deep); border-color: #D8C4BC; }
+.btn--danger:hover { background: #F3E7E2; border-color: var(--minium); }
+/* The foot of an edit form: its destructive action, and the unsaved-changes mark. */
+.savebar {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--rule);
+}
+.savebar:empty { display: none; }
+.dirtydot { font-family: var(--ff-mono); font-size: .74rem; letter-spacing: .06em; color: var(--ochre); }
 
 .login__footer {
   text-align: center; padding: 1.5rem; font-family: var(--ff-mono);
@@ -350,9 +363,16 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
 .termcheck__row:hover { background: var(--paper-raise); }
 .termcheck__row:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; background: var(--paper-raise); }
 .termcheck__row--ctx { color: var(--steel); font-style: italic; }
-.termcheck__row .rinch-checkbox__label { font-size: inherit; white-space: normal; }
-.termcheck__row--ctx .rinch-checkbox__label { font-style: italic; color: var(--steel); }
-.termcheck__row--match .rinch-checkbox__label { font-weight: 500; color: var(--ink); }
+.termcheck__box { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; cursor: pointer; }
+.termcheck__name { white-space: normal; }
+.termcheck__row--ctx .termcheck__name { font-style: italic; color: var(--steel); }
+.termcheck__row--match .termcheck__name { font-weight: 500; color: var(--ink); }
+/* "+ New category" under the checklist, and the small form it opens. */
+.newterm { margin: .6rem 0 .9rem; }
+.newterm__open { padding-left: 0; padding-right: 0; }
+.newterm__form { display: grid; gap: .6rem; padding: .8rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); }
+.newterm__actions { display: flex; gap: .4rem; align-items: center; }
+.newterm__actions .btn { width: auto; }
 
 .tokenfield { border: 1px solid transparent; border-radius: var(--radius); padding: .25rem; margin: 0 -.25rem; position: relative; }
 .tokenfield:focus-within { outline: 2px solid var(--minium); outline-offset: 1px; }
@@ -393,6 +413,9 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
 .sheet [data-pm-editor] code { font-family: var(--ff-mono); font-size: .88em; background: var(--paper-sink); padding: .1em .35em; border-radius: 2px; }
 .sheet [data-pm-editor] pre { background: var(--paper-sink); padding: 1rem; border-radius: var(--radius); overflow: auto; }
 .sheet [data-pm-editor] pre code { background: transparent; padding: 0; }
+/* An inserted image keeps its stored size, but never draws wider than the column
+   (a 1600px photo otherwise pushes the whole admin sideways). */
+.sheet [data-pm-editor] img { max-width: 100%; height: auto; }
 
 /* ── TOAST ────────────────────────────────────────────────────────── */
 .toast {

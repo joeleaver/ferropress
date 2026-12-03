@@ -36,18 +36,13 @@ pub(crate) async fn build_archive(
 ) -> Result<Option<CachedTermArchive>, CoreError> {
     let limit = settings.posts_per_page as usize;
     let offset = limit.saturating_mul(page.saturating_sub(1));
-    let (published, author_links, term_links, total) =
+    let (published, links, total) =
         rollup_published_posts(store, taxonomies, term_id, offset, limit).await?;
     if page > 1 && offset >= total {
         return Ok(None);
     }
 
-    let rows = published
-        .iter()
-        .zip(author_links.iter())
-        .zip(term_links.iter())
-        .map(|((obj, author_ids), row_term_ids)| to_cached_home_post(obj, author_ids, row_term_ids))
-        .collect();
+    let rows = to_cached_home_posts(&published, &links);
 
     Ok(Some(CachedTermArchive {
         term_id,
@@ -91,6 +86,7 @@ pub(crate) async fn cached_page_from_object(
     // media `src`s — the serve layer's job, not the pure renderer's. This runs
     // pre-cache so cached envelopes always carry final URLs.
     let body = render_body(&tree, mode, custom);
+    let summary = tree_summary(&tree);
 
     let is_post = type_name == POST_TYPE;
 
@@ -123,6 +119,7 @@ pub(crate) async fn cached_page_from_object(
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
             _ => None,
         },
+        summary,
         seo: obj
             .get("seo")
             .and_then(Value::as_json)
@@ -199,57 +196,52 @@ pub(super) async fn build_galley(
 ) -> Result<Option<(Vec<CachedHomePost>, usize)>, CoreError> {
     let limit = settings.posts_per_page as usize;
     let offset = limit.saturating_mul(page.saturating_sub(1));
-    let (published, author_links, term_links, total) =
-        recent_published_posts(store, offset, limit).await?;
+    let (published, links, total) = recent_published_posts(store, offset, limit).await?;
     if page > 1 && offset >= total {
         return Ok(None);
     }
 
-    let rows = published
-        .iter()
-        .zip(author_links.iter())
-        .zip(term_links.iter())
-        .map(|((obj, author_ids), term_ids)| to_cached_home_post(obj, author_ids, term_ids))
-        .collect();
+    let rows = to_cached_home_posts(&published, &links);
     Ok(Some((rows, total)))
 }
 
-/// Project one published post + its batched author/term links into a [`CachedHomePost`] row —
-/// the ONE row-shaping rule [`build_galley`] and [`build_archive`] share, so a home row and an
-/// archive row can never independently drift on which scalar fields they carry.
-pub(super) fn to_cached_home_post(
-    obj: &Object,
-    author_ids: &[ObjectId],
-    term_ids: &[ObjectId],
-) -> CachedHomePost {
-    CachedHomePost {
-        title: str_field(obj, "title"),
-        url: format!("/{}", str_field(obj, "slug")),
-        excerpt: str_field(obj, "excerpt"),
-        published_at: obj.get("published_at").and_then(Value::as_datetime),
-        author_id: author_ids.first().map(|id| id.0),
-        term_ids: term_ids.iter().map(|id| id.0).collect(),
-    }
+/// Project published posts + their batched [`RowLinks`] into [`CachedHomePost`] rows — the ONE
+/// row-shaping rule [`build_galley`] and [`build_archive`] share, so a home row and an archive
+/// row can never independently drift on which fields they carry. A row's excerpt is the
+/// author's excerpt, else the auto-summary of its body ([`excerpt_or_summary`]).
+pub(super) fn to_cached_home_posts(posts: &[Object], links: &RowLinks) -> Vec<CachedHomePost> {
+    posts
+        .iter()
+        .enumerate()
+        .map(|(i, obj)| CachedHomePost {
+            title: str_field(obj, "title"),
+            url: format!("/{}", str_field(obj, "slug")),
+            excerpt: excerpt_or_summary(str_field(obj, "excerpt"), || object_summary(obj)),
+            published_at: obj.get("published_at").and_then(Value::as_datetime),
+            author_id: links.authors[i].first().map(|id| id.0),
+            term_ids: links.terms[i].iter().map(|id| id.0).collect(),
+            featured_image: links.featured[i].clone(),
+        })
+        .collect()
 }
 
 /// One `offset..offset+limit` PAGE of the most-recent PUBLISHED posts (newest first) with each
-/// row's author target ids AND `terms` membership ids each in ONE batched link read — the
-/// scan/filter/sort/slice + no-N+1 author query shared by BOTH the front-page galley
-/// ([`build_galley`]) and the syndication feed ([`crate::feed::build_feed`], which always
-/// passes `offset = 0` — it is not paginated), so the two listings can never drift on which
-/// posts they include or on the batched-link discipline. The feed does not (yet) surface term
-/// chips, so it simply ignores the third element (and the fourth, `total`).
+/// row's [`RowLinks`] (author, terms, featured image) read in batches — the scan/filter/sort/
+/// slice + no-N+1 link reads shared by BOTH the front-page galley ([`build_galley`]) and the
+/// syndication feed ([`crate::feed::build_feed`], which always passes `offset = 0` — it is not
+/// paginated), so the two listings can never drift on which posts they include or on the
+/// batched-link discipline. The feed uses only the author links (and ignores `total`).
 ///
 /// Scans posts and filters/sorts in Rust: v1 has no compound "status == published ORDER BY
 /// published_at DESC LIMIT n OFFSET m" primitive, and the post table is small. Posts with no
-/// `published_at` sort last (keyed `i64::MIN`). Returns the sliced objects, positionally
-/// aligned `author`/`terms` target ids (empty vec when unlinked), and `total` — the FULL
+/// `published_at` sort last (keyed `i64::MIN`). Returns the sliced objects, their positionally
+/// aligned [`RowLinks`], and `total` — the FULL
 /// published count *before* slicing, the pager's arithmetic.
 pub(crate) async fn recent_published_posts(
     store: &Arc<dyn RhypeStore>,
     offset: usize,
     limit: usize,
-) -> Result<(Vec<Object>, Vec<Vec<ObjectId>>, Vec<Vec<ObjectId>>, usize), CoreError> {
+) -> Result<(Vec<Object>, RowLinks, usize), CoreError> {
     let mut published: Vec<Object> = store
         .scan(&TypeName::from(POST_TYPE))
         .await?
@@ -261,8 +253,8 @@ pub(crate) async fn recent_published_posts(
     let total = published.len();
     let page_slice: Vec<Object> = published.into_iter().skip(offset).take(limit).collect();
 
-    let (author_links, term_links) = batch_author_and_term_links(store, &page_slice).await?;
-    Ok((page_slice, author_links, term_links, total))
+    let links = batch_row_links(store, &page_slice).await?;
+    Ok((page_slice, links, total))
 }
 
 /// THE shared listing order: newest-first by publish instant (missing sorts last), with an id
@@ -284,31 +276,65 @@ pub(crate) fn sort_newest_first(objects: &mut [Object]) {
     });
 }
 
-/// Resolve `posts`' author id + term ids in ONE batched link read each (no N+1) — the batching
-/// discipline [`recent_published_posts`] and [`rollup_published_posts`] share. Neither the
-/// byline name nor the chip name/href is stored — both are looked up live at compose time (the
-/// author directory / the SAME TaxonomySet the single-page path uses, so every listing and the
-/// permalink can never disagree).
-pub(super) async fn batch_author_and_term_links(
+/// The batched relations of a page of listing rows, positionally aligned with the rows: each
+/// post's `author` target ids, its `terms` membership ids, and its featured image's public
+/// `/media/{uuid}` URL (`None` when unset or the media is gone).
+pub(crate) struct RowLinks {
+    pub(crate) authors: Vec<Vec<ObjectId>>,
+    pub(crate) terms: Vec<Vec<ObjectId>>,
+    pub(crate) featured: Vec<Option<String>>,
+}
+
+/// Resolve `posts`' author ids, term ids, and featured images in a FIXED number of batched
+/// reads (no N+1): one link read per relation plus one `get_many` over the linked media — the
+/// batching discipline [`recent_published_posts`] and [`rollup_published_posts`] share. Neither
+/// the byline name nor the chip name/href is stored — both are looked up live at compose time
+/// (the author directory / the SAME TaxonomySet the single-page path uses, so every listing and
+/// the permalink can never disagree). The featured image URL IS baked (like the permalink's
+/// own `featured_image`): choosing an image is a Post save, whose settling update evicts every
+/// listing that shows the row.
+pub(super) async fn batch_row_links(
     store: &Arc<dyn RhypeStore>,
     posts: &[Object],
-) -> Result<(Vec<Vec<ObjectId>>, Vec<Vec<ObjectId>>), CoreError> {
+) -> Result<RowLinks, CoreError> {
+    let post_type = TypeName::from(POST_TYPE);
     let ids: Vec<ObjectId> = posts.iter().map(|o| o.id).collect();
-    let author_links = store
-        .get_links_many(&TypeName::from(POST_TYPE), &ids, "author")
+    let authors = store.get_links_many(&post_type, &ids, "author").await?;
+    let terms = store.get_links_many(&post_type, &ids, "terms").await?;
+    let media_links = store
+        .get_links_many(&post_type, &ids, "featured_media")
         .await?;
-    let term_links = store
-        .get_links_many(&TypeName::from(POST_TYPE), &ids, "terms")
-        .await?;
-    Ok((author_links, term_links))
+
+    let media_ids: Vec<ObjectId> = media_links
+        .iter()
+        .filter_map(|links| links.first().copied())
+        .collect();
+    let urls: HashMap<ObjectId, String> = store
+        .get_many(&TypeName::from(MEDIA_TYPE), &media_ids)
+        .await?
+        .into_iter()
+        .filter_map(|media| match media.get("uuid") {
+            Some(Value::String(uuid)) if is_media_token(uuid) => Some((media.id, media_url(uuid))),
+            _ => None,
+        })
+        .collect();
+    let featured = media_links
+        .iter()
+        .map(|links| links.first().and_then(|id| urls.get(id).cloned()))
+        .collect();
+    Ok(RowLinks {
+        authors,
+        terms,
+        featured,
+    })
 }
 
 /// One `offset..offset+limit` PAGE of the rolled-up, published-only posts for a term ARCHIVE
 /// (`/{taxonomy_key}/{chain}`): the term's own DIRECT `Post.terms` membership `∪` every
 /// DESCENDANT term's (the WP "a parent category also lists its children's posts" convention),
 /// deduped, then [`sort_newest_first`] — the SAME order [`recent_published_posts`] uses, so
-/// the home page and every archive can never drift on tie-breaking. Returns `(rows,
-/// author_links, term_links, total)`: `total` is the FULL deduped count *before* slicing —
+/// the home page and every archive can never drift on tie-breaking. Returns `(rows, links,
+/// total)`: `total` is the FULL deduped count *before* slicing —
 /// the archive heading's count and the pager's page-count arithmetic.
 ///
 /// Post membership is read off `Term.objects`, the `Post.terms` INVERSE relation ([`TERM_TYPE`]
@@ -320,7 +346,7 @@ pub(super) async fn rollup_published_posts(
     term_id: u64,
     offset: usize,
     limit: usize,
-) -> Result<(Vec<Object>, Vec<Vec<ObjectId>>, Vec<Vec<ObjectId>>, usize), CoreError> {
+) -> Result<(Vec<Object>, RowLinks, usize), CoreError> {
     let mut rollup_term_ids = taxonomies.descendants(term_id);
     rollup_term_ids.push(term_id);
     let rollup_term_object_ids: Vec<ObjectId> =
@@ -356,6 +382,6 @@ pub(super) async fn rollup_published_posts(
     let total = published.len();
     let page_slice: Vec<Object> = published.into_iter().skip(offset).take(limit).collect();
 
-    let (author_links, term_links) = batch_author_and_term_links(store, &page_slice).await?;
-    Ok((page_slice, author_links, term_links, total))
+    let links = batch_row_links(store, &page_slice).await?;
+    Ok((page_slice, links, total))
 }

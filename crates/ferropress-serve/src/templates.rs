@@ -47,8 +47,9 @@ pub fn template_name_for(value: Option<&str>) -> &'static str {
     }
 }
 
-/// The shared chrome: `<head>` (title/description/robots/canonical), the letterpress
-/// masthead (live `site.title`/`site.tagline` + the `#fp-search` island mount), the
+/// The shared chrome: `<head>` (title/description/robots/canonical + the `meta.*` Open Graph /
+/// Twitter card tags), the letterpress
+/// masthead (live `site.title`/`site.tagline` + the `#fp-search` island mount when `features.search`), the
 /// colophon, the inline stylesheet, and the island boot script. Child templates fill
 /// `{% block main %}`. The `sidebar` widget area renders as a rail beside the main column
 /// (`{% block rail %}`, with `{% block gauge_mod %}` switching the grid on), and the `footer`
@@ -65,7 +66,17 @@ pub const BASE_SRC: &str = r##"<!doctype html>
 {% if page_description %}<meta name="description" content="{{ page_description }}">
 {% endif %}{% if site.noindex %}<meta name="robots" content="noindex, nofollow">
 {% endif %}{% if canonical %}<link rel="canonical" href="{{ canonical }}">
-{% endif %}<style>{% raw %}
+{% endif %}{% if meta %}<meta property="og:type" content="{{ meta.type }}">
+<meta property="og:title" content="{{ meta.title }}">
+<meta property="og:site_name" content="{{ meta.site_name }}">
+{% if meta.description %}<meta property="og:description" content="{{ meta.description }}">
+{% endif %}{% if meta.url %}<meta property="og:url" content="{{ meta.url }}">
+{% endif %}{% if meta.image %}<meta property="og:image" content="{{ meta.image }}">
+{% endif %}<meta name="twitter:card" content="{{ meta.twitter_card }}">
+<meta name="twitter:title" content="{{ meta.title }}">
+{% if meta.description %}<meta name="twitter:description" content="{{ meta.description }}">
+{% endif %}{% if meta.image %}<meta name="twitter:image" content="{{ meta.image }}">
+{% endif %}{% endif %}<style>{% raw %}
 @import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
 :root {
   --paper: #EEEFEA; --paper-sink: #E5E6E0; --paper-raise: #F5F6F1;
@@ -170,6 +181,24 @@ main { padding: 2.4rem 0 3rem; }
 .galley { list-style: none; margin: 0; padding: 0; }
 .proof { padding: 1.9rem 0; border-bottom: 1px solid var(--rule); }
 .proof:first-child { padding-top: 0; }
+/* A row with a featured image: text column + thumbnail; the thumbnail leads on narrow screens. */
+.proof--figure { display: grid; grid-template-columns: minmax(0, 1fr) 10rem; gap: 1.6rem;
+  align-items: start; }
+.proof__thumb { display: block; aspect-ratio: 4 / 3; overflow: hidden;
+  border: 1px solid var(--rule); border-radius: var(--radius); }
+.proof__thumb img { width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: transform .3s ease; }
+.proof__thumb:hover img { transform: scale(1.03); }
+@media (max-width: 36rem) {
+  .proof--figure { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .proof__thumb { order: -1; }
+}
+/* Categories ("filed under") — set apart from tag chips: an inked mono line, not pills. */
+.filed { font-family: var(--ff-mono); font-size: .7rem; font-weight: 500; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--steel-2); margin: 0 0 .45rem; }
+.filed a { color: var(--minium-deep); text-decoration: none; }
+.filed a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.article__head .filed { margin: .9rem 0 0; }
 .slugline { font-family: var(--ff-mono); font-size: .72rem; font-weight: 500;
   letter-spacing: .12em; text-transform: uppercase; color: var(--steel);
   display: inline-flex; align-items: center; gap: .55rem; margin-bottom: .6rem; }
@@ -214,7 +243,7 @@ main { padding: 2.4rem 0 3rem; }
 .byline__avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--minium);
   color: #fff; display: grid; place-items: center; font-weight: 600; font-size: .74rem;
   font-family: var(--ff-ui); letter-spacing: 0; }
-/* Term chips — a post/page's category+tag membership, resolved live. */
+/* Term chips — a post's flat-taxonomy (tag) membership, resolved live. */
 .chips { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem; margin: .9rem 0 0; padding: 0; }
 .chip { display: inline-flex; align-items: center; font-family: var(--ff-mono); font-size: .7rem;
   font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--steel);
@@ -316,7 +345,7 @@ main { padding: 2.4rem 0 3rem; }
     {% endif %}{% if site.tagline %}<p class="tagline">{{ site.tagline }}</p>{% endif %}
     <nav class="mastnav" aria-label="Primary" data-fp-disclosure>
       {% if nav.primary %}{{ navtree(nav.primary, "nav-primary", true) }}{% else %}<a href="/" {% if is_home %}aria-current="page"{% endif %}>Front page</a>{% endif %}
-      <div id="fp-search"></div>
+      {% if features.search %}<div id="fp-search"></div>{% endif %}
     </nav>
   </div>
 </header>
@@ -523,7 +552,9 @@ pub const SINGLE_SRC: &str = r##"{% extends "base.html" %}
         {% if dateline or kicker %}<span class="slugline">{% if dateline %}<b>{{ dateline }}</b>{% endif %}{% if dateline and kicker %}<span class="dot"></span>{% endif %}{% if kicker %}{{ kicker }}{% endif %}</span>{% endif %}
         <h1 class="article__title">{{ title }}</h1>
         {% if author %}<div class="byline"><span class="byline__avatar" aria-hidden="true">{{ author_initials }}</span> By {{ author }}</div>{% endif %}
-        {% if terms %}<ul class="chips">{% for term in terms %}<li><a class="chip" href="{{ term.href }}">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
+        {% set cats = terms | selectattr("hierarchical") | list %}{% set tags = terms | rejectattr("hierarchical") | list %}
+        {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
       </header>
       {% if featured_image %}<figure class="figure"><img src="{{ featured_image }}" alt="{{ title }}" loading="lazy"></figure>{% endif %}
       <div class="proof-body">{{ body | safe }}</div>
@@ -535,8 +566,9 @@ pub const SINGLE_SRC: &str = r##"{% extends "base.html" %}
 {% endblock %}
 "##;
 
-/// The front page: a galley of published posts (newest first), each a slug-line +
-/// headline link + excerpt. Falls back to an empty-state line when there are none.
+/// The front page: a galley of published posts (newest first), each a slug-line, its
+/// categories ("filed under"), headline link, excerpt, tag chips, and — when the post has a
+/// featured image — a thumbnail. Falls back to an empty-state line when there are none.
 pub const HOME_SRC: &str = r##"{% extends "base.html" %}
 {% block main %}
     {% if archive %}
@@ -551,12 +583,17 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
     {% if posts %}
     <ol class="galley" data-fp-rows>
       {% for post in posts %}
-      <li class="proof">
+      {% set cats = post.terms | selectattr("hierarchical") | list %}{% set tags = post.terms | rejectattr("hierarchical") | list %}
+      <li class="proof{% if post.featured_image %} proof--figure{% endif %}">
+        <div class="proof__text">
         <span class="slugline">{% if post.dateline %}<b>{{ post.dateline }}</b>{% endif %}{% if post.dateline and post.author %}<span class="dot"></span>{% endif %}{% if post.author %}{{ post.author }}{% endif %}</span>
+        {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         <h2 class="proof__title"><a href="{{ post.url }}">{{ post.title }}</a></h2>
         {% if post.excerpt %}<p class="proof__excerpt">{{ post.excerpt }}</p>{% endif %}
-        {% if post.terms %}<ul class="chips">{% for term in post.terms %}<li><a class="chip" href="{{ term.href }}">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
+        {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
         <a class="proof__more" href="{{ post.url }}">Read the proof &rarr;</a>
+        </div>
+        {% if post.featured_image %}<a class="proof__thumb" href="{{ post.url }}" tabindex="-1" aria-hidden="true"><img src="{{ post.featured_image }}" alt="" loading="lazy"></a>{% endif %}
       </li>
       {% endfor %}
     </ol>
@@ -586,7 +623,9 @@ pub const PAGE_WIDE_SRC: &str = r##"{% extends "base.html" %}
         {% if dateline or kicker %}<span class="slugline">{% if dateline %}<b>{{ dateline }}</b>{% endif %}{% if dateline and kicker %}<span class="dot"></span>{% endif %}{% if kicker %}{{ kicker }}{% endif %}</span>{% endif %}
         <h1 class="article__title">{{ title }}</h1>
         {% if author %}<div class="byline"><span class="byline__avatar" aria-hidden="true">{{ author_initials }}</span> By {{ author }}</div>{% endif %}
-        {% if terms %}<ul class="chips">{% for term in terms %}<li><a class="chip" href="{{ term.href }}">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
+        {% set cats = terms | selectattr("hierarchical") | list %}{% set tags = terms | rejectattr("hierarchical") | list %}
+        {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+        {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
       </header>
       {% if featured_image %}<figure class="figure"><img src="{{ featured_image }}" alt="{{ title }}" loading="lazy"></figure>{% endif %}
       <div class="proof-body">{{ body | safe }}</div>

@@ -84,28 +84,52 @@ button{font-family:inherit;cursor:pointer}
 .mrow__edit{font-size:.82rem;font-weight:600;color:var(--steel)}
 .mrow:hover .mrow__edit{color:var(--minium-deep)}
 
-/* ── THE TREE (.menurow) — the new component ─────────────────────────── */
-.tree{list-style:none;margin:1rem 0 0;padding:0}
-.menurow{display:grid;grid-template-columns:auto 1fr auto;gap:.75rem;align-items:start;
-  padding:.55rem .65rem;background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);margin-bottom:.45rem;position:relative}
-.menurow.is-child::before{content:"";position:absolute;left:calc(-0.75rem + 2px);top:-.45rem;bottom:50%;width:1px;background:var(--rule)}
-.menurow__reorder{display:inline-flex;gap:2px;align-self:center}
-.rbtn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid var(--rule);border-radius:2px;color:var(--ink-2);font-size:.8rem;line-height:1}
-.rbtn:hover:not(.is-off){background:var(--paper-sink);border-color:var(--steel-2)}
-.rbtn.is-off{color:var(--steel-2);border-color:transparent;opacity:.4;cursor:default}
-.menurow__body{min-width:0;display:flex;flex-direction:column;gap:.3rem}
-.menurow__label{font-family:var(--ff-display);font-weight:500;font-size:1.02rem}
-.menurow__meta{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;font-family:var(--ff-mono);font-size:.72rem;color:var(--steel)}
-.tag{font-family:var(--ff-mono);font-size:.64rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:.12rem .4rem;border-radius:2px;border:1.5px solid currentColor;white-space:nowrap}
+/* ── THE TREE (.menurow) ─────────────────────────────────────────────
+   A role=list of div rows. The drop gaps BETWEEN rows are plain divs (no role), so they
+   are spacing + an insertion line while dragging, never extra "items" (as <li> they were
+   stray empty bullets). Ported to styles/menus.rs under `.menued`. */
+.tree{margin:.9rem 0 0;padding:0}
+.dropgap{height:.45rem;position:relative}
+.dropgap.is-hint::after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;background:var(--minium);border-radius:1px}
+.dropgap--end{height:1.4rem}
+.menurow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.4rem .9rem;align-items:center;
+  padding:.5rem .7rem .5rem .35rem;background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);position:relative}
+.menurow:hover{border-color:var(--steel-2)}
+.menurow.is-child::before{content:"";position:absolute;left:-1.05rem;top:-.5rem;height:calc(50% + .5rem);width:.8rem;border-left:1px solid var(--steel-2);border-bottom:1px solid var(--steel-2);border-bottom-left-radius:3px}
+.menurow.is-dragging{opacity:.45}
+.menurow.is-droptarget{outline:2px dashed var(--minium);outline-offset:2px}
+.menurow__grip{width:1.1rem;align-self:stretch;display:flex;align-items:center;justify-content:center;color:var(--steel-2);cursor:grab;font-size:1rem;user-select:none}
+.menurow__grip:hover{color:var(--ink-2)}
+.menurow__body{min-width:0;display:flex;flex-direction:column;gap:.2rem}
+.menurow__labelinput{width:100%;max-width:26rem;padding:.2rem .35rem;margin-left:-.35rem;background:transparent;border:1px solid transparent;border-radius:2px;
+  font-family:var(--ff-display);font-weight:500;font-size:1.05rem;color:var(--ink)}
+.menurow__labelinput:hover{border-color:var(--rule)}
+.menurow__labelinput:focus{outline:none;background:var(--paper-sink);border-color:var(--steel);border-bottom-color:var(--minium)}
+.menurow__labelinput::placeholder{color:var(--steel-2);font-style:italic}
+.menurow__meta{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;min-width:0;font-size:.8rem;color:var(--ink-2)}
+.menurow__target{font-weight:500}
+.menurow__href{font-family:var(--ff-mono);font-size:.74rem;color:var(--steel);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.menurow__warn{font-size:.78rem;color:var(--minium-deep)}
+.menurow__urlinput{width:16rem;max-width:100%;padding:.15rem .4rem;background:var(--paper-sink);border:1px solid var(--rule);border-radius:2px;font-family:var(--ff-mono);font-size:.76rem;color:var(--ink)}
+.menurow__urlinput:focus{outline:none;border-color:var(--steel);border-bottom-color:var(--minium)}
+.tag{font-family:var(--ff-mono);font-size:.62rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:.1rem .4rem;border-radius:2px;border:1.5px solid currentColor;white-space:nowrap}
 .tag--page{color:var(--green)}
 .tag--post{color:var(--steel-tag)}
 .tag--custom{color:var(--ochre)}
 .tag--term{color:var(--minium-deep);border-style:dashed}
-.menurow__href{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.menurow__warn{color:var(--minium-deep)}
-.menurow__actions{display:inline-flex;align-items:center;gap:.6rem;align-self:center}
+.menurow__reorder{display:inline-flex;border:1px solid var(--rule);border-radius:2px;overflow:hidden}
+.rbtn{width:28px;height:26px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:0;border-right:1px solid var(--rule);color:var(--ink-2);font-size:.8rem;line-height:1}
+.rbtn:last-child{border-right:0}
+.rbtn:hover:not(.is-off){background:var(--paper-sink);color:var(--ink)}
+.rbtn.is-off{color:var(--steel-2);opacity:.45;cursor:default}
+.menurow__actions{display:inline-flex;align-items:center;gap:.5rem}
 .xbtn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid transparent;border-radius:2px;color:var(--steel);font-size:1rem}
 .xbtn:hover{color:var(--minium-deep);border-color:#D8C4BC;background:#F3E7E2}
+@media (max-width:640px){
+  .menurow{grid-template-columns:auto minmax(0,1fr) auto}
+  .menurow__reorder{grid-column:2;grid-row:2;justify-self:start}
+  .menurow__actions{grid-column:3;grid-row:1}
+}
 
 /* mini toggle (form-view "switch" idiom, small) */
 .switch{display:inline-flex;align-items:center;gap:.45rem;cursor:pointer;font-family:var(--ff-mono);font-size:.66rem;letter-spacing:.06em;text-transform:uppercase;color:var(--steel)}
@@ -178,7 +202,7 @@ button{font-family:inherit;cursor:pointer}
     <div class="galley__count" id="treeCount"></div>
     <button class="btn btn--ghost" id="addItem">＋ Add item</button>
   </div>
-  <ul class="tree" id="tree"></ul>
+  <div class="tree" id="tree" role="list" aria-label="Menu items"></div>
   <div id="treeEmpty" class="emptytree" hidden>This menu is empty. Add a page, post, or custom link.</div>
   <div style="margin-top:1.2rem;display:flex;gap:.6rem;align-items:center">
     <button class="btn btn--primary" style="padding:.55rem 1.2rem" id="saveMenu">Save menu</button>
@@ -235,6 +259,7 @@ let tree = [
   row(0,'The World','page','The World','/the-world'),
   row(1,'The Characters','page','The Characters','/the-characters'),
   row(0,"Author's Blog",'custom',null,null,'/blog'),
+  row(0,'','post','A draft post',null),
 ];
 function row(depth,label,kind,targetTitle,href,url){return {cid:mkCid(),depth,label,kind,targetTitle:targetTitle||'',href:href||null,url:url||'',newTab:false};}
 
@@ -312,42 +337,41 @@ function renderTree(){
   document.getElementById('treeEmpty').hidden = tree.length>0;
   document.getElementById('treeCount').textContent = tree.length? `${tree.length} item${tree.length===1?'':'s'}`:'';
   tree.forEach((r,i)=>{
-    const li=document.createElement('li');
+    const gap=document.createElement('div'); gap.className='dropgap'; ul.appendChild(gap);
+    const li=document.createElement('div');
+    li.setAttribute('role','listitem');
     li.className='menurow'+(r.depth>0?' is-child':'');
-    li.style.marginLeft=(r.depth*1.5)+'rem';
+    li.style.marginLeft=(r.depth*1.75)+'rem';
     const resolvedHref = r.kind==='custom'? r.url : r.href;
-    const willRender = r.kind==='custom' ? !!r.url : (r.kind==='page'||r.kind==='post') && !!r.href;
-    const metaHref = resolvedHref
-      ? `<span class="menurow__href">→ ${esc(resolvedHref)}</span>`
-      : `<span class="menurow__warn">→ won't render (unpublished/unlinkable)</span>`;
     const off=(ok)=>ok?'':' is-off';
+    const target = r.kind==='custom'
+      ? `<input class="menurow__urlinput" data-i="${i}" value="${esc(r.url)}" placeholder="/path or https://…" aria-label="Custom link URL">${r.url?'':'<span class="menurow__warn">needs a URL</span>'}`
+      : (r.href
+          ? `<span class="menurow__target">${esc(r.targetTitle)}</span><span class="menurow__href">${esc(r.href)}</span>`
+          : `<span class="menurow__target">${esc(r.targetTitle)}</span><span class="menurow__warn">won't appear: unpublished or no public URL</span>`);
     li.innerHTML=`
-      <span class="menurow__reorder">
+      <span class="menurow__grip" draggable="true" title="Drag to reorder or nest" aria-hidden="true">⠿</span>
+      <span class="menurow__body">
+        <input class="menurow__labelinput" data-i="${i}" value="${esc(r.label)}" placeholder="${esc(r.targetTitle||resolvedHref||'Label')}" aria-label="Menu item label">
+        <span class="menurow__meta"><span class="${tagFor(r.kind)}">${r.kind}</span>${target}</span>
+      </span>
+      <span class="menurow__reorder" role="group" aria-label="Move">
         <button class="rbtn${off(canMoveUp(i))}" data-op="up" data-i="${i}" aria-label="Move “${esc(r.label)}” up" title="Move up">↑</button>
         <button class="rbtn${off(canMoveDown(i))}" data-op="down" data-i="${i}" aria-label="Move “${esc(r.label)}” down" title="Move down">↓</button>
         <button class="rbtn${off(canOutdent(i))}" data-op="out" data-i="${i}" aria-label="Outdent “${esc(r.label)}”" title="Outdent">⇤</button>
         <button class="rbtn${off(canIndent(i))}" data-op="in" data-i="${i}" aria-label="Indent “${esc(r.label)}”" title="Indent">⇥</button>
       </span>
-      <span class="menurow__body">
-        <input class="input menurow__labelinput" data-i="${i}" value="${esc(r.label)}" placeholder="${esc(r.targetTitle||resolvedHref||'Label')}" aria-label="Label" style="font-family:var(--ff-display);max-width:22rem">
-        <span class="menurow__meta">
-          <span class="${tagFor(r.kind)}">${r.kind}</span>
-          ${r.kind==='custom'
-            ? `<input class="input input--mono menurow__urlinput" data-i="${i}" value="${esc(r.url)}" placeholder="/path" aria-label="URL" style="max-width:16rem;padding:.15rem .4rem">`
-            : `<span>${esc(r.targetTitle)}</span>`}
-          ${metaHref}
-        </span>
-      </span>
       <span class="menurow__actions">
         <label class="switch" title="Open in a new tab">
           <input type="checkbox" ${r.newTab?'checked':''} data-i="${i}" class="menurow__newtab" style="position:absolute;opacity:0;width:0;height:0">
           <span class="switch__track${r.newTab?' is-on':''}"><span class="switch__knob"></span></span>
-          new tab
+          New tab
         </label>
         <button class="xbtn" data-op="rm" data-i="${i}" aria-label="Remove “${esc(r.label)}”" title="Remove">✕</button>
       </span>`;
     ul.appendChild(li);
   });
+  if(tree.length){const end=document.createElement('div');end.className='dropgap dropgap--end';ul.appendChild(end);}
   // self-test badge
   let badge=document.getElementById('inv'); if(!badge){badge=document.createElement('div');badge.id='inv';badge.style.cssText='font-family:var(--ff-mono);font-size:.72rem;margin-top:.6rem;color:var(--green)';document.getElementById('editorView').appendChild(badge);}
   const v=invariantOK(); badge.textContent='invariant: '+v; badge.style.color = v==='OK'?'var(--green)':'var(--minium-deep)';

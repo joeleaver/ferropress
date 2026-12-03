@@ -64,6 +64,7 @@ async fn root_archive_lists_own_and_descendant_posts_deduped() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -117,6 +118,7 @@ async fn child_archive_lists_only_its_own_posts() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction/space-opera",
     )
@@ -162,6 +164,7 @@ async fn a_draft_post_is_excluded_from_the_archive() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -210,6 +213,7 @@ async fn an_unresolvable_archive_chain_falls_through_to_the_page() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/other-team",
     )
@@ -259,6 +263,7 @@ async fn the_archive_wins_over_a_page_at_the_same_path() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -297,6 +302,7 @@ async fn an_empty_archive_is_a_valid_page_not_404() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -356,6 +362,7 @@ async fn archive_description_renders_when_set_and_is_absent_when_empty() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -383,6 +390,7 @@ async fn archive_description_renders_when_set_and_is_absent_when_empty() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/tag/poetry",
     )
@@ -431,6 +439,7 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         path,
     )
@@ -451,6 +460,7 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         path,
     )
@@ -471,6 +481,7 @@ async fn cached_and_uncached_archive_are_byte_for_byte_identical() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         path,
     )
@@ -522,6 +533,7 @@ async fn archive_write_through_uses_the_term_archive_cache_key() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -585,6 +597,7 @@ async fn archive_hit_with_a_foreign_baked_term_id_is_treated_as_a_miss_and_self_
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category/fiction",
     )
@@ -640,6 +653,7 @@ async fn a_bare_taxonomy_key_falls_through_to_404() {
             index: &crate::ContentIndex::default(),
             taxonomies: &taxonomies,
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         "/category",
     )

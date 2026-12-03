@@ -46,10 +46,13 @@ pub mod menus;
 pub mod redirects;
 mod regen;
 mod resync;
+pub mod robots;
 pub mod scheduled;
 #[cfg(test)]
 use regen::setting_reshapes_front;
 pub mod settings;
+mod site_url;
+pub mod sitemap;
 pub mod taxonomies;
 pub mod templates;
 pub mod themes;
@@ -60,9 +63,9 @@ pub use authors::{AuthorDirectory, AuthorsHandle, load_author_directory};
 pub use cache::{PrerenderCache, RenderTicket};
 pub use clock::{Clock, ManualTime};
 pub use content::{
-    Chrome, ChromeSnapshot, NOT_FOUND_TITLE, Resolved, default_theme, default_theme_handle,
-    render_not_found, render_preview, resolve_path, resolve_published_entity, serve_path,
-    slug_from_path, status_page, strip_page_suffix,
+    Chrome, ChromeSnapshot, Features, NOT_FOUND_TITLE, Resolved, default_theme,
+    default_theme_handle, render_not_found, render_preview, resolve_path, resolve_published_entity,
+    serve_path, slug_from_path, status_page, strip_page_suffix,
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{FeedFormat, serve_feed};
@@ -71,8 +74,10 @@ pub use hook_bridge::{HookBridge, HookFeed};
 pub use menus::{MAX_NAV_DEPTH, MenuHandle, MenuItemCtx, MenuNode, MenuSet, load_menus};
 pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects};
 pub use resync::{RegenFeed, ResyncBackoff};
+pub use robots::{ROBOTS_CONTENT_TYPE, compose_robots};
 pub use scheduled::{Fired, Recovery, ScheduledPublisher};
 pub use settings::{SettingsHandle, load_site_settings, load_values, overlay_settings};
+pub use sitemap::{SITEMAP_CONTENT_TYPE, SitemapDoc, serve_sitemap, sitemap_part_path};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
 pub use themes::{ThemeHandle, ThemeRegistry};
 pub use widgets::{

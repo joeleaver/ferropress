@@ -24,7 +24,7 @@
 //!
 //! ## The site base
 //!
-//! Absolute URLs need a base origin. It is resolved ([`resolve_base`]) as `site.url` when set,
+//! Absolute URLs need a base origin. It is resolved ([`resolve_base`](crate::site_url::resolve_base)) as `site.url` when set,
 //! else the request's `{scheme}://{host}` (a standard CMS fallback so feeds work out of the box
 //! before `site.url` is configured), else empty (a degraded relative-URL feed — the only case a
 //! reader cannot navigate; documented). The Atom feed `<id>` deliberately does NOT use the
@@ -35,7 +35,7 @@
 //!
 //! The feed bakes user-controlled title/excerpt (raw store scalars) and the rendered body into
 //! XML. Every interpolation point — text nodes AND attribute values — goes through
-//! [`xml_escape`], a single-pass classifier that entity-escapes `& < > " '` and DROPS
+//! [`xml_escape`](crate::site_url::xml_escape), a single-pass classifier that entity-escapes `& < > " '` and DROPS
 //! XML-1.0-illegal characters (C0 controls except tab/LF/CR, and U+FFFE/U+FFFF), so a stray or
 //! malicious character can never make the document ill-formed (one illegal char rejects the
 //! whole feed for every subscriber). The body is entity-escaped as TEXT inside
@@ -60,6 +60,7 @@ use crate::authors::AuthorDirectory;
 use crate::cache::RenderTicket;
 use crate::content;
 use crate::datefmt;
+use crate::site_url::{abs_url, resolve_base, xml_escape};
 
 /// Which syndication format to serialize a [`CachedFeed`] into. Both share one cached envelope
 /// and differ only in the compose step.
@@ -166,11 +167,11 @@ pub(crate) async fn build_feed(
     // The feed is not paginated (offset 0, always the newest `feed_items`) and does not (yet)
     // surface term chips — `recent_published_posts` also batches term links (for the
     // galley/single-page chip resolution) and a `total` (for the pager), both ignored here.
-    let (objects, author_links, _term_links, _total) =
+    let (objects, links, _total) =
         content::recent_published_posts(store, 0, settings.feed_items as usize).await?;
 
     let mut items = Vec::with_capacity(objects.len());
-    for (obj, author_ids) in objects.iter().zip(author_links.iter()) {
+    for (obj, author_ids) in objects.iter().zip(links.authors.iter()) {
         let tree = match obj.get("block_tree") {
             Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
                 Ok(tree) => tree,
@@ -266,36 +267,7 @@ pub async fn serve_feed(
     })
 }
 
-// ─── base-URL resolution ──────────────────────────────────────────────────────────────────
-
-/// The absolute base origin for the feed's navigational URLs (channel/feed link, `rel="self"`,
-/// item permalinks, and in-body absolutization).
-///
-/// `site.url` (trailing `/` trimmed) when set; else the request's `{scheme}://{host}` — a
-/// standard CMS fallback so a fresh site's feed is still navigable before `site.url` is
-/// configured; else `""` (a degraded relative-URL feed, the only case a reader cannot resolve
-/// links from). NOT used for the Atom feed `<id>` — see [`feed_identity`].
-fn resolve_base(settings: &SiteSettings, request_origin: Option<&str>) -> String {
-    let site = settings.url.trim().trim_end_matches('/');
-    if !site.is_empty() {
-        return site.to_owned();
-    }
-    match request_origin {
-        Some(origin) if !origin.trim().is_empty() => origin.trim().trim_end_matches('/').to_owned(),
-        _ => String::new(),
-    }
-}
-
-/// Join an absolute `base` and a root-relative `path` (`"/slug"`). When `base` is empty, returns
-/// the path unchanged (degraded relative URL). `base` is already trailing-`/`-trimmed and `path`
-/// is leading-`/`-prefixed, so the join introduces exactly one separator.
-fn abs_url(base: &str, path: &str) -> String {
-    if base.is_empty() {
-        path.to_owned()
-    } else {
-        format!("{base}{path}")
-    }
-}
+// ─── feed identity ────────────────────────────────────────────────────────────────────────
 
 /// A stable, ABSOLUTE identity IRI for the Atom feed `<id>` (RFC 4287 §4.2.6 requires an
 /// absolute IRI; a relative ref is invalid). Uses `site.url` when set (stable per origin); else a
@@ -312,35 +284,6 @@ fn feed_identity(settings: &SiteSettings) -> String {
 }
 
 // ─── XML helpers ──────────────────────────────────────────────────────────────────────────
-
-/// Entity-escape `& < > " '` and DROP XML-1.0-illegal characters, in a SINGLE pass.
-///
-/// The sole escaper for both text nodes and attribute values — one correctly-ordered pass (each
-/// char mapped independently, so no double-escape is possible; sequential `String::replace`
-/// would turn `<`→`&lt;`→`&amp;lt;`). It also drops characters outside XML 1.0's `Char`
-/// production: C0 controls except tab/LF/CR (`< 0x20`), and the two BMP noncharacters
-/// U+FFFE/U+FFFF (valid Rust scalars, outside the C0 range, not among the five entities). One
-/// such character makes the ENTIRE document ill-formed — a conformant reader rejects the whole
-/// feed for every subscriber — so dropping them is a well-formedness guarantee, not cosmetic.
-/// (Surrogates cannot occur in a Rust `str`; all `>= 0x10000` scalars are legal `Char`s.)
-fn xml_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 16);
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            '\t' | '\n' | '\r' => out.push(c),
-            // Other C0 controls + the two illegal BMP noncharacters: XML-illegal, dropped.
-            c if (c as u32) < 0x20 => {}
-            '\u{FFFE}' | '\u{FFFF}' => {}
-            c => out.push(c),
-        }
-    }
-    out
-}
 
 /// Absolutize root-relative `src`/`href` attribute values in a rendered HTML body against
 /// `base`, at COMPOSE time (never baked — keeps the cached body base-independent).

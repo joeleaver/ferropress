@@ -32,7 +32,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::{
-    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, MenuHandle, PrerenderCache,
+    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, MenuHandle, PrerenderCache,
     RedirectHandle, Resolved, ScheduledPublisher, SettingsHandle, TaxonomyHandle, ThemeHandle,
     WidgetHandle,
 };
@@ -43,6 +43,8 @@ pub mod feed;
 mod fields;
 pub mod island;
 pub mod media;
+mod public_doc;
+pub mod seo;
 
 pub use admin::AdminConfig;
 
@@ -186,6 +188,12 @@ pub struct AppState {
     /// leaf: never held together with any other lock here. The profile endpoints
     /// (a user editing only their own row) don't take it.
     pub user_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes comment moderation writes (a status action, a permanent delete) so the
+    /// status check each one makes and the write it guards can't interleave with another
+    /// moderator's. A public reply also holds it from its parent check until it is
+    /// linked, so a permanent delete of the parent can't cascade over it. A sixth
+    /// independent leaf: never held together with any other lock.
+    pub comment_lock: Arc<tokio::sync::Mutex<()>>,
     /// "Now" for the admin's content writes: the `updated_at`/`created_at` stamps and
     /// whether a chosen publish date is in the future (Scheduled). The system clock
     /// unless set with [`with_scheduled_publisher`](Self::with_scheduled_publisher),
@@ -224,6 +232,7 @@ impl AppState {
             taxonomy_lock: Arc::new(tokio::sync::Mutex::new(())),
             widget_lock: Arc::new(tokio::sync::Mutex::new(())),
             user_lock: Arc::new(tokio::sync::Mutex::new(())),
+            comment_lock: Arc::new(tokio::sync::Mutex::new(())),
             clock: Clock::system(),
             publisher: None,
         }
@@ -307,6 +316,9 @@ impl AppState {
             index: self.content_index.current(),
             taxonomies: self.taxonomies.current(),
             widgets: self.widgets.current(),
+            features: Features {
+                search: self.store.semantic_search(),
+            },
         }
     }
 
@@ -435,6 +447,12 @@ pub fn router(state: AppState) -> Router {
         // and served on every deployment. See [`feed`].
         .route("/feed.xml", get(feed::feed_rss))
         .route("/feed.atom", get(feed::feed_atom))
+        // Search-engine documents (`/robots.txt`, `/sitemap.xml` + its `/sitemap-{n}.xml` parts)
+        // — explicit routes before the fallback, un-authenticated, on every deployment. See
+        // [`seo`].
+        .route("/robots.txt", get(seo::robots))
+        .route("/sitemap.xml", get(seo::sitemap))
+        .route("/sitemap-{file}", get(seo::sitemap_part))
         // Static-first hot path is the fallback: it consults the prerender
         // BlobStore cache first (via `ferropress_serve::serve_path`) and only
         // falls through to an on-demand SSR render — populating the cache — on a
@@ -486,7 +504,7 @@ async fn healthz() -> impl IntoResponse {
 /// `Resolved` outcome maps to a status code exactly as before; the cache is
 /// best-effort inside `serve_path`, so a blob fault degrades to SSR rather than a
 /// 500. The real cause of a 500 is logged but never leaked.
-async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
+pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
     let path = req.uri().path().to_owned();
 
     // An unknown path under a machine-API namespace is a JSON 404 whatever the method — never

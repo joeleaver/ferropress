@@ -156,6 +156,9 @@ pub(crate) struct Sources {
     pub(crate) menus: HashMap<u64, Vec<MenuNode>>,
     /// Each named media original, by media id. A missing id is deleted media.
     pub(crate) media: HashMap<u64, MediaItem>,
+    /// Whether the store answers semantic search ([`RhypeStore::semantic_search`]); the
+    /// Search widget renders nothing without it.
+    pub(crate) search: bool,
 }
 
 impl Default for Sources {
@@ -169,6 +172,7 @@ impl Default for Sources {
             term_counts: HashMap::new(),
             menus: HashMap::new(),
             media: HashMap::new(),
+            search: false,
         }
     }
 }
@@ -187,7 +191,10 @@ pub(crate) async fn load_sources(
     needs: Needs,
     referenced: &Referenced,
 ) -> Result<Sources> {
-    let mut sources = Sources::default();
+    let mut sources = Sources {
+        search: store.semantic_search(),
+        ..Sources::default()
+    };
     if needs.settings {
         sources.settings = load_site_settings(store).await?;
     }

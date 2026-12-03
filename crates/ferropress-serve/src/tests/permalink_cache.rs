@@ -34,6 +34,7 @@ async fn serve_path_read_through_populates_cache() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -92,6 +93,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
         is_post: true,
         term_ids: Vec::new(),
         template: None,
+        summary: String::new(),
         seo: None,
         body: SENTINEL_BODY.to_owned(),
     };
@@ -113,6 +115,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
             index: &crate::ContentIndex::default(),
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
+            features: crate::Features::default(),
         },
         &path,
     )
@@ -177,6 +180,7 @@ async fn each_post_change_replaces_or_evicts_the_stale_permalink() {
                 index: &crate::ContentIndex::default(),
                 taxonomies: &crate::TaxonomySet::default(),
                 widgets: &WidgetBoard::default(),
+                features: crate::Features::default(),
             },
             path_ref,
         )

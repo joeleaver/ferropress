@@ -24,6 +24,7 @@ struct NotFoundCtx<'a> {
     is_home: bool,
     preview_status: Option<&'a str>,
     nav: BTreeMap<String, Vec<MenuItemCtx>>,
+    features: Features,
     widgets: &'a BTreeMap<String, Vec<crate::widgets::WidgetCtx>>,
     title: &'a str,
     /// The request path that missed, shown so the visitor can see what they asked for. Escaped
@@ -50,6 +51,7 @@ pub fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) ->
         preview_status: None,
         // No nav item is "current": the requested path is not a page.
         nav: chrome.menus.compose(chrome.index, chrome.taxonomies, None),
+        features: chrome.features,
         widgets: chrome.widget_areas(),
         title: NOT_FOUND_TITLE,
         path,
@@ -156,6 +158,7 @@ mod tests {
                 index: &ContentIndex::default(),
                 taxonomies: &TaxonomySet::default(),
                 widgets: &WidgetBoard::default(),
+                features: crate::Features::default(),
             },
             "/<script>alert(1)</script>",
         );

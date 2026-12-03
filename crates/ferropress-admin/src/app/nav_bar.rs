@@ -8,11 +8,13 @@
 //! half-typed tag before it is torn down.
 
 use rinch::prelude::*;
+use rinch::reactive::{Effect, untracked};
 use wasm_bindgen_futures::spawn_local;
 
 use ferropress_form_view::FormValues;
 use ferropress_render_form::{FormSchema, SettingRefs};
 
+use super::comments::CommentsScreen;
 use super::media_library::MediaScreen;
 use super::nav::{self, NavTarget, Route};
 use super::profile::ProfileScreen;
@@ -21,8 +23,9 @@ use super::users::UsersScreen;
 use super::widgets::WidgetsScreen;
 use super::{
     AuthCtx, EntityKind, Load, MenuCtx, SettingsTarget, TermsCtx, TermsViewCtx, View, api,
-    avatar_initial, before_leaving_editor, display_name, menu_editor_may_leave, open_menus,
-    open_pages_list, open_plugins, open_posts_list, open_settings, term_editor_may_leave,
+    avatar_initial, before_leaving_editor, display_name, is_editor_plus, menu_editor_may_leave,
+    open_menus, open_pages_list, open_plugins, open_posts_list, open_settings,
+    term_editor_may_leave,
 };
 use crate::api::{PostSummary, UserDto};
 
@@ -46,6 +49,7 @@ pub(super) struct NavCtx {
     pub(super) menu: MenuCtx,
     pub(super) media: MediaScreen,
     pub(super) widgets: WidgetsScreen,
+    pub(super) comments: CommentsScreen,
     pub(super) users: UsersScreen,
     pub(super) profile: ProfileScreen,
     pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
@@ -119,6 +123,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Media => ctx.media.open(),
         NavTarget::Menus => open_menus(ctx.menu),
         NavTarget::Widgets => ctx.widgets.open(),
+        NavTarget::Comments => ctx.comments.open(),
         NavTarget::Users => ctx.users.open(),
         NavTarget::Plugins => open_plugins(
             ctx.plugins_list,
@@ -178,6 +183,23 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
         })
     });
 
+    // The Comments entry's pending badge: fetched whenever the signed-in user changes
+    // (boot, sign-in, sign-out), and only for a role that may moderate. The Comments
+    // screen refreshes it on every fetch after that.
+    let comments = ctx.comments;
+    Effect::new(move || {
+        let may_moderate = is_editor_plus(&ctx.me_user.get());
+        // Only the user is a dependency: the fetch's own signal reads must not
+        // re-run this.
+        untracked(|| {
+            if may_moderate {
+                comments.refresh_counts();
+            } else {
+                comments.clear_counts();
+            }
+        });
+    });
+
     rsx! {
         nav { class: "adminnav", aria-label: "Admin",
             div { class: "adminnav__bar",
@@ -190,12 +212,20 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
                         let lit_target = entry.target.clone();
                         let lit = Memo::new(move || nav::is_active(&lit_target, &active.get()));
                         let click_target = entry.target.clone();
+                        let badged = entry.target == NavTarget::Comments;
                         button {
                             key: entry.key(),
                             class: move || if lit.get() { "adminnav__item is-active" } else { "adminnav__item" },
                             aria-current: move || if lit.get() { "page" } else { "false" },
                             onclick: move || go(ctx, click_target.clone()),
                             {entry.label.clone()}
+                            if badged && comments.counts.get().pending > 0 {
+                                span {
+                                    class: "adminnav__badge",
+                                    aria-label: move || format!("{} waiting", comments.counts.get().pending),
+                                    {move || comments.counts.get().pending.to_string()}
+                                }
+                            }
                         }
                     }
                 }

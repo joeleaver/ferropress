@@ -148,6 +148,7 @@ impl Race {
                     index: &crate::ContentIndex::default(),
                     taxonomies: &taxonomies,
                     widgets: &WidgetBoard::default(),
+                    features: crate::Features::default(),
                 },
                 &path,
             )

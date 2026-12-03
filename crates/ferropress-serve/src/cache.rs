@@ -92,6 +92,9 @@ pub(crate) fn commit_version(commit: u64) -> CellVersion {
 pub struct PrerenderCache {
     blobs: Arc<dyn BlobStore>,
     clock: Arc<Mutex<Clock>>,
+    /// The clock's version, published for [`applied`](Self::applied) waiters. Written only
+    /// while the clock's lock is held, so it never runs ahead of or behind the clock.
+    published: Arc<tokio::sync::watch::Sender<CellVersion>>,
 }
 
 /// The cache clock behind a [`PrerenderCache`] and all its clones.
@@ -112,6 +115,7 @@ impl PrerenderCache {
                 version: CellVersion::ZERO,
                 poisoned: false,
             })),
+            published: Arc::new(tokio::sync::watch::Sender::new(CellVersion::ZERO)),
         }
     }
 
@@ -181,6 +185,24 @@ impl PrerenderCache {
     pub(crate) fn advance_to(&self, version: CellVersion) {
         let mut clock = self.clock();
         clock.version = clock.version.max(version);
+        let now = clock.version;
+        self.published.send_if_modified(|seen| {
+            let raised = now > *seen;
+            *seen = now;
+            raised
+        });
+    }
+
+    /// Wait until this instance's regen loop has fully applied commit `commit` (the
+    /// clock reached it: module docs, "Versions"). From then on every read of the live
+    /// handles and every render reflects that change, so a caller that made a write and
+    /// learned its commit from the change feed can observe its effect without polling.
+    pub async fn applied(&self, commit: u64) {
+        let target = commit_version(commit);
+        let mut seen = self.published.subscribe();
+        // The sender lives as long as `self`, so the wait ends only when the clock does
+        // reach the commit.
+        let _ = seen.wait_for(|version| *version >= target).await;
     }
 
     /// The regen loop's write of `key` for commit `commit`.
@@ -304,6 +326,29 @@ mod tests {
             Some(commit_version(9)),
             "clones share the clock"
         );
+    }
+
+    #[tokio::test]
+    async fn applied_wakes_once_the_clock_reaches_the_commit_and_not_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let waiter = tokio::spawn({
+            let cache = cache.clone();
+            async move { cache.applied(7).await }
+        });
+        cache.advance_to(commit_version(6));
+        // Let the waiter observe commit 6; it must still be waiting.
+        tokio::task::yield_now().await;
+        assert!(
+            !waiter.is_finished(),
+            "commit 6 does not satisfy a wait for 7"
+        );
+        cache.advance_to(commit_version(7));
+        waiter.await.expect("the waiter wakes at commit 7");
+        // Already reached: returns at once.
+        cache.applied(3).await;
     }
 
     #[tokio::test]

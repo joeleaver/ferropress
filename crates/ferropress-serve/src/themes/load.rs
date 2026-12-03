@@ -71,7 +71,7 @@ pub(super) fn load_theme(
     let one_post = serde_json::json!([{
         "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
         "dateline": "January 1, 2026", "author": "A. Writer",
-        "terms": [{"name": "Fiction", "href": "/category/fiction"}, {"name": "Space Opera", "href": "/tag/space-opera"}]
+        "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000"
     }]);
     let single_ctx = sample_context(false, empty.clone());
     // A multi-page home galley (`pager: Some`) — the home twin of the archive-paged shape
@@ -306,17 +306,33 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
         "is_home": is_home,
         "preview_status": null,
         "nav": menus,
+        "features": {"search": true},
         "title": "Sample Post",
         "dateline": "January 1, 2026",
         "kicker": "Notes",
         "author": "A. Writer",
         "author_initials": "AW",
         "featured_image": null,
-        "terms": [{"name": "Fiction", "href": "/category/fiction"}, {"name": "Space Opera", "href": "/tag/space-opera"}],
+        "terms": sample_terms(),
+        "meta": {
+            "title": "Sample Post", "description": "A sample page.", "type": "article",
+            "site_name": "Sample Site", "url": "https://example.com/sample",
+            "image": "https://example.com/media/00000000-0000-4000-8000-000000000000",
+            "twitter_card": "summary_large_image"
+        },
         "body": "<p>Sample <strong>body</strong>.</p>",
         "posts": posts,
         "widgets": sample_widgets()
     })
+}
+
+/// Representative term chips: one from a hierarchical (category-like) taxonomy and one from a
+/// flat (tag-like) one, so a theme that shows the two kinds apart renders both branches.
+fn sample_terms() -> serde_json::Value {
+    serde_json::json!([
+        {"name": "Fiction", "href": "/category/fiction", "taxonomy": "category", "hierarchical": true},
+        {"name": "Space Opera", "href": "/tag/space-opera", "taxonomy": "tag", "hierarchical": false}
+    ])
 }
 
 /// A representative `widgets` map: a sidebar with a titled and an untitled widget, and a footer

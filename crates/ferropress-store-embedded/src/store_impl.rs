@@ -383,6 +383,11 @@ impl RhypeStore for EmbeddedStore {
         Err(CoreError::Unavailable(SEMANTIC_SEARCH_OFF.to_owned()))
     }
 
+    /// No vectorizer is attached (see [`SEMANTIC_SEARCH_OFF`]), so search is never offered.
+    fn semantic_search(&self) -> bool {
+        false
+    }
+
     async fn subscribe(
         &self,
         filter: SubscribeFilter,

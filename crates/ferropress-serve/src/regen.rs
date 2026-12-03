@@ -292,6 +292,9 @@ impl ServeEngine {
             // NOT gated on the handle: the read path caches archives regardless of what
             // THIS engine holds (the evict_front discipline).
             self.evict_term_archives(change.version).await?;
+            // The sitemap lists the non-empty archives (and their hrefs' parents roll up), so
+            // any term edit can add, drop or move one of its URLs.
+            self.evict_sitemap(change.version).await?;
             return Ok(());
         }
 
@@ -324,6 +327,11 @@ impl ServeEngine {
         // eager rebuild) is the guardrail-2 strategy for this fan-in-N shared page: an
         // idempotent, coalescing eviction whose next-request rebuild is the sole populator.
         self.invalidate_front_for_content(change).await?;
+
+        // The sitemap lists every published post and page with its lastmod, so ANY post or page
+        // change (publish, unpublish, edit, slug move, delete) can reshape it. Evicted before the
+        // slug-gated handling below so a slug-less delete still evicts; the read path rebuilds.
+        self.evict_sitemap(change.version).await?;
 
         // The syndication feed lists PUBLISHED POSTS only (never pages), so ONLY a post change
         // can reshape it — a create/update/delete/publish/unpublish, or a newer post pushing an

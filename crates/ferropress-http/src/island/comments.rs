@@ -344,6 +344,14 @@ pub async fn create(
         .await?
         .ok_or(ApiError::NotFound)?;
 
+    // A reply holds the moderation lock from the parent check until it is linked, so
+    // an admin permanently deleting the parent (which re-parents the replies it finds,
+    // then cascades) can't run in between and take this reply down with it.
+    let _reply_guard = match body.parent_id {
+        Some(_) => Some(state.comment_lock.lock().await),
+        None => None,
+    };
+
     // --- if it is a reply, the parent must be an existing comment on THIS entity ---
     if let Some(parent_id) = body.parent_id {
         let siblings = state

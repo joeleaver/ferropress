@@ -5,7 +5,9 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{MenuCtx, api, open_menu_editor, select_field};
+use super::super::{api, select_field};
+use super::MenuCtx;
+use super::editor::open_menu_editor;
 
 /// The name field's element id, so opening can move the keyboard into it.
 const NAME_FIELD_ID: &str = "fp-new-menu-name";
@@ -14,7 +16,7 @@ const NAME_FIELD_ID: &str = "fp-new-menu-name";
 const DEFAULT_NAME: &str = "New Menu";
 
 /// The trimmed menu name to create, or `None` for a blank one.
-pub(super) fn new_menu_name(raw: &str) -> Option<String> {
+fn new_menu_name(raw: &str) -> Option<String> {
     let name = raw.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }

@@ -98,6 +98,9 @@ mod term_paths;
 /// `reconcile_to_one`, the shared to-one link idiom, against the real store.
 mod reconcile;
 
+/// Comment moderation: gates, the status-filtered list, actions, trash-only delete.
+mod comments;
+
 /// Widgets (split write contract, Increment 1 backend, S4): CRUD, capability gate,
 /// stale-rev guard, unknown-kind rows, and create/update input hygiene.
 mod widgets;
