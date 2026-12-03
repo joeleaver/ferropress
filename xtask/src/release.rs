@@ -22,7 +22,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::wasm_build::{self, reset_dir};
+use crate::wasm_build;
 use crate::{cargo_meta, repo_root};
 
 /// The only target a release archive is built for today.
@@ -118,8 +118,8 @@ pub fn version_check(tag: Option<String>) -> Result<()> {
 
 /// `dist [--out DIR]`: build the server (release, `--locked`), the islands and
 /// admin bundles and the reference plugins, then package them. The output dir
-/// (default `<target>/dist`) is emptied first and then holds exactly the archive,
-/// its `.sha256` and `SHA256SUMS`.
+/// (default `<target>/dist`) loses any earlier `dist` output first (and must hold
+/// nothing else), then holds exactly the archive, its `.sha256` and `SHA256SUMS`.
 pub fn dist(args: &[String]) -> Result<()> {
     let out = match args {
         [] => None,
@@ -151,7 +151,7 @@ pub fn dist(args: &[String]) -> Result<()> {
 /// Stage the archive dir, pack it reproducibly, and write its checksums.
 fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> {
     let name = format!("ferropress-{version}-{TARGET}");
-    reset_dir(out)?;
+    clear_output_dir(out)?;
     let stage = out.join(".stage");
     let top = stage.join(&name);
     std::fs::create_dir_all(&top).with_context(|| format!("creating {}", top.display()))?;
@@ -200,6 +200,44 @@ fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> 
 
     println!("dist: OK -> {}", out.join(&archive).display());
     print!("{sum}");
+    Ok(())
+}
+
+/// Whether `name` is a file `dist` writes into its output dir (an archive, its
+/// checksum, `SHA256SUMS`, or the staging dir / intermediate tar of a failed run).
+fn is_dist_output(name: &str) -> bool {
+    name == "SHA256SUMS"
+        || name == ".stage"
+        || (name.starts_with("ferropress-")
+            && [".tar", ".tar.gz", ".tar.gz.sha256"]
+                .iter()
+                .any(|ext| name.ends_with(ext)))
+}
+
+/// Make `out` hold no earlier `dist` output, creating it if missing. Only files
+/// `dist` itself writes are removed; anything else there is an error, so a
+/// mistaken `--out` (the repo root, a home dir) can never delete someone's files.
+fn clear_output_dir(out: &Path) -> Result<()> {
+    std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
+    for entry in std::fs::read_dir(out).with_context(|| format!("reading {}", out.display()))? {
+        let path = entry?.path();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !is_dist_output(&name) {
+            bail!(
+                "{} holds {name:?}, which `dist` did not write: pass an empty or new --out dir",
+                out.display()
+            );
+        }
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        }
+        .with_context(|| format!("removing {}", path.display()))?;
+    }
     Ok(())
 }
 
@@ -290,7 +328,29 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_semver, version_from_tag};
+    use super::{is_dist_output, is_semver, version_from_tag};
+
+    #[test]
+    fn only_dist_output_is_cleared() {
+        for ours in [
+            "SHA256SUMS",
+            ".stage",
+            "ferropress-0.1.0-x86_64-linux.tar",
+            "ferropress-0.1.0-x86_64-linux.tar.gz",
+            "ferropress-0.1.0-x86_64-linux.tar.gz.sha256",
+        ] {
+            assert!(is_dist_output(ours), "{ours} is dist output");
+        }
+        for theirs in [
+            "Cargo.toml",
+            "src",
+            ".git",
+            "notes.tar.gz",
+            "ferropress-server",
+        ] {
+            assert!(!is_dist_output(theirs), "{theirs} must never be removed");
+        }
+    }
 
     #[test]
     fn semver_is_checked_strictly() {

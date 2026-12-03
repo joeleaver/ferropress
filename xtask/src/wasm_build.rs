@@ -186,7 +186,7 @@ fn cargo_build_wasm(manifest: &Path, what: &str) -> Result<PathBuf> {
 }
 
 /// Empty `dir` (creating it if missing), so it holds only what is written next.
-pub fn reset_dir(dir: &Path) -> Result<()> {
+fn reset_dir(dir: &Path) -> Result<()> {
     if dir.exists() {
         std::fs::remove_dir_all(dir).with_context(|| format!("removing {}", dir.display()))?;
     }
