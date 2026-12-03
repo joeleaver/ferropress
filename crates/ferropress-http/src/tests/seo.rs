@@ -111,3 +111,30 @@ async fn a_post_slug_starting_sitemap_dash_is_still_served() {
     assert!(ct.unwrap_or_default().starts_with("text/html"));
     assert!(body.contains("<html"), "{body}");
 }
+
+/// A wrong method on the `sitemap-{file}` route is the site's HTML 405, like any page.
+#[tokio::test]
+async fn a_post_to_a_sitemap_dash_path_is_the_html_405() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+    seed_post(&store, "sitemap-tips", Status::Published).await;
+    for path in ["/sitemap-tips", "/sitemap-1.xml"] {
+        let request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .body(Body::empty())
+            .expect("request builds");
+        let response = router(state.clone())
+            .oneshot(request)
+            .await
+            .expect("router is infallible");
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        assert!(
+            String::from_utf8_lossy(&bytes).contains("<html"),
+            "{path}: an HTML page"
+        );
+    }
+}

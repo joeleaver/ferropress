@@ -188,6 +188,15 @@ async fn post_page_and_term_changes_evict_the_sitemap_and_settings_do_not() {
             fields: None,
             origin: None,
         },
+        // A taxonomy change (e.g. a renamed archive base) reshapes every archive row.
+        Change {
+            version: 1,
+            kind: ChangeKind::Update,
+            type_name: TypeName::from(ferropress_core::TAXONOMY_TYPE),
+            object_id: term,
+            fields: None,
+            origin: None,
+        },
     ];
     for change in changes {
         // A fresh cache per change: the previous change's tombstone (at its commit) would

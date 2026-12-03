@@ -44,10 +44,9 @@ pub async fn sitemap_part(
     let Some(n) = parse_part(&file) else {
         return crate::serve_page(State(state), req).await;
     };
+    // The route is GET-only: any other method never reaches here — the router's
+    // method-not-allowed fallback answers it with the site's HTML 405 page.
     let path = format!("/sitemap-{file}");
-    if !crate::error_pages::is_page_method(req.method()) {
-        return crate::error_pages::page_method_not_allowed(&state, &path);
-    }
     render(state, req.headers(), SitemapDoc::Part(n), &path).await
 }
 
