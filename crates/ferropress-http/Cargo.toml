@@ -73,5 +73,7 @@ sha2 = { workspace = true }
 # futures-core names `BoxStream` in the (unused) `subscribe` signature.
 async-trait = { workspace = true }
 futures-core = { workspace = true }
+# The comment-moderation live test reads each write's commit off a change subscription.
+tokio-stream = { workspace = true }
 # Feed tests parse the RSS/Atom documents instead of substring-matching them.
 roxmltree = { workspace = true }

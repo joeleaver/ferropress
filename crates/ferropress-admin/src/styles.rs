@@ -15,6 +15,7 @@
 
 use web_sys::Document;
 
+mod comments;
 mod media;
 mod rinch_skin;
 mod widgets;
@@ -38,9 +39,10 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}",
         media::MEDIA_CSS,
         widgets::WIDGETS_CSS,
+        comments::COMMENTS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));
     if let Some(head) = doc.head() {

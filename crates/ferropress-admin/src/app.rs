@@ -24,6 +24,7 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 
 use crate::api::{self, LinkTarget, PostSummary, UserDto};
 
+mod comments;
 mod editor_fields;
 mod editor_send;
 mod image_insert;
@@ -51,6 +52,7 @@ mod users_model;
 mod users_view;
 mod widgets;
 
+use comments::{CommentsScreen, comments_view};
 use editor_fields::{EditorField, Invalid};
 use login::login_plate;
 use media_library::{MediaScreen, media_view};
@@ -98,6 +100,8 @@ enum View {
     Media,
     /// The theme's widget areas: add, remove, reorder, edit (`widgets`, Editor+).
     Widgets,
+    /// Comment moderation: the pending/approved/spam/trash queues (`comments`, Editor+).
+    Comments,
     /// The accounts list and one account's editor (`users`, Administrator-only).
     Users,
     /// Your own display name and password (`profile`, every role).
@@ -762,6 +766,7 @@ pub fn app() -> NodeHandle {
     }));
 
     let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
+    let comments_screen = CommentsScreen::new(notice, view, auth);
 
     // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
     // widget editor (the in-app exit paths are guarded by a confirm; this catches the
@@ -813,6 +818,7 @@ pub fn app() -> NodeHandle {
         menu,
         media: media_screen,
         widgets: widgets_screen,
+        comments: comments_screen,
         users: users_screen,
         profile: profile_screen,
         plugins_list,
@@ -1187,6 +1193,7 @@ pub fn app() -> NodeHandle {
                 // ── PLUGINS (THE CABINET) — pick a plugin to configure ─────────
                 View::Media => div { {media_view(__scope, media_screen)} },
                 View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
+                View::Comments => div { {comments_view(__scope, comments_screen)} },
                 View::Users => div { {users_view(__scope, users_screen)} },
                 View::Profile => div { {profile_view(__scope, profile_screen)} },
 
