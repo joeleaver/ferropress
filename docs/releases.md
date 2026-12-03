@@ -46,9 +46,11 @@ ferropress-<version>-x86_64-linux/
 
 ## Runtime requirements
 
-The binary is built in a `rust:1-bookworm` container, so it links against Debian
-bookworm's glibc 2.36. It runs on Debian bookworm, on Ubuntu 22.04 or newer, and on
-any other x86_64 Linux with glibc 2.36 or newer. It also needs:
+The binary is built in a `rust:1-bookworm` container (glibc 2.36), but the newest
+glibc symbol version it uses is `GLIBC_2.34`, so it needs **glibc 2.34 or newer**.
+The release workflow's `build` job fails if a build ever needs a newer one, so this
+stays true. With the OpenSSL 3 it also needs, that means Debian 12 (bookworm),
+Ubuntu 22.04, RHEL 9 (and Rocky or Alma 9), or anything newer. It also needs:
 
 - **OpenSSL 3** (`libssl3`). One of the server's dependencies links it (rhypedb's
   embedding stack uses `native-tls`). The default embedded store never uses it, but
@@ -181,7 +183,8 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
      passes on the tagged commit: lints, clippy, the test suite, the remote
      conformance suite and the wasm crates.
    - **`build`:** `cargo run --manifest-path xtask/Cargo.toml -- dist` builds the
-     archive and its checksums in a `rust:1-bookworm` container.
+     archive and its checksums in a `rust:1-bookworm` container, and checks the
+     binary needs no glibc newer than the 2.34 documented above.
    - **`verify`:** the archive passes its checksums, layout check,
      `--version` and a `serve` smoke test (bundles served byte for byte, every
      plugin loaded) on a stock `debian:bookworm-slim`.

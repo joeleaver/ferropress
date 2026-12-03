@@ -69,8 +69,9 @@ jobs:
     needs: guards
     uses: ./.github/workflows/ci.yml
 
-  # Built in a Debian bookworm container, so the binary links against glibc 2.36:
-  # it runs on bookworm and anything newer. (Not static musl: the server links
+  # Built in a Debian bookworm container (glibc 2.36). The binary's newest glibc
+  # symbol version is what users need; docs/releases.md documents 2.34, and the
+  # check below fails the build if that ever rises. (Not static musl: the server links
   # OpenSSL through an upstream dependency, see docs/releases.md.) No build cache:
   # a release is built from a clean slate.
   build:
@@ -93,6 +94,15 @@ jobs:
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
           cargo run --manifest-path xtask/Cargo.toml -- dist --out release-assets
+      - name: The binary needs no glibc newer than the documented 2.34
+        run: |
+          need=$(objdump -T target/release/ferropress-server \
+            | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)
+          echo "newest glibc symbol version used: $need"
+          if [ "$(printf '%s\n' "$need" 2.34 | sort -V | tail -1)" != 2.34 ]; then
+            echo "::error::ferropress-server needs glibc $need, newer than the 2.34 docs/releases.md and the archive README promise; update them (and their distro examples) or lower the requirement"
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-assets
