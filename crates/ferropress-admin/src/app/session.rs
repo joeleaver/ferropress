@@ -61,7 +61,8 @@ impl AuthCtx {
     }
 }
 
-// The `Default` impls below exist ONLY to satisfy the rinch `#[component]` macro: it builds a
+// The `Default` impls below exist ONLY to satisfy the rinch `#[component]` macro for
+// PascalCase components (a lowercase `#[component]` fn has no props struct): it builds a
 // component's props via `{ ..Default::default() }` (fully evaluated even when every field is
 // overridden), so every prop TYPE must impl `Default`. `MenuLocationView` takes a `LocCtx` prop
 // (which carries an `AuthCtx`), so both need it. Manual impls because `Signal<T>` has no `Default`

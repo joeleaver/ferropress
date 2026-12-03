@@ -22,8 +22,8 @@ use crate::api::PostSummary;
 /// open/new/save/preview functions take ONE parameter instead of a dozen loose
 /// ones (B5). `terms` (the taxonomy half) rides along so every post seed/save/
 /// reseed path naturally includes it; a page leaves it alone and takes its own
-/// hierarchy fields as a [`PageMeta`]. Not a `#[component]` prop, so (like
-/// `TermsCtx`) it needs no `Default`.
+/// hierarchy fields as a [`PageMeta`]. Passed only to lowercase `#[component]`
+/// functions (no generated props struct), so it needs no `Default`.
 #[derive(Clone, Copy)]
 pub(super) struct EditorCtx {
     pub(super) editor: Signal<EditorHandle>,

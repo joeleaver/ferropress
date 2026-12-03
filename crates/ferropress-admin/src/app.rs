@@ -13,9 +13,10 @@
 //! This module is the root: [`app`] builds every screen's state once and
 //! dispatches on [`View`]. Each screen lives in its own module, as a `Copy`
 //! state bundle (`MediaScreen`, `SettingsScreen`, …) with an `open` method and
-//! a `*_view` component; a new screen adds a [`View`] variant, its module, a
-//! dispatch arm here and a nav entry (`nav`). The bundles every screen shares
-//! ([`AuthCtx`], [`Load`], the DOM helpers) are re-exported here, so a screen
+//! a `*_view` component. A new screen adds a [`View`] variant, its module, its
+//! bundle built in [`app`] and a dispatch arm here, a field on `NavCtx` and a
+//! `go` arm (`nav_bar`), and a nav entry (`nav`). The items every screen shares
+//! ([`AuthCtx`], [`Load`], the DOM helpers) are imported here, so a screen
 //! module reaches them as `super::…`.
 
 use std::collections::{HashMap, HashSet};
@@ -401,6 +402,8 @@ pub fn app() -> NodeHandle {
                     p { class: "login__footer", "build proofs \u{00B7} press live" }
                 },
 
+                // Each arm keeps the DOM it always had: these views return their own
+                // root `div`; the screens below are wrapped in one here.
                 View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state)},
                 View::Editor => {editor_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, templates)},
                 View::Settings => {settings_view(__scope, settings)},
