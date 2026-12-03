@@ -350,9 +350,16 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
 .termcheck__row:hover { background: var(--paper-raise); }
 .termcheck__row:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; background: var(--paper-raise); }
 .termcheck__row--ctx { color: var(--steel); font-style: italic; }
-.termcheck__row .rinch-checkbox__label { font-size: inherit; white-space: normal; }
-.termcheck__row--ctx .rinch-checkbox__label { font-style: italic; color: var(--steel); }
-.termcheck__row--match .rinch-checkbox__label { font-weight: 500; color: var(--ink); }
+.termcheck__box { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; cursor: pointer; }
+.termcheck__name { white-space: normal; }
+.termcheck__row--ctx .termcheck__name { font-style: italic; color: var(--steel); }
+.termcheck__row--match .termcheck__name { font-weight: 500; color: var(--ink); }
+/* "+ New category" under the checklist, and the small form it opens. */
+.newterm { margin: .6rem 0 .9rem; }
+.newterm__open { padding-left: 0; padding-right: 0; }
+.newterm__form { display: grid; gap: .6rem; padding: .8rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); }
+.newterm__actions { display: flex; gap: .4rem; align-items: center; }
+.newterm__actions .btn { width: auto; }
 
 .tokenfield { border: 1px solid transparent; border-radius: var(--radius); padding: .25rem; margin: 0 -.25rem; position: relative; }
 .tokenfield:focus-within { outline: 2px solid var(--minium); outline-offset: 1px; }
@@ -393,6 +400,9 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
 .sheet [data-pm-editor] code { font-family: var(--ff-mono); font-size: .88em; background: var(--paper-sink); padding: .1em .35em; border-radius: 2px; }
 .sheet [data-pm-editor] pre { background: var(--paper-sink); padding: 1rem; border-radius: var(--radius); overflow: auto; }
 .sheet [data-pm-editor] pre code { background: transparent; padding: 0; }
+/* An inserted image keeps its stored size, but never draws wider than the column
+   (a 1600px photo otherwise pushes the whole admin sideways). */
+.sheet [data-pm-editor] img { max-width: 100%; height: auto; }
 
 /* ── TOAST ────────────────────────────────────────────────────────── */
 .toast {

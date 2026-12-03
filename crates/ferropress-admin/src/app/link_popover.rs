@@ -37,10 +37,12 @@ pub(super) fn judge_href(raw: &str) -> HrefVerdict {
         return HrefVerdict::Unlink;
     }
     if href.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return HrefVerdict::Invalid("Link URL can't contain spaces or control characters.");
+        return HrefVerdict::Invalid("A link address can't contain spaces.");
     }
     if !ferropress_core::is_safe_href(href) {
-        return HrefVerdict::Invalid("Links must be http(s), mailto, or a site-relative path.");
+        return HrefVerdict::Invalid(
+            "A link must start with https://, http:// or mailto:, or be a page on this site such as /about.",
+        );
     }
     HrefVerdict::Link(href.to_owned())
 }
@@ -212,11 +214,13 @@ mod tests {
     fn whitespace_is_reported_apart_from_a_bad_scheme() {
         assert_eq!(
             judge_href("https://exa mple.com"),
-            HrefVerdict::Invalid("Link URL can't contain spaces or control characters.")
+            HrefVerdict::Invalid("A link address can't contain spaces.")
         );
         assert_eq!(
             judge_href("javascript:alert(1)"),
-            HrefVerdict::Invalid("Links must be http(s), mailto, or a site-relative path.")
+            HrefVerdict::Invalid(
+                "A link must start with https://, http:// or mailto:, or be a page on this site such as /about."
+            )
         );
     }
 }
