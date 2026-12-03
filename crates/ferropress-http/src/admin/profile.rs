@@ -21,6 +21,7 @@ use ferropress_core::users;
 use ferropress_core::value::{FieldMap, TypeName, Value, now_millis};
 
 use super::auth::{SessionResponse, UserDto};
+use super::publish_date::site_zone;
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 use crate::fields::str_field;
@@ -66,6 +67,7 @@ pub async fn update(
             display_name,
             role: who.role,
         },
+        timezone: site_zone(&state),
     }))
 }
 

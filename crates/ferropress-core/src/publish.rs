@@ -120,7 +120,8 @@ impl std::fmt::Display for PublishDateError {
 ///   a date at or before `now` (or none) → `Published`. So "Publish" with a future
 ///   date schedules, and "Schedule" with a date that has already come publishes.
 /// * `Scheduled` with the date cleared (`Clear`, "Publish immediately") publishes
-///   now; `Scheduled` keeping a date it doesn't have is refused.
+///   now, whatever the entry's current status; `Scheduled` keeping a date it
+///   doesn't have is refused.
 /// * Every other status is stored as requested, keeping the chosen date (a draft may
 ///   carry the date it will publish at).
 /// * A `Published` result with no date is dated `now` (the first-publish stamp).
