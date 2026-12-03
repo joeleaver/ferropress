@@ -364,3 +364,53 @@ async fn a_moved_pages_automatic_redirect_is_listed_and_deletable() {
     let (code, _) = do_json(&state, "DELETE", &format!("{API}/{id}"), &cookie, None).await;
     assert_eq!(code, StatusCode::NOT_FOUND, "already gone");
 }
+
+#[tokio::test]
+async fn a_move_repoints_redirects_to_the_old_path_keeping_query_and_fragment() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let old = create_page(&state, &cookie, "old", None, "published").await;
+    add_ok(&state, &cookie, "/promo", "/old?x=1#top").await;
+    add_ok(&state, &cookie, "/promo2", "/old/").await;
+    add_ok(&state, &cookie, "/other", "/older?y=1").await;
+    add_ok(&state, &cookie, "/away", "https://x.test/old").await;
+
+    let (code, json) = req(
+        &state,
+        "PUT",
+        &format!("/admin/api/pages/{old}"),
+        &cookie,
+        Some(serde_json::json!({
+            "title": "New",
+            "slug": "new",
+            "status": "published",
+            "block_tree": one_paragraph("body"),
+            "parent": null,
+        })),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "rename: {json}");
+
+    let (_, json) = do_json(&state, "GET", API, &cookie, None).await;
+    let rows: Vec<(String, String, String)> = json["redirects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let s = |k: &str| r[k].as_str().unwrap().to_owned();
+            (s("from_path"), s("to_path"), s("origin"))
+        })
+        .collect();
+    let row = |f: &str, t: &str, o: &str| (f.to_owned(), t.to_owned(), o.to_owned());
+    assert_eq!(
+        rows,
+        vec![
+            row("/away", "https://x.test/old", "manual"),
+            row("/old", "/new", "auto"),
+            row("/other", "/older?y=1", "manual"),
+            row("/promo", "/new?x=1#top", "manual"),
+            row("/promo2", "/new", "manual"),
+        ]
+    );
+}

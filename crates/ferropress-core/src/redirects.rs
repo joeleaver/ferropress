@@ -206,6 +206,19 @@ impl Destination {
             Destination::External(url) => url.clone(),
         }
     }
+
+    /// This destination with its local path moved from `old` to `new` (both canonical),
+    /// keeping any `?query`/`#fragment`; `None` when it doesn't point at `old`. Used when a
+    /// page or post moves, so a redirect to `/old?x=1` follows it to `/new?x=1`.
+    pub fn repointed(&self, old: &str, new: &str) -> Option<Destination> {
+        match self {
+            Destination::Local { path, suffix } if path == old => Some(Destination::Local {
+                path: new.to_owned(),
+                suffix: suffix.clone(),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// What to put back in the form field when a stored source (or local path) is edited: the

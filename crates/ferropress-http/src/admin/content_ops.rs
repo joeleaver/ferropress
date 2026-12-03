@@ -19,7 +19,7 @@
 //!     redirect bookkeeping is done (see `admin::redirects::service`).
 
 use ferropress_core::query::{Compare, FilterSpec};
-use ferropress_core::redirects::{MANUAL_FIELD, RedirectOrigin};
+use ferropress_core::redirects::{Destination, MANUAL_FIELD, RedirectOrigin};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, REDIRECT_TYPE};
 use ferropress_serve::cache_key;
@@ -153,7 +153,8 @@ pub(super) async fn is_taken(
 ///      blob lingers until the next reshaping change, and the 301 below forwards regardless);
 ///   2. shadow-guard — drop any automatic redirect FROM the new path (it is a live page now);
 ///   3. chain-collapse — any redirect pointing TO the old path now points TO the new one
-///      (`X→old` becomes `X→new`), so a chain never forms;
+///      (`X→old` becomes `X→new`, keeping any `?query`/`#fragment` on it), so a chain never
+///      forms;
 ///   4. upsert the redirect `old→new` (its create/update rides the feed → the live table).
 ///
 /// A no-op when the path did not actually change.
@@ -180,7 +181,8 @@ pub(super) async fn record_move(
     retire_auto_redirects_from(state, &new_abs).await?;
 
     // 3. Chain-collapse: repoint any `X→old` to `X→new` (and drop a would-be self-redirect).
-    for (id, from) in redirects_pointing_to(state, &old_abs).await? {
+    //    Matched on the destination's PATH, so `X→/old?x=1#top` becomes `X→/new?x=1#top`.
+    for (id, from, repointed) in redirects_pointing_to(state, &old_abs, &new_abs).await? {
         if from == new_abs {
             // `new→old` would become `new→new`; new is live, so just retire it. (It is an
             // automatic row: a manual one from `new` was refused before the write.)
@@ -190,7 +192,7 @@ pub(super) async fn record_move(
                 .await?;
         } else {
             let mut patch: FieldMap = FieldMap::new();
-            patch.insert("to_path".to_owned(), Value::String(new_abs.clone()));
+            patch.insert("to_path".to_owned(), Value::String(repointed));
             state
                 .store
                 .update(&TypeName::from(REDIRECT_TYPE), id, patch)
@@ -276,24 +278,25 @@ async fn retire_auto_redirects_from(state: &AppState, from_abs: &str) -> Result<
     Ok(())
 }
 
-/// `(id, from_path)` of every redirect whose `to_path` == `to_abs`. `to_path` is unindexed, so
-/// this scans the (low-volume) redirect table.
+/// `(id, from_path, repointed to_path)` of every redirect whose destination's local path is
+/// `old_abs` (whatever `?query`/`#fragment` follows it), with that path moved to `new_abs`.
+/// Destinations are compared as stored ([`Destination::from_stored`]), so `/old/` and
+/// `/old?x=1` match and `/older` or an off-site URL doesn't. `to_path` is unindexed, so this
+/// scans the (low-volume) redirect table.
 async fn redirects_pointing_to(
     state: &AppState,
-    to_abs: &str,
-) -> Result<Vec<(ObjectId, String)>, AdminError> {
+    old_abs: &str,
+    new_abs: &str,
+) -> Result<Vec<(ObjectId, String, String)>, AdminError> {
     let mut out = Vec::new();
     for o in state.store.scan(&TypeName::from(REDIRECT_TYPE)).await? {
-        let to = match o.get("to_path") {
-            Some(Value::String(s)) => s.as_str(),
-            _ => continue,
+        let (Some(Value::String(from)), Some(Value::String(to))) =
+            (o.get("from_path"), o.get("to_path"))
+        else {
+            continue;
         };
-        if to == to_abs {
-            let from = match o.get("from_path") {
-                Some(Value::String(s)) => s.clone(),
-                _ => continue,
-            };
-            out.push((o.id, from));
+        if let Some(repointed) = Destination::from_stored(to).repointed(old_abs, new_abs) {
+            out.push((o.id, from.clone(), repointed.stored()));
         }
     }
     Ok(out)
