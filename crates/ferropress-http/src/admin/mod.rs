@@ -38,7 +38,6 @@ pub mod auth;
 pub mod comments;
 mod content_ops;
 pub mod media;
-pub mod media_library;
 mod media_usage;
 pub mod menus;
 pub mod pages;
@@ -383,18 +382,16 @@ pub fn api_routes() -> Router<AppState> {
         // default 2 MiB body limit would reject a real image, so this route carries
         // its own limit sized to the handler's per-file cap plus multipart-framing
         // headroom (harmless on the bodyless GET). One item: details + usage, alt
-        // edit, delete (refused while in use) — see [`media_library`].
+        // edit, delete (refused while in use) — see [`media`].
         .route(
             "/admin/api/media",
-            get(media_library::list)
+            get(media::list)
                 .post(media::upload)
                 .layer(DefaultBodyLimit::max(media::MAX_UPLOAD_BYTES + (1 << 20))),
         )
         .route(
             "/admin/api/media/{id}",
-            get(media_library::get)
-                .put(media_library::update)
-                .delete(media_library::delete),
+            get(media::get).put(media::update).delete(media::delete),
         )
         // Widgets: the composite cold-session GET + the split write contract (per-
         // widget create/update/delete, one whole-board order PUT). Gated on
