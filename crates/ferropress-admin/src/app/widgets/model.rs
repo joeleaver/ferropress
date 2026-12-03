@@ -192,6 +192,24 @@ pub(super) fn config_map(config: &Value) -> Map<String, Value> {
     }
 }
 
+/// The update a save sends, or `None` when the title and settings are as opened.
+///
+/// `base` is the row as it was when the editor opened — never a later refresh of it
+/// (a reorder or refetch updates rows while the editor stays open). Its `rev` is the
+/// precondition, so a save over someone else's newer save is refused rather than
+/// silently overwriting it.
+pub(super) fn update_body<'a>(
+    base: &api::WidgetRow,
+    title: &'a str,
+    config: &'a Map<String, Value>,
+) -> Option<api::UpdateWidgetBody<'a>> {
+    (title != base.title || *config != config_map(&base.config)).then_some(api::UpdateWidgetBody {
+        expected_rev: base.rev,
+        title,
+        config,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,5 +389,23 @@ mod tests {
         ];
         let widgets = [w(1, "sidebar", 0), w(2, INACTIVE_AREA, 0), w(3, "old", 0)];
         assert_eq!(placed_count(&areas, &widgets), "1 on the site");
+    }
+
+    #[test]
+    fn a_save_is_conditional_on_the_rev_the_editor_opened_at() {
+        let base = api::WidgetRow {
+            title: "Old".to_owned(),
+            config: json!({"n": 1}),
+            rev: 4,
+            ..w(1, "sidebar", 0)
+        };
+        let same = config_map(&base.config);
+        assert_eq!(update_body(&base, "Old", &same), None);
+        let body = update_body(&base, "New", &same).expect("title changed");
+        assert_eq!(body.expected_rev, 4);
+        assert_eq!(body.title, "New");
+        let changed = config_map(&json!({"n": 2}));
+        let body = update_body(&base, "Old", &changed).expect("config changed");
+        assert_eq!((body.expected_rev, body.config), (4, &changed));
     }
 }

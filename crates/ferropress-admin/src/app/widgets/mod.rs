@@ -19,7 +19,7 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::{AuthCtx, Load, View, api, confirm};
-use model::{Step, config_map, first_area, move_body, step_body, widget_name};
+use model::{Step, config_map, first_area, move_body, step_body, update_body, widget_name};
 
 pub(super) use view::widgets_view;
 
@@ -37,6 +37,10 @@ pub(super) struct WidgetsScreen {
     current: Signal<String>,
     /// The widget whose editor is open.
     open_id: Signal<Option<u64>>,
+    /// The open widget's row as it was when the editor opened: the save's `rev`
+    /// precondition and the "changed?" baseline. Rows in `widgets` may be refreshed
+    /// (a reorder, a refetch) while the editor is open; this is not.
+    edit_base: Signal<Option<api::WidgetRow>>,
     edit_title: Signal<String>,
     edit_values: Signal<Option<FormValues>>,
     edit_area: Signal<String>,
@@ -66,6 +70,7 @@ impl WidgetsScreen {
             refs: Signal::new(SettingRefs::default()),
             current: Signal::new(String::new()),
             open_id: Signal::new(None),
+            edit_base: Signal::new(None),
             edit_title: Signal::new(String::new()),
             edit_values: Signal::new(None),
             edit_area: Signal::new(String::new()),
@@ -146,6 +151,7 @@ impl WidgetsScreen {
 
     fn close_editor(self) {
         self.open_id.set(None);
+        self.edit_base.set(None);
         self.edit_values.set(None);
         self.dirty.set(false);
     }
@@ -176,7 +182,14 @@ impl WidgetsScreen {
         self.edit_values
             .set(Some(FormValues::new(config_map(&row.config))));
         self.dirty.set(false);
+        self.edit_base.set(Some(row.clone()));
         self.open_id.set(Some(row.id));
+    }
+
+    /// A write succeeded and its answer is now in `widgets`: drop any board fetch
+    /// still in flight, which would otherwise land after it and put older rows back.
+    fn applied(self) {
+        self.generation.update(|g| *g += 1);
     }
 
     /// Start a write, unless one is already in flight.
@@ -218,6 +231,7 @@ impl WidgetsScreen {
             self.busy.set(false);
             match result {
                 Ok(row) => {
+                    self.applied();
                     self.widgets.update(|ws| ws.push(row.clone()));
                     if self.current.get() == row.area {
                         self.seed_editor(&row);
@@ -253,6 +267,7 @@ impl WidgetsScreen {
             self.busy.set(false);
             match result {
                 Ok(()) => {
+                    self.applied();
                     self.widgets.update(|ws| ws.retain(|w| w.id != id));
                     if self.open_id.get() == Some(id) {
                         self.close_editor();
@@ -281,7 +296,10 @@ impl WidgetsScreen {
             }
             self.busy.set(false);
             match result {
-                Ok(rows) => self.widgets.set(rows),
+                Ok(rows) => {
+                    self.applied();
+                    self.widgets.set(rows);
+                }
                 Err(e) => self.failed(e, "Widget not moved", true),
             }
         });
@@ -293,10 +311,7 @@ impl WidgetsScreen {
         let Some(id) = self.open_id.get() else {
             return;
         };
-        let Some(row) = self
-            .widgets
-            .with(|ws| ws.iter().find(|w| w.id == id).cloned())
-        else {
+        let Some(base) = self.edit_base.get() else {
             return;
         };
         let Some(values) = self.edit_values.get() else {
@@ -308,24 +323,21 @@ impl WidgetsScreen {
         let title = self.edit_title.get().trim().to_owned();
         let config = values.snapshot();
         let to_area = self.edit_area.get();
-        let content_changed = title != row.title || config != config_map(&row.config);
         spawn_local(async move {
-            if content_changed {
-                let body = api::UpdateWidgetBody {
-                    expected_rev: row.rev,
-                    title: &title,
-                    config: &config,
-                };
+            if let Some(body) = update_body(&base, &title, &config) {
                 let result = api::update_widget(id, &body).await;
                 if !self.busy.is_alive() {
                     return;
                 }
                 match result {
-                    Ok(saved) => self.widgets.update(|ws| {
-                        ws.iter_mut()
-                            .filter(|w| w.id == id)
-                            .for_each(|w| *w = saved.clone())
-                    }),
+                    Ok(saved) => {
+                        self.applied();
+                        self.widgets.update(|ws| {
+                            ws.iter_mut()
+                                .filter(|w| w.id == id)
+                                .for_each(|w| *w = saved.clone())
+                        });
+                    }
                     Err(e) => {
                         // The editor stays open with the user's text: nothing is lost.
                         self.busy.set(false);
@@ -339,7 +351,10 @@ impl WidgetsScreen {
                     return;
                 }
                 match result {
-                    Ok(rows) => self.widgets.set(rows),
+                    Ok(rows) => {
+                        self.applied();
+                        self.widgets.set(rows);
+                    }
                     Err(e) => {
                         self.busy.set(false);
                         self.close_editor();
