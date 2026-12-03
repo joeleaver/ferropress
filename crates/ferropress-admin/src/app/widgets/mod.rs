@@ -29,6 +29,8 @@ pub(super) struct WidgetsScreen {
     load: Signal<Load>,
     /// Bumped per board fetch, so a slow answer that a newer one overtook is dropped.
     generation: Signal<u64>,
+    /// A board fetch is in flight.
+    fetching: Signal<bool>,
     areas: Signal<Vec<api::WidgetAreaRow>>,
     widgets: Signal<Vec<api::WidgetRow>>,
     kinds: Signal<Vec<api::WidgetKind>>,
@@ -64,6 +66,7 @@ impl WidgetsScreen {
         WidgetsScreen {
             load: Signal::new(Load::Loading),
             generation: Signal::new(0),
+            fetching: Signal::new(false),
             areas: Signal::new(Vec::new()),
             widgets: Signal::new(Vec::new()),
             kinds: Signal::new(Vec::new()),
@@ -102,11 +105,13 @@ impl WidgetsScreen {
     fn reload(self) {
         self.generation.update(|g| *g += 1);
         let generation = self.generation.get();
+        self.fetching.set(true);
         spawn_local(async move {
             let result = api::get_widgets().await;
             if !self.load.is_alive() || self.generation.get() != generation {
                 return;
             }
+            self.fetching.set(false);
             match result {
                 Ok(board) => {
                     let keep = self.current.get();
@@ -186,10 +191,13 @@ impl WidgetsScreen {
         self.open_id.set(Some(row.id));
     }
 
-    /// A write succeeded and its answer is now in `widgets`: drop any board fetch
-    /// still in flight, which would otherwise land after it and put older rows back.
+    /// A write succeeded and its answer is now in `widgets`. A board fetch still in
+    /// flight may have been answered before this write and would put older rows back,
+    /// so it is replaced by a fresh one (still wanted: whatever asked for it).
     fn applied(self) {
-        self.generation.update(|g| *g += 1);
+        if self.fetching.get() {
+            self.reload();
+        }
     }
 
     /// Start a write, unless one is already in flight.
