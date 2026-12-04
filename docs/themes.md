@@ -123,7 +123,7 @@ The form lists options in the order the manifest declares them.
 | `default` | all | The value until the owner sets one. Required, and must itself be a valid value. |
 | `min`, `max` | `integer` | The allowed range, inclusive. Both required; `min` ≤ `max`. |
 | `options` | `select` | The choices, each `{ value = "…", label = "…" }`. At least one; values unique. |
-| `max_length` | `text` | The longest value allowed, in characters: 1 to 1000. Optional, default 200. |
+| `max_length` | `text` | The longest value allowed, in characters: 1 to 1000. Optional, default 200. The form states it under the field. |
 
 An option's key is an ASCII letter followed by ASCII letters, digits or `_`, at most 64
 characters. A field that does not apply to the type (`options` on an integer, say) and an
@@ -148,14 +148,18 @@ posts its front page shows in full:
 A template may only read options its manifest declares. A theme whose template reads
 `theme_settings.X` for an undeclared `X` fails to load, and the error names the template and
 the option. The check reads the template source, so it sees `theme_settings.X` written out,
-not a computed key such as `theme_settings[name]`.
+not a computed key such as `theme_settings[name]` or a read through another name
+(`{% set ts = theme_settings %}{{ ts.X }}`). Write `theme_settings.X` in full so the check can
+see it.
 
 **Values are kept per theme**, under the setting key `theme.<id>.<key>`
 (`theme.minimal.home_full_posts`). Switching to another theme and back keeps each theme's
-values. A saved value is checked when it is written: out of range, not in the options, too
-long, the wrong type, or a key the theme does not declare is refused, and nothing in that
-save is stored. If a theme update narrows an option so a saved value no longer fits, templates
-see the default instead, and the server logs a warning.
+values. A theme that declares no options shows a short note under **Appearance** instead of a
+form. A saved value is checked when it is written: out of range, a fraction for an integer, not
+in the options, too long, the wrong type, or a key the theme does not declare is refused. If
+any value in a save is refused, none of that save is stored. If a theme update narrows an
+option so a saved value no longer fits, templates see the default instead, and the server
+logs a warning.
 
 **Changes take effect at once.** A saved value reaches the next page served, with no restart
 and no page to rebuild: core composes the theme's frame around each page on every request, so

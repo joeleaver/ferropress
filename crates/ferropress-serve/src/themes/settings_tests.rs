@@ -105,6 +105,10 @@ fn a_bad_declaration_is_refused_with_the_option_named() {
             "listed twice",
         ),
         (
+            "[settings.x]\ntype = \"select\"\nlabel = \"X\"\ndefault = \" a\"\noptions = [{ value = \" a\", label = \"A\" }]",
+            "leading or trailing spaces",
+        ),
+        (
             "[settings.x]\ntype = \"boolean\"\nlabel = \"X\"\ndefault = true\nmin = 1",
             "does not apply",
         ),
@@ -345,5 +349,14 @@ fn the_form_schema_mirrors_the_declaration() {
         fields[3].widget,
         ferropress_render_form::ControlKind::Text { .. }
     ));
+    // A text option states its length limit in the help line (the form enforces none).
+    assert!(
+        fields[3]
+            .help
+            .as_deref()
+            .is_some_and(|h| h.ends_with("At most 40 characters.")),
+        "{:?}",
+        fields[3].help
+    );
     assert!(ThemeSettings::default().form_schema().sections.is_empty());
 }

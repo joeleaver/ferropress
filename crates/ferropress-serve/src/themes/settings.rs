@@ -219,10 +219,22 @@ impl ThemeSetting {
                 format: TextFormat::Plain,
             },
         };
+        // The form has no length limit of its own, so a text option states its limit in the
+        // help line rather than leaving the admin to find it from a refused save.
+        let help = match &self.kind {
+            ThemeSettingKind::Text { max_length } => {
+                let limit = format!("At most {max_length} characters.");
+                Some(match &self.help {
+                    Some(help) => format!("{help} {limit}"),
+                    None => limit,
+                })
+            }
+            _ => self.help.clone(),
+        };
         Field {
             key: self.key.clone(),
             label: self.label.clone(),
-            help: self.help.clone(),
+            help,
             default: self.default.clone(),
             widget,
             visible_when: None,
@@ -331,9 +343,16 @@ impl RawSetting {
                 }
                 let mut choices: Vec<Choice> = Vec::with_capacity(options.len());
                 for o in options {
-                    let (value, label) = (o.value.trim(), o.label.trim());
-                    if value.is_empty() || label.is_empty() {
+                    // A value is matched exactly (the default, stored values), so it is taken
+                    // as written: surrounding spaces are refused rather than trimmed away.
+                    let (value, label) = (o.value.as_str(), o.label.trim());
+                    if value.trim().is_empty() || label.is_empty() {
                         return Err("every option needs a non-blank `value` and `label`".to_owned());
+                    }
+                    if value.trim() != value {
+                        return Err(format!(
+                            "option value {value:?} has leading or trailing spaces"
+                        ));
                     }
                     if choices.iter().any(|c| c.value == value) {
                         return Err(format!("option value {value:?} is listed twice"));
