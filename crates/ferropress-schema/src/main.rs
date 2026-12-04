@@ -7,13 +7,15 @@
 //! `migrate` — open the embedded store under `--data-dir`, which runs rhypedb's
 //!             additive open-time reconcile (creating any missing types/fields),
 //!             then provision the default taxonomies (once per site) and date
-//!             any Published post/page with no `published_at` (the same code
-//!             the server runs on every start), and report success.
+//!             any Published post/page with no `published_at` and rewrite any
+//!             redirect stored before the escaped path form in that form (the
+//!             same code the server runs on every start), and report success.
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
 use ferropress_core::publish::backfill_published_at;
+use ferropress_core::redirects::backfill_escaped_paths;
 use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 
 #[derive(Parser)]
@@ -98,6 +100,21 @@ fn main() -> Result<()> {
                 eprintln!(
                     "backfill: {} published post(s)/page(s) have no creation date and stay undated",
                     dated.undatable
+                );
+            }
+            // Rewrite redirects stored before the escaped path form (idempotent: a row in
+            // that form is never touched).
+            let paths = runtime
+                .block_on(backfill_escaped_paths(&store))
+                .context("rewriting redirect paths in the escaped form")?;
+            eprintln!(
+                "backfill: rewrote {} redirect(s) in the escaped path form",
+                paths.updated
+            );
+            if paths.clashed > 0 {
+                eprintln!(
+                    "backfill: {} redirect(s) stay in the decoded form: another redirect has their source",
+                    paths.clashed
                 );
             }
             eprintln!(

@@ -19,8 +19,10 @@
 //!     redirect bookkeeping is done (see `admin::redirects::service`).
 
 use ferropress_core::query::{Compare, FilterSpec};
-use ferropress_core::redirects::{Destination, MANUAL_FIELD, RedirectOrigin};
-use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
+use ferropress_core::redirects::{
+    Destination, MANUAL_FIELD, RedirectOrigin, StoredPaths, normalize_path, path_from_decoded,
+};
+use ferropress_core::value::{Object, ObjectId, TypeName, Value};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, REDIRECT_TYPE};
 use ferropress_serve::cache_key;
 
@@ -184,8 +186,10 @@ pub(super) async fn record_move(
 
     // 3. Chain-collapse: repoint any `X→old` to `X→new` (and drop a would-be self-redirect).
     //    Matched on the destination's PATH, so `X→/old?x=1#top` becomes `X→/new?x=1#top`.
-    for (id, from, repointed) in redirects_pointing_to(state, &old_abs, &new_abs).await? {
-        if from == new_abs {
+    //    Redirect paths are compared in their escaped form (`ferropress_core::redirects`).
+    let new_escaped = path_from_decoded(&new_abs);
+    for (id, repointed) in redirects_pointing_to(state, &old_abs, &new_abs).await? {
+        if repointed.from == new_escaped {
             // `new→old` would become `new→new`; new is live, so just retire it. (It is an
             // automatic row: a manual one from `new` was refused before the write.)
             state
@@ -193,11 +197,11 @@ pub(super) async fn record_move(
                 .delete(&TypeName::from(REDIRECT_TYPE), id)
                 .await?;
         } else {
-            let mut patch: FieldMap = FieldMap::new();
-            patch.insert("to_path".to_owned(), Value::String(repointed));
+            // Both paths and their form, so a row written before the escaped form is
+            // rewritten whole rather than left half in each.
             state
                 .store
-                .update(&TypeName::from(REDIRECT_TYPE), id, patch)
+                .update(&TypeName::from(REDIRECT_TYPE), id, repointed.fields())
                 .await?;
         }
     }
@@ -237,12 +241,12 @@ pub(super) async fn ensure_no_manual_redirect_at(
     {
         None => Ok(()),
         Some(row) => {
-            let to = match row.get("to_path") {
-                Some(Value::String(to)) => to.as_str(),
-                _ => "",
+            let (from, to) = match StoredPaths::of_row(&row) {
+                Some(paths) => (paths.from, paths.to.stored()),
+                None => (path_from_decoded(&from_abs), String::new()),
             };
             Err(AdminError::Conflict(format!(
-                "the redirect from {from_abs:?} to {to:?} uses this path; an administrator \
+                "the redirect from {from:?} to {to:?} uses this path; an administrator \
                  added it, so an administrator must delete it (under Redirects) before a \
                  post or page can use this path"
             )))
@@ -250,19 +254,38 @@ pub(super) async fn ensure_no_manual_redirect_at(
     }
 }
 
-/// Every `Redirect` whose `from_path` == `from_abs` (`from_path` is `@unique`, so at most
-/// one — but we tolerate legacy duplicates).
+/// Every `Redirect` from the content path `from_abs` (decoded, as content paths are stored).
+/// `from_path` is `@unique`, so at most one — but we tolerate legacy duplicates. A row stores
+/// its source in the escaped form, or (a row from before that form) as the decoded path, so
+/// both spellings are looked up when they differ, and each hit is kept only if it reads as
+/// this path in its own form.
 async fn redirects_from(state: &AppState, from_abs: &str) -> Result<Vec<Object>, AdminError> {
-    Ok(state
-        .store
-        .filter(FilterSpec {
-            type_name: TypeName::from(REDIRECT_TYPE),
-            field: "from_path".to_owned(),
-            op: Compare::Eq,
-            value: Value::String(from_abs.to_owned()),
-            limit: Some(8),
-        })
-        .await?)
+    let escaped = path_from_decoded(from_abs);
+    let decoded = normalize_path(from_abs);
+    let mut spellings = vec![escaped.clone()];
+    if decoded != escaped {
+        spellings.push(decoded);
+    }
+    let mut out: Vec<Object> = Vec::new();
+    for spelling in spellings {
+        let hits = state
+            .store
+            .filter(FilterSpec {
+                type_name: TypeName::from(REDIRECT_TYPE),
+                field: "from_path".to_owned(),
+                op: Compare::Eq,
+                value: Value::String(spelling),
+                limit: Some(8),
+            })
+            .await?;
+        for row in hits {
+            let this_path = StoredPaths::of_row(&row).is_some_and(|p| p.from == escaped);
+            if this_path && !out.iter().any(|o| o.id == row.id) {
+                out.push(row);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Delete every AUTOMATIC `Redirect` whose `from_path` == `from_abs`. A manual one is never
@@ -280,33 +303,38 @@ async fn retire_auto_redirects_from(state: &AppState, from_abs: &str) -> Result<
     Ok(())
 }
 
-/// `(id, from_path, repointed to_path)` of every redirect whose destination's local path is
-/// `old_abs` (whatever `?query`/`#fragment` follows it), with that path moved to `new_abs`.
-/// Destinations are compared as stored ([`Destination::from_stored`]), so `/old/` and
-/// `/old?x=1` match and `/older` or an off-site URL doesn't. `to_path` is unindexed, so this
-/// scans the (low-volume) redirect table.
+/// `(id, repointed paths)` of every redirect whose destination's local path is the content
+/// path `old_abs` (decoded; whatever `?query`/`#fragment` follows it), with that path moved
+/// to `new_abs`. Paths are compared in the escaped form ([`StoredPaths::of_row`], whichever
+/// form the row was written in), so `/old/` and `/old?x=1` match and `/older` or an off-site
+/// URL doesn't. `to_path` is unindexed, so this scans the (low-volume) redirect table.
 async fn redirects_pointing_to(
     state: &AppState,
     old_abs: &str,
     new_abs: &str,
-) -> Result<Vec<(ObjectId, String, String)>, AdminError> {
+) -> Result<Vec<(ObjectId, StoredPaths)>, AdminError> {
+    let (old, new) = (path_from_decoded(old_abs), path_from_decoded(new_abs));
     let mut out = Vec::new();
     for o in state.store.scan(&TypeName::from(REDIRECT_TYPE)).await? {
-        let (Some(Value::String(from)), Some(Value::String(to))) =
-            (o.get("from_path"), o.get("to_path"))
-        else {
+        let Some(paths) = StoredPaths::of_row(&o) else {
             continue;
         };
-        if let Some(repointed) = Destination::from_stored(to).repointed(old_abs, new_abs) {
-            out.push((o.id, from.clone(), repointed.stored()));
+        if let Some(to) = paths.to.repointed(&old, &new) {
+            out.push((
+                o.id,
+                StoredPaths {
+                    from: paths.from,
+                    to,
+                },
+            ));
         }
     }
     Ok(out)
 }
 
-/// Create or update the automatic redirect `from_abs → to_abs` (301). A self-redirect is
-/// never written, and neither is a manual row at `from_abs` overwritten: that is an
-/// administrator's, and theirs to change.
+/// Create or update the automatic redirect `from_abs → to_abs` (301; both content paths,
+/// decoded, stored in the escaped form). A self-redirect is never written, and neither is a
+/// manual row at `from_abs` overwritten: that is an administrator's, and theirs to change.
 async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Result<(), AdminError> {
     if from_abs == to_abs {
         return Ok(());
@@ -323,6 +351,13 @@ async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Resu
         );
         return Ok(());
     }
+    let paths = StoredPaths {
+        from: path_from_decoded(from_abs),
+        to: Destination::Local {
+            path: path_from_decoded(to_abs),
+            suffix: String::new(),
+        },
+    };
     let existing = redirects_from(state, from_abs).await?;
     if let Some(o) = existing.into_iter().next() {
         if RedirectOrigin::of_row(&o).is_manual() {
@@ -332,17 +367,14 @@ async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Resu
             );
             return Ok(());
         }
-        let mut patch: FieldMap = FieldMap::new();
-        patch.insert("to_path".to_owned(), Value::String(to_abs.to_owned()));
+        let mut patch = paths.fields();
         patch.insert("status_code".to_owned(), Value::U32(REDIRECT_STATUS));
         state
             .store
             .update(&TypeName::from(REDIRECT_TYPE), o.id, patch)
             .await?;
     } else {
-        let mut fields: FieldMap = FieldMap::new();
-        fields.insert("from_path".to_owned(), Value::String(from_abs.to_owned()));
-        fields.insert("to_path".to_owned(), Value::String(to_abs.to_owned()));
+        let mut fields = paths.fields();
         fields.insert("status_code".to_owned(), Value::U32(REDIRECT_STATUS));
         fields.insert(MANUAL_FIELD.to_owned(), RedirectOrigin::Auto.stored());
         state

@@ -10,7 +10,9 @@
 //! * `DELETE /admin/api/redirects/{id}` — remove one (204), automatic ones included.
 //!
 //! A body is `{ "from_path": "/old", "to_path": "/new" | "https://…", "status_code": 301 }`
-//! (`status_code` optional, default 301). A rejected value is a 400 — or a 409 for a clash
+//! (`status_code` optional, default 301). Paths are read as typed (`%`-escapes decoded once)
+//! and answered in the escaped form ([`ferropress_core::redirects`]), which reads back as
+//! itself: a row's paths sent back as listed are unchanged. A rejected value is a 400 — or a 409 for a clash
 //! with something that already exists — naming the field, in the admin's usual error shape.
 //!
 //! A manual redirect's source can't be taken by a post or page: creating or moving one
@@ -27,7 +29,7 @@
 //! written (`ferropress_serve::redirects`). So a write here takes effect as soon as the loop
 //! sees it — on every instance — with no page to regenerate and no cached page to evict.
 
-mod service;
+pub mod service;
 #[cfg(test)]
 mod tests;
 
@@ -41,15 +43,17 @@ use ferropress_core::redirects::RedirectOrigin;
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
-pub use service::RedirectInput;
+pub use service::{RedirectInput, RedirectPatch};
 
 /// One redirect as the API shows it.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct RedirectRow {
     pub id: u64,
-    /// The path visitors arrive at (canonical: decoded, no trailing `/`).
+    /// The path visitors arrive at, in the escaped form (`/café`, `/my%20old%20page`; no
+    /// trailing `/`). Sent back unchanged, it is the same path.
     pub from_path: String,
-    /// Where they are sent: a local path (with any `?query`/`#fragment`) or an `http(s)` URL.
+    /// Where they are sent: a local path in the escaped form (with any `?query`/`#fragment`)
+    /// or an `http(s)` URL.
     pub to_path: String,
     /// 301, 302, 307 or 308.
     pub status_code: u32,

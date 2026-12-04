@@ -13,9 +13,10 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as JsonValue};
 
-use super::settings::{PutSettingsRequest, SettingsDto};
+use super::settings::SettingsDto;
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
@@ -28,8 +29,24 @@ pub struct ThemeSettingsDto {
     pub theme: String,
     /// The theme's human label.
     pub label: String,
+    /// The option keys whose value in `values` is one the owner saved, in declaration order.
+    /// A key not listed shows the theme's default (never saved, reset, or a stored value the
+    /// declaration no longer allows), so a script can tell "saved 2" from "defaults to 2".
+    pub saved: Vec<String>,
     #[serde(flatten)]
     pub settings: SettingsDto,
+}
+
+/// `PUT` body: options to set (bare key → value) and options to reset to the theme's
+/// default. Both optional; validated together, all-or-nothing (see [`service::put`]). Any
+/// other field is refused, so a misspelt `reset` can't pass as a no-op write.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PutThemeSettingsRequest {
+    #[serde(default)]
+    pub values: Map<String, JsonValue>,
+    #[serde(default)]
+    pub reset: Vec<String>,
 }
 
 /// `GET /admin/api/appearance/settings`: the options of the theme the site renders now.
@@ -45,10 +62,10 @@ pub async fn get_active(
 pub async fn put_active(
     State(state): State<AppState>,
     who: AuthedUser,
-    AdminJson(body): AdminJson<PutSettingsRequest>,
+    AdminJson(body): AdminJson<PutThemeSettingsRequest>,
 ) -> Result<Json<ThemeSettingsDto>, AdminError> {
     let id = state.theme.rendered_id();
-    service::put(&state, &who, &id, &body.values)
+    service::put(&state, &who, &id, &body.values, &body.reset)
         .await
         .map(Json)
 }
@@ -68,9 +85,9 @@ pub async fn put(
     State(state): State<AppState>,
     who: AuthedUser,
     Path(id): Path<String>,
-    AdminJson(body): AdminJson<PutSettingsRequest>,
+    AdminJson(body): AdminJson<PutThemeSettingsRequest>,
 ) -> Result<Json<ThemeSettingsDto>, AdminError> {
-    service::put(&state, &who, &id, &body.values)
+    service::put(&state, &who, &id, &body.values, &body.reset)
         .await
         .map(Json)
 }

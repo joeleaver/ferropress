@@ -8,6 +8,8 @@
 
 pub(super) const MENUS_CSS: &str = r#"
 .menued .menucfg { margin: 1rem 0 .25rem; }
+/* A save refused because the menu changed elsewhere: the message, then its reload action. */
+.menued .menued__stale p { margin: 0 0 .5rem; }
 .menued .menubar {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   margin-top: 1rem; padding-bottom: .6rem; border-bottom: 2px solid var(--ink);
