@@ -448,9 +448,10 @@ over large ranges would pin a server thread during validation, and later on ever
 adds two limits to every render, live and preview. MiniJinja's `fuel` (the crate's `fuel`
 feature) is a deterministic instruction budget: the same template fails the same way every time,
 which makes a refusal reproducible. Fuel counts instructions, not time, so one slow call can
-spend little fuel and much time; the wall-clock `SandboxLimits::render_timeout`, enforced by
-rendering on a worker thread with a new `Timeout` error, backs it up. P0 also installs the
-function allow-list the same file marks `TODO`.
+spend little fuel and much time; the wall-clock `SandboxLimits::render_timeout`, with a new
+`Timeout` error, backs it up. Renders run on a bounded pool of dedicated render threads, never
+on the async runtime, so a slow or refused render never holds a request worker. P0 also installs the function allow-list the same file marks `TODO`.
+Neither limit bounds memory; section 5.1 says why that is accepted.
 
 ### 4.3 Preview on real content
 
@@ -552,6 +553,18 @@ Administrator's token is trusted exactly as far as the Administrator. Said plain
   its author and token (section 5.4), a token can be revoked at once, every revision can be
   reverted to (section 11.4), and the validation gate stops broken themes (it does not judge
   intent).
+- **A template can use unbounded memory, and that is accepted for the same reason.** One
+  template expression can build an arbitrarily large value (`"x" * n`, or `s ~ s` doubled in a
+  loop): fuel bounds how many steps a render runs, not how big one value gets, and MiniJinja has
+  no hook to bound it. So whoever edits a theme can make a render exhaust the server's memory.
+  The owner's decision (2026-12-04) is to accept this only because theme editing is limited to
+  Administrators and their tokens, who are already trusted with site-wide script. The validation
+  gate's renders (section 4.2) usually catch such a template before it goes live, but not one
+  that only blows up on content the gate doesn't render. **If theme editing ever opens to a
+  less-trusted role, renders must first move to memory-capped worker processes:** the server
+  re-executes itself as a pool of render workers, each with a counting global allocator that
+  ends the worker past a cap and `RLIMIT_AS` as a backstop, and a worker that dies that way
+  becomes a typed `MemoryLimit` error (and a timeout becomes a real kill of the worker).
 - **The preview still protects the previewer.** A draft is not yet published work, and another
   Administrator or an agent may have written it. The preview frame runs it in a sandboxed,
   opaque origin (`Content-Security-Policy: sandbox` without `allow-same-origin`, section 4.3), so

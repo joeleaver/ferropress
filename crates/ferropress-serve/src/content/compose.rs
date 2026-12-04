@@ -33,7 +33,7 @@ pub async fn render_preview(
     match cached_page_from_object(store, custom, RenderMode::Preview, type_name, obj).await {
         // A preview shows the real theme's nav (composed from the live menus + index), but no
         // item is ever "current": a draft has no public URL, so `current_path` is `None`.
-        Ok(page) => match compose_single(theme, chrome, &page, false, Some(&label), None) {
+        Ok(page) => match compose_single(theme, chrome, &page, false, Some(&label), None).await {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -66,7 +66,7 @@ pub(super) fn status_label(obj: &Object) -> String {
 /// regardless of the site's search-engine-visibility setting — a private,
 /// unpublished view must never be indexable.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn compose_single(
+pub(super) async fn compose_single(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
     page: &CachedPage,
@@ -143,7 +143,8 @@ pub(super) fn compose_single(
     // Pick the page's chosen template (default single for a post, an unset page, or an
     // unknown/dropped value — `template_name_for` is the membership-checked fallback).
     theme
-        .render(template_name_for(page.template.as_deref()), &ctx)
+        .render_async(template_name_for(page.template.as_deref()), &ctx)
+        .await
         // ThemeError does not convert to CoreError; carry its message so the HTTP
         // layer can log it and return a generic 500.
         .map_err(|e| CoreError::Render(e.to_string()))
@@ -211,7 +212,7 @@ pub(super) async fn front_page(
     page: usize,
 ) -> Resolved {
     match build_front(store, custom, chrome.settings, page).await {
-        Ok(Some(front)) => match compose_front(theme, chrome, &front) {
+        Ok(Some(front)) => match compose_front(theme, chrome, &front).await {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -225,7 +226,7 @@ pub(super) async fn front_page(
 /// galley formats each row's dateline (from the live settings) and resolves its byline name
 /// (from the live [`AuthorDirectory`]) — so a settings edit or an author rename is reflected
 /// with no `/` regeneration, exactly as on the single-page path.
-pub(super) fn compose_front(
+pub(super) async fn compose_front(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
     front: &CachedFront,
@@ -233,7 +234,9 @@ pub(super) fn compose_front(
     match front {
         // A static front never paginates (page is always 1), so its own path (the site root)
         // is always current.
-        CachedFront::Static(page) => compose_single(theme, chrome, page, true, None, Some("/")),
+        CachedFront::Static(page) => {
+            compose_single(theme, chrome, page, true, None, Some("/")).await
+        }
         CachedFront::Galley { rows, total, page } => {
             let posts = post_summaries(chrome, rows);
 
@@ -290,7 +293,8 @@ pub(super) fn compose_front(
             };
 
             theme
-                .render(HOME_TEMPLATE, &ctx)
+                .render_async(HOME_TEMPLATE, &ctx)
+                .await
                 .map_err(|e| CoreError::Render(e.to_string()))
         }
     }
@@ -308,7 +312,7 @@ pub(super) fn compose_front(
 /// [`ServeEngine::apply_change`](crate::ServeEngine)) degrades to an EMPTY heading rather than
 /// erroring: the row list still renders, the page just self-heals fully once the evict catches
 /// up on the very next request.
-pub(super) fn compose_archive(
+pub(super) async fn compose_archive(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
     archive: &CachedTermArchive,
@@ -393,7 +397,8 @@ pub(super) fn compose_archive(
     };
 
     theme
-        .render(HOME_TEMPLATE, &ctx)
+        .render_async(HOME_TEMPLATE, &ctx)
+        .await
         .map_err(|e| CoreError::Render(e.to_string()))
 }
 

@@ -1,70 +1,159 @@
-//! The out-of-engine half of the theme sandbox: each render runs on its own worker thread, so
-//! the caller can stop waiting when [`SandboxLimits::render_timeout`] passes, and writes into a
-//! [`BudgetWriter`] that enforces the output cap as bytes arrive and stops the render once the
-//! caller has given up on it.
+//! The out-of-engine half of the theme sandbox: every render runs on the [render
+//! pool](crate::pool), so the caller can stop waiting when [`SandboxLimits::render_timeout`]
+//! passes, and writes into a [`BudgetWriter`] that enforces the output cap as bytes arrive and
+//! stops the render once the caller has given up on it.
 //!
-//! A thread cannot be killed, so a timed-out worker is told to stop rather than stopped: the
-//! writer refuses its next write to the page, and the fuel budget bounds how long it can run without
-//! writing. Neither leaves the caller waiting past its budget.
+//! A thread cannot be killed, so a timed-out render is told to stop rather than stopped: the
+//! writer refuses its next write to the page, and the fuel budget bounds how long it can run
+//! without writing. Neither leaves the caller waiting past its budget.
 
+use std::future::Future;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
+use std::time::Instant;
 
 use minijinja::{Environment, ErrorKind, Value};
+use tokio::sync::oneshot;
 
+use crate::pool::{self, Job, Reply};
 use crate::{SandboxLimits, ThemeError};
 
-/// Stack for a render worker. MiniJinja recurses through includes and macros up to
-/// [`SandboxLimits::recursion_limit`] deep; this matches a main thread's usual 8 MiB rather
-/// than a spawned thread's 2 MiB, so the recursion limit trips before the stack does.
-const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
-
-/// Render `template` from `env` with `ctx` on a worker thread, within `limits`.
-pub(crate) fn render_within_budget(
+/// Render `template` from `env` with `ctx` on the render pool within `limits`, blocking the
+/// calling thread until the result or the deadline.
+pub(crate) fn render_blocking(
     env: &Arc<Environment<'static>>,
     template: &str,
     ctx: Value,
     limits: &SandboxLimits,
 ) -> Result<String, ThemeError> {
+    let deadline = Instant::now() + limits.render_timeout;
     let abandoned = Arc::new(AtomicBool::new(false));
-    // Capacity 1: the worker's single send never blocks, even when nobody receives it.
+    // Capacity 1: the pool's single send never blocks, even when nobody receives it.
     let (tx, rx) = mpsc::sync_channel(1);
-    {
-        let env = Arc::clone(env);
-        let name = template.to_owned();
-        let max_output_bytes = limits.max_output_bytes;
-        let abandoned = Arc::clone(&abandoned);
-        thread::Builder::new()
-            .name("fp-theme-render".to_owned())
-            .stack_size(WORKER_STACK_BYTES)
-            .spawn(move || {
-                let result = render_on_worker(&env, &name, ctx, max_output_bytes, &abandoned);
-                // The caller is gone after a timeout; a failed send is expected then.
-                let _ = tx.send(result);
-            })
-            .map_err(ThemeError::Worker)?;
-    }
-    match rx.recv_timeout(limits.render_timeout) {
+    pool::submit(job(
+        env,
+        template,
+        ctx,
+        limits,
+        deadline,
+        &abandoned,
+        Reply::Blocking(tx),
+    ))?;
+    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(result) => result,
         Err(RecvTimeoutError::Timeout) => {
             abandoned.store(true, Ordering::Relaxed);
-            Err(ThemeError::Timeout {
-                template: template.to_owned(),
-                limit: limits.render_timeout,
-            })
+            Err(timeout(template, limits))
         }
-        // The worker dropped its sender without sending: it panicked.
+        // The pool dropped the reply without sending: the render panicked past `catch_unwind`.
         Err(RecvTimeoutError::Disconnected) => Err(ThemeError::WorkerPanicked {
             template: template.to_owned(),
         }),
     }
 }
 
+/// Queue `template` on the render pool within `limits` and return a future for its result,
+/// which awaits it until the deadline without blocking the runtime. Dropping the future
+/// abandons the render (a request whose client went away stops spending the pool).
+///
+/// The future needs a Tokio runtime with its timer enabled.
+pub(crate) fn render_async(
+    env: &Arc<Environment<'static>>,
+    template: &str,
+    ctx: Value,
+    limits: &SandboxLimits,
+) -> impl Future<Output = Result<String, ThemeError>> + Send + 'static {
+    let deadline = Instant::now() + limits.render_timeout;
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = oneshot::channel();
+    let submitted = pool::submit(job(
+        env,
+        template,
+        ctx,
+        limits,
+        deadline,
+        &abandoned,
+        Reply::Async(tx),
+    ));
+    let template = template.to_owned();
+    let limits = limits.clone();
+    // Armed now, not at first poll, so a future dropped before it is ever polled still
+    // abandons its queued render.
+    let mut guard = AbandonOnDrop(Some(abandoned));
+    async move {
+        if let Err(refused) = submitted {
+            guard.disarm();
+            return Err(refused);
+        }
+        let waited = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), rx).await;
+        match waited {
+            Ok(Ok(result)) => {
+                guard.disarm();
+                result
+            }
+            Ok(Err(_)) => {
+                guard.disarm();
+                Err(ThemeError::WorkerPanicked { template })
+            }
+            // The guard marks the render abandoned as it drops.
+            Err(_elapsed) => Err(timeout(&template, &limits)),
+        }
+    }
+}
+
+/// Marks a render abandoned when dropped while still armed: on a timeout, or when the future
+/// awaiting the render is dropped before it finishes.
+struct AbandonOnDrop(Option<Arc<AtomicBool>>);
+
+impl AbandonOnDrop {
+    /// The render finished (or was never queued): dropping the guard no longer abandons it.
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for AbandonOnDrop {
+    fn drop(&mut self) {
+        if let Some(abandoned) = &self.0 {
+            abandoned.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// A pool job for one render.
+fn job(
+    env: &Arc<Environment<'static>>,
+    template: &str,
+    ctx: Value,
+    limits: &SandboxLimits,
+    deadline: Instant,
+    abandoned: &Arc<AtomicBool>,
+    reply: Reply,
+) -> Job {
+    Job {
+        env: Arc::clone(env),
+        template: template.to_owned(),
+        ctx,
+        max_output_bytes: limits.max_output_bytes,
+        abandoned: Arc::clone(abandoned),
+        deadline,
+        limit: limits.render_timeout,
+        reply,
+    }
+}
+
+/// The error for a render that missed its deadline.
+fn timeout(template: &str, limits: &SandboxLimits) -> ThemeError {
+    ThemeError::Timeout {
+        template: template.to_owned(),
+        limit: limits.render_timeout,
+    }
+}
+
 /// The worker's half: render into a [`BudgetWriter`] and turn the outcome into a typed result.
-fn render_on_worker(
+pub(crate) fn render_on_worker(
     env: &Environment<'static>,
     name: &str,
     ctx: Value,

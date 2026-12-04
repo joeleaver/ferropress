@@ -74,7 +74,7 @@ pub async fn serve_path(
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedPage>(&bytes) {
             Ok(page) => {
-                return match compose_single(theme, chrome, &page, false, None, Some(path)) {
+                return match compose_single(theme, chrome, &page, false, None, Some(path)).await {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -113,7 +113,7 @@ pub async fn serve_path(
                     tracing::warn!(%path, error = %e, "could not serialize page envelope for the cache; serving uncached render");
                 }
             }
-            match compose_single(theme, chrome, &page, false, None, Some(path)) {
+            match compose_single(theme, chrome, &page, false, None, Some(path)).await {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
@@ -160,7 +160,7 @@ pub(super) async fn serve_front(
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedFront>(&bytes) {
             Ok(front) => {
-                return match compose_front(theme, chrome, &front) {
+                return match compose_front(theme, chrome, &front).await {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -204,7 +204,7 @@ pub(super) async fn serve_front(
                     tracing::warn!(page, error = %e, "could not serialize the home envelope for the cache; serving uncached render");
                 }
             }
-            match compose_front(theme, chrome, &front) {
+            match compose_front(theme, chrome, &front).await {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
@@ -313,7 +313,7 @@ pub(super) async fn serve_archive(
             // overwrites the blob with the path's actual current owner — self-healing exactly
             // like a format-drifted entry does.
             Ok(archive) if archive.term_id == term_id => {
-                return match compose_archive(theme, chrome, &archive) {
+                return match compose_archive(theme, chrome, &archive).await {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -371,7 +371,7 @@ pub(super) async fn serve_archive(
                     tracing::warn!(%term_path, page, error = %e, "could not serialize the term-archive envelope for the cache; serving uncached render");
                 }
             }
-            match compose_archive(theme, chrome, &archive) {
+            match compose_archive(theme, chrome, &archive).await {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }

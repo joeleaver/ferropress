@@ -135,7 +135,8 @@ async fn the_builtin_masthead_offers_search_only_when_the_server_has_it() {
                 features: Features { search },
             },
             "/missing",
-        );
+        )
+        .await;
         assert_eq!(
             html.contains(r#"id="fp-search""#),
             search,

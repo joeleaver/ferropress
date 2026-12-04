@@ -20,10 +20,11 @@ pub struct SandboxLimits {
     /// spends it all fails with [`ThemeError::OutOfFuel`](crate::ThemeError::OutOfFuel).
     /// Values above `isize::MAX` are treated as `isize::MAX`.
     pub fuel: u64,
-    /// Wall-clock budget for one render. The render runs on a worker thread; when the budget
-    /// passes, the caller gets [`ThemeError::Timeout`](crate::ThemeError::Timeout) at once and
-    /// the worker is told to stop (it stops at its next write to the page, and the fuel budget bounds it
-    /// in any case). This backs fuel up: one slow call can spend little fuel and much time.
+    /// Wall-clock budget for one render, counted from when it is queued on the render pool;
+    /// when it passes, the caller gets [`ThemeError::Timeout`](crate::ThemeError::Timeout) at
+    /// once and the pool thread is told to stop (it stops at its next write to the page, and
+    /// the fuel budget bounds it in any case). This backs fuel up: one slow call can spend
+    /// little fuel and much time.
     pub render_timeout: Duration,
     /// Maximum size of a rendered page, in bytes, enforced as the page is written: a render
     /// that would write more fails with

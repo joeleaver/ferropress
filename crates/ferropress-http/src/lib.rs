@@ -596,7 +596,7 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     .await
     {
         Resolved::Found(html) => (StatusCode::OK, Html(html)).into_response(),
-        Resolved::NotFound => error_pages::page_not_found(&state, &path),
+        Resolved::NotFound => error_pages::page_not_found(&state, &path).await,
         Resolved::Error(err) => {
             // Log the real cause; return a generic body so internals never leak.
             tracing::error!(%path, error = %err, "page render failed");
