@@ -23,7 +23,7 @@
 //! | `Heading { level, runs }` | `heading{level} > (text …)` |
 //! | `Quote { runs }`       | `blockquote > paragraph > (text …)` (blockquote holds *block* content) |
 //! | `List { ordered }` + children | `bullet_list`/`ordered_list` > `list_item` > ‹child block›; a nested `List` goes into the item before it (after its one block), else an item of its own |
-//! | `Code { language, source }` | `code_block{language} > text` |
+//! | `Code { language, source }` | `code_block{language} > text` (no `language` attribute when there is none) |
 //! | `Image { media_id, alt }` | `paragraph > image{src,alt}` (image is an *inline* atom) |
 //! | `Embed` / `Custom`     | a `code_block` with a reserved `language` sentinel (see below) |
 //!

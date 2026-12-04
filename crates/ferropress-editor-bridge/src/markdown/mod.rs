@@ -28,6 +28,8 @@
 
 mod budget;
 mod canon_json;
+#[cfg(test)]
+mod code_tests;
 mod losses;
 #[cfg(test)]
 mod tests;
@@ -201,7 +203,9 @@ pub fn block_tree_to_markdown(tree: &BlockTree) -> MarkdownOut {
     }
 }
 
-/// `doc` as the editor holds it: validated, attributes at their defaults left out.
+/// `doc` as the editor holds it: validated, and in the form rinch gives it back.
+/// rinch adds and drops no attribute on the way (one set to its default stays set),
+/// so the bridge writes no attribute the Markdown reader would leave unset.
 fn canonical(schema: &Schema, doc: &DocNode) -> Result<DocNode, rinch_editor_core::EditorError> {
     schema.node_from_doc(doc)?.to_doc()
 }

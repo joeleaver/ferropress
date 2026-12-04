@@ -54,7 +54,8 @@ Posts and pages are read and written as **Markdown**, in the admin editor's own 
 goes through the same conversion the editor uses (`ferropress-editor-bridge`, block tree ⇄ editor
 document) and rinch-editor-core's Markdown reader and writer. That is CommonMark with
 `~~strikethrough~~`, `<u>underline</u>`, and `\` at the end of a line for a line break inside a
-paragraph or quote. Embeds and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
+paragraph or quote. Fenced code, with a language or without one, is a code block. Embeds
+and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
 `` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
 fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
 "data": …}` (any spacing or key order; any other key is refused, since the block has no place for
