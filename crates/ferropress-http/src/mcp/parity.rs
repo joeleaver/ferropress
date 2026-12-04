@@ -42,6 +42,18 @@ const SESSIONS: Coverage = Never(
 );
 /// Credentials: a token must not be able to mint, list or revoke tokens, or change
 /// a password, or a leaked token could make itself permanent or lock its owner out.
+///
+/// Passwords in particular never pass through MCP, in either direction:
+/// * your own password needs your current one (so a held credential can't lock its
+///   owner out) and signs out your other sessions: an agent holding your token has
+///   no business knowing either password;
+/// * setting another user's password would put a secret in an agent's context (and
+///   its transcript); `create_user` takes no password for the same reason, and the
+///   account it makes can't sign in until an Administrator sets one here or with
+///   the `set-password` CLI.
+///
+/// Email is not a credential today (Ferropress has no reset-by-email flow), so
+/// `update_user` may change it; a reset flow would have to revisit that.
 const CREDENTIALS: Coverage = Never(
     "credentials are managed by their owner in the admin (or the CLI), never with a credential",
 );
@@ -51,15 +63,15 @@ pub const ADMIN_PARITY: &[Entry] = &[
     e("POST", "/admin/api/login", SESSIONS),
     e("POST", "/admin/api/logout", SESSIONS),
     e("GET", "/admin/api/me", Tools(&["whoami"])),
-    e("PUT", "/admin/api/profile", NotYet("mcp-users")),
+    e("PUT", "/admin/api/profile", Tools(&["update_profile"])),
     e("PUT", "/admin/api/profile/password", CREDENTIALS),
     e("GET", "/admin/api/profile/tokens", CREDENTIALS),
     e("POST", "/admin/api/profile/tokens", CREDENTIALS),
     e("DELETE", "/admin/api/profile/tokens/{id}", CREDENTIALS),
-    e("GET", "/admin/api/users", NotYet("mcp-users")),
-    e("POST", "/admin/api/users", NotYet("mcp-users")),
-    e("PUT", "/admin/api/users/{id}", NotYet("mcp-users")),
-    e("DELETE", "/admin/api/users/{id}", NotYet("mcp-users")),
+    e("GET", "/admin/api/users", Tools(&["list_users"])),
+    e("POST", "/admin/api/users", Tools(&["create_user"])),
+    e("PUT", "/admin/api/users/{id}", Tools(&["update_user"])),
+    e("DELETE", "/admin/api/users/{id}", Tools(&["delete_user"])),
     e("PUT", "/admin/api/users/{id}/password", CREDENTIALS),
     e("GET", "/admin/api/posts", Tools(&["list_posts"])),
     e("POST", "/admin/api/posts", Tools(&["create_post"])),

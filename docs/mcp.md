@@ -91,7 +91,7 @@ since you read it.
 
 | Area | Tools |
 |---|---|
-| You | `whoami` |
+| You | `whoami`, `update_profile` (your display name) |
 | Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash) |
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
@@ -100,6 +100,7 @@ since you read it.
 | Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
+| Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -117,11 +118,17 @@ Moderating needs an Editor or Administrator; an approval shows on the post at on
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Not yet covered: menus (`mcp-menus`), widgets (`mcp-widgets`), users and your profile
-(`mcp-users`), plugin settings (`mcp-plugins`) and draft previews (`mcp-preview`).
+Not yet covered: menus (`mcp-menus`), widgets (`mcp-widgets`), plugin settings
+(`mcp-plugins`) and draft previews (`mcp-preview`).
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
-must not be able to manage credentials.
+must not be able to manage credentials. No password passes through an agent in either
+direction, so `create_user` takes none: the new account has no password, can't sign in, and
+shows "no password yet" on the admin's Users screen until an Administrator sets one there
+(**Set password**) or with `ferropress-server set-password`. The Users tools keep the admin's
+guards: nobody changes their own role or deletes their own account, the last Administrator
+can't be demoted or deleted, and a user who authors content is deleted only by giving it to
+someone else (`reassign_to`).
 
 ## Notes
 
