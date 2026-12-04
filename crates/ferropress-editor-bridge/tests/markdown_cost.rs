@@ -164,9 +164,9 @@ fn a_two_megabyte_body_nested_sixteen_deep_costs_what_its_markdown_does() {
 }
 
 /// Bytes of allocation per byte of indentation the nesting may add: a string that
-/// grows by doubling, and the pieces it's built from. At rinch 8c5da403a the
-/// writer re-prefixes every line once per list level and this fails (~89× here);
-/// joeleaver/rinch#3198 writes each line once, and #65 waits for that pin.
+/// grows by doubling, and the pieces it's built from. A writer that re-prefixes
+/// every line once per list level (rinch before joeleaver/rinch#3198) adds ~89×
+/// here; writing each line once at its depth adds about nothing.
 const WRITE_FACTOR: usize = 8;
 const READ_FACTOR: usize = 8;
 

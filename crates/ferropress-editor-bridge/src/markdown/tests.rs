@@ -136,37 +136,22 @@ fn nested_lists_nest_under_their_item() {
         ],
     )]);
     // rinch writes a paragraph and the list under it in one item as a loose item;
-    // it reads back as the same tree. (The blank lines' indent goes with
-    // joeleaver/rinch#3198.)
-    assert_eq!(md, "- a\n  \n  1. one\n     \n     - deep\n  2. two\n- b");
+    // it reads back as the same tree.
+    assert_eq!(md, "- a\n\n  1. one\n\n     - deep\n  2. two\n- b");
 }
 
 #[test]
 fn a_list_that_opens_with_a_nested_list_round_trips() {
-    round_trip(vec![list(false, vec![list(false, vec![p("x")]), p("y")])]);
+    for ordered in [false, true] {
+        round_trip(vec![list(ordered, vec![list(false, vec![p("x")]), p("y")])]);
+    }
 }
 
-/// The editor's empty list item (Enter on an empty line of a list). rinch's writer
-/// at the pinned rev writes nothing for it, not even its marker
-/// (joeleaver/rinch#3198), so it is reported, not lost silently. When the pin
-/// moves past that fix these become round trips.
+/// The editor's empty list item (Enter on an empty line of a list) keeps its place.
 #[test]
-fn an_empty_list_item_is_reported_until_rinch_writes_it() {
-    for (blocks, at) in [
-        (
-            vec![list(false, vec![p("a"), para(Vec::new()), p("b")])],
-            "block 1 > item 2: an empty paragraph",
-        ),
-        (
-            vec![list(true, vec![p(""), list(false, vec![p("x")])])],
-            "block 1 > item 1: an empty paragraph",
-        ),
-    ] {
-        let out = block_tree_to_markdown(&tree(blocks));
-        assert!(!out.complete, "{}", out.markdown);
-        assert_eq!(out.omits.len(), 1, "{:?}", out.omits);
-        assert!(out.omits[0].starts_with(at), "{:?}", out.omits);
-    }
+fn an_empty_list_item_round_trips() {
+    round_trip(vec![list(false, vec![p("a"), para(Vec::new()), p("b")])]);
+    round_trip(vec![list(true, vec![p(""), list(false, vec![p("x")])])]);
 }
 
 #[test]
