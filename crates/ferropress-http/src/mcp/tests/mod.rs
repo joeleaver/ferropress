@@ -21,7 +21,9 @@ mod comments;
 mod content;
 mod media_and_settings;
 mod menus;
+mod plugins;
 mod posts;
+mod preview;
 mod redirects;
 mod terms;
 mod transport;
@@ -113,6 +115,25 @@ pub(crate) async fn refused(state: &AppState, token: &str, tool: &str, args: Val
 pub(crate) async fn public_get(state: &AppState, path: &str) -> (StatusCode, String) {
     let resp = router(state.clone())
         .oneshot(Request::get(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// GET an admin path with a session cookie (as a person in the admin would): status
+/// and body text.
+pub(crate) async fn admin_get(state: &AppState, path: &str, cookie: &str) -> (StatusCode, String) {
+    let resp = router(state.clone())
+        .oneshot(
+            Request::get(path)
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = resp.status();
