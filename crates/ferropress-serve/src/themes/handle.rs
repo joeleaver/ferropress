@@ -78,14 +78,14 @@ fn rendered_values(
 /// Reads clone an inner `Arc` under a short read lock; holding the cloned `Arc` for one render
 /// means a concurrent swap can never tear an in-flight render.
 ///
-/// **Writers.** Three things change the live theme: [`swap_to`](Self::swap_to) (the regen loop,
-/// on an `appearance.theme` change), [`set_stored_values`](Self::set_stored_values) (the regen
-/// loop, on a theme option change) and [`reload_dir`](Self::reload_dir) (theme development
-/// mode, on an edit under the themes dir). Each runs its read-current → build → publish
-/// sequence under the `writer` mutex, so the two can't interleave (a reload can't publish an
-/// engine for a theme the regen loop just switched away from). The mutex is never taken by a
-/// reader, so a slow MiniJinja compile stalls no request. The admin PUT must still persist the
-/// `Setting` and let the change feed drive `swap_to`, never call it directly.
+/// **Writers.** Two things change the live theme: [`apply`](Self::apply) (the regen loop on a
+/// `Setting` change, and a resync: the active `appearance.theme` and the stored theme options,
+/// together) and [`reload_dir`](Self::reload_dir) (theme development mode, on an edit under the
+/// themes dir). [`swap_to`](Self::swap_to) switches the theme alone. Each runs its read-current
+/// → build → publish sequence under the `writer` mutex, so they can't interleave (a reload
+/// can't publish an engine for a theme the regen loop just switched away from). The mutex is
+/// never taken by a reader, so a slow MiniJinja compile stalls no request. The admin PUT must
+/// still persist the `Setting` and let the change feed drive `apply`, never call it directly.
 #[derive(Clone)]
 pub struct ThemeHandle {
     /// The current registry. Replaced only by [`reload_dir`](Self::reload_dir).
@@ -93,7 +93,7 @@ pub struct ThemeHandle {
     state: Arc<RwLock<ThemeState>>,
     /// Every stored theme option (`theme.*` `Setting` rows, full key → value), for every
     /// theme, so a switch or a reload resolves the new engine's `theme_settings` without a
-    /// store read. Replaced only by [`set_stored_values`](Self::set_stored_values).
+    /// store read. Replaced only by [`apply`](Self::apply).
     stored: Arc<RwLock<Arc<Map<String, JsonValue>>>>,
     /// Serializes the writers (see the type docs). Lock order: `writer`, then `registry`, then
     /// `state`.
@@ -169,8 +169,11 @@ impl ThemeHandle {
     }
 
     /// Replace the stored theme options (`theme.*` `Setting` rows, full key → value), keeping
-    /// the active theme. See [`apply`](Self::apply).
-    pub fn set_stored_values(&self, stored: Map<String, JsonValue>) {
+    /// the active theme. See [`apply`](Self::apply). Test-only: it reads the active id before
+    /// `apply` takes the writer lock, so a concurrent swap could be undone; production paths
+    /// call `apply` with the id they read from settings.
+    #[cfg(test)]
+    pub(crate) fn set_stored_values(&self, stored: Map<String, JsonValue>) {
         self.apply(&self.current_id(), stored);
     }
 
