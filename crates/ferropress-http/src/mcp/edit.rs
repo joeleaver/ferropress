@@ -40,8 +40,9 @@ pub(super) fn both(field: &'static str, other: &str) -> AdminError {
 /// An inline new tag for a post (create or reuse by slug, then assign).
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(super) struct NewTerm {
-    /// The flat taxonomy's key, e.g. "tag". Hierarchical taxonomies (categories)
-    /// take existing term ids in `terms` instead.
+    /// The flat taxonomy's key, e.g. "tag" (see list_taxonomies). Hierarchical
+    /// taxonomies (categories) take existing term ids in `terms` instead (see
+    /// list_terms; an Editor makes new ones with create_term).
     pub taxonomy: String,
     /// The tag's name.
     pub name: String,

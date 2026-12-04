@@ -23,6 +23,7 @@ mod plugins;
 mod posts;
 mod preview;
 mod redirects;
+mod terms;
 mod transport;
 mod updates;
 

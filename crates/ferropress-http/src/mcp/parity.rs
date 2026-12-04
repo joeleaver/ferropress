@@ -123,11 +123,17 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/redirects/{id}",
         Tools(&["delete_redirect"]),
     ),
-    e("GET", "/admin/api/taxonomies", NotYet("mcp-terms")),
-    e("GET", "/admin/api/terms", NotYet("mcp-terms")),
-    e("POST", "/admin/api/terms", NotYet("mcp-terms")),
-    e("PUT", "/admin/api/terms/{id}", NotYet("mcp-terms")),
-    e("DELETE", "/admin/api/terms/{id}", NotYet("mcp-terms")),
+    e("GET", "/admin/api/taxonomies", Tools(&["list_taxonomies"])),
+    // get_term reads one row of this list by id alone (an agent holding a post's term
+    // id needn't know its taxonomy); the admin reads the same row from the list.
+    e(
+        "GET",
+        "/admin/api/terms",
+        Tools(&["list_terms", "get_term"]),
+    ),
+    e("POST", "/admin/api/terms", Tools(&["create_term"])),
+    e("PUT", "/admin/api/terms/{id}", Tools(&["update_term"])),
+    e("DELETE", "/admin/api/terms/{id}", Tools(&["delete_term"])),
     e("GET", "/admin/api/settings", Tools(&["get_settings"])),
     e("PUT", "/admin/api/settings", Tools(&["update_settings"])),
     e("GET", "/admin/api/plugins", Tools(&["list_plugins"])),
