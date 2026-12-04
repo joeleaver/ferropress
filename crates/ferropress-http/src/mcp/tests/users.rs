@@ -296,6 +296,53 @@ async fn anyone_changes_their_own_display_name() {
     assert_eq!(answer["field"], "display_name");
 }
 
+/// Whether calling `tool` with `args` was refused, as a protocol error (bad
+/// arguments) or a tool error.
+async fn rejected(state: &AppState, token: &str, tool: &str, args: Value) -> bool {
+    let (_, body) = rpc(
+        state,
+        Some(token),
+        "tools/call",
+        json!({ "name": tool, "arguments": args }),
+    )
+    .await;
+    body.get("error").is_some() || body["result"]["isError"] == true
+}
+
+#[tokio::test]
+async fn every_user_tool_refuses_unknown_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "jane", "administrator").await;
+    let sam = token_for(&store, "sam", "subscriber").await;
+    let sam_id = listed(&state, &admin, "sam").await["id"].as_u64().unwrap();
+
+    assert!(
+        rejected(
+            &state,
+            &sam,
+            "update_profile",
+            json!({ "display_name": "Sam", "password": "secret-secret" })
+        )
+        .await
+    );
+    assert_eq!(
+        listed(&state, &admin, "sam").await["display_name"],
+        "User sam"
+    );
+    // A stray field must not let a delete through.
+    assert!(
+        rejected(
+            &state,
+            &admin,
+            "delete_user",
+            json!({ "id": sam_id, "force": true })
+        )
+        .await
+    );
+    listed(&state, &admin, "sam").await;
+}
+
 #[tokio::test]
 async fn no_tool_touches_passwords_or_tokens() {
     let dir = tempfile::tempdir().unwrap();
