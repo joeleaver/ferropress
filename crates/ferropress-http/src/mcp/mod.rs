@@ -41,6 +41,7 @@ mod content;
 mod edit;
 mod media;
 mod pages;
+pub mod parity;
 mod posts;
 mod reply;
 mod site;
