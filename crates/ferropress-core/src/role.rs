@@ -50,6 +50,10 @@ pub enum Capability {
     ManageSettings,
     ManageUsers,
     ManagePlugins,
+    /// Edit themes from the admin or over MCP: read and write drafts, publish,
+    /// revert, fork (Administrator tier). Theme code is site-wide script that runs in
+    /// a signed-in Administrator's browser, so only the role trusted with that holds
+    /// it; theme services take a `theme_editor::ThemeEditor`, which proves it.
     ManageThemes,
     /// List, add, edit and delete the site's `Redirect`s (Administrator tier, as
     /// WordPress's Redirection plugin gates its screen on `manage_options`): a
@@ -180,5 +184,18 @@ mod tests {
             assert!(!role.has(Capability::ManageRedirects), "{role:?}");
         }
         assert!(Role::Administrator.has(Capability::ManageRedirects));
+    }
+
+    #[test]
+    fn manage_themes_is_administrator_only() {
+        for role in [
+            Role::Subscriber,
+            Role::Contributor,
+            Role::Author,
+            Role::Editor,
+        ] {
+            assert!(!role.has(Capability::ManageThemes), "{role:?}");
+        }
+        assert!(Role::Administrator.has(Capability::ManageThemes));
     }
 }
