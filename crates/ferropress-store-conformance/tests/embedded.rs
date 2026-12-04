@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
 use ferropress_store_conformance::cases::{
-    bootstrap, crud, feed, filter, links, origin, ports, publish, redirects, seed, vector,
+    bootstrap, crud, feed, filter, links, origin, ports, publish, redirects, seed, txn, vector,
 };
 use ferropress_store_embedded::EmbeddedStore;
 
@@ -79,6 +79,15 @@ macro_rules! all_shared_cases {
             feed::kind_filter,
             feed::exclude_origin_keeps_untagged_writes,
             feed::links_put_no_event_on_the_feed,
+            txn::all_of_it_applies,
+            txn::a_failing_operation_writes_nothing,
+            txn::a_failing_guard_writes_nothing,
+            txn::a_guard_on_a_missing_row_is_a_conflict,
+            txn::a_malformed_guard_is_refused,
+            txn::racing_transactions_exactly_one_wins,
+            txn::racing_creates_of_one_unique_value_exactly_one_wins,
+            txn::concurrent_writers_keep_numbers_dense,
+            txn::one_commit_reaches_the_feed_at_one_version,
         );
 
         #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
