@@ -98,6 +98,7 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
             title: SENTINEL.to_owned(),
             url: "/sentinel".to_owned(),
             excerpt: String::new(),
+            body: String::new(),
             published_at: None,
             author_id: None,
             term_ids: Vec::new(),

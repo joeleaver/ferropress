@@ -122,11 +122,13 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
             title: "T".to_owned(),
             url: "/t".to_owned(),
             excerpt: "e".to_owned(),
+            body: "<p>b</p>".to_owned(),
             dateline: Some("January 1, 2026".to_owned()),
             author: Some("A. Writer".to_owned()),
             terms: chips(),
             featured_image: Some("/media/x".to_owned()),
         }],
+        total: 30,
     })
     .expect("serializes")
 }

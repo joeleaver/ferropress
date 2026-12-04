@@ -52,7 +52,7 @@ pub async fn serve_path(
             return serve_front(store, cache, theme, custom, chrome, page).await;
         }
         if let Some(term_id) = chrome.taxonomies.resolve_archive_path(base) {
-            return serve_archive(store, cache, theme, chrome, term_id, base, page).await;
+            return serve_archive(store, cache, theme, custom, chrome, term_id, base, page).await;
         }
     }
 
@@ -63,7 +63,7 @@ pub async fn serve_path(
     // 404 if nothing else claims it either). `None` here is never write-through-cached — there
     // is nothing to cache for a path nobody claims.
     if let Some(term_id) = chrome.taxonomies.resolve_archive_path(term_path) {
-        return serve_archive(store, cache, theme, chrome, term_id, term_path, 1).await;
+        return serve_archive(store, cache, theme, custom, chrome, term_id, term_path, 1).await;
     }
 
     let key = cache_key(path);
@@ -294,6 +294,7 @@ pub(super) async fn serve_archive(
     store: &Arc<dyn RhypeStore>,
     cache: &RenderTicket,
     theme: &ThemeEngine,
+    custom: &dyn CustomBlockRenderer,
     chrome: &Chrome<'_>,
     term_id: u64,
     term_path: &str,
@@ -349,7 +350,16 @@ pub(super) async fn serve_archive(
         return Resolved::NotFound;
     }
 
-    match build_archive(store, chrome.taxonomies, chrome.settings, term_id, page).await {
+    match build_archive(
+        store,
+        custom,
+        chrome.taxonomies,
+        chrome.settings,
+        term_id,
+        page,
+    )
+    .await
+    {
         Ok(Some(archive)) => {
             match serde_json::to_vec(&archive) {
                 Ok(bytes) => {
@@ -372,6 +382,7 @@ pub(super) async fn serve_archive(
             arm_archive_range_gate(
                 store,
                 cache,
+                custom,
                 chrome.taxonomies,
                 chrome.settings,
                 term_id,
@@ -406,12 +417,13 @@ pub(super) async fn archive_range_gate(
 pub(super) async fn arm_archive_range_gate(
     store: &Arc<dyn RhypeStore>,
     cache: &RenderTicket,
+    custom: &dyn CustomBlockRenderer,
     taxonomies: &TaxonomySet,
     settings: &SiteSettings,
     term_id: u64,
     term_path: &str,
 ) {
-    match build_archive(store, taxonomies, settings, term_id, 1).await {
+    match build_archive(store, custom, taxonomies, settings, term_id, 1).await {
         Ok(Some(archive)) => match serde_json::to_vec(&archive) {
             Ok(bytes) => {
                 if let Err(e) = cache.fill(&archive_cache_key(term_path, 1), bytes).await {

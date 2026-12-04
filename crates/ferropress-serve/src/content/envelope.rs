@@ -125,6 +125,15 @@ pub(crate) struct CachedHomePost {
     /// A short summary for the galley card: the author's excerpt, else the body's
     /// auto-summary ([`excerpt_or_summary`]).
     pub excerpt: String,
+    /// The post's full rendered body, sanitized and media-rewritten exactly like its
+    /// permalink's [`CachedPage::body`], so a theme can expand some rows in full (the newest
+    /// few, say) and show the excerpt for the rest. Baked here, at build time, so a cache hit
+    /// stays store-free. Every post edit evicts every listing (see `evict.rs`), and a
+    /// plugin-config change evicts the listings when a published post bakes that plugin's
+    /// block. Deliberately NOT `#[serde(default)]`: an envelope written before this field
+    /// existed fails to deserialize and is rebuilt on first access, rather than serving rows
+    /// with an empty body.
+    pub body: String,
     /// Publish instant (epoch millis, UTC) for the live-formatted dateline.
     pub published_at: Option<i64>,
     /// The author's `User` id; the byline NAME is resolved live from the author directory.
