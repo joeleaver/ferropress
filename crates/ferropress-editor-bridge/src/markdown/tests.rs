@@ -342,3 +342,100 @@ fn mark_aliases_are_not_losses() {
     ])]));
     assert!(out.complete, "{:?}", out.omits);
 }
+
+#[test]
+fn a_hand_written_embed_is_read_whatever_its_spacing_and_key_order() {
+    let read = markdown_to_block_tree(
+        "```fp:embed\n{\n  \"url\": \"https://vimeo.com/1\",\n  \"provider\": \"vimeo\"\n}\n```\n\n\
+         ```fp:custom\n{ \"data\": {\"b\": 1, \"a\": [2]}, \"name\": \"grid\", \"plugin\": \"gallery\" }\n```\n",
+    )
+    .expect("valid");
+    assert_eq!(
+        read.blocks[0].kind,
+        BlockKind::Embed {
+            provider: "vimeo".to_owned(),
+            url: "https://vimeo.com/1".to_owned()
+        }
+    );
+    assert_eq!(
+        read.blocks[1].kind,
+        BlockKind::Custom {
+            plugin: "gallery".to_owned(),
+            name: "grid".to_owned(),
+            data: json!({"a": [2], "b": 1}),
+        }
+    );
+}
+
+#[test]
+fn an_embed_fence_that_isnt_an_embed_is_refused_with_its_shape() {
+    for (md, at, shape) in [
+        // A key the block has no place for would be dropped.
+        (
+            "```fp:embed\n{\"provider\":\"x\",\"url\":\"https://e.com\",\"width\":3}\n```\n",
+            "block 1",
+            "{\"provider\": \"…\", \"url\": \"…\"}",
+        ),
+        // Not JSON, or the wrong types: it would be kept as code, not as an embed.
+        (
+            "ok\n\n```fp:embed\n{provider: x}\n```\n",
+            "block 2",
+            "{\"provider\"",
+        ),
+        (
+            "```fp:custom\n{\"plugin\":\"g\",\"name\":7}\n```\n",
+            "block 1",
+            "{\"plugin\": \"…\", \"name\": \"…\", \"data\": …}",
+        ),
+    ] {
+        match markdown_to_block_tree(md) {
+            Err(MarkdownInError::Unkept { at: got_at, what }) => {
+                assert_eq!(got_at, at, "{md}");
+                assert!(what.contains(shape), "{md}: {what}");
+            }
+            other => panic!("{md}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_code_block_in_an_embed_language_is_reported() {
+    let out = block_tree_to_markdown(&tree(vec![block(
+        BlockKind::Code {
+            language: Some("fp:embed".to_owned()),
+            source: "not json".to_owned(),
+        },
+        Vec::new(),
+    )]));
+    assert!(!out.complete);
+    assert!(
+        out.omits[0].starts_with("block 1: a code block in the `fp:embed` language"),
+        "{:?}",
+        out.omits
+    );
+}
+
+#[test]
+fn blocks_read_back_after_the_last_one_are_reported() {
+    use super::losses::between;
+    let more = "it reads back from Markdown as more blocks than it is";
+    let got = between(&tree(vec![p("a")]), &tree(vec![p("a"), p("b")]));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].starts_with(&format!("block 1: {more}")), "{got:?}");
+
+    let got = between(
+        &tree(vec![list(false, vec![p("x")])]),
+        &tree(vec![list(false, vec![p("x"), p("y")])]),
+    );
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].starts_with(&format!("block 1 > item 1: {more}")),
+        "{got:?}"
+    );
+
+    let got = between(&tree(Vec::new()), &tree(vec![p("b")]));
+    assert!(
+        got[0].starts_with(&format!("the whole body: {more}")),
+        "{got:?}"
+    );
+}

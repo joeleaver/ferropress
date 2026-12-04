@@ -4,6 +4,7 @@
 use ferropress_core::block::{Block, BlockKind, BlockTree, InlineRun};
 
 use crate::to_doc::simple_mark;
+use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED};
 
 /// One entry per block of `tree` that `read` (what its Markdown reads back as)
 /// doesn't match, up to uids and the spelling of marks.
@@ -77,6 +78,21 @@ fn blocks(want: &[Block], got: &[Block], noun: &str, prefix: &str, out: &mut Vec
         }
         (i, j) = (i + 1, j + 1);
     }
+    // Blocks read after the last block of `want`: the last block read back as more
+    // than one (or, for an empty list, blocks came from nothing).
+    if j < got.len() {
+        let at = match want.len() {
+            0 if prefix.is_empty() => "the whole body".to_owned(),
+            0 => prefix.trim_end_matches(" > ").to_owned(),
+            n => format!("{prefix}{noun} {n}"),
+        };
+        if !out.last().is_some_and(|o| o.starts_with(&format!("{at}:"))) {
+            out.push(format!(
+                "{at}: it reads back from Markdown as more blocks than it is; edit it through \
+                 the block JSON"
+            ));
+        }
+    }
 }
 
 /// Whether `b` is plausibly what `a` read back as: the same kind of block (a list
@@ -120,6 +136,17 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
                 format!("an image without a valid media reference (`{media}`)")
             }
             (BlockKind::List { .. }, _) if want.children.is_empty() => "an empty list".to_owned(),
+            (
+                BlockKind::Code {
+                    language: Some(l), ..
+                },
+                _,
+            ) if l == SENTINEL_EMBED || l == SENTINEL_CUSTOM => {
+                format!(
+                    "a code block in the `{l}` language, which Markdown keeps for embeds and \
+                     plugin blocks"
+                )
+            }
             (BlockKind::Paragraph { runs }, _) if runs.iter().all(|r| r.text.is_empty()) => {
                 "an empty paragraph".to_owned()
             }
@@ -189,8 +216,11 @@ fn same(a: &Block, b: &Block) -> bool {
                 source: y,
             },
         ) => {
+            // A code block in a sentinel language reads back as an embed, or is
+            // refused on the way in, whatever it reads back as here.
             x == y
                 && l.as_deref().filter(|l| !l.is_empty()) == m.as_deref().filter(|m| !m.is_empty())
+                && !matches!(l.as_deref(), Some(SENTINEL_EMBED | SENTINEL_CUSTOM))
         }
         (x, y) => x == y,
     };

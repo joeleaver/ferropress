@@ -3,14 +3,80 @@
 
 use rinch_editor_core::serialize::{DocNode, JsonAttr};
 
+use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+
 /// `doc` with what doesn't change its meaning taken out: a numbered list's
-/// `start` of 1, which the reader writes and the bridge leaves to its default.
+/// `start` of 1, which the reader writes and the bridge leaves to its default, and
+/// the spacing and key order of an embed's or plugin block's JSON.
 pub(super) fn normal(mut doc: DocNode) -> DocNode {
     if doc.node_type == "ordered_list" && doc.attrs.get("start") == Some(&JsonAttr::Int(1)) {
         doc.attrs.remove("start");
     }
+    if sentinel(&doc).is_some() {
+        let source = crate::from_doc::code_text(&doc.content);
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&source)
+            && let Ok(compact) = serde_json::to_string(&value)
+        {
+            for (i, child) in doc.content.iter_mut().enumerate() {
+                child.text = Some(if i == 0 {
+                    compact.clone()
+                } else {
+                    String::new()
+                });
+            }
+            doc.content
+                .retain(|c| c.text.as_deref().is_some_and(|t| !t.is_empty()));
+        }
+        return doc;
+    }
     doc.content = doc.content.into_iter().map(normal).collect();
     doc
+}
+
+/// The sentinel language of a fenced block that parks an embed or plugin block.
+fn sentinel(node: &DocNode) -> Option<&'static str> {
+    if node.node_type != "code_block" {
+        return None;
+    }
+    match node.attrs.get("language") {
+        Some(JsonAttr::Str(l)) if l == SENTINEL_EMBED => Some(SENTINEL_EMBED),
+        Some(JsonAttr::Str(l)) if l == SENTINEL_CUSTOM => Some(SENTINEL_CUSTOM),
+        _ => None,
+    }
+}
+
+/// The first `fp:embed` / `fp:custom` fence in `read` whose JSON isn't the block
+/// it stands for (it would be kept as a code block, not as the embed it means).
+pub(super) fn unrevived(read: &DocNode) -> Option<(String, String)> {
+    fn walk(node: &DocNode, path: &mut Vec<String>) -> Option<(String, String)> {
+        if sentinel(node).is_some() {
+            let source = crate::from_doc::code_text(&node.content);
+            let revived = match sentinel(node) {
+                Some(SENTINEL_EMBED) => crate::from_doc::revive_embed(&source),
+                _ => crate::from_doc::revive_custom(&source),
+            };
+            return revived
+                .is_none()
+                .then(|| (path.join(" > "), describe(node)));
+        }
+        for (i, child) in node.content.iter().enumerate() {
+            let label = match node.node_type.as_str() {
+                "doc" => Some(format!("block {}", i + 1)),
+                "bullet_list" | "ordered_list" => Some(format!("item {}", i + 1)),
+                _ => None,
+            };
+            let pushed = label.map(|l| path.push(l)).is_some();
+            let found = walk(child, path);
+            if pushed {
+                path.pop();
+            }
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+    walk(read, &mut Vec::new())
 }
 
 /// Where `read` (the document as read) first differs from `kept` (what the block
@@ -40,7 +106,8 @@ fn differs<'a>(
         && read.attrs == kept.attrs
         && read.text == kept.text
         && read.marks == kept.marks;
-    if !same_node {
+    // A fenced embed is one thing: its JSON is not looked into.
+    if !same_node || sentinel(read).is_some() {
         return Some((path.clone(), read));
     }
     for (i, child) in read.content.iter().enumerate() {
@@ -95,6 +162,14 @@ fn differs<'a>(
 
 /// What `node` is, why a block tree can't hold it, and what to do instead.
 fn describe(node: &DocNode) -> String {
+    if let Some(tag) = sentinel(node) {
+        let shape = if tag == SENTINEL_EMBED {
+            "{\"provider\": \"…\", \"url\": \"…\"}: two strings"
+        } else {
+            "{\"plugin\": \"…\", \"name\": \"…\", \"data\": …}: two strings and any JSON"
+        };
+        return format!("a ```{tag} fence whose JSON isn't {shape}, and nothing else");
+    }
     let excerpt = excerpt(node);
     let what = match node.node_type.as_str() {
         "table" | "table_row" | "table_cell" | "table_header_cell" => {

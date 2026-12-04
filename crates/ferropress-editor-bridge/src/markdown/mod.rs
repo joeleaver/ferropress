@@ -145,7 +145,8 @@ pub fn markdown_to_block_tree(md: &str) -> Result<BlockTree, MarkdownInError> {
     // What the tree gives back, in the reader's canonical form, must be what was read.
     let kept = canonical(&schema, &block_tree_to_doc(&tree))
         .map_err(|e| MarkdownInError::Invalid(e.to_string()))?;
-    match unkept::first(&unkept::normal(doc), &unkept::normal(kept)) {
+    let read = unkept::normal(doc);
+    match unkept::unrevived(&read).or_else(|| unkept::first(&read, &unkept::normal(kept))) {
         Some((at, what)) => Err(MarkdownInError::Unkept { at, what }),
         None => Ok(tree),
     }
