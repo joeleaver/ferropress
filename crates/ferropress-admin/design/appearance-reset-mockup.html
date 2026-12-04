@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ferropress · Appearance, reset to default (mockup)</title>
+<!--
+  HTML-first mockup (CLAUDE.md §2) for the Appearance screen's per-option provenance line.
+  Under each theme option's control, one quiet line says whether the value is the theme's
+  default or one the owner saved. A saved option spells out the default and carries a
+  "Reset to default" button, named for its option for assistive tech. A pending, unsaved
+  edit shows in ochre (the admin's "not yet sent" colour, as on .chip--new); when that
+  field is also saved, the reset button says the edit goes too.
+  Same identity as mockup.html and src/styles.rs; the rinch port uses these `.setstate*`
+  classes in the SETTINGS block of ADMIN_CSS.
+-->
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+:root{
+  --paper:#EEEFEA; --paper-sink:#E5E6E0; --paper-raise:#F5F6F1; --ink:#17191C; --ink-2:#383B40;
+  --steel:#6B6F76; --steel-2:#9CA0A6; --rule:#D3D4CD; --rule-ink:#2C2F34; --minium:#C23A18;
+  --minium-hi:#D6431E; --minium-deep:#9A2E11; --ochre:#8A6412; --green:#2E6A4E; --steel-tag:#566069;
+  --radius:3px; --shadow:0 1px 0 var(--rule),0 12px 32px -20px rgba(23,25,28,.4);
+  --ff-display:"Zilla Slab",Georgia,serif; --ff-ui:"IBM Plex Sans",system-ui,sans-serif; --ff-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink-2);font-family:var(--ff-ui);font-size:15px;line-height:1.5}
+button{font-family:inherit;cursor:pointer}
+.ruler{height:6px;background-image:repeating-linear-gradient(90deg,var(--rule-ink) 0 1px,transparent 1px 12px);opacity:.5}
+.masthead{background:var(--ink);color:#E7E8E2;border-bottom:1px solid #000}
+.masthead__bar{display:flex;align-items:center;gap:1rem;padding:.5rem 1.25rem;min-height:52px;max-width:68rem;margin:0 auto}
+.masthead__here{color:#A9ADB2;font-weight:500;font-size:.9rem}
+.masthead__spacer{flex:1}
+.wrap{max-width:68rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;padding:.62rem 1.1rem;border:1px solid transparent;border-radius:var(--radius);font-weight:600;font-size:.92rem}
+.btn--primary{background:var(--minium);color:#FCF6F2}
+.galley__head{display:flex;align-items:baseline;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:.6rem;margin-bottom:1.5rem}
+.galley__title{font-family:var(--ff-display);font-weight:600;font-size:1.7rem;color:var(--ink);margin:0}
+.galley__count{font-family:var(--ff-mono);font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;color:var(--steel)}
+.panel{background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.4rem 1.6rem .4rem;margin-bottom:1.5rem}
+.panel__title{font-family:var(--ff-display);font-weight:600;font-size:1.2rem;color:var(--ink);margin:0 0 .2rem;padding-bottom:.7rem;border-bottom:2px solid var(--ink)}
+.setrow{display:grid;grid-template-columns:13rem 1fr;gap:.4rem 1.6rem;align-items:start;padding:1rem 0;border-bottom:1px solid var(--rule)}
+.setrow:last-child{border-bottom:0}
+.setrow__label{font-size:.78rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--steel);padding-top:.5rem}
+.setrow__control{min-width:0}
+.setrow__help{grid-column:2;margin:.45rem 0 0;font-size:.82rem;line-height:1.4;color:var(--steel);max-width:34rem}
+.input{width:100%;padding:.55rem .7rem;background:var(--paper-sink);border:1px solid var(--rule);border-bottom:2px solid #C6C7C0;border-radius:var(--radius);color:var(--ink);font-family:var(--ff-mono);font-size:.88rem}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* ── styles.rs (SETTINGS): the provenance line starts here ──────────────────────── */
+/* Under a theme option's control: default or saved, the default spelled out, and Reset. */
+.setstate{grid-column:2;display:flex;flex-wrap:wrap;align-items:baseline;gap:.1rem .8rem;margin:.1rem 0 0;font-size:.8rem;line-height:1.4;color:var(--steel)}
+.setstate__mark{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;border:1.5px solid var(--steel-2);margin-right:.35rem}
+.setstate--saved{color:var(--ink-2)}
+.setstate--saved .setstate__mark{background:var(--ink-2);border-color:var(--ink-2)}
+.setstate__edit{color:var(--ochre);font-weight:600}
+.setstate__default b{font-weight:600;color:var(--ink-2)}
+.setstate__reset{background:none;border:0;padding:.1rem 0;font:inherit;font-weight:600;color:var(--minium-deep);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px;cursor:pointer}
+.setstate__reset:hover{color:var(--minium)}
+.setstate__reset:focus-visible{outline:2px solid var(--minium);outline-offset:2px;border-radius:2px}
+.setstate__reset:disabled{color:var(--steel-2);cursor:default;text-decoration:none}
+/* ── ends here ── */
+@media (max-width:720px){.setrow{grid-template-columns:1fr;gap:.3rem}.setrow__label{padding-top:0}.setrow__help,.setstate{grid-column:1}}
+</style>
+</head>
+<body>
+<header class="masthead"><div class="ruler"></div>
+  <div class="masthead__bar">
+    <span class="masthead__here">Appearance</span><span class="masthead__spacer"></span>
+    <button class="btn btn--primary">Save changes</button>
+  </div>
+</header>
+<main class="wrap">
+  <div class="galley__head"><h2 class="galley__title">Appearance</h2><span class="galley__count">options of Minimal</span></div>
+  <!-- Announces "Layout is back to its default, Narrow." after a reset. -->
+  <div class="sr-only" role="status" aria-live="polite"></div>
+  <section class="panel">
+    <h3 class="panel__title">Theme options</h3>
+
+    <!-- 1. At the theme's default, untouched. -->
+    <div class="setrow">
+      <div class="setrow__label">Posts shown in full</div>
+      <div class="setrow__control"><input class="input" style="max-width:8rem" value="2"></div>
+      <p class="setrow__help">How many of the newest posts the first page of a listing shows in full.</p>
+      <p class="setstate"><span><span class="setstate__mark" aria-hidden="true"></span>Theme default</span></p>
+    </div>
+
+    <!-- 2. Saved by the owner: the default is spelled out and Reset is offered. -->
+    <div class="setrow">
+      <div class="setrow__label">Layout</div>
+      <div class="setrow__control"><select class="input" style="max-width:14rem"><option>Wide</option></select></div>
+      <p class="setstate setstate--saved"><span><span class="setstate__mark" aria-hidden="true"></span>Saved by you</span>
+        <span class="setstate__default">Default: <b>Narrow</b></span>
+        <button class="setstate__reset" aria-label="Reset Layout to its default, Narrow">Reset to default</button></p>
+    </div>
+
+    <!-- 3. At the default, with an edit not yet saved. -->
+    <div class="setrow">
+      <div class="setrow__label">Show dates</div>
+      <div class="setrow__control"><label><input type="checkbox" checked> Show post dates</label></div>
+      <p class="setstate"><span><span class="setstate__mark" aria-hidden="true"></span>Theme default</span>
+        <span class="setstate__edit">Unsaved edit</span>
+        <span class="setstate__default">Default: <b>Off</b></span></p>
+    </div>
+
+    <!-- 4. Saved AND edited: Reset also drops the edit, and says so. -->
+    <div class="setrow">
+      <div class="setrow__label">Accent colour</div>
+      <div class="setrow__control"><input class="input" style="max-width:14rem" value="#335577"></div>
+      <p class="setstate setstate--saved"><span><span class="setstate__mark" aria-hidden="true"></span>Saved by you</span>
+        <span class="setstate__edit">Unsaved edit</span>
+        <span class="setstate__default">Default: <b>#C23A18</b></span>
+        <button class="setstate__reset" aria-label="Reset Accent colour to its default, #C23A18, and discard your unsaved edit">Reset to default and discard edit</button></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>
