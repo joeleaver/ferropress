@@ -34,6 +34,16 @@
 //! ([`crate::toolchain::record`]); to link a `dist` build with another linker, set
 //! the variable.
 //!
+//! The admin's code editor brings C for wasm32 too: its tree-sitter grammars,
+//! which the `cc` crate compiles with `clang` (the only compiler that targets
+//! wasm32) and archives with the `llvm-ar` beside it. So a build also names the
+//! first `clang` and `clang++` on `PATH` that are not caches for
+//! `wasm32-unknown-unknown` alone ([`wasm32_compilers`]), unless the caller set a
+//! compiler for that target in a variable the `cc` crate reads for it. With no
+//! real `clang` on `PATH` none is named: a build with no wasm32 C (the islands, the
+//! plugins) needs none, and the admin's then fails in the `cc` crate, saying it
+//! found no compiler.
+//!
 //! `RUSTC_WRAPPER` is a different matter: rustc's output does not depend on a cache
 //! in front of it (the reproducibility check builds its second copy without one,
 //! and compares), so the caller's wrapper is kept.
@@ -67,6 +77,20 @@ fn compiler_vars(var: &str, host: &str) -> [String; 4] {
     ]
 }
 
+/// The variables the `cc` crate reads `var` (`CC` or `CXX`) from when compiling for
+/// `target`, a target other than the host, in its order.
+fn target_compiler_vars(var: &str, target: &str) -> [String; 4] {
+    [
+        format!("{var}_{target}"),
+        host_var(var, target),
+        format!("TARGET_{var}"),
+        var.to_owned(),
+    ]
+}
+
+/// The target the admin's C (the code editor's grammars) is compiled for.
+pub const WASM32: &str = "wasm32-unknown-unknown";
+
 /// `var` for `host` only, in the `cc` crate's form with underscores.
 fn host_var(var: &str, host: &str) -> String {
     format!("{var}_{}", host.replace('-', "_"))
@@ -98,13 +122,36 @@ pub fn compilers(env: &CargoEnv, host: &str) -> Result<Compilers> {
     })
 }
 
+/// The C and C++ compilers a build with `env` runs for [`WASM32`]: for each, the
+/// one the caller set for that target, else the first `clang` (`clang++`) on
+/// `env`'s `PATH` that is not a compiler cache, else `None`.
+pub fn wasm32_compilers(env: &CargoEnv) -> (Option<OsString>, Option<OsString>) {
+    let path = env.var_os("PATH").unwrap_or_default();
+    let caches = cache_binaries(&path);
+    let pick = |var: &str, name: &str| match target_compiler_vars(var, WASM32)
+        .iter()
+        .find(|v| !is_unset(env, v))
+    {
+        Some(set) => env.var_os(set),
+        None => real_compiler(&path, name, &caches).map(PathBuf::into_os_string),
+    };
+    (pick("CC", "clang"), pick("CXX", "clang++"))
+}
+
 /// Set `command` (a cargo build with `env`, for a `host` toolchain) to compile C
-/// and C++ and link with the real compilers, not a cache's shims.
+/// and C++ and link with the real compilers, not a cache's shims: the host's, and
+/// [`WASM32`]'s where there are real ones.
 pub fn apply(command: &mut std::process::Command, env: &CargoEnv, host: &str) -> Result<()> {
     let compilers = compilers(env, host)?;
     command
         .env(host_var("CC", host), &compilers.cc)
         .env(host_var("CXX", host), &compilers.cxx);
+    let (wasm_cc, wasm_cxx) = wasm32_compilers(env);
+    for (var, compiler) in [("CC", wasm_cc), ("CXX", wasm_cxx)] {
+        if let Some(compiler) = compiler {
+            command.env(host_var(var, WASM32), compiler);
+        }
+    }
     let linker = format!(
         "CARGO_TARGET_{}_LINKER",
         host.to_uppercase().replace(['-', '.'], "_")
@@ -193,7 +240,7 @@ fn same_file(_a: &Path, _b: &Path) -> Result<bool> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{apply, compilers};
+    use super::{WASM32, apply, compilers, wasm32_compilers};
     use crate::cargo_env::CargoEnv;
     use std::ffi::OsStr;
     use std::os::unix::fs::{PermissionsExt as _, symlink};
@@ -216,8 +263,82 @@ mod tests {
                 env.remove(&set);
             }
         }
+        for var in ["CC", "CXX"] {
+            for set in super::target_compiler_vars(var, WASM32) {
+                env.remove(&set);
+            }
+        }
         env.remove("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER");
         env
+    }
+
+    /// The value `command` sets `var` to: `None` if it leaves it alone.
+    fn set_value(command: &Command, var: &str) -> Option<String> {
+        command
+            .get_envs()
+            .find(|(k, _)| *k == var)
+            .and_then(|(_, v)| v)
+            .map(|v| v.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn wasm32_gets_the_real_clang_not_a_shim() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (shims, real) = (tmp.path().join("shims"), tmp.path().join("real"));
+        std::fs::create_dir(&shims).unwrap();
+        std::fs::create_dir(&real).unwrap();
+        executable(&shims.join("kache"), b"the cache");
+        for name in ["cc", "c++", "clang", "clang++"] {
+            symlink(shims.join("kache"), shims.join(name)).unwrap();
+            executable(&real.join(name), name.as_bytes());
+        }
+        let env = env_with_path(&[&shims, &real]);
+        let mut command = Command::new("cargo");
+        apply(&mut command, &env, HOST).unwrap();
+        let want = |name: &str| Some(real.join(name).to_string_lossy().into_owned());
+        assert_eq!(
+            set_value(&command, "CC_wasm32_unknown_unknown"),
+            want("clang")
+        );
+        assert_eq!(
+            set_value(&command, "CXX_wasm32_unknown_unknown"),
+            want("clang++")
+        );
+        // The host keeps its own compiler: clang is for wasm32 alone.
+        assert_eq!(
+            set_value(&command, "CC_x86_64_unknown_linux_gnu"),
+            want("cc")
+        );
+    }
+
+    #[test]
+    fn without_a_real_clang_no_wasm32_compiler_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        executable(&tmp.path().join("kache"), b"the cache");
+        symlink(tmp.path().join("kache"), tmp.path().join("clang")).unwrap();
+        executable(&tmp.path().join("cc"), b"cc");
+        executable(&tmp.path().join("c++"), b"c++");
+        let env = env_with_path(&[tmp.path()]);
+        assert_eq!(wasm32_compilers(&env), (None, None));
+        let mut command = Command::new("cargo");
+        apply(&mut command, &env, HOST).unwrap();
+        assert_eq!(set_value(&command, "CC_wasm32_unknown_unknown"), None);
+    }
+
+    #[test]
+    fn a_wasm32_compiler_the_caller_set_wins_in_the_cc_crates_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        executable(&tmp.path().join("clang"), b"clang");
+        let mut env = env_with_path(&[tmp.path()]);
+        for (var, value) in [
+            ("CC", "plain"),
+            ("TARGET_CC", "target"),
+            ("CC_wasm32_unknown_unknown", "underscores"),
+            ("CC_wasm32-unknown-unknown", "hyphens"),
+        ] {
+            env.set(var, value);
+            assert_eq!(wasm32_compilers(&env).0, Some(value.into()), "{var}");
+        }
     }
 
     #[test]

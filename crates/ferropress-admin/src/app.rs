@@ -31,6 +31,7 @@ use ferropress_form_view::{MediaChosen, OnPickMedia};
 use crate::api::{self, PostSummary, UserDto};
 
 mod api_tokens;
+mod code_editor;
 mod comments;
 mod content_list;
 mod dom;
@@ -88,6 +89,7 @@ use term_editor::{
 use terms_view::TermsViewCtx;
 
 // The root's own: each screen's state and view.
+use code_editor::{code_editor_view, landing_view};
 use comments::{CommentsScreen, comments_view};
 use content_list::content_list_view;
 use dom::install_beforeunload_guard;
@@ -141,6 +143,8 @@ enum View {
     Redirects,
     /// Your own display name and password (`profile`, every role).
     Profile,
+    /// The theme code editor spike (`code_editor`, Administrator-only, no nav entry).
+    CodeEditor,
 }
 
 /// Load state of a fetched list.
@@ -333,6 +337,7 @@ pub fn app() -> NodeHandle {
     spawn_local(async move {
         match api::me().await {
             api::Auth::User(session) => {
+                let landing = landing_view(&Some(session.user.clone()));
                 me_user.set(Some(session.user));
                 auth.site_timezone.set(session.timezone);
                 // Boot/login always land on the Post galley (the module contract). Reset
@@ -344,7 +349,7 @@ pub fn app() -> NodeHandle {
                 // The nav names one entry per taxonomy, so fetch the vocabulary
                 // now rather than on the first post opened.
                 load_vocab(terms, auth);
-                view.set(View::List);
+                view.set(landing);
             }
             // 401 or any error → show the login view (login surfaces real errors).
             _ => view.set(View::Login),
@@ -416,6 +421,7 @@ pub fn app() -> NodeHandle {
                 View::Users => div { {users_view(__scope, users_screen)} },
                 View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
                 View::Profile => div { {profile_view(__scope, profile_screen)} },
+                View::CodeEditor => div { {code_editor_view(__scope)} },
                 View::Menus => div { {menus_view(__scope, menu)} },
                 View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
                 View::Terms => div { {terms_list(__scope, terms_view)} },

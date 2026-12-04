@@ -4,9 +4,10 @@
 //! archive with.
 //!
 //! The archive is reproducible for one commit on one toolchain, and the toolchain
-//! is more than rustc: aws-lc is C, compiled by the system C compiler, and the
-//! server binary is linked by the system linker against the system C library's
-//! startup objects. So `toolchain.txt` records all of them.
+//! is more than rustc: aws-lc is C, compiled by the system C compiler, the admin's
+//! code-editor grammars are C compiled for wasm32 by clang, and the server binary
+//! is linked by the system linker against the system C library's startup objects.
+//! So `toolchain.txt` records all of them.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -103,6 +104,13 @@ pub fn record(env: &CargoEnv, checkout: &Path) -> Result<String> {
     let ld = first_line(ld, &["--version"], env)?;
     let libc = first_line("getconf", &["GNU_LIBC_VERSION"], env)?;
     let wasm_bindgen = first_line("wasm-bindgen", &["--version"], env)?;
+    // The admin cannot build without one, so a record needs it too.
+    let wasm_cc = compiler_cache::wasm32_compilers(env).0.context(
+        "no `clang` on PATH that is not a compiler cache's shim: the admin's code editor \
+         compiles C for wasm32, so install clang (and llvm, for llvm-ar), or set \
+         CC_wasm32_unknown_unknown",
+    )?;
+    let wasm_cc = first_line(&wasm_cc, &["--version"], env)?;
     let mut text = String::from(
         "The toolchain this archive was built with. Built from the same commit with\n\
          the same toolchain, the archive is byte-identical (see docs/releases.md).\n\n",
@@ -116,6 +124,7 @@ pub fn record(env: &CargoEnv, checkout: &Path) -> Result<String> {
         ("wasm-bindgen", wasm_bindgen.as_str()),
         ("C compiler", cc.as_str()),
         ("C++ compiler", cxx.as_str()),
+        ("wasm32 C compiler", wasm_cc.as_str()),
         ("linker", ld.as_str()),
         ("C library", libc.as_str()),
     ] {

@@ -15,6 +15,7 @@
 
 use web_sys::Document;
 
+mod code_editor;
 mod comments;
 mod media;
 mod menus;
@@ -42,12 +43,13 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}{}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}{}{}{}{}",
         media::MEDIA_CSS,
         menus::MENUS_CSS,
         widgets::WIDGETS_CSS,
         comments::COMMENTS_CSS,
         redirects::REDIRECTS_CSS,
+        code_editor::CODE_EDITOR_CSS,
         tokens::TOKENS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));
