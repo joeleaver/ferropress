@@ -55,7 +55,7 @@ mod serving;
 mod tree;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::themes) mod tests;
 
 use std::sync::Arc;
 
