@@ -206,7 +206,16 @@ fn a_stored_destination_is_never_decoded_again() {
 
 #[test]
 fn a_stored_value_put_back_in_the_form_saves_unchanged() {
-    for stored in ["/a%41", "/caf\u{e9}", "/100%", "/plain"] {
+    for stored in [
+        "/a%41",
+        "/caf\u{e9}",
+        "/100%",
+        "/plain",
+        "/my old page",
+        "/a?b",
+        "/a#b",
+        "/nb\u{a0}sp",
+    ] {
         assert_eq!(
             validate_source(&source_as_typed(stored)).unwrap(),
             stored,
@@ -215,7 +224,15 @@ fn a_stored_value_put_back_in_the_form_saves_unchanged() {
     }
     assert_eq!(source_as_typed("/a%41"), "/a%2541");
     assert_eq!(source_as_typed("/caf\u{e9}"), "/caf\u{e9}");
-    for stored in ["/a%41?x=%41", "/", "https://example.com/a%20b?c=1"] {
+    assert_eq!(source_as_typed("/my old?#"), "/my%20old%3F%23");
+    assert_eq!(source_as_typed("/nb\u{a0}sp"), "/nb%C2%A0sp");
+    for stored in [
+        "/a%41?x=%41",
+        "/",
+        "https://example.com/a%20b?c=1",
+        "/new page",
+        "/new page?x=1",
+    ] {
         let dest = Destination::from_stored(stored);
         let again = parse_destination(&dest.as_typed()).unwrap();
         assert_eq!(again.stored(), stored, "{stored}");
