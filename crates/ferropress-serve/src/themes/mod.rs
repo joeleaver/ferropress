@@ -420,13 +420,25 @@ impl ThemeRegistry {
 /// Register a theme's four sources (plus its optional `404.html`) into a fresh sandboxed
 /// [`ThemeEngine`] under the canonical template names, with `asset_url` resolving to theme
 /// `id`'s asset URLs and the `theme_settings` global holding `values` (the theme's resolved
-/// options). Fails only if a source does not compile (MiniJinja parse error).
+/// options), under the default [`SandboxLimits`] render budget. Fails only if a source does not
+/// compile (MiniJinja parse error).
 fn register_engine(
     id: &str,
     sources: &ThemeSources,
     values: &Map<String, serde_json::Value>,
 ) -> Result<ThemeEngine, ThemeError> {
-    let mut theme = ThemeEngine::new(SandboxLimits::default());
+    register_engine_within(id, sources, values, SandboxLimits::default())
+}
+
+/// [`register_engine`] under explicit sandbox `limits` instead of the defaults every live and
+/// preview render uses.
+fn register_engine_within(
+    id: &str,
+    sources: &ThemeSources,
+    values: &Map<String, serde_json::Value>,
+    limits: SandboxLimits,
+) -> Result<ThemeEngine, ThemeError> {
+    let mut theme = ThemeEngine::new(limits);
     theme.set_asset_urls(sources.assets.url_map(id));
     theme.set_global(THEME_SETTINGS_GLOBAL, values);
     theme.add_template(BASE_TEMPLATE.to_owned(), sources.base.clone())?;
@@ -450,6 +462,8 @@ pub mod watch;
 pub use self::handle::ThemeHandle;
 #[cfg(test)]
 mod asset_tests;
+#[cfg(test)]
+mod budget_tests;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]

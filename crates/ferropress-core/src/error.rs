@@ -52,6 +52,13 @@ pub enum CoreError {
     /// A port's backend is unavailable / misconfigured.
     #[error("port unavailable: {0}")]
     Unavailable(String),
+
+    /// A theme template failed to render page chrome: a template error, or a refusal by the
+    /// theme sandbox's render budget (fuel, time or output size). Carries the theme engine's
+    /// message, which names the template and the cause. Never shown to a visitor: the public
+    /// site answers with core's 500 page and logs this.
+    #[error("theme render failed: {0}")]
+    Render(String),
 }
 
 /// Crate-wide result alias.

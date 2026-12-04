@@ -315,6 +315,7 @@ mod publish_flow;
 mod redirect_admin;
 mod redirect_mcp;
 mod redirects;
+mod render_budget;
 mod scheduled_publish;
 mod seo;
 mod serve_loop;
