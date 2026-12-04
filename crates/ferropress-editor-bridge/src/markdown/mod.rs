@@ -27,6 +27,7 @@
 //! over it is refused, and a tree over it isn't written as Markdown.
 
 mod budget;
+mod canon_json;
 mod losses;
 #[cfg(test)]
 mod tests;

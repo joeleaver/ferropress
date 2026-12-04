@@ -7,16 +7,17 @@ use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED};
 
 /// `doc` with what doesn't change its meaning taken out: a numbered list's
 /// `start` of 1, which the reader writes and the bridge leaves to its default, and
-/// the spacing and key order of an embed's or plugin block's JSON.
+/// the spacing, key order and string escapes of an embed's or plugin block's JSON
+/// ([`super::canon_json`]).
 pub(super) fn normal(mut doc: DocNode) -> DocNode {
     if doc.node_type == "ordered_list" && doc.attrs.get("start") == Some(&JsonAttr::Int(1)) {
         doc.attrs.remove("start");
     }
     if sentinel(&doc).is_some() {
         let source = crate::from_doc::code_text(&doc.content);
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&source)
-            && let Ok(compact) = serde_json::to_string(&value)
-        {
+        // Kept exactly (no digit or duplicate key lost), or left as written and
+        // then refused as unlike what the block gives back.
+        if let Some(compact) = super::canon_json::canonical(&source) {
             for (i, child) in doc.content.iter_mut().enumerate() {
                 child.text = Some(if i == 0 {
                     compact.clone()
@@ -62,7 +63,7 @@ pub(super) fn unrevived(read: &DocNode) -> Option<(String, String)> {
         for (i, child) in node.content.iter().enumerate() {
             let label = match node.node_type.as_str() {
                 "doc" => Some(format!("block {}", i + 1)),
-                "bullet_list" | "ordered_list" => Some(format!("item {}", i + 1)),
+                "bullet_list" | "ordered_list" | "task_list" => Some(format!("item {}", i + 1)),
                 _ => None,
             };
             let pushed = label.map(|l| path.push(l)).is_some();

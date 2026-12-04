@@ -382,6 +382,27 @@ fn an_embed_fence_that_isnt_an_embed_is_refused_with_its_shape() {
             "block 2",
             "{\"provider\"",
         ),
+        // A key twice, or digits a number can't hold, would lose what was written.
+        (
+            "```fp:embed\n{\"provider\":\"a\",\"url\":\"https://e.com\",\"provider\":\"b\"}\n```\n",
+            "block 1",
+            "{\"provider\"",
+        ),
+        (
+            "- x\n- ```fp:custom\n  {\"plugin\":\"g\",\"name\":\"n\",\"data\":{\"k\":1,\"k\":2}}\n  ```\n",
+            "block 1 > item 2",
+            "{\"plugin\"",
+        ),
+        (
+            "```fp:custom\n{\"plugin\":\"g\",\"name\":\"n\",\"data\":12345678901234567890123}\n```\n",
+            "block 1",
+            "{\"plugin\"",
+        ),
+        (
+            "```fp:custom\n{\"plugin\":\"g\",\"name\":\"n\",\"data\":0.10000000000000000000001}\n```\n",
+            "block 1",
+            "{\"plugin\"",
+        ),
         (
             "```fp:custom\n{\"plugin\":\"g\",\"name\":7}\n```\n",
             "block 1",
