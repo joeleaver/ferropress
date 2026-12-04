@@ -21,6 +21,7 @@ mod content;
 mod media_and_settings;
 mod posts;
 mod redirects;
+mod terms;
 mod transport;
 mod updates;
 mod users;
