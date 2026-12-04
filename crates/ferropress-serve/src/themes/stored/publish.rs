@@ -1,0 +1,139 @@
+//! Publishing the draft (`docs/design/theme-editing.md`, section 4.1): validate it, then,
+//! in one guarded transaction, write it as the next revision, move `live` to it, and clear
+//! it.
+
+use std::collections::BTreeMap;
+
+use super::blobs::load_tree;
+use super::draft::stale;
+use super::error::{Result, StoredThemeError};
+use super::gate::{GateInput, GateOccasion, Problem};
+use super::records::{Actor, Source};
+use super::revisions::{RevisionMeta, StateChange};
+use super::{Revision, StoredThemes};
+
+/// A published revision, with the gate's warnings (which did not block).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Published {
+    pub revision: Revision,
+    pub warnings: Vec<Problem>,
+}
+
+impl StoredThemes {
+    /// Publish the theme's draft at `draft_version` as its next revision.
+    ///
+    /// Refused with `conflict` (nothing written) when the draft is not at `draft_version`,
+    /// when `live` moved since the draft started (another publish, a revert, a deploy), or
+    /// when the draft does not sit on the newest file base (a deploy's rebase is pending),
+    /// except for a draft whose older base a person chose, which publishes onto that base
+    /// and makes it the newest, provided the newest base is still the one they chose
+    /// against. In every case the draft is brought up to date and published again.
+    ///
+    /// Refused with `invalid_input` when the draft still holds conflicts, when it would
+    /// publish exactly the live tree on the live base (there is nothing to publish; the
+    /// draft is kept, to discard or edit), when a file's stored bytes are missing, or when
+    /// the gate reports an error (its problems are listed).
+    ///
+    /// The revision's source is the actor's channel (`admin` or `mcp`), or `revert` when
+    /// the draft holds a revert to resolve (section 11.4), whose message defaults to
+    /// "Reverted to r*N*".
+    pub async fn publish(
+        &self,
+        theme_id: &str,
+        draft_version: u64,
+        message: &str,
+        actor: &Actor,
+    ) -> Result<Published> {
+        let state = self.writable_state(theme_id).await?;
+        let draft = self.draft(theme_id).await?.ok_or_else(|| {
+            StoredThemeError::Conflict(format!(
+                "theme {theme_id} has no draft (version {draft_version} was published or \
+                 discarded)"
+            ))
+        })?;
+        if draft.version != draft_version {
+            return Err(stale(theme_id, draft_version, draft.version));
+        }
+        if draft.has_conflicts() {
+            return Err(StoredThemeError::invalid(format!(
+                "the draft of {theme_id} still has conflicts to resolve"
+            )));
+        }
+        if draft.from_revision != state.live {
+            return Err(StoredThemeError::Conflict(format!(
+                "{theme_id} is live at r{} but the draft started from r{}; bring the draft up \
+                 to date (rebase) and publish again",
+                state.live, draft.from_revision
+            )));
+        }
+        let chosen = !draft.chosen_base.is_empty();
+        if chosen && draft.newest_at_choice != state.newest_base {
+            return Err(StoredThemeError::Conflict(format!(
+                "newer files were deployed for {theme_id} after the draft's files were chosen; \
+                 choose again"
+            )));
+        }
+        if !chosen && draft.from_base != state.newest_base {
+            return Err(StoredThemeError::Conflict(format!(
+                "newer files were deployed for {theme_id} since the draft started; bring the \
+                 draft up to date (rebase) and publish again"
+            )));
+        }
+        let base = draft.publish_base().to_owned();
+        let live = self.revision(theme_id, state.live).await?;
+        if draft.tree == live.tree && base == live.base_hash {
+            return Err(StoredThemeError::invalid(format!(
+                "the draft of {theme_id} is identical to live r{}: there is nothing to publish",
+                live.number
+            )));
+        }
+
+        let candidate = load_tree(self.blobs.as_ref(), &draft.tree).await?;
+        let live_files = load_tree(self.blobs.as_ref(), &live.tree).await?;
+        let report = self
+            .gate
+            .validate(GateInput {
+                theme_id,
+                origin: state.origin,
+                live: &live_files,
+                candidate: &candidate,
+                occasion: GateOccasion::Publish,
+            })
+            .await?;
+        if report.has_errors() {
+            return Err(StoredThemeError::InvalidInput {
+                message: format!("the draft of {theme_id} failed validation"),
+                field: None,
+                problems: report.problems,
+            });
+        }
+
+        let mut meta = RevisionMeta::by(actor, actor.channel.source(), &base, message);
+        if let Some(revert) = draft.revert {
+            meta.source = Source::Revert;
+            meta.reverted_to = revert.to;
+            meta.revert_mode = Some(revert.mode);
+            if meta.message.is_empty() {
+                meta.message = format!("Reverted to r{}", revert.to);
+            }
+        }
+        let change = StateChange {
+            newest_base: chosen.then(|| base.clone()),
+            clear_pending_rebase: true,
+        };
+        let revision = self
+            .commit_revision(
+                &state,
+                draft.tree.clone(),
+                meta,
+                change,
+                Some(&draft),
+                &BTreeMap::new(),
+            )
+            .await?;
+        Ok(Published {
+            revision,
+            warnings: report.warnings(),
+        })
+    }
+}

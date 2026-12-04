@@ -1848,6 +1848,7 @@ dependencies = [
  "ferropress-core",
  "ferropress-render",
  "ferropress-render-form",
+ "ferropress-store-conformance",
  "ferropress-store-embedded",
  "ferropress-theme",
  "futures-core",

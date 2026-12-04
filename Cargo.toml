@@ -80,6 +80,7 @@ ferropress-auth            = { path = "crates/ferropress-auth" }
 ferropress-schema-sdl      = { path = "crates/ferropress-schema-sdl" }
 ferropress-store-embedded  = { path = "crates/ferropress-store-embedded" }
 ferropress-store-remote    = { path = "crates/ferropress-store-remote" }
+ferropress-store-conformance = { path = "crates/ferropress-store-conformance" }
 ferropress-render          = { path = "crates/ferropress-render" }
 ferropress-render-form     = { path = "crates/ferropress-render-form" }
 ferropress-theme           = { path = "crates/ferropress-theme" }

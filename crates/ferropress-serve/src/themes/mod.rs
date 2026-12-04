@@ -457,6 +457,7 @@ pub mod files;
 mod handle;
 mod load;
 pub mod settings;
+pub mod stored;
 pub mod watch;
 
 pub use self::handle::ThemeHandle;
