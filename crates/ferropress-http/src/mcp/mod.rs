@@ -62,7 +62,8 @@ Content (posts and pages) is read and written as Markdown, in the admin editor's
 dialect, or as Ferropress's block-tree JSON when Markdown can't say something exactly. \
 Every read returns both, and says when the Markdown left something out \
 (markdown_omits). Embeds and plugin blocks appear in the Markdown as fenced JSON \
-(```fp:embed / ```fp:custom); keep them as they are. Markdown a post can't hold is \
+(```fp:embed holding {\"provider\",\"url\"}, ```fp:custom holding \
+{\"plugin\",\"name\",\"data\"}); keep them, or write new ones the same way. Markdown a post can't hold is \
 refused with where it is, never dropped. Images in content are Media: upload with \
 upload_media, then reference the returned url.
 
@@ -130,7 +131,7 @@ fn unauthorized(error: Option<&str>) -> Response {
     let mut resp = (
         StatusCode::UNAUTHORIZED,
         axum::Json(serde_json::json!({
-            "error": "an API token is required: Authorization: Bearer fpat_… (mint one in the admin under Profile → API tokens)"
+            "error": "an API token is required: Authorization: Bearer fpat_… (mint one with `ferropress-server create-token`, or POST /admin/api/profile/tokens while signed in to the admin)"
         })),
     )
         .into_response();

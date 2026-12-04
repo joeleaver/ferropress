@@ -21,8 +21,9 @@ pub(super) struct ContentInput {
     /// and `\` at the end of a line for a line break. Headings, paragraphs, emphasis,
     /// links, inline and fenced code, one-paragraph quotes, nested lists, images that
     /// are uploaded Media (`![alt](/media/<uuid>)`, alone in their paragraph), and
-    /// embeds and plugin blocks as the fenced JSON a read gives (```` ```fp:embed ````,
-    /// ```` ```fp:custom ````). What a post can't hold is refused, never dropped:
+    /// embeds and plugin blocks as fenced JSON (```` ```fp:embed ```` holding
+    /// `{"provider", "url"}`, ```` ```fp:custom ```` holding `{"plugin", "name", "data"}`).
+    /// What a post can't hold is refused, never dropped:
     /// HTML, footnotes and unsafe links with their line; tables, rules, task lists,
     /// and other formatting with the block they are in.
     #[serde(default)]

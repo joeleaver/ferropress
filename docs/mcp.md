@@ -7,15 +7,17 @@ allows, because it goes through the same code the admin does.
 
 ## Connect a client
 
-1. **Get a token.** In the admin, open **Profile → API tokens**, name the token after the agent or
-   machine that will use it, and copy it. It looks like `fpat_…` and is shown only once.
-   From a shell on the server you can mint one instead:
+1. **Get a token.** Name it after the agent or machine that will use it. It looks like `fpat_…`
+   and is shown only once. From a shell on the server:
 
    ```bash
    ferropress-server create-token --username you --name "laptop agent"
    ```
 
-   `list-tokens --username you` and `revoke-token --username you --id <id>` manage them.
+   `list-tokens --username you` and `revoke-token --username you --id <id>` manage them. Signed in
+   to the admin, `POST /admin/api/profile/tokens` with `{"name": "laptop agent"}` mints one for
+   you, and `GET` / `DELETE /admin/api/profile/tokens/{id}` list and revoke yours. (A page for
+   this in the admin's profile is coming.)
 
 2. **Point the client at the site** with the token as a bearer header. For Claude Code:
 
@@ -50,7 +52,10 @@ goes through the same conversion the editor uses (`ferropress-editor-bridge`, bl
 document) and rinch-editor-core's Markdown reader and writer. That is CommonMark with
 `~~strikethrough~~`, `<u>underline</u>`, and `\` at the end of a line for a line break inside a
 paragraph or quote. Embeds and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
-`` ```fp:custom ``; leave such a fence as it is and the block is kept.
+`` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
+fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
+"data": …}` (any spacing or key order; any other key is refused, since the block has no place for
+it).
 
 Every read returns the body twice: as Markdown and as Ferropress's block-tree JSON. When the
 Markdown can't say everything exactly (leading spaces, an empty paragraph, a mark the editor
