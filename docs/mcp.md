@@ -98,6 +98,7 @@ since you read it.
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
+| Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -117,7 +118,7 @@ The rule is that anything you can do in the admin, an agent can do over MCP.
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
 Not yet covered: menus (`mcp-menus`), widgets
 (`mcp-widgets`), a theme's own settings (`mcp-appearance`), users and your profile
-(`mcp-users`), redirects (`mcp-redirects`), plugin
+(`mcp-users`), plugin
 settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
 site settings, which MCP already covers.
 
