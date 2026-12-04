@@ -205,6 +205,12 @@ pub async fn record(
 /// makes: each update is guarded on the row still having `revision` 0, so a row is
 /// tied once, and a publish racing another tie of the same row fails as a
 /// `Conflict` instead of retying it. `rows` comes from [`untied_rows`].
+///
+/// The caller must stage this in the publish transaction that is guarded on the
+/// draft's `version` (as every publish is, section 4.1). That guard is what makes
+/// `rows` complete: a draft write that commits after `rows` was read bumps the
+/// version, so the publish fails and re-reads instead of leaving that write's row
+/// untied for good.
 pub fn stage_tie(tx: &mut Transaction, rows: &[ObjectId], revision: u64) {
     for id in rows {
         tx.update_if(
@@ -216,8 +222,12 @@ pub fn stage_tie(tx: &mut Transaction, rows: &[ObjectId], revision: u64) {
     }
 }
 
-/// The rows of draft `draft` not yet tied to a revision, oldest first.
+/// The rows of draft `draft` not yet tied to a revision, oldest first. Id 0 names no
+/// draft (it is what non-draft rows store), so it has none.
 pub async fn untied_rows(store: &dyn RhypeStore, draft: ObjectId) -> Result<Vec<ObjectId>> {
+    if draft.0 == 0 {
+        return Ok(Vec::new());
+    }
     let rows = store
         .filter(FilterSpec {
             type_name: change_type(),

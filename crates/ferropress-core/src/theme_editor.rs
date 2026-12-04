@@ -5,7 +5,10 @@
 //! history as well as writing, publishing, reverting and forking) needs
 //! `ManageThemes`, which only Administrators hold. A [`ThemeEditor`] can be had only
 //! by passing that check, so a theme-editing service that takes one cannot be reached
-//! without it, from the admin's routes or from MCP alike.
+//! without it, from the admin's routes or from MCP alike. The check is only as good as
+//! the role it is given: callers pass the role as stored now, which in the HTTP layer
+//! means going through `AuthedUser::theme_editor`, never building one from a role of
+//! their own choosing.
 //!
 //! An API token acts with its user's current role and has no scope of its own (owner's
 //! decisions Q2 and Q3): an Administrator's token is a `ThemeEditor` exactly as their

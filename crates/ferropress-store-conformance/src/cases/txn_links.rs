@@ -104,3 +104,28 @@ pub async fn a_link_naming_no_earlier_create_is_refused(store: &dyn RhypeStore) 
     ));
     assert!(revisions_titled(store, "txnlink.refused").await.is_empty());
 }
+
+/// A link from a missing source row fails the transaction with `NotFound`, and a link
+/// through a field that is not a relation is refused as `Store`; nothing is written
+/// either way.
+pub async fn a_bad_link_writes_nothing(store: &dyn RhypeStore) {
+    let ann = user(store, "txnlink-dee").await;
+
+    let mut tx = Transaction::new();
+    tx.create(REVISION_TYPE, fields([("title", s("txnlink.nosource"))]));
+    tx.link(REVISION_TYPE, ObjectId(u64::from(u32::MAX)), "author", ann);
+    match store.transaction(tx).await {
+        Err(CoreError::NotFound { .. }) => {}
+        other => panic!("expected NotFound, got {other:?}"),
+    }
+    assert!(revisions_titled(store, "txnlink.nosource").await.is_empty());
+
+    let mut tx = Transaction::new();
+    let rev = tx.create_row(REVISION_TYPE, fields([("title", s("txnlink.badfield"))]));
+    tx.link(REVISION_TYPE, rev, "title", ann);
+    match store.transaction(tx).await {
+        Err(CoreError::Store(_)) => {}
+        other => panic!("expected Store, got {other:?}"),
+    }
+    assert!(revisions_titled(store, "txnlink.badfield").await.is_empty());
+}

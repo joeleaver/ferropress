@@ -296,3 +296,27 @@ async fn a_change_by_a_deleted_user_writes_nothing() {
             .is_empty()
     );
 }
+
+/// Id 0 is what non-draft rows store as their draft, so it names no draft: a theme
+/// deletion is never handed to a publish to tie.
+#[tokio::test]
+async fn draft_zero_has_no_untied_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    seed_user(&store, "ann", "hunter2hunter2", "administrator").await;
+    let editor = session_caller(&state, "ann").await.theme_editor().unwrap();
+    theme_audit::record(
+        store.as_ref(),
+        editor.actor(),
+        &change("t", ThemeAction::DeleteTheme, ChangeTarget::Theme),
+        1,
+    )
+    .await
+    .unwrap();
+    assert!(
+        theme_audit::untied_rows(store.as_ref(), ObjectId(0))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

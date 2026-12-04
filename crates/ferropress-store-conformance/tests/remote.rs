@@ -81,6 +81,7 @@ shared_cases!(
     txn_links::links_commit_with_the_rows_they_tie,
     txn_links::a_link_to_a_missing_row_writes_nothing,
     txn_links::a_link_naming_no_earlier_create_is_refused,
+    txn_links::a_bad_link_writes_nothing,
 );
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
