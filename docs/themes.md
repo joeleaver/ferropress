@@ -206,6 +206,23 @@ Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two valu
 already HTML and must be written with `| safe`: `body` (the rendered post) and a widget's
 `html`. Both are sanitized by core before your template sees them.
 
+### What a template may call, and how long it may run
+
+Templates run in a sandbox. Besides `asset_url` and the theme's own macros, they can call
+only this allow-list of MiniJinja builtins (the exact list is in `ferropress_theme::sandbox`):
+
+- **Functions:** `range`, `dict`, `namespace`.
+- **Filters:** all of MiniJinja's builtin filters except `indent`, `format` and `pprint`.
+- **Tests:** all of MiniJinja's builtin tests.
+
+Anything else (`debug()`, `| indent`, `| format`, …) fails the render as an unknown function
+or filter. The load-time sample renders catch it in any branch they reach.
+
+Every render also has a budget: about a million template instructions (MiniJinja's fuel), 250 ms
+of wall-clock time, and 8 MiB of output. The built-in theme's largest page uses under a tenth of
+the instructions. A page that goes over is not served: the visitor gets a plain error page, and
+the server log names the page, the template and the limit it hit.
+
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
