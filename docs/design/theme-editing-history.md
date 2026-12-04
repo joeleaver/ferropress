@@ -19,8 +19,9 @@ parent, an author and a source, and a fork remembers what it came from.
 - **The live revision is always one of them.** A file theme gets revision 1 at its first boot,
   from its files (section 3.3), so even a theme nobody ever edited has a history: one revision
   per deploy that changed it.
-- **Only publishing creates a revision,** and publishing moves `live` to it in the same guarded
-  transaction (section 11.3). So within one theme the chain is linear: a revision's parent is
+- **A revision is only created by an operation that makes it live** (a publish, a revert, a
+  deploy, or a fork or import, whose r1 is its new theme's live revision), in the same guarded
+  transaction that moves `live` (section 11.3). So within one theme the chain is linear: a revision's parent is
   the revision that was live when it was published, which is always the one numbered just
   before it. The parent is still stored, not inferred, so the record says what it means and a
   check can assert the invariant.
@@ -78,7 +79,7 @@ type ThemeState {               # one per file theme (from its first boot) or st
     origin: String              # "files" | "store"
     name: String                # the display name, for lineage views after a deletion
     head: u64                   # the highest revision number allocated
-    live: u64                   # the live revision's number (0 only for a moment, inside creation)
+    live: u64                   # the live revision's number
     newest_base: String         # the newest file base (section 3.3)
     pending_rebase: Json        # null, or { from_base, onto } (section 3.4, step 4)
     runtime_failures: Json      # section 4.4
@@ -117,7 +118,8 @@ type ThemeChange {              # the audit trail (section 5.4)
     at: DateTime @indexed
     action: String              # write | delete | reset | discard | publish | revert | fork | …
     paths: Json
-    revision: u64               # the revision it produced, or that later published it
+    revision: u64               # the revision it produced; for a draft write, set once, by the
+                                # publish transaction that turned the draft into a revision
     author: User @on_delete(remove)
     author_name: String
     via_token: String
@@ -163,18 +165,24 @@ Reverting to revision *r* publishes a **new** revision whose content is *r*'s. F
 message "Reverted to r32" unless the caller gives one. Revisions 33 to 36 stay in history, and
 reverting to 36 later works the same way.
 
-The content question is files that came from a deploy. Say r34 was a deploy that brought new
-files from git. Then r32's tree holds the *old* versions of those files, and the next boot of
-the new image would see the live revision sitting on an older base. So:
+The content question is the files. Say a deploy brought new files from git after r32 (as a
+`deploy` revision, or as a person's publish that resolved its conflicts, or a person's choice of
+other files, section 3.4, step 5). Then r32 sits on a different file base from the newest, its
+tree holds the other base's versions of those files, and the next boot of the newest image
+would rebase it. So the test is the bases, not the sources of the revisions in between:
 
-- **No deploy between *r* and live** (the usual case: undo some edits): the new revision's tree
+- ***r*'s base is the newest base** (the usual case: undo some edits): the new revision's tree
   equals *r*'s exactly, on the same base. `revert_mode` is `exact`.
-- **A deploy lies between them:** the caller must choose, and the admin asks.
+- ***r*'s base is not the newest base:** the caller must choose, and the admin asks.
   - **Keep the newer files** (`edits_only`, the default the admin offers): *r*'s own edits are
     re-applied on top of the newest files, by rebasing *r*'s tree from *r*'s base onto the newest
-    base with the file-level rule of section 3.4. Content equals *r* in every file the deploy did
-    not touch. If a file was changed both by the deploy and between *r* and live, the result goes
-    into the draft (with `revert: {to, mode}`) to resolve, and its publish records the revert.
+    base with the file-level rule of section 3.4, directly, however many deploys lie between. So
+    every file *r* had not changed from its base takes the newest files' version, every file *r*
+    had changed keeps *r*'s version where the newest files did not change it, and a file *r* had
+    changed that the newest files also changed is a conflict. Edits made after *r* are gone,
+    which is the point of the revert. With conflicts, the result goes into the draft (with
+    `revert: {to, mode}`) to resolve, and its publish records the revert. No "older version"
+    hold applies: every file not taken from *r* comes from the newest base.
   - **Exactly r32** (`exact`): the tree equals *r*'s, on *r*'s older base. Publishing it makes
     that base the newest again, in the same guarded transaction, as publishing a person's choice
     of older files does (section 3.4, step 5). The newer image's instances then see their files as
@@ -184,8 +192,14 @@ the new image would see the live revision sitting on an older base. So:
   changed since *r* was published. A revert that fails the gate is refused with the problems,
   and the person can bring *r* into the draft (`revert_theme` with `into_draft: true`) to fix it.
 
-The MCP tool takes `mode` and refuses with `invalid_input`, naming the deploy revisions in
-between, if a deploy lies between and `mode` is absent. It never guesses.
+**With a draft open.** A direct revert publishes like any publish and leaves the draft alone;
+the draft's `from_revision` is then stale, so its own publish waits for `rebase_theme` (section
+4.1), as after any other publish. A revert `into_draft` needs no draft to exist: it is refused
+with `conflict`, naming the draft's version, rather than mixing a revert into someone's work in
+progress; discard or publish the draft first.
+
+The MCP tool takes `mode` and refuses with `invalid_input`, naming *r*'s base, the newest base
+and the revisions that moved it, if the bases differ and `mode` is absent. It never guesses.
 
 ### 11.5 How each event appears in the lineage
 
@@ -248,6 +262,11 @@ transaction as the rows that name it:
 - A crash between a writer's commit and its byte write leaves a reference with no bytes. In a
   draft, publish refuses (it reads every blob to validate) and names the file. In a base snapshot,
   each boot on that base writes any missing blobs; until then a rebase, reset or diff needing them
-  refuses, naming the files. A revision's blobs were all read when it was validated, or, for a
-  `deploy` revision of an unedited theme, written by the instance that publishes it before it
-  commits the revision, so nothing live can lack bytes.
+  refuses, naming the files. A revision's blobs were all read when it was validated, so nothing
+  live can lack bytes. A `deploy` revision of an unedited theme is not validated, so its
+  instance follows the writer rule in order: it commits the base record and the revision with
+  their reference counts, then writes the bytes, and only then reports the revision loaded. Until
+  the bytes are there, instances that need them (those whose folder differs) keep serving the
+  previous live revision, as for any revision that does not load (section 2.5), and the next
+  boot on that base repairs them. No sweep can take a blob in between, because its count was
+  raised in the commit.

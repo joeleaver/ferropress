@@ -65,7 +65,8 @@ revision: "Deploy of 4 December waiting: 2 conflicts", linking to the conflict v
   token, so a past state can be seen on the site's real pages before reverting to it.
 - **Revert to this:** a dialog with the summary of what changes (the diff from live to that
   revision), a message prefilled with "Reverted to r32", and **Revert**. When a deploy lies
-  between the two (section 11.4), the dialog also asks:
+  between the two, or anything else moved the theme to other files (section 11.4), the dialog
+  also asks:
   *"r34 brought new files from a deploy. Keep the newer files and undo only the edits since r32
   (recommended), or go back to exactly r32, files included?"* The second choice says that the
   newer image's files will then wait as "a different version" until someone rebases onto them.
@@ -120,7 +121,7 @@ as issues and PRs. What it offers, read at `4547462`:
 | Moving the caret to a line from the embedder | A validation error opens its file at its line | open, joeleaver/rinch-ce#2 | P1 |
 | Colours themeable by the embedder | The editor matches the admin's theme, light and dark | open, joeleaver/rinch-ce#3 | P1 |
 | Jinja (MiniJinja) highlighting inside HTML (a Jinja grammar injected into HTML) | Templates, the files edited most | to file | P1 |
-| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab | to file | P1 |
+| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | to file | P1 |
 | Find and replace | Editing larger stylesheets and templates | to file | P2 |
 | An XML grammar | SVG assets | to file | P2 |
 
@@ -149,7 +150,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
 | `GET /admin/api/themes/{id}/revisions/{n}` | One revision: its record, its file list, the audit rows tied to it | `get_theme_revision` |
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
-| `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when a deploy lies between (section 11.4) | `revert_theme` |
+| `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when its file base is not the newest (section 11.4) | `revert_theme` |
 | `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base`, onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
 | `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
 | `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
@@ -187,7 +188,7 @@ forked_from}`.
 | `list_theme_revisions` | `theme`, `limit?` (default 20), `before?`, `source?` | `{theme: {id, name, live, head}, pending_deploy: {onto, conflicts} or null, revisions: [Rev]}` |
 | `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
-| `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when a deploy lies between), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
+| `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
 | `export_theme_changes` | `theme`, `from?` (default `live`) | `{base_hash, patch, files: [{path, status, encoding, content}]}` |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
@@ -199,15 +200,41 @@ Activating a theme stays `update_settings` with `appearance.theme`, which MCP al
 `docs/mcp.md` gets a **Themes** row, and its note on tokens says what an Administrator's token
 can reach through theme code (section 5.1).
 
-## 8. CLI
+## 8. CLI and export
 
 `ferropress-server theme …`, reading the store directly, for operators and deploy scripts:
 
 - `theme status [--theme <id>]`: kind, customized, base status, live revision, conflicts.
 - `theme history --theme <id> [--limit <n>]`: the timeline as text, for an operator without the
   admin at hand.
-- `theme export --theme <id> (--patch <file> | --into <dir>)`: section 3.6.
+- `theme export --theme <id> (--patch <file> | --into <dir>)`: section 8.1.
 - `theme base-hash <dir>`: a folder's tree hash, to compare with an export's base.
 
 No CLI command edits a theme or reverts one: changes go through the validated service, and the
 admin and MCP already reach it.
+
+### 8.1 Getting edits back to git
+
+The round trip is: edit live → export → commit to the repo → deploy → the rebase sees L = N for
+those files → the customization dissolves. Three ways to export, all giving the same content:
+
+- **MCP `export_theme_changes`** returns the changed files (text, or base64 for binary) with their
+  status, and a patch.
+- **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3 for the zip).
+- **CLI**: `ferropress-server theme export --theme <id> --patch out.patch`, or
+  `--into ./themes/<id>`, which first checks that the folder's tree hash equals the export's
+  base and refuses otherwise (so it can never write old versions over newer files), then writes
+  the live tree's changed files into the folder and removes
+  deleted ones. It reads the store directly, like `create-token`.
+
+The patch is a git-style unified diff with paths relative to the theme folder (`a/base.html`,
+`b/assets/css/site.css`), so `git apply --directory=themes/<id>` applies it from the repo root.
+Binary files are listed as changed but not encoded in the patch (use the files or the folder
+export for them). The export header names the base hash it was made against. `git apply` checks
+each hunk's context lines, not that hash, so it refuses a hunk whose surroundings changed but can
+apply cleanly to a folder that has moved on elsewhere. `ferropress-server theme base-hash
+<dir>` prints a folder's tree hash, so a person or an agent can compare it with the header
+first; the `--into` export does that check itself.
+
+Exporting is never required. A site can stay customized forever; it just carries the conflict
+risk above.

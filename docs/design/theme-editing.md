@@ -73,8 +73,8 @@ The facts this design builds on, from the code as of `581d81d`:
   theme-contract-check`. The server cannot call them on a save yet.
 - **The store has no multi-row transaction in its port.** `RhypeStore`
   (`crates/ferropress-core/src/store.rs`) offers single-row `create`/`update`/`delete`/`link`.
-  rhypedb itself has write transactions with guards (`only_if`, in the engine's `write_txn` and
-  `rhypedb-client`'s `Transaction`), but Ferropress does not expose them yet.
+  rhypedb has since gained write transactions with guards (`only_if`, the engine's `write_txn`,
+  `rhypedb-client`'s `Transaction`) upstream, but not at the rev Ferropress pins (section 2.2).
 - **Roles.** `Capability::ManageThemes` exists, is granted only to Administrators, and is used
   nowhere. Choosing the active theme is a site setting (`appearance.theme`, `ManageSettings`),
   and theme options use `ManageSettings` too. API tokens act as their owner with the owner's
@@ -129,7 +129,9 @@ error and retries on fresh state; section 11.3 shows how this keeps revision num
 `RhypeStore` port has no guarded multi-row transaction
 today (`create_batch` creates several rows, but takes no guard and does nothing else). P0 adds a
 `transaction` verb with guards, implemented by both the embedded and the remote adapter. The
-rhypedb engine and client already support it; only the port is missing.
+rhypedb engine and client have it on rhypedb's `master`, but not at the rev Ferropress pins
+(`20aa951f2`, 2026-12-01), so P0 first bumps the rhypedb pin, and a remote rhypedb server (jkbase's
+managed one included) must run a version with transactions before this build connects to it.
 
 ### 2.3 Full trees, not overlays
 
@@ -234,10 +236,11 @@ holds. Every revision and draft records its base.
 **Which base is newest.** Two folders do not say which is newer, so the order is the order in
 which images first boot, which is the order they were deployed. A base recorded for the first time
 becomes `newest_base`, in the same guarded transaction. A base seen before never becomes newest
-again on its own; only publishing a person's choice can (step 5 below). Recording from the first
+again on its own; only publishing a person's choice can (step 5 below, or an exact revert,
+section 11.4). Recording from the first
 boot is what makes this hold: an old image restarting mid-deploy finds its base already seen and
 changes nothing, so **only an instance whose files are the newest base acts on them**. Others
-write nothing about bases (beyond repairing snapshot bytes, section 2.2) and serve the live
+write nothing about bases (beyond repairing snapshot bytes, section 11.8) and serve the live
 revision from the store.
 
 The order cannot see an image that first boots *after* a newer one (a superseded deploy whose
@@ -338,29 +341,9 @@ it is a policy choice, so it is question Q1.
 
 ### 3.6 Getting edits back to git
 
-The round trip is: edit live → export → commit to the repo → deploy → the rebase sees L = N for
-those files → the customization dissolves. Three ways to export, all giving the same content:
-
-- **MCP `export_theme_changes`** returns the changed files (text, or base64 for binary) with their
-  status, and a patch.
-- **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3 for the zip).
-- **CLI**: `ferropress-server theme export --theme <id> --patch out.patch`, or
-  `--into ./themes/<id>`, which first checks that the folder's tree hash equals the export's
-  base and refuses otherwise (so it can never write old versions over newer files), then writes
-  the live tree's changed files into the folder and removes
-  deleted ones. It reads the store directly, like `create-token`.
-
-The patch is a git-style unified diff with paths relative to the theme folder (`a/base.html`,
-`b/assets/css/site.css`), so `git apply --directory=themes/<id>` applies it from the repo root.
-Binary files are listed as changed but not encoded in the patch (use the files or the folder
-export for them). The export header names the base hash it was made against. `git apply` checks
-each hunk's context lines, not that hash, so it refuses a hunk whose surroundings changed but can
-apply cleanly to a folder that has moved on elsewhere. `ferropress-server theme base-hash
-<dir>` prints a folder's tree hash, so a person or an agent can compare it with the header
-first; the `--into` export does that check itself.
-
-Exporting is never required. A site can stay customized forever; it just carries the conflict
-risk above.
+Export (MCP, an admin download, or the CLI) gives the live changes against the base as a
+git-style patch or as files. Committed and deployed, they make the rebase find both sides equal,
+and the customization dissolves. Section 8.1 has the formats and the safety checks.
 
 ### 3.7 Forks
 
@@ -497,9 +480,11 @@ Validation renders sample and real pages, but a rare page can still hit a render
 shape a sample did not cover). Today that is a 500 (`content/compose.rs` maps the error to a
 store error). For a theme with stored revisions:
 
-- `ThemeHandle` keeps a **fallback engine** next to the live one: the live revision's parent. Revision 1
-  has no parent, so a theme on r1 has no fallback, as a folder theme has none today. A render error with the live engine re-renders
-  that request with the fallback, logs the error with the path, and counts it.
+- `ThemeHandle` keeps a **fallback engine** next to the live one: the live revision's parent, the
+  last revision that served real traffic (after a revert, the one reverted from, which is still
+  the best-tested choice for a single failing request). Revision 1 has no parent, so a theme on r1
+  has no fallback, as a folder theme has none today. A render error with the live engine
+  re-renders that request with the fallback, logs the error with the path, and counts it.
 - The asset route serves the fallback's asset version too, as current (`immutable`), while a
   fallback is held. Otherwise a fallback page would link its own asset version, and the route's
   rule for an old version would answer with the live revision's files.
@@ -590,15 +575,15 @@ not used to allow or refuse anything. It is recorded: it sets a revision's sourc
   deletion writes a `ThemeChange` row with the actor, the token and the paths. On publish, the
   draft's rows are tied to the revision they produced, so history can say "revision 14: Ann
   changed `assets/css/site.css`; the agent token `fpat_k3J9…` changed `base.html`".
-- History in the admin and `list_theme_revisions` over MCP show both. The rows are never edited
-  or deleted by any theme operation.
+- History in the admin and `list_theme_revisions` over MCP show both. The rows are never deleted,
+  and never edited except that publish sets a draft row's `revision`, once.
 
 ## 6–8. Admin UX, HTTP API, MCP tools and CLI
 
 These are in a companion file, [`theme-editing-surface.md`](theme-editing-surface.md), to keep
 each file readable: section 6 designs the admin screens (the editor, the history timeline and
 the lineage view) and the code editor component, section 7 lists every admin route and MCP tool
-with its arguments and results (with the parity entries), and section 8 the CLI.
+with its arguments and results (with the parity entries), and section 8 the CLI and export.
 
 ## 9. Phases
 
@@ -610,7 +595,8 @@ Each phase ships on its own, with tests, and is proved by running the app.
 - `load_theme` from an in-memory file map; folders become one source of that map.
 - The contract checks as a runtime module, `themes::contract`, used by the tests, the xtask and
   (later) the gate. The external checker's behavior is unchanged.
-- A guarded `transaction` verb on `RhypeStore`, in both adapters and the store conformance suite.
+- A bump of the rhypedb pin to a rev with guarded write transactions, then a guarded
+  `transaction` verb on `RhypeStore`, in both adapters and the store conformance suite.
 - **The code editor's prerequisites, upstream** (section 6.3): rinch-ce building against the rinch
   rev Ferropress pins, and the rinch-ce issues P1 needs, contributed by PR to rinch-ce. Then a
   spike in the admin crate that mounts `CodeEditor` in the wasm build, with the rinch rev lint
@@ -643,7 +629,7 @@ it, and get it back to git.
 - Text files only: `theme.toml`, templates, and text assets (`css js mjs map json txt svg`).
 - Tests: publish and revert round trip, including the r36 → "revert to r32" → r37 example with
   its parent and `reverted_to`; two publishes racing get r37 and a `conflict`, never two r37s or a
-  gap; a revert across a deploy refuses without a mode, keeps the deploy's files in
+  gap; a revert to a revision on another base refuses without a mode, keeps the deploy's files in
   `edits_only`, and holds on the newer image in `exact`; a broken template is refused with its
   line; a draft that removes `data-fp-rows` is refused while a base that never had it only
   warns; a stale `draft_version` is refused; the rebase table in section 3.4, case by case,
@@ -694,6 +680,7 @@ Still open, with recommendations:
 | Q10 | If a deploy adds a folder whose id equals a store-owned theme, which wins? | **The stored theme**, with a warning in the admin. A deploy must never silently replace live work. |
 | Q11 | Should a deployment be able to stamp its build order (for example the commit time, `--themes-built-at`), so a base stamped older never becomes newest, and a newer build of an earlier tree does? | **Yes, optional, in P1.** With every file theme now in the lineage, first-boot order alone holds a deploy of exactly an earlier tree (a `git revert`) for a click (section 3.3), where today it goes live on its own. A stamp tells it from an old image restarting. Without a stamp, first-boot order still applies. |
 | Q12 | Can a deleted store-owned theme be purged for good (its revisions, its blobs, and its id freed)? | **Not in this design.** Deleting hides it and keeps its history so its forks' lineage stays readable (section 11.6). Add a purge with its own confirmation if storage ever matters. |
+
 ## 11. Revisions and lineage
 
 In [`theme-editing-history.md`](theme-editing-history.md): the revision model, the records,
