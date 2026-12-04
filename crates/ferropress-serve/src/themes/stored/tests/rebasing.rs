@@ -522,6 +522,11 @@ pub(super) async fn an_unresolved_conflict_stands_when_its_files_go_live(h: &Har
         Tree::of_files(&v2).get("home.html")
     );
     assert_eq!(
+        second.conflicts[0].base.as_ref(),
+        Tree::of_files(&v1()).get("home.html"),
+        "the conflict is still measured from the version both sides started at"
+    );
+    assert_eq!(
         second.draft.tree.get("home.html"),
         edited.get("home.html"),
         "the draft keeps its version until the conflict is resolved"

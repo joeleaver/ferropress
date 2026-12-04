@@ -11,8 +11,10 @@
 //!   shared changes before then.
 //!
 //! With no draft, the draft becomes the upstream tree. With one, the draft's own changes
-//! (from the live tree it started from to now) are merged onto the upstream tree with the
-//! same file-level rule, and any new conflicts join the list. A conflicted file holds our
+//! (from the tree it sits on, the live revision it started from rebased onto its publish
+//! base, to now) are merged onto the upstream tree with the same file-level rule. At a
+//! conflict still held open, the change is measured from the conflict's base instead, so
+//! it stands against a later upstream. Any new conflicts join the list. A conflicted file holds our
 //! version until it is resolved: kept, replaced by theirs ([`StoredThemes::resolve_conflicts`]),
 //! or written ([`StoredThemes::write_files`]).
 
