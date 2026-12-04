@@ -1,8 +1,8 @@
 # Theme editing from the admin and over MCP
 
-Status: **design, for the owner's decision** (2026-12-04, revised the same day to the owner's
-answers on tokens, the code editor, revision history and the admin's address). Nothing here is
-built yet.
+Status: **design; every open question decided by the owner** (2026-12-04: tokens, the code
+editor, revision history and the admin's address first, then all the remaining recommendations
+accepted). Nothing here is built yet.
 
 Owner requirement (2026-12-04): *"We should be able to do theme changes **both** ways."* A theme
 must stay a folder of files that can live in a site's git repo, and it must also be editable live,
@@ -15,7 +15,7 @@ rebuild, because the image is rebuilt on every deploy and only the data volume s
 
 This doc decides where live edits are stored, how they live alongside the files that ship in the
 image, how a change is checked before it goes live, who may make one, and what the admin and MCP
-offer. Section 10 records the owner's decisions and lists the questions still open. Two companion
+offer. Section 10 records the owner's decisions. Two companion
 files hold the rest: [`theme-editing-surface.md`](theme-editing-surface.md) (sections 6 to 8: the
 admin, the HTTP API, MCP and the CLI) and [`theme-editing-history.md`](theme-editing-history.md)
 (section 11: revisions, lineage and the records).
@@ -247,14 +247,25 @@ The order cannot see an image that first boots *after* a newer one (a superseded
 instance starts late): its base looks new. Step 3 holds it when it brings back a version an
 earlier base had, which is the usual shape; otherwise its rebase goes live like a deploy, visible
 in history and the banner, with the newer image's instances reporting "older", and one revert
-undoes it (Q11).
+undoes it. The build stamp below closes this gap where a deployment passes one.
 
 The other side of the same limit: a deploy whose theme folder is **exactly** a tree seen before
 (a `git revert` of the theme's last change, say) cannot be told from an old image restarting. It
 is not newest, so it changes nothing on its own; its instances serve the live revision and report
 "older files", and one click ("rebase onto these files", step 5) or one `rebase_theme` call over MCP puts
-it live. Today such a deploy goes live by itself on the instances that have it. The build stamp
-of Q11 would restore that.
+it live. Today such a deploy goes live by itself on the instances that have it.
+
+**The build stamp (Q11, optional).** A deployment may pass its build time
+(`--themes-built-at <RFC 3339>`, or `FERROPRESS_THEMES_BUILT_AT`, typically the commit time),
+and jkbase's target should. Each base record keeps the stamp of the image that brought it
+(`ThemeBase.built_at`; `ThemeState` keeps the newest's). When both the newest base and an
+instance's base are stamped, the stamps decide instead of first boot: a base with a newer stamp
+becomes newest even if its tree was seen before (so a `git revert` deploy goes live by itself,
+as today), one with an older stamp never does (so a late superseded image changes nothing), and
+step 3's "older version" hold does not apply, because the order is known. If either is
+unstamped, first-boot order applies as above. A stamp never overrides a person's published
+choice of other files or an exact revert: those record the time of the choice as the newest's
+stamp, so only a deploy built after it moves the base again.
 
 ### 3.4 When a deploy brings a new base
 
@@ -328,8 +339,8 @@ If the merged tree equals N exactly, the edits have all reached the files. The t
 **not customized** again: its live tree is its base. It keeps its history.
 
 Step 3 publishes without a person in the loop. It is safe in the sense that matters: only
-untouched files change, only forward, and only to what the deploy shipped, after validation. But
-it is a policy choice, so it is question Q1.
+untouched files change, only forward, and only to what the deploy shipped, after validation. It
+is a policy choice, and the owner chose it (Q1).
 
 ### 3.5 Who wins
 
@@ -616,7 +627,7 @@ it, and get it back to git.
 - Base recording for every file theme from its first boot, with revision 1 and a `deploy`
   revision per deploy; the newest-base rule; snapshot byte repair; serving the live revision on
   every instance (section 2.5); the file-level rebase at boot, with auto-publish of clean
-  rebases (subject to Q1), pending rebases, "older version" holds, and the older, missing and
+  rebases (Q1), the optional build stamp (Q11), pending rebases, "older version" holds, and the older, missing and
   failing-folder cases.
 - The fallback engine (section 4.4).
 - Export as patch and files (MCP, admin download, CLI), and `theme status`.
@@ -657,31 +668,28 @@ it, and get it back to git.
 - A line-level three-way merge that proposes a resolution with conflict markers for text files
   (uses the stored base bytes).
 
-## 10. Decisions and open questions
+## 10. Decisions
 
-The owner decided four of the first draft's questions on 2026-12-04:
+The owner decided every question of the first draft on 2026-12-04: four with answers of his
+own, then the rest by accepting the recommendations (*"Yes, all your recommendations for
+now."*). Nothing is open.
 
 | # | Question | Owner's decision |
 | --- | --- | --- |
+| Q1 | When a deploy changes only files nobody edited live, should the merge go live on its own (after validation), or wait for someone to click? | **Go live on its own.** Otherwise every deploy of an edited theme silently fails to ship. Conflicts, validation failures, and files going back to an older version always wait. An unedited theme follows its files as today (section 3.4, step 3). |
 | Q2 | Should API tokens need an explicit `themes` scope to change a theme? | **No.** *"For now, the token should be able to do anything."* A token acts with its user's role; section 5.3. |
 | Q3 | May an agent publish, or only write drafts for a person to publish? | **Publish**, with no scope, and revert and fork too. Every change is recorded with its token; section 5.4. |
+| Q4 | Is the built-in `letterpress` theme editable in place, or only by forking? | **Fork only.** It changes with every Ferropress release and no repo owns it, so in-place edits would have nowhere to export to. |
 | Q5 | Which code editor? | **rinch-ce's `CodeEditor`** (*"There's a rinch companion project, rinch-ce we can use for a code editor."*), shipped in P1, the first phase with an admin editor, not a plain text box; section 6.3. |
+| Q6 | Should stored themes refuse `.html` and `.xml` assets, and disk themes eventually too? | **Yes for stored themes now; disk themes later,** after a release that warns about them. |
+| Q7 | Keep every published revision forever? | **Yes.** Content addressing makes them small (section 11.7), and the lineage needs them; drafts' unused blobs are collected. Revisit if a site's theme storage ever matters. |
 | Q8 | Serve the admin from a separate origin as a follow-up? | **No.** *"Not sure why moving admins' serving address is part of this. Don't love that."* Removed from this design; the preview's sandbox needs no separate address (section 5.1). |
+| Q9 | Should contract checks block a publish only when the edit breaks one, and only warn when the base already fails it? | **Yes.** It catches every regression without making an imperfect base uneditable. |
+| Q10 | If a deploy adds a folder whose id equals a store-owned theme, which wins? | **The stored theme**, with a warning in the admin. A deploy never silently replaces live work. |
+| Q11 | Should a deployment be able to stamp its build order? | **Yes, optional, in P1** (section 3.3, "The build stamp"). Without it, a deploy of exactly an earlier tree waits for a click. |
+| Q12 | Can a deleted store-owned theme be purged for good? | **Not in this design.** Deleting hides it and keeps its history, so its forks' lineage stays readable (section 11.6). Add a purge with its own confirmation if storage ever matters. |
 
 The owner also asked for ancestry and revision history as part of the model (section 11).
-
-Still open, with recommendations:
-
-| # | Question | Recommendation |
-| --- | --- | --- |
-| Q1 | When a deploy changes only files nobody edited live, should the merge go live on its own (after validation), or wait for someone to click? | **Go live on its own.** Otherwise every deploy of an edited theme silently fails to ship, which is the opposite failure, and harder to notice. Conflicts, validation failures, and files going back to an older version (a late-booting old image, or a revert in git: the files can't tell which) always wait. An unedited theme follows its files as today (section 3.4, step 3). |
-| Q4 | Is the built-in `letterpress` theme editable in place, or only by forking? | **Fork only.** It changes with every Ferropress release and no repo owns it, so in-place edits would conflict on every upgrade with nowhere to export them to. |
-| Q6 | Should stored themes refuse `.html` and `.xml` assets, and should disk themes eventually too? | **Yes for stored now; disk themes later,** after a release that warns about them. |
-| Q7 | Keep every published revision forever? | **Yes.** Content addressing makes them small (section 11.7), and the lineage needs them; drafts' unused blobs are collected. Revisit if a site's theme storage ever matters. |
-| Q9 | Should contract checks block a publish only when the edit breaks one (pass on live, fail on draft), and only warn when the base already fails it? | **Yes.** It catches every regression without making an imperfect base uneditable. |
-| Q10 | If a deploy adds a folder whose id equals a store-owned theme, which wins? | **The stored theme**, with a warning in the admin. A deploy must never silently replace live work. |
-| Q11 | Should a deployment be able to stamp its build order (for example the commit time, `--themes-built-at`), so a base stamped older never becomes newest, and a newer build of an earlier tree does? | **Yes, optional, in P1.** With every file theme now in the lineage, first-boot order alone holds a deploy of exactly an earlier tree (a `git revert`) for a click (section 3.3), where today it goes live on its own. A stamp tells it from an old image restarting. Without a stamp, first-boot order still applies. |
-| Q12 | Can a deleted store-owned theme be purged for good (its revisions, its blobs, and its id freed)? | **Not in this design.** Deleting hides it and keeps its history so its forks' lineage stays readable (section 11.6). Add a purge with its own confirmation if storage ever matters. |
 
 ## 11. Revisions and lineage
 

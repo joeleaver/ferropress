@@ -81,6 +81,7 @@ type ThemeState {               # one per file theme (from its first boot) or st
     head: u64                   # the highest revision number allocated
     live: u64                   # the live revision's number
     newest_base: String         # the newest file base (section 3.3)
+    newest_built_at: DateTime   # its build stamp, or the time of a person's choice; unset if none
     pending_rebase: Json        # null, or { from_base, onto } (section 3.4, step 4)
     runtime_failures: Json      # section 4.4
     deleted_at: DateTime        # a deleted store-owned theme (11.6); else unset
@@ -105,6 +106,7 @@ type ThemeBase {                # a file base this site has seen
     tree: Json
     first_seen: DateTime
     newest_since: DateTime      # when it last became newest; orders "earlier" in section 3.4
+    built_at: DateTime          # the deploy's build stamp, if it passed one (section 3.3, Q11)
 }
 
 type ThemeObject {              # one per stored file body (section 11.8)
@@ -238,7 +240,7 @@ revision, because nobody decided anything.
   the lineage of its forks stays readable and a delete can be undone. Its id stays reserved: a
   new fork or import cannot take it, and a folder with that id is skipped with a warning, as for
   a live store-owned theme (section 3.7). Its blobs stay referenced. Permanent deletion is
-  question Q12.
+  not part of this design (Q12).
 - **Diff across themes:** `diff_theme` accepts `<theme>@<number>` on either side, so a fork can be
   compared with the revision it came from, or with that theme's live revision today.
 
