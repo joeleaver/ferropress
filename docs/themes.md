@@ -223,6 +223,11 @@ of wall-clock time, and 8 MiB of output. The built-in theme's largest page uses 
 the instructions. A page that goes over is not served: the visitor gets a plain error page, and
 the server log names the page, the template and the limit it hit.
 
+Renders run on their own pool of threads, apart from the threads that answer requests, so a
+slow theme never holds up the rest of the server. The 250 ms count from when a render is
+queued; under a flood of renders the server refuses new ones at once rather than queue them
+without bound, and those visitors get the same plain error page.
+
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,

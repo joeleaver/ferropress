@@ -16,7 +16,7 @@
 //!   unknown function or filter, refused when the template is rendered;
 //! * **fuel**, MiniJinja's deterministic instruction budget, so a runaway loop fails the same
 //!   way every time ([`ThemeError::OutOfFuel`]);
-//! * **a wall-clock budget**, enforced by rendering on a worker thread ([`ThemeError::Timeout`]);
+//! * **a wall-clock budget**, enforced by rendering on the render pool ([`ThemeError::Timeout`]);
 //! * **an output cap**, enforced as the page is written ([`ThemeError::OutputTooLarge`]; see the
 //!   gap below for output captured inside the template);
 //!
@@ -28,6 +28,16 @@
 //! (`{% set x %}…{% endset %}`, `{% filter %}`, macro and `caller()` bodies), where neither the
 //! output cap nor a timed-out worker's stop applies. MiniJinja offers no hook to bound either;
 //! fuel bounds how many steps run, not how much they allocate.
+//!
+//! ## Render pool
+//!
+//! Every render runs on a fixed pool of dedicated threads (one per core, fed by a bounded
+//! queue), never on the caller's thread. A server awaits [`ThemeEngine::render_async`], so a
+//! slow or refused render never holds an async runtime worker, and other requests keep being
+//! answered while renders run. The time budget counts from submission, a render whose budget
+//! ran out while it was queued is dropped unrun, and a full queue refuses at once
+//! ([`ThemeError::Overloaded`]). [`ThemeEngine::render`] blocks on the same pool, for callers
+//! off the async request path (theme loading, the contract checker, tests).
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -58,7 +68,7 @@ pub enum ThemeError {
     #[error("rendering {template:?} ran out of its {limit}-instruction fuel budget")]
     OutOfFuel { template: String, limit: u64 },
     /// The render did not finish within [`SandboxLimits::render_timeout`]. The caller stopped
-    /// waiting; the worker thread was told to stop.
+    /// waiting; the pool thread running it was told to stop.
     #[error("rendering {template:?} did not finish within its {} ms time budget", limit.as_millis())]
     Timeout { template: String, limit: Duration },
     /// The render pool's threads could not be started.
