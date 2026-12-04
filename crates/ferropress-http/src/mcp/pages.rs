@@ -17,7 +17,7 @@ use crate::admin::{AdminError, AuthedUser};
 
 use super::FerropressMcp;
 use super::content::{ContentInput, with_body};
-use super::edit::{ById, PublishArgs, ScheduleArgs, date_edit};
+use super::edit::{ById, PublishArgs, ScheduleArgs, both, date_edit, featured_edit};
 use super::posts::empty_tree;
 use super::reply::{caller, reply};
 
@@ -265,22 +265,18 @@ async fn update(
     edit: UpdatePage,
 ) -> Result<SaveResponse, AdminError> {
     if edit.top_level && edit.parent.is_some() {
-        return Err(
-            AdminError::BadRequest("give a parent OR top_level, not both".to_owned())
-                .on_field("parent"),
-        );
+        return Err(both("parent", "top_level"));
     }
     let current = service::get(state, who, edit.id).await?;
     let block_tree = match edit.content.into_tree_json()? {
         Some(tree) => tree,
         None => current.block_tree,
     };
-    let featured_media = if edit.clear_featured_media {
-        None
-    } else {
-        edit.featured_media
-            .or(current.featured_media.map(|media| media.id))
-    };
+    let featured_media = featured_edit(
+        edit.featured_media,
+        edit.clear_featured_media,
+        current.featured_media.map(|media| media.id),
+    )?;
     let parent = if edit.top_level {
         None
     } else {
@@ -295,7 +291,7 @@ async fn update(
         parent,
         menu_order: edit.menu_order.unwrap_or(current.menu_order),
         template: edit.template.or(current.template),
-        publish_date: date_edit(edit.publish_date, edit.clear_publish_date),
+        publish_date: date_edit(edit.publish_date, edit.clear_publish_date)?,
     };
     service::save(state, who, edit.id, request).await
 }

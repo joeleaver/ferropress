@@ -4,15 +4,37 @@
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
+use crate::admin::AdminError;
 use crate::admin::publish_date::DateEdit;
 
-/// A post's or page's publish date as a tool takes it.
-pub(super) fn date_edit(publish_date: Option<String>, clear: bool) -> DateEdit {
+/// A post's or page's publish date as a tool takes it. A date AND the clear flag
+/// contradict each other and are refused.
+pub(super) fn date_edit(publish_date: Option<String>, clear: bool) -> Result<DateEdit, AdminError> {
     match (clear, publish_date) {
-        (true, _) => DateEdit::Immediately,
-        (false, Some(at)) => DateEdit::At(at),
-        (false, None) => DateEdit::Keep,
+        (true, Some(_)) => Err(both("publish_date", "clear_publish_date")),
+        (true, None) => Ok(DateEdit::Immediately),
+        (false, Some(at)) => Ok(DateEdit::At(at)),
+        (false, None) => Ok(DateEdit::Keep),
     }
+}
+
+/// The featured image after an update: cleared, replaced by `given`, or kept as
+/// `current`. An id AND the clear flag contradict each other and are refused.
+pub(super) fn featured_edit(
+    given: Option<u64>,
+    clear: bool,
+    current: Option<u64>,
+) -> Result<Option<u64>, AdminError> {
+    match (clear, given) {
+        (true, Some(_)) => Err(both("featured_media", "clear_featured_media")),
+        (true, None) => Ok(None),
+        (false, given) => Ok(given.or(current)),
+    }
+}
+
+/// The refusal of two arguments that contradict each other.
+pub(super) fn both(field: &'static str, other: &str) -> AdminError {
+    AdminError::BadRequest(format!("give {field} OR {other}, not both")).on_field(field)
 }
 
 /// An inline new tag for a post (create or reuse by slug, then assign).

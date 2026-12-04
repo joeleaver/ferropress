@@ -13,13 +13,14 @@ use ferropress_core::api_tokens;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::now_millis;
 
-pub(crate) use crate::admin::tests::{boot, seed_user};
+pub(crate) use crate::admin::tests::{boot, seed_taxonomy, seed_user};
 use crate::{AppState, router};
 
 mod content;
 mod media_and_settings;
 mod posts;
 mod transport;
+mod updates;
 
 /// Seed a user with `role` and mint them a token; return the secret.
 pub(crate) async fn token_for(store: &Arc<dyn RhypeStore>, slug: &str, role: &str) -> String {

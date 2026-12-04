@@ -559,7 +559,7 @@ async fn send(
 // ---------------------------------------------------------------------------
 
 /// Seed a taxonomy row (the migrate tool's shape). Returns the new id.
-async fn seed_taxonomy(
+pub(crate) async fn seed_taxonomy(
     store: &Arc<dyn RhypeStore>,
     key: &str,
     hierarchical: bool,

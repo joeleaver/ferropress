@@ -17,7 +17,7 @@ use crate::admin::{AdminError, AuthedUser};
 
 use super::FerropressMcp;
 use super::content::{ContentInput, with_body};
-use super::edit::{ById, NewTerm, PublishArgs, ScheduleArgs, date_edit};
+use super::edit::{ById, NewTerm, PublishArgs, ScheduleArgs, date_edit, featured_edit};
 use super::reply::{caller, reply};
 
 /// `create_post` arguments.
@@ -249,12 +249,11 @@ async fn update(
         Some(tree) => tree,
         None => current.block_tree,
     };
-    let featured_media = if edit.clear_featured_media {
-        None
-    } else {
-        edit.featured_media
-            .or(current.featured_media.map(|media| media.id))
-    };
+    let featured_media = featured_edit(
+        edit.featured_media,
+        edit.clear_featured_media,
+        current.featured_media.map(|media| media.id),
+    )?;
     let request = SaveRequest {
         title: edit.title.unwrap_or(current.title),
         slug: edit.slug.unwrap_or(current.slug),
@@ -265,7 +264,7 @@ async fn update(
         new_terms: edit
             .new_terms
             .map(|terms| terms.into_iter().map(Into::into).collect()),
-        publish_date: date_edit(edit.publish_date, edit.clear_publish_date),
+        publish_date: date_edit(edit.publish_date, edit.clear_publish_date)?,
     };
     service::save(state, who, edit.id, request).await
 }

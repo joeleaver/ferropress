@@ -67,7 +67,9 @@ tells you the zone). Publishing with a future date schedules the item.
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
 | Settings | `get_settings`, `update_settings` |
 
-`update_*` changes only the fields you give. Refusals come back as tool errors the agent can read:
+`update_*` changes only the fields you give; giving two that contradict each other (a
+`featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
+block-tree JSON, the same limit the admin editor has. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
 
 ## Parity with the admin

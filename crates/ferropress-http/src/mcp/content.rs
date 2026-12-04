@@ -28,23 +28,40 @@ pub(super) struct ContentInput {
     pub block_tree: Option<Value>,
 }
 
+/// The largest body a tool accepts, measured as block-tree JSON: axum's default 2 MiB
+/// request limit, which is what the admin editor's save is held to. The MCP request
+/// limit is far larger (it carries base64 media), so without this an agent could
+/// store a body the admin itself would refuse.
+pub(super) const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+
 impl ContentInput {
     /// The body as block-tree JSON, or `None` when neither form was given. Both given
-    /// is refused; so is Markdown that doesn't parse (the message names the line).
+    /// is refused; so is Markdown that doesn't parse (the message names the line),
+    /// and a body over [`MAX_BODY_BYTES`].
     pub(super) fn into_tree_json(self) -> Result<Option<Value>, AdminError> {
-        match (self.markdown, self.block_tree) {
-            (Some(_), Some(_)) => Err(AdminError::BadRequest(
-                "give the body as markdown OR block_tree, not both".to_owned(),
-            )
-            .on_field("markdown")),
+        let (tree, field) = match (self.markdown, self.block_tree) {
+            (Some(_), Some(_)) => return Err(super::edit::both("markdown", "block_tree")),
             (Some(md), None) => {
                 let tree = ferropress_markdown::markdown_to_tree(&md)
                     .map_err(|e| AdminError::BadRequest(e.to_string()).on_field("markdown"))?;
-                let value = tree.to_json_value().map_err(AdminError::Internal)?;
-                Ok(Some(value))
+                (
+                    tree.to_json_value().map_err(AdminError::Internal)?,
+                    "markdown",
+                )
             }
-            (None, tree) => Ok(tree),
+            (None, Some(tree)) => (tree, "block_tree"),
+            (None, None) => return Ok(None),
+        };
+        let size = serde_json::to_vec(&tree)
+            .map_err(|e| AdminError::Internal(e.into()))?
+            .len();
+        if size > MAX_BODY_BYTES {
+            return Err(AdminError::BadRequest(format!(
+                "the body is {size} bytes as block-tree JSON; the most is {MAX_BODY_BYTES}"
+            ))
+            .on_field(field));
         }
+        Ok(Some(tree))
     }
 }
 
