@@ -79,7 +79,14 @@ pub async fn login(
         return Err(AdminError::Unauthorized);
     };
 
+    // An account with no password yet (created over MCP, waiting for an
+    // Administrator to set one) never signs in. It still pays the dummy verify, so
+    // it answers like a wrong password and not instantly.
     let hash = str_field(&user, "password_hash").unwrap_or_default();
+    if hash.is_empty() {
+        verify_dummy(&body.password);
+        return Err(AdminError::Unauthorized);
+    }
     if !verify_password(&hash, &body.password) {
         return Err(AdminError::Unauthorized);
     }

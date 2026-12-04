@@ -134,7 +134,9 @@ pub struct NewUser {
     pub display_name: String,
     pub email: String,
     pub role: Role,
-    /// The Argon2 PHC string (`ferropress_auth::hash_password`).
+    /// The Argon2 PHC string (`ferropress_auth::hash_password`), or empty for an
+    /// account with no password yet: it can't sign in until one is set
+    /// ([`crate::session::set_password_hash`]).
     pub password_hash: String,
 }
 
