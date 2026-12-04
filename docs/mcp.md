@@ -99,6 +99,9 @@ since you read it.
 | Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
+| Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default) |
+| Preview | `preview_post`, `preview_page`: a draft (or any status) rendered as the admin's Preview shows it, answered as its HTML |
+| Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (administrators) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
@@ -137,11 +140,9 @@ Moderating needs an Editor or Administrator; an approval shows on the post at on
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Not yet covered: widgets (`mcp-widgets`), a theme's own settings (`mcp-appearance`), plugin
-settings (`mcp-plugins`) and draft previews (`mcp-preview`). The server's `initialize`
-instructions list these too, generated from the same table, so an agent knows before it tries;
-the list shrinks as each unit lands and disappears when none is left. The theme itself is chosen
-in the site settings, which MCP already covers.
+Not yet covered: widgets (`mcp-widgets`). The server's `initialize` instructions list these
+too, generated from the same table, so an agent knows before it tries; the list shrinks as each
+unit lands and disappears when none is left.
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
 must not be able to manage credentials. No password passes through an agent in either
@@ -156,5 +157,7 @@ someone else (`reassign_to`).
 
 - The path `/mcp` is reserved: a post or page can't take the slug `mcp`. A post that had it
   before this release is still stored, but the MCP endpoint answers that URL; give it a new slug.
+- `preview_post` / `preview_page` answer the preview's HTML, not a link: the admin's preview is a
+  page behind the session cookie, and a link an agent could open would mean a credential in a URL.
 - There is no standard yet for a site to advertise its MCP endpoint, so Ferropress doesn't guess
   at one; it is always `/mcp`.

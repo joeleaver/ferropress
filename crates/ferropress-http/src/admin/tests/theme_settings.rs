@@ -45,7 +45,7 @@ max_length = 20
     .unwrap();
     for (name, body) in [
         ("single.html", "{{ body | safe }}"),
-        ("home.html", "{{ theme_settings.home_full_posts }}"),
+        ("home.html", "OPTION=[{{ theme_settings.home_full_posts }}]"),
         ("page-wide.html", "{{ body | safe }}"),
     ] {
         std::fs::write(
@@ -57,7 +57,7 @@ max_length = 20
 }
 
 /// Boot an admin app whose live theme is the on-disk `aurora`.
-fn boot_with_aurora(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+pub(crate) fn boot_with_aurora(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     let themes = dir.join("themes");
     write_aurora(&themes);
     let theme = ferropress_serve::ThemeHandle::new(
@@ -233,4 +233,106 @@ async fn a_non_admin_is_forbidden() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let stored = ferropress_serve::load_theme_values(&store).await.unwrap();
     assert!(stored.is_empty(), "{stored:?}");
+}
+
+#[tokio::test]
+async fn saved_lists_what_the_owner_saved_and_reset_removes_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot_with_aurora(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+
+    // Nothing saved: every value is a default.
+    let (_, body) = send(&state, "GET", ACTIVE, &cookie, None).await;
+    assert_eq!(body["saved"], serde_json::json!([]));
+    assert_eq!(body["values"]["home_full_posts"], 2);
+
+    // Saving the default's own value still counts as saved: that is the point of `saved`.
+    let (status, body) = send(
+        &state,
+        "PUT",
+        BY_ID,
+        &cookie,
+        Some(serde_json::json!({ "values": { "layout": "narrow", "home_full_posts": 2 } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["saved"],
+        serde_json::json!(["home_full_posts", "layout"]),
+        "declaration order"
+    );
+    let (_, body) = send(&state, "GET", ACTIVE, &cookie, None).await;
+    assert_eq!(
+        body["saved"],
+        serde_json::json!(["home_full_posts", "layout"])
+    );
+    assert_eq!(
+        body["values"]["show_dates"], true,
+        "a defaulted key is not listed"
+    );
+
+    // Reset one, and reset one never saved (a no-op): the default is back and the key gone.
+    let (status, body) = send(
+        &state,
+        "PUT",
+        ACTIVE,
+        &cookie,
+        Some(serde_json::json!({ "reset": ["layout", "show_dates"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["saved"], serde_json::json!(["home_full_posts"]));
+    assert_eq!(body["values"]["layout"], "wide");
+    let stored = ferropress_serve::load_theme_values(&store).await.unwrap();
+    assert!(!stored.contains_key("theme.aurora.layout"), "{stored:?}");
+    assert_eq!(stored.len(), 1, "{stored:?}");
+}
+
+#[tokio::test]
+async fn a_bad_reset_is_refused_and_nothing_is_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot_with_aurora(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let (status, _) = send(
+        &state,
+        "PUT",
+        BY_ID,
+        &cookie,
+        Some(serde_json::json!({ "values": { "layout": "narrow" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    for (bad, why) in [
+        (
+            serde_json::json!({ "values": { "home_full_posts": 3 }, "reset": ["colour"] }),
+            "undeclared key",
+        ),
+        (
+            serde_json::json!({ "values": { "layout": "wide" }, "reset": ["layout"] }),
+            "set and reset",
+        ),
+    ] {
+        let (status, body) = send(&state, "PUT", BY_ID, &cookie, Some(bad)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}: {body}");
+    }
+    let stored = ferropress_serve::load_theme_values(&store).await.unwrap();
+    assert_eq!(stored.len(), 1, "only the first save: {stored:?}");
+    assert_eq!(stored["theme.aurora.layout"], "narrow");
+}
+
+#[tokio::test]
+async fn a_misspelt_field_is_refused_not_ignored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot_with_aurora(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let (status, body) = send(
+        &state,
+        "PUT",
+        ACTIVE,
+        &cookie,
+        Some(serde_json::json!({ "resets": ["layout"] })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}: {body}");
 }

@@ -198,6 +198,28 @@ fn resolve_takes_each_themes_own_valid_values_else_the_defaults() {
 }
 
 #[test]
+fn saved_lists_only_this_themes_valid_stored_options() {
+    let settings = parse(ALL_KINDS).unwrap();
+    let stored = json!({
+        "theme.minimal.footer_note": "Bye",
+        "theme.minimal.home_full_posts": 2,      // saved, even though it equals the default
+        "theme.minimal.layout": "gone",          // no longer valid: templates see the default
+        "theme.minimal.colour": "red",           // no longer declared
+        "theme.other.show_bylines": false,       // another theme's
+    });
+    // Declaration order, not storage order.
+    assert_eq!(
+        settings.saved("minimal", stored.as_object().unwrap()),
+        ["home_full_posts", "footer_note"]
+    );
+    assert!(
+        settings
+            .saved("minimal", &serde_json::Map::new())
+            .is_empty()
+    );
+}
+
+#[test]
 fn undeclared_references_are_named() {
     let settings = parse(ALL_KINDS).unwrap();
     let vars: Vec<String> = [
