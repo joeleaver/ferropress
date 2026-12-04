@@ -11,11 +11,12 @@
 //! would break relative references between assets (`url(../img/bg.png)` in a stylesheet
 //! must land in the same version folder), which theme CSS relies on everywhere.
 //!
-//! **What is admitted from a folder.** Regular files under `assets/`, recursively, whose every path
-//! component is a visible name (no leading `.`) of valid UTF-8. A symlink is followed only
-//! when its target resolves inside the theme's own `assets/` folder, to a path that is itself
-//! visible; one that points anywhere else (outside the theme, or at the theme's templates,
-//! manifest or a hidden file) is refused and logged. So nothing but `assets/` is ever served. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
+//! **What is admitted from a folder.** Regular files under `assets/`, recursively, whose
+//! every path component is a visible name (no leading `.`) of valid UTF-8. A symlink is
+//! followed only when its target resolves inside the theme's own `assets/` folder, to a path
+//! that is itself visible; one that points anywhere else (outside the theme, or at the theme's
+//! templates, manifest or a hidden file) is refused and logged. So nothing but `assets/` is
+//! ever served. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
 //! reject the whole theme, like any other load error, so a mistake can't balloon memory.
 
 use std::collections::BTreeMap;

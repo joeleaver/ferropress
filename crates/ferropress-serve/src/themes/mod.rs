@@ -263,6 +263,10 @@ impl ThemeRegistry {
     /// Refused, leaving the registry unchanged, when the tree does not load (the loader's
     /// error) or its id is already registered: the same "first wins" rule as a folder scan, so
     /// the built-in can never be shadowed and a tree never silently replaces another theme.
+    ///
+    /// A [`reload`](Self::reload) rebuilds the registry from the themes dir alone, so it does
+    /// not carry an inserted tree over: whoever inserts trees inserts them again into the
+    /// reloaded registry.
     pub fn insert_files(&mut self, files: ThemeFiles) -> Result<String, String> {
         let (id, sources) = load_theme(files)?;
         if self.themes.contains_key(&id) {

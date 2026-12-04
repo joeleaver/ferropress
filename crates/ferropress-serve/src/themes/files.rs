@@ -38,7 +38,7 @@ pub const TREE_FILES: [&str; 6] = [
 /// A theme tree in memory: every path is one the loader reads (see the module docs). Build it
 /// with [`new`](Self::new) from any `path → bytes` map, or [`read_dir`](Self::read_dir) from a
 /// folder, then hand it to the loader.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct ThemeFiles {
     files: BTreeMap<String, Vec<u8>>,
 }
@@ -72,7 +72,7 @@ impl ThemeFiles {
                 Err(e) => return Err(format!("reading {}: {e}", path.display())),
             }
         }
-        for (rel, bytes) in read_assets_dir(dir)? {
+        for (rel, bytes) in read_assets_dir(dir).map_err(|e| format!("loading assets: {e}"))? {
             files.insert(format!("{ASSETS_DIR}/{rel}"), bytes);
         }
         Ok(Self { files })
@@ -91,6 +91,15 @@ impl ThemeFiles {
     /// The tree as its `path → bytes` map.
     pub fn into_map(self) -> BTreeMap<String, Vec<u8>> {
         self.files
+    }
+}
+
+/// Paths and sizes only: a tree may hold 64 MiB of assets, which a log line must never dump.
+impl std::fmt::Debug for ThemeFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map()
+            .entries(self.files.iter().map(|(path, bytes)| (path, bytes.len())))
+            .finish()
     }
 }
 
@@ -115,7 +124,12 @@ fn check_tree_path(path: &str) -> Result<(), String> {
         None => Err(format!(
             "theme file path {path:?} is not part of a theme tree (expected {MANIFEST}, a \
              template ({}), or {ASSETS_DIR}/<path>)",
-            TREE_FILES[1..].join(", ")
+            TREE_FILES
+                .iter()
+                .filter(|f| **f != MANIFEST)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }
