@@ -31,7 +31,7 @@ pub(crate) async fn serve(
 ) -> Response {
     let Some((current, asset)) = state.theme.asset(&id, &path) else {
         let url = ferropress_serve::themes::assets::asset_url(&id, &version, &path);
-        return crate::error_pages::page_not_found(&state, &url);
+        return crate::error_pages::page_not_found(&state, &url).await;
     };
     let cache_control = if version == current {
         IMMUTABLE

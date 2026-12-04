@@ -82,7 +82,7 @@ async fn render(state: AppState, headers: &HeaderMap, doc: SitemapDoc, path: &st
     .await
     {
         Ok(Some(xml)) => public_doc::respond(headers, SITEMAP_CONTENT_TYPE, xml),
-        Ok(None) => crate::error_pages::page_not_found(&state, path),
+        Ok(None) => crate::error_pages::page_not_found(&state, path).await,
         Err(e) => {
             tracing::error!(error = %e, "sitemap render failed");
             crate::error_pages::page_server_error(&state)

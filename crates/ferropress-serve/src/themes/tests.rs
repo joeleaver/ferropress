@@ -277,7 +277,7 @@ fn choices_appends_an_unavailable_current_theme() {
 }
 
 /// Render the not-found page for `path` with `engine` and empty live snapshots.
-fn not_found_with(engine: &ThemeEngine, path: &str) -> String {
+async fn not_found_with(engine: &ThemeEngine, path: &str) -> String {
     crate::render_not_found(
         engine,
         &Chrome {
@@ -291,19 +291,20 @@ fn not_found_with(engine: &ThemeEngine, path: &str) -> String {
         },
         path,
     )
+    .await
 }
 
-#[test]
-fn the_builtin_theme_ships_a_not_found_template() {
+#[tokio::test]
+async fn the_builtin_theme_ships_a_not_found_template() {
     let engine = ThemeRegistry::builtin().build(DEFAULT_THEME).unwrap();
     assert!(engine.has_template(crate::templates::NOT_FOUND_TEMPLATE));
-    let html = not_found_with(&engine, "/gone");
+    let html = not_found_with(&engine, "/gone").await;
     assert!(html.contains("class=\"nameplate\""), "{html}");
     assert!(html.contains("<code>&#x2f;gone</code>"), "{html}");
 }
 
-#[test]
-fn a_disk_themes_404_template_frames_the_not_found_page() {
+#[tokio::test]
+async fn a_disk_themes_404_template_frames_the_not_found_page() {
     let tmp = tempfile::tempdir().unwrap();
     write_theme(tmp.path(), "own404", "OWN404-BASE");
     std::fs::write(
@@ -313,15 +314,15 @@ fn a_disk_themes_404_template_frames_the_not_found_page() {
     .unwrap();
     let reg = ThemeRegistry::load_dir(tmp.path());
     let engine = reg.build("own404").unwrap();
-    let html = not_found_with(&engine, "/missing");
+    let html = not_found_with(&engine, "/missing").await;
     assert!(
         html.contains("OWN404-BASE") && html.contains("OWN404 Page not found at &#x2f;missing"),
         "the theme's own 404.html (in its own chrome) renders the miss; got {html}"
     );
 }
 
-#[test]
-fn a_disk_theme_without_404_gets_the_core_fallback_page() {
+#[tokio::test]
+async fn a_disk_theme_without_404_gets_the_core_fallback_page() {
     let tmp = tempfile::tempdir().unwrap();
     write_theme(tmp.path(), "no404", "NO404-BASE");
     let reg = ThemeRegistry::load_dir(tmp.path());
@@ -331,7 +332,7 @@ fn a_disk_theme_without_404_gets_the_core_fallback_page() {
     );
     let engine = reg.build("no404").unwrap();
     assert!(!engine.has_template(crate::templates::NOT_FOUND_TEMPLATE));
-    let html = not_found_with(&engine, "/missing");
+    let html = not_found_with(&engine, "/missing").await;
     assert!(html.starts_with("<!doctype html>"), "{html}");
     assert!(html.contains("<h1>Page not found</h1>"), "{html}");
     assert!(

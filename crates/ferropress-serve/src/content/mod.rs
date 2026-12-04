@@ -194,7 +194,7 @@ pub(super) async fn resolve_archive_page(
     )
     .await
     {
-        Ok(Some(archive)) => match compose_archive(theme, chrome, &archive) {
+        Ok(Some(archive)) => match compose_archive(theme, chrome, &archive).await {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -245,7 +245,8 @@ pub async fn resolve_path(
     }
 
     match build_page(store, custom, path).await {
-        Ok(Some(page)) => match compose_single(theme, chrome, &page, false, None, Some(path)) {
+        Ok(Some(page)) => match compose_single(theme, chrome, &page, false, None, Some(path)).await
+        {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
