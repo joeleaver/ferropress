@@ -133,7 +133,10 @@ fn output_past_the_cap_fails() {
     };
     let engine = engine_with(limits, "{% for i in range(2000) %}x{% endfor %}");
     match engine.render("t", &Empty {}) {
-        Err(ThemeError::OutputTooLarge { limit }) => assert_eq!(limit, 1_000),
+        Err(ThemeError::OutputTooLarge { template, limit }) => {
+            assert_eq!(template, "t");
+            assert_eq!(limit, 1_000);
+        }
         other => panic!("expected OutputTooLarge, got {other:?}"),
     }
     // Exactly at the cap is fine.

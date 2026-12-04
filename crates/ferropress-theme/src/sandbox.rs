@@ -22,13 +22,14 @@ pub struct SandboxLimits {
     pub fuel: u64,
     /// Wall-clock budget for one render. The render runs on a worker thread; when the budget
     /// passes, the caller gets [`ThemeError::Timeout`](crate::ThemeError::Timeout) at once and
-    /// the worker is told to stop (it stops at its next write, and the fuel budget bounds it
+    /// the worker is told to stop (it stops at its next write to the page, and the fuel budget bounds it
     /// in any case). This backs fuel up: one slow call can spend little fuel and much time.
     pub render_timeout: Duration,
     /// Maximum size of a rendered page, in bytes, enforced as the page is written: a render
     /// that would write more fails with
     /// [`ThemeError::OutputTooLarge`](crate::ThemeError::OutputTooLarge) without buffering
-    /// the excess.
+    /// the excess (output captured inside the template, such as a `{% set %}` block, is bounded
+    /// only by fuel until it is emitted).
     pub max_output_bytes: usize,
 }
 
@@ -68,7 +69,8 @@ pub const ALLOWED_FUNCTIONS: &[Binding] = &[
 
 /// The filters a template may use. Left out: `indent` and `format`, whose width arguments
 /// turn one call into an allocation of any size the template names, and `pprint`, a
-/// debugging aid. `tojson` and `urlencode` are not compiled into this build of MiniJinja.
+/// debugging aid. `tojson` and `urlencode` are not on the list either, whether or not a MiniJinja
+/// feature compiles them in.
 pub const ALLOWED_FILTERS: &[Binding] = &[
     ("safe", |env, name| env.add_filter(name, filters::safe)),
     ("escape", |env, name| env.add_filter(name, filters::escape)),

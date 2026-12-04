@@ -4,7 +4,7 @@
 //! caller has given up on it.
 //!
 //! A thread cannot be killed, so a timed-out worker is told to stop rather than stopped: the
-//! writer refuses its next write, and the fuel budget bounds how long it can run without
+//! writer refuses its next write to the page, and the fuel budget bounds how long it can run without
 //! writing. Neither leaves the caller waiting past its budget.
 
 use std::io;
@@ -88,6 +88,7 @@ fn render_on_worker(
             ))
         }),
         Err(_) if out.over_cap => Err(ThemeError::OutputTooLarge {
+            template: name.to_owned(),
             limit: max_output_bytes,
         }),
         Err(e) if e.kind() == ErrorKind::OutOfFuel => Err(ThemeError::OutOfFuel {
@@ -99,8 +100,10 @@ fn render_on_worker(
 }
 
 /// The render's output sink. It refuses a write that would take the page past the output cap
-/// (so an oversized page is never buffered in full) and any write after the caller has given up
-/// on the render (so a timed-out worker stops at its next write).
+/// (so an oversized page is never buffered in full here) and any write after the caller has given
+/// up on the render (so a timed-out worker stops at its next write to the page). Output
+/// MiniJinja captures inside the template (a `{% set %}` block, a macro body) does not pass
+/// through here until it is emitted; fuel is what bounds that.
 struct BudgetWriter<'a> {
     buf: Vec<u8>,
     max_output_bytes: usize,

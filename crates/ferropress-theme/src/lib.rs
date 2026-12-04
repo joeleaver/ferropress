@@ -17,13 +17,17 @@
 //! * **fuel**, MiniJinja's deterministic instruction budget, so a runaway loop fails the same
 //!   way every time ([`ThemeError::OutOfFuel`]);
 //! * **a wall-clock budget**, enforced by rendering on a worker thread ([`ThemeError::Timeout`]);
-//! * **an output cap**, enforced as the page is written ([`ThemeError::OutputTooLarge`]);
+//! * **an output cap**, enforced as the page is written ([`ThemeError::OutputTooLarge`]; see the
+//!   gap below for output captured inside the template);
 //!
 //! plus MiniJinja's recursion limit and unconditional HTML autoescape.
 //!
-//! One gap the sandbox cannot close from outside the engine: a single operator can allocate
-//! more than the output cap without writing it (`"x" * n`, or `s ~ s` doubled in a loop), and
-//! MiniJinja offers no hook to bound that. Fuel bounds how many such steps run, not their size.
+//! One gap the sandbox cannot close from outside the engine: memory a render builds without
+//! writing it to the page. A single operator can allocate past the output cap (`"x" * n`, or
+//! `s ~ s` doubled in a loop), and MiniJinja buffers captured output in its own string
+//! (`{% set x %}…{% endset %}`, `{% filter %}`, macro and `caller()` bodies), where neither the
+//! output cap nor a timed-out worker's stop applies. MiniJinja offers no hook to bound either;
+//! fuel bounds how many steps run, not how much they allocate.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -47,8 +51,8 @@ pub enum ThemeError {
     #[error("template error: {0}")]
     Template(#[from] minijinja::Error),
     /// The rendered page exceeded the sandbox output cap.
-    #[error("rendered output exceeded the {limit}-byte sandbox cap")]
-    OutputTooLarge { limit: usize },
+    #[error("rendering {template:?} exceeded its {limit}-byte output cap")]
+    OutputTooLarge { template: String, limit: usize },
     /// The render spent its whole [`SandboxLimits::fuel`] instruction budget.
     #[error("rendering {template:?} ran out of its {limit}-instruction fuel budget")]
     OutOfFuel { template: String, limit: u64 },
