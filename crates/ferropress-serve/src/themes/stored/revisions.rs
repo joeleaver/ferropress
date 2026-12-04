@@ -28,7 +28,7 @@ use crate::themes::files::ThemeFiles;
 /// The author can't be set by hand, so a revision can't name a person nobody checked for
 /// `ManageThemes`:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// use ferropress_core::actor::{Actor, Credential};
 /// use ferropress_core::value::ObjectId;
 /// use ferropress_serve::themes::stored::{RevisionMeta, Source};
