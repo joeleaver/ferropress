@@ -19,6 +19,8 @@ use crate::fields::str_field;
 pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<TermDetail, AdminError> {
     who.require(Capability::EditOwnContent)?;
 
+    // Only the existence check: an id that is no term (or another type's) is
+    // `NotFound` here. The fields come from the taxonomy snapshot below.
     state
         .store
         .get(&TypeName::from(TERM_TYPE), ObjectId(id))

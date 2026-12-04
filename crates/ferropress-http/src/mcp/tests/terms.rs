@@ -426,9 +426,22 @@ async fn bad_terms_are_refused_with_the_admins_reasons() {
 async fn list_terms_filters_and_bounds_like_the_tag_picker() {
     let (_dir, store, state) = site_with_taxonomies().await;
     let token = token_for(&store, "eve", "editor").await;
+    let mut ids = Vec::new();
     for name in ["Sea Glass", "Seaweed", "Sand"] {
-        term(&state, &token, json!({ "taxonomy": "tag", "name": name })).await;
+        ids.push(term(&state, &token, json!({ "taxonomy": "tag", "name": name })).await);
     }
+    ok(
+        &state,
+        &token,
+        "create_post",
+        json!({ "title": "Beachcombing", "status": "published", "terms": [ids[0]] }),
+    )
+    .await;
+
+    let counted = ok(&state, &token, "list_terms", json!({ "taxonomy": "tag" })).await;
+    assert_eq!(counted["terms"][0]["name"], "Sand");
+    assert_eq!(counted["terms"][1]["name"], "Sea Glass");
+    assert_eq!(counted["terms"][1]["count"], 1, "counts are on by default");
 
     let found = ok(
         &state,
@@ -445,4 +458,8 @@ async fn list_terms_filters_and_bounds_like_the_tag_picker() {
         .collect();
     assert_eq!(names, ["Sea Glass"]);
     assert_eq!(found["truncated"], true);
+    assert_eq!(
+        found["terms"][0]["count"], 0,
+        "counts: false skips counting"
+    );
 }

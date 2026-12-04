@@ -120,6 +120,8 @@ pub const ADMIN_PARITY: &[Entry] = &[
         NotYet("mcp-redirects"),
     ),
     e("GET", "/admin/api/taxonomies", Tools(&["list_taxonomies"])),
+    // get_term reads one row of this list by id alone (an agent holding a post's term
+    // id needn't know its taxonomy); the admin reads the same row from the list.
     e(
         "GET",
         "/admin/api/terms",
