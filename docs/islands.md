@@ -38,7 +38,14 @@ The islands take their look from your theme:
   mount into. The island sets its own size (`0.95rem`) and line height (`1.55`).
 - Muted text (dates, counts, labels), borders and the confirmation box's tint
   are mixed from that inherited text colour, so they read on light and dark
-  themes alike.
+  themes alike. Error messages are a red mixed a quarter of the way toward the
+  text colour: darker on a light page, lighter on a dark one.
+- With no `--fp-*` set, every island text meets WCAG AA (4.5:1) on core's
+  built-in theme and on a dark theme of comparable contrast. Muted text keeps
+  AA as long as your body text is about 9:1 or better against a light page
+  (7:1 against a dark one); if yours is lower, set `--fp-muted` (and
+  `--fp-danger`) yourself. The check is
+  `crates/ferropress-islands/src/styles/tests/contrast.rs`.
 - Links (comment authors, search results) are left to your theme's own `a`
   rules.
 - The heading is an `h2`, so your `h2` rules apply, with the island's size and
@@ -55,7 +62,7 @@ it, or on `:root`. Every one is optional.
 | Property             | Used for                                    | Default                               |
 |----------------------|---------------------------------------------|---------------------------------------|
 | `--fp-fg`            | the island's text colour                    | the inherited colour                  |
-| `--fp-muted`         | dates, counts, labels, status lines         | text colour at 62%                    |
+| `--fp-muted`         | dates, counts, labels, status lines         | text colour at 75%                    |
 | `--fp-border`        | input borders, reply rail, form divider     | text colour at 20% (inputs 28%)       |
 | `--fp-surface`       | input and textarea background               | `transparent`                         |
 | `--fp-surface-2`     | the "awaiting moderation" box background    | text colour at 6%                     |
@@ -63,7 +70,7 @@ it, or on `:root`. Every one is optional.
 | `--fp-on-accent`     | button text                                 | the inherited colour                  |
 | `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` at 85%; with no accent, the text colour at 8.5% |
 | `--fp-on-accent-hover` | button text on hover                      | `--fp-on-accent`                      |
-| `--fp-danger`        | error messages                              | `#d1453b`                             |
+| `--fp-danger`        | error messages                              | `#d1453b` mixed 75% with the text colour |
 | `--fp-radius`        | input, button and box corner radius         | `8px`                                 |
 
 Set `--fp-on-accent` whenever you set `--fp-accent`, so the button text keeps its

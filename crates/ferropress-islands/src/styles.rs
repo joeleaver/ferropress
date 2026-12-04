@@ -76,21 +76,21 @@ pub const ISLAND_CSS: &str = r#"
   line-height: 1.55;
 }
 .fp-h2 { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 16px; }
-.fp-count { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); font-weight: 400; font-size: 0.85rem; margin-left: 6px; }
-.fp-state { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); padding: 8px 0; }
-.fp-state.err { color: var(--fp-danger, #d1453b); }
+.fp-count { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); font-weight: 400; font-size: 0.85rem; margin-left: 6px; }
+.fp-state { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); padding: 8px 0; }
+.fp-state.err { color: var(--fp-danger, color-mix(in srgb, #d1453b 75%, currentColor)); }
 .fp-thread { display: grid; gap: 16px; }
 .fp-comment { display: grid; gap: 4px; }
 .fp-reply { margin-left: 6px; padding-left: 16px; border-left: 2px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
 .fp-comment-head { display: flex; align-items: baseline; gap: 8px; }
 .fp-author { font-weight: 600; }
-.fp-time { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); font-size: 0.8rem; }
+.fp-time { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); font-size: 0.8rem; }
 .fp-body { margin: 0; white-space: pre-wrap; }
 .fp-form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); display: grid; gap: 10px; }
 .fp-form-title { font-weight: 600; }
 .fp-row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
 .fp-field { display: grid; gap: 4px; }
-.fp-field label { font-size: 0.8rem; color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); }
+.fp-field label { font-size: 0.8rem; color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); }
 .fp-input, .fp-textarea {
   font: inherit; color: inherit; background: var(--fp-surface, transparent);
   border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 28%, transparent));
@@ -118,7 +118,7 @@ pub const ISLAND_CSS: &str = r#"
 .fp-results { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 14px; }
 .fp-result { display: grid; gap: 2px; }
 .fp-result a { font-weight: 600; }
-.fp-excerpt { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); font-size: 0.9rem; }
+.fp-excerpt { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); font-size: 0.9rem; }
 "#;
 
 #[cfg(test)]
