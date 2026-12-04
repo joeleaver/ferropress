@@ -314,6 +314,8 @@ dependencies = [
  "gloo-timers",
  "js-sys",
  "rinch",
+ "rinch-code-editor",
+ "rinch-code-editor-model",
  "rinch-core",
  "rinch-editor-core",
  "rinch-web",
@@ -1280,6 +1282,7 @@ dependencies = [
  "js-sys",
  "log",
  "parlance",
+ "rinch-clipboard",
  "rinch-components",
  "rinch-core",
  "rinch-macros",
@@ -1316,6 +1319,51 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "rinch-code-editor"
+version = "0.1.0"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+dependencies = [
+ "rinch",
+ "rinch-code-editor-model",
+ "web-time",
+]
+
+[[package]]
+name = "rinch-code-editor-buffer"
+version = "0.1.0"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+dependencies = [
+ "ropey",
+]
+
+[[package]]
+name = "rinch-code-editor-model"
+version = "0.1.0"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+dependencies = [
+ "rinch-code-editor-buffer",
+ "rinch-code-editor-syntax",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "rinch-code-editor-syntax"
+version = "0.1.0"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+dependencies = [
+ "rinch-code-editor-buffer",
+ "ropey",
+ "streaming-iterator",
+ "tree-sitter",
+ "tree-sitter-css",
+ "tree-sitter-html",
+ "tree-sitter-javascript",
+ "tree-sitter-json",
+ "tree-sitter-toml-ng",
 ]
 
 [[package]]
@@ -1461,6 +1509,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ropey"
+version = "1.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93411e420bcd1a75ddd1dc3caf18c23155eda2c090631a85af21ba19e97093b5"
+dependencies = [
+ "smallvec",
+ "str_indices",
+]
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1580,6 +1638,7 @@ version = "1.0.150"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8014e44b4736ed0538adeecded0fce2a272f22dc9578a7eb6b2d9993c74cfb9"
 dependencies = [
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -1648,6 +1707,18 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "str_indices"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d08889ec5408683408db66ad89e0e1f93dff55c73a4ccc71c427d5b277ee47e6"
+
+[[package]]
+name = "streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
 
 [[package]]
 name = "string_cache"
@@ -1877,6 +1948,70 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter"
+version = "0.27.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37b2bed8f39a73439f3b0b7ed8f452be5d2911b5e9da69d352ef113bb7448fb8"
+dependencies = [
+ "cc",
+ "regex",
+ "serde_json",
+ "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-css"
+version = "0.25.0"
+source = "git+https://github.com/joeleaver/tree-sitter-css?rev=622706390be8facd7c162c4394ee87eeb9dba415#622706390be8facd7c162c4394ee87eeb9dba415"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-html"
+version = "0.23.2"
+source = "git+https://github.com/joeleaver/tree-sitter-html?rev=da445bd4edd171f68e31842002d95bd67fa88ab9#da445bd4edd171f68e31842002d95bd67fa88ab9"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-javascript"
+version = "0.25.0"
+source = "git+https://github.com/joeleaver/tree-sitter-javascript?rev=b859e7b8f8e0ba3be8b54c1e0166116b88322d66#b859e7b8f8e0ba3be8b54c1e0166116b88322d66"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-json"
+version = "0.24.8"
+source = "git+https://github.com/joeleaver/tree-sitter-json?rev=6616472c0ba62b61a3bae4bac30ef52f2d6c2538#6616472c0ba62b61a3bae4bac30ef52f2d6c2538"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-language"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
+
+[[package]]
+name = "tree-sitter-toml-ng"
+version = "0.7.0"
+source = "git+https://github.com/joeleaver/tree-sitter-toml?rev=842db870bd9b2f61293bc21dac3c48d100cd5b43#842db870bd9b2f61293bc21dac3c48d100cd5b43"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree_magic_mini"
 version = "3.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1898,6 +2033,12 @@ name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "untrusted"
