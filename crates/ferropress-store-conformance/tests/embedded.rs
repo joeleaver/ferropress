@@ -68,6 +68,7 @@ macro_rules! all_shared_cases {
             bootstrap::emptied_store_bootstraps_a_new_username,
             publish::backfill_dates_only_undated_published_rows,
             redirects::backfill_rewrites_decoded_redirect_rows_once,
+            redirects::backfill_moves_a_row_waiting_on_another_old_row,
             links::to_many_links_and_traversal,
             links::to_one_link_and_missing_source,
             links::same_target_relations_link_by_field,

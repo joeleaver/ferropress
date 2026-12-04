@@ -18,7 +18,7 @@
 
 use crate::error::{CoreError, Result};
 use crate::store::RhypeStore;
-use crate::value::{FieldMap, Object, TypeName, Value};
+use crate::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use super::{Destination, normalize_path, path_from_decoded};
 
@@ -89,8 +89,10 @@ pub struct PathBackfill {
     /// Rows rewritten in the escaped form.
     pub updated: usize,
     /// Rows left as they were because another row already has their source in the escaped
-    /// form (two rows for one path, which only a write around the API can make). They are
-    /// still read correctly.
+    /// form: two rows for one path, which only a write around the API can make. A row whose
+    /// escaped source is merely the old text of another row still in the decoded form is not
+    /// counted here; it is retried once that row has moved. Clashed rows are still read
+    /// correctly.
     pub clashed: usize,
 }
 
@@ -99,22 +101,41 @@ pub struct PathBackfill {
 /// short leaves every row in one form or the other, never between, and a second run touches
 /// only the rows the first didn't reach. A row whose paths read the same in both forms is
 /// rewritten too (only its field changes), so after one run every row says its form.
+///
+/// A row's escaped source can be, as text, the decoded source of another old row: `/a%41`
+/// (typed `/a%2541`) escapes to `/a%2541`, which is what the row typed `/a%252541` holds
+/// until it moves. The unique index on `from_path` refuses the first write while the other
+/// row is unmoved, so refused rows are retried after each pass that moved something.
+/// Escaping only ever lengthens a path, so these waits never form a cycle; whatever is
+/// still refused once a pass moves nothing is a real duplicate, counted as clashed.
 pub async fn backfill_escaped_paths(store: &dyn RhypeStore) -> Result<PathBackfill> {
     let type_name = TypeName::from(crate::REDIRECT_TYPE);
-    let mut report = PathBackfill::default();
-    for row in store.scan(&type_name).await? {
-        if is_escaped(&row) {
-            continue;
+    let mut pending: Vec<(ObjectId, StoredPaths)> = store
+        .scan(&type_name)
+        .await?
+        .into_iter()
+        .filter(|row| !is_escaped(row))
+        .filter_map(|row| StoredPaths::of_row(&row).map(|paths| (row.id, paths)))
+        .collect();
+    let mut report = PathBackfill {
+        scanned: pending.len(),
+        ..PathBackfill::default()
+    };
+    while !pending.is_empty() {
+        let attempted = pending.len();
+        let mut refused = Vec::new();
+        for (id, paths) in pending {
+            match store.update(&type_name, id, paths.fields()).await {
+                Ok(()) => report.updated += 1,
+                Err(CoreError::UniqueViolation { .. }) => refused.push((id, paths)),
+                Err(other) => return Err(other),
+            }
         }
-        let Some(paths) = StoredPaths::of_row(&row) else {
-            continue;
-        };
-        report.scanned += 1;
-        match store.update(&type_name, row.id, paths.fields()).await {
-            Ok(()) => report.updated += 1,
-            Err(CoreError::UniqueViolation { .. }) => report.clashed += 1,
-            Err(other) => return Err(other),
+        if refused.len() == attempted {
+            report.clashed = refused.len();
+            break;
         }
+        pending = refused;
     }
     Ok(report)
 }

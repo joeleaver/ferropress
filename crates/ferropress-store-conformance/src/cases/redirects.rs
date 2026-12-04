@@ -2,7 +2,8 @@
 //! `Redirect` row stored before the escaped path form (decoded paths, no `escaped_paths`) is
 //! rewritten in that form with the field set, once; a row already in it is never touched; and
 //! a row whose escaped source another row already has (a `from_path` `@unique` clash) is left
-//! as it was and counted, not an error.
+//! as it was and counted, not an error, while one that only waits on another old row moving
+//! is moved after it.
 
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::redirects::{ESCAPED_PATHS_FIELD, StoredPaths, backfill_escaped_paths};
@@ -78,4 +79,25 @@ pub async fn backfill_rewrites_decoded_redirect_rows_once(store: &dyn RhypeStore
     let again = backfill_escaped_paths(store).await.expect("backfill");
     assert_eq!((again.scanned, again.updated, again.clashed), (1, 0, 1));
     assert_eq!(stored(store, literal).await.0, "/a%2541");
+}
+
+/// A row whose escaped source is, as text, another old row's decoded source waits for that
+/// row to move instead of being reported as a clash. Both are created so the waiting row
+/// comes first in the scan, then whichever order the store scans in, both end up moved.
+pub async fn backfill_moves_a_row_waiting_on_another_old_row(store: &dyn RhypeStore) {
+    // Typed `/d%2541`, stored decoded as `/d%41`; it escapes to `/d%2541`.
+    let waiting = redirect(store, "/d%41", "/new", false).await;
+    // Typed `/d%252541`, stored decoded as `/d%2541`: the text the first row needs.
+    let holding = redirect(store, "/d%2541", "/newer", false).await;
+
+    let report = backfill_escaped_paths(store).await.expect("backfill");
+    assert_eq!((report.scanned, report.updated, report.clashed), (2, 2, 0));
+    assert_eq!(
+        stored(store, waiting).await,
+        ("/d%2541".to_owned(), "/new".to_owned(), Some(true))
+    );
+    assert_eq!(
+        stored(store, holding).await,
+        ("/d%252541".to_owned(), "/newer".to_owned(), Some(true))
+    );
 }
