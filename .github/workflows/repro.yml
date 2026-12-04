@@ -1,0 +1,50 @@
+# Ferropress release reproducibility, nightly. `xtask dist-repro-check` builds the
+# release archive twice, the second time in a copy of the checkout at another path
+# with another CARGO_HOME, toolchain path, HOME and target dir, and fails unless the
+# two archives are byte-identical (docs/releases.md, "Reproducible builds").
+#
+# A release runs the same check before it publishes (release.yml's `build`), but
+# releases are rare. A dependency bump, or a new stable Rust, that leaks a build
+# path into the output would otherwise go unseen until a release failed. Run every
+# night on `main` (the default branch, which is what `schedule` runs on), it is
+# caught within a day. It is too slow (two cold release builds) to gate every PR.
+# Run it by hand on any branch with `gh workflow run repro.yml --ref <branch>`.
+#
+# The job runs in the release's container, so it checks what a release would build.
+# It reads and writes no cache: the second build must be cold, and caches of two
+# release builds would evict ci.yml's (GitHub keeps 10 GB per repo; see ci.yml).
+name: repro
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repro-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  dist-repro:
+    runs-on: ubuntu-latest
+    container: rust:1-bookworm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # The wasm-bindgen CLI must equal every wasm crate's locked wasm-bindgen
+      # (`xtask wasm-bindgen-version-lint` checks this pin too).
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: wasm-bindgen@0.2.126
+      - name: Build the release archive twice and compare
+        run: |
+          # The archive's file times come from the commit (git log).
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check

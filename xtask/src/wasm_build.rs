@@ -1,7 +1,12 @@
 //! The wasm builds: the public-site islands bundle, the admin SPA bundle and the
-//! reference plugins. Each one compiles an EXCLUDED crate (own manifest, own
-//! `Cargo.lock`, own `target/`) for `wasm32-unknown-unknown` in release mode and
-//! assembles its output into a `dist/` dir that the server is pointed at.
+//! reference plugins. Each one compiles a crate EXCLUDED from the host workspace
+//! (built in its own workspace, with that workspace's `Cargo.lock` and `target/`:
+//! the crate itself for the islands and each plugin, `crates/Cargo.toml` for the
+//! admin) for `wasm32-unknown-unknown` in release mode and assembles its output
+//! into a `dist/` dir that the server is pointed at.
+//!
+//! Each compile remaps machine-specific paths ([`path_remap`]), so the output does
+//! not depend on where the checkout, `CARGO_HOME` or the target dir live.
 //!
 //! Every `dist/` is emptied before it is written, so it holds exactly this
 //! build's output: a file left over from an earlier build (a renamed bundle, a
@@ -12,66 +17,71 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::cargo_env::CargoEnv;
+use crate::path_remap;
 use crate::{cargo_meta, repo_root};
 
 /// One wasm-bindgen bundle: an excluded `cdylib` crate and the name its JS and
 /// `_bg.wasm` are emitted under.
-struct Bundle {
+pub struct Bundle {
     /// The crate's dir, relative to the repo root (`crates/ferropress-islands`).
-    crate_dir: &'static str,
+    pub crate_dir: &'static str,
     /// The cargo package / wasm-bindgen `--out-name` (`ferropress_islands`).
     out_name: &'static str,
 }
 
-const ISLANDS: Bundle = Bundle {
+pub const ISLANDS: Bundle = Bundle {
     crate_dir: "crates/ferropress-islands",
     out_name: "ferropress_islands",
 };
 
-const ADMIN: Bundle = Bundle {
+pub const ADMIN: Bundle = Bundle {
     crate_dir: "crates/ferropress-admin",
     out_name: "ferropress_admin",
 };
 
-/// The islands bundle's output dir (served at `/_fp/islands`).
-pub fn islands_dist() -> Result<PathBuf> {
-    Ok(repo_root()?.join(ISLANDS.crate_dir).join("dist"))
+impl Bundle {
+    /// The files wasm-bindgen emits into the bundle's `dist/`.
+    pub fn files(&self) -> [String; 2] {
+        [
+            format!("{}.js", self.out_name),
+            format!("{}_bg.wasm", self.out_name),
+        ]
+    }
 }
 
-/// The admin bundle's output dir (served at `/_fp/admin`).
-pub fn admin_dist() -> Result<PathBuf> {
-    Ok(repo_root()?.join(ADMIN.crate_dir).join("dist"))
-}
-
-/// The reference plugins' output dir (loaded via `--plugins-dir`).
-pub fn plugins_dist() -> Result<PathBuf> {
-    Ok(repo_root()?.join("plugins/dist"))
-}
-
-/// Build the public-site wasm islands bundle into `crates/ferropress-islands/dist/`.
+/// Build the public-site wasm islands bundle into `crates/ferropress-islands/dist/`
+/// (served at `/_fp/islands`).
 pub fn build_islands() -> Result<()> {
-    build_bundle(&ISLANDS)
+    build_bundle(&repo_root()?, &ISLANDS, &CargoEnv::default()).map(drop)
 }
 
 /// Build the admin SPA wasm bundle into `crates/ferropress-admin/dist/`. The
 /// server serves it at `/_fp/admin` and the shell boots `ferropress_admin.js` /
 /// `ferropress_admin_bg.wasm`.
 pub fn build_admin() -> Result<()> {
-    build_bundle(&ADMIN)
+    build_bundle(&repo_root()?, &ADMIN, &CargoEnv::default()).map(drop)
 }
 
-/// Compile `bundle`'s `cdylib` for `wasm32-unknown-unknown` (release, `--locked`),
-/// then run `wasm-bindgen --target web` to emit the JS + `_bg.wasm` into its
-/// `dist/`.
+/// Build the reference plugins into `plugins/dist/` (loaded via `--plugins-dir`).
+pub fn build_plugins() -> Result<()> {
+    build_plugins_in(&repo_root()?, &CargoEnv::default()).map(drop)
+}
+
+/// Compile `bundle`'s `cdylib` in the checkout at `root` for
+/// `wasm32-unknown-unknown` (release, `--locked`), then run `wasm-bindgen --target
+/// web` to emit the JS + `_bg.wasm` into its `dist/`, which is returned. `root` is
+/// the repo root, except for the reproducibility check, which also builds a copy of
+/// the checkout made elsewhere, with `env` moving `CARGO_HOME` and the target dir
+/// (see [`crate::dist_repro`]).
 ///
 /// The `wasm-bindgen` CLI must match the crate's locked `wasm-bindgen` exactly; a
 /// mismatch produces a clear error from the tool. The repo-wide version is
 /// enforced by `xtask wasm-bindgen-version-lint`; install the matching CLI with
 /// `cargo install wasm-bindgen-cli --version <that version>`.
-fn build_bundle(bundle: &Bundle) -> Result<()> {
-    let root = repo_root()?;
+pub fn build_bundle(root: &Path, bundle: &Bundle, env: &CargoEnv) -> Result<PathBuf> {
     let crate_dir = root.join(bundle.crate_dir);
-    let wasm = cargo_build_wasm(&crate_dir.join("Cargo.toml"), bundle.crate_dir)?;
+    let wasm = cargo_build_wasm(root, &crate_dir.join("Cargo.toml"), bundle.crate_dir, env)?;
     let dist = crate_dir.join("dist");
     reset_dir(&dist)?;
     let status = Command::new("wasm-bindgen")
@@ -93,23 +103,25 @@ fn build_bundle(bundle: &Bundle) -> Result<()> {
     }
 
     println!("build {}: OK -> {}", bundle.crate_dir, dist.display());
-    Ok(())
+    Ok(dist)
 }
 
-/// Build every reference plugin under `plugins/` to `wasm32-unknown-unknown`
-/// (release) and assemble its loadable bundle — `plugin.toml` + the produced wasm
-/// — into `plugins/dist/<name>/`, which the server loads via `--plugins-dir`.
+/// Build every reference plugin under `root`'s `plugins/` to
+/// `wasm32-unknown-unknown` (release) with `env`'s overrides, and assemble its
+/// loadable bundle — `plugin.toml` + the produced wasm — into
+/// `plugins/dist/<name>/`, which the server loads via `--plugins-dir`. Returns that
+/// `plugins/dist/`.
 ///
 /// A plugin dir qualifies if it has BOTH a `Cargo.toml` and a `plugin.toml`
 /// (the `dist` dir itself is skipped). Extism loads raw wasm, so there is no
 /// wasm-bindgen step. Plugins are built in name order, so output is stable.
-pub fn build_plugins() -> Result<()> {
-    let plugins_dir = repo_root()?.join("plugins");
-    let dist = plugins_dist()?;
+pub fn build_plugins_in(root: &Path, env: &CargoEnv) -> Result<PathBuf> {
+    let plugins_dir = root.join("plugins");
+    let dist = plugins_dir.join("dist");
 
     if !plugins_dir.is_dir() {
         println!("build-plugins: no plugins/ dir; nothing to build");
-        return Ok(());
+        return Ok(dist);
     }
 
     let mut dirs = Vec::new();
@@ -134,7 +146,12 @@ pub fn build_plugins() -> Result<()> {
             .into_owned();
 
         // 1. Compile to wasm32 (release).
-        let wasm = cargo_build_wasm(&dir.join("Cargo.toml"), &format!("plugin {name}"))?;
+        let wasm = cargo_build_wasm(
+            root,
+            &dir.join("Cargo.toml"),
+            &format!("plugin {name}"),
+            env,
+        )?;
 
         // 2. Assemble plugins/dist/<name>/{plugin.toml, <wasm>}.
         let out = dist.join(&name);
@@ -153,20 +170,26 @@ pub fn build_plugins() -> Result<()> {
         dirs.len(),
         dist.display()
     );
-    Ok(())
+    Ok(dist)
 }
 
 /// `cargo build --release --locked --target wasm32-unknown-unknown` for one
-/// excluded crate, returning the path of the `cdylib` it produced. `--locked`:
+/// excluded crate of the checkout at `root`, with `env`'s overrides and the path
+/// remapping, returning the path of the `cdylib` it produced. `--locked`:
 /// each of these crates commits its `Cargo.lock`, and a build that would change
 /// it is a drift to fix, not to paper over.
 ///
-/// Each excluded crate is its own workspace with its OWN target dir, unless
+/// Cargo runs in `root`, as it does for the server, so the same cargo config files
+/// apply to every build of the archive, wherever xtask was started from.
+///
+/// Each excluded crate builds into its workspace's OWN target dir, unless
 /// `CARGO_TARGET_DIR` (or `build.target-dir`) points them all at one; cargo
 /// metadata says which.
-fn cargo_build_wasm(manifest: &Path, what: &str) -> Result<PathBuf> {
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let status = Command::new(&cargo)
+fn cargo_build_wasm(root: &Path, manifest: &Path, what: &str, env: &CargoEnv) -> Result<PathBuf> {
+    let meta = cargo_meta::read_with(manifest, env, root)?;
+    let mut command = env.cargo(root);
+    path_remap::apply(&mut command, env, root, &meta)?;
+    let status = command
         .args(["build", "--release", "--locked"])
         .args(["--target", "wasm32-unknown-unknown", "--manifest-path"])
         .arg(manifest)
@@ -175,7 +198,7 @@ fn cargo_build_wasm(manifest: &Path, what: &str) -> Result<PathBuf> {
     if !status.success() {
         bail!("{what}: wasm build failed");
     }
-    let wasm = cargo_meta::read(manifest)?
+    let wasm = meta
         .target_directory
         .join("wasm32-unknown-unknown/release")
         .join(cdylib_file_name(manifest)?);

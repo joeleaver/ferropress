@@ -1,8 +1,8 @@
 //! `wasm-bindgen-version-lint` — one `wasm-bindgen` version, everywhere.
 //!
 //! The `wasm-bindgen` CLI must match the crate's `wasm-bindgen` version exactly, and
-//! Ferropress has several separate lockfiles (the host workspace, the excluded
-//! `ferropress-islands` / `ferropress-admin` / `ferropress-editor-bridge` crates). If
+//! Ferropress has several separate lockfiles (the host workspace, the islands crate,
+//! the admin wasm workspace, the plugins). If
 //! they drift apart a consumer building both wasm bundles needs two CLI installs. This
 //! lint fails unless every tracked `Cargo.lock` that locks `wasm-bindgen` agrees on one
 //! version (and holds only one), and every CLI pin in every tracked GitHub workflow is

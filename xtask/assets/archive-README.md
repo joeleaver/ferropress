@@ -12,6 +12,7 @@ reference plugins it serves. Nothing here needs compiling.
 | `admin/`             | admin SPA bundle (`/_fp/admin`)              | `--admin-dir` / `FERROPRESS_ADMIN_DIR`     |
 | `plugins/<name>/`    | reference plugins (`plugin.toml` + wasm)     | `--plugins-dir` / `FERROPRESS_PLUGINS_DIR` |
 | `LICENSE-MIT`, `LICENSE-APACHE` | the licenses (MIT OR Apache-2.0)  | —                                        |
+| `toolchain.txt`      | the Rust, C and wasm-bindgen versions that built this archive | —           |
 
 The defaults of those three settings are paths inside a source checkout, so set
 them when running from this archive.

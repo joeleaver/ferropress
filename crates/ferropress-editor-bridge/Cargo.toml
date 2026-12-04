@@ -8,9 +8,11 @@
 # (rinch-editor-core's Markdown I/O), which is how MCP agents read and write bodies:
 # one dialect for the editor and for agents.
 #
-# A workspace member: `rinch-editor-core` is pure Rust and wasm-clean (no rinch-dom /
-# winit / web_sys / parley / automerge). The excluded admin SPA path-deps this crate
-# too, so it must stay wasm-clean; the admin doesn't enable `markdown`.
+# A member of the root (host) workspace: the server uses it for MCP's Markdown, and
+# `rinch-editor-core` is pure Rust and wasm-clean (no rinch-dom / winit / web_sys /
+# parley / automerge). The admin SPA's wasm workspace (`crates/Cargo.toml`) path-deps
+# this crate and lists it in its `exclude`, as it does ferropress-core, so the crate
+# stays wasm-clean; the admin doesn't enable `markdown`.
 #
 # rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev in the root
 # [workspace.dependencies], never a path dep. That rev MUST match

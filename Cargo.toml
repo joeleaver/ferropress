@@ -10,11 +10,15 @@
 # tree (they share version 0.1.0 in one repo — mixing revs is unsupported).
 #
 # rinch crates are chosen on merit, like any other upstream: pinned by exact git
-# rev, and the SAME rev everywhere — here and in the excluded wasm32 cdylibs
+# rev, and the SAME rev everywhere — here and in the excluded wasm32 crates
 # (`crates/ferropress-islands`, `crates/ferropress-admin`,
-# `crates/ferropress-form-view`), which live outside the workspace with their own
-# Cargo.lock. Today the server uses `rinch-editor-core` (the editor's document model
-# and Markdown I/O) through `crates/ferropress-editor-bridge`, for MCP's Markdown.
+# `crates/ferropress-form-view`), which live outside this workspace. The islands
+# crate has its own Cargo.lock; the admin SPA and its form renderer form a second
+# workspace, `crates/Cargo.toml`, with one Cargo.lock (see there for why it is rooted
+# at `crates/`). Today the server uses `rinch-editor-core` (the editor's document
+# model and Markdown I/O) through `crates/ferropress-editor-bridge`, for MCP's
+# Markdown; the bridge is a member of THIS workspace, and the admin workspace
+# path-deps it (and lists it in its own `exclude`), as it does ferropress-core.
 
 # Dependency-graph invariant (enforced by xtask + CI): rhypedb appears ONLY on
 # ferropress-store-embedded (engine/subscribe), ferropress-store-remote
@@ -34,7 +38,8 @@ members = ["crates/*"]
 #     for wasm via `cargo xtask build-islands`.
 #   * crates/ferropress-admin — the admin SPA: a wasm32-only `cdylib` depending on
 #     rinch-web (browser/web_sys only), same posture as ferropress-islands. Built
-#     for wasm via `cargo xtask build-admin`; served at `/_fp/admin`.
+#     for wasm via `cargo xtask build-admin`; served at `/_fp/admin`. It and
+#     form-view are the members of the admin wasm workspace (`crates/Cargo.toml`).
 #   * plugins/ — reference WASM plugins (Extism PDK, wasm32 `cdylib`s). Built via
 #     `cargo xtask build-plugins`; loaded at runtime by ferropress-plugin-host.
 exclude = [
@@ -46,6 +51,9 @@ exclude = [
     #     wasm with the admin; a wasm-consumed library path-dep'd by ferropress-admin.
     "crates/ferropress-form-view",
     "plugins",
+    # The admin wasm workspace's target dir (`crates/Cargo.toml` is its root), which
+    # the `crates/*` member glob would otherwise take for a crate.
+    "crates/target",
 ]
 
 [workspace.package]
@@ -230,3 +238,14 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# Cross-crate (thin) LTO, so that the release server binary does not depend on where
+# CARGO_HOME is. A dependency (witx, through extism and wiggle) builds a path with
+# `env!("CARGO_MANIFEST_DIR")` in a function the server never calls. Without LTO,
+# the linker drops that function but keeps its exception-handling table (rustc does
+# not tie the table's section to the function's), and the table's offsets depend on
+# the path's length. LTO removes dead functions before any code or table is
+# generated for them. `xtask dist-repro-check` proves the result; docs/releases.md
+# has the measurements behind choosing thin over fat LTO.
+[profile.release]
+lto = "thin"

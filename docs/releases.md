@@ -39,10 +39,172 @@ ferropress-<version>-x86_64-linux/
 │   └── <name>/              plugin.toml + its wasm (e.g. wiki/ferropress_plugin_wiki.wasm)
 ├── LICENSE-MIT
 ├── LICENSE-APACHE
-└── README.md
+├── README.md
+└── toolchain.txt            the toolchain that built it (see below)
 ```
 
 `xtask/src/release.rs` builds this layout, and `.github/scripts/verify-release-archive.sh` checks it.
+
+## Reproducible builds
+
+The archive for one commit is byte-identical wherever it is built, on the same
+toolchain: in another checkout path, with another `CARGO_HOME`, another copy of
+the Rust toolchain, another `HOME` and other cargo target and build dirs. That
+holds for everything in it: the server binary, both wasm bundles and the plugins.
+Its file times come from the commit (or `SOURCE_DATE_EPOCH`), and its file modes
+and ordering are fixed.
+
+### The toolchain
+
+"The same toolchain" is more than Rust. aws-lc, which the server links, is C,
+compiled by the system C compiler, and the server binary is linked by the system
+linker against the system C library's startup files. So the toolchain is: rustc
+and cargo, the `wasm-bindgen` CLI, the C and C++ compilers, the linker, and the C
+library. Each archive records the version of every one of them in `toolchain.txt`,
+and the release workflow prints it in its log. To rebuild a release byte for byte,
+use those versions.
+
+Where they come from in a release: the Rust toolchain is the `stable` that
+`rust-toolchain.toml` names, as of the day the release is built (rustup installs it
+in the container); the `wasm-bindgen` CLI is pinned in the workflows; and the C
+compiler, linker and C library are Debian bookworm's, from the `rust:1-bookworm`
+container image.
+
+Neither the image nor the Rust version is pinned further. Pinning the image by
+digest, or `rust-toolchain.toml` to a version, would keep releases on a compiler
+that only goes forward when someone bumps it, and the repository has no automated
+bumping for either. The project tracks stable on purpose (the comment in
+`rust-toolchain.toml` says when it would pin). What the guarantee needs is that a
+build can be repeated, and `toolchain.txt` names what to repeat it with. Within
+bookworm the C toolchain stays on the same upstream versions (Debian stable takes
+only fixes, as new Debian revisions, which `toolchain.txt` names too), and the
+nightly check below runs on the same moving image and stable, so a toolchain
+update that broke reproducibility shows within a day.
+
+### How the build keeps the machine out of its output
+
+- **Machine paths.** rustc writes source paths into its output (every panic
+  location), absolute ones for registry and git dependencies. Every build `dist`
+  runs therefore remaps `CARGO_HOME`, the checkout, and the cargo target and build
+  dirs to fixed placeholders (`/cargo-home`, `/checkout`, and `/cargo-target` for
+  both dirs) with `--remap-path-prefix`. The standard library's paths are already
+  `/rustc/<commit hash>/...`. The flags are passed as `CARGO_ENCODED_RUSTFLAGS`,
+  after any rustflags set in `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`; rustflags
+  from a cargo config file do not apply to these builds. C code that build scripts
+  compile (aws-lc) gets the same maps as `-ffile-prefix-map` in `CFLAGS` and
+  `CXXFLAGS`. `xtask/src/path_remap.rs` has the details.
+- **Paths a dependency bakes in itself.** A path from `env!("CARGO_MANIFEST_DIR")`
+  is not one rustc remaps. One dependency of the plugin host, `witx` (through
+  extism and wiggle), has one, in a function the server never calls. Without LTO
+  the linker drops that function but keeps its exception-handling table (rustc
+  does not tie the table's section to the function's), and the table's offsets
+  depend on the length of the path, so the server binary depended on where
+  `CARGO_HOME` was. The release profile therefore builds with cross-crate thin
+  LTO (root `Cargo.toml`, `[profile.release]`), which removes dead functions
+  before any code is generated for them. Measured on one cold release build of
+  the server (on a busy 24-core machine, so the times are rough): without LTO
+  161 s and 55,355,880 bytes; thin LTO 141 s and 55,744,104 bytes; fat LTO 344 s
+  and 42,907,192 bytes. Both kinds of LTO remove the bytes; thin costs no build
+  time, which matters as a release builds the archive twice.
+- **C compiler caches.** A compiler cache installed as shims (kache, ccache, ...:
+  a `cc`, `gcc` and so on early on `PATH` that are the cache's own binary)
+  rewrites source paths for the C compiler again: with kache's, aws-lc's
+  `__FILE__` becomes `/kache/cc-root/...`. Every build `dist` runs therefore sets
+  the host's C and C++ compilers (`CC_<host>` and `CXX_<host>`, in the `cc`
+  crate's form with underscores, such as `CC_x86_64_unknown_linux_gnu`) and the
+  host linker (`CARGO_TARGET_<HOST>_LINKER`) to the first `cc` and `c++` on `PATH`
+  that are not a cache, as the release container (which has none) runs. They name
+  the host only, so C code compiled for wasm32 is never handed the host's
+  compiler. `PATH` itself is
+  not changed. A shim is recognized by name once symlinks are resolved, or as a
+  hard link to or a copy of a cache binary that is on `PATH`; a copy of a cache
+  whose own binary is nowhere on `PATH` is not (`xtask/src/compiler_cache.rs`).
+  A host compiler you set in any variable the `cc` crate reads for the host
+  (`CC_<host>` with hyphens or underscores, `HOST_CC`, `CC`, and the same for
+  `CXX`), and a linker you set in `CARGO_TARGET_<HOST>_LINKER`, are used as they
+  are. A `target.<host>.linker` in a cargo config file is overridden: the
+  variable `dist` sets takes precedence over config files, just as the rustflags
+  it sets replace `build.rustflags`. A release is built in a container with no
+  cargo config, and `toolchain.txt` names the C compiler's linker; to link a
+  `dist` build with another linker, set the variable. A rustc wrapper
+  (`RUSTC_WRAPPER`) is kept: it does not change rustc's output, which the check
+  below proves by building its second copy without one.
+- **The checkout's location.** The admin SPA is built in its own workspace,
+  `crates/Cargo.toml`, rooted at `crates/` so that every local crate it compiles
+  is inside that workspace (the comment there says why that matters).
+
+### The check
+
+`cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check` runs `dist` in
+the checkout, then again in a copy of the checkout at another path, and fails
+unless the two archives are byte-identical. If they differ, it names each file in
+them that does. The second build also runs with:
+
+- a new, empty `CARGO_HOME` (only the cargo config files are copied in), so every
+  dependency is downloaded again and really sits at another path;
+- a copy of the Rust toolchain at another path, run directly, with an empty
+  `RUSTUP_HOME`, so the standard library's source paths move too;
+- a new, empty `HOME` and `TMPDIR`;
+- its own target and build dirs, and no rustc wrapper.
+
+It cannot move the C compiler, linker, C library or `wasm-bindgen`, which both
+builds run from where they are installed. Their install paths are fixed by the
+container a release is built in, and none of them writes its own path into what
+it builds; a dependency that baked one in would not be caught.
+
+With `--out DIR` it writes the first build's archive and checksums to `DIR`, and
+removes them again if the check fails in any way, a build error as much as a
+mismatch. The release workflow publishes that
+archive, so the bytes released are the bytes proven reproducible.
+
+It runs in two places, as it takes two cold release builds (too slow to gate
+every pull request):
+
+- **Every release** (`release.yml`, the `build` job), which publishes only if it
+  passes.
+- **Every night on `main`** (`repro.yml`, also runnable by hand on any branch with
+  `gh workflow run repro.yml --ref <branch>`), so a dependency bump or a new
+  stable Rust that leaks a path is caught within a day, not at the next release.
+  GitHub mails a failed scheduled run to whoever last changed the workflow's
+  schedule.
+
+Neither reads or writes a build cache: the second build must be cold, and two
+release builds' caches would evict `ci.yml`'s (GitHub keeps 10 GB per
+repository). On every pull request, `ci.yml` runs xtask's unit tests, which build
+a tiny crate twice the same way and check that a path the remapping covers
+leaves no trace while a leaked one (`env!("CARGO_MANIFEST_DIR")`) fails the
+comparison.
+
+### `dist` and `cargo build --release` do not share a build
+
+Because `dist` passes the remapping flags, cargo treats its server build and a
+plain `cargo build --release` as different builds: each compiles everything once,
+and the two sets of artifacts are then cached side by side in `target/`, so
+switching between them does not rebuild either. `target/release/ferropress-server`
+is whichever ran last. Sharing one build would need the remapping in a form cargo
+applies to every build, which is `-Ztrim-paths`, not stable yet; a fixed cargo
+config can't carry it, as the paths it maps differ per machine.
+
+### Two lockfiles
+
+The host workspace (`Cargo.lock`) and the admin workspace (`crates/Cargo.lock`)
+are resolved separately, and both compile `ferropress-core`,
+`ferropress-editor-bridge` and `ferropress-render-form`. So a crate the two share (serde, serde_json, ...) can be
+locked at one version for the server and another for the admin bundle. Each
+build is still reproducible, as each uses its own lockfile with `--locked`. What
+it means:
+
+- The server and the admin only exchange JSON over HTTP, so no type or layout
+  crosses between the two builds, and a version difference cannot break linking.
+- It can change behavior: the same `ferropress-core` code running in the admin
+  runs against the admin's versions, which the host workspace's tests do not
+  cover. A fix in a shared dependency reaches only the side whose lockfile has it.
+- So when you update a shared dependency, update it in both lockfiles
+  (`cargo update -p <crate>` and
+  `cargo update --manifest-path crates/Cargo.toml -p <crate>`). Two things are
+  checked to match: `wasm-bindgen` (`xtask wasm-bindgen-version-lint`) and the
+  rinch commit (`xtask dep-graph`), since the admin hands the bridge's `DocNode`
+  to its own `rinch-editor-core`.
 
 ## Runtime requirements
 
@@ -182,9 +344,11 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
    - **`ci`:** the whole CI workflow (`ci.yml`, called with `workflow_call`)
      passes on the tagged commit: lints, clippy, the test suite, the remote
      conformance suite and the wasm crates.
-   - **`build`:** `cargo run --manifest-path xtask/Cargo.toml -- dist` builds the
-     archive and its checksums in a `rust:1-bookworm` container, and checks the
-     binary needs no glibc newer than the 2.34 documented above.
+   - **`build`:** `cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check
+     --out release-assets` builds the archive and its checksums in a
+     `rust:1-bookworm` container, builds it again elsewhere and requires the two to
+     be byte-identical (see "The check" above), and checks the binary needs no
+     glibc newer than the 2.34 documented above.
    - **`verify`:** the archive passes its checksums, layout check,
      `--version` and a `serve` smoke test (bundles served byte for byte, every
      plugin loaded) on a stock `debian:bookworm-slim`.

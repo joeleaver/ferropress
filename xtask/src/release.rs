@@ -12,18 +12,23 @@
 //!   admin/                   admin SPA bundle             (--admin-dir)
 //!   plugins/<name>/          reference plugins            (--plugins-dir)
 //!   LICENSE-MIT  LICENSE-APACHE  README.md
+//!   toolchain.txt            the toolchain that built it
 //! ```
 //!
 //! Next to it go `<archive>.sha256` and `SHA256SUMS` (both `sha256sum` format).
 //! The layout is documented for users in `docs/releases.md`; keep them in step.
+//!
+//! The archive is byte-identical for one commit wherever it is built: every compile
+//! remaps machine-specific paths ([`path_remap`]), and the packing fixes file
+//! times, modes and order.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::wasm_build;
-use crate::{cargo_meta, repo_root};
+use crate::cargo_env::CargoEnv;
+use crate::{cargo_meta, path_remap, repo_root, toolchain, wasm_build};
 
 /// The only target a release archive is built for today.
 const TARGET: &str = "x86_64-linux";
@@ -34,19 +39,26 @@ const SERVER_PACKAGE: &str = "ferropress-server";
 /// The archive's own README; `{version}` is replaced with the release version.
 const ARCHIVE_README: &str = include_str!("../assets/archive-README.md");
 
+/// The archive's record of the toolchain that built it.
+const TOOLCHAIN_FILE: &str = "toolchain.txt";
+
 /// Files copied verbatim from the repo root into the archive.
 const LICENSE_FILES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
 
-/// The workspace's `ferropress-server` version and its cargo target dir.
-fn workspace_metadata() -> Result<(String, PathBuf)> {
-    let meta = cargo_meta::read(&repo_root()?.join("Cargo.toml"))?;
-    let version = meta
+/// The host workspace's metadata.
+fn workspace_metadata() -> Result<cargo_meta::Metadata> {
+    cargo_meta::read(&repo_root()?.join("Cargo.toml"))
+}
+
+/// The workspace's `ferropress-server` version.
+fn server_version(meta: &cargo_meta::Metadata) -> Result<String> {
+    Ok(meta
         .packages
-        .into_iter()
+        .iter()
         .find(|p| p.name == SERVER_PACKAGE)
         .with_context(|| format!("no `{SERVER_PACKAGE}` package in the workspace"))?
-        .version;
-    Ok((version, meta.target_directory))
+        .version
+        .clone())
 }
 
 /// Whether `v` is a SemVer 2.0 version: `MAJOR.MINOR.PATCH`, numeric parts
@@ -100,7 +112,7 @@ fn version_from_tag(tag: &str, crate_version: &str) -> Result<String> {
 /// `prerelease=` (a SemVer pre-release such as `0.2.0-rc.1`) to `GITHUB_OUTPUT`.
 pub fn version_check(tag: Option<String>) -> Result<()> {
     let tag = tag.context("usage: release-version-check <tag>, e.g. v0.1.0")?;
-    let (crate_version, _) = workspace_metadata()?;
+    let crate_version = server_version(&workspace_metadata()?)?;
     let version = version_from_tag(&tag, &crate_version)?;
     let prerelease = version.split('+').next().unwrap_or("").contains('-');
     if let Some(out) = std::env::var_os("GITHUB_OUTPUT") {
@@ -127,42 +139,79 @@ pub fn dist(args: &[String]) -> Result<()> {
         _ => bail!("usage: dist [--out DIR]"),
     };
     let root = repo_root()?;
-    let (version, target_dir) = workspace_metadata()?;
+    let out = match out {
+        Some(out) => out,
+        None => workspace_metadata()?.target_directory.join("dist"),
+    };
+    let archive = build_dist(&root, &CargoEnv::default(), &archive_epoch(&root)?, &out)?;
+    println!("dist: OK -> {}", archive.display());
+    print!("{}", std::fs::read_to_string(out.join("SHA256SUMS"))?);
+    Ok(())
+}
 
-    wasm_build::build_islands()?;
-    wasm_build::build_admin()?;
-    wasm_build::build_plugins()?;
+/// Build everything the archive holds from the checkout at `root`, with `env`'s
+/// overrides on every cargo invocation, and package it into `out` with file times
+/// `epoch`. Returns the archive's path. `dist` builds the repo with no overrides;
+/// [`crate::dist_repro`] also builds a copy of it elsewhere.
+pub fn build_dist(root: &Path, env: &CargoEnv, epoch: &str, out: &Path) -> Result<PathBuf> {
+    let meta = cargo_meta::read_with(&root.join("Cargo.toml"), env, root)?;
+    let version = server_version(&meta)?;
+    let toolchain = toolchain::record(env, root)?;
+    println!(
+        "dist: building {} with this toolchain:\n{toolchain}",
+        root.display()
+    );
 
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let status = Command::new(&cargo)
+    let islands = wasm_build::build_bundle(root, &wasm_build::ISLANDS, env)?;
+    let admin = wasm_build::build_bundle(root, &wasm_build::ADMIN, env)?;
+    let plugins = wasm_build::build_plugins_in(root, env)?;
+
+    let mut command = env.cargo(root);
+    path_remap::apply(&mut command, env, root, &meta)?;
+    let status = command
         .args(["build", "--release", "--locked", "-p", SERVER_PACKAGE])
-        .current_dir(&root)
         .status()
         .context("failed to run `cargo build` for the server")?;
     if !status.success() {
         bail!("{SERVER_PACKAGE} release build failed");
     }
 
-    let out = out.unwrap_or_else(|| target_dir.join("dist"));
-    let server = target_dir.join("release").join(SERVER_PACKAGE);
-    package(&root, &version, &server, &out)
+    let built = Built {
+        server: meta.target_directory.join("release").join(SERVER_PACKAGE),
+        bundles: [
+            ("islands", islands, &wasm_build::ISLANDS),
+            ("admin", admin, &wasm_build::ADMIN),
+        ],
+        plugins,
+        toolchain,
+    };
+    package(root, &version, &built, epoch, out)
 }
 
-/// Stage the archive dir, pack it reproducibly, and write its checksums.
-fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> {
+/// Where the builds put what the archive holds.
+struct Built {
+    /// The release server binary.
+    server: PathBuf,
+    /// Each wasm-bindgen bundle: its dir in the archive, its `dist/`, and the bundle.
+    bundles: [(&'static str, PathBuf, &'static wasm_build::Bundle); 2],
+    /// `plugins/dist/`, one dir per reference plugin.
+    plugins: PathBuf,
+    /// The archive's `toolchain.txt` ([`toolchain::record`]).
+    toolchain: String,
+}
+
+/// Stage the archive dir, pack it reproducibly, and write its checksums. Returns
+/// the archive's path.
+fn package(root: &Path, version: &str, built: &Built, epoch: &str, out: &Path) -> Result<PathBuf> {
     let name = format!("ferropress-{version}-{TARGET}");
     clear_output_dir(out)?;
     let stage = out.join(".stage");
     let top = stage.join(&name);
     std::fs::create_dir_all(&top).with_context(|| format!("creating {}", top.display()))?;
 
-    copy_file(server, &top.join(SERVER_PACKAGE))?;
-    let bundles = [
-        ("islands", wasm_build::islands_dist()?, "ferropress_islands"),
-        ("admin", wasm_build::admin_dist()?, "ferropress_admin"),
-    ];
-    for (dir, src, stem) in &bundles {
-        for file in [format!("{stem}.js"), format!("{stem}_bg.wasm")] {
+    copy_file(&built.server, &top.join(SERVER_PACKAGE))?;
+    for (dir, src, bundle) in &built.bundles {
+        for file in bundle.files() {
             if !src.join(&file).is_file() {
                 bail!(
                     "{} has no {file}: the {dir} bundle was not built",
@@ -172,12 +221,11 @@ fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> 
         }
         copy_tree(src, &top.join(dir))?;
     }
-    let plugins = wasm_build::plugins_dist()?;
-    copy_tree(&plugins, &top.join("plugins"))?;
+    copy_tree(&built.plugins, &top.join("plugins"))?;
     if std::fs::read_dir(top.join("plugins"))?.next().is_none() {
         bail!(
             "{} is empty: no reference plugin was built",
-            plugins.display()
+            built.plugins.display()
         );
     }
     for license in LICENSE_FILES {
@@ -188,20 +236,18 @@ fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> 
         ARCHIVE_README.replace("{version}", version),
     )
     .context("writing the archive README")?;
+    std::fs::write(top.join(TOOLCHAIN_FILE), &built.toolchain)
+        .context("writing the archive's toolchain record")?;
 
     let archive = format!("{name}.tar.gz");
-    let epoch = archive_epoch(root)?;
-    pack(&stage, &name, &out.join(format!("{name}.tar")), &epoch)?;
+    pack(&stage, &name, &out.join(format!("{name}.tar")), epoch)?;
     std::fs::remove_dir_all(&stage).context("removing the staging dir")?;
 
     let sum = sha256sum(out, &[&archive])?;
     std::fs::write(out.join(format!("{archive}.sha256")), &sum)?;
     // Every asset of the release; today that is the one archive.
     std::fs::write(out.join("SHA256SUMS"), &sum)?;
-
-    println!("dist: OK -> {}", out.join(&archive).display());
-    print!("{sum}");
-    Ok(())
+    Ok(out.join(archive))
 }
 
 /// Whether `name` is a file `dist` writes into its output dir (an archive, its
@@ -218,7 +264,7 @@ fn is_dist_output(name: &str) -> bool {
 /// Make `out` hold no earlier `dist` output, creating it if missing. Only files
 /// `dist` itself writes are removed; anything else there is an error, so a
 /// mistaken `--out` (the repo root, a home dir) can never delete someone's files.
-fn clear_output_dir(out: &Path) -> Result<()> {
+pub fn clear_output_dir(out: &Path) -> Result<()> {
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     for entry in std::fs::read_dir(out).with_context(|| format!("reading {}", out.display()))? {
         let path = entry?.path();
@@ -244,7 +290,7 @@ fn clear_output_dir(out: &Path) -> Result<()> {
 
 /// The archive's file mtime: `SOURCE_DATE_EPOCH` when set, else the commit time
 /// of `HEAD`.
-fn archive_epoch(root: &Path) -> Result<String> {
+pub fn archive_epoch(root: &Path) -> Result<String> {
     if let Ok(epoch) = std::env::var("SOURCE_DATE_EPOCH") {
         return Ok(epoch);
     }
