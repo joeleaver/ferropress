@@ -82,7 +82,8 @@ jobs:
   # write caches big enough to evict ci.yml's (GitHub keeps 10 GB per repo).
   #
   # The Rust toolchain is the `stable` that rust-toolchain.toml names, installed by
-  # rustup on first use; the container supplies the C compiler, linker and glibc.
+  # rustup on first use; the container supplies the C compiler, linker and glibc,
+  # and the step below adds clang and llvm (from bookworm) for the wasm32 C.
   # The archive's toolchain.txt records the versions of all of them.
   build:
     needs: guards
@@ -97,6 +98,9 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
+      # The admin's code editor compiles C (tree-sitter grammars) for wasm32:
+      # clang, and the llvm-ar beside it. The container has neither.
+      - run: .github/scripts/install-wasm-clang.sh
       # `dist-repro-check --out` builds the archive, builds it again elsewhere, and
       # writes the first build's archive and checksums to release-assets/ only if
       # the two are byte-identical (see docs/releases.md, "Reproducible builds").

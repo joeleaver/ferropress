@@ -203,6 +203,8 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Redirects => Some(NavTarget::Redirects),
         // Opened from your name in the bar, not a nav entry.
         View::Profile => None,
+        // The theme code editor spike: reached by URL, no nav entry.
+        View::CodeEditor => None,
         View::Menus | View::MenuEditor => Some(NavTarget::Menus),
         View::Widgets => Some(NavTarget::Widgets),
         View::Comments => Some(NavTarget::Comments),
@@ -412,6 +414,7 @@ mod tests {
             (View::Users, Some(NavTarget::Users)),
             (View::Redirects, Some(NavTarget::Redirects)),
             (View::Profile, None),
+            (View::CodeEditor, None),
             (View::Boot, None),
             (View::Login, None),
         ];

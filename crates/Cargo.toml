@@ -79,3 +79,23 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# The code editor's grammars (rinch-ce's `lang-*` features, see
+# ferropress-admin's Cargo.toml) are C, and none of the five builds for
+# `wasm32-unknown-unknown` as published: four never read the freestanding headers
+# `tree-sitter-language` ships for that target (HTML also swaps out
+# `strncpy`/`towupper`), and CSS compiles that crate's old wasm libc files, a hard
+# error since tree-sitter-language 0.1.9 (tree-sitter 0.27 brings its own). rinch-ce
+# maintains forks that fix just that, each branched from the tag of its published
+# version, and its root manifest carries this block; a `[patch]` only takes
+# effect from the top-level workspace, so it is repeated here. Pinned by rev (the
+# `wasm32-sysroot` heads rinch-ce's lock records), so a push to a fork's branch
+# never changes this build. Retire an entry when its upstream takes the fix; move
+# them with a rinch-ce bump, from rinch-ce's lock.
+[patch.crates-io]
+tree-sitter-css = { git = "https://github.com/joeleaver/tree-sitter-css", rev = "622706390be8facd7c162c4394ee87eeb9dba415" }
+tree-sitter-html = { git = "https://github.com/joeleaver/tree-sitter-html", rev = "da445bd4edd171f68e31842002d95bd67fa88ab9" }
+tree-sitter-javascript = { git = "https://github.com/joeleaver/tree-sitter-javascript", rev = "b859e7b8f8e0ba3be8b54c1e0166116b88322d66" }
+tree-sitter-json = { git = "https://github.com/joeleaver/tree-sitter-json", rev = "6616472c0ba62b61a3bae4bac30ef52f2d6c2538" }
+# The repo name differs from the crate name.
+tree-sitter-toml-ng = { git = "https://github.com/joeleaver/tree-sitter-toml", rev = "842db870bd9b2f61293bc21dac3c48d100cd5b43" }

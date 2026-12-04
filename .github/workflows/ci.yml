@@ -233,6 +233,10 @@ jobs:
             .
             crates
       - run: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+      # The admin's code editor compiles C (tree-sitter grammars) for wasm32:
+      # clang, and the llvm-ar beside it. The runner image usually has both; the
+      # script checks, and installs them if not.
+      - run: .github/scripts/install-wasm-clang.sh
       - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/Cargo.toml --workspace

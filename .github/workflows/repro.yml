@@ -43,6 +43,9 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
+      # The admin's code editor compiles C (tree-sitter grammars) for wasm32:
+      # clang, and the llvm-ar beside it. The container has neither.
+      - run: .github/scripts/install-wasm-clang.sh
       - name: Build the release archive twice and compare
         run: |
           # The archive's file times come from the commit (git log).
