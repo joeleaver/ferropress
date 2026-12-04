@@ -87,6 +87,7 @@ tells you the zone). Publishing with a future date schedules the item.
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
 | Settings | `get_settings`, `update_settings` |
+| Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -100,7 +101,7 @@ The rule is that anything you can do in the admin, an agent can do over MCP.
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
 Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), widgets
 (`mcp-widgets`), a theme's own settings (`mcp-appearance`), comment moderation
-(`mcp-comments`), users and your profile (`mcp-users`), redirects (`mcp-redirects`), plugin
+(`mcp-comments`), users and your profile (`mcp-users`), plugin
 settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
 site settings, which MCP already covers.
 

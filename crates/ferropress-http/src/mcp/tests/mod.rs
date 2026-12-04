@@ -19,6 +19,7 @@ use crate::{AppState, router};
 mod content;
 mod media_and_settings;
 mod posts;
+mod redirects;
 mod transport;
 mod updates;
 
