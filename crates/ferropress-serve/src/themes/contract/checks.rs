@@ -1,0 +1,370 @@
+//! The render-based contract checks: each renders the theme against probe contexts
+//! ([`super::probes`]) and looks for structural evidence, never for the theme's own copy or
+//! class names. A render error is itself a finding of the check that needed the render.
+
+use serde_json::{Value, json};
+
+use super::probes;
+use super::{Check, Finding, ThemeUnderCheck};
+use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
+use crate::themes::not_found_sample_context;
+
+/// The three endless-scroll hook attributes, as a real (boolean) markup attribute writes them.
+/// The trailing `>` tells the attribute apart from a script's own `[data-fp-rows]`-style
+/// selector strings: a bare `contains("data-fp-rows")` would pass with no markup at all.
+const ROWS_HOOK: &str = "data-fp-rows>";
+const PAGER_HOOK: &str = "data-fp-pager>";
+const NEXT_HOOK: &str = "data-fp-next>";
+
+/// Collects one check's findings.
+struct Findings<'a> {
+    theme: &'a ThemeUnderCheck,
+    check: Check,
+    found: Vec<Finding>,
+}
+
+impl<'a> Findings<'a> {
+    fn new(theme: &'a ThemeUnderCheck, check: Check) -> Self {
+        Self {
+            theme,
+            check,
+            found: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, template: &str, subject: &str, message: String) {
+        self.found.push(Finding {
+            check: self.check,
+            template: template.to_owned(),
+            subject: subject.to_owned(),
+            message,
+        });
+    }
+
+    /// Render `template` with `ctx`; a render error is recorded as a finding and gives `None`.
+    fn render(&mut self, template: &str, subject: &str, ctx: &Value) -> Option<String> {
+        match self.theme.engine.render(template, ctx) {
+            Ok(html) => Some(html),
+            Err(e) => {
+                self.push(template, subject, format!("must render ({subject}): {e}"));
+                None
+            }
+        }
+    }
+
+    fn into_vec(self) -> Vec<Finding> {
+        self.found
+    }
+}
+
+/// [`Check::WidgetAreasRender`]: a probe widget placed in a declared area alone has its title
+/// and its body surfaced on a single page or the front page (a theme may give an area to only
+/// some page kinds), the body unescaped (`| safe`: core hands the theme sanitized HTML).
+/// Nothing is assumed about the theme's wrapper markup; a theme that declares no areas has
+/// nothing to check.
+pub(super) fn widget_areas_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    const PROBE_TITLE: &str = "Contract-Probe-Widget-Title-w4r7z2";
+    const PROBE_HOOK: &str = r#"data-fp-widget="contract-probe-w4r7z2""#;
+
+    let mut f = Findings::new(theme, Check::WidgetAreasRender);
+    for (area, _) in &theme.widget_areas {
+        let subject = format!("area {area}");
+        let widgets = json!({ area.as_str(): [{
+            "id": 1, "kind": "text", "title": PROBE_TITLE,
+            "html": format!("<div {PROBE_HOOK}><p>probe</p></div>"),
+        }]});
+        let mut single = probes::single();
+        single["widgets"] = widgets.clone();
+        let mut home = probes::home_bare(Vec::new(), 0);
+        home["widgets"] = widgets;
+        // Render every page before looking for the area, so a page that fails to render is
+        // reported even when another one shows the area.
+        let pages: Vec<Option<String>> = [(SINGLE_TEMPLATE, &single), (HOME_TEMPLATE, &home)]
+            .into_iter()
+            .map(|(template, ctx)| f.render(template, &subject, ctx))
+            .collect();
+        let Some(pages) = pages.into_iter().collect::<Option<Vec<String>>>() else {
+            continue;
+        };
+        if !pages
+            .iter()
+            .any(|html| html.contains(PROBE_TITLE) && html.contains(PROBE_HOOK))
+        {
+            f.push(
+                &format!("{SINGLE_TEMPLATE}, {HOME_TEMPLATE}"),
+                &subject,
+                format!(
+                    "the declared `{area}` widget area must render its widgets' title and \
+                     unescaped body on a single or home page"
+                ),
+            );
+        }
+    }
+    f.into_vec()
+}
+
+/// [`Check::PagerHooks`]: the front page's pager carries `data-fp-rows` / `data-fp-pager` /
+/// `data-fp-next` on a page with an older link, and the last page (no older link) carries no
+/// `data-fp-next`, so the "spent" branch is checked too.
+pub(super) fn pager_hooks(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    let mut f = Findings::new(theme, Check::PagerHooks);
+    let mut page1 = probes::base_ctx();
+    page1["is_home"] = json!(true);
+    page1["archive"] = Value::Null;
+    probes::set_rows(&mut page1, vec![probes::row()], 20);
+    page1["pager"] = probes::first_of_two_pager();
+    if let Some(html) = f.render(HOME_TEMPLATE, "page 1", &page1) {
+        for hook in [ROWS_HOOK, PAGER_HOOK, NEXT_HOOK] {
+            if !html.contains(hook) {
+                f.push(
+                    HOME_TEMPLATE,
+                    &format!("page 1 {}", hook.trim_end_matches('>')),
+                    format!("page 1 must carry {hook:?}; was:\n{html}"),
+                );
+            }
+        }
+    }
+
+    let mut last = page1;
+    last["pager"] = json!({"older": null, "newer": "/", "page": 2, "total_pages": 2});
+    if let Some(html) = f.render(HOME_TEMPLATE, "last page", &last) {
+        if !html.contains(PAGER_HOOK) {
+            f.push(
+                HOME_TEMPLATE,
+                "last page",
+                format!("the last page must carry {PAGER_HOOK:?}; was:\n{html}"),
+            );
+        }
+        if html.contains(NEXT_HOOK) {
+            f.push(
+                HOME_TEMPLATE,
+                "last page",
+                format!(
+                    "the LAST page has no older link, so nothing on it may carry a real \
+                     data-fp-next attribute; was:\n{html}"
+                ),
+            );
+        }
+    }
+    f.into_vec()
+}
+
+/// [`Check::ArchiveIdentity`]: the archive branch (`archive: Some`) is a real, distinct branch.
+/// A distinctive probe `archive.name` appears in the archive render and not in the
+/// non-archive render of the same template, so the theme branches on `archive` and surfaces
+/// its name somewhere, however it styles it. The pager hooks survive alongside the archive,
+/// and the empty archive renders (its empty-state copy is the theme's own business).
+pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    const PROBE_NAME: &str = "Contract-Probe-Archive-Name-x7f2q9";
+
+    let mut f = Findings::new(theme, Check::ArchiveIdentity);
+    let non_archive = probes::home(vec![probes::row()], 1);
+    if let Some(html) = f.render(HOME_TEMPLATE, "non-archive", &non_archive)
+        && html.contains(PROBE_NAME)
+    {
+        f.push(
+            HOME_TEMPLATE,
+            "non-archive",
+            format!(
+                "the archive probe name appears although no archive was given (the theme must \
+                 not print it unprompted); was:\n{html}"
+            ),
+        );
+    }
+
+    let mut archive = non_archive.clone();
+    archive["archive"] = json!({"name": PROBE_NAME, "description": null, "total": 30});
+    archive["total"] = 30.into();
+    archive["pager"] = probes::archive_pager();
+    if let Some(html) = f.render(HOME_TEMPLATE, "archive", &archive) {
+        if !html.contains(PROBE_NAME) {
+            f.push(
+                HOME_TEMPLATE,
+                "archive",
+                format!(
+                    "the injected archive.name must surface SOMEWHERE when archive is set; \
+                     was:\n{html}"
+                ),
+            );
+        }
+        if !(html.contains(PAGER_HOOK) && html.contains(NEXT_HOOK)) {
+            f.push(
+                HOME_TEMPLATE,
+                "archive pager",
+                format!(
+                    "the archive shape's pager hooks ({PAGER_HOOK:?}, {NEXT_HOOK:?}) must \
+                     survive alongside the archive; was:\n{html}"
+                ),
+            );
+        }
+    }
+
+    let mut archive_empty = non_archive;
+    probes::set_rows(&mut archive_empty, Vec::new(), 0);
+    archive_empty["archive"] = json!({"name": PROBE_NAME, "description": null, "total": 0});
+    f.render(HOME_TEMPLATE, "empty archive", &archive_empty);
+    f.into_vec()
+}
+
+/// [`Check::TermChips`]: a term chip's `name` and `href` surface somewhere on a single page and
+/// on a listing row, whatever markup the theme gives them. The probe href is slash-free:
+/// MiniJinja escapes `/` in `.html` templates, and the check only cares that the value passed
+/// through.
+pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    const PROBE_NAME: &str = "Contract-Probe-Chip-Name-k3n8x1";
+    const PROBE_HREF: &str = "contract-probe-chip-href-k3n8x1";
+    let chips = json!([{"name": PROBE_NAME, "href": PROBE_HREF}]);
+    let surfaced = |html: &str| html.contains(PROBE_NAME) && html.contains(PROBE_HREF);
+
+    let mut f = Findings::new(theme, Check::TermChips);
+    let mut single = probes::single_with_byline();
+    single["terms"] = chips.clone();
+    if let Some(html) = f.render(SINGLE_TEMPLATE, "single", &single)
+        && !surfaced(&html)
+    {
+        f.push(
+            SINGLE_TEMPLATE,
+            "single",
+            format!("must surface the chip's injected name AND href somewhere; was:\n{html}"),
+        );
+    }
+
+    let mut row = probes::row();
+    row["terms"] = chips;
+    let home = probes::home(vec![row], 1);
+    if let Some(html) = f.render(HOME_TEMPLATE, "listing row", &home)
+        && !surfaced(&html)
+    {
+        f.push(
+            HOME_TEMPLATE,
+            "listing row",
+            format!(
+                "a listing row's chip must surface its injected name AND href somewhere; \
+                 was:\n{html}"
+            ),
+        );
+    }
+    f.into_vec()
+}
+
+/// [`Check::CanonicalShapesRender`]: the same breadth of shapes the registry's boot probe
+/// renders (single and page-wide, a paginated and an empty front page, a paginated and an
+/// empty archive, and `404.html` when the theme ships one, which is optional) render without
+/// error. No content is asserted; the other checks go deeper.
+pub(super) fn canonical_shapes_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    let mut f = Findings::new(theme, Check::CanonicalShapesRender);
+    let single = probes::single_with_byline();
+    f.render(SINGLE_TEMPLATE, "single", &single);
+    f.render(PAGE_WIDE_TEMPLATE, "page-wide", &single);
+
+    let mut home_full = probes::base_ctx();
+    home_full["is_home"] = json!(true);
+    home_full["archive"] = Value::Null;
+    probes::set_rows(&mut home_full, vec![probes::row()], 20);
+    home_full["pager"] = probes::first_of_two_pager();
+    f.render(HOME_TEMPLATE, "paginated front page", &home_full);
+    f.render(
+        HOME_TEMPLATE,
+        "empty front page",
+        &probes::home(Vec::new(), 0),
+    );
+    f.render(
+        HOME_TEMPLATE,
+        "paginated archive",
+        &probes::archive(
+            "Sample Term",
+            Some("A sample."),
+            vec![probes::row()],
+            30,
+            probes::archive_pager(),
+        ),
+    );
+    f.render(
+        HOME_TEMPLATE,
+        "empty archive",
+        &probes::archive("Sample Term", None, Vec::new(), 0, Value::Null),
+    );
+    if theme.engine.has_template(NOT_FOUND_TEMPLATE) {
+        f.render(NOT_FOUND_TEMPLATE, "not found", &not_found_sample_context());
+    }
+    f.into_vec()
+}
+
+/// [`Check::SearchOmittedWithoutBackend`]: with `features.search` false, no page shape mounts
+/// the search island (`#fp-search` or any `data-fp-island="search"`), since that box could only
+/// ever answer "unavailable". Nothing is asserted about search when it IS available.
+pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    let no_search = |mut ctx: Value| {
+        ctx["features"] = json!({"search": false});
+        ctx
+    };
+    let mut shapes = vec![
+        (SINGLE_TEMPLATE, "single", no_search(probes::single())),
+        (
+            HOME_TEMPLATE,
+            "front page",
+            no_search(probes::home_bare(Vec::new(), 0)),
+        ),
+        (
+            HOME_TEMPLATE,
+            "archive",
+            no_search(probes::archive(
+                "Sample Term",
+                Some("A sample."),
+                Vec::new(),
+                0,
+                Value::Null,
+            )),
+        ),
+    ];
+    if theme.engine.has_template(NOT_FOUND_TEMPLATE) {
+        shapes.push((
+            NOT_FOUND_TEMPLATE,
+            "not found",
+            no_search(not_found_sample_context()),
+        ));
+    }
+
+    let mut f = Findings::new(theme, Check::SearchOmittedWithoutBackend);
+    for (template, subject, ctx) in shapes {
+        let Some(html) = f.render(template, subject, &ctx) else {
+            continue;
+        };
+        // Either attribute quoting counts as a mount.
+        let html = html.replace('\'', "\"");
+        if html.contains(r#"id="fp-search""#) || html.contains(r#"data-fp-island="search""#) {
+            f.push(
+                template,
+                subject,
+                "mounts search although `features.search` is false; wrap the mount in \
+                 `{% if features.search %}`"
+                    .to_owned(),
+            );
+        }
+    }
+    f.into_vec()
+}
+
+/// [`Check::ListingBodyUnescaped`]: showing a listing row's full body (`posts[].body`) is the
+/// theme's choice, but a theme that shows it as markup must write it unescaped (`| safe`; core
+/// hands it over sanitized), or the reader sees markup as text. Checked on the front page and
+/// on a term archive.
+pub(super) fn listing_body_unescaped(theme: &ThemeUnderCheck) -> Vec<Finding> {
+    let mut f = Findings::new(theme, Check::ListingBodyUnescaped);
+    for (archive, subject) in [(false, "front page"), (true, "archive")] {
+        let ctx = probes::listing_with_probe_body(archive);
+        if let Some(html) = f.render(HOME_TEMPLATE, subject, &ctx)
+            && html.contains(probes::BODY_PROBE_TAG_ESCAPED)
+        {
+            f.push(
+                HOME_TEMPLATE,
+                subject,
+                format!(
+                    "shows a row's `post.body` escaped; write it with `| safe` (core sanitizes \
+                     it); was:\n{html}"
+                ),
+            );
+        }
+    }
+    f.into_vec()
+}

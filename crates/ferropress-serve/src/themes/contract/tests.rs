@@ -1,0 +1,312 @@
+//! The contract checks themselves: the shipped themes pass, each check fails on a theme that
+//! breaks it (naming the check and where), and base-vs-draft results warn only on what the base
+//! already failed.
+
+use std::path::{Path, PathBuf};
+
+use ferropress_render_form::DEFAULT_THEME;
+use ferropress_theme::{SandboxLimits, ThemeEngine};
+
+use super::asset_refs::literal_asset_refs;
+use super::*;
+
+fn example_theme_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal")
+}
+
+/// The bundled example theme, loaded through the registry as production loads it.
+fn minimal() -> ThemeUnderCheck {
+    let registry = ThemeRegistry::load_dir(example_theme_dir().parent().unwrap());
+    ThemeUnderCheck::from_registry(&registry, "minimal").expect("the example theme loads")
+}
+
+/// A copy of the example theme with `from` replaced by `to` in `file` (which must contain
+/// `from`), loaded through the registry: a theme that still loads and passes the boot probe,
+/// but breaks one contract rule.
+fn minimal_with(file: &str, from: &str, to: &str) -> ThemeUnderCheck {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("minimal");
+    copy_dir(&example_theme_dir(), &dest);
+    let path = dest.join(file);
+    let source = std::fs::read_to_string(&path).unwrap();
+    assert!(source.contains(from), "{file} must contain {from:?}");
+    std::fs::write(&path, source.replace(from, to)).unwrap();
+    let registry = ThemeRegistry::load_dir(tmp.path());
+    ThemeUnderCheck::from_registry(&registry, "minimal")
+        .expect("the edited example theme must still load, so the contract check is what fails")
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// The findings of `check` on `theme`, which must have some.
+fn failing(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
+    let report = check_only(theme, &[check]);
+    assert!(!report.passed(), "`{check}` must fail on this theme");
+    assert!(report.findings.iter().all(|f| f.check == check));
+    report.findings
+}
+
+#[test]
+fn the_built_in_theme_passes_every_check() {
+    let theme = ThemeUnderCheck::from_registry(&ThemeRegistry::builtin(), DEFAULT_THEME).unwrap();
+    let report = check(&theme);
+    assert!(report.passed(), "{report}");
+    assert_eq!(report.checks, Check::ALL);
+}
+
+#[test]
+fn the_example_theme_passes_every_check() {
+    let report = check(&minimal());
+    assert!(report.passed(), "{report}");
+}
+
+#[test]
+fn a_missing_pager_hook_fails_naming_the_hook() {
+    let theme = minimal_with("home.html", " data-fp-next>", ">");
+    let findings = failing(&theme, Check::PagerHooks);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    let f = &findings[0];
+    assert_eq!(f.template, "home.html");
+    assert_eq!(f.subject, "page 1 data-fp-next");
+    assert!(f.message.contains("data-fp-next"), "{}", f.message);
+}
+
+#[test]
+fn a_hook_on_the_last_page_fails() {
+    let theme = minimal_with(
+        "home.html",
+        r#"{% if pager.older %}<a href="{{ pager.older }}" data-fp-next>"#,
+        r#"<span data-fp-next></span>{% if pager.older %}<a href="{{ pager.older }}">"#,
+    );
+    let findings = failing(&theme, Check::PagerHooks);
+    assert!(
+        findings.iter().any(|f| f.subject == "last page"),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_literal_asset_url_to_a_missing_file_fails_naming_the_file() {
+    let theme = minimal_with(
+        "base.html",
+        "</head>",
+        "{% if false %}<link href=\"{{ asset_url('css/gone.css') }}\">{% endif %}</head>",
+    );
+    let findings = failing(&theme, Check::AssetUrlsResolve);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].template, "base.html");
+    assert_eq!(findings[0].subject, "asset css/gone.css");
+}
+
+#[test]
+fn literal_asset_refs_finds_quoted_literals_only() {
+    assert_eq!(
+        literal_asset_refs(
+            r#"<link href="{{ asset_url('css/a.css') }}"><img src="{{ asset_url( "img/b.png" ) }}">{{ asset_url(name) }}"#
+        ),
+        ["css/a.css", "img/b.png"]
+    );
+    assert_eq!(
+        literal_asset_refs(
+            "{# old: {{ asset_url('css/gone.css') }} #}{{ asset_url('css/a.css') }}{#- x -#}"
+        ),
+        ["css/a.css"],
+        "commented-out references never render, so they are not checked"
+    );
+}
+
+#[test]
+fn an_escaped_widget_body_fails_naming_the_area() {
+    let theme = minimal_with("base.html", "{{ w.html | safe }}", "{{ w.html }}");
+    let findings = failing(&theme, Check::WidgetAreasRender);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "area sidebar");
+}
+
+#[test]
+fn an_archive_name_never_shown_fails() {
+    let theme = minimal_with(
+        "home.html",
+        "<h1>{{ archive.name }}</h1>",
+        "<h1>Archive</h1>",
+    );
+    let findings = failing(&theme, Check::ArchiveIdentity);
+    assert!(
+        findings.iter().any(|f| f.subject == "archive"),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn a_listing_chip_without_its_name_fails() {
+    let theme = minimal_with(
+        "home.html",
+        r#"class="term">{{ term.name }}</a>"#,
+        r#"class="term">tag</a>"#,
+    );
+    let findings = failing(&theme, Check::TermChips);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "listing row");
+}
+
+#[test]
+fn a_search_mount_without_a_backend_fails() {
+    let theme = minimal_with(
+        "base.html",
+        r#"{% if features.search %}<div id="fp-search"></div>{% endif %}"#,
+        r#"<div id='fp-search'></div>"#,
+    );
+    let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
+    // base.html frames every page shape: single, front page, archive and the 404.
+    assert_eq!(findings.len(), 4, "{findings:?}");
+}
+
+#[test]
+fn an_escaped_listing_body_fails() {
+    let theme = minimal_with("home.html", "{{ post.body | safe }}", "{{ post.body }}");
+    let findings = failing(&theme, Check::ListingBodyUnescaped);
+    let subjects: Vec<&str> = findings.iter().map(|f| f.subject.as_str()).collect();
+    assert_eq!(subjects, ["front page", "archive"]);
+}
+
+/// A theme straight from sources, bypassing the registry's boot probe, so a template that
+/// fails to render can reach the checks.
+fn bare_theme(page_wide: &str) -> ThemeUnderCheck {
+    let mut engine = ThemeEngine::new(SandboxLimits::default());
+    let base = "<!doctype html>{% block main %}{% endblock %}";
+    let child = r#"{% extends "base.html" %}{% block main %}ok{% endblock %}"#;
+    for (name, source) in [
+        ("base.html", base),
+        ("single.html", child),
+        ("home.html", child),
+        ("page-wide.html", page_wide),
+    ] {
+        engine
+            .add_template(name.to_owned(), source.to_owned())
+            .unwrap();
+    }
+    ThemeUnderCheck {
+        id: "bare".to_owned(),
+        engine,
+        widget_areas: Vec::new(),
+        templates: Vec::new(),
+        asset_paths: BTreeSet::new(),
+    }
+}
+
+#[test]
+fn a_shape_that_fails_to_render_fails_naming_the_template() {
+    let theme = bare_theme("{{ no_such_function() }}");
+    let findings = failing(&theme, Check::CanonicalShapesRender);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].template, "page-wide.html");
+    assert_eq!(findings[0].subject, "page-wide");
+}
+
+#[test]
+fn an_unregistered_id_is_refused_not_checked_as_the_default() {
+    let err = ThemeUnderCheck::from_registry(&ThemeRegistry::builtin(), "nope")
+        .err()
+        .expect("unknown id");
+    assert!(matches!(err, ContractError::NotRegistered(ref id) if id == "nope"));
+}
+
+fn finding(check: Check, subject: &str) -> Finding {
+    Finding {
+        check,
+        template: "home.html".to_owned(),
+        subject: subject.to_owned(),
+        message: format!("message for {subject}"),
+    }
+}
+
+fn report(findings: Vec<Finding>) -> ContractReport {
+    ContractReport {
+        theme: "t".to_owned(),
+        checks: Check::ALL.to_vec(),
+        findings,
+    }
+}
+
+fn status_of(results: &[CheckResult], check: Check) -> Status {
+    results.iter().find(|r| r.check == check).unwrap().status
+}
+
+#[test]
+fn without_a_base_every_finding_fails_its_check() {
+    let draft = report(vec![finding(Check::PagerHooks, "page 1 data-fp-next")]);
+    let results = draft.results(None);
+    assert_eq!(results.len(), Check::ALL.len());
+    assert_eq!(status_of(&results, Check::PagerHooks), Status::Fail);
+    assert_eq!(status_of(&results, Check::TermChips), Status::Pass);
+}
+
+#[test]
+fn a_finding_the_base_already_has_only_warns() {
+    let base = report(vec![finding(Check::PagerHooks, "page 1 data-fp-next")]);
+    let mut same = finding(Check::PagerHooks, "page 1 data-fp-next");
+    same.message = "worded differently, rendered output differs".to_owned();
+    let results = report(vec![same]).results(Some(&base));
+    assert_eq!(status_of(&results, Check::PagerHooks), Status::Warn);
+}
+
+#[test]
+fn a_new_finding_fails_even_when_its_check_already_failed_elsewhere() {
+    let base = report(vec![finding(Check::PagerHooks, "page 1 data-fp-next")]);
+    let draft = report(vec![
+        finding(Check::PagerHooks, "page 1 data-fp-next"),
+        finding(Check::PagerHooks, "page 1 data-fp-rows"),
+    ]);
+    let results = draft.results(Some(&base));
+    let pager = results
+        .iter()
+        .find(|r| r.check == Check::PagerHooks)
+        .unwrap();
+    assert_eq!(pager.status, Status::Fail);
+    let statuses: Vec<Status> = pager.findings.iter().map(|f| f.status).collect();
+    assert_eq!(statuses, [Status::Warn, Status::Fail]);
+}
+
+#[test]
+fn a_fixed_finding_passes() {
+    let base = report(vec![finding(Check::TermChips, "listing row")]);
+    let results = report(Vec::new()).results(Some(&base));
+    assert!(results.iter().all(|r| r.status == Status::Pass));
+}
+
+/// The serialized shape P1's validation results (HTTP, MCP) build on.
+#[test]
+fn results_serialize_with_stable_names() {
+    let base = report(Vec::new());
+    let draft = report(vec![finding(Check::PagerHooks, "page 1 data-fp-next")]);
+    let results = draft.results(Some(&base));
+    let pager = serde_json::to_value(&results[2]).unwrap();
+    assert_eq!(
+        pager,
+        serde_json::json!({
+            "check": "pager-hooks",
+            "status": "fail",
+            "findings": [{
+                "status": "fail",
+                "check": "pager-hooks",
+                "template": "home.html",
+                "subject": "page 1 data-fp-next",
+                "message": "message for page 1 data-fp-next",
+            }],
+        })
+    );
+    for check in Check::ALL {
+        assert_eq!(serde_json::to_value(check).unwrap(), check.key());
+    }
+}
