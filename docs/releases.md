@@ -57,18 +57,21 @@ and ordering are fixed.
 ### The toolchain
 
 "The same toolchain" is more than Rust. aws-lc, which the server links, is C,
-compiled by the system C compiler, and the server binary is linked by the system
-linker against the system C library's startup files. So the toolchain is: rustc
-and cargo, the `wasm-bindgen` CLI, the C and C++ compilers, the linker, and the C
-library. Each archive records the version of every one of them in `toolchain.txt`,
+compiled by the system C compiler; the admin's code editor has tree-sitter
+grammars, also C, compiled for wasm32 by clang (and archived by the `llvm-ar`
+beside it); and the server binary is linked by the system linker against the
+system C library's startup files. So the toolchain is: rustc and cargo, the
+`wasm-bindgen` CLI, the C and C++ compilers, the wasm32 C compiler, the linker,
+and the C library. Each archive records the version of every one of them in `toolchain.txt`,
 and the release workflow prints it in its log. To rebuild a release byte for byte,
 use those versions.
 
 Where they come from in a release: the Rust toolchain is the `stable` that
 `rust-toolchain.toml` names, as of the day the release is built (rustup installs it
-in the container); the `wasm-bindgen` CLI is pinned in the workflows; and the C
+in the container); the `wasm-bindgen` CLI is pinned in the workflows; the C
 compiler, linker and C library are Debian bookworm's, from the `rust:1-bookworm`
-container image.
+container image; and clang and llvm are bookworm's too, which the workflows install
+in that image (`.github/scripts/install-wasm-clang.sh`).
 
 Neither the image nor the Rust version is pinned further. Pinning the image by
 digest, or `rust-toolchain.toml` to a version, would keep releases on a compiler
@@ -115,8 +118,11 @@ update that broke reproducibility shows within a day.
   host linker (`CARGO_TARGET_<HOST>_LINKER`) to the first `cc` and `c++` on `PATH`
   that are not a cache, as the release container (which has none) runs. They name
   the host only, so C code compiled for wasm32 is never handed the host's
-  compiler. `PATH` itself is
-  not changed. A shim is recognized by name once symlinks are resolved, or as a
+  compiler. For wasm32 (the admin's code-editor grammars) they name the first
+  `clang` and `clang++` on `PATH` that are not a cache, in
+  `CC_wasm32_unknown_unknown` and `CXX_wasm32_unknown_unknown`, unless you set a
+  compiler for wasm32 yourself (`CC_wasm32-unknown-unknown` with hyphens or
+  underscores, `TARGET_CC`, `CC`). `PATH` itself is not changed. A shim is recognized by name once symlinks are resolved, or as a
   hard link to or a copy of a cache binary that is on `PATH`; a copy of a cache
   whose own binary is nowhere on `PATH` is not (`xtask/src/compiler_cache.rs`).
   A host compiler you set in any variable the `cc` crate reads for the host
