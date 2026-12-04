@@ -290,7 +290,8 @@ before rebasing, the next instance on N does it:
    revision keeps serving, because it is a complete tree that does not depend on the new files.
    Set `ThemeState.pending_rebase = { from_base: O, onto: N }`. It stores no merged tree: the
    merge and what it holds are computed when read, from the live tree and the recorded bases, so
-   they can never go stale. After **every** publish or revert while a rebase is pending, the
+   they can never go stale. After **every** publish or revert while a rebase is pending (except
+   an exact revert that makes another base newest, which clears it, section 11.4), the
    rebase is tried again from the new live tree; if step 3 now applies, it does, and the pending
    rebase clears. The admin shows a banner,
    `list_themes` reports it, and the server logs a warning naming the files. To resolve it,

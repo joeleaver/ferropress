@@ -187,14 +187,20 @@ would rebase it. So the test is the bases, not the sources of the revisions in b
     that base the newest again, in the same guarded transaction, as publishing a person's choice
     of older files does (section 3.4, step 5). The newer image's instances then see their files as
     "a different version than the newest" and change nothing on their own, so the revert holds;
-    the admin offers "rebase onto these files" on them, as for any older image.
+    the admin offers "rebase onto these files" on them, as for any older image. If a rebase onto
+    another base was pending (section 3.4, step 4), the same transaction clears it: that base is
+    no longer the newest, so there is nothing to retry, and its instances are "older files" like
+    the rest. Without this, the retry after the revert could publish a `deploy` revision on the
+    other base and undo the revert at once.
+  - Either way, a revert that ends on the newest base (`edits_only`, or `exact` once it has made
+    *r*'s base newest) leaves no rebase pending, as any publish on the newest base does.
 - Every revert runs the validation gate (section 4.2) again, because Ferropress itself may have
   changed since *r* was published. A revert that fails the gate is refused with the problems,
   and the person can bring *r* into the draft (`revert_theme` with `into_draft: true`) to fix it.
 
 **With a draft open.** A direct revert publishes like any publish and leaves the draft alone;
 the draft's `from_revision` is then stale, so its own publish waits for `rebase_theme` (section
-4.1), as after any other publish. A revert `into_draft` needs no draft to exist: it is refused
+4.1), as after any other publish. A revert `into_draft` requires that no draft exists: otherwise it is refused
 with `conflict`, naming the draft's version, rather than mixing a revert into someone's work in
 progress; discard or publish the draft first.
 

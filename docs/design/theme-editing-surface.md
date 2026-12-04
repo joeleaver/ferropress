@@ -67,8 +67,10 @@ revision: "Deploy of 4 December waiting: 2 conflicts", linking to the conflict v
   revision), a message prefilled with "Reverted to r32", and **Revert**. When a deploy lies
   between the two, or anything else moved the theme to other files (section 11.4), the dialog
   also asks:
-  *"r34 brought new files from a deploy. Keep the newer files and undo only the edits since r32
-  (recommended), or go back to exactly r32, files included?"* The second choice says that the
+  *"Since r32 the theme moved to newer files (r34: deploy of 2 December). Keep the newer files
+  and undo only the edits since r32 (recommended), or go back to exactly r32, files included?"*,
+  naming whichever revision moved the base (a deploy, the publish that resolved one, or a choice
+  of other files). The second choice says that the
   newer image's files will then wait as "a different version" until someone rebases onto them.
   After the revert the timeline shows r37 on top, "Revert to r32", live.
 
