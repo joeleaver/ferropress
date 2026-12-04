@@ -224,7 +224,9 @@ the instructions. A page that goes over is not served: the visitor gets a plain 
 the server log names the page, the template and the limit it hit.
 
 Renders run on their own pool of threads, apart from the threads that answer requests, so a
-slow theme never holds up the rest of the server. The 250 ms count from when a render is
+slow render never holds up requests that don't render a page (assets, the API, health checks).
+The pool is shared by every page, though: a template that runs to its budget on a busy page can
+keep every render thread busy, and other pages then time out too. The 250 ms count from when a render is
 queued; under a flood of renders the server refuses new ones at once rather than queue them
 without bound, and those visitors get the same plain error page.
 

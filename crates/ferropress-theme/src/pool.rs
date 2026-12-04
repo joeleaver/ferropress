@@ -157,18 +157,29 @@ impl Pool {
 
 /// Queue `job` on the process-wide pool, starting it on first use with one thread per core
 /// (within [`MIN_THREADS`]..=[`MAX_THREADS`]) and [`QUEUE_PER_THREAD`] waiting jobs per thread.
+/// A start that fails (not one thread could be spawned) is not remembered: that render fails
+/// with [`ThemeError::Worker`] and the next one tries again.
 pub(crate) fn submit(job: Job) -> Result<(), ThemeError> {
-    static POOL: OnceLock<Result<&'static Pool, String>> = OnceLock::new();
-    let pool = POOL.get_or_init(|| {
-        let threads = thread::available_parallelism()
-            .map_or(MIN_THREADS, usize::from)
-            .clamp(MIN_THREADS, MAX_THREADS);
-        Pool::start(threads, threads * QUEUE_PER_THREAD)
-    });
-    match pool {
-        Ok(pool) => pool.submit(job),
-        Err(e) => Err(ThemeError::Worker(std::io::Error::other(e.clone()))),
-    }
+    static POOL: OnceLock<&'static Pool> = OnceLock::new();
+    static STARTING: Mutex<()> = Mutex::new(());
+    let pool = match POOL.get() {
+        Some(pool) => pool,
+        None => {
+            let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+            match POOL.get() {
+                Some(pool) => pool,
+                None => {
+                    let threads = thread::available_parallelism()
+                        .map_or(MIN_THREADS, usize::from)
+                        .clamp(MIN_THREADS, MAX_THREADS);
+                    let pool = Pool::start(threads, threads * QUEUE_PER_THREAD)
+                        .map_err(|e| ThemeError::Worker(std::io::Error::other(e)))?;
+                    POOL.get_or_init(|| pool)
+                }
+            }
+        }
+    };
+    pool.submit(job)
 }
 
 /// Run one job, unless its caller has already given up on it.
