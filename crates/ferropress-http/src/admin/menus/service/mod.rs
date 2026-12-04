@@ -8,10 +8,11 @@
 //! [`AppState::menu_lock`], which is never combined with any other lock.
 //!
 //! * Menus: [`list`], [`get_one`], [`create`], [`update`], [`delete`].
-//! * The item tree: [`save_items`] (the whole-tree reconcile).
+//! * The item tree: [`save_items`] (the whole-tree reconcile), [`add_item`] (one item).
 //! * The "add item" picker: [`link_candidates`].
 //! * Theme locations: [`fn@locations`], [`fn@assign_location`].
 
+mod add_item;
 mod candidates;
 mod items;
 mod locations;
@@ -27,6 +28,7 @@ use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops};
 use crate::fields::str_field;
 
+pub use add_item::add_item;
 pub use candidates::{LINK_CANDIDATE_DEFAULT_LIMIT, LINK_CANDIDATE_MAX_LIMIT, link_candidates};
 pub use items::save_items;
 pub use locations::{assign_location, locations};
