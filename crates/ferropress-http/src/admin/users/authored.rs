@@ -13,10 +13,6 @@
 
 use std::collections::HashMap;
 
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use serde::Deserialize;
-
 use ferropress_core::error::CoreError;
 use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
@@ -25,34 +21,27 @@ use ferropress_core::{PAGE_TYPE, POST_TYPE, USER_TYPE};
 
 use super::super::session::role_of;
 use super::super::{AdminError, AuthedUser, reconcile_to_one};
-use super::{ensure_not_last_admin, lock_as_admin};
+use super::service::{ensure_not_last_admin, lock_as_admin};
 use crate::AppState;
 use crate::fields::{datetime_field, str_field};
 
 /// The content types that carry a `@on_delete(deny)` `author` link.
 const AUTHORED_TYPES: [&str; 2] = [POST_TYPE, PAGE_TYPE];
 
-/// `DELETE /admin/api/users/{id}` query.
-#[derive(Deserialize)]
-pub struct DeleteQuery {
-    /// The user to give the deleted user's posts and pages to.
-    #[serde(default)]
-    pub reassign_to: Option<u64>,
-}
-
-/// `DELETE /admin/api/users/{id}[?reassign_to=N]` — delete an account (204).
+/// Delete account `id` (the Users service's delete; needs `ManageUsers`).
 ///
-/// Refused when it is the caller's own account (400) or the last Administrator
-/// (409). A user who authors posts or pages needs `reassign_to`: without it the
-/// answer is a 409 on `reassign_to` saying how many; with it, that content is
-/// attributed to the named user, then the account is deleted. The deleted user's
-/// open sessions fail on their next request (the extractor finds no user).
+/// Refused when it is the caller's own account (bad request) or the last
+/// Administrator (conflict). A user who authors posts or pages needs
+/// `reassign_to`: without it the answer is a conflict on `reassign_to` saying how
+/// many; with it, that content is attributed to the named user, then the account
+/// is deleted. The deleted user's open sessions and API tokens fail on their next
+/// request (authentication finds no user).
 pub async fn delete(
-    State(state): State<AppState>,
-    who: AuthedUser,
-    Path(id): Path<u64>,
-    Query(query): Query<DeleteQuery>,
-) -> Result<StatusCode, AdminError> {
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+    reassign_to: Option<u64>,
+) -> Result<(), AdminError> {
     who.require(Capability::ManageUsers)?;
     let id = ObjectId(id);
     if id == who.id {
@@ -60,18 +49,18 @@ pub async fn delete(
             "you can't delete your own account".to_owned(),
         ));
     }
-    if query.reassign_to == Some(id.0) {
+    if reassign_to == Some(id.0) {
         return Err(AdminError::BadRequest(
             "choose a different user to give the content to".to_owned(),
         )
         .on_field("reassign_to"));
     }
 
-    let _guard = lock_as_admin(&state, &who).await?;
+    let _guard = lock_as_admin(state, who).await?;
     let user_type = TypeName::from(USER_TYPE);
     let target = state.store.get(&user_type, id).await?;
-    ensure_not_last_admin(&state, role_of(&target)?, "delete").await?;
-    let heir = match query.reassign_to {
+    ensure_not_last_admin(state, role_of(&target)?, "delete").await?;
+    let heir = match reassign_to {
         Some(heir) => match state.store.get(&user_type, ObjectId(heir)).await {
             Ok(_) => Some(ObjectId(heir)),
             Err(CoreError::NotFound { .. }) => {
@@ -83,7 +72,7 @@ pub async fn delete(
         None => None,
     };
 
-    let authored = authored_by(&state, id).await?;
+    let authored = authored_by(state, id).await?;
     if !authored.is_empty() {
         let Some(heir) = heir else {
             let name = str_field(&target, "display_name").unwrap_or_default();
@@ -94,19 +83,19 @@ pub async fn delete(
             .on_field("reassign_to"));
         };
         for (type_name, row) in &authored {
-            reassign(&state, type_name, row, heir).await?;
+            reassign(state, type_name, row, heir).await?;
         }
     }
 
     match state.store.delete(&user_type, id).await {
-        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Ok(()) => Ok(()),
         Err(CoreError::NotFound { .. }) => Err(AdminError::NotFound),
         Err(err) => {
             // The store refuses while any author link remains. Content written
             // between the reassignment and the delete (by the user being deleted,
             // through an editor that was already open) lands here: say so rather
             // than report a fault. Anything else is a real fault.
-            if authored_by(&state, id)
+            if authored_by(state, id)
                 .await
                 .is_ok_and(|rest| !rest.is_empty())
             {

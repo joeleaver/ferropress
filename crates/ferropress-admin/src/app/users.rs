@@ -301,6 +301,14 @@ impl UsersScreen {
             match result {
                 Ok(()) => {
                     self.password.set(String::new());
+                    let has_password = |row: &mut UserRow| {
+                        if row.id == user.id {
+                            row.password_set = true;
+                        }
+                    };
+                    self.editing.update(|e| e.iter_mut().for_each(has_password));
+                    self.list
+                        .update(|rows| rows.iter_mut().for_each(has_password));
                     self.done.set(format!(
                         "Password set. {} is signed out everywhere.",
                         users_model::person_label(&user)
