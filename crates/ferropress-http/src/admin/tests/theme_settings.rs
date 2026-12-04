@@ -45,7 +45,7 @@ max_length = 20
     .unwrap();
     for (name, body) in [
         ("single.html", "{{ body | safe }}"),
-        ("home.html", "{{ theme_settings.home_full_posts }}"),
+        ("home.html", "OPTION=[{{ theme_settings.home_full_posts }}]"),
         ("page-wide.html", "{{ body | safe }}"),
     ] {
         std::fs::write(
@@ -319,4 +319,20 @@ async fn a_bad_reset_is_refused_and_nothing_is_written() {
     let stored = ferropress_serve::load_theme_values(&store).await.unwrap();
     assert_eq!(stored.len(), 1, "only the first save: {stored:?}");
     assert_eq!(stored["theme.aurora.layout"], "narrow");
+}
+
+#[tokio::test]
+async fn a_misspelt_field_is_refused_not_ignored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot_with_aurora(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let (status, body) = send(
+        &state,
+        "PUT",
+        ACTIVE,
+        &cookie,
+        Some(serde_json::json!({ "resets": ["layout"] })),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status}: {body}");
 }

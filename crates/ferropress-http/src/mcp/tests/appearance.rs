@@ -41,11 +41,16 @@ async fn an_administrator_reads_saves_and_resets_a_themes_options() {
     assert_eq!(body["saved"], json!(["home_full_posts", "layout"]));
     // ...and the public site, once the theme takes the stored values (what the regen loop
     // does on this `Setting` change; `theme_settings_e2e` drives the real loop).
+    let (_, home) = public_get(&state, "/").await;
+    assert!(
+        home.contains("OPTION=[2]"),
+        "the default until applied: {home}"
+    );
     let values = ferropress_serve::load_theme_values(&store).await.unwrap();
     state.theme.apply("aurora", values);
     let (status, home) = public_get(&state, "/").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(home.contains('7'), "home shows the option: {home}");
+    assert!(home.contains("OPTION=[7]"), "home shows the option: {home}");
 
     let reset = ok(
         &state,
@@ -123,4 +128,21 @@ async fn bad_options_unknown_themes_and_lower_roles_are_refused() {
         .await,
         "forbidden"
     );
+}
+
+#[tokio::test]
+async fn a_misspelt_argument_is_refused_not_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot_with_aurora(dir.path());
+    let admin = token_for(&store, "ada", "administrator").await;
+    let (status, body) = rpc(
+        &state,
+        Some(&admin),
+        "tools/call",
+        json!({ "name": "update_theme_settings", "arguments": { "resets": ["layout"] } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let refused = body.get("error").is_some() || body["result"]["isError"] == json!(true);
+    assert!(refused, "a misspelt argument must not succeed: {body}");
 }

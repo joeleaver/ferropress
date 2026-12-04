@@ -2,11 +2,17 @@
 //! the caller's [`AuthedUser`]. Needs [`Capability::ManageSettings`]; the check is here,
 //! never in a handler.
 //!
-//! A write is strict and all-or-nothing: a key the theme does not declare, an out-of-range
-//! number, an unlisted choice, a wrong type, or a key both set and reset is a 400 naming
-//! every bad key, and nothing is persisted. Resetting an option deletes its stored value, so
-//! the theme's default applies again and the option leaves `saved`. (The site-settings form clamps numbers; a theme option is refused instead, so
-//! the admin sees what the theme allows.)
+//! A write's validation is strict and all-or-nothing: a key the theme does not declare, an
+//! out-of-range number, an unlisted choice, a wrong type, or a key both set and reset is a
+//! 400 naming every bad key, and nothing is persisted. (The site-settings form clamps
+//! numbers; a theme option is refused instead, so the admin sees what the theme allows.) A
+//! valid write then saves and deletes one `Setting` row per key: a store fault part way
+//! through is a 500 that leaves the earlier keys written, and re-sending the same write
+//! completes it, since each step is idempotent.
+//!
+//! Resetting an option deletes its stored value, so the theme's default applies again and
+//! the option leaves `saved`. Only declared options can be reset; a value stored for an
+//! option the theme has since dropped is ignored by templates and never listed in `saved`.
 
 use serde_json::{Map, Value as JsonValue};
 

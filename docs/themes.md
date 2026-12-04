@@ -179,7 +179,8 @@ nothing cached holds an old value.
 lists the keys whose value the owner saved, so a setup script can tell "saved 2" from "defaults
 to 2" and leave an owner's choice alone. `reset` deletes a saved value; the default applies again
 and the key leaves `saved`. A stored value the theme no longer allows counts as not saved, since
-templates see the default.
+templates see the default. Only options the theme declares can be reset, and any other field in
+the body is refused.
 
 A refused save is a 400 whose message names every bad key (an undeclared key, a bad value, or a
 key both set and reset). Nothing is written then. The same reads and writes are the MCP tools

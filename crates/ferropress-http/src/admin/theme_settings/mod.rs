@@ -38,8 +38,10 @@ pub struct ThemeSettingsDto {
 }
 
 /// `PUT` body: options to set (bare key → value) and options to reset to the theme's
-/// default. Both optional; validated together, all-or-nothing (see [`service::put`]).
+/// default. Both optional; validated together, all-or-nothing (see [`service::put`]). Any
+/// other field is refused, so a misspelt `reset` can't pass as a no-op write.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PutThemeSettingsRequest {
     #[serde(default)]
     pub values: Map<String, JsonValue>,

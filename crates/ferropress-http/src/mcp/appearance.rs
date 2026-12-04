@@ -26,8 +26,10 @@ pub(super) struct GetThemeSettings {
     pub theme: Option<String>,
 }
 
-/// `update_theme_settings` arguments.
+/// `update_theme_settings` arguments. Any other argument is refused, so a misspelt
+/// `reset` can't pass as a no-op write.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct UpdateThemeSettings {
     /// The theme's id, e.g. "minimal". Omit it for the theme the site renders now. Any
     /// registered theme can be set up, active or not; each keeps its own values.
