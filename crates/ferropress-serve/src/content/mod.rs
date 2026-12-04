@@ -80,7 +80,7 @@ pub use self::chrome::{Chrome, ChromeSnapshot, Features};
 pub use self::compose::render_preview;
 pub use self::lookup::resolve_published_entity;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
-pub(crate) use self::not_found::{escape_html, render_theme_not_found};
+pub(crate) use self::not_found::{escape_html, not_found_fallback, render_theme_not_found};
 pub use self::serve::serve_path;
 
 /// Build a [`ThemeEngine`] for the **default** theme (the built-in letterpress "Composing

@@ -1,0 +1,184 @@
+//! Loading what an instance serves for one theme with a stored lineage (theme-editing design,
+//! section 2.5): the live revision and its parent as the fallback; if the live revision does
+//! not load, the newest earlier revision that does; failing that, the theme's own folder.
+
+use ferropress_core::error::CoreError;
+
+use super::{FallbackSources, ServedTheme};
+use crate::themes::files::ThemeFiles;
+use crate::themes::load::load_theme_detailed;
+use crate::themes::stored::{
+    Revision, StoredThemeError, StoredThemes, ThemeState, TreeReadError,
+};
+use crate::themes::{ThemeRegistry, ThemeSources};
+
+/// What loading a theme's stored lineage produced.
+pub(super) struct Loaded {
+    /// What to serve, or `None` to serve the theme's folder as it is (a deleted store-owned
+    /// theme, or a lineage none of whose revisions load).
+    pub(super) theme: Option<ServedTheme>,
+    /// Whether the live revision failed only because some of its bytes are not in the blob
+    /// store yet (a writer stores them after its commit), so a later attempt may load it.
+    pub(super) missing_bytes: bool,
+}
+
+/// Why one revision could not be served.
+enum RevisionError {
+    /// Bytes not stored (yet).
+    MissingBytes(String),
+    /// It does not load: a missing record, corrupt bytes, or a tree this binary refuses.
+    Refused(String),
+}
+
+impl RevisionError {
+    fn message(&self) -> &str {
+        match self {
+            Self::MissingBytes(m) | Self::Refused(m) => m,
+        }
+    }
+}
+
+/// Load what to serve for `state`'s theme. `folder` is the themes dir's registry: a revision
+/// whose tree is exactly the theme's folder is served from the sources already loaded from
+/// it, reading no blob. `Err` only for a store that cannot be reached, which the caller
+/// retries; every other failure is a revision that does not load.
+pub(super) async fn load_lineage(
+    stored: &StoredThemes,
+    folder: &ThemeRegistry,
+    state: &ThemeState,
+) -> Result<Loaded, CoreError> {
+    let theme_id = state.theme_id.as_str();
+    if state.deleted_at.is_some() {
+        return Ok(Loaded {
+            theme: None,
+            missing_bytes: false,
+        });
+    }
+    let live_error = match load_revision(stored, folder, theme_id, state.live).await? {
+        Ok((revision, sources)) => {
+            let fallback = load_fallback(stored, folder, theme_id, &revision).await?;
+            return Ok(Loaded {
+                theme: Some(ServedTheme {
+                    live: state.live,
+                    served: Some(state.live),
+                    sources: Some(sources),
+                    fallback,
+                    load_error: None,
+                }),
+                missing_bytes: false,
+            });
+        }
+        Err(e) => e,
+    };
+    tracing::error!(theme = %theme_id, revision = state.live, error = %live_error.message(), "the live theme revision does not load; serving the newest earlier one that does");
+    let missing_bytes = matches!(live_error, RevisionError::MissingBytes(_));
+    let load_error = Some(format!("r{}: {}", state.live, live_error.message()));
+    for number in (1..state.live).rev() {
+        match load_revision(stored, folder, theme_id, number).await? {
+            Ok((_, sources)) => {
+                tracing::warn!(theme = %theme_id, live = state.live, served = number, "serving an earlier theme revision in place of the live one");
+                return Ok(Loaded {
+                    theme: Some(ServedTheme {
+                        live: state.live,
+                        served: Some(number),
+                        sources: Some(sources),
+                        fallback: None,
+                        load_error,
+                    }),
+                    missing_bytes,
+                });
+            }
+            Err(e) => {
+                tracing::warn!(theme = %theme_id, revision = number, error = %e.message(), "an earlier theme revision does not load either");
+            }
+        }
+    }
+    tracing::error!(theme = %theme_id, live = state.live, "no stored revision of the theme loads; serving its folder");
+    Ok(Loaded {
+        theme: Some(ServedTheme {
+            live: state.live,
+            served: None,
+            sources: None,
+            fallback: None,
+            load_error,
+        }),
+        missing_bytes,
+    })
+}
+
+/// The fallback for live revision `live`: its parent (section 4.4), or nothing for
+/// revision 1 or a parent that does not load (logged: the live revision is still served).
+async fn load_fallback(
+    stored: &StoredThemes,
+    folder: &ThemeRegistry,
+    theme_id: &str,
+    live: &Revision,
+) -> Result<Option<FallbackSources>, CoreError> {
+    if live.parent == 0 {
+        return Ok(None);
+    }
+    Ok(
+        match load_revision(stored, folder, theme_id, live.parent).await? {
+            Ok((_, sources)) => Some(FallbackSources {
+                revision: live.parent,
+                sources,
+            }),
+            Err(e) => {
+                tracing::warn!(theme = %theme_id, revision = live.parent, error = %e.message(), "the fallback theme revision does not load; serving the live one without a fallback");
+                None
+            }
+        },
+    )
+}
+
+/// Revision `number` of `theme_id`, loaded through the same validating loader as a folder.
+/// The outer `Err` is an unreachable store.
+async fn load_revision(
+    stored: &StoredThemes,
+    folder: &ThemeRegistry,
+    theme_id: &str,
+    number: u64,
+) -> Result<Result<(Revision, ThemeSources), RevisionError>, CoreError> {
+    let revision = match stored.revision(theme_id, number).await {
+        Ok(revision) => revision,
+        Err(StoredThemeError::Store(e @ CoreError::Unavailable(_))) => return Err(e),
+        Err(e) => return Ok(Err(RevisionError::Refused(e.to_string()))),
+    };
+    if folder.tree_hash(theme_id) == Some(revision.tree_hash.as_str())
+        && let Some(sources) = folder.sources_of(theme_id)
+    {
+        return Ok(Ok((revision, sources.clone())));
+    }
+    let files = match stored.revision_files(theme_id, number).await {
+        Ok((_, files)) => files,
+        Err(TreeReadError::MissingBytes { path, sha256 }) => {
+            return Ok(Err(RevisionError::MissingBytes(format!(
+                "the stored bytes of {path} (blob {sha256}) are missing"
+            ))));
+        }
+        Err(TreeReadError::Other(StoredThemeError::Store(e @ CoreError::Unavailable(_)))) => {
+            return Err(e);
+        }
+        Err(TreeReadError::Other(e)) => return Ok(Err(RevisionError::Refused(e.to_string()))),
+    };
+    Ok(load_files(theme_id, files)
+        .await
+        .map(|sources| (revision, sources))
+        .map_err(RevisionError::Refused))
+}
+
+/// Load `files` as theme `theme_id` off the async runtime (the loader compiles and
+/// smoke-renders every template). A tree whose manifest names another id is refused.
+async fn load_files(theme_id: &str, files: ThemeFiles) -> Result<ThemeSources, String> {
+    let loaded = tokio::task::spawn_blocking(move || load_theme_detailed(files))
+        .await
+        .map_err(|e| format!("loading the theme panicked: {e}"))?
+        .map_err(|e| e.message)?;
+    if loaded.id != theme_id {
+        return Err(format!(
+            "its theme.toml names theme {:?}, not {theme_id:?}",
+            loaded.id
+        ));
+    }
+    Ok(loaded.sources)
+}

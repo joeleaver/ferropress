@@ -147,6 +147,7 @@ pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), St
 
 /// [`load_theme`], with the failure's stage, file and line, and the smoke renders' sizes.
 pub(crate) fn load_theme_detailed(files: ThemeFiles) -> Result<Loaded, LoadError> {
+    let tree_hash = super::stored::Tree::of_files(&files).hash();
     let mut texts = BTreeMap::new();
     let mut asset_files = BTreeMap::new();
     for (path, bytes) in files.into_map() {
@@ -239,6 +240,7 @@ pub(crate) fn load_theme_detailed(files: ThemeFiles) -> Result<Loaded, LoadError
         widget_areas,
         assets: Arc::new(assets),
         settings,
+        tree_hash: Some(tree_hash),
     };
 
     // registered ⇒ renderable: compile all four templates AND smoke-render each in EVERY
