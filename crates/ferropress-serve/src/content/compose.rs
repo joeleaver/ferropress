@@ -146,7 +146,7 @@ pub(super) fn compose_single(
         .render(template_name_for(page.template.as_deref()), &ctx)
         // ThemeError does not convert to CoreError; carry its message so the HTTP
         // layer can log it and return a generic 500.
-        .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+        .map_err(|e| CoreError::Render(e.to_string()))
 }
 
 /// The root-relative path a single page is canonical at: `/` for the front page — both when
@@ -291,7 +291,7 @@ pub(super) fn compose_front(
 
             theme
                 .render(HOME_TEMPLATE, &ctx)
-                .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+                .map_err(|e| CoreError::Render(e.to_string()))
         }
     }
 }
@@ -394,7 +394,7 @@ pub(super) fn compose_archive(
 
     theme
         .render(HOME_TEMPLATE, &ctx)
-        .map_err(|e| CoreError::Store(format!("theme render failed: {e}")))
+        .map_err(|e| CoreError::Render(e.to_string()))
 }
 
 /// One resolved pagination control for a listing (home or archive): hrefs for the adjacent
