@@ -21,18 +21,18 @@ pub(super) async fn identical_bytes_are_one_blob_stored_once(h: &Harness) {
     let base = String::from_utf8(theme_files(THEME).get("base.html").unwrap().to_vec()).unwrap();
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write("single.html", &base)])
+        .write_files(&h.admin, THEME, 0, &[write("single.html", &base)])
         .await
         .unwrap();
     assert_eq!(h.blobs.puts(), 6);
     let draft = h
         .themes
-        .write_files(THEME, draft.version, &[write(CSS, "new {}")])
+        .write_files(&h.admin, THEME, draft.version, &[write(CSS, "new {}")])
         .await
         .unwrap();
     assert_eq!(h.blobs.puts(), 7);
     h.themes
-        .write_files(THEME, draft.version, &[write(CSS, "new {}")])
+        .write_files(&h.admin, THEME, draft.version, &[write(CSS, "new {}")])
         .await
         .unwrap();
     assert_eq!(h.blobs.puts(), 7, "storing an existing blob is a no-op");
@@ -51,7 +51,7 @@ pub(super) async fn reference_counts_follow_drafts_and_revisions(h: &Harness) {
 
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     assert_eq!(
@@ -59,7 +59,7 @@ pub(super) async fn reference_counts_follow_drafts_and_revisions(h: &Harness) {
         (Some(2), Some(1))
     );
     h.themes
-        .publish(THEME, draft.version, "m", &admin())
+        .publish(&h.admin, THEME, draft.version, "m")
         .await
         .unwrap();
     assert_eq!(
@@ -70,7 +70,7 @@ pub(super) async fn reference_counts_follow_drafts_and_revisions(h: &Harness) {
 
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write("assets/css/copy.css", "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write("assets/css/copy.css", "a {}")])
         .await
         .unwrap();
     assert_eq!(
@@ -79,7 +79,7 @@ pub(super) async fn reference_counts_follow_drafts_and_revisions(h: &Harness) {
         "r1 + r2; r2 + draft"
     );
     h.themes
-        .publish(THEME, draft.version, "m", &admin())
+        .publish(&h.admin, THEME, draft.version, "m")
         .await
         .unwrap();
     assert_eq!(
@@ -116,7 +116,7 @@ pub(super) async fn a_writer_waits_out_a_sweep_and_recreates_the_row(h: &Harness
     let started = Instant::now();
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, body)])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, body)])
         .await
         .unwrap();
     assert!(

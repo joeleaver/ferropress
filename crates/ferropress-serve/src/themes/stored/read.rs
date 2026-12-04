@@ -119,8 +119,17 @@ impl StoredThemes {
         Ok(revisions)
     }
 
-    /// The theme's draft, if one is open.
+    /// The theme's draft, if it has one. A row opened with nothing written to it yet
+    /// (version 0; see [`Draft`]) is no draft.
     pub async fn draft(&self, theme_id: &str) -> Result<Option<Draft>> {
+        Ok(self
+            .draft_row(theme_id)
+            .await?
+            .filter(|draft| draft.version > 0))
+    }
+
+    /// The theme's draft row as stored, an opened (version 0) one included.
+    pub(super) async fn draft_row(&self, theme_id: &str) -> Result<Option<Draft>> {
         self.find_one(DRAFT_TYPE, "theme_id", theme_id)
             .await?
             .as_ref()

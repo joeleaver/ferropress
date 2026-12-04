@@ -5,6 +5,7 @@
 //! as a field-level `Null`, never as a JSON `null`, which the remote store cannot write; a
 //! row without the field, or with `Null`, reads as `None`.
 
+use ferropress_core::actor::{Credential, TokenRef};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use serde_json::Value as Json;
 
@@ -16,9 +17,6 @@ pub const REVISION_TYPE: &str = "ThemeRevision";
 pub const STATE_TYPE: &str = "ThemeState";
 pub const DRAFT_TYPE: &str = "ThemeDraft";
 pub const OBJECT_TYPE: &str = "ThemeObject";
-
-/// The `ThemeRevision` relation to its author.
-pub const AUTHOR_FIELD: &str = "author";
 
 pub(super) fn type_name(name: &str) -> TypeName {
     TypeName(name.to_owned())
@@ -36,6 +34,15 @@ pub enum Source {
 }
 
 impl Source {
+    /// The source of a person's publish: the channel their credential came through
+    /// (`admin` for the session cookie, `mcp` for an API token; section 5.3).
+    pub fn of(credential: &Credential) -> Self {
+        match credential {
+            Credential::Session => Self::Admin,
+            Credential::Token(_) => Self::Mcp,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Deploy => "deploy",
@@ -108,34 +115,6 @@ impl Origin {
     }
 }
 
-/// How a request authenticated (section 11.1): the admin's routes take only the session
-/// cookie, and API tokens are accepted only by the MCP endpoint.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Channel {
-    Admin,
-    Mcp,
-}
-
-impl Channel {
-    /// The source a publish over this channel records.
-    pub fn source(self) -> Source {
-        match self {
-            Self::Admin => Source::Admin,
-            Self::Mcp => Source::Mcp,
-        }
-    }
-}
-
-/// Who made a change: the user (absent for the system), their name kept as text so history
-/// survives the user's deletion, and the token's id and hint when it came over MCP.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Actor {
-    pub user: Option<ObjectId>,
-    pub name: String,
-    pub via_token: String,
-    pub channel: Channel,
-}
-
 /// One revision (section 11.2). Immutable once written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Revision {
@@ -153,7 +132,10 @@ pub struct Revision {
     pub message: String,
     /// Epoch milliseconds, UTC.
     pub created_at: i64,
+    /// The author's name as it was when they made it; `""` for the system.
     pub author_name: String,
+    /// The token used, as [`TokenRef::to_field`] stores it; `""` for an admin session or
+    /// the system. [`Revision::token`] reads it back.
     pub via_token: String,
     /// For a revert, the revision reverted to; else 0.
     pub reverted_to: u64,
@@ -195,6 +177,12 @@ pub struct DraftRevert {
 }
 
 /// The one draft of a theme (section 4.1). Every write bumps `version`.
+///
+/// A draft row at version 0 is one opened with nothing written to it yet: a first write
+/// opens the row in a transaction of its own, so that its write, in the next, can name the
+/// row in its audit record. Until a write lands it is no draft at all:
+/// [`StoredThemes::draft`](super::StoredThemes::draft) and every read and write treat it as
+/// absent, and the next first write takes it over (bringing it up to date first).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Draft {
     pub id: ObjectId,
@@ -306,7 +294,13 @@ impl Row<'_> {
 }
 
 impl Revision {
-    /// The row's fields (the `author` relation is linked separately).
+    /// The token the revision was made with, if any.
+    pub fn token(&self) -> Option<TokenRef> {
+        TokenRef::from_field(&self.via_token)
+    }
+
+    /// The row's fields (the `author` relation is staged beside the row, in the same
+    /// transaction; `ferropress_core::theme_audit::stage_author`).
     pub(super) fn fields(&self) -> FieldMap {
         FieldMap::from([
             (

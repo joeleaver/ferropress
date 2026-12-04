@@ -12,13 +12,15 @@
 //!   still stands, so the service re-reads the counts and commits again, without surfacing
 //!   a conflict the caller cannot act on. If the caller's own rows moved meanwhile, the
 //!   retry fails their guard and reports that conflict instead.
+//! - **Audit:** an audit-trail operation (`ferropress_core::theme_audit`) lost: a draft's
+//!   rows were already tied to a revision, so another publish of the same draft won.
 
 use std::future::Future;
 use std::time::Duration;
 
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
-use ferropress_core::txn::{Conflict, Guard, Transaction, TxnCommitted};
+use ferropress_core::txn::{Conflict, Guard, RowRef, Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, ObjectId};
 
 use super::error::{Result, StoredThemeError};
@@ -31,6 +33,7 @@ pub(super) enum Role {
     Draft,
     Revision,
     Object,
+    Audit,
 }
 
 /// A transaction with the role of each of its operations.
@@ -53,6 +56,21 @@ impl Plan {
     pub(super) fn create(&mut self, role: Role, type_name: &str, fields: FieldMap) {
         self.txn.create(type_name, fields);
         self.roles.push(role);
+    }
+
+    /// [`create`](Self::create), giving the reference later operations name the row by.
+    pub(super) fn create_row(&mut self, role: Role, type_name: &str, fields: FieldMap) -> RowRef {
+        let row = self.txn.create_row(type_name, fields);
+        self.roles.push(role);
+        row
+    }
+
+    /// Stage audit-trail operations: `stage` adds them with `ferropress_core::theme_audit`'s
+    /// helpers, which write to the transaction itself; each gets the [`Role::Audit`] role.
+    pub(super) fn audit(&mut self, stage: impl FnOnce(&mut Transaction)) {
+        stage(&mut self.txn);
+        let added = self.txn.len() - self.roles.len();
+        self.roles.extend(std::iter::repeat_n(Role::Audit, added));
     }
 
     pub(super) fn update_if(

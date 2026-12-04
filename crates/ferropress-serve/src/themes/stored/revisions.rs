@@ -4,8 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use ferropress_core::query::Edge;
-use ferropress_core::txn::{Guard, GuardValue};
+use ferropress_core::actor::Actor;
+use ferropress_core::theme_audit::{self, ChangeTarget, ThemeAction, ThemeChange};
+use ferropress_core::txn::{Guard, GuardValue, RowRef};
 use ferropress_core::value::{FieldMap, ObjectId, Value};
 use serde_json::Value as Json;
 
@@ -13,8 +14,8 @@ use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::records::{
-    AUTHOR_FIELD, Actor, DRAFT_TYPE, Draft, Origin, REVISION_TYPE, RevertMode, Revision,
-    STATE_TYPE, Source, ThemeState, opt_json, opt_time, s, type_name,
+    DRAFT_TYPE, Draft, Origin, REVISION_TYPE, RevertMode, Revision, STATE_TYPE, Source, ThemeState,
+    opt_json, opt_time, s,
 };
 use super::tree::{Changes, Tree};
 use super::{StoredThemes, now_ms};
@@ -28,10 +29,10 @@ pub struct RevisionMeta {
     /// The file base the tree sits on; `""` for a store-owned theme.
     pub base_hash: String,
     pub message: String,
-    /// The author's user, linked after the commit; `None` for the system (a deploy).
-    pub author: Option<ObjectId>,
-    pub author_name: String,
-    pub via_token: String,
+    /// Who made it; `None` for the system (a deploy). A person's revision records their
+    /// name and token, links its `author` and writes its `ThemeChange` audit row, all in
+    /// the transaction that creates it.
+    pub author: Option<Actor>,
     pub reverted_to: u64,
     pub revert_mode: Option<RevertMode>,
     pub deploy: Option<Json>,
@@ -43,9 +44,7 @@ impl RevisionMeta {
     /// A revision `actor` made, of `source`, on `base_hash`.
     pub fn by(actor: &Actor, source: Source, base_hash: &str, message: &str) -> Self {
         Self {
-            author: actor.user,
-            author_name: actor.name.clone(),
-            via_token: actor.via_token.clone(),
+            author: Some(actor.clone()),
             ..Self::system(source, base_hash, message)
         }
     }
@@ -57,13 +56,20 @@ impl RevisionMeta {
             base_hash: base_hash.to_owned(),
             message: message.to_owned(),
             author: None,
-            author_name: String::new(),
-            via_token: String::new(),
             reverted_to: 0,
             revert_mode: None,
             deploy: None,
             forked_from_theme: String::new(),
             forked_from: None,
+        }
+    }
+
+    /// The audit action a person's revision of this source records.
+    fn action(&self) -> ThemeAction {
+        match self.source {
+            Source::Revert => ThemeAction::Revert,
+            Source::Fork => ThemeAction::Fork,
+            Source::Deploy | Source::Admin | Source::Mcp | Source::Import => ThemeAction::Publish,
         }
     }
 
@@ -87,8 +93,16 @@ impl RevisionMeta {
             changes,
             message: self.message,
             created_at: now_ms(),
-            author_name: self.author_name,
-            via_token: self.via_token,
+            author_name: self
+                .author
+                .as_ref()
+                .map(|a| a.name.clone())
+                .unwrap_or_default(),
+            via_token: self
+                .author
+                .as_ref()
+                .map(|a| a.credential.via_token())
+                .unwrap_or_default(),
             reverted_to: self.reverted_to,
             revert_mode: self.revert_mode,
             deploy: self.deploy,
@@ -172,7 +186,8 @@ impl StoredThemes {
                 changes.clone(),
             );
             let revision_op = plan.next_op();
-            plan.create(Role::Revision, REVISION_TYPE, revision.fields());
+            let row = plan.create_row(Role::Revision, REVISION_TYPE, revision.fields());
+            stage_authorship(&mut plan, &lineage.meta, &revision, row, &[]);
             if let Staged::Deleting(sha) = stage_refs(
                 self.store.as_ref(),
                 &mut plan,
@@ -213,8 +228,7 @@ impl StoredThemes {
             })
         })
         .await?;
-        self.after_commit(&revision, &bytes, lineage.meta.author)
-            .await?;
+        write_missing(self.blobs.as_ref(), &revision.tree.blobs(), &bytes).await?;
         Ok((state, revision))
     }
 
@@ -240,8 +254,8 @@ impl StoredThemes {
     ) -> Result<Revision> {
         let parent = self.revision(&state.theme_id, state.live).await?;
         let number = state.head + 1;
-        let author = meta.author;
-        let revision = meta.into_revision(
+        let meta = &meta;
+        let revision = meta.clone().into_revision(
             &state.theme_id,
             number,
             state.live,
@@ -279,7 +293,14 @@ impl StoredThemes {
                 );
             }
             let revision_op = plan.next_op();
-            plan.create(Role::Revision, REVISION_TYPE, revision.fields());
+            let row = plan.create_row(Role::Revision, REVISION_TYPE, revision.fields());
+            // The draft's audit rows are tied to the revision it becomes. The draft's
+            // version guard above is what makes this list complete (`stage_tie`).
+            let untied = match consume_draft {
+                Some(draft) => theme_audit::untied_rows(self.store.as_ref(), draft.id).await?,
+                None => Vec::new(),
+            };
+            stage_authorship(&mut plan, meta, revision, row, &untied);
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, deltas).await?
             {
@@ -295,42 +316,35 @@ impl StoredThemes {
             })
         })
         .await?;
-        self.after_commit(&revision, bytes, author).await?;
+        write_missing(self.blobs.as_ref(), &revision.tree.blobs(), bytes).await?;
         Ok(revision)
     }
+}
 
-    /// After a revision committed: store its blobs' bytes (the writer's order, section
-    /// 11.8), then link its author.
-    ///
-    /// The store's transaction has no link operation, so the `author` relation is set just
-    /// after the commit. The revision's `author_name` and `via_token`, written in the
-    /// commit, are the record of who made it; the relation is the index from the user. If
-    /// linking fails, the revision still stands (it is live), so the failure is logged
-    /// rather than reported as a failed publish.
-    async fn after_commit(
-        &self,
-        revision: &Revision,
-        bytes: &BTreeMap<String, Vec<u8>>,
-        author: Option<ObjectId>,
-    ) -> Result<()> {
-        write_missing(self.blobs.as_ref(), &revision.tree.blobs(), bytes).await?;
-        if let Some(user) = author {
-            let edge = Edge {
-                type_name: type_name(REVISION_TYPE),
-                id: revision.id,
-                field: AUTHOR_FIELD.to_owned(),
+/// Stage what a revision records about its making, beside its create (`row`): for a
+/// person's revision, its `author` link and its `ThemeChange` row naming the paths it
+/// changed; and, whoever made it, the tie of the consumed draft's audit rows (`untied`) to
+/// its number. A system revision (a deploy) has no author and no audit row.
+fn stage_authorship(
+    plan: &mut Plan,
+    meta: &RevisionMeta,
+    revision: &Revision,
+    row: RowRef,
+    untied: &[ObjectId],
+) {
+    plan.audit(|tx| {
+        if let Some(actor) = &meta.author {
+            theme_audit::stage_author(tx, REVISION_TYPE, row, actor);
+            let change = ThemeChange {
+                theme_id: revision.theme_id.clone(),
+                action: meta.action(),
+                paths: revision.changes.paths(),
+                target: ChangeTarget::Revision(revision.number),
             };
-            if let Err(e) = self.store.link(&edge, user, FieldMap::new()).await {
-                tracing::warn!(
-                    theme = %revision.theme_id,
-                    revision = revision.number,
-                    error = %e,
-                    "linking a theme revision to its author failed; its author_name still records them"
-                );
-            }
+            theme_audit::stage(tx, actor, &change, revision.created_at);
         }
-        Ok(())
-    }
+        theme_audit::stage_tie(tx, untied, revision.number);
+    });
 }
 
 /// The `conflict` for a lost revision commit.
@@ -342,6 +356,9 @@ fn lost(state: &ThemeState, draft: Option<&Draft>, number: u64, role: Role) -> S
             draft.map_or(0, |d| d.version)
         ),
         Role::Revision => format!("revision {number} of {theme} already exists"),
+        Role::Audit => format!(
+            "the draft of {theme} was already published by another writer; re-read the theme"
+        ),
         Role::State | Role::Object => format!(
             "{theme} moved since it was read at r{} (another publish, revert or deploy \
              committed first); re-read and try again",

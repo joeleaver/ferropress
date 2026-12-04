@@ -28,6 +28,15 @@
 //! - Reads: [`StoredThemes::state`], [`StoredThemes::revision`],
 //!   [`StoredThemes::list_revisions`], [`StoredThemes::draft`],
 //!   [`StoredThemes::read_file`], [`StoredThemes::files_at`].
+//!
+//! **Who.** A person's change (a draft write or discard, a publish) takes a
+//! [`ThemeEditor`](ferropress_core::theme_editor::ThemeEditor), which exists only for a
+//! caller holding `ManageThemes`, so none can be made without that check. Each such change
+//! stages its `ThemeChange` audit row, and the author link of the revision it makes, into
+//! its own transaction (`ferropress_core::theme_audit`): it is stored with its record or
+//! not at all. Changes the system makes (a deploy's revision) name no author. Reads take
+//! no editor: serving the live revision needs them too, so the routes and tools that show
+//! drafts and history to a person check `ManageThemes` themselves.
 
 mod blobs;
 mod commit;
@@ -59,8 +68,8 @@ pub use self::limits::{
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::records::{
-    Actor, Channel, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
-    RevertMode, Revision, STATE_TYPE, Source, ThemeState, revision_key,
+    DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE, RevertMode,
+    Revision, STATE_TYPE, Source, ThemeState, revision_key,
 };
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};

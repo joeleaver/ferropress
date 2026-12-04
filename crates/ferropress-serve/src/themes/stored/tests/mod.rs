@@ -2,6 +2,7 @@
 //! the embedded store, and, with the `remote-store-tests` feature (which CI's
 //! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
 
+mod audit;
 mod blobs;
 mod draft;
 mod fixtures;
@@ -22,7 +23,7 @@ macro_rules! scenarios {
             $(
                 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
                 async fn $case() {
-                    let h = super::Harness::embedded();
+                    let h = super::Harness::embedded().await;
                     super::$module::$case(&h).await;
                 }
             )*
@@ -69,6 +70,9 @@ scenarios!(
     blobs::identical_bytes_are_one_blob_stored_once,
     blobs::reference_counts_follow_drafts_and_revisions,
     blobs::a_writer_waits_out_a_sweep_and_recreates_the_row,
+    audit::every_change_is_audited_and_publish_ties_its_draft,
+    audit::a_refused_change_writes_no_audit_row,
+    audit::a_first_write_that_never_landed_leaves_no_draft,
     interleave::a_publish_whose_state_moved_before_commit_is_refused,
     interleave::a_publish_whose_draft_moved_before_commit_is_refused,
     interleave::a_write_whose_draft_moved_before_commit_is_refused,

@@ -4,11 +4,13 @@
 
 use std::collections::BTreeMap;
 
+use ferropress_core::theme_editor::ThemeEditor;
+
 use super::blobs::load_tree;
-use super::draft::stale;
+use super::draft::{gone, stale};
 use super::error::{Result, StoredThemeError};
 use super::gate::{GateInput, GateOccasion, Problem};
-use super::records::{Actor, Source};
+use super::records::Source;
 use super::revisions::{RevisionMeta, StateChange};
 use super::{Revision, StoredThemes};
 
@@ -20,7 +22,7 @@ pub struct Published {
 }
 
 impl StoredThemes {
-    /// Publish the theme's draft at `draft_version` as its next revision.
+    /// Publish the theme's draft at `draft_version` as its next revision, as `editor`.
     ///
     /// Refused with `conflict` (nothing written) when the draft is not at `draft_version`,
     /// when `live` moved since the draft started (another publish, a revert, a deploy), or
@@ -34,23 +36,23 @@ impl StoredThemes {
     /// draft is kept, to discard or edit), when a file's stored bytes are missing, or when
     /// the gate reports an error (its problems are listed).
     ///
-    /// The revision's source is the actor's channel (`admin` or `mcp`), or `revert` when
-    /// the draft holds a revert to resolve (section 11.4), whose message defaults to
-    /// "Reverted to r*N*".
+    /// The revision's source is the channel of the editor's credential (`admin` for the
+    /// session, `mcp` for a token), or `revert` when the draft holds a revert to resolve
+    /// (section 11.4), whose message defaults to "Reverted to r*N*". The revision's author
+    /// link and its `ThemeChange` audit row commit with it, and the draft's own audit rows
+    /// are tied to its number.
     pub async fn publish(
         &self,
+        editor: &ThemeEditor,
         theme_id: &str,
         draft_version: u64,
         message: &str,
-        actor: &Actor,
     ) -> Result<Published> {
         let state = self.writable_state(theme_id).await?;
-        let draft = self.draft(theme_id).await?.ok_or_else(|| {
-            StoredThemeError::Conflict(format!(
-                "theme {theme_id} has no draft (version {draft_version} was published or \
-                 discarded)"
-            ))
-        })?;
+        let draft = self
+            .draft(theme_id)
+            .await?
+            .ok_or_else(|| gone(theme_id, draft_version))?;
         if draft.version != draft_version {
             return Err(stale(theme_id, draft_version, draft.version));
         }
@@ -108,7 +110,8 @@ impl StoredThemes {
             });
         }
 
-        let mut meta = RevisionMeta::by(actor, actor.channel.source(), &base, message);
+        let actor = editor.actor();
+        let mut meta = RevisionMeta::by(actor, Source::of(&actor.credential), &base, message);
         if let Some(revert) = draft.revert {
             meta.source = Source::Revert;
             meta.reverted_to = revert.to;

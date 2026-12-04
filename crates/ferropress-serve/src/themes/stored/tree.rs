@@ -170,6 +170,17 @@ pub struct Changes {
 
 impl Changes {
     /// Whether nothing changed.
+    /// Every path the change touched, sorted.
+    pub fn paths(&self) -> Vec<String> {
+        let mut paths: Vec<String> = [&self.added, &self.modified, &self.deleted]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        paths.sort();
+        paths
+    }
+
     pub fn is_empty(&self) -> bool {
         self.added.is_empty() && self.modified.is_empty() && self.deleted.is_empty()
     }

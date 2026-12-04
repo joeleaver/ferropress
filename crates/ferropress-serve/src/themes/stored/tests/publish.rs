@@ -12,12 +12,18 @@ pub(super) async fn publish_records_the_revision_and_its_lineage(h: &Harness) {
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}"), write("home.html", "h")])
+        .write_files(
+            &h.admin,
+            THEME,
+            0,
+            &[write(CSS, "a {}"), write("home.html", "h")],
+        )
         .await
         .unwrap();
     let draft = h
         .themes
         .write_files(
+            &h.admin,
             THEME,
             draft.version,
             &[super::super::FileChange::Delete {
@@ -28,7 +34,7 @@ pub(super) async fn publish_records_the_revision_and_its_lineage(h: &Harness) {
         .unwrap();
     let published = h
         .themes
-        .publish(THEME, draft.version, "Tighter type", &admin())
+        .publish(&h.admin, THEME, draft.version, "Tighter type")
         .await
         .unwrap();
     let r2 = published.revision;
@@ -83,17 +89,13 @@ pub(super) async fn publish_records_the_revision_and_its_lineage(h: &Harness) {
 
 pub(super) async fn an_mcp_publish_names_its_token(h: &Harness) {
     h.start(THEME).await;
-    let fields = ferropress_core::users::new_user_fields(ferropress_core::users::NewUser {
-        username: "ada".into(),
-        display_name: "Ada Admin".into(),
-        email: "ada@example.test".into(),
-        role: ferropress_core::role::Role::Administrator,
-        password_hash: String::new(),
-    });
-    let user = h.store.create(&"User".into(), fields).await.unwrap();
-    let r2 = h.publish_css("a {}", &agent(Some(user))).await;
+    let user = h.agent.actor().user;
+    let r2 = h.publish_css("a {}", &h.agent).await;
     assert_eq!(r2.source, Source::Mcp);
-    assert_eq!(r2.via_token, "tok-7 (fp_…a1b2)");
+    assert_eq!(r2.via_token, format!("{TOKEN_ID}:{TOKEN_HINT}"));
+    let token = r2.token().expect("the token is named");
+    assert_eq!((token.id.0, token.hint.as_str()), (TOKEN_ID, TOKEN_HINT));
+    // The author is linked in the publish's own transaction.
     let links = h
         .store
         .get_links(&Edge {
@@ -111,12 +113,12 @@ pub(super) async fn publishing_an_identical_tree_is_refused_and_keeps_the_draft(
     let css = "body { color: black; }\n";
     let same = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, css)])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, css)])
         .await
         .unwrap();
     let refused = h
         .themes
-        .publish(THEME, same.version, "noop", &admin())
+        .publish(&h.admin, THEME, same.version, "noop")
         .await;
     assert!(
         matches!(&refused, Err(StoredThemeError::InvalidInput { message, .. }) if message.contains("nothing to publish")),
@@ -125,17 +127,17 @@ pub(super) async fn publishing_an_identical_tree_is_refused_and_keeps_the_draft(
     // An edit and its undo come back to live's tree: still nothing to publish.
     let edited = h
         .themes
-        .write_files(THEME, 1, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 1, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let undone = h
         .themes
-        .write_files(THEME, edited.version, &[write(CSS, css)])
+        .write_files(&h.admin, THEME, edited.version, &[write(CSS, css)])
         .await
         .unwrap();
     assert!(
         h.themes
-            .publish(THEME, undone.version, "noop", &admin())
+            .publish(&h.admin, THEME, undone.version, "noop")
             .await
             .is_err()
     );
@@ -157,12 +159,12 @@ pub(super) async fn a_gate_error_blocks_and_warnings_pass_through(h: &Harness) {
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     h.gate.report("contract:rows", Severity::Error);
     h.gate.report("css-url", Severity::Warning);
-    let refused = h.themes.publish(THEME, draft.version, "m", &admin()).await;
+    let refused = h.themes.publish(&h.admin, THEME, draft.version, "m").await;
     match refused {
         Err(StoredThemeError::InvalidInput { problems, .. }) => {
             assert_eq!(problems.len(), 2);
@@ -182,7 +184,7 @@ pub(super) async fn a_gate_error_blocks_and_warnings_pass_through(h: &Harness) {
         .retain(|p| p.severity == Severity::Warning);
     let published = h
         .themes
-        .publish(THEME, draft.version, "m", &admin())
+        .publish(&h.admin, THEME, draft.version, "m")
         .await
         .unwrap();
     assert_eq!(published.revision.number, 2);
@@ -194,11 +196,11 @@ pub(super) async fn the_gate_sees_live_and_the_candidate(h: &Harness) {
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     h.themes
-        .publish(THEME, draft.version, "m", &admin())
+        .publish(&h.admin, THEME, draft.version, "m")
         .await
         .unwrap();
     let seen = h.gate.seen.lock();
@@ -216,7 +218,7 @@ pub(super) async fn publish_is_refused_when_live_or_the_base_moved(h: &Harness) 
     h.start(THEME).await;
     let stale = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     // Another revision goes live under the draft (a revert, say).
@@ -224,7 +226,7 @@ pub(super) async fn publish_is_refused_when_live_or_the_base_moved(h: &Harness) 
     let r1 = h.themes.revision(THEME, 1).await.unwrap();
     let mut tree = r1.tree.clone();
     tree.remove("assets/css/copy.css");
-    let meta = super::super::RevisionMeta::by(&admin(), Source::Revert, "base-1", "");
+    let meta = super::super::RevisionMeta::by(h.admin.actor(), Source::Revert, "base-1", "");
     h.themes
         .commit_revision(
             &state,
@@ -236,18 +238,21 @@ pub(super) async fn publish_is_refused_when_live_or_the_base_moved(h: &Harness) 
         )
         .await
         .unwrap();
-    let refused = h.themes.publish(THEME, stale.version, "m", &admin()).await;
+    let refused = h.themes.publish(&h.admin, THEME, stale.version, "m").await;
     assert!(
         matches!(&refused, Err(StoredThemeError::Conflict(m)) if m.contains("r2")),
         "{refused:?}"
     );
     assert_eq!(h.themes.draft(THEME).await.unwrap(), Some(stale.clone()));
-    h.themes.discard_draft(THEME, stale.version).await.unwrap();
+    h.themes
+        .discard_draft(&h.admin, THEME, stale.version)
+        .await
+        .unwrap();
 
     // A deploy's newer files arrive while a draft from the older ones is open.
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "b {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "b {}")])
         .await
         .unwrap();
     h.patch_state(
@@ -255,7 +260,7 @@ pub(super) async fn publish_is_refused_when_live_or_the_base_moved(h: &Harness) 
         FieldMap::from([("newest_base".to_owned(), Value::String("base-2".into()))]),
     )
     .await;
-    let refused = h.themes.publish(THEME, draft.version, "m", &admin()).await;
+    let refused = h.themes.publish(&h.admin, THEME, draft.version, "m").await;
     assert!(
         matches!(&refused, Err(StoredThemeError::Conflict(m)) if m.contains("newer files")),
         "{refused:?}"
@@ -267,7 +272,7 @@ pub(super) async fn a_draft_with_conflicts_cannot_publish(h: &Harness) {
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let conflicts =
@@ -277,7 +282,7 @@ pub(super) async fn a_draft_with_conflicts_cannot_publish(h: &Harness) {
         FieldMap::from([("conflicts".to_owned(), Value::Json(conflicts))]),
     )
     .await;
-    let refused = h.themes.publish(THEME, draft.version, "m", &admin()).await;
+    let refused = h.themes.publish(&h.admin, THEME, draft.version, "m").await;
     assert!(
         matches!(&refused, Err(StoredThemeError::InvalidInput { message, .. }) if message.contains("conflicts"))
     );
@@ -288,7 +293,7 @@ pub(super) async fn a_draft_with_conflicts_cannot_publish(h: &Harness) {
     .await;
     assert_eq!(
         h.themes
-            .publish(THEME, draft.version, "m", &admin())
+            .publish(&h.admin, THEME, draft.version, "m")
             .await
             .unwrap()
             .revision
@@ -299,12 +304,17 @@ pub(super) async fn a_draft_with_conflicts_cannot_publish(h: &Harness) {
 
 pub(super) async fn a_draft_holding_a_revert_publishes_a_revert(h: &Harness) {
     h.start(THEME).await;
-    h.publish_css("a {}", &admin()).await;
-    h.publish_css("b {}", &admin()).await;
+    h.publish_css("a {}", &h.admin).await;
+    h.publish_css("b {}", &h.admin).await;
     // A revert into the draft (section 11.4) puts r1's stylesheet back.
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "body { color: black; }\n")])
+        .write_files(
+            &h.admin,
+            THEME,
+            0,
+            &[write(CSS, "body { color: black; }\n")],
+        )
         .await
         .unwrap();
     let revert = json!({ "to": 1, "mode": "edits_only" });
@@ -315,7 +325,7 @@ pub(super) async fn a_draft_holding_a_revert_publishes_a_revert(h: &Harness) {
     .await;
     let r4 = h
         .themes
-        .publish(THEME, draft.version, "", &agent(None))
+        .publish(&h.agent, THEME, draft.version, "")
         .await
         .unwrap()
         .revision;
@@ -325,7 +335,7 @@ pub(super) async fn a_draft_holding_a_revert_publishes_a_revert(h: &Harness) {
         (1, Some(RevertMode::EditsOnly))
     );
     assert_eq!(r4.message, "Reverted to r1");
-    assert_eq!(r4.via_token, "tok-7 (fp_…a1b2)");
+    assert_eq!(r4.via_token, format!("{TOKEN_ID}:{TOKEN_HINT}"));
 }
 
 pub(super) async fn a_chosen_older_base_becomes_the_newest(h: &Harness) {
@@ -344,7 +354,7 @@ pub(super) async fn a_chosen_older_base_becomes_the_newest(h: &Harness) {
     // A person chose this server's older files (section 3.4, step 5) while base-2 was newest.
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let choose = |newest: &str| {
@@ -354,7 +364,7 @@ pub(super) async fn a_chosen_older_base_becomes_the_newest(h: &Harness) {
         ])
     };
     h.patch_draft(THEME, choose("base-3")).await;
-    let refused = h.themes.publish(THEME, draft.version, "m", &admin()).await;
+    let refused = h.themes.publish(&h.admin, THEME, draft.version, "m").await;
     assert!(
         matches!(refused, Err(StoredThemeError::Conflict(_))),
         "chosen against another newest"
@@ -362,7 +372,7 @@ pub(super) async fn a_chosen_older_base_becomes_the_newest(h: &Harness) {
     h.patch_draft(THEME, choose("base-2")).await;
     let r2 = h
         .themes
-        .publish(THEME, draft.version, "m", &admin())
+        .publish(&h.admin, THEME, draft.version, "m")
         .await
         .unwrap()
         .revision;
@@ -379,13 +389,13 @@ pub(super) async fn missing_bytes_refuse_publish_naming_the_file(h: &Harness) {
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     // A writer that crashed between its commit and its byte write (section 11.8).
     let sha = draft.tree.get(CSS).unwrap().sha256.clone();
     h.blobs.delete(&blob_key(&sha)).await.unwrap();
-    let refused = h.themes.publish(THEME, draft.version, "m", &admin()).await;
+    let refused = h.themes.publish(&h.admin, THEME, draft.version, "m").await;
     match refused {
         Err(StoredThemeError::InvalidInput { field, message, .. }) => {
             assert_eq!(field.as_deref(), Some(CSS));
@@ -396,13 +406,13 @@ pub(super) async fn missing_bytes_refuse_publish_naming_the_file(h: &Harness) {
     // Writing the same file again stores the missing bytes, and publish goes through.
     let again = h
         .themes
-        .write_files(THEME, draft.version, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, draft.version, &[write(CSS, "a {}")])
         .await
         .unwrap();
     assert_eq!(again.tree, draft.tree);
     assert_eq!(
         h.themes
-            .publish(THEME, again.version, "m", &admin())
+            .publish(&h.admin, THEME, again.version, "m")
             .await
             .unwrap()
             .revision

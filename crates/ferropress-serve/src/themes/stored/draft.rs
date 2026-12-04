@@ -4,15 +4,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ferropress_core::theme_audit::{self, ChangeTarget, ThemeAction, ThemeChange};
+use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::txn::{Guard, GuardValue};
+use ferropress_core::value::ObjectId;
 
-use super::StoredThemes;
 use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::limits::{check_path, check_text_file, check_tree, check_write_count};
-use super::records::{DRAFT_TYPE, Draft};
+use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::tree::{Tree, TreeEntry, sha256_hex};
+use super::{StoredThemes, now_ms};
 
 /// One change a write makes to the draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,7 +35,7 @@ impl FileChange {
 }
 
 impl StoredThemes {
-    /// Write and delete files in the theme's draft.
+    /// Write and delete files in the theme's draft, as `editor`.
     ///
     /// `draft_version` 0 starts a draft, from the live revision's tree (never from this
     /// instance's own folder, which may be an older image mid-deploy); it is refused with
@@ -41,11 +44,13 @@ impl StoredThemes {
     /// with its new version.
     ///
     /// Every file is checked against the limits (section 4.5) before anything is written.
-    /// The bytes are stored after the draft's commit (section 11.8). If storing them fails,
-    /// the draft has already moved to its new version: re-read it and write the same files
-    /// again, which stores any bytes still missing.
+    /// The write's `ThemeChange` audit rows (one for the files written, one for those
+    /// deleted) commit with it. The bytes are stored after the draft's commit (section
+    /// 11.8). If storing them fails, the draft has already moved to its new version: re-read
+    /// it and write the same files again, which stores any bytes still missing.
     pub async fn write_files(
         &self,
+        editor: &ThemeEditor,
         theme_id: &str,
         draft_version: u64,
         changes: &[FileChange],
@@ -69,27 +74,18 @@ impl StoredThemes {
                 FileChange::Delete { .. } => check_path(path)?,
             }
         }
-        let bytes = &bytes;
+        let audit = audit_changes(changes);
+        let (bytes, audit) = (&bytes, &audit);
+        let actor = editor.actor();
         let draft = retrying("write the draft", move || async move {
             let state = self.writable_state(theme_id).await?;
-            let current = self.draft(theme_id).await?;
-            let (old_tree, mut next) = match (draft_version, current) {
-                (0, None) => {
-                    let live = self.revision(theme_id, state.live).await?;
-                    let draft = Draft {
-                        id: ferropress_core::value::ObjectId(0),
-                        theme_id: theme_id.to_owned(),
-                        version: 0,
-                        from_revision: live.number,
-                        from_base: live.base_hash,
-                        chosen_base: String::new(),
-                        newest_at_choice: String::new(),
-                        revert: None,
-                        tree: live.tree,
-                        conflicts: None,
-                    };
-                    (None, draft)
+            let row = self.draft_row(theme_id).await?;
+            let mut next = match (draft_version, row) {
+                (0, None) => return self.open_draft(&state).await,
+                (0, Some(d)) if d.version == 0 && d.from_revision != state.live => {
+                    return self.reopen_draft(&state, &d).await;
                 }
+                (0, Some(d)) if d.version == 0 => d,
                 (0, Some(d)) => {
                     return Err(StoredThemeError::Conflict(format!(
                         "theme {theme_id} already has a draft (version {}); write to it or \
@@ -97,46 +93,46 @@ impl StoredThemes {
                         d.version
                     )));
                 }
-                (v, None) => {
-                    return Err(StoredThemeError::Conflict(format!(
-                        "theme {theme_id} has no draft any more (version {v} was published or \
-                         discarded)"
-                    )));
-                }
+                (v, None) => return Err(gone(theme_id, v)),
+                (v, Some(d)) if d.version == 0 => return Err(gone(theme_id, v)),
                 (v, Some(d)) if d.version != v => {
                     return Err(stale(theme_id, v, d.version));
                 }
-                (_, Some(d)) => (Some(d.tree.clone()), d),
+                (_, Some(d)) => d,
             };
+            let old_tree = next.tree.clone();
             apply(&mut next.tree, changes)?;
             check_tree(&next.tree)?;
             let old_version = next.version;
             next.version += 1;
             let mut plan = Plan::new();
-            let draft_op = plan.next_op();
-            match old_tree {
-                None => plan.create(Role::Draft, DRAFT_TYPE, next.fields()),
-                Some(_) => plan.update_if(
-                    Role::Draft,
-                    DRAFT_TYPE,
-                    next.id,
-                    next.fields(),
-                    Guard::field_eq("version", GuardValue::U64(old_version)),
-                ),
-            }
-            let deltas = ref_deltas(old_tree.as_ref(), Some(&next.tree));
+            plan.update_if(
+                Role::Draft,
+                DRAFT_TYPE,
+                next.id,
+                next.fields(),
+                Guard::field_eq("version", GuardValue::U64(old_version)),
+            );
+            let at = now_ms();
+            plan.audit(|tx| {
+                for (action, paths) in audit {
+                    let change = ThemeChange {
+                        theme_id: theme_id.to_owned(),
+                        action: *action,
+                        paths: paths.clone(),
+                        target: ChangeTarget::Draft(next.id),
+                    };
+                    theme_audit::stage(tx, actor, &change, at);
+                }
+            });
+            let deltas = ref_deltas(Some(&old_tree), Some(&next.tree));
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
             {
                 return Ok(Attempt::WaitForSweep(sha));
             }
             Ok(match commit(self.store.as_ref(), plan).await? {
-                Outcome::Committed(done) => {
-                    if old_tree.is_none() {
-                        next.id = done.created_by(draft_op);
-                    }
-                    Attempt::Done(next)
-                }
+                Outcome::Committed(_) => Attempt::Done(next),
                 Outcome::RetryObjects => Attempt::Retry,
                 Outcome::Lost(_) if draft_version == 0 => {
                     return Err(StoredThemeError::Conflict(format!(
@@ -151,16 +147,76 @@ impl StoredThemes {
         Ok(draft)
     }
 
-    /// Discard the theme's draft, if it is still at `draft_version`. Its blobs lose the
-    /// draft's references; the sweep collects any that nothing else names.
-    pub async fn discard_draft(&self, theme_id: &str, draft_version: u64) -> Result<()> {
+    /// Open the theme's draft row, at version 0 with the live tree, in a transaction of
+    /// its own (see [`Draft`]): the first write then names the row in its audit record.
+    /// Whoever opens it, the caller re-reads and writes to it.
+    async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
+        let live = self.revision(&state.theme_id, state.live).await?;
+        let opened = Draft {
+            id: ObjectId(0),
+            theme_id: state.theme_id.clone(),
+            version: 0,
+            from_revision: live.number,
+            from_base: live.base_hash,
+            chosen_base: String::new(),
+            newest_at_choice: String::new(),
+            revert: None,
+            tree: live.tree,
+            conflicts: None,
+        };
+        let mut plan = Plan::new();
+        plan.create(Role::Draft, DRAFT_TYPE, opened.fields());
+        let deltas = ref_deltas(None, Some(&opened.tree));
+        if let Staged::Deleting(sha) = stage_refs(self.store.as_ref(), &mut plan, &deltas).await? {
+            return Ok(Attempt::WaitForSweep(sha));
+        }
+        match commit(self.store.as_ref(), plan).await? {
+            // Opened here, or by a racing writer (the unique `theme_id`): either way, re-read.
+            Outcome::Committed(_) | Outcome::RetryObjects | Outcome::Lost(_) => Ok(Attempt::Retry),
+        }
+    }
+
+    /// Bring an opened (version 0) draft row that live has moved past up to date: it was
+    /// left by a first write that never landed, and a draft starts from the live revision.
+    async fn reopen_draft(&self, state: &ThemeState, opened: &Draft) -> Result<Attempt<Draft>> {
+        let live = self.revision(&state.theme_id, state.live).await?;
+        let mut fresh = opened.clone();
+        fresh.from_revision = live.number;
+        fresh.from_base = live.base_hash;
+        fresh.tree = live.tree;
+        let mut plan = Plan::new();
+        plan.update_if(
+            Role::Draft,
+            DRAFT_TYPE,
+            opened.id,
+            fresh.fields(),
+            Guard::field_eq("version", GuardValue::U64(0))
+                .and_eq("from_revision", GuardValue::U64(opened.from_revision)),
+        );
+        let deltas = ref_deltas(Some(&opened.tree), Some(&fresh.tree));
+        if let Staged::Deleting(sha) = stage_refs(self.store.as_ref(), &mut plan, &deltas).await? {
+            return Ok(Attempt::WaitForSweep(sha));
+        }
+        match commit(self.store.as_ref(), plan).await? {
+            Outcome::Committed(_) | Outcome::RetryObjects | Outcome::Lost(_) => Ok(Attempt::Retry),
+        }
+    }
+
+    /// Discard the theme's draft, as `editor`, if it is still at `draft_version`. Its blobs
+    /// lose the draft's references (the sweep collects any that nothing else names), and
+    /// the discard's audit row commits with it.
+    pub async fn discard_draft(
+        &self,
+        editor: &ThemeEditor,
+        theme_id: &str,
+        draft_version: u64,
+    ) -> Result<()> {
+        let actor = editor.actor();
         retrying("discard the draft", move || async move {
-            let draft = self.draft(theme_id).await?.ok_or_else(|| {
-                StoredThemeError::Conflict(format!(
-                    "theme {theme_id} has no draft (version {draft_version} was published or \
-                     discarded)"
-                ))
-            })?;
+            let draft = self
+                .draft(theme_id)
+                .await?
+                .ok_or_else(|| gone(theme_id, draft_version))?;
             if draft.version != draft_version {
                 return Err(stale(theme_id, draft_version, draft.version));
             }
@@ -171,6 +227,15 @@ impl StoredThemes {
                 draft.id,
                 Guard::field_eq("version", GuardValue::U64(draft.version)),
             );
+            plan.audit(|tx| {
+                let change = ThemeChange {
+                    theme_id: theme_id.to_owned(),
+                    action: ThemeAction::Discard,
+                    paths: Vec::new(),
+                    target: ChangeTarget::Draft(draft.id),
+                };
+                theme_audit::stage(tx, actor, &change, now_ms());
+            });
             let deltas = ref_deltas(Some(&draft.tree), None);
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
@@ -185,6 +250,26 @@ impl StoredThemes {
         })
         .await
     }
+}
+
+/// The audit rows a write records: one `write` naming the paths written, one `delete`
+/// naming those deleted, each only if there are any.
+fn audit_changes(changes: &[FileChange]) -> Vec<(ThemeAction, Vec<String>)> {
+    let mut written = Vec::new();
+    let mut deleted = Vec::new();
+    for change in changes {
+        match change {
+            FileChange::Write { path, .. } => written.push(path.clone()),
+            FileChange::Delete { path } => deleted.push(path.clone()),
+        }
+    }
+    [
+        (ThemeAction::Write, written),
+        (ThemeAction::Delete, deleted),
+    ]
+    .into_iter()
+    .filter(|(_, paths)| !paths.is_empty())
+    .collect()
 }
 
 /// Apply `changes` to `tree`. Deleting a path the tree lacks is refused.
@@ -212,6 +297,13 @@ pub(super) fn moved(theme_id: &str, given: u64) -> StoredThemeError {
     StoredThemeError::Conflict(format!(
         "the draft of {theme_id} changed after version {given}: someone else wrote to it; \
          re-read it and apply your change again"
+    ))
+}
+
+/// The `conflict` for a write to a draft that no longer exists.
+pub(super) fn gone(theme_id: &str, given: u64) -> StoredThemeError {
+    StoredThemeError::Conflict(format!(
+        "theme {theme_id} has no draft (version {given} was published or discarded)"
     ))
 }
 

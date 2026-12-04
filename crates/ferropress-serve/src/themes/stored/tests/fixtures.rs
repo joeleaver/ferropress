@@ -7,16 +7,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use ferropress_blob_localfs::LocalFsBlobStore;
+use ferropress_core::actor::{Actor, Credential, TokenRef};
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
+use ferropress_core::role::Role;
 use ferropress_core::store::RhypeStore;
+use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::value::ObjectId;
 use ferropress_store_embedded::EmbeddedStore;
 use parking_lot::Mutex;
 
 use super::super::{
-    Actor, Channel, GateInput, GateReport, NewLineage, Origin, Problem, Result, RevisionMeta,
-    Severity, Source, StoredThemes, ThemeState, ValidationGate,
+    GateInput, GateReport, NewLineage, Origin, Problem, Result, RevisionMeta, Severity, Source,
+    StoredThemes, ThemeState, ValidationGate,
 };
 use crate::themes::files::ThemeFiles;
 
@@ -34,27 +37,31 @@ pub(crate) struct Harness {
     pub gate: Arc<ScriptedGate>,
     /// The store under [`Harness::themes`], able to hold its next transaction.
     pub interposer: Arc<super::interpose::Interposer>,
+    /// Ada, an Administrator, in the admin (her session).
+    pub admin: ThemeEditor,
+    /// Ada again, over MCP with her API token [`TOKEN_ID`] / [`TOKEN_HINT`].
+    pub agent: ThemeEditor,
     _dir: tempfile::TempDir,
     #[cfg(feature = "remote-store-tests")]
     _server: Option<ferropress_store_conformance::server::RhypedbServer>,
 }
 
 impl Harness {
-    pub(crate) fn embedded() -> Self {
+    pub(crate) async fn embedded() -> Self {
         let store = Arc::new(EmbeddedStore::open_in_memory().expect("open the store"));
-        Self::over(store)
+        Self::over(store).await
     }
 
     #[cfg(feature = "remote-store-tests")]
     pub(crate) async fn remote() -> Self {
         let server = ferropress_store_conformance::server::RhypedbServer::start();
         let store = Arc::new(server.connect().await);
-        let mut h = Self::over(store);
+        let mut h = Self::over(store).await;
         h._server = Some(server);
         h
     }
 
-    fn over(store: Arc<dyn RhypeStore>) -> Self {
+    async fn over(store: Arc<dyn RhypeStore>) -> Self {
         let dir = tempfile::tempdir().expect("blob dir");
         let blobs = Arc::new(CountingBlobs {
             inner: LocalFsBlobStore::new(dir.path().join("blobs")),
@@ -62,12 +69,15 @@ impl Harness {
         });
         let gate = Arc::new(ScriptedGate::default());
         let interposer = Arc::new(super::interpose::Interposer::new(store.clone()));
+        let (admin, agent) = editors(store.as_ref()).await;
         Self {
             themes: StoredThemes::new(interposer.clone(), blobs.clone(), gate.clone()),
             store,
             blobs,
             gate,
             interposer,
+            admin,
+            agent,
             _dir: dir,
             #[cfg(feature = "remote-store-tests")]
             _server: None,
@@ -137,24 +147,40 @@ pub(crate) fn theme_files(theme: &str) -> ThemeFiles {
     .expect("a valid tree")
 }
 
-/// A person publishing from the admin.
-pub(crate) fn admin() -> Actor {
-    Actor {
-        user: None,
-        name: "Ada Admin".to_owned(),
-        via_token: String::new(),
-        channel: Channel::Admin,
-    }
-}
+/// The API token [`Harness::agent`] uses: its `ApiToken` row id and hint.
+pub(crate) const TOKEN_ID: u64 = 7;
+pub(crate) const TOKEN_HINT: &str = "fpat_a1b2";
 
-/// An agent publishing over MCP with a token.
-pub(crate) fn agent(user: Option<ObjectId>) -> Actor {
-    Actor {
-        user,
-        name: "Ada Admin".to_owned(),
-        via_token: "tok-7 (fp_…a1b2)".to_owned(),
-        channel: Channel::Mcp,
-    }
+/// Create Ada's `User` row (an Administrator) and give her two editors: her admin session
+/// and her API token.
+async fn editors(store: &dyn RhypeStore) -> (ThemeEditor, ThemeEditor) {
+    let fields = ferropress_core::users::new_user_fields(ferropress_core::users::NewUser {
+        username: "ada".into(),
+        display_name: "Ada Admin".into(),
+        email: "ada@example.test".into(),
+        role: Role::Administrator,
+        password_hash: String::new(),
+    });
+    let user = store
+        .create(&"User".into(), fields)
+        .await
+        .expect("create Ada");
+    let editor = |credential| {
+        let actor = Actor {
+            user,
+            name: "Ada Admin".to_owned(),
+            credential,
+        };
+        ThemeEditor::authorize(actor, Role::Administrator).expect("an Administrator edits themes")
+    };
+    let token = TokenRef {
+        id: ObjectId(TOKEN_ID),
+        hint: TOKEN_HINT.to_owned(),
+    };
+    (
+        editor(Credential::Session),
+        editor(Credential::Token(token)),
+    )
 }
 
 /// A write of `path` with `text`.
@@ -253,14 +279,18 @@ impl BlobStore for CountingBlobs {
 
 impl Harness {
     /// Open a draft that sets the stylesheet to `css`, and publish it as `actor`.
-    pub(crate) async fn publish_css(&self, css: &str, actor: &Actor) -> super::super::Revision {
+    pub(crate) async fn publish_css(
+        &self,
+        css: &str,
+        editor: &ThemeEditor,
+    ) -> super::super::Revision {
         let draft = self
             .themes
-            .write_files(THEME, 0, &[write(CSS, css)])
+            .write_files(editor, THEME, 0, &[write(CSS, css)])
             .await
             .expect("write the draft");
         self.themes
-            .publish(THEME, draft.version, &format!("css: {css}"), actor)
+            .publish(editor, THEME, draft.version, &format!("css: {css}"))
             .await
             .expect("publish")
             .revision

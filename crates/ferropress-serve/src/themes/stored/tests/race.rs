@@ -52,13 +52,13 @@ pub(super) async fn two_publishes_racing_get_r37_and_a_conflict(h: &Harness) {
     advance_to(h, 36).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
-    let (ada, bot) = (admin(), agent(None));
+    let (ada, bot) = (h.admin.clone(), h.agent.clone());
     let (a, b) = tokio::join!(
-        h.themes.publish(THEME, draft.version, "a", &ada),
-        h.themes.publish(THEME, draft.version, "b", &bot),
+        h.themes.publish(&ada, THEME, draft.version, "a"),
+        h.themes.publish(&bot, THEME, draft.version, "b"),
     );
     let (won, lost) = match (a, b) {
         (Ok(won), Err(lost)) | (Err(lost), Ok(won)) => (won, lost),
@@ -73,15 +73,15 @@ pub(super) async fn two_publishes_racing_get_r37_and_a_conflict(h: &Harness) {
     // A publish racing a deploy's revision: again one r38 and one conflict.
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "b {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "b {}")])
         .await
         .unwrap();
     let state = h.state(THEME).await;
     let r1 = h.themes.revision(THEME, 1).await.unwrap();
     let deploy = RevisionMeta::system(Source::Deploy, "base-1", "deploy");
-    let (ada, no_bytes) = (admin(), BTreeMap::new());
+    let (ada, no_bytes) = (h.admin.clone(), BTreeMap::new());
     let (publish, commit) = tokio::join!(
-        h.themes.publish(THEME, draft.version, "b", &ada),
+        h.themes.publish(&ada, THEME, draft.version, "b"),
         h.themes.commit_revision(
             &state,
             r1.tree,
@@ -175,8 +175,8 @@ pub(super) async fn two_draft_starts_racing_get_one_draft(h: &Harness) {
     h.start(THEME).await;
     let (wa, wb) = ([write(CSS, "a {}")], [write(CSS, "b {}")]);
     let (a, b) = tokio::join!(
-        h.themes.write_files(THEME, 0, &wa),
-        h.themes.write_files(THEME, 0, &wb),
+        h.themes.write_files(&h.admin, THEME, 0, &wa),
+        h.themes.write_files(&h.admin, THEME, 0, &wb),
     );
     let (won, lost, lost_css) = match (a, b) {
         (Ok(w), Err(l)) => (w, l, "b {}"),
@@ -200,8 +200,8 @@ pub(super) async fn drafts_sharing_a_new_blob_both_land(h: &Harness) {
         let content = format!("{shared} /* {round} */");
         let change = [write(CSS, &content)];
         let (a, b) = tokio::join!(
-            h.themes.write_files(THEME, round, &change),
-            h.themes.write_files("lean", round, &change),
+            h.themes.write_files(&h.admin, THEME, round, &change),
+            h.themes.write_files(&h.admin, "lean", round, &change),
         );
         assert_eq!(
             a.unwrap().version,

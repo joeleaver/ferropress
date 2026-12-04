@@ -86,7 +86,7 @@ pub(super) async fn reads_answer_for_every_tree_and_refuse_what_is_missing(h: &H
     assert_eq!(h.themes.draft(THEME).await.unwrap(), None);
 
     h.themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let draft_css = h.themes.read_file(THEME, At::Draft, CSS).await.unwrap();
@@ -97,15 +97,15 @@ pub(super) async fn reads_answer_for_every_tree_and_refuse_what_is_missing(h: &H
 
 pub(super) async fn the_timeline_pages_newest_first_and_filters_by_source(h: &Harness) {
     h.start(THEME).await;
-    h.publish_css("a {}", &admin()).await;
-    h.publish_css("b {}", &admin()).await;
-    h.publish_css("c {}", &agent(None)).await;
+    h.publish_css("a {}", &h.admin).await;
+    h.publish_css("b {}", &h.admin).await;
+    h.publish_css("c {}", &h.agent).await;
     let r2 = h.themes.revision(THEME, 2).await.unwrap();
     let state = h.state(THEME).await;
     let meta = RevisionMeta {
         reverted_to: 2,
         revert_mode: Some(super::super::RevertMode::Exact),
-        ..RevisionMeta::by(&admin(), Source::Revert, "base-1", "Reverted to r2")
+        ..RevisionMeta::by(h.admin.actor(), Source::Revert, "base-1", "Reverted to r2")
     };
     let r5 = h
         .themes
@@ -165,7 +165,10 @@ pub(super) async fn a_deleted_theme_refuses_writes_but_keeps_its_history(h: &Har
         FieldMap::from([("deleted_at".to_owned(), Value::DateTime(1))]),
     )
     .await;
-    let write = h.themes.write_files(THEME, 0, &[write(CSS, "a {}")]).await;
+    let write = h
+        .themes
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
+        .await;
     assert!(
         matches!(write, Err(StoredThemeError::NotFound(_))),
         "{write:?}"

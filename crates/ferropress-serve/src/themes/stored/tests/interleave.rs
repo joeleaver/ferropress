@@ -15,12 +15,12 @@ pub(super) async fn a_publish_whose_state_moved_before_commit_is_refused(h: &Har
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
-    let ada = admin();
+    let ada = h.admin.clone();
     let mut held = h.interposer.hold_next_transaction();
-    let (published, ()) = tokio::join!(h.themes.publish(THEME, draft.version, "m", &ada), async {
+    let (published, ()) = tokio::join!(h.themes.publish(&ada, THEME, draft.version, "m"), async {
         held.reached().await;
         // The theme is deleted while the publish is in flight.
         h.patch_state(
@@ -44,16 +44,16 @@ pub(super) async fn a_publish_whose_draft_moved_before_commit_is_refused(h: &Har
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
-    let ada = admin();
+    let ada = h.admin.clone();
     let direct = h.direct();
     let mut held = h.interposer.hold_next_transaction();
-    let (published, ()) = tokio::join!(h.themes.publish(THEME, draft.version, "m", &ada), async {
+    let (published, ()) = tokio::join!(h.themes.publish(&ada, THEME, draft.version, "m"), async {
         held.reached().await;
         direct
-            .write_files(THEME, draft.version, &[write(CSS, "b {}")])
+            .write_files(&h.admin, THEME, draft.version, &[write(CSS, "b {}")])
             .await
             .unwrap();
         held.resume();
@@ -83,20 +83,24 @@ pub(super) async fn a_write_whose_draft_moved_before_commit_is_refused(h: &Harne
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let direct = h.direct();
     let change = [write("base.html", "lost?")];
     let mut held = h.interposer.hold_next_transaction();
-    let (written, ()) = tokio::join!(h.themes.write_files(THEME, draft.version, &change), async {
-        held.reached().await;
-        direct
-            .write_files(THEME, draft.version, &[write(CSS, "b {}")])
-            .await
-            .unwrap();
-        held.resume();
-    });
+    let (written, ()) = tokio::join!(
+        h.themes
+            .write_files(&h.admin, THEME, draft.version, &change),
+        async {
+            held.reached().await;
+            direct
+                .write_files(&h.admin, THEME, draft.version, &[write(CSS, "b {}")])
+                .await
+                .unwrap();
+            held.resume();
+        }
+    );
     assert!(is_conflict(&written), "{written:?}");
     let kept = h.themes.draft(THEME).await.unwrap().unwrap();
     assert_eq!(kept.version, draft.version + 1);
@@ -112,21 +116,29 @@ pub(super) async fn a_discard_whose_draft_moved_before_commit_is_refused(h: &Har
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let direct = h.direct();
     let mut held = h.interposer.hold_next_transaction();
-    let (discarded, ()) = tokio::join!(h.themes.discard_draft(THEME, draft.version), async {
-        held.reached().await;
-        // A new file with new bytes: no blob the discard counts down moves, so only the
-        // draft's version can tell the discard it read an older draft.
-        direct
-            .write_files(THEME, draft.version, &[write("assets/css/new.css", "n {}")])
-            .await
-            .unwrap();
-        held.resume();
-    });
+    let (discarded, ()) = tokio::join!(
+        h.themes.discard_draft(&h.admin, THEME, draft.version),
+        async {
+            held.reached().await;
+            // A new file with new bytes: no blob the discard counts down moves, so only the
+            // draft's version can tell the discard it read an older draft.
+            direct
+                .write_files(
+                    &h.admin,
+                    THEME,
+                    draft.version,
+                    &[write("assets/css/new.css", "n {}")],
+                )
+                .await
+                .unwrap();
+            held.resume();
+        }
+    );
     assert!(is_conflict(&discarded), "{discarded:?}");
     let kept = h
         .themes
@@ -146,12 +158,19 @@ pub(super) async fn a_reference_count_that_moved_before_commit_is_recounted(h: &
     let change = [write(CSS, content)];
     // The blob's row exists first, so both writers update its count (rather than one
     // losing the race to create it).
-    h.themes.write_files("third", 0, &change).await.unwrap();
+    h.themes
+        .write_files(&h.admin, "third", 0, &change)
+        .await
+        .unwrap();
     let direct = h.direct();
-    let mut held = h.interposer.hold_next_transaction();
-    let (written, ()) = tokio::join!(h.themes.write_files(THEME, 0, &change), async {
+    // A first write opens its draft row, then writes: hold the write.
+    let mut held = h.interposer.hold_transaction_after(1);
+    let (written, ()) = tokio::join!(h.themes.write_files(&h.admin, THEME, 0, &change), async {
         held.reached().await;
-        direct.write_files("lean", 0, &change).await.unwrap();
+        direct
+            .write_files(&h.admin, "lean", 0, &change)
+            .await
+            .unwrap();
         held.resume();
     });
     written.unwrap();

@@ -19,7 +19,12 @@ pub(super) async fn the_first_write_starts_a_draft_from_live(h: &Harness) {
     let state = h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}"), write("home.html", "home")])
+        .write_files(
+            &h.admin,
+            THEME,
+            0,
+            &[write(CSS, "a {}"), write("home.html", "home")],
+        )
         .await
         .unwrap();
     assert_eq!(draft.version, 1);
@@ -39,6 +44,7 @@ pub(super) async fn the_first_write_starts_a_draft_from_live(h: &Harness) {
     let next = h
         .themes
         .write_files(
+            &h.admin,
             THEME,
             1,
             &[
@@ -58,26 +64,30 @@ pub(super) async fn the_first_write_starts_a_draft_from_live(h: &Harness) {
 pub(super) async fn a_stale_draft_version_is_refused_everywhere(h: &Harness) {
     h.start(THEME).await;
     h.themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let current = h
         .themes
-        .write_files(THEME, 1, &[write(CSS, "b {}")])
+        .write_files(&h.admin, THEME, 1, &[write(CSS, "b {}")])
         .await
         .unwrap();
     assert_eq!(current.version, 2);
 
     assert!(conflict(
-        h.themes.write_files(THEME, 1, &[write(CSS, "c {}")]).await
+        h.themes
+            .write_files(&h.admin, THEME, 1, &[write(CSS, "c {}")])
+            .await
     ));
     assert!(conflict(
-        h.themes.write_files(THEME, 3, &[write(CSS, "c {}")]).await
+        h.themes
+            .write_files(&h.admin, THEME, 3, &[write(CSS, "c {}")])
+            .await
     ));
     assert!(conflict(
-        h.themes.publish(THEME, 1, "stale", &admin()).await
+        h.themes.publish(&h.admin, THEME, 1, "stale").await
     ));
-    assert!(conflict(h.themes.discard_draft(THEME, 1).await));
+    assert!(conflict(h.themes.discard_draft(&h.admin, THEME, 1).await));
     assert_eq!(
         h.themes.draft(THEME).await.unwrap(),
         Some(current),
@@ -95,17 +105,21 @@ pub(super) async fn a_second_draft_cannot_be_started(h: &Harness) {
     h.start(THEME).await;
     let first = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     assert!(conflict(
-        h.themes.write_files(THEME, 0, &[write(CSS, "b {}")]).await
+        h.themes
+            .write_files(&h.admin, THEME, 0, &[write(CSS, "b {}")])
+            .await
     ));
     assert_eq!(h.themes.draft(THEME).await.unwrap(), Some(first));
     // A version for a draft that no longer exists is a conflict too.
-    h.themes.discard_draft(THEME, 1).await.unwrap();
+    h.themes.discard_draft(&h.admin, THEME, 1).await.unwrap();
     assert!(conflict(
-        h.themes.write_files(THEME, 1, &[write(CSS, "b {}")]).await
+        h.themes
+            .write_files(&h.admin, THEME, 1, &[write(CSS, "b {}")])
+            .await
     ));
 }
 
@@ -113,12 +127,12 @@ pub(super) async fn writes_past_the_limits_are_refused_and_change_nothing(h: &Ha
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let w = |changes: Vec<FileChange>| {
         let themes = h.themes.clone();
-        async move { themes.write_files(THEME, 1, &changes).await }
+        async move { themes.write_files(&h.admin, THEME, 1, &changes).await }
     };
     let bytes = |path: &str, content: Vec<u8>| FileChange::Write {
         path: path.to_owned(),
@@ -175,7 +189,7 @@ pub(super) async fn writes_past_the_limits_are_refused_and_change_nothing(h: &Ha
     let fits = vec![b'a'; MAX_TEXT_FILE_BYTES as usize];
     let ok = h
         .themes
-        .write_files(THEME, 1, &[bytes("base.html", fits)])
+        .write_files(&h.admin, THEME, 1, &[bytes("base.html", fits)])
         .await
         .unwrap();
     assert_eq!(ok.version, 2);
@@ -190,7 +204,7 @@ pub(super) async fn a_draft_keeps_binary_files_it_does_not_touch(h: &Harness) {
     h.start(THEME).await;
     let draft = h
         .themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     let r1 = h.themes.revision(THEME, 1).await.unwrap();
@@ -199,6 +213,7 @@ pub(super) async fn a_draft_keeps_binary_files_it_does_not_touch(h: &Harness) {
     let deleted = h
         .themes
         .write_files(
+            &h.admin,
             THEME,
             1,
             &[FileChange::Delete {
@@ -214,12 +229,12 @@ pub(super) async fn discarding_a_draft_drops_its_references(h: &Harness) {
     h.start(THEME).await;
     let css = b"body { color: black; }\n";
     h.themes
-        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .write_files(&h.admin, THEME, 0, &[write(CSS, "a {}")])
         .await
         .unwrap();
     assert_eq!(h.refs(b"a {}").await, Some(1));
     assert_eq!(h.refs(css).await, Some(2), "r1, and the draft's copy.css");
-    h.themes.discard_draft(THEME, 1).await.unwrap();
+    h.themes.discard_draft(&h.admin, THEME, 1).await.unwrap();
     assert_eq!(h.themes.draft(THEME).await.unwrap(), None);
     assert_eq!(h.refs(b"a {}").await, Some(0), "left for the sweep");
     assert_eq!(h.refs(css).await, Some(1));
@@ -227,7 +242,7 @@ pub(super) async fn discarding_a_draft_drops_its_references(h: &Harness) {
     // A new draft can start again.
     assert_eq!(
         h.themes
-            .write_files(THEME, 0, &[write(CSS, "b {}")])
+            .write_files(&h.admin, THEME, 0, &[write(CSS, "b {}")])
             .await
             .unwrap()
             .version,
