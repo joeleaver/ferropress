@@ -197,3 +197,45 @@ fn lists_nested_past_the_parse_limit_are_dropped_and_write_in_linear_memory() {
         "{allocated} bytes allocated writing a {size}-byte tree"
     );
 }
+
+#[test]
+fn a_list_at_the_full_depth_writes_each_line_once() {
+    let _turn = take_turn();
+    // Every level used to re-indent all the text below it, so a 2 MiB tree of
+    // lists nested the full sixteen levels deep copied its deepest lines sixteen
+    // times over. Now each line is written once, already at its full depth: what
+    // the nesting adds is about the indentation it writes, beyond what the same
+    // paragraph costs on its own.
+    let paragraph = |lines: usize| para(vec![text(&format!("{}a", "a\n".repeat(lines)))]);
+    let nest = |lines: usize| {
+        let mut nested = list(false, vec![paragraph(lines)]);
+        for _ in 1..MAX_LIST_DEPTH {
+            nested = list(false, vec![p("x"), nested]);
+        }
+        common::tree(vec![nested])
+    };
+    let small = tree_to_markdown(&nest(3));
+    assert!(small.lossless, "{:?}", small.dropped);
+    // Each deep line sits at the content column of sixteen `- ` markers.
+    let deep = format!("\n{}a", " ".repeat(2 * MAX_LIST_DEPTH));
+    assert_eq!(small.markdown.matches(&deep).count(), 3);
+
+    const LINES: usize = 700_000;
+    let nested = nest(LINES);
+    let size = nested
+        .to_json_value()
+        .expect("serializes")
+        .to_string()
+        .len();
+    assert!((2 << 20..3 << 20).contains(&size), "a {size}-byte tree");
+    let flat = common::tree(vec![paragraph(LINES)]);
+    let (flat, flat_allocated) = allocated_by(|| tree_to_markdown(&flat));
+    let (nested, nested_allocated) = allocated_by(|| tree_to_markdown(&nested));
+    assert!(flat.lossless && nested.lossless, "{:?}", nested.dropped);
+    let indentation = nested.markdown.len() - flat.markdown.len();
+    let added = nested_allocated.saturating_sub(flat_allocated);
+    assert!(
+        added <= 4 * indentation,
+        "nesting added {added} bytes of allocation to write {indentation} bytes of indentation"
+    );
+}
