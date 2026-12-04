@@ -119,11 +119,11 @@ as issues and PRs. What it offers, read at `4547462`:
 | Need | For | Status | Phase |
 | --- | --- | --- | --- |
 | Consumers that pin rinch by `rev` can depend on rinch-ce without a second rinch, and rinch-ce builds against current rinch | Any use at all | to file | P0 |
-| A read-only mode | Viewing a file as of a past revision, and the base and "theirs" panes of a conflict | to file | P1 |
-| Moving the caret to a line from the embedder | A validation error opens its file at its line | open, joeleaver/rinch-ce#2 | P1 |
-| Colours themeable by the embedder | The editor matches the admin's theme, light and dark | open, joeleaver/rinch-ce#3 | P1 |
-| Jinja (MiniJinja) highlighting inside HTML (a Jinja grammar injected into HTML) | Templates, the files edited most | to file | P1 |
-| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | to file | P1 |
+| A read-only mode | Viewing a file as of a past revision, and the base and "theirs" panes of a conflict | done, joeleaver/rinch-ce#13 | P1 |
+| Moving the caret to a line from the embedder | A validation error opens its file at its line | done, joeleaver/rinch-ce#2 | P1 |
+| Colours themeable by the embedder | The editor matches the admin's theme, light and dark | done, joeleaver/rinch-ce#3 | P1 |
+| Jinja (MiniJinja) highlighting inside HTML (the Jinja grammar, its text between tags parsed as one HTML document) | Templates, the files edited most | done, joeleaver/rinch-ce#14 | P1 |
+| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | done, joeleaver/rinch-ce#15 (`EditorHandle::set_document`) | P1 |
 | Find and replace | Editing larger stylesheets and templates | to file | P2 |
 | An XML grammar | SVG assets | to file | P2 |
 
