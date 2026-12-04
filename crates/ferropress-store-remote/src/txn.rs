@@ -14,6 +14,18 @@
 //! are encoded exactly as [`crate::literal`] encodes them in query text, and
 //! validated against the canonical schema the same way first.
 //!
+//! **Where this store differs from the embedded one**, all at the limits:
+//!
+//! - A request has a size cap in bytes (the client's frame limit) as well as
+//!   the [`MAX_TXN_OPS`](ferropress_core::txn::MAX_TXN_OPS) operation cap; a
+//!   transaction past it is refused as `Store` before anything is sent. The
+//!   embedded store has no byte cap.
+//! - The query language's integers stop at `i64::MAX`, so a `U64` value or
+//!   guard above it is refused as `Store`, as in any remote write.
+//! - A commit that keeps losing write conflicts is retried by the engine (as
+//!   embedded) and then again by this adapter, with backoff
+//!   ([`crate::retry`]), so it holds out longer under heavy contention.
+//!
 //! A server that predates transactions answers the frame as unknown, which is
 //! `Unavailable` ([`crate::error::TRANSACTIONS_UNSUPPORTED`]); `connect`
 //! already refuses such a server, so this is seen only if one is swapped in
@@ -24,9 +36,11 @@ use rhypedb_client::{Transaction as WireTxn, TxnOpResult};
 use serde_json::{Map, Number, Value as Json};
 
 use ferropress_core::error::{CoreError, Result};
-use ferropress_core::txn::{Guard, GuardValue, Transaction, TxnCommitted, TxnOp};
+use ferropress_core::txn::{
+    Guard, GuardValue, GuardedField, Transaction, TxnCommitted, TxnOp, check_guard,
+};
 use ferropress_core::value::{FieldMap, ObjectId, Value, datetime_to_rfc3339};
-use ferropress_schema_sdl::{FieldKind, ScalarKind};
+use ferropress_schema_sdl::FieldKind;
 
 use crate::literal::{check_write_field, ident, int_u64, require_type, string_lit};
 
@@ -99,47 +113,23 @@ fn fields_json(type_name: &str, fields: &FieldMap) -> Result<Map<String, Json>> 
     Ok(out)
 }
 
-fn guard_kind(v: &GuardValue) -> ScalarKind {
-    match v {
-        GuardValue::String(_) => ScalarKind::String,
-        GuardValue::U32(_) => ScalarKind::U32,
-        GuardValue::U64(_) => ScalarKind::U64,
-        GuardValue::I32(_) => ScalarKind::I32,
-        GuardValue::I64(_) => ScalarKind::I64,
-        GuardValue::Bool(_) => ScalarKind::Bool,
-    }
-}
-
-/// A guard as a `where` predicate, every field checked against the schema
-/// first, with the embedded adapter's messages: a caller's mistake must not
+/// A guard as a `where` predicate, checked against the schema first
+/// ([`check_guard`], as the embedded store does): a caller's mistake must not
 /// pass for a lost race.
 fn guard_predicate(type_name: &str, guard: &Guard) -> Result<String> {
+    check_guard(type_name, guard, |field| {
+        Ok(
+            match ferropress_schema_sdl::field_kind(type_name, field)
+                .map_err(|e| CoreError::Store(format!("canonical schema failed to parse: {e}")))?
+            {
+                None => GuardedField::Missing,
+                Some(FieldKind::Scalar(s)) => GuardedField::Scalar(s.name()),
+                Some(_) => GuardedField::NotScalar,
+            },
+        )
+    })?;
     let mut parts = Vec::with_capacity(guard.fields().len());
     for (field, value) in guard.fields() {
-        let kind = ferropress_schema_sdl::field_kind(type_name, field)
-            .map_err(|e| CoreError::Store(format!("canonical schema failed to parse: {e}")))?;
-        let declared = match kind {
-            None => {
-                return Err(CoreError::Store(format!(
-                    "field not found: '{field}' on type '{type_name}'"
-                )));
-            }
-            Some(FieldKind::Scalar(s)) => Some(s),
-            Some(_) => None,
-        };
-        if declared != Some(guard_kind(value)) {
-            return Err(CoreError::TypeMismatch {
-                type_name: String::new(),
-                field: field.clone(),
-                detail: match declared {
-                    Some(s) => format!("guard expects {s:?}, got {}", value.type_name()),
-                    None => format!(
-                        "guard needs a scalar field, got {} for a non-scalar field",
-                        value.type_name()
-                    ),
-                },
-            });
-        }
         let lit = match value {
             GuardValue::String(s) => string_lit(s),
             GuardValue::U32(n) => n.to_string(),

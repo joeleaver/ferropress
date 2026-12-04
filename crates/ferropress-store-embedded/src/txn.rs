@@ -21,55 +21,34 @@ use rhypedb_engine::object::Value as DbValue;
 
 use ferropress_core::error::{CoreError, Result as CoreResult};
 use ferropress_core::txn::{
-    Conflict, Guard, GuardValue, Transaction, TxnCommitted, TxnOp, txn_error,
+    Conflict, Guard, GuardValue, GuardedField, Transaction, TxnCommitted, TxnOp, check_guard,
+    txn_error,
 };
 use ferropress_core::value::ObjectId;
-use ferropress_schema_sdl::{FieldKind, ScalarKind};
+use ferropress_schema_sdl::FieldKind;
 
 use crate::{AdapterError, convert};
 
-/// Refuse a guard naming a field the type does not have, or comparing a field
-/// with a value of another type: that is a caller's mistake, which must not
-/// pass for a lost race. The messages are the remote adapter's.
-fn check_guard(type_name: &str, guard: &Guard) -> CoreResult<()> {
-    for (field, value) in guard.fields() {
-        let kind = ferropress_schema_sdl::field_kind(type_name, field)
-            .map_err(|e| CoreError::Store(format!("canonical schema failed to parse: {e}")))?;
-        let declared = match kind {
-            None => {
-                return Err(CoreError::Store(format!(
-                    "field not found: '{field}' on type '{type_name}'"
-                )));
-            }
-            Some(FieldKind::Scalar(s)) => Some(s),
-            Some(_) => None,
-        };
-        if declared != Some(guard_kind(value)) {
-            return Err(CoreError::TypeMismatch {
-                type_name: String::new(),
-                field: field.clone(),
-                detail: match declared {
-                    Some(s) => format!("guard expects {s:?}, got {}", value.type_name()),
-                    None => format!(
-                        "guard needs a scalar field, got {} for a non-scalar field",
-                        value.type_name()
-                    ),
-                },
-            });
-        }
+/// Refuse a guarded operation on a type the schema lacks (`NotFound`, as an
+/// unguarded one gets from the engine and the remote store gives either way),
+/// then a malformed guard ([`check_guard`]).
+fn check_guarded(type_name: &str, guard: &Guard) -> CoreResult<()> {
+    let schema_err = |e: String| CoreError::Store(format!("canonical schema failed to parse: {e}"));
+    if !ferropress_schema_sdl::has_type(type_name).map_err(schema_err)? {
+        return Err(CoreError::NotFound {
+            type_name: type_name.to_owned(),
+            id: 0,
+        });
     }
-    Ok(())
-}
-
-fn guard_kind(v: &GuardValue) -> ScalarKind {
-    match v {
-        GuardValue::String(_) => ScalarKind::String,
-        GuardValue::U32(_) => ScalarKind::U32,
-        GuardValue::U64(_) => ScalarKind::U64,
-        GuardValue::I32(_) => ScalarKind::I32,
-        GuardValue::I64(_) => ScalarKind::I64,
-        GuardValue::Bool(_) => ScalarKind::Bool,
-    }
+    check_guard(type_name, guard, |field| {
+        Ok(
+            match ferropress_schema_sdl::field_kind(type_name, field).map_err(schema_err)? {
+                None => GuardedField::Missing,
+                Some(FieldKind::Scalar(s)) => GuardedField::Scalar(s.name()),
+                Some(_) => GuardedField::NotScalar,
+            },
+        )
+    })
 }
 
 /// Whether a stored value equals a guard value. Types are already checked to
@@ -115,7 +94,7 @@ pub(crate) fn commit(db: &Arc<Database>, txn: Transaction) -> CoreResult<TxnComm
             ..
         } = op
         {
-            check_guard(type_name.as_str(), g)?;
+            check_guarded(type_name.as_str(), g)?;
         }
     }
 

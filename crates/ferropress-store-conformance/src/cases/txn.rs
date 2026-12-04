@@ -240,6 +240,29 @@ pub async fn a_malformed_guard_is_refused(store: &dyn RhypeStore) {
         Err(CoreError::TypeMismatch { field, detail, .. })
             if field == "value" && detail == "guard expects String, got u64"
     ));
+
+    // A guarded operation on a type the schema lacks is `NotFound`, as an
+    // unguarded one is, whichever check an adapter makes first.
+    for guarded in [true, false] {
+        let mut tx = Transaction::new();
+        tx.create(SETTING, fields([("key", s("txn.m2")), ("value", s("1"))]));
+        if guarded {
+            tx.delete_if(
+                "NoSuchType",
+                row,
+                Guard::field_eq("rev", GuardValue::U64(1)),
+            );
+        } else {
+            tx.delete("NoSuchType", row);
+        }
+        assert!(
+            matches!(
+                store.transaction(tx).await,
+                Err(CoreError::NotFound { ref type_name, .. }) if type_name == "NoSuchType"
+            ),
+            "guarded: {guarded}"
+        );
+    }
     assert_eq!(settings_keyed(store, "txn.m2").await, 0);
     assert_eq!(value_of(store, row).await, s("v"));
 }

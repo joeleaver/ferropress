@@ -34,6 +34,13 @@
 //! is `NotFound`, a wrongly typed value is `TypeMismatch`, ...) also aborts the
 //! whole transaction with that operation's own error, and nothing is written.
 //!
+//! **One exception: an outcome the store cannot know.** A remote store whose
+//! connection drops after the transaction was sent cannot tell whether it
+//! committed, and fails it with `Unavailable` saying the write's outcome is
+//! unknown. It may have committed in full (never in part). The caller must
+//! re-read before deciding again, just as after a `Conflict`; it must not
+//! assume nothing was written.
+//!
 //! # Change events
 //!
 //! Subscribers see one change event per row the transaction changed, all at
@@ -46,8 +53,10 @@ use crate::value::{FieldMap, ObjectId, TypeName};
 
 /// The most operations one transaction may hold. Both adapters refuse a larger
 /// one with [`CoreError::Validation`] before anything is sent or staged (it is
-/// rhypedb-server's own cap, kept for the embedded store too so the two never
-/// differ).
+/// rhypedb-server's own cap, kept for the embedded store too so the operation
+/// count never decides differently). The remote store has limits the embedded
+/// one does not (its `txn` module lists them): a request's size in bytes, and
+/// the query language's integers, which stop at `i64::MAX`.
 pub const MAX_TXN_OPS: usize = 10_000;
 
 /// A value a [`Guard`] compares a field with. Only types whose equality is
@@ -73,6 +82,21 @@ impl GuardValue {
             GuardValue::U64(_) => "u64",
             GuardValue::I32(_) => "i32",
             GuardValue::I64(_) => "i64",
+            GuardValue::Bool(_) => "Bool",
+        }
+    }
+}
+
+impl GuardValue {
+    /// The name of the schema scalar type this value compares with exactly
+    /// (`String`, `U64`, ...), as the schema's own scalar names spell it.
+    pub fn scalar_name(&self) -> &'static str {
+        match self {
+            GuardValue::String(_) => "String",
+            GuardValue::U32(_) => "U32",
+            GuardValue::U64(_) => "U64",
+            GuardValue::I32(_) => "I32",
+            GuardValue::I64(_) => "I64",
             GuardValue::Bool(_) => "Bool",
         }
     }
@@ -119,6 +143,55 @@ impl Guard {
     pub fn fields(&self) -> &[(String, GuardValue)] {
         &self.fields
     }
+}
+
+/// What the canonical schema declares for a field a guard names. Core cannot
+/// read the schema itself, so each adapter looks the field up and answers with
+/// this for [`check_guard`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardedField {
+    /// The type has no such field.
+    Missing,
+    /// A scalar field, by its schema type name (`String`, `U64`, `F64`, ...).
+    Scalar(&'static str),
+    /// A relation or vector field, which no guard can compare.
+    NotScalar,
+}
+
+/// Refuse a guard naming a field the type does not have (`Store`), or
+/// comparing a field with a value of another type (`TypeMismatch`): that is the
+/// caller's mistake, which must not pass for a lost race. `declared` looks a
+/// field of `type_name` up in the canonical schema. Both adapters run every
+/// guard through this before anything is staged or sent, so they refuse the
+/// same guards with the same errors.
+pub fn check_guard(
+    type_name: &str,
+    guard: &Guard,
+    declared: impl Fn(&str) -> Result<GuardedField>,
+) -> Result<()> {
+    for (field, value) in guard.fields() {
+        let detail = match declared(field)? {
+            GuardedField::Missing => {
+                return Err(CoreError::Store(format!(
+                    "field not found: '{field}' on type '{type_name}'"
+                )));
+            }
+            GuardedField::Scalar(name) if name == value.scalar_name() => continue,
+            GuardedField::Scalar(name) => {
+                format!("guard expects {name}, got {}", value.type_name())
+            }
+            GuardedField::NotScalar => format!(
+                "guard needs a scalar field, got {} for a non-scalar field",
+                value.type_name()
+            ),
+        };
+        return Err(CoreError::TypeMismatch {
+            type_name: String::new(),
+            field: field.clone(),
+            detail,
+        });
+    }
+    Ok(())
 }
 
 /// One operation of a [`Transaction`].
@@ -336,6 +409,42 @@ mod tests {
         assert!(tx.check_size().is_ok());
         tx.delete("Post", ObjectId(1));
         assert!(matches!(tx.check_size(), Err(CoreError::Validation(_))));
+    }
+
+    #[test]
+    fn a_guard_is_checked_field_by_field_against_the_schema() {
+        let schema = |field: &str| {
+            Ok(match field {
+                "rev" => GuardedField::Scalar("U64"),
+                "score" => GuardedField::Scalar("F64"),
+                "terms" => GuardedField::NotScalar,
+                _ => GuardedField::Missing,
+            })
+        };
+        let ok = Guard::field_eq("rev", GuardValue::U64(3));
+        assert!(check_guard("Post", &ok, schema).is_ok());
+
+        let wrong = Guard::field_eq("rev", GuardValue::U64(3)).and_eq("rev", GuardValue::I64(3));
+        assert!(matches!(
+            check_guard("Post", &wrong, schema),
+            Err(CoreError::TypeMismatch { ref field, ref detail, .. })
+                if field == "rev" && detail == "guard expects U64, got i64"
+        ));
+        let float = Guard::field_eq("score", GuardValue::U64(1));
+        assert!(matches!(
+            check_guard("Post", &float, schema),
+            Err(CoreError::TypeMismatch { ref detail, .. }) if detail == "guard expects F64, got u64"
+        ));
+        let relation = Guard::field_eq("terms", GuardValue::U64(1));
+        assert!(matches!(
+            check_guard("Post", &relation, schema),
+            Err(CoreError::TypeMismatch { ref detail, .. }) if detail.contains("non-scalar")
+        ));
+        let missing = Guard::field_eq("nope", GuardValue::Bool(true));
+        assert!(matches!(
+            check_guard("Post", &missing, schema),
+            Err(CoreError::Store(ref m)) if m == "field not found: 'nope' on type 'Post'"
+        ));
     }
 
     #[test]
