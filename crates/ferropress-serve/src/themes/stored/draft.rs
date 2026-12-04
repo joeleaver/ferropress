@@ -13,6 +13,7 @@ use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::limits::{check_path, check_text_file, check_tree, check_write_count};
+use super::merge::{conflicts_from_json, conflicts_to_json};
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::tree::{Tree, TreeEntry, sha256_hex};
 use super::{StoredThemes, now_ms};
@@ -75,7 +76,7 @@ impl StoredThemes {
             }
         }
         let audit = audit_changes(changes);
-        let (bytes, audit) = (&bytes, &audit);
+        let (bytes, audit, seen) = (&bytes, &audit, &seen);
         let actor = editor.actor();
         let draft = retrying("write the draft", move || async move {
             let state = self.writable_state(theme_id).await?;
@@ -109,6 +110,11 @@ impl StoredThemes {
             let old_tree = next.tree.clone();
             apply(&mut next.tree, changes)?;
             check_tree(&next.tree)?;
+            // Writing or deleting a conflicted file resolves it with the content written
+            // (section 3.4, step 4: "keep ours, take theirs, or edit").
+            let mut conflicts = conflicts_from_json(next.conflicts.as_ref())?;
+            conflicts.retain(|c| !seen.contains(c.path.as_str()));
+            next.conflicts = conflicts_to_json(&conflicts);
             let old_version = next.version;
             next.version += 1;
             let mut plan = Plan::new();
@@ -162,7 +168,7 @@ impl StoredThemes {
     /// Open the theme's draft row, at version 0 with the live tree, in a transaction of
     /// its own (see [`Draft`]): the first write then names the row in its audit record.
     /// Whoever opens it, the caller re-reads and writes to it.
-    async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
+    pub(super) async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
         let live = self.revision(&state.theme_id, state.live).await?;
         let opened = Draft {
             id: ObjectId(0),

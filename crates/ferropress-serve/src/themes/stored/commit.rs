@@ -4,8 +4,9 @@
 //! [`Role`]. When the transaction loses a race, the role of the operation that lost says
 //! what happened:
 //!
-//! - **State, draft or revision:** the state the caller decided on moved (another publish,
-//!   revert or deploy; another draft write). That is the caller's `conflict`: nothing was
+//! - **State, draft, revision or base:** the state the caller decided on moved (another
+//!   publish, revert or deploy; another draft write; another instance recording the same
+//!   file base). That is the caller's `conflict`: nothing was
 //!   written, and they re-read and decide again.
 //! - **Object:** only a blob's reference count moved, because another row started or
 //!   stopped naming the same bytes (another theme, another draft). The caller's decision
@@ -24,7 +25,7 @@ use ferropress_core::txn::{Conflict, Guard, RowRef, Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, ObjectId};
 
 use super::error::{Result, StoredThemeError};
-use super::records::{DRAFT_TYPE, OBJECT_TYPE, REVISION_TYPE, STATE_TYPE};
+use super::records::{BASE_TYPE, DRAFT_TYPE, OBJECT_TYPE, REVISION_TYPE, STATE_TYPE};
 
 /// What an operation of a plan writes, for telling a lost race apart (module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub(super) enum Role {
     State,
     Draft,
     Revision,
+    /// A `ThemeBase` row: a file base being recorded (section 3.3).
+    Base,
     Object,
     Audit,
 }
@@ -71,6 +74,14 @@ impl Plan {
         stage(&mut self.txn);
         let added = self.txn.len() - self.roles.len();
         self.roles.extend(std::iter::repeat_n(Role::Audit, added));
+    }
+
+    /// An unguarded update, for a row whose writers are all serialized by another
+    /// operation's guard in the same plan (a `ThemeBase` row under its theme's
+    /// `ThemeState.rev`).
+    pub(super) fn update(&mut self, role: Role, type_name: &str, id: ObjectId, patch: FieldMap) {
+        self.txn.update(type_name, id, patch);
+        self.roles.push(role);
     }
 
     pub(super) fn update_if(
@@ -148,6 +159,7 @@ pub(super) async fn commit(store: &dyn RhypeStore, plan: Plan) -> Result<Outcome
                 STATE_TYPE => Ok(Outcome::Lost(Role::State)),
                 DRAFT_TYPE => Ok(Outcome::Lost(Role::Draft)),
                 REVISION_TYPE => Ok(Outcome::Lost(Role::Revision)),
+                BASE_TYPE => Ok(Outcome::Lost(Role::Base)),
                 _ => Err(StoredThemeError::corrupt(format!(
                     "unexpected unique conflict on {type_name}.{field}"
                 ))),

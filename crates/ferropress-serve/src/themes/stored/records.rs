@@ -17,6 +17,7 @@ pub const REVISION_TYPE: &str = "ThemeRevision";
 pub const STATE_TYPE: &str = "ThemeState";
 pub const DRAFT_TYPE: &str = "ThemeDraft";
 pub const OBJECT_TYPE: &str = "ThemeObject";
+pub const BASE_TYPE: &str = "ThemeBase";
 
 pub(super) fn type_name(name: &str) -> TypeName {
     TypeName(name.to_owned())
@@ -463,6 +464,51 @@ impl ObjectRef {
                 Some(Value::Bool(b)) => *b,
                 Some(_) => return Err(r.wrong("deleting", "Bool")),
             },
+        })
+    }
+}
+
+/// A file base this site has seen (section 3.3): a file theme's folder tree, recorded by the
+/// first instance that booted with it, its bytes snapshotted as blobs (each counted in its
+/// `ThemeObject`, like a revision's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeBase {
+    pub id: ObjectId,
+    /// The folder's tree hash: the base's identity.
+    pub tree_hash: String,
+    pub theme_id: String,
+    pub tree: Tree,
+    /// When an instance first booted with it (epoch milliseconds, UTC).
+    pub first_seen: i64,
+    /// When it last became the theme's newest base; `None` if it never has (a base whose
+    /// build stamp was older than the newest's). Orders "earlier" in section 3.4, step 3.
+    pub newest_since: Option<i64>,
+    /// The build stamp of the image that brought it (`--themes-built-at`, Q11), if any.
+    pub built_at: Option<i64>,
+}
+
+impl ThemeBase {
+    pub(super) fn fields(&self) -> FieldMap {
+        FieldMap::from([
+            ("tree_hash".to_owned(), s(&self.tree_hash)),
+            ("theme_id".to_owned(), s(&self.theme_id)),
+            ("tree".to_owned(), Value::Json(self.tree.to_json())),
+            ("first_seen".to_owned(), Value::DateTime(self.first_seen)),
+            ("newest_since".to_owned(), opt_time(self.newest_since)),
+            ("built_at".to_owned(), opt_time(self.built_at)),
+        ])
+    }
+
+    pub(super) fn from_row(obj: &Object) -> Result<Self> {
+        let r = Row(obj);
+        Ok(Self {
+            id: obj.id,
+            tree_hash: r.string("tree_hash")?,
+            theme_id: r.string("theme_id")?,
+            tree: r.tree("tree")?,
+            first_seen: r.time("first_seen")?.unwrap_or_default(),
+            newest_since: r.time("newest_since")?,
+            built_at: r.time("built_at")?,
         })
     }
 }

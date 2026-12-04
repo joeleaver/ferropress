@@ -356,6 +356,27 @@ impl Harness {
             .unwrap();
     }
 
+    /// Record a file base `hash` for `theme` with the live revision's tree, as an instance
+    /// that booted with other folder bytes would have (section 3.3). Its bytes are the live
+    /// revision's, so no blob count changes.
+    pub(crate) async fn record_base(&self, theme: &str, hash: &str) {
+        let state = self.state(theme).await;
+        let live = self.themes.revision(theme, state.live).await.unwrap();
+        let base = super::super::ThemeBase {
+            id: ObjectId(0), // assigned by the store
+            tree_hash: hash.to_owned(),
+            theme_id: theme.to_owned(),
+            tree: live.tree,
+            first_seen: 0,
+            newest_since: None,
+            built_at: None,
+        };
+        self.store
+            .create(&super::super::BASE_TYPE.into(), base.fields())
+            .await
+            .unwrap();
+    }
+
     /// Patch the theme's draft row directly, as a later wave's rebase or revert would.
     pub(crate) async fn patch_draft(&self, theme: &str, patch: ferropress_core::value::FieldMap) {
         let draft = self.themes.draft(theme).await.unwrap().expect("a draft");
