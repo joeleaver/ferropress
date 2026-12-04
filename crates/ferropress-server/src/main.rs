@@ -20,6 +20,7 @@ mod bootstrap;
 mod commands;
 mod config;
 mod store_select;
+mod tokens;
 
 use std::sync::Arc;
 
@@ -62,6 +63,9 @@ async fn main() -> Result<()> {
         Command::Post(args) => create_post_cmd(args).await,
         Command::CreateUser(args) => create_user_cmd(args).await,
         Command::SetPassword(args) => set_password_cmd(args).await,
+        Command::CreateToken(args) => tokens::create_token_cmd(args).await,
+        Command::ListTokens(args) => tokens::list_tokens_cmd(args).await,
+        Command::RevokeToken(args) => tokens::revoke_token_cmd(args).await,
     }
 }
 
