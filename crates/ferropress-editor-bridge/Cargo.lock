@@ -533,7 +533,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 [[package]]
 name = "rinch-core"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch.git?rev=8c5da403af457e9b83dea0e159a91afaaf78aa29#8c5da403af457e9b83dea0e159a91afaaf78aa29"
+source = "git+https://github.com/joeleaver/rinch.git?rev=578b6b8a28d270f6b6ab569858f095f62b3bee6e#578b6b8a28d270f6b6ab569858f095f62b3bee6e"
 dependencies = [
  "thiserror 1.0.69",
  "tracing",
@@ -543,7 +543,7 @@ dependencies = [
 [[package]]
 name = "rinch-editor-core"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch.git?rev=8c5da403af457e9b83dea0e159a91afaaf78aa29#8c5da403af457e9b83dea0e159a91afaaf78aa29"
+source = "git+https://github.com/joeleaver/rinch.git?rev=578b6b8a28d270f6b6ab569858f095f62b3bee6e#578b6b8a28d270f6b6ab569858f095f62b3bee6e"
 dependencies = [
  "regex",
  "rinch-core",
@@ -555,7 +555,7 @@ dependencies = [
 [[package]]
 name = "rinch-words"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch.git?rev=8c5da403af457e9b83dea0e159a91afaaf78aa29#8c5da403af457e9b83dea0e159a91afaaf78aa29"
+source = "git+https://github.com/joeleaver/rinch.git?rev=578b6b8a28d270f6b6ab569858f095f62b3bee6e#578b6b8a28d270f6b6ab569858f095f62b3bee6e"
 dependencies = [
  "regex",
  "unicode-segmentation",
