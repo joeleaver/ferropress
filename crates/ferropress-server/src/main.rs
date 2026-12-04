@@ -41,6 +41,8 @@ use ferropress_http::{AdminConfig, AppState};
 use ferropress_plugin_host::PluginHost;
 use ferropress_sched_tokiocron::TokioCronScheduler;
 use ferropress_secrets_env::EnvSecretStore;
+use ferropress_serve::themes::live::LiveThemes;
+use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
     AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle,
     ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
@@ -253,7 +255,16 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // `plugins.clone()` yields `Arc<PluginHost>`, which coerces to
     // `Arc<dyn CustomBlockRenderer>` at each call site (the `PluginHost` is the
     // renderer for both the regen loop and the read path).
+    // Stored theme revisions (theme editing): every theme with a stored lineage is served
+    // from its live revision, loaded from the blob store, rather than from its folder.
+    // `start_regen` (below) loads them all after subscribing, so a publish or revert by any
+    // instance, before or after this one boots, is served; the regen loop then follows
+    // every `ThemeState` change. A request its live templates fail to render falls back to
+    // the previous revision, and the failures are reported to the store for the admin.
+    let stored_themes = StoredThemes::new(Arc::clone(&store), Arc::clone(&blobs));
+    let live_themes = LiveThemes::new(stored_themes, theme.clone());
     let serve = ServeEngine::new(Arc::clone(&store), Arc::clone(&blobs), plugins.clone())
+        .with_live_themes(live_themes.clone())
         .with_settings(settings.clone())
         .with_authors(authors.clone())
         .with_redirects(redirects.clone())
@@ -325,6 +336,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             tracing::error!(error = %e, "regen loop exited");
         }
     });
+    // Write the runtime failures of live theme revisions to the store, at most once a
+    // minute, for as long as the process runs.
+    tokio::spawn(async move { live_themes.report_failures().await });
 
     // 3a. Timers live only in memory: publish every Scheduled post/page whose time
     //     passed while the server was down, and re-arm the rest. After the regen loop

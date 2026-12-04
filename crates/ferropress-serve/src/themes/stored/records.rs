@@ -148,8 +148,10 @@ pub struct Revision {
     pub forked_from: Option<Json>,
 }
 
-/// A theme's lineage head (section 11.2). Every write bumps `rev`, and every update is
-/// guarded on it.
+/// A theme's lineage head (section 11.2). Every write that moves the lineage bumps `rev`, and
+/// every such update is guarded on it. The one exception is the runtime-failure report
+/// (section 4.4): it is guarded on, and bumps, its own `failures_rev`, so an instance
+/// recording failures never makes a publish, revert or deploy lose its `rev` guard.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemeState {
     pub id: ObjectId,
@@ -164,7 +166,12 @@ pub struct ThemeState {
     pub newest_built_at: Option<i64>,
     /// `{ from_base, onto }` while a deploy's rebase waits (section 3.4, step 4).
     pub pending_rebase: Option<Json>,
+    /// The live revision's runtime failures (section 4.4), as
+    /// [`RuntimeFailures`](super::RuntimeFailures) writes them: `null` until a live
+    /// revision first fell back.
     pub runtime_failures: Option<Json>,
+    /// Bumped by every write of `runtime_failures`, which is guarded on it.
+    pub failures_rev: u64,
     pub deleted_at: Option<i64>,
     pub rev: u64,
 }
@@ -383,6 +390,7 @@ impl ThemeState {
             newest_built_at: r.time("newest_built_at")?,
             pending_rebase: r.json("pending_rebase")?,
             runtime_failures: r.json("runtime_failures")?,
+            failures_rev: r.u64("failures_rev")?,
             deleted_at: r.time("deleted_at")?,
             rev: r.u64("rev")?,
         })

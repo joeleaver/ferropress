@@ -103,6 +103,11 @@ impl ServeEngine {
         let floor = self.cache.supersede_all().await?;
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
+        // Every theme's stored live revision, as of after the subscription: a publish
+        // committed before it is read here, and one after it arrives on the feed.
+        if let Some(live) = &self.live_themes {
+            live.refresh_all().await?;
+        }
         self.cache.advance_to(floor);
         tracing::info!("prerender cache invalidated and live state reloaded after subscribing");
         Ok(RegenFeed { stream })
@@ -133,6 +138,15 @@ impl ServeEngine {
         )
         .await;
         self.publish_snapshot(snapshot);
+        // The gap may have hidden a publish or revert: serve every theme's live revision.
+        if let Some(live) = &self.live_themes {
+            retry_until_ok(
+                self.resync_backoff,
+                "reloading the stored theme revisions after a feed gap",
+                || live.refresh_all(),
+            )
+            .await;
+        }
         self.cache.advance_to(floor);
         tracing::info!("derived state rebuilt after the change feed gap");
     }
