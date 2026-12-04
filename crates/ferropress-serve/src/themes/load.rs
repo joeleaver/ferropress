@@ -4,14 +4,17 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use ferropress_core::entity::is_valid_plugin_id;
 
+use super::assets::ThemeAssets;
 use super::{ThemeManifest, ThemeSources, default_locations, register_engine};
 use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
 
 /// Load + VALIDATE one on-disk theme from its dir + `theme.toml` path. Returns `(id, sources)`
-/// only if the manifest parses with a valid id, all four canonical templates are present, and
+/// only if the manifest parses with a valid id, all four canonical templates are present, its
+/// `assets/` folder loads ([`ThemeAssets::load_dir`]), and
 /// the theme both compiles and smoke-renders — so the registry's `registered ⇒ renderable`
 /// invariant holds and a broken theme is rejected at load rather than failing a later boot or
 /// render. Any problem is an `Err(String)` the caller logs and skips.
@@ -57,6 +60,7 @@ pub(super) fn load_theme(
         not_found: read_optional(&dir.join(NOT_FOUND_TEMPLATE))?,
         locations,
         widget_areas,
+        assets: Arc::new(ThemeAssets::load_dir(dir).map_err(|e| format!("loading assets: {e}"))?),
     };
 
     // registered ⇒ renderable: compile all four templates AND smoke-render each in EVERY
@@ -66,7 +70,9 @@ pub(super) fn load_theme(
     // or on a live page. single/page-wide are only ever framed with `is_home = false` (the front
     // page is the sole `is_home = true`); the home galley runs both populated and empty. (The
     // engine + contexts are throwaway; only the validated sources are kept.)
-    let engine = register_engine(&sources).map_err(|e| format!("compiling templates: {e}"))?;
+    // `asset_url` is live here, so a template referencing an asset the theme does not ship
+    // fails this smoke render and the theme is rejected at load, naming the missing path.
+    let engine = register_engine(&id, &sources).map_err(|e| format!("compiling templates: {e}"))?;
     let empty = serde_json::json!([]);
     let one_post = serde_json::json!([{
         "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",

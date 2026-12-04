@@ -1,0 +1,334 @@
+//! A theme's static assets: the files under `<theme>/assets/` (CSS, JS, images, fonts),
+//! served at `/_fp/theme/<theme-id>/<version>/<path>`.
+//!
+//! Assets are read into memory when the theme loads, alongside its templates, so a theme is
+//! one self-contained value no matter where it came from: today a folder on disk, later a
+//! store row. Serving never touches the filesystem, so a request path can only ever name a
+//! file that was admitted here; there is nothing to traverse.
+//!
+//! **One version per theme.** `<version>` is a hash over every asset's path and bytes, so
+//! any asset change gives every asset a new URL. A per-file hash would bust less, but it
+//! would break relative references between assets (`url(../img/bg.png)` in a stylesheet
+//! must land in the same version folder), which theme CSS relies on everywhere.
+//!
+//! **What is admitted.** Regular files under `assets/`, recursively, whose every path
+//! component is a visible name (no leading `.`) of valid UTF-8. A symlink is followed only
+//! when its target resolves inside the theme's own folder; one that escapes is refused and
+//! logged. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
+//! reject the whole theme, like any other load error, so a mistake can't balloon memory.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use bytes::Bytes;
+use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use sha2::{Digest, Sha256};
+
+/// The URL prefix every theme asset is served under: `/_fp/theme/<id>/<version>/<path>`.
+pub const THEME_ASSET_URL_PREFIX: &str = "/_fp/theme/";
+
+/// The folder inside a theme that holds its assets.
+pub const ASSETS_DIR: &str = "assets";
+
+/// The largest single asset a theme may ship (16 MiB).
+pub const MAX_ASSET_BYTES: u64 = 16 * 1024 * 1024;
+/// The most asset bytes one theme may ship in total (64 MiB).
+pub const MAX_THEME_ASSET_BYTES: u64 = 64 * 1024 * 1024;
+/// The most asset files one theme may ship.
+pub const MAX_ASSET_FILES: usize = 4096;
+
+/// Characters escaped in one URL path segment: controls, space, the URL delimiters, and every
+/// HTML-special character, so the URL can be emitted into markup unescaped (`asset_url` marks
+/// it safe).
+const SEGMENT: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'&')
+    .add(b'\'')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
+
+/// One asset, ready to serve: its bytes, `Content-Type` and strong `ETag`.
+#[derive(Clone, Debug)]
+pub struct ThemeAsset {
+    /// The file's bytes (cheap to clone: reference-counted).
+    pub bytes: Bytes,
+    /// The `Content-Type` guessed from the file extension (`charset=utf-8` on text types).
+    pub content_type: String,
+    /// A strong `ETag` over the bytes, quoted, e.g. `"3f2a…"`.
+    pub etag: String,
+}
+
+/// Every asset one theme ships, keyed by its path relative to `assets/` (`css/site.css`),
+/// plus the theme-wide version that goes in each URL.
+#[derive(Clone, Debug)]
+pub struct ThemeAssets {
+    version: String,
+    files: BTreeMap<String, ThemeAsset>,
+}
+
+impl ThemeAssets {
+    /// A theme with no assets (the built-in theme inlines its CSS and script).
+    pub fn empty() -> Self {
+        Self::from_files(BTreeMap::new()).expect("an empty asset set is valid")
+    }
+
+    /// Build the asset set from `(relative path, bytes)` pairs: the source-agnostic
+    /// constructor a disk folder or a store row both feed. Every path must be a valid asset
+    /// path ([`valid_asset_path`]) and the caps must hold, or the whole set is refused.
+    pub fn from_files(files: BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
+        if files.len() > MAX_ASSET_FILES {
+            return Err(format!(
+                "the theme ships {} assets; at most {MAX_ASSET_FILES} are allowed",
+                files.len()
+            ));
+        }
+        let mut total: u64 = 0;
+        let mut version = Sha256::new();
+        let mut admitted = BTreeMap::new();
+        for (path, bytes) in files {
+            if !valid_asset_path(&path) {
+                return Err(format!("invalid asset path {path:?}"));
+            }
+            let len = bytes.len() as u64;
+            if len > MAX_ASSET_BYTES {
+                return Err(format!(
+                    "asset {path:?} is {len} bytes; the limit is {MAX_ASSET_BYTES}"
+                ));
+            }
+            total += len;
+            if total > MAX_THEME_ASSET_BYTES {
+                return Err(format!(
+                    "the theme's assets exceed {MAX_THEME_ASSET_BYTES} bytes in total"
+                ));
+            }
+            let digest = Sha256::digest(&bytes);
+            // Path and content both feed the version: a rename is a change too. The length
+            // prefix keeps `a` + `bc` distinct from `ab` + `c`.
+            version.update((path.len() as u64).to_le_bytes());
+            version.update(path.as_bytes());
+            version.update(digest);
+            let asset = ThemeAsset {
+                content_type: content_type_for(&path),
+                etag: format!("\"{}\"", hex(&digest[..16])),
+                bytes: Bytes::from(bytes),
+            };
+            admitted.insert(path, asset);
+        }
+        Ok(Self {
+            version: hex(&version.finalize()[..8]),
+            files: admitted,
+        })
+    }
+
+    /// Read `<theme_dir>/assets/` (absent → no assets). See the module docs for what is
+    /// admitted; a refused hidden file or escaping symlink is logged and skipped, while an
+    /// I/O error or a broken cap fails the load.
+    pub fn load_dir(theme_dir: &Path) -> Result<Self, String> {
+        let root = theme_dir.join(ASSETS_DIR);
+        match std::fs::symlink_metadata(&root) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::empty()),
+            Err(e) => return Err(format!("reading {}: {e}", root.display())),
+            Ok(_) => {}
+        }
+        let theme_root = theme_dir
+            .canonicalize()
+            .map_err(|e| format!("resolving {}: {e}", theme_dir.display()))?;
+        let mut walk = Walk {
+            theme_root,
+            files: BTreeMap::new(),
+            total: 0,
+            ancestors: Vec::new(),
+        };
+        walk.dir(&root, "")?;
+        Self::from_files(walk.files)
+    }
+
+    /// The theme-wide version that goes in every asset URL.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// The asset at `path` (relative to `assets/`), if the theme ships it.
+    pub fn get(&self, path: &str) -> Option<&ThemeAsset> {
+        self.files.get(path)
+    }
+
+    /// Every shipped path, in order.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    /// The `asset_url` map a theme engine is given: every shipped path → its public URL for
+    /// theme `theme_id`.
+    pub fn url_map(&self, theme_id: &str) -> BTreeMap<String, String> {
+        self.paths()
+            .map(|p| (p.to_owned(), asset_url(theme_id, &self.version, p)))
+            .collect()
+    }
+}
+
+/// The public URL of asset `path` of theme `theme_id` at `version`. Each path segment is
+/// percent-encoded, so an asset named `my font.woff2` still yields a valid URL, and the result
+/// holds no HTML-special character (theme ids are `[A-Za-z0-9_-]`, versions hex).
+pub fn asset_url(theme_id: &str, version: &str, path: &str) -> String {
+    let mut url = format!("{THEME_ASSET_URL_PREFIX}{theme_id}/{version}");
+    for segment in path.split('/') {
+        url.push('/');
+        url.extend(utf8_percent_encode(segment, SEGMENT));
+    }
+    url
+}
+
+/// Whether `path` is an admissible asset path: `/`-separated, relative, every component a
+/// non-empty visible name (not starting with `.`, so no `.`/`..`/dotfiles), with no
+/// backslash or control character.
+pub fn valid_asset_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|c| {
+            !c.is_empty()
+                && !c.starts_with('.')
+                && !c.contains('\\')
+                && !c.chars().any(char::is_control)
+        })
+}
+
+/// The `Content-Type` for an asset path, from its extension; text types say `utf-8`.
+fn content_type_for(path: &str) -> String {
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let textual = mime.type_() == mime_guess::mime::TEXT
+        || matches!(
+            mime.essence_str(),
+            "application/javascript" | "application/json" | "image/svg+xml"
+        );
+    if textual && mime.get_param(mime_guess::mime::CHARSET).is_none() {
+        format!("{}; charset=utf-8", mime.essence_str())
+    } else {
+        mime.to_string()
+    }
+}
+
+/// Lowercase hex of `bytes`.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The recursive `assets/` walk: what has been admitted so far, and the directories being
+/// walked right now (so an in-theme directory symlink back up the tree can't loop).
+struct Walk {
+    theme_root: PathBuf,
+    files: BTreeMap<String, Vec<u8>>,
+    total: u64,
+    ancestors: Vec<PathBuf>,
+}
+
+impl Walk {
+    /// Admit every visible file under `dir`, whose path relative to `assets/` is `prefix`.
+    fn dir(&mut self, dir: &Path, prefix: &str) -> Result<(), String> {
+        let canonical = self.inside_theme(dir)?;
+        let Some(canonical) = canonical else {
+            return Ok(());
+        };
+        if self.ancestors.contains(&canonical) {
+            tracing::warn!(path = %dir.display(), "skipping a theme asset symlink that loops");
+            return Ok(());
+        }
+        self.ancestors.push(canonical);
+        let walked = self.entries(dir, prefix);
+        self.ancestors.pop();
+        walked
+    }
+
+    /// Admit the entries of `dir` (already checked to be inside the theme and not a loop).
+    fn entries(&mut self, dir: &Path, prefix: &str) -> Result<(), String> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .map_err(|e| format!("reading {}: {e}", dir.display()))?
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("reading {}: {e}", dir.display()))?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                tracing::warn!(path = %path.display(), "skipping a theme asset whose name is not UTF-8");
+                continue;
+            };
+            let rel = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            if !valid_asset_path(&rel) {
+                // Hidden files (`.DS_Store`, editor swap files, `.git`) are never served.
+                tracing::debug!(path = %path.display(), "skipping a hidden theme asset");
+                continue;
+            }
+            // `metadata` follows a symlink; `inside_theme` below checks where it lands.
+            let meta = match std::fs::metadata(&path) {
+                Ok(meta) => meta,
+                Err(e) if entry.file_type().is_ok_and(|t| t.is_symlink()) => {
+                    tracing::warn!(path = %path.display(), error = %e, "skipping a dangling theme asset symlink");
+                    continue;
+                }
+                Err(e) => return Err(format!("reading {}: {e}", path.display())),
+            };
+            if meta.is_dir() {
+                self.dir(&path, &rel)?;
+            } else if meta.is_file() {
+                if self.inside_theme(&path)?.is_none() {
+                    continue;
+                }
+                self.file(&path, rel, meta.len())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Read one admitted file, enforcing the caps before reading so an oversized file is
+    /// never loaded.
+    fn file(&mut self, path: &Path, rel: String, len: u64) -> Result<(), String> {
+        if len > MAX_ASSET_BYTES {
+            return Err(format!(
+                "asset {rel:?} is {len} bytes; the limit is {MAX_ASSET_BYTES}"
+            ));
+        }
+        self.total += len;
+        if self.total > MAX_THEME_ASSET_BYTES {
+            return Err(format!(
+                "the theme's assets exceed {MAX_THEME_ASSET_BYTES} bytes in total"
+            ));
+        }
+        if self.files.len() >= MAX_ASSET_FILES {
+            return Err(format!(
+                "the theme ships more than {MAX_ASSET_FILES} assets"
+            ));
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+        self.files.insert(rel, bytes);
+        Ok(())
+    }
+
+    /// `path`'s canonical form when it lies inside the theme folder; `None` (logged) when a
+    /// symlink takes it outside.
+    fn inside_theme(&self, path: &Path) -> Result<Option<PathBuf>, String> {
+        let canonical = path
+            .canonicalize()
+            .map_err(|e| format!("resolving {}: {e}", path.display()))?;
+        if canonical.starts_with(&self.theme_root) {
+            Ok(Some(canonical))
+        } else {
+            tracing::warn!(
+                path = %path.display(),
+                target = %canonical.display(),
+                "refusing a theme asset symlink that points outside the theme"
+            );
+            Ok(None)
+        }
+    }
+}

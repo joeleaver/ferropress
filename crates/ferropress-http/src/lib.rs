@@ -46,6 +46,7 @@ pub mod media;
 mod public_doc;
 mod route_paths;
 pub mod seo;
+mod theme_assets;
 
 pub use admin::AdminConfig;
 
@@ -456,6 +457,15 @@ pub fn router(state: AppState) -> Router {
     // Serve the built wasm island bundle (JS + `_bg.wasm`) at `/_fp/islands` when
     // a bundle dir is configured. `ServeDir`'s mime_guess returns the right
     // `text/javascript` + `application/wasm` content types for ESM + wasm loading.
+    // Theme static assets, from the in-memory theme registry (see [`theme_assets`]).
+    app = app.route(
+        &format!(
+            "{}/{{id}}/{{version}}/{{*path}}",
+            route_paths::THEME_ASSETS_MOUNT
+        ),
+        get(theme_assets::serve),
+    );
+
     if let Some(dir) = &state.islands_dir {
         app = app.nest_service(route_paths::ISLANDS_MOUNT, ServeDir::new(dir));
     }

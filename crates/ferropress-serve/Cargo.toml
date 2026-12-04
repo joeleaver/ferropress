@@ -50,6 +50,11 @@ parking_lot = { workspace = true }
 # Parses each on-disk theme's `theme.toml` manifest when the theme registry scans
 # the themes dir at boot (mirrors the plugin host's plugin.toml parsing).
 toml = { workspace = true }
+bytes = { workspace = true }
+mime_guess = { workspace = true }
+notify = { workspace = true }
+percent-encoding = { workspace = true }
+sha2 = { workspace = true }
 async-trait = { workspace = true, optional = true }
 
 [dev-dependencies]

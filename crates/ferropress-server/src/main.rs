@@ -203,6 +203,21 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     let boot_theme = settings.current().theme.clone();
     let theme =
         ThemeHandle::new(registry, &boot_theme).context("building the page-chrome theme")?;
+    // Theme development mode (`--theme-dev`): reload theme edits live. The watcher lives as
+    // long as `main`, i.e. the whole process.
+    let _theme_watcher = if cfg.theme_dev {
+        let watcher =
+            ferropress_serve::themes::watch::ThemeWatcher::start(theme.clone(), &cfg.themes_dir)
+                .with_context(|| {
+                    format!(
+                        "--theme-dev: watching the themes dir {}",
+                        cfg.themes_dir.display()
+                    )
+                })?;
+        Some(watcher)
+    } else {
+        None
+    };
 
     // The embedded plugin host: load installed plugins from the plugins dir, then
     // share it as the custom-block renderer for BOTH the read path (`AppState`) and

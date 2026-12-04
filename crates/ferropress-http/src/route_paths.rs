@@ -30,6 +30,9 @@ pub(crate) const SYSTEM_PREFIX: &str = "/_fp";
 pub(crate) const ISLANDS_MOUNT: &str = "/_fp/islands";
 /// Where the admin SPA bundle is mounted, when one is configured.
 pub(crate) const ADMIN_BUNDLE_MOUNT: &str = "/_fp/admin";
+/// Where theme static assets are served (`/_fp/theme/{id}/{version}/{*path}`); always mounted.
+/// The same prefix [`ferropress_serve::themes::assets::asset_url`] builds URLs under.
+pub(crate) const THEME_ASSETS_MOUNT: &str = "/_fp/theme";
 /// The namespaces reserved for the system whether or not anything is mounted in them yet.
 const RESERVED_NAMESPACES: [&str; 2] = [ADMIN_SHELL, SYSTEM_PREFIX];
 
@@ -164,10 +167,25 @@ mod tests {
 
     #[test]
     fn every_mount_is_inside_a_reserved_namespace() {
-        for mount in [ADMIN_SHELL, ISLANDS_MOUNT, ADMIN_BUNDLE_MOUNT] {
+        for mount in [
+            ADMIN_SHELL,
+            ISLANDS_MOUNT,
+            ADMIN_BUNDLE_MOUNT,
+            THEME_ASSETS_MOUNT,
+        ] {
             assert!(is_routed(mount), "{mount}");
             assert!(is_routed(&format!("{mount}/x.js")), "{mount}");
         }
+    }
+
+    /// The mount the router serves theme assets at is the prefix the serve layer builds their
+    /// URLs under.
+    #[test]
+    fn theme_asset_urls_live_under_the_theme_assets_mount() {
+        assert_eq!(
+            ferropress_serve::themes::assets::THEME_ASSET_URL_PREFIX,
+            format!("{THEME_ASSETS_MOUNT}/")
+        );
     }
 
     #[test]
