@@ -20,7 +20,7 @@ use ferropress_core::CommentStatus;
 
 /// One moderation action, as named in the URL (`POST /admin/api/comments/{id}/{action}`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
+pub enum Action {
     Approve,
     Unapprove,
     Spam,
@@ -30,7 +30,7 @@ pub(crate) enum Action {
 
 impl Action {
     /// Parse the URL segment; `None` for anything else.
-    pub(crate) fn parse(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "approve" => Action::Approve,
             "unapprove" => Action::Unapprove,
