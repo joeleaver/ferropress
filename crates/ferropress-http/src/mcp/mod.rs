@@ -131,7 +131,7 @@ fn unauthorized(error: Option<&str>) -> Response {
     let mut resp = (
         StatusCode::UNAUTHORIZED,
         axum::Json(serde_json::json!({
-            "error": "an API token is required: Authorization: Bearer fpat_… (mint one with `ferropress-server create-token`, or POST /admin/api/profile/tokens while signed in to the admin)"
+            "error": "an API token is required: Authorization: Bearer fpat_… (create one in the admin under Profile → Your API tokens, or with `ferropress-server create-token`)"
         })),
     )
         .into_response();
