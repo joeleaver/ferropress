@@ -65,6 +65,8 @@ scenarios!(
     rebasing::status_reports_what_this_instance_has,
     rebasing::a_second_rebase_measures_the_draft_from_where_it_sits,
     rebasing::leaving_a_choice_of_files_drops_their_versions,
+    rebasing::a_conflict_the_files_no_longer_raise_is_dropped,
+    rebasing::a_hold_the_gate_alone_caused_publishes_once_the_gate_passes,
     lineage::a_lineage_starts_at_r1_with_every_file_added,
     lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
     lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,

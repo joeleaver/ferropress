@@ -394,3 +394,71 @@ pub(super) async fn status_reports_what_this_instance_has(h: &Harness) {
     );
     assert_eq!(status("nope", here).await, None);
 }
+
+pub(super) async fn a_conflict_the_files_no_longer_raise_is_dropped(h: &Harness) {
+    let v1 = v1();
+    held_conflict(h).await;
+    let first = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert_eq!(paths(&first.conflicts), ["home.html"]);
+    // A later deploy leaves home.html as it was: the live edit no longer conflicts, and the
+    // merge (only single.html changes) goes live on its own.
+    let v3 = changed(&v1, &[("single.html", Some(&edit("single.html", 3)))]);
+    let report = h.boot(&v3, None).await;
+    assert!(
+        matches!(
+            report.action,
+            BootAction::Rebased(RebaseOutcome::Published { .. })
+        ),
+        "{report:?}"
+    );
+    let second = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert!(
+        second.conflicts.is_empty(),
+        "the first deploy's conflict is gone: {:?}",
+        second.conflicts
+    );
+    let live = h.state(THEME).await.live;
+    let live = h.themes.revision(THEME, live).await.unwrap();
+    assert_eq!(second.draft.tree, live.tree, "the draft is live again");
+}
+
+pub(super) async fn a_hold_the_gate_alone_caused_publishes_once_the_gate_passes(h: &Harness) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    h.publish_edit("404.html", &edit("404.html", 1)).await;
+    // New files whose home page fails to render while a theme option has one value.
+    let home = format!(
+        "{}{{% if theme_settings.home_full_posts == 7 %}}{{{{ no_such_function() }}}}{{% endif %}}\n",
+        super::folders::original("home.html")
+    );
+    let v2 = changed(&v1, &[("home.html", Some(&home))]);
+    let mut site = h.site.clone();
+    site.theme_values.insert(
+        format!("theme.{THEME}.home_full_posts"),
+        serde_json::json!(7),
+    );
+    let held = h
+        .themes
+        .check_base(&super::folders::folder(&v2), None, &site)
+        .await
+        .unwrap();
+    let BootAction::Rebased(RebaseOutcome::Held(held)) = &held.action else {
+        panic!("expected the gate to hold it, got {held:?}");
+    };
+    assert!(!held.rejected.is_empty());
+    // The option changes; the next boot's gate passes and the merge goes live.
+    let report = h.boot(&v2, None).await;
+    let BootAction::Rebased(RebaseOutcome::Published { revision, .. }) = &report.action else {
+        panic!("expected the retried merge to go live, got {report:?}");
+    };
+    assert_eq!(revision.base_hash, hash(&v2));
+    assert_eq!(h.state(THEME).await.pending_rebase, None);
+}

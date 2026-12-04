@@ -112,7 +112,7 @@ impl StoredThemes {
             }
             let (tree, conflicts) = if written {
                 let start = self.draft_start(theme_id, &row).await?;
-                merge_draft(&start, &row, &upstream)?
+                merge_draft(&start, &row, &upstream)
             } else {
                 (upstream.tree.clone(), upstream.conflicts.clone())
             };
@@ -320,37 +320,34 @@ impl StoredThemes {
     }
 }
 
-/// Merge the draft's own changes (from `start`, the live tree it started from) onto the
-/// upstream tree. The conflicts are the draft's against upstream, then upstream's own
-/// (each showing the draft's version as ours), then any the draft still held, one per path.
-fn merge_draft(
-    start: &Tree,
-    draft: &Draft,
-    upstream: &Upstream,
-) -> Result<(Tree, Vec<FileConflict>)> {
+/// Merge the draft's own changes (from `start`, the tree it sits on) onto the upstream tree.
+/// The conflicts are the draft's against upstream, then upstream's own (each showing the
+/// draft's version as ours), one per path. Conflicts the draft still held from an earlier
+/// rebase are not carried over: where one still stands against this upstream, the merge
+/// finds it again with this upstream's version; where it no longer does, the draft keeps
+/// what `start` had and there is nothing to ask.
+fn merge_draft(start: &Tree, draft: &Draft, upstream: &Upstream) -> (Tree, Vec<FileConflict>) {
     let merge = three_way(start, &draft.tree, &upstream.tree);
     let mut conflicts: BTreeMap<String, FileConflict> = merge
         .conflicts
         .into_iter()
         .map(|c| (c.path.clone(), c))
         .collect();
-    let held = conflicts_from_json(draft.conflicts.as_ref())?;
     // An upstream conflict the draft already settled on the files' version (a resolution
     // carried over from an earlier rebase) is not asked again.
     let unsettled = upstream
         .conflicts
         .iter()
-        .filter(|c| !same(merge.tree.get(&c.path), c.theirs.as_ref()))
-        .cloned();
-    for c in unsettled.chain(held) {
+        .filter(|c| !same(merge.tree.get(&c.path), c.theirs.as_ref()));
+    for c in unsettled {
         conflicts
             .entry(c.path.clone())
             .or_insert_with(|| FileConflict {
                 ours: merge.tree.get(&c.path).cloned(),
-                ..c
+                ..c.clone()
             });
     }
-    Ok((merge.tree, conflicts.into_values().collect()))
+    (merge.tree, conflicts.into_values().collect())
 }
 
 /// The paths whose version differs between two trees, in path order.
