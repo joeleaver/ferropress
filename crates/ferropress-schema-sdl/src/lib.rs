@@ -52,7 +52,7 @@
 //! is a whole new type added the same additive way: a remote server needs it added
 //! before this build connects. `ThemeChange` (the theme-editing audit trail,
 //! `ferropress_core::theme_audit`) is new the same way, and so are the stored-theme
-//! records (`ThemeRevision`, `ThemeState`, `ThemeDraft`, `ThemeObject`;
+//! records (`ThemeRevision`, `ThemeState`, `ThemeDraft`, `ThemeBase`, `ThemeObject`;
 //! `docs/design/theme-editing-history.md`, section 11.2, and
 //! `ferropress_serve::themes::stored`). A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
@@ -378,6 +378,15 @@ type ThemeDraft {
     conflicts: Json
 }
 
+type ThemeBase {
+    tree_hash: String @unique
+    theme_id: String @indexed
+    tree: Json
+    first_seen: DateTime
+    newest_since: DateTime
+    built_at: DateTime
+}
+
 type ThemeObject {
     sha256: String @unique
     refs: u64
@@ -424,9 +433,10 @@ mod tests {
         assert!(schema.get_type("ApiToken").is_some());
         assert!(schema.get_type("ThemeChange").is_some());
         assert!(schema.get_type("ThemeRevision").is_some());
-        // 14 content types, the API tokens, the theme audit trail, the four stored-theme
+        assert!(schema.get_type("ThemeBase").is_some());
+        // 14 content types, the API tokens, the theme audit trail, the five stored-theme
         // records and the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 21);
+        assert_eq!(schema.types.len(), 22);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently
