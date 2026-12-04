@@ -8,6 +8,8 @@
 //! (the not-found page; a theme without one gets core's minimal fallback — see
 //! [`crate::render_not_found`]), and optionally an `assets/` folder of static files served at
 //! a cache-busting URL (see [`assets`]; templates reach them with `asset_url("css/site.css")`).
+//! The manifest may also declare the theme's own options (`[settings]`, see [`settings`]),
+//! which templates read as `theme_settings.<key>`.
 //!
 //! The template NAMES + the page-template mapping ([`crate::templates`]) and the render
 //! context (`SingleCtx`/`HomeCtx`/`SiteCtx` in [`crate::content`]) are SHARED across every
@@ -38,8 +40,10 @@ use std::sync::Arc;
 use ferropress_render_form::{Choice, DEFAULT_THEME};
 use ferropress_theme::{SandboxLimits, ThemeEngine, ThemeError};
 use serde::Deserialize;
+use serde_json::Map;
 
 use self::assets::ThemeAssets;
+use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
     PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SINGLE_SRC, SINGLE_TEMPLATE,
@@ -48,6 +52,13 @@ use crate::templates::{
 use self::load::load_theme;
 #[cfg(test)]
 pub(crate) use self::load::{not_found_sample_context, sample_context};
+
+/// Load and validate the theme in `folder` exactly as [`ThemeRegistry::load_dir`] does, for the
+/// contract checker: `Err` with the reason the registry would log when it skips the theme.
+#[cfg(test)]
+pub(crate) fn check_theme_folder(folder: &Path) -> Result<(), String> {
+    load_theme(folder, &folder.join("theme.toml")).map(|_| ())
+}
 
 /// A theme's human label + its four template sources + the nav locations it declares. A
 /// theme is fully described by these (the template NAMES + the render-context contract are
@@ -79,6 +90,9 @@ struct ThemeSources {
     /// The theme's static assets (`assets/`), shared so a registry reload that keeps this
     /// theme does not copy its bytes.
     assets: Arc<ThemeAssets>,
+    /// The options the theme declares (`[settings]`), which templates read as
+    /// `theme_settings.<key>`.
+    settings: ThemeSettings,
 }
 
 /// The default nav location every theme has when its manifest declares no `[menus]` — a
@@ -104,6 +118,9 @@ struct ThemeManifest {
     /// letters, digits, `-`, `_`; no leading `_`, which is reserved for system areas). A
     /// template reaches a key with a `-` by subscript: `widgets["below-post"]`.
     widget_areas: Option<BTreeMap<String, String>>,
+    /// The theme's own options, as a `[settings]` table of `[settings.<key>]` sub-tables
+    /// (see [`settings`]). Absent → none.
+    settings: Option<settings::RawSettings>,
 }
 
 /// The built-in theme's sources — the "Composing Room" letterpress (the [`crate::templates`]
@@ -129,6 +146,8 @@ fn builtin_sources() -> ThemeSources {
         ],
         // The built-in inlines its stylesheet and scripts.
         assets: Arc::new(ThemeAssets::empty()),
+        // The built-in has no options.
+        settings: ThemeSettings::default(),
     }
 }
 
@@ -248,8 +267,36 @@ impl ThemeRegistry {
     /// In practice infallible (only compilable themes are registered), but returns `Result`
     /// because template registration is fallible in principle.
     pub fn build(&self, id: &str) -> Result<ThemeEngine, ThemeError> {
+        self.build_with(id, &Map::new())
+    }
+
+    /// [`build`](Self::build), with `theme_settings` resolved from `stored` (every `theme.*`
+    /// `Setting` row, full key → value; see [`ThemeSettings::resolve`]) instead of the
+    /// declared defaults alone.
+    pub fn build_with(
+        &self,
+        id: &str,
+        stored: &Map<String, serde_json::Value>,
+    ) -> Result<ThemeEngine, ThemeError> {
         let (resolved, sources) = self.resolve(id);
-        register_engine(resolved, sources)
+        register_engine(
+            resolved,
+            sources,
+            &sources.settings.resolve(resolved, stored),
+        )
+    }
+
+    /// The options theme `id` declares, if `id` is a registered theme. Unlike
+    /// [`build`](Self::build) there is no fallback to the default: options belong to one
+    /// named theme.
+    pub fn settings(&self, id: &str) -> Option<&ThemeSettings> {
+        self.themes.get(id).map(|s| &s.settings)
+    }
+
+    /// The id [`build`](Self::build) renders for the requested `id`: `id` itself when it is
+    /// registered, else the built-in default.
+    pub fn rendered_id<'a>(&'a self, id: &'a str) -> &'a str {
+        self.resolve(id).0
     }
 
     /// The asset at `path` of the REGISTERED theme `id`, with that theme's current asset
@@ -345,10 +392,16 @@ impl ThemeRegistry {
 
 /// Register a theme's four sources (plus its optional `404.html`) into a fresh sandboxed
 /// [`ThemeEngine`] under the canonical template names, with `asset_url` resolving to theme
-/// `id`'s asset URLs. Fails only if a source does not compile (MiniJinja parse error).
-fn register_engine(id: &str, sources: &ThemeSources) -> Result<ThemeEngine, ThemeError> {
+/// `id`'s asset URLs and the `theme_settings` global holding `values` (the theme's resolved
+/// options). Fails only if a source does not compile (MiniJinja parse error).
+fn register_engine(
+    id: &str,
+    sources: &ThemeSources,
+    values: &Map<String, serde_json::Value>,
+) -> Result<ThemeEngine, ThemeError> {
     let mut theme = ThemeEngine::new(SandboxLimits::default());
     theme.set_asset_urls(sources.assets.url_map(id));
+    theme.set_global(THEME_SETTINGS_GLOBAL, values);
     theme.add_template(BASE_TEMPLATE.to_owned(), sources.base.clone())?;
     theme.add_template(SINGLE_TEMPLATE.to_owned(), sources.single.clone())?;
     theme.add_template(HOME_TEMPLATE.to_owned(), sources.home.clone())?;
@@ -362,6 +415,7 @@ fn register_engine(id: &str, sources: &ThemeSources) -> Result<ThemeEngine, Them
 pub mod assets;
 mod handle;
 mod load;
+pub mod settings;
 pub mod watch;
 
 pub use self::handle::ThemeHandle;
@@ -369,5 +423,7 @@ pub use self::handle::ThemeHandle;
 mod asset_tests;
 #[cfg(test)]
 mod reload_tests;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;

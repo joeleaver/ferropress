@@ -9,8 +9,10 @@
 # a path dep.
 #
 # The BlockTree ⇄ editor `DocNode` conversion lives in `ferropress-editor-bridge`
-# (a path dep — our own crate), which pins `rinch-editor-core` at the SAME rev as
-# below so the `DocNode` type is identical across the bridge and this SPA.
+# (a path dep — our own crate, and a member of the host workspace, which the server
+# uses too). Its `rinch-editor-core` is pinned in the root [workspace.dependencies]
+# at the SAME rev as below, so the `DocNode` type is identical across the bridge and
+# this SPA (`xtask dep-graph` checks every lockfile agrees on the rinch rev).
 #
 # Build with `cargo xtask build-admin` (wasm32 + wasm-bindgen into `dist/`); the
 # server serves `dist/` at `/_fp/admin` and the SPA shell at `/admin`.
@@ -33,10 +35,10 @@ crate-type = ["cdylib"]
 # rinch — UPSTREAM, pinned git rev (MUST match ferropress-editor-bridge).
 # default-features=false drops the desktop/wgpu stack; the web DOM backend is
 # rinch-web, which re-exports the editor (Editor / EditorHandle / create_editor).
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", default-features = false, features = ["components", "theme"] }
-rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["theme"] }
-rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29" }
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["serde"] }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", default-features = false, features = ["components", "theme"] }
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["theme"] }
+rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e" }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["serde"] }
 
 # The BlockTree ⇄ DocNode bridge (our own crate; path is fine — the no-path rule is
 # only for the rinch/rhypedb/jkbase upstreams).

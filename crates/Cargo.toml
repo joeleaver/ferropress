@@ -1,17 +1,19 @@
 # Ferropress — the admin SPA's wasm workspace (one Cargo.lock, one target dir).
 #
 # This is a SECOND virtual workspace, separate from the host workspace in the repo
-# root's Cargo.toml. Its members are the rinch crates the admin SPA is built from:
-#   * ferropress-admin         — the admin SPA, a wasm32 `cdylib`;
-#   * ferropress-editor-bridge — BlockTree ⇄ rinch `DocNode`, host-testable;
-#   * ferropress-form-view     — FormSchema → rinch edit UI.
-# They depend on rinch, which the dep-graph lint bans from host workspace members,
-# so the host workspace excludes them and they never enter its dependency graph or
-# its Cargo.lock.
+# root's Cargo.toml. Its members are the wasm-only rinch crates of the admin SPA:
+#   * ferropress-admin     — the admin SPA, a wasm32 `cdylib`;
+#   * ferropress-form-view — FormSchema → rinch edit UI.
+# They depend on the browser side of rinch (`rinch` / `rinch-web`), so the host
+# workspace excludes them and they never enter its dependency graph or its
+# Cargo.lock. The BlockTree ⇄ `DocNode` bridge, ferropress-editor-bridge, is NOT a
+# member here: the server uses it too (MCP's Markdown), so it is a host workspace
+# member, and a crate can belong to one workspace only. The admin path-deps it like
+# ferropress-core; it is listed in `exclude` below.
 #
 # Why the root of this workspace is `crates/` (and not, say, the admin crate): the
-# admin build also compiles two HOST workspace crates, ferropress-core and
-# ferropress-render-form, as path dependencies. Cargo hashes a path package into
+# admin build also compiles HOST workspace crates (ferropress-core,
+# ferropress-editor-bridge and ferropress-render-form) as path dependencies. Cargo hashes a path package into
 # the `-C metadata` of every unit that links it, and it hashes the path RELATIVE to
 # the workspace root only when the package sits inside that root; outside it, the
 # ABSOLUTE path goes in. Rust symbol names carry that hash, and the compiled wasm
@@ -44,17 +46,17 @@
 resolver = "3"
 members = [
     "ferropress-admin",
-    "ferropress-editor-bridge",
     "ferropress-form-view",
 ]
-# The host workspace's members (see above). ferropress-core and
-# ferropress-render-form are path dependencies of this workspace too, but stay
-# members of the host one.
+# The host workspace's members (see above). ferropress-core,
+# ferropress-editor-bridge and ferropress-render-form are path dependencies of this
+# workspace too, but stay members of the host one.
 exclude = [
     "ferropress-auth",
     "ferropress-blob-localfs",
     "ferropress-cert-acme",
     "ferropress-core",
+    "ferropress-editor-bridge",
     "ferropress-http",
     "ferropress-plugin-host",
     "ferropress-render",

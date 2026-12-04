@@ -88,11 +88,18 @@ pub(super) async fn authenticate(
         return Err(AdminError::Unauthorized);
     }
 
+    caller_of(&user)
+}
+
+/// The caller a stored `User` row authenticates as, with the role as stored NOW. The
+/// one way every credential (a session cookie, an API token) becomes an [`AuthedUser`],
+/// so they can't disagree about who the caller is or what they may do.
+pub(crate) fn caller_of(user: &Object) -> Result<AuthedUser, AdminError> {
     Ok(AuthedUser {
         id: user.id,
-        role: role_of(&user)?,
-        username: str_field(&user, "slug").unwrap_or_default(),
-        display_name: str_field(&user, "display_name").unwrap_or_default(),
+        role: role_of(user)?,
+        username: str_field(user, "slug").unwrap_or_default(),
+        display_name: str_field(user, "display_name").unwrap_or_default(),
     })
 }
 

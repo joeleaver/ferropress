@@ -42,7 +42,7 @@ use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::content_index::{ContentIndex, load_content_index};
 use crate::menus::{MenuSet, load_menus};
 use crate::redirects::{RedirectMap, load_redirects};
-use crate::settings::load_site_settings;
+use crate::settings::{load_site_settings, load_theme_values};
 use crate::taxonomies::{TaxonomySet, load_taxonomies};
 use crate::widgets::{WidgetBoard, load_widget_board};
 use ferropress_render_form::SiteSettings;
@@ -78,6 +78,8 @@ pub struct RegenFeed {
 /// handles never mix a fresh value with one from before the gap.
 struct Snapshot {
     settings: Option<SiteSettings>,
+    /// Every stored theme option (`theme.<id>.<key>` → value), when a theme handle is wired.
+    theme_values: Option<serde_json::Map<String, serde_json::Value>>,
     authors: Option<AuthorDirectory>,
     redirects: Option<RedirectMap>,
     menus: Option<MenuSet>,
@@ -142,6 +144,10 @@ impl ServeEngine {
                 true => Some(load_site_settings(&self.store).await?),
                 false => None,
             },
+            theme_values: match self.theme {
+                Some(_) => Some(load_theme_values(&self.store).await?),
+                None => None,
+            },
             authors: match self.authors {
                 Some(_) => Some(load_author_directory(&self.store).await?),
                 None => None,
@@ -171,10 +177,10 @@ impl ServeEngine {
 
     fn publish_snapshot(&self, snapshot: Snapshot) {
         if let Some(next) = snapshot.settings {
-            // Same order as the incremental `Setting` path: swap the theme by
-            // reference first, then hand the owned snapshot to the handle.
-            if let Some(theme) = &self.theme {
-                theme.swap_to(&next.theme);
+            // Same order as the incremental `Setting` path: apply the theme and its
+            // options by reference first, then hand the owned snapshot to the handle.
+            if let (Some(theme), Some(values)) = (&self.theme, snapshot.theme_values) {
+                theme.apply(&next.theme, values);
             }
             if let Some(handle) = &self.settings {
                 handle.set(next);

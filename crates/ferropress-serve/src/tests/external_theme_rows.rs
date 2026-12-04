@@ -47,10 +47,10 @@ fn an_external_theme_that_shows_a_listing_body_writes_it_unescaped() {
     }
 }
 
-/// The example theme (always checked first) shows its newest post in full, so the check above
+/// The example theme (always checked first) shows its newest posts in full, so the check above
 /// is never vacuous: it always covers at least one theme that writes a body.
 #[test]
-fn the_example_theme_shows_its_newest_post_in_full() {
+fn the_example_theme_shows_its_newest_posts_in_full() {
     let (_, engine) = external_theme_engines()
         .into_iter()
         .find(|(id, _)| id == "minimal")
@@ -64,6 +64,6 @@ fn the_example_theme_shows_its_newest_post_in_full() {
     assert_eq!(
         html.matches(PROBE_TAG).count(),
         1,
-        "the example theme expands exactly its first row: {html}"
+        "the example theme expands the first row (the probe body) once: {html}"
     );
 }

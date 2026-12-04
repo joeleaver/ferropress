@@ -13,7 +13,7 @@
 //! publish dated in the future is stored `scheduled` — and the editor shows what it
 //! stored.
 //!
-//! No rinch component picks dates or times (rinch 8c5da403), so the control is the
+//! No rinch component picks dates or times (rinch 578b6b8a), so the control is the
 //! browser's own `<input type="datetime-local">`.
 
 use rinch::prelude::*;

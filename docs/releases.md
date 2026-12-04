@@ -188,8 +188,8 @@ config can't carry it, as the paths it maps differ per machine.
 ### Two lockfiles
 
 The host workspace (`Cargo.lock`) and the admin workspace (`crates/Cargo.lock`)
-are resolved separately, and both compile `ferropress-core` and
-`ferropress-render-form`. So a crate the two share (serde, serde_json, ...) can be
+are resolved separately, and both compile `ferropress-core`,
+`ferropress-editor-bridge` and `ferropress-render-form`. So a crate the two share (serde, serde_json, ...) can be
 locked at one version for the server and another for the admin bundle. Each
 build is still reproducible, as each uses its own lockfile with `--locked`. What
 it means:
@@ -201,8 +201,10 @@ it means:
   cover. A fix in a shared dependency reaches only the side whose lockfile has it.
 - So when you update a shared dependency, update it in both lockfiles
   (`cargo update -p <crate>` and
-  `cargo update --manifest-path crates/Cargo.toml -p <crate>`). Only
-  `wasm-bindgen` is checked to match (`xtask wasm-bindgen-version-lint`).
+  `cargo update --manifest-path crates/Cargo.toml -p <crate>`). Two things are
+  checked to match: `wasm-bindgen` (`xtask wasm-bindgen-version-lint`) and the
+  rinch commit (`xtask dep-graph`), since the admin hands the bridge's `DocNode`
+  to its own `rinch-editor-core`.
 
 ## Runtime requirements
 

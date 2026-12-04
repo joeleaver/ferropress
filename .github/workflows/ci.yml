@@ -63,8 +63,8 @@ jobs:
       # ferropress-store-embedded touches rhypedb-engine/-subscribe; only
       # ferropress-store-remote touches rhypedb-client/-wire; only
       # ferropress-store-embedded + ferropress-schema-sdl touch rhypedb-schema;
-      # all rhypedb-* deps share one git rev; no rinch dep in any workspace member
-      # (rinch is used only by the EXCLUDED ferropress-islands wasm crate).
+      # all rhypedb-* deps share one git rev; every tracked Cargo.lock (workspace
+      # and the excluded wasm crates) locks rinch at one rev.
       - run: cargo run --manifest-path xtask/Cargo.toml -- dep-graph-lint
       # Self-enforcing guard: ferropress core is a published, general-purpose CMS — a
       # private consumer project's name (or assertions specific to it) must never leak in.
@@ -193,6 +193,9 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.126
       - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      # The islands' host tests: what their stylesheets inject into a page
+      # (src/styles/tests.rs). Pure CSS checks, so they run on the host.
+      - run: cargo test --manifest-path crates/ferropress-islands/Cargo.toml
       - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/audit-log/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
@@ -200,15 +203,16 @@ jobs:
       - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-islands
 
-  # The admin SPA (ferropress-admin), its BlockTree⇄DocNode bridge
-  # (ferropress-editor-bridge) and its form renderer (ferropress-form-view) are
-  # EXCLUDED from the host workspace: they are the admin wasm workspace,
-  # `crates/Cargo.toml`, so the --workspace jobs above never touch them. Lint them
-  # for wasm32 and the host, host-test them (the bridge's round-trip fidelity
-  # tests are the correctness gate for the seam, and only run here), then build the
-  # wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen` —
-  # one version repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all
-  # lockfiles and pins together.
+  # The admin SPA (ferropress-admin) and its form renderer (ferropress-form-view)
+  # are EXCLUDED from the host workspace: they are the admin wasm workspace,
+  # `crates/Cargo.toml`, so the --workspace jobs above never touch them. (Its
+  # BlockTree⇄DocNode bridge, ferropress-editor-bridge, is a host workspace member,
+  # which the server uses for MCP's Markdown: the jobs above lint and test it, and
+  # the admin's wasm32 build below compiles it as a path dependency.) Lint the admin
+  # workspace for wasm32 and the host, host-test it, then build the wasm bundle.
+  # The wasm-bindgen CLI version MUST match the locked `wasm-bindgen` — one version
+  # repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all lockfiles and
+  # pins together.
   #
   # The release archive's reproducibility (`xtask dist-repro-check`, two cold
   # release builds) is not checked here: it runs where a release is built

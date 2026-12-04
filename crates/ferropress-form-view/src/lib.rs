@@ -6,10 +6,9 @@
 //! projects it into a rinch component tree, with the SINGLE `ControlKind -> control`
 //! dispatch (marker `FERROPRESS-FORM-DISPATCH`, in [`view`]).
 //!
-//! It depends on the `rinch` facade, so — like `ferropress-admin`,
-//! `ferropress-islands`, and `ferropress-editor-bridge` — it is EXCLUDED from the
-//! workspace (the dep-graph lint bans rinch from every member) and is compiled for
-//! wasm32 as a path dep of the admin. rinch is pinned to the exact rev the admin
+//! It depends on the `rinch` facade, so — like `ferropress-admin` and
+//! `ferropress-islands` — it is EXCLUDED from the host workspace and is compiled
+//! for wasm32 as a path dep of the admin. rinch is pinned to the exact rev the admin
 //! uses so `NodeHandle` is one type across the cross-crate component call.
 //!
 //! The admin creates a [`FormValues`] from the server's current values, mounts

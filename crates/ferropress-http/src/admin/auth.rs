@@ -136,13 +136,19 @@ pub async fn logout(
 /// `GET /admin/api/me` — the current session's user, as read by the extractor
 /// on this request (a deleted user or a revoked session is already a 401 there).
 pub async fn me(State(state): State<AppState>, who: AuthedUser) -> Json<SessionResponse> {
-    Json(SessionResponse {
+    Json(whoami(&state, who))
+}
+
+/// Who `who` is, and the site's time zone: the answer of `/me` and of MCP's
+/// `whoami`.
+pub(crate) fn whoami(state: &AppState, who: AuthedUser) -> SessionResponse {
+    SessionResponse {
         user: UserDto {
             id: who.id.0,
             username: who.username,
             display_name: who.display_name,
             role: who.role,
         },
-        timezone: site_zone(&state),
-    })
+        timezone: site_zone(state),
+    }
 }

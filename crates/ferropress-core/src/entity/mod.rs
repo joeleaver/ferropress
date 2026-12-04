@@ -42,7 +42,7 @@ pub use redirect::Redirect;
 pub use revision::{Revision, RevisionKind};
 pub use setting::{
     Setting, is_valid_plugin_id, plugin_id_from_setting_key, plugin_setting_key,
-    plugin_setting_prefix,
+    plugin_setting_prefix, theme_setting_key, theme_setting_prefix,
 };
 pub use taxonomy::{Taxonomy, Term};
 pub use user::User;
@@ -64,3 +64,4 @@ pub const SETTING_TYPE: &str = "Setting";
 pub const REVISION_TYPE: &str = "Revision";
 pub const REDIRECT_TYPE: &str = "Redirect";
 pub const WIDGET_TYPE: &str = "Widget";
+pub const API_TOKEN_TYPE: &str = "ApiToken";

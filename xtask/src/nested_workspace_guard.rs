@@ -105,7 +105,7 @@ fn excluded_crates_resolve_their_own_workspace_when_nested() -> Result<()> {
     let crates = excluded_crates(&nested)?;
     assert!(
         crates.len() >= 8,
-        "expected the islands, admin, bridge, form-view, xtask and plugin crates, got {crates:?}"
+        "expected the islands, admin, form-view, xtask and plugin crates, got {crates:?}"
     );
     let admin_members = admin_workspace_members(&nested)?;
     let canon = |p: &Path| p.canonicalize().expect("canonicalize");

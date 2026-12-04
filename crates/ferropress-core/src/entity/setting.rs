@@ -74,6 +74,22 @@ pub fn plugin_id_from_setting_key(key: &str) -> Option<&str> {
     (is_valid_plugin_id(id) && !bare.is_empty()).then_some(id)
 }
 
+/// The `Setting`-key namespace prefix for one theme's own options (the `[settings]` its
+/// `theme.toml` declares): `"theme.{theme_id}."`. Each theme keeps its values under its own
+/// prefix, so switching themes keeps every theme's values. A theme id has the plugin-id
+/// charset (dot-free, checked at theme load), so the id↔key boundary is unambiguous, as for
+/// [`plugin_setting_prefix`].
+pub fn theme_setting_prefix(theme_id: &str) -> String {
+    format!("theme.{theme_id}.")
+}
+
+/// The fully-qualified `Setting` key for theme `theme_id`'s option `key`
+/// ([`theme_setting_prefix`] + `key`). Shared by the admin route (which persists) and the
+/// serve side (which reads the values back for templates).
+pub fn theme_setting_key(theme_id: &str, key: &str) -> String {
+    format!("theme.{theme_id}.{key}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{is_valid_plugin_id, plugin_id_from_setting_key, plugin_setting_key};

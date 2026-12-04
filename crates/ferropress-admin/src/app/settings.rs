@@ -1,6 +1,7 @@
-//! The Settings view (the forms drawer): the site settings, or one plugin's
-//! config. Both are the same schema-driven form; only the endpoint differs,
-//! chosen by [`SettingsTarget`].
+//! The Settings view (the forms drawer): the site settings, one plugin's
+//! config, or the active theme's options (the Appearance screen). All three are
+//! the same schema-driven form; only the endpoint differs, chosen by
+//! [`SettingsTarget`].
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
@@ -18,7 +19,15 @@ use super::{AuthCtx, Load, View, api};
 #[derive(Clone, PartialEq)]
 pub(super) enum SettingsTarget {
     Site,
-    Plugin { id: String, name: String },
+    Plugin {
+        id: String,
+        name: String,
+    },
+    /// The active theme's options. `label` names the theme once the form has loaded
+    /// (empty until then): the server decides which theme is active.
+    Theme {
+        label: String,
+    },
 }
 
 /// The screen's state. All signals, so it is `Copy`.
@@ -90,7 +99,19 @@ impl SettingsScreen {
         self.fetch(t);
     }
 
-    /// Fetch the schema + current values for `target` (site or a plugin). On
+    /// Switch to the Appearance screen: the active theme's own options, in the same
+    /// form pipeline as the site settings.
+    pub(super) fn open_appearance(self) {
+        self.notice.set(String::new());
+        let t = SettingsTarget::Theme {
+            label: String::new(),
+        };
+        self.target.set(t.clone());
+        self.view.set(View::Settings);
+        self.fetch(t);
+    }
+
+    /// Fetch the schema + current values for `target` (site, a plugin or the theme). On
     /// success stores the schema + a fresh `FormValues` handle. A 401 routes
     /// back to login; any other failure shows the error state.
     fn fetch(self, target: SettingsTarget) {
@@ -100,6 +121,7 @@ impl SettingsScreen {
             values,
             refs,
             auth,
+            target: current,
             ..
         } = self;
         load.set(Load::Loading);
@@ -107,6 +129,10 @@ impl SettingsScreen {
             let result = match &target {
                 SettingsTarget::Site => api::get_settings().await,
                 SettingsTarget::Plugin { id, .. } => api::get_plugin_settings(id).await,
+                SettingsTarget::Theme { .. } => api::get_theme_settings().await.map(|dto| {
+                    current.set(SettingsTarget::Theme { label: dto.label });
+                    dto.settings
+                }),
             };
             match result {
                 Ok(dto) => {
@@ -153,6 +179,9 @@ impl SettingsScreen {
             let result = match &target {
                 SettingsTarget::Site => api::put_settings(snapshot).await,
                 SettingsTarget::Plugin { id, .. } => api::put_plugin_settings(id, snapshot).await,
+                SettingsTarget::Theme { .. } => api::put_theme_settings(snapshot)
+                    .await
+                    .map(|dto| dto.settings),
             };
             saving.set(false);
             match result {
@@ -209,10 +238,7 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                         span { class: "masthead__sep", "\u{00B7}" }
                     }
                     span { class: "masthead__here",
-                        {move || match settings_target.get() {
-                            SettingsTarget::Site => "Settings".to_owned(),
-                            SettingsTarget::Plugin { name, .. } => name,
-                        }}
+                        {move || heading(&settings_target.get())}
                     }
                     span { class: "masthead__spacer" }
                     button {
@@ -226,15 +252,16 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
             div { class: "wrap",
                 div { class: "galley__head",
                     h2 { class: "galley__title",
-                        {move || match settings_target.get() {
-                            SettingsTarget::Site => "Settings".to_owned(),
-                            SettingsTarget::Plugin { name, .. } => name,
-                        }}
+                        {move || heading(&settings_target.get())}
                     }
                     span { class: "galley__count",
                         {move || match settings_target.get() {
                             SettingsTarget::Site => "site configuration".to_owned(),
                             SettingsTarget::Plugin { .. } => "plugin configuration".to_owned(),
+                            SettingsTarget::Theme { label } if label.is_empty() => {
+                                "theme options".to_owned()
+                            }
+                            SettingsTarget::Theme { label } => format!("options of {label}"),
                         }}
                     }
                 }
@@ -251,6 +278,11 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                 // `match` (Rule 14) so it builds when the async GET resolves; the
                 // same `FormValues` handle is read back by Save.
                 match (settings_load.get(), settings_schema.get(), settings_values.get()) {
+                    // A theme that declares no options: say so, and where themes are switched.
+                    (Load::Ready, Some(schema), Some(_)) if schema.sections.is_empty() => div {
+                        class: "galley__state",
+                        "This theme has no options of its own. Switch themes under Settings."
+                    },
                     (Load::Ready, Some(schema), Some(values)) => SchemaForm {
                         schema: schema,
                         values: values,
@@ -266,5 +298,14 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                 }
             }
         }
+    }
+}
+
+/// The screen's title for `target`.
+fn heading(target: &SettingsTarget) -> String {
+    match target {
+        SettingsTarget::Site => "Settings".to_owned(),
+        SettingsTarget::Plugin { name, .. } => name.clone(),
+        SettingsTarget::Theme { .. } => "Appearance".to_owned(),
     }
 }
