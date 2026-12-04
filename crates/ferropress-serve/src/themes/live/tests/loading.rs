@@ -117,3 +117,32 @@ async fn a_lineage_none_of_whose_revisions_load_serves_the_folder() {
     assert!(status.load_error.is_some());
     assert_eq!(a.html(&h, "/").await, folder.html(&plain, "/").await);
 }
+
+/// A state row this binary cannot read (an origin a newer binary introduced) neither stops
+/// boot nor the regen loop: the theme keeps being served as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unreadable_state_row_stops_nothing() {
+    let h = started().await;
+    let image = Image::new();
+    let a = Instance::start(&h, &image.path()).await;
+    let home = a.html(&h, "/").await;
+    let alien = ferropress_core::value::FieldMap::from([(
+        "origin".to_owned(),
+        ferropress_core::value::Value::String("alien".to_owned()),
+    )]);
+    h.patch_state(THEME, alien).await;
+    a.live
+        .refresh(THEME)
+        .await
+        .expect("an unreadable row is not an error");
+    a.live.refresh_all().await.expect("nor for every theme");
+    assert_eq!(a.html(&h, "/").await, home);
+
+    let b = Instance::start(&h, &image.path()).await;
+    assert_eq!(
+        b.status(),
+        None,
+        "the unreadable lineage is skipped at boot"
+    );
+    assert_eq!(b.html(&h, "/").await, home, "its folder is served");
+}

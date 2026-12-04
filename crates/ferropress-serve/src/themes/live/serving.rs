@@ -111,9 +111,8 @@ impl Serving {
             return None;
         }
         let fallback = self.fallback.as_ref()?;
-        let revision = self
-            .revision
-            .expect("a theme holds a fallback only when it serves a stored revision");
+        // A theme holds a fallback only while it serves a stored revision.
+        let revision = self.revision?;
         tracing::error!(
             theme = %self.theme_id,
             revision,

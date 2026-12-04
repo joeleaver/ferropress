@@ -12,12 +12,9 @@ use crate::themes::{ThemeRegistry, ThemeSources};
 
 /// What loading a theme's stored lineage produced.
 pub(super) struct Loaded {
-    /// What to serve, or `None` to serve the theme's folder as it is (a deleted store-owned
-    /// theme, or a lineage none of whose revisions load).
+    /// What to serve: `None` for a deleted theme, and for a live revision only missing its
+    /// bytes when the caller will try again (it keeps serving what it serves).
     pub(super) theme: Option<ServedTheme>,
-    /// Whether the live revision failed only because some of its bytes are not in the blob
-    /// store yet (a writer stores them after its commit), so a later attempt may load it.
-    pub(super) missing_bytes: bool,
 }
 
 /// Why one revision could not be served.
@@ -36,7 +33,9 @@ impl RevisionError {
     }
 }
 
-/// Load what to serve for `state`'s theme. `folder` is the themes dir's registry: a revision
+/// Load what to serve for `state`'s theme. A live revision that fails only because its bytes
+/// are not stored yet gives `theme: None` unless `give_up`, without loading any other
+/// revision: the caller keeps serving what it serves and tries again. `folder` is the themes dir's registry: a revision
 /// whose tree is exactly the theme's folder is served from the sources already loaded from
 /// it, reading no blob. `Err` only for a store that cannot be reached, which the caller
 /// retries; every other failure is a revision that does not load.
@@ -44,13 +43,11 @@ pub(super) async fn load_lineage(
     stored: &StoredThemes,
     folder: &ThemeRegistry,
     state: &ThemeState,
+    give_up: bool,
 ) -> Result<Loaded, CoreError> {
     let theme_id = state.theme_id.as_str();
     if state.deleted_at.is_some() {
-        return Ok(Loaded {
-            theme: None,
-            missing_bytes: false,
-        });
+        return Ok(Loaded { theme: None });
     }
     let live_error = match load_revision(stored, folder, theme_id, state.live).await? {
         Ok((revision, sources)) => {
@@ -63,13 +60,14 @@ pub(super) async fn load_lineage(
                     fallback,
                     load_error: None,
                 }),
-                missing_bytes: false,
             });
         }
         Err(e) => e,
     };
+    if matches!(live_error, RevisionError::MissingBytes(_)) && !give_up {
+        return Ok(Loaded { theme: None });
+    }
     tracing::error!(theme = %theme_id, revision = state.live, error = %live_error.message(), "the live theme revision does not load; serving the newest earlier one that does");
-    let missing_bytes = matches!(live_error, RevisionError::MissingBytes(_));
     let load_error = Some(format!("r{}: {}", state.live, live_error.message()));
     for number in (1..state.live).rev() {
         match load_revision(stored, folder, theme_id, number).await? {
@@ -83,7 +81,6 @@ pub(super) async fn load_lineage(
                         fallback: None,
                         load_error,
                     }),
-                    missing_bytes,
                 });
             }
             Err(e) => {
@@ -100,7 +97,6 @@ pub(super) async fn load_lineage(
             fallback: None,
             load_error,
         }),
-        missing_bytes,
     })
 }
 

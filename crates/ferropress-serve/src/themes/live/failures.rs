@@ -46,11 +46,14 @@ impl FailureLog {
         self.recorded.notify_one();
     }
 
-    /// Fold `failures` into what waits for `theme_id`: a report about another revision
-    /// replaces it (only the live revision's failures are reported).
+    /// Fold `failures` into what waits for `theme_id`. Reports about different revisions
+    /// keep the newer revision's: only the live revision's failures are reported, and a
+    /// revision number only grows (a report put back after a failed write must not replace
+    /// one recorded since about a newer live revision).
     pub(super) fn add(&self, theme_id: &str, failures: RuntimeFailures) {
         let mut pending = self.pending.lock();
         let merged = match pending.remove(theme_id) {
+            Some(waiting) if waiting.revision > failures.revision => waiting,
             Some(waiting) if waiting.revision == failures.revision => RuntimeFailures {
                 count: waiting.count.saturating_add(failures.count),
                 ..if failures.last_at >= waiting.last_at {
@@ -81,5 +84,48 @@ impl FailureLog {
     #[cfg(test)]
     pub(crate) fn pending(&self, theme_id: &str) -> Option<RuntimeFailures> {
         self.pending.lock().get(theme_id).cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failure(revision: u64, count: u64, at: i64) -> RuntimeFailures {
+        RuntimeFailures {
+            revision,
+            fallback: revision - 1,
+            count,
+            last_path: format!("/at-{at}"),
+            last_error: "boom".to_owned(),
+            last_at: at,
+        }
+    }
+
+    #[test]
+    fn counts_for_one_revision_add_up_keeping_the_latest_failure() {
+        let log = FailureLog::default();
+        log.add("t", failure(2, 1, 20));
+        log.add("t", failure(2, 3, 10));
+        let pending = log.pending("t").expect("pending");
+        assert_eq!((pending.count, pending.last_at), (4, 20));
+    }
+
+    /// A report put back after a failed write must not replace one recorded since about a
+    /// newer live revision, whichever order they arrive in.
+    #[test]
+    fn the_newer_revision_wins() {
+        let log = FailureLog::default();
+        log.add("t", failure(3, 1, 30));
+        log.add("t", failure(2, 5, 20));
+        assert_eq!(
+            log.pending("t").map(|f| (f.revision, f.count)),
+            Some((3, 1))
+        );
+        log.add("t", failure(4, 2, 40));
+        assert_eq!(
+            log.pending("t").map(|f| (f.revision, f.count)),
+            Some((4, 2))
+        );
     }
 }

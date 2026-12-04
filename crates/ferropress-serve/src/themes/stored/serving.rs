@@ -117,14 +117,23 @@ impl RuntimeFailures {
 }
 
 impl StoredThemes {
-    /// Every theme's lineage head, deleted store-owned themes included.
+    /// Every theme's lineage head that this binary can read, deleted store-owned themes
+    /// included. A row it cannot read (one a newer binary wrote mid-deploy, say) is logged
+    /// and skipped, so one theme can never stop the others being served.
     pub async fn states(&self) -> Result<Vec<ThemeState>> {
-        self.store
+        Ok(self
+            .store
             .scan(&type_name(STATE_TYPE))
             .await?
             .iter()
-            .map(ThemeState::from_row)
-            .collect()
+            .filter_map(|row| match ThemeState::from_row(row) {
+                Ok(state) => Some(state),
+                Err(e) => {
+                    tracing::error!(id = row.id.0, error = %e, "skipping a theme state this server cannot read");
+                    None
+                }
+            })
+            .collect())
     }
 
     /// Revision `number` of the theme and every file of its tree, as the loader's file map.
@@ -154,14 +163,21 @@ impl StoredThemes {
 
     /// Add `failures` to the theme's runtime-failure report, if `failures.revision` is still
     /// its live revision (a report about a revision a person has already replaced is
-    /// dropped). Guarded on `failures_rev`, never on `rev`, so it cannot make a concurrent
-    /// publish, revert or deploy lose its guard; two instances reporting at once both land,
-    /// the loser re-reading and adding to the winner's report.
+    /// dropped, also when the replacement commits while this report is being written: the
+    /// write is guarded on `live` too). Guarded on `failures_rev`, never on `rev`, so it
+    /// cannot make a concurrent publish, revert or deploy lose its guard; two instances
+    /// reporting at once both land, the loser re-reading and adding to the winner's report.
+    ///
+    /// A state row written before `failures_rev` existed has no value for it, which no guard
+    /// matches; the first report to such a row stores `failures_rev = 0` first, guarded on
+    /// `rev` without bumping it (so that write cannot cost a publish its guard either, and
+    /// two instances doing it at once write the same value).
     pub async fn record_runtime_failures(
         &self,
         theme_id: &str,
         failures: &RuntimeFailures,
     ) -> Result<()> {
+        let mut initialized = false;
         for _ in 0..REPORT_ATTEMPTS {
             let Some(state) = self.state(theme_id).await? else {
                 return Ok(());
@@ -177,6 +193,20 @@ impl StoredThemes {
                 Some(stored) => stored.merged(failures),
                 None => failures.clone(),
             };
+            if state.failures_rev == 0 && !initialized {
+                let mut init = Transaction::new();
+                init.update_if(
+                    STATE_TYPE,
+                    state.id,
+                    FieldMap::from([("failures_rev".to_owned(), Value::U64(0))]),
+                    Guard::field_eq("rev", GuardValue::U64(state.rev)),
+                );
+                match self.store.transaction(init).await {
+                    Ok(_) => initialized = true,
+                    Err(CoreError::Conflict(Conflict::Guard { .. })) => continue,
+                    Err(e) => return Err(e.into()),
+                }
+            }
             let mut txn = Transaction::new();
             txn.update_if(
                 STATE_TYPE,
@@ -188,7 +218,8 @@ impl StoredThemes {
                         Value::U64(state.failures_rev + 1),
                     ),
                 ]),
-                Guard::field_eq("failures_rev", GuardValue::U64(state.failures_rev)),
+                Guard::field_eq("failures_rev", GuardValue::U64(state.failures_rev))
+                    .and_eq("live", GuardValue::U64(failures.revision)),
             );
             match self.store.transaction(txn).await {
                 Ok(_) => return Ok(()),

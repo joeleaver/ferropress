@@ -229,3 +229,74 @@ async fn a_failure_report_never_costs_a_publish_its_guard() {
         Some((3, 1))
     );
 }
+
+/// A publish that commits while a report about the revision it replaces is being written
+/// makes that report drop: the report's write is guarded on `live` too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_report_raced_by_a_publish_is_dropped() {
+    let h = started().await;
+    publish(&h, &[(CSS, "body { color: red; }\n")], "Red").await;
+    h.themes
+        .record_runtime_failures(THEME, &report(2, 1))
+        .await
+        .expect("report");
+
+    let mut held = h.interposer.hold_next_transaction();
+    let late = tokio::spawn({
+        let themes = h.themes.clone();
+        async move { themes.record_runtime_failures(THEME, &report(2, 9)).await }
+    });
+    held.reached().await;
+    // r3 commits between the report's read (live = r2) and its write.
+    let read = h.state(THEME).await;
+    let files = files_with(&[(CSS, b"body { color: blue; }\n")]);
+    let tree = Tree::of_files(&files);
+    let bytes = tree
+        .iter()
+        .map(|(path, e)| (e.sha256.clone(), files.get(path).expect("file").to_vec()))
+        .collect();
+    h.direct()
+        .commit_revision(
+            &read,
+            tree,
+            RevisionMeta::system(Source::Deploy, &read.newest_base, "r3"),
+            StateChange::default(),
+            None,
+            &bytes,
+        )
+        .await
+        .expect("commit r3");
+    held.resume();
+    late.await.expect("the report task").expect("report");
+    assert_eq!(
+        reported(&h).await.map(|r| (r.revision, r.count)),
+        Some((2, 1)),
+        "the late r2 report did not land on r3's state"
+    );
+}
+
+/// A state row with no `failures_rev` (written before the field existed) still takes a
+/// report, and the report still leaves `rev` alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_state_without_failures_rev_takes_a_report() {
+    let h = started().await;
+    let state = h.state(THEME).await;
+    h.store
+        .update(
+            &"ThemeState".into(),
+            state.id,
+            ferropress_core::value::FieldMap::from([(
+                "failures_rev".to_owned(),
+                ferropress_core::value::Value::Null,
+            )]),
+        )
+        .await
+        .expect("unset failures_rev");
+    h.themes
+        .record_runtime_failures(THEME, &report(1, 2))
+        .await
+        .expect("the report lands");
+    let after = h.state(THEME).await;
+    assert_eq!((after.rev, after.failures_rev), (state.rev, 1));
+    assert_eq!(reported(&h).await.map(|r| r.count), Some(2));
+}

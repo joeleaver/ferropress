@@ -21,7 +21,9 @@
 //! failing that the folder, and the handle's [`LiveStatus`] says so. When it failed only
 //! because its bytes are not stored yet (a writer stores them just after its commit,
 //! `theme-editing-history.md` section 11.8), the instance keeps serving what it served and
-//! tries again shortly, a bounded number of times.
+//! tries again shortly, a bounded number of times. Bytes that arrive after the last attempt
+//! (about a minute on) are picked up at the theme's next `ThemeState` change, the next
+//! change-feed gap, or a restart; until then the newest earlier revision that loads serves.
 
 mod failures;
 mod load;
@@ -42,7 +44,7 @@ pub use self::failures::{FailureLog, REPORT_INTERVAL};
 pub use self::registry::ServedAsset;
 pub(crate) use self::serving::FallbackEngine;
 pub use self::serving::Serving;
-use super::stored::{STATE_TYPE, StoredThemes};
+use super::stored::{STATE_TYPE, StoredThemeError, StoredThemes};
 use super::{ThemeHandle, ThemeSources};
 
 /// How long to wait before each new attempt at a live revision whose bytes are not stored
@@ -188,7 +190,17 @@ impl LiveThemes {
     /// attempt among the missing-bytes retries, `None` for one a change started.
     async fn refresh_attempt(&self, theme_id: &str, retry: Option<usize>) -> CoreResult<()> {
         let _loading = self.loading.lock().await;
-        let state = self.stored.state(theme_id).await.map_err(store_error)?;
+        let state = match self.stored.state(theme_id).await {
+            Ok(state) => state,
+            Err(StoredThemeError::Store(e @ CoreError::Unavailable(_))) => return Err(e),
+            Err(e) => {
+                // A row this binary cannot read (written by a newer one mid-deploy): keep
+                // serving what is served rather than stop the regen loop on it. Only an
+                // unreachable store is the loop's to retry, as in `load::load_lineage`.
+                tracing::error!(theme = %theme_id, error = %e, "cannot read the theme's state; keeping what is served");
+                return Ok(());
+            }
+        };
         let Some(state) = state else {
             self.handle.set_served_theme(theme_id, None);
             return Ok(());
@@ -232,11 +244,9 @@ impl LiveThemes {
             return Ok(Some(current));
         }
         let folder = self.handle.folder_registry();
-        let loaded = load::load_lineage(&self.stored, &folder, state).await?;
-        if loaded.missing_bytes && !give_up {
-            return Ok(None);
-        }
-        Ok(loaded.theme)
+        Ok(load::load_lineage(&self.stored, &folder, state, give_up)
+            .await?
+            .theme)
     }
 
     /// Try `theme_id` again after the `attempt`th missing-bytes delay.
