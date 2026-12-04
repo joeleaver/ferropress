@@ -185,6 +185,7 @@
     <li class="tl__marker" data-state="deploy revertdeploy" hidden>
       <strong>Deploy of 4 December waiting: 2 conflicts.</strong> Not a revision yet; r36 keeps serving.
       <a class="linkbtn" href="conflicts.html">Resolve conflicts</a>
+      <a class="linkbtn" href="#" data-go="revertdeploy" data-state="deploy">Revert to r32 now</a>
     </li>
 
     <li class="tl__row tl__row--live tl__row--revert tl__row--new" data-state="reverted" hidden>
@@ -417,7 +418,7 @@
         <p>Recommended. r32's edits are merged onto the 4 December files. Two files conflict, so the result goes into the draft to resolve, and publishing it makes r37.</p></label>
       <label class="radio"><input type="radio" name="rdmode">
         <strong>Go back to exactly r32, files included</strong>
-        <p>Makes r37 live at once on the 28 November files. The 4 December deploy keeps waiting, its conflicts worked out again against r37.</p></label>
+        <p>Makes r37 live at once on the 28 November files. The waiting 4 December deploy is cleared in the same step; its files then count as older files, with “Rebase onto these files”.</p></label>
       <p class="field__label">Conflicts to resolve in the draft</p>
       <div class="fileline"><b class="fs fs--c">C</b>assets/css/site.css<span class="muted small">both changed since 2 Dec</span></div>
       <div class="fileline"><b class="fs fs--c">C</b>partials/post-card.html<span class="muted small">same</span></div>
