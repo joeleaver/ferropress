@@ -122,8 +122,10 @@ update that broke reproducibility shows within a day.
   `clang` and `clang++` on `PATH` that are not a cache, in
   `CC_wasm32_unknown_unknown` and `CXX_wasm32_unknown_unknown`, unless you set a
   compiler for wasm32 yourself (`CC_wasm32-unknown-unknown` with hyphens or
-  underscores, `TARGET_CC`, `CC`). `PATH` itself is not changed. A shim is recognized by name once symlinks are resolved, or as a
-  hard link to or a copy of a cache binary that is on `PATH`; a copy of a cache
+  underscores, `TARGET_CC`, `CC`, the order the `cc` crate reads them in, so a
+  plain `CC` you set reaches wasm32 too). `PATH` itself is not changed. A shim
+  is recognized by name once symlinks are resolved, or as a hard link to or a
+  copy of a cache binary that is on `PATH`; a copy of a cache
   whose own binary is nowhere on `PATH` is not (`xtask/src/compiler_cache.rs`).
   A host compiler you set in any variable the `cc` crate reads for the host
   (`CC_<host>` with hyphens or underscores, `HOST_CC`, `CC`, and the same for
