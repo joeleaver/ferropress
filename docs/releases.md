@@ -71,6 +71,25 @@ CI checks the admin bundle on every pull request into `main`:
 checkout and again in a copy at another path, with another `CARGO_HOME` path, its
 own target dir and no rustc wrapper, and fails unless the two are byte-identical.
 
+### Two lockfiles
+
+The host workspace (`Cargo.lock`) and the admin workspace (`crates/Cargo.lock`)
+are resolved separately, and both compile `ferropress-core` and
+`ferropress-render-form`. So a crate the two share (serde, serde_json, ...) can be
+locked at one version for the server and another for the admin bundle. Each
+build is still reproducible, as each uses its own lockfile with `--locked`. What
+it means:
+
+- The server and the admin only exchange JSON over HTTP, so no type or layout
+  crosses between the two builds, and a version difference cannot break linking.
+- It can change behavior: the same `ferropress-core` code running in the admin
+  runs against the admin's versions, which the host workspace's tests do not
+  cover. A fix in a shared dependency reaches only the side whose lockfile has it.
+- So when you update a shared dependency, update it in both lockfiles
+  (`cargo update -p <crate>` and
+  `cargo update --manifest-path crates/Cargo.toml -p <crate>`). Only
+  `wasm-bindgen` is checked to match (`xtask wasm-bindgen-version-lint`).
+
 ## Runtime requirements
 
 The binary is built in a `rust:1-bookworm` container (glibc 2.36), but the newest
