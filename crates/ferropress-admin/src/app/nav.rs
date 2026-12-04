@@ -30,6 +30,8 @@ pub(super) enum NavTarget {
     Taxonomies,
     /// The media library.
     Media,
+    /// The active theme's own options (Appearance → Customize, in WordPress terms).
+    Appearance,
     Menus,
     /// The theme's widget areas (Appearance → Widgets).
     Widgets,
@@ -50,6 +52,7 @@ impl NavTarget {
             NavTarget::Taxonomy(key) => format!("taxonomy:{key}"),
             NavTarget::Taxonomies => "taxonomies".to_owned(),
             NavTarget::Media => "media".to_owned(),
+            NavTarget::Appearance => "appearance".to_owned(),
             NavTarget::Menus => "menus".to_owned(),
             NavTarget::Widgets => "widgets".to_owned(),
             NavTarget::Users => "users".to_owned(),
@@ -104,6 +107,10 @@ const NAV: &[(Slot, Access)] = &[
     (
         Slot::Screen(NavTarget::Comments, "Comments"),
         Access::EditorPlus,
+    ),
+    (
+        Slot::Screen(NavTarget::Appearance, "Appearance"),
+        Access::Admin,
     ),
     (Slot::Screen(NavTarget::Menus, "Menus"), Access::EditorPlus),
     (
@@ -203,6 +210,7 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Settings => Some(match route.settings_target {
             SettingsTarget::Site => NavTarget::Settings,
             SettingsTarget::Plugin { .. } => NavTarget::Plugins,
+            SettingsTarget::Theme { .. } => NavTarget::Appearance,
         }),
     }
 }
@@ -265,6 +273,7 @@ mod tests {
                 "Media",
                 "Pages",
                 "Comments",
+                "Appearance",
                 "Menus",
                 "Widgets",
                 "Users",
@@ -433,6 +442,18 @@ mod tests {
             ..route(View::Settings)
         };
         assert_eq!(active_target(&r), Some(NavTarget::Plugins));
+    }
+
+    #[test]
+    fn the_theme_options_form_marks_appearance() {
+        let target = SettingsTarget::Theme {
+            label: "Minimal".to_owned(),
+        };
+        let r = Route {
+            settings_target: &target,
+            ..route(View::Settings)
+        };
+        assert_eq!(active_target(&r), Some(NavTarget::Appearance));
     }
 
     #[test]
