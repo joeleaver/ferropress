@@ -37,6 +37,7 @@ use crate::AppState;
 use crate::admin::{AdminError, api_tokens};
 use crate::route_paths::MCP_ENDPOINT;
 
+mod comments;
 mod content;
 mod edit;
 mod media;
@@ -143,7 +144,8 @@ fn unauthorized(error: Option<&str>) -> Response {
 }
 
 /// The MCP server: the site's state and the tools, which are split by area
-/// ([`posts`], [`pages`], [`media`], [`site`], [`redirects`]) and combined here.
+/// ([`posts`], [`pages`], [`media`], [`site`], [`comments`], [`redirects`]) and combined
+/// here.
 #[derive(Clone)]
 pub(crate) struct FerropressMcp {
     state: AppState,
@@ -158,6 +160,7 @@ impl FerropressMcp {
                 + Self::pages_router()
                 + Self::media_router()
                 + Self::site_router()
+                + Self::comments_router()
                 + Self::redirects_router(),
         }
     }
