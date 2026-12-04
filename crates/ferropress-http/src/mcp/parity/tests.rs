@@ -183,3 +183,39 @@ async fn every_scanned_route_is_really_routed() {
         );
     }
 }
+
+#[test]
+fn the_not_yet_sentence_names_every_uncovered_unit_once_and_nothing_covered() {
+    let sentence = super::not_yet_sentence(ADMIN_PARITY).expect("some units are still to come");
+    let mut units: Vec<&str> = Vec::new();
+    for entry in ADMIN_PARITY {
+        if let Coverage::NotYet(unit) = entry.mcp
+            && !units.contains(&unit)
+        {
+            units.push(unit);
+        }
+    }
+    let areas: Vec<&str> = units.iter().map(|u| u.trim_start_matches("mcp-")).collect();
+    assert_eq!(super::not_yet_areas(ADMIN_PARITY), areas);
+    let listed = sentence
+        .split_once(": ")
+        .and_then(|(_, list)| list.strip_suffix('.'))
+        .expect("the sentence ends with its list");
+    assert_eq!(listed.split(", ").collect::<Vec<_>>(), areas);
+    assert!(!areas.contains(&"menus"), "menus are covered: {sentence}");
+}
+
+#[test]
+fn the_instructions_drop_the_not_yet_sentence_once_everything_is_covered() {
+    use super::{Entry, Tools};
+    let covered = [Entry {
+        method: "GET",
+        path: "/admin/api/me",
+        mcp: Tools(&["whoami"]),
+    }];
+    assert_eq!(super::not_yet_sentence(&covered), None);
+    assert_eq!(crate::mcp::instructions(&covered), crate::mcp::INSTRUCTIONS);
+    let full = crate::mcp::instructions(ADMIN_PARITY);
+    assert!(full.starts_with(crate::mcp::INSTRUCTIONS));
+    assert!(full.ends_with(&super::not_yet_sentence(ADMIN_PARITY).unwrap()));
+}

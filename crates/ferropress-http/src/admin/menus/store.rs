@@ -36,11 +36,7 @@ pub(super) async fn touch_menu(state: &AppState, menu: &Object) -> Result<(), Ad
         Some(Value::Json(j)) if j.is_object() => j.clone(),
         _ => serde_json::json!({}),
     };
-    let rev = meta
-        .get("_rev")
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(0)
-        + 1;
+    let rev = menu_rev(menu) + 1;
     meta.as_object_mut()
         .expect("meta is an object by construction above")
         .insert("_rev".to_owned(), serde_json::Value::from(rev));
@@ -51,6 +47,19 @@ pub(super) async fn touch_menu(state: &AppState, menu: &Object) -> Result<(), Ad
         .update(&TypeName::from(MENU_TYPE), menu.id, patch)
         .await?;
     Ok(())
+}
+
+/// A menu's revision, `Menu.meta._rev` (0 before its first [`touch_menu`]): what
+/// [`MenuDetail::rev`](super::model::MenuDetail::rev) reports and a whole-tree save's
+/// conflict check compares.
+pub(super) fn menu_rev(menu: &Object) -> i64 {
+    match menu.get("meta") {
+        Some(Value::Json(j)) => j
+            .get("_rev")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0),
+        _ => 0,
+    }
 }
 
 /// Whether a menu carries the `auto_add_pages` flag (WP's "Automatically add new top-level

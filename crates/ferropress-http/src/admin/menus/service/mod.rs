@@ -8,10 +8,11 @@
 //! [`AppState::menu_lock`], which is never combined with any other lock.
 //!
 //! * Menus: [`list`], [`get_one`], [`create`], [`update`], [`delete`].
-//! * The item tree: [`save_items`] (the whole-tree reconcile).
+//! * The item tree: [`save_items`] (the whole-tree reconcile), [`add_item`] (one item).
 //! * The "add item" picker: [`link_candidates`].
 //! * Theme locations: [`fn@locations`], [`fn@assign_location`].
 
+mod add_item;
 mod candidates;
 mod items;
 mod locations;
@@ -27,6 +28,7 @@ use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops};
 use crate::fields::str_field;
 
+pub use add_item::add_item;
 pub use candidates::{LINK_CANDIDATE_DEFAULT_LIMIT, LINK_CANDIDATE_MAX_LIMIT, link_candidates};
 pub use items::save_items;
 pub use locations::{assign_location, locations};
@@ -104,7 +106,9 @@ pub async fn create(
     })
 }
 
-/// Rename a menu (`PUT /admin/api/menus/{id}`) (and optionally re-slug it).
+/// Rename a menu (`PUT /admin/api/menus/{id}`), optionally re-slug it, and set its
+/// auto-add flag. An absent name keeps the current one, read under the lock, so an edit
+/// that only changes the flag can't undo a concurrent rename.
 pub async fn update(
     state: &AppState,
     who: &AuthedUser,
@@ -113,8 +117,8 @@ pub async fn update(
 ) -> Result<MenuRef, AdminError> {
     who.require(Capability::ManageMenus)?;
 
-    let name = body.name.trim().to_owned();
-    if name.is_empty() {
+    let given_name = body.name.as_deref().map(str::trim);
+    if given_name.is_some_and(str::is_empty) {
         return Err(AdminError::BadRequest("a menu needs a name".to_owned()));
     }
 
@@ -123,6 +127,10 @@ pub async fn update(
         .store
         .get(&TypeName::from(MENU_TYPE), ObjectId(id))
         .await?;
+    let name = match given_name {
+        Some(name) => name.to_owned(),
+        None => str_field(&current, "name").unwrap_or_default(),
+    };
     let slug = match body
         .slug
         .as_deref()
