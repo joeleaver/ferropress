@@ -228,6 +228,13 @@ slow theme never holds up the rest of the server. The 250 ms count from when a r
 queued; under a flood of renders the server refuses new ones at once rather than queue them
 without bound, and those visitors get the same plain error page.
 
+There is no memory limit on a render. One expression can build an arbitrarily large value
+(`"x" * n`, or a string doubled in a loop): fuel counts steps, not how big a value gets, and
+MiniJinja has no way to cap it. A theme that does this can exhaust the server's memory. That is
+accepted because only Administrators (and their API tokens), who are already trusted with
+site-wide script, can install or edit a theme. The load-time sample renders usually catch such a
+template, but not one that only blows up on real content they don't render.
+
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,

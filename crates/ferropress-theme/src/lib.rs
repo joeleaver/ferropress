@@ -22,12 +22,14 @@
 //!
 //! plus MiniJinja's recursion limit and unconditional HTML autoescape.
 //!
-//! One gap the sandbox cannot close from outside the engine: memory a render builds without
-//! writing it to the page. A single operator can allocate past the output cap (`"x" * n`, or
-//! `s ~ s` doubled in a loop), and MiniJinja buffers captured output in its own string
+//! The sandbox does not bound memory. A single operator can build a value of any size (`"x" * n`,
+//! or `s ~ s` doubled in a loop), and MiniJinja buffers captured output in its own string
 //! (`{% set x %}…{% endset %}`, `{% filter %}`, macro and `caller()` bodies), where neither the
-//! output cap nor a timed-out worker's stop applies. MiniJinja offers no hook to bound either;
-//! fuel bounds how many steps run, not how much they allocate.
+//! output cap nor a timed-out render's stop applies. Fuel bounds how many steps run, not how
+//! much they allocate, and MiniJinja has no hook to cap either. This is accepted because only
+//! Administrators, already trusted with site-wide script, can edit a theme; see
+//! `docs/design/theme-editing.md` section 5.1, which also says what must change first if that
+//! ever widens.
 //!
 //! ## Render pool
 //!
