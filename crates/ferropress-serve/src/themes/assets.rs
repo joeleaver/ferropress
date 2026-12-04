@@ -143,12 +143,15 @@ impl ThemeAssets {
             path.canonicalize()
                 .map_err(|e| format!("resolving {}: {e}", path.display()))
         };
+        // `assets/` must be the theme's own folder, not a symlink: one pointing at the theme
+        // itself (`assets -> .`) or another of its folders would serve its templates, manifest
+        // or `.git` as assets.
         let assets_root = resolve(&root)?;
-        if !assets_root.starts_with(resolve(theme_dir)?) {
+        if assets_root != resolve(theme_dir)?.join(ASSETS_DIR) {
             tracing::warn!(
                 path = %root.display(),
                 target = %assets_root.display(),
-                "refusing a theme assets folder that points outside the theme"
+                "refusing a theme assets folder that is a symlink; assets/ must be a real folder"
             );
             return Ok(Self::empty());
         }

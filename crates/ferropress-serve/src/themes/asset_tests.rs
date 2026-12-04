@@ -126,17 +126,22 @@ fn symlinks_are_followed_only_inside_assets() {
 
 #[cfg(unix)]
 #[test]
-fn an_assets_folder_that_points_outside_the_theme_serves_nothing() {
+fn an_assets_folder_that_is_a_symlink_serves_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let elsewhere = tmp.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(elsewhere.join("site.css"), b"body{}").unwrap();
-    let theme = tmp.path().join("t");
-    std::fs::create_dir_all(&theme).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, theme.join("assets")).unwrap();
+    // Outside the theme, the theme itself, and another folder of the theme.
+    for target in [elsewhere.clone(), ".".into(), "parts".into()] {
+        let theme = tempfile::tempdir().unwrap();
+        std::fs::write(theme.path().join("theme.toml"), b"id = \"t\"").unwrap();
+        std::fs::create_dir_all(theme.path().join("parts")).unwrap();
+        std::fs::write(theme.path().join("parts/header.html"), b"<h1>").unwrap();
+        std::os::unix::fs::symlink(&target, theme.path().join("assets")).unwrap();
 
-    let assets = ThemeAssets::load_dir(&theme).expect("loads");
-    assert_eq!(assets.paths().count(), 0);
+        let assets = ThemeAssets::load_dir(theme.path()).expect("loads");
+        assert_eq!(assets.paths().count(), 0, "assets -> {}", target.display());
+    }
 }
 
 #[test]

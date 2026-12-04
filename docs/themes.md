@@ -227,7 +227,7 @@ assets keep working: `url(../img/mark.svg)` in `css/site.css` resolves to the sa
   (any name starting with `.`). A symlink is followed only if it points at a visible file or
   folder inside `assets/`; one that points elsewhere (outside the theme, at its templates or
   manifest, or at a hidden file), dangles or loops is skipped with a warning. Nothing outside
-  `assets/` is ever served.
+  `assets/` is ever served, and `assets/` itself must be a real folder, not a symlink.
 - **Limits.** 16 MiB per file, 64 MiB and 4096 files per theme. A theme over a limit doesn't
   load.
 - **Inactive themes.** The assets of every registered theme are served, active or not, so a

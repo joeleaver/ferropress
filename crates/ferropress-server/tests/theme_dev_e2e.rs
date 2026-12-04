@@ -2,7 +2,8 @@
 //! `FERROPRESS_THEME_DEV=1` and the default relative `./themes` dir, a template edit shows on
 //! the next request with no restart. The server runs inside a tempdir (a hidden `.tmp…`
 //! folder), the case where a watcher that compared event paths against the relative dir saw
-//! every change as hidden and never reloaded. `FERROPRESS_THEME_DEV=0` starts with no watcher.
+//! every change as hidden and never reloaded. `FERROPRESS_THEME_DEV=0` is accepted too (a plain
+//! bool flag refused `1` and `0` alike, so the server did not start).
 
 mod common;
 
