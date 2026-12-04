@@ -1,20 +1,22 @@
 //! The theme code editor's groundwork (theme editing P0, `docs/design/theme-editing-surface.md`
 //! section 6.3): rinch-ce's `CodeEditor` mounted in the admin's wasm build, with
-//! the five grammars a theme's text files need.
+//! the six grammars a theme's text files need.
 //!
 //! Two pieces:
 //! - [`language_for`]: which bundled grammar highlights a theme file, by its path.
 //!   P1's theme editor opens every text file through it.
 //! - [`code_editor_view`]: the P0 spike screen, an Administrator-only view reached
 //!   by opening the admin at `/admin#code-editor`. It shows one sample file per
-//!   grammar in tabs, so each grammar is exercised in a real browser build. It has
-//!   no nav entry and saves nothing; P1's theme screen (file tree, drafts,
-//!   validate, publish) supersedes it.
+//!   grammar in tabs (the template exercises Jinja and its injected HTML), so
+//!   each grammar is exercised in a real browser build. It has no nav entry and
+//!   saves nothing; P1's theme screen (file tree, drafts, validate, publish)
+//!   supersedes it.
 //!
 //! Switching tabs remounts the editor (the reactive `match` builds one editor per
-//! file), so each file starts with a fresh undo history. Whether P1 keeps undo per
-//! file across tab switches by remounting or by swapping the document of one
-//! mounted editor waits on rinch-ce#15.
+//! file), so each file starts with a fresh undo history. P1's tabs instead keep one
+//! `rinch_code_editor::EditorDocument` per open file and swap it into one mounted
+//! editor with `EditorHandle::set_document` (rinch-ce#15), which keeps each
+//! file's undo history, selection and scroll.
 
 use crate::api::UserDto;
 use rinch::prelude::*;
@@ -47,13 +49,15 @@ fn landing_for(hash: &str, admin: bool) -> View {
 /// The bundled grammar that highlights the theme file at `path`, by its extension
 /// (case-insensitive), or `None` for a file with none (shown as plain text).
 ///
-/// Templates are HTML: there is no Jinja grammar yet (rinch-ce#14), so `{{ … }}`
-/// and `{% … %}` show as HTML text. Source maps are JSON.
+/// Templates are MiniJinja: `.html` and `.htm` files get the Jinja grammar, whose
+/// text between tags is highlighted as HTML (rinch-ce's combined injection), so
+/// an HTML file with no tags looks exactly as under the HTML grammar. Source maps
+/// are JSON.
 pub(super) fn language_for(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let (_, ext) = name.rsplit_once('.')?;
     match ext.to_ascii_lowercase().as_str() {
-        "html" | "htm" | "jinja" | "j2" => Some("html"),
+        "html" | "htm" | "jinja" | "jinja2" | "j2" => Some("jinja"),
         "css" => Some("css"),
         "js" | "mjs" => Some("javascript"),
         "json" | "map" => Some("json"),
@@ -65,7 +69,7 @@ pub(super) fn language_for(path: &str) -> Option<&'static str> {
 /// The spike's sample files: one per grammar a theme uses.
 const SAMPLES: &[(&str, &str)] = &[
     (
-        "templates/single.html",
+        "single.html",
         r#"{% extends "base.html" %}
 {% block content %}
 <article class="post" data-fp-post="{{ post.id }}">
@@ -77,7 +81,7 @@ const SAMPLES: &[(&str, &str)] = &[
 "#,
     ),
     (
-        "static/style.css",
+        "assets/style.css",
         r#":root {
   --ink: #17191c;
   --paper: #eeefea;
@@ -94,7 +98,7 @@ const SAMPLES: &[(&str, &str)] = &[
 "#,
     ),
     (
-        "static/menu.js",
+        "assets/menu.js",
         r#"// Open and close the small-screen menu.
 const toggle = document.querySelector("[data-menu-toggle]");
 toggle?.addEventListener("click", () => {
@@ -104,7 +108,7 @@ toggle?.addEventListener("click", () => {
 "#,
     ),
     (
-        "static/manifest.json",
+        "assets/manifest.json",
         r#"{
   "name": "Minimal",
   "icons": [{ "src": "/icon.png", "sizes": "192x192" }],
@@ -202,16 +206,17 @@ mod tests {
     #[test]
     fn theme_files_map_to_their_grammar() {
         for (path, want) in [
-            ("templates/base.html", Some("html")),
-            ("templates/partials/nav.htm", Some("html")),
-            ("templates/feed.J2", Some("html")),
-            ("static/style.css", Some("css")),
-            ("static/app.js", Some("javascript")),
-            ("static/module.mjs", Some("javascript")),
-            ("static/data.json", Some("json")),
-            ("static/app.js.map", Some("json")),
+            ("base.html", Some("jinja")),
+            ("partials/nav.htm", Some("jinja")),
+            ("feed.J2", Some("jinja")),
+            ("feed.jinja2", Some("jinja")),
+            ("assets/style.css", Some("css")),
+            ("assets/app.js", Some("javascript")),
+            ("assets/module.mjs", Some("javascript")),
+            ("assets/data.json", Some("json")),
+            ("assets/app.js.map", Some("json")),
             ("theme.toml", Some("toml")),
-            ("static/logo.svg", None),
+            ("assets/logo.svg", None),
             ("LICENSE", None),
             ("static.d/README", None),
         ] {
@@ -224,7 +229,8 @@ mod tests {
     /// text with no error anywhere.
     #[test]
     fn every_named_grammar_is_compiled_in() {
-        for name in ["html", "css", "javascript", "json", "toml"] {
+        // `html` is named by no extension, but Jinja injects it into templates.
+        for name in ["jinja", "html", "css", "javascript", "json", "toml"] {
             assert!(
                 languages::by_name(name).is_some(),
                 "{name} is not compiled in"
