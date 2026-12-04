@@ -41,6 +41,7 @@ pub mod seo;
 pub mod session;
 pub mod status;
 pub mod store;
+pub mod theme_audit;
 pub mod theme_editor;
 pub mod txn;
 pub mod url;
