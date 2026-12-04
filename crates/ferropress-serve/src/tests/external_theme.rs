@@ -63,7 +63,7 @@ fn registered(dir: &std::path::Path) -> (crate::themes::ThemeRegistry, Vec<Strin
 }
 
 /// Every theme under check (see [`contract_registries`]) as `(id, engine)`.
-fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
+pub(super) fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
     external_themes()
         .into_iter()
         .map(|(id, engine, _)| (id, engine))
@@ -212,12 +212,28 @@ fn external_themes_found_accepts_a_populated_directory() {
 /// The base context every contract-checker render below starts from — the shared fields
 /// EVERY theme's `home.html`/`single.html` consumes, none of it specific to any one theme's
 /// copy or styling.
-fn contract_probe_base_ctx() -> serde_json::Value {
+pub(super) fn contract_probe_base_ctx() -> serde_json::Value {
     serde_json::json!({
         "page_title": "Sample", "page_description": null, "canonical": null,
         "site": {"title": "Sample Site", "tagline": "", "url": "https://example.com", "logo": null, "noindex": false},
         "preview_status": null, "nav": {}, "widgets": {}, "features": {"search": true},
     })
+}
+
+/// One listing row as core hands it to `home.html`: every `PostSummary` field, with plain
+/// placeholder values (a probe that needs a distinctive value sets its own).
+pub(super) fn probe_row() -> serde_json::Value {
+    serde_json::json!({
+        "title": "A Post", "url": "/a-post", "excerpt": "", "body": "<p>A post.</p>",
+        "dateline": null, "author": null, "terms": [], "featured_image": null
+    })
+}
+
+/// Give a listing probe its rows and the listing's `total` across all its pages (on an
+/// archive, the same count as `archive.total`).
+pub(super) fn set_rows(ctx: &mut serde_json::Value, rows: Vec<serde_json::Value>, total: usize) {
+    ctx["posts"] = serde_json::Value::Array(rows);
+    ctx["total"] = total.into();
 }
 
 /// Every widget area an external theme DECLARES (`[widget_areas]` in its `theme.toml`) must
@@ -244,7 +260,7 @@ async fn external_theme_renders_every_declared_widget_area() {
             single_ctx["widgets"] = widgets.clone();
             let mut home_ctx = contract_probe_base_ctx();
             home_ctx["is_home"] = serde_json::json!(true);
-            home_ctx["posts"] = serde_json::json!([]);
+            set_rows(&mut home_ctx, Vec::new(), 0);
             home_ctx["widgets"] = widgets;
             // Every page must render with the area filled; the area itself must show up
             // somewhere (a theme may give it only to some page kinds). Render all of them
@@ -282,9 +298,7 @@ async fn external_theme_carries_the_pager_hook_contract() {
         let mut page1 = contract_probe_base_ctx();
         page1["is_home"] = serde_json::json!(true);
         page1["archive"] = serde_json::Value::Null;
-        page1["posts"] = serde_json::json!([
-            {"title": "A Post", "url": "/a-post", "excerpt": "", "dateline": null, "author": null, "terms": []}
-        ]);
+        set_rows(&mut page1, vec![probe_row()], 20);
         page1["pager"] =
             serde_json::json!({"older": "/page/2", "newer": null, "page": 1, "total_pages": 2});
         let html1 = engine
@@ -334,9 +348,7 @@ async fn external_theme_surfaces_the_archive_identity_and_keeps_pager_hooks() {
         non_archive["is_home"] = serde_json::json!(true);
         non_archive["archive"] = serde_json::Value::Null;
         non_archive["pager"] = serde_json::Value::Null;
-        non_archive["posts"] = serde_json::json!([
-            {"title": "A Post", "url": "/a-post", "excerpt": "", "dateline": null, "author": null, "terms": []}
-        ]);
+        set_rows(&mut non_archive, vec![probe_row()], 1);
         let non_archive_html = engine
             .render(crate::templates::HOME_TEMPLATE, &non_archive)
             .unwrap_or_else(|e| panic!("{id}: home.html must render the non-archive shape: {e}"));
@@ -349,6 +361,7 @@ async fn external_theme_surfaces_the_archive_identity_and_keeps_pager_hooks() {
         let mut archive = non_archive.clone();
         archive["archive"] =
             serde_json::json!({"name": PROBE_NAME, "description": null, "total": 30});
+        archive["total"] = 30.into();
         archive["pager"] = serde_json::json!({
             "older": "/archive-probe/page/2", "newer": null, "page": 1, "total_pages": 3
         });
@@ -367,7 +380,7 @@ async fn external_theme_surfaces_the_archive_identity_and_keeps_pager_hooks() {
         );
 
         let mut archive_empty = non_archive;
-        archive_empty["posts"] = serde_json::json!([]);
+        set_rows(&mut archive_empty, Vec::new(), 0);
         archive_empty["archive"] =
             serde_json::json!({"name": PROBE_NAME, "description": null, "total": 0});
         engine
@@ -413,10 +426,9 @@ async fn external_theme_surfaces_injected_chip_identity() {
         home_ctx["is_home"] = serde_json::json!(true);
         home_ctx["archive"] = serde_json::Value::Null;
         home_ctx["pager"] = serde_json::Value::Null;
-        home_ctx["posts"] = serde_json::json!([{
-            "title": "A Post", "url": "/a-post", "excerpt": "", "dateline": null, "author": null,
-            "terms": [{"name": PROBE_CHIP_NAME, "href": PROBE_CHIP_HREF}]
-        }]);
+        let mut row = probe_row();
+        row["terms"] = serde_json::json!([{"name": PROBE_CHIP_NAME, "href": PROBE_CHIP_HREF}]);
+        set_rows(&mut home_ctx, vec![row], 1);
         let home_html = engine
             .render(crate::templates::HOME_TEMPLATE, &home_ctx)
             .unwrap_or_else(|e| panic!("{id}: home.html must render a listing row's chip: {e}"));
@@ -460,9 +472,7 @@ async fn external_theme_smoke_renders_every_canonical_shape() {
         let mut home_full = contract_probe_base_ctx();
         home_full["is_home"] = serde_json::json!(true);
         home_full["archive"] = serde_json::Value::Null;
-        home_full["posts"] = serde_json::json!([
-            {"title": "A Post", "url": "/a-post", "excerpt": "", "dateline": null, "author": null, "terms": []}
-        ]);
+        set_rows(&mut home_full, vec![probe_row()], 20);
         home_full["pager"] =
             serde_json::json!({"older": "/page/2", "newer": null, "page": 1, "total_pages": 2});
         engine
@@ -475,7 +485,7 @@ async fn external_theme_smoke_renders_every_canonical_shape() {
         home_empty["is_home"] = serde_json::json!(true);
         home_empty["archive"] = serde_json::Value::Null;
         home_empty["pager"] = serde_json::Value::Null;
-        home_empty["posts"] = serde_json::json!([]);
+        set_rows(&mut home_empty, Vec::new(), 0);
         engine
             .render(crate::templates::HOME_TEMPLATE, &home_empty)
             .unwrap_or_else(|e| panic!("{id}: home.html (empty galley) must smoke-render: {e}"));
@@ -485,9 +495,7 @@ async fn external_theme_smoke_renders_every_canonical_shape() {
         archive_full["pager"] = serde_json::json!({
             "older": "/archive-probe/page/2", "newer": null, "page": 1, "total_pages": 3
         });
-        archive_full["posts"] = serde_json::json!([
-            {"title": "A Post", "url": "/a-post", "excerpt": "", "dateline": null, "author": null, "terms": []}
-        ]);
+        set_rows(&mut archive_full, vec![probe_row()], 30);
         archive_full["archive"] =
             serde_json::json!({"name": "Sample Term", "description": "A sample.", "total": 30});
         engine
@@ -499,7 +507,7 @@ async fn external_theme_smoke_renders_every_canonical_shape() {
         let mut archive_empty = contract_probe_base_ctx();
         archive_empty["is_home"] = serde_json::json!(false);
         archive_empty["pager"] = serde_json::Value::Null;
-        archive_empty["posts"] = serde_json::json!([]);
+        set_rows(&mut archive_empty, Vec::new(), 0);
         archive_empty["archive"] =
             serde_json::json!({"name": "Sample Term", "description": null, "total": 0});
         engine
@@ -537,11 +545,11 @@ async fn external_theme_omits_search_without_a_backend() {
         single["terms"] = serde_json::json!([]);
         let mut home = no_search(contract_probe_base_ctx());
         home["is_home"] = serde_json::json!(true);
-        home["posts"] = serde_json::json!([]);
+        set_rows(&mut home, Vec::new(), 0);
         let mut archive = no_search(contract_probe_base_ctx());
         archive["is_home"] = serde_json::json!(false);
         archive["pager"] = serde_json::Value::Null;
-        archive["posts"] = serde_json::json!([]);
+        set_rows(&mut archive, Vec::new(), 0);
         archive["archive"] =
             serde_json::json!({"name": "Sample Term", "description": "A sample.", "total": 0});
         let mut shapes = vec![
