@@ -224,7 +224,9 @@ impl Feed {
                 _ = self.tx.closed() => return Stop::Shutdown,
             };
             let event = match classify(next) {
-                Ok(event) => event,
+                Ok(Some(event)) => event,
+                // A relationship change: not part of the port's feed.
+                Ok(None) => continue,
                 Err(reason) => {
                     self.pool.reconnect().transport_failed();
                     return Stop::Lost(reason);
@@ -297,20 +299,23 @@ impl Feed {
 }
 
 /// What one read from the subscription means for the feed: an event to forward,
-/// or (`Err`) the subscription is lost and must be redialled, with the reason.
+/// nothing (`Ok(None)`: an edge event, which the port's feed does not carry, see
+/// `RhypeStore::subscribe`), or (`Err`) the subscription is lost and must be
+/// redialled, with the reason.
 fn classify(
     next: std::result::Result<Notification, ClientError>,
-) -> std::result::Result<FeedEvent, String> {
+) -> std::result::Result<Option<FeedEvent>, String> {
     match next {
-        Ok(Notification::Change(c)) => Ok(FeedEvent::Change(from_notification(c))),
-        Ok(Notification::Lagged) => Ok(FeedEvent::Resync {
+        Ok(Notification::Change(c)) if c.edge.is_some() => Ok(None),
+        Ok(Notification::Change(c)) => Ok(Some(FeedEvent::Change(from_notification(c)))),
+        Ok(Notification::Lagged) => Ok(Some(FeedEvent::Resync {
             reason: "the server dropped events for this lagging subscriber".to_owned(),
-        }),
+        })),
         // A malformed event payload: the framing is intact and the
         // subscription live, but that one change is lost.
-        Err(ClientError::Deserialize(e)) => Ok(FeedEvent::Resync {
+        Err(ClientError::Deserialize(e)) => Ok(Some(FeedEvent::Resync {
             reason: format!("an undecodable change event was dropped: {e}"),
-        }),
+        })),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -342,7 +347,7 @@ mod tests {
     fn a_lagged_notice_becomes_resync() {
         assert!(matches!(
             classify(Ok(Notification::Lagged)),
-            Ok(FeedEvent::Resync { .. })
+            Ok(Some(FeedEvent::Resync { .. }))
         ));
     }
 
@@ -350,7 +355,7 @@ mod tests {
     fn an_undecodable_event_becomes_resync_without_reconnecting() {
         assert!(matches!(
             classify(Err(ClientError::Deserialize("bad".into()))),
-            Ok(FeedEvent::Resync { .. })
+            Ok(Some(FeedEvent::Resync { .. }))
         ));
     }
 

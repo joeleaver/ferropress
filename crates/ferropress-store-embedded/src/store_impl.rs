@@ -411,6 +411,11 @@ impl RhypeStore for EmbeddedStore {
                 // stream (the guard unsubscribes -> the hub drops our `Sender` ->
                 // `rx.recv()` returns `Err`) OR a forward `send` fails.
                 while let Ok(ev) = rx.recv() {
+                    // An edge event (a committed link/unlink, rhypedb#66) is
+                    // not part of the port's feed (`RhypeStore::subscribe`).
+                    if ev.edge.is_some() {
+                        continue;
+                    }
                     if tx.send(convert::from_change_event(ev)).is_err() {
                         break;
                     }

@@ -42,7 +42,7 @@
 //! * **Reserved slugs**: `page` (the pagination path token — `/…/page/2` must never
 //!   be parseable as a term) and `feed` (future per-archive feeds) are forbidden term
 //!   slugs at every level.
-//! * **Eventless-link touch**: rhypedb `link`/`unlink` emit NO ChangeEvent, and a
+//! * **Eventless-link touch**: `link`/`unlink` put NO ChangeEvent on the store feed, and a
 //!   term's `taxonomy`/`parent` are links. A Term CREATE event would reach the (Inc-2)
 //!   live `TaxonomyHandle` BEFORE its taxonomy link commits — leaving the handle
 //!   permanently stale — so every mutation ends with a `meta._rev` bump (`rev`:

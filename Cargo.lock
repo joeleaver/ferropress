@@ -1371,7 +1371,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users 0.5.2",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1504,7 +1504,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3340,7 +3340,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4313,13 +4313,14 @@ checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 
 [[package]]
 name = "rhypedb-client"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "rhypedb-subscribe",
  "rhypedb-wire",
  "serde",
  "serde_json",
+ "socket2",
  "thiserror 2.0.18",
  "tokio",
  "tokio-stream",
@@ -4327,19 +4328,20 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-embed"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "fastembed",
  "hf-hub",
+ "libloading",
  "ort",
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "rhypedb-engine"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -4362,16 +4364,16 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-schema"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "thiserror 2.0.18",
 ]
 
 [[package]]
 name = "rhypedb-storage"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "ahash",
  "bytes",
@@ -4393,8 +4395,8 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-subscribe"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "parking_lot",
  "serde",
@@ -4403,8 +4405,8 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-vector"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "boxcar",
  "getrandom 0.3.4",
@@ -4415,8 +4417,8 @@ dependencies = [
 
 [[package]]
 name = "rhypedb-wire"
-version = "0.2.1"
-source = "git+https://github.com/joeleaver/rhypedb.git?rev=20aa951f2fcae2d2afcc9116b60d9bf09ebf1862#20aa951f2fcae2d2afcc9116b60d9bf09ebf1862"
+version = "0.3.1"
+source = "git+https://github.com/joeleaver/rhypedb.git?rev=b7679c9a43fbc42ae06f3dc01149acc2011e33e6#b7679c9a43fbc42ae06f3dc01149acc2011e33e6"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -4612,7 +4614,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5203,7 +5205,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6497,7 +6499,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -31,14 +31,18 @@
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
 //! `get_links_many` runs one traversal per source (the query language has no
-//! traversal that keeps targets grouped by source); link/unlink publish no
-//! change events, tagged or not (rhypedb#66, on the embedded engine too) — the
-//! admin writers already end every link mutation with a settling Update of the object (the
-//! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
-//! this adapter relies on nothing beyond that; subscriptions carry no keepalive
-//! (rhypedb#71), so each change feed proves its own subscription live with a
-//! heartbeat it writes and must receive back (the `canary` module), using the
-//! schema's `FeedHeartbeat` type.
+//! traversal that keeps targets grouped by source).
+//!
+//! Choices the adapter makes over what the server offers: the server publishes
+//! an event for each link and unlink (rhypedb#66), which this adapter drops,
+//! as the embedded one does, because the port's feed carries object writes
+//! only (`RhypeStore::subscribe`; the admin writers end every link mutation
+//! with a settling Update of the object, the "eventless-link touch" in
+//! `ferropress-http`'s admin terms/menus/pages). And each change feed proves
+//! its own subscription live end to end, with a heartbeat row it writes and
+//! must receive back (the `canary` module, using the schema's `FeedHeartbeat`
+//! type), rather than asking for the client's protocol-level subscription
+//! heartbeat (rhypedb#71), which would only show the connection is up.
 
 mod canary;
 mod conn;

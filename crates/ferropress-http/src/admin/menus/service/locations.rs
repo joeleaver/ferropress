@@ -130,7 +130,7 @@ pub async fn assign_location(
                 }
             }
             // A location binding is a `MenuLocation.menu` LINK, which emits no change event
-            // (rhypedb link/unlink are eventless), so a REBIND (reconcile_to_one = link+unlink,
+            // (link/unlink are eventless on the store feed), so a REBIND (reconcile_to_one = link+unlink,
             // no object create/update/delete at all) would leave the serve regen loop's menu
             // reload untriggered and the public nav stale on the OLD menu; a FIRST bind's create
             // event also races the subsequent link. Bump the bound menu's `meta._rev` AFTER the

@@ -106,9 +106,17 @@ pub trait RhypeStore: Send + Sync + 'static {
     fn semantic_search(&self) -> bool;
 
     /// Subscribe to the change feed. Returns a `'static` boxed async stream of
-    /// [`FeedEvent`]s: committed changes in commit order, plus a
+    /// [`FeedEvent`]s: committed object changes (creates, field updates and
+    /// deletes) in commit order, plus a
     /// [`FeedEvent::Resync`] wherever the adapter could not guarantee a lossless
     /// feed (see its docs for what a consumer must do). The stream ends only when
     /// the store is shutting down or the subscription can no longer be served.
+    ///
+    /// Relationship changes are not part of the feed: a `link` or `unlink`
+    /// produces no event. rhypedb publishes one for them (rhypedb#66, an
+    /// `Update` carrying the edge), and both adapters drop it, so a consumer
+    /// sees exactly the object writes, as it always has. A writer whose links
+    /// must reach the feed ends with an update of the object (the admin's
+    /// "settling" update).
     async fn subscribe(&self, filter: SubscribeFilter) -> Result<BoxStream<'static, FeedEvent>>;
 }

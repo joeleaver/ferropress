@@ -78,6 +78,7 @@ macro_rules! all_shared_cases {
             feed::create_update_delete_events,
             feed::kind_filter,
             feed::exclude_origin_keeps_untagged_writes,
+            feed::links_put_no_event_on_the_feed,
         );
 
         #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

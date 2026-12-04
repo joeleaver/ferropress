@@ -48,6 +48,14 @@ pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
         connect_timeout: Some(opts.connect_timeout),
         read_timeout: Some(opts.request_timeout),
         write_timeout: Some(opts.request_timeout),
+        // Liveness is this adapter's own business: each change feed proves it
+        // end to end with a canary round (`canary.rs`), and a request's
+        // timeouts bound every query. So no TCP keepalive, and no protocol
+        // heartbeat on subscriptions (the client's default would ask for
+        // one): either would add a second, differently-timed way for a feed to
+        // fail that the reconnect logic was not built around.
+        keepalive: None,
+        subscription_heartbeat: None,
     }
 }
 
@@ -281,8 +289,8 @@ impl SyncConn {
     /// Run one write, stamping `origin` on every change event it produces
     /// (rhypedb's `ExecuteWithOrigin`/`QueryWithOrigin` frames), exactly as the
     /// embedded engine's `*_with_origin` verbs do. A subscriber filtering with
-    /// `exclude_origin = origin` never sees it. Links and unlinks produce no
-    /// change events, tagged or not (rhypedb#66).
+    /// `exclude_origin = origin` never sees it. Links and unlinks put no event
+    /// on the port's feed, tagged or not (`RhypeStore::subscribe`).
     pub(crate) fn write_with_origin(&self, text: &str, origin: u64) -> Result<QueryResult> {
         self.run(text, Idempotency::Write, Some(origin))
     }
@@ -326,6 +334,8 @@ pub(crate) fn shape_error(what: &str, got: &QueryResult) -> CoreError {
         QueryResult::Scored(_) => "a ranked list",
         QueryResult::Single(_) => "a single object",
         QueryResult::Done => "no result",
+        QueryResult::Page { .. } => "a page",
+        QueryResult::Transaction(_) => "a transaction result",
     };
     CoreError::Store(format!("{what}: unexpected result shape ({shape})"))
 }
