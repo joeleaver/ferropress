@@ -63,6 +63,8 @@ scenarios!(
     rebasing::choosing_these_files_changes_nothing_shared_until_publish,
     rebasing::a_gate_failure_holds_a_clean_merge_with_its_errors,
     rebasing::status_reports_what_this_instance_has,
+    rebasing::a_second_rebase_measures_the_draft_from_where_it_sits,
+    rebasing::leaving_a_choice_of_files_drops_their_versions,
     lineage::a_lineage_starts_at_r1_with_every_file_added,
     lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
     lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,

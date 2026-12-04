@@ -26,7 +26,7 @@ use super::blobs::{Staged, ref_deltas, stage_refs};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::draft::{gone, moved, stale};
 use super::error::{Result, StoredThemeError};
-use super::merge::{FileConflict, conflicts_from_json, conflicts_to_json, three_way};
+use super::merge::{FileConflict, conflicts_from_json, conflicts_to_json, same, three_way};
 use super::rebase::pending_of;
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::status::LocalThemes;
@@ -111,7 +111,7 @@ impl StoredThemes {
                 }));
             }
             let (tree, conflicts) = if written {
-                let start = self.revision(theme_id, row.from_revision).await?.tree;
+                let start = self.draft_start(theme_id, &row).await?;
                 merge_draft(&start, &row, &upstream)?
             } else {
                 (upstream.tree.clone(), upstream.conflicts.clone())
@@ -263,6 +263,22 @@ impl StoredThemes {
         .await
     }
 
+    /// The tree `draft` sits on, which its own changes are measured from: the revision it
+    /// started from, or, after a rebase onto another base, that revision's tree rebased onto
+    /// it (the same merge the rebase made; conflicted files keep the revision's version, and
+    /// a resolution counts as the draft's change). Recomputed from immutable trees, so it is
+    /// the tree the earlier rebase produced.
+    async fn draft_start(&self, theme_id: &str, draft: &Draft) -> Result<Tree> {
+        let from = self.revision(theme_id, draft.from_revision).await?;
+        let on = draft.publish_base();
+        if on == from.base_hash {
+            return Ok(from.tree);
+        }
+        let old = self.recorded_base(theme_id, &from.base_hash).await?;
+        let onto = self.recorded_base(theme_id, on).await?;
+        Ok(three_way(&old.tree, &from.tree, &onto.tree).tree)
+    }
+
     /// The tree a draft is rebased onto (module docs).
     async fn upstream(&self, state: &ThemeState, target: RebaseTarget<'_>) -> Result<Upstream> {
         let theme_id = &state.theme_id;
@@ -319,7 +335,14 @@ fn merge_draft(
         .map(|c| (c.path.clone(), c))
         .collect();
     let held = conflicts_from_json(draft.conflicts.as_ref())?;
-    for c in upstream.conflicts.iter().cloned().chain(held) {
+    // An upstream conflict the draft already settled on the files' version (a resolution
+    // carried over from an earlier rebase) is not asked again.
+    let unsettled = upstream
+        .conflicts
+        .iter()
+        .filter(|c| !same(merge.tree.get(&c.path), c.theirs.as_ref()))
+        .cloned();
+    for c in unsettled.chain(held) {
         conflicts
             .entry(c.path.clone())
             .or_insert_with(|| FileConflict {

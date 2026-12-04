@@ -308,12 +308,21 @@ impl StoredThemes {
         );
         let deltas = ref_deltas(consume_draft.map(|d| &d.tree), Some(&tree));
         let chosen_base = match &change.newest_base {
-            Some(hash) => Some(self.base(hash).await?.ok_or_else(|| {
-                StoredThemeError::corrupt(format!(
-                    "{} cannot make base {hash} the newest: no instance recorded it",
-                    state.theme_id
-                ))
-            })?),
+            Some(hash) => match self.base(hash).await? {
+                Some(base) if base.theme_id == state.theme_id => Some(base),
+                Some(base) => {
+                    return Err(StoredThemeError::corrupt(format!(
+                        "{} cannot make base {hash} the newest: it is a base of {}",
+                        state.theme_id, base.theme_id
+                    )));
+                }
+                None => {
+                    return Err(StoredThemeError::corrupt(format!(
+                        "{} cannot make base {hash} the newest: no instance recorded it",
+                        state.theme_id
+                    )));
+                }
+            },
             None => None,
         };
         let (revision, deltas, change) = (&revision, &deltas, &change);

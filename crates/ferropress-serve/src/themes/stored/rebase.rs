@@ -20,7 +20,9 @@
 //! can commit while a rebase is pending lands on the newest base (a draft rebased onto it,
 //! an `edits_only` revert) or makes another base newest (a person's choice of files, an
 //! `exact` revert); each clears the pending rebase in its own transaction, and nothing is
-//! left to retry. The next boot on the newest base runs the rebase again in any case.
+//! left to retry. A hold the gate alone caused is tried again at each boot on the newest
+//! base, since the gate may pass now; a hold for conflicts or older versions waits for a
+//! person.
 
 use std::collections::BTreeMap;
 
@@ -139,6 +141,23 @@ pub(super) fn pending_of(state: &ThemeState) -> Result<Option<(String, String)>>
     Ok(Some((field("from_base")?, field("onto")?)))
 }
 
+/// The gate errors a state's pending rebase records (empty if none, or none is pending).
+fn rejected_of(state: &ThemeState) -> Result<Vec<RebaseProblem>> {
+    match state
+        .pending_rebase
+        .as_ref()
+        .and_then(|p| p.get("rejected"))
+    {
+        None | Some(Json::Null) => Ok(Vec::new()),
+        Some(list) => serde_json::from_value(list.clone()).map_err(|e| {
+            StoredThemeError::corrupt(format!(
+                "the pending rebase of {} has a malformed rejection: {e}",
+                state.theme_id
+            ))
+        }),
+    }
+}
+
 /// The pieces of a rebase of the live tree from its base onto another.
 struct Rebase {
     from: ThemeBase,
@@ -167,7 +186,12 @@ impl StoredThemes {
             if live.base_hash == onto.tree_hash {
                 return Ok(RebaseOutcome::UpToDate);
             }
-            if pending_of(&state)? == Some((live.base_hash.clone(), onto.tree_hash.clone())) {
+            let pending =
+                pending_of(&state)? == Some((live.base_hash.clone(), onto.tree_hash.clone()));
+            // A hold for conflicts or older versions stands until someone resolves it. A hold
+            // the gate alone caused is tried again: the gate may pass now (an upgrade, a
+            // changed theme option).
+            if pending && rejected_of(&state)?.is_empty() {
                 return Ok(RebaseOutcome::AlreadyPending);
             }
             let rebase = self.rebase_live(&live, onto).await?;
@@ -214,18 +238,7 @@ impl StoredThemes {
         let live = self.revision(theme_id, state.live).await?;
         let onto_base = self.recorded_base(theme_id, &onto).await?;
         let rebase = self.rebase_live(&live, &onto_base).await?;
-        let rejected = match state
-            .pending_rebase
-            .as_ref()
-            .and_then(|p| p.get("rejected"))
-        {
-            None | Some(Json::Null) => Vec::new(),
-            Some(list) => serde_json::from_value(list.clone()).map_err(|e| {
-                StoredThemeError::corrupt(format!(
-                    "the pending rebase of {theme_id} has a malformed rejection: {e}"
-                ))
-            })?,
-        };
+        let rejected = rejected_of(&state)?;
         Ok(Some(PendingRebase {
             from_base,
             onto,
@@ -353,6 +366,13 @@ impl StoredThemes {
         rebase: Rebase,
         rejected: Vec<RebaseProblem>,
     ) -> Result<Option<RebaseOutcome>> {
+        let same_hold = pending_of(state)?
+            == Some((live.base_hash.clone(), onto.tree_hash.clone()))
+            && rejected_of(state)? == rejected;
+        if same_hold {
+            // The gate refused it again for the same reasons: nothing to record.
+            return Ok(Some(RebaseOutcome::AlreadyPending));
+        }
         let mut pending = json!({ "from_base": live.base_hash, "onto": onto.tree_hash });
         if !rejected.is_empty() {
             pending["rejected"] = serde_json::to_value(&rejected)

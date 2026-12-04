@@ -231,7 +231,91 @@ pub(super) async fn a_gate_failure_holds_a_clean_merge_with_its_errors(h: &Harne
         read.rejected, held.rejected,
         "the errors are kept for the banner"
     );
-    assert_eq!(h.state(THEME).await.live, 2);
+    let state = h.state(THEME).await;
+    assert_eq!(state.live, 2);
+    // The next boot tries the gate again; refused for the same reasons, it records nothing.
+    let again = h.boot(&v2, None).await;
+    assert_eq!(
+        again.action,
+        BootAction::Rebased(RebaseOutcome::AlreadyPending)
+    );
+    assert_eq!(h.state(THEME).await, state);
+}
+
+pub(super) async fn a_second_rebase_measures_the_draft_from_where_it_sits(h: &Harness) {
+    let v1 = v1();
+    held_conflict(h).await;
+    let first = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    let first_single = changed(&v1, &[("single.html", Some(&edit("single.html", 1)))]);
+    assert_eq!(
+        first.draft.tree.get("single.html"),
+        Tree::of_files(&first_single).get("single.html"),
+        "the first deploy's single.html"
+    );
+    h.themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            first.draft.version,
+            &[("home.html".to_owned(), Resolution::TakeTheirs)],
+        )
+        .await
+        .unwrap();
+    // A later deploy takes single.html back to the original and changes home.html again.
+    let v3 = changed(&v1, &[("home.html", Some(&edit("home.html", 3)))]);
+    let report = h.boot(&v3, None).await;
+    assert!(
+        matches!(report.action, BootAction::Rebased(RebaseOutcome::Held(_))),
+        "{report:?}"
+    );
+    let second = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert_eq!(
+        second.draft.tree.get("single.html"),
+        Tree::of_files(&v1).get("single.html"),
+        "the first rebase's files are not the person's edits: the newer deploy wins"
+    );
+    assert_eq!(
+        paths(&second.conflicts),
+        ["home.html"],
+        "home.html, settled on the first deploy's version, meets the second's"
+    );
+    assert_eq!(second.draft.from_base, hash(&v3));
+}
+
+pub(super) async fn leaving_a_choice_of_files_drops_their_versions(h: &Harness) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    let v2 = changed(&v1, &[("home.html", Some(&edit("home.html", 1)))]);
+    h.boot(&v2, None).await;
+    let on_v1 = local(&v1);
+    let target = RebaseTarget::Files {
+        seen_base: &hash(&v1),
+        local: &on_v1,
+    };
+    h.themes
+        .rebase_draft(&h.admin, THEME, target)
+        .await
+        .unwrap();
+    let back = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert_eq!(
+        back.draft.tree,
+        Tree::of_files(&v2),
+        "live again, not v1's files"
+    );
+    assert_eq!(back.draft.chosen_base, "");
+    assert_eq!(back.draft.from_base, hash(&v2));
 }
 
 /// Write `files` into `dir`.
