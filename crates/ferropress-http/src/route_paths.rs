@@ -30,8 +30,13 @@ pub(crate) const SYSTEM_PREFIX: &str = "/_fp";
 pub(crate) const ISLANDS_MOUNT: &str = "/_fp/islands";
 /// Where the admin SPA bundle is mounted, when one is configured.
 pub(crate) const ADMIN_BUNDLE_MOUNT: &str = "/_fp/admin";
+/// Where theme static assets are served (`/_fp/theme/{id}/{version}/{*path}`); always mounted.
+/// The same prefix [`ferropress_serve::themes::assets::asset_url`] builds URLs under.
+pub(crate) const THEME_ASSETS_MOUNT: &str = "/_fp/theme";
+/// The MCP endpoint (Streamable HTTP; see [`crate::mcp`]), mounted with the admin.
+pub(crate) const MCP_ENDPOINT: &str = "/mcp";
 /// The namespaces reserved for the system whether or not anything is mounted in them yet.
-const RESERVED_NAMESPACES: [&str; 2] = [ADMIN_SHELL, SYSTEM_PREFIX];
+const RESERVED_NAMESPACES: [&str; 3] = [ADMIN_SHELL, SYSTEM_PREFIX, MCP_ENDPOINT];
 
 /// A public route the router registers before the page fallback, on every deployment and
 /// without authentication. Registered first, so a post or page slug can never shadow one.
@@ -123,8 +128,9 @@ impl PublicRoute {
 /// it would never be served:
 ///   * every [`PublicRoute`];
 ///   * the machine APIs (`/api/…`, `/admin/api…`), whose unknown paths answer a JSON 404;
-///   * the whole [`ADMIN_SHELL`] and [`SYSTEM_PREFIX`] namespaces — the admin app and the
-///     built bundles, some mounted only when configured, all reserved.
+///   * the whole [`ADMIN_SHELL`], [`SYSTEM_PREFIX`] and [`MCP_ENDPOINT`] namespaces — the
+///     admin app, the built bundles and MCP, some mounted only when configured, all
+///     reserved.
 pub(crate) fn is_routed(path: &str) -> bool {
     PublicRoute::ALL.iter().any(|route| route.claims(path))
         || is_api_path(path)
@@ -157,6 +163,8 @@ mod tests {
             "/admin/anything",
             "/_fp",
             "/_fp/admin/ferropress_admin.js",
+            "/mcp",
+            "/mcp/x",
         ] {
             assert!(is_routed(path), "{path}");
         }
@@ -164,10 +172,26 @@ mod tests {
 
     #[test]
     fn every_mount_is_inside_a_reserved_namespace() {
-        for mount in [ADMIN_SHELL, ISLANDS_MOUNT, ADMIN_BUNDLE_MOUNT] {
+        for mount in [
+            ADMIN_SHELL,
+            ISLANDS_MOUNT,
+            ADMIN_BUNDLE_MOUNT,
+            THEME_ASSETS_MOUNT,
+            MCP_ENDPOINT,
+        ] {
             assert!(is_routed(mount), "{mount}");
             assert!(is_routed(&format!("{mount}/x.js")), "{mount}");
         }
+    }
+
+    /// The mount the router serves theme assets at is the prefix the serve layer builds their
+    /// URLs under.
+    #[test]
+    fn theme_asset_urls_live_under_the_theme_assets_mount() {
+        assert_eq!(
+            ferropress_serve::themes::assets::THEME_ASSET_URL_PREFIX,
+            format!("{THEME_ASSETS_MOUNT}/")
+        );
     }
 
     #[test]
@@ -193,6 +217,7 @@ mod tests {
             "/wp/sms-opt-in",
             "/wp-admin",
             "/old-page",
+            "/mcpx",
         ] {
             assert!(!is_routed(path), "{path}");
         }

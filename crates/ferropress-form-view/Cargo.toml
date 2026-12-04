@@ -1,17 +1,15 @@
 # ferropress-form-view — THE FormSchema → rinch edit-UI renderer for the admin SPA.
 #
-# EXCLUDED from the workspace (like ferropress-admin / ferropress-islands /
-# ferropress-editor-bridge): it depends on the `rinch` facade, which the dep-graph
-# lint bans from every workspace member. It is a LIBRARY (no cdylib) consumed by
+# EXCLUDED from the host workspace (like ferropress-admin / ferropress-islands): it
+# depends on the `rinch` facade, the browser side of rinch, which is built for
+# wasm with the admin. It is a LIBRARY (no cdylib) consumed by
 # ferropress-admin via a path dep, so the admin build compiles it for wasm32 and CI
 # checks it under the admin-wasm job. rinch is pinned to the EXACT SAME rev the admin
 # + editor-bridge use — a mismatch would make `NodeHandle` two different types and the
 # cross-crate component call would not type-check.
-# Its own workspace root (own Cargo.lock): without this, cargo resolves the
-# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
-# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
-# refuses to build. The root manifest's `exclude` list is kept as well.
-[workspace]
+# A member of the admin wasm workspace (`crates/Cargo.toml`), which owns its
+# Cargo.lock and target dir; see there for why that workspace is rooted at
+# `crates/`. The host workspace (the root Cargo.toml) excludes it.
 
 [package]
 name = "ferropress-form-view"
@@ -29,6 +27,6 @@ ferropress-render-form = { path = "../ferropress-render-form" }
 # rinch — UPSTREAM, pinned git rev. MUST equal ferropress-admin / ferropress-editor-bridge
 # (NodeHandle identity across the cross-crate component call). Same feature set the admin
 # uses so the facade resolves identically.
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", default-features = false, features = ["components", "theme"] }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", default-features = false, features = ["components", "theme"] }
 
 serde_json = "1"

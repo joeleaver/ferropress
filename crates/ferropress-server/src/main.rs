@@ -20,6 +20,7 @@ mod bootstrap;
 mod commands;
 mod config;
 mod store_select;
+mod tokens;
 
 use std::sync::Arc;
 
@@ -62,6 +63,9 @@ async fn main() -> Result<()> {
         Command::Post(args) => create_post_cmd(args).await,
         Command::CreateUser(args) => create_user_cmd(args).await,
         Command::SetPassword(args) => set_password_cmd(args).await,
+        Command::CreateToken(args) => tokens::create_token_cmd(args).await,
+        Command::ListTokens(args) => tokens::list_tokens_cmd(args).await,
+        Command::RevokeToken(args) => tokens::revoke_token_cmd(args).await,
     }
 }
 
@@ -201,8 +205,27 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // pages itself: it caches per-object envelopes, and the chrome is composed live per request.
     let registry = ThemeRegistry::load_dir(&cfg.themes_dir);
     let boot_theme = settings.current().theme.clone();
-    let theme =
-        ThemeHandle::new(registry, &boot_theme).context("building the page-chrome theme")?;
+    // Each theme's own options (`theme.<id>.<key>`) seed the engine's `theme_settings`.
+    let theme_values = ferropress_serve::load_theme_values(&store)
+        .await
+        .context("reading the stored theme options")?;
+    let theme = ThemeHandle::with_values(registry, &boot_theme, theme_values)
+        .context("building the page-chrome theme")?;
+    // Theme development mode (`--theme-dev`): reload theme edits live. The watcher lives as
+    // long as `main`, i.e. the whole process.
+    let _theme_watcher = if cfg.theme_dev {
+        let watcher =
+            ferropress_serve::themes::watch::ThemeWatcher::start(theme.clone(), &cfg.themes_dir)
+                .with_context(|| {
+                    format!(
+                        "--theme-dev: watching the themes dir {}",
+                        cfg.themes_dir.display()
+                    )
+                })?;
+        Some(watcher)
+    } else {
+        None
+    };
 
     // The embedded plugin host: load installed plugins from the plugins dir, then
     // share it as the custom-block renderer for BOTH the read path (`AppState`) and

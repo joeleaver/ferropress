@@ -36,10 +36,11 @@ const REDIRECT_STATUS: u32 = 301;
 /// and `feed` is reserved beside the `/feed.xml`/`/feed.atom` routes for future
 /// feed surfaces. `robots.txt` and `sitemap.xml` are the exact paths of those public routes
 /// (registered before the page fallback, so content there would be unreachable), as is every
-/// `sitemap-{n}.xml` sitemap-part path ([`crate::seo::is_sitemap_part`]). Terms reserve the same tokens at EVERY level (see
-/// `terms::RESERVED_TERM_SLUGS`) because the archive grammar strips a trailing
+/// `sitemap-{n}.xml` sitemap-part path ([`crate::seo::is_sitemap_part`]). `mcp` is the MCP
+/// endpoint ([`crate::route_paths::MCP_ENDPOINT`]). Terms reserve the same tokens at EVERY level (see
+/// `terms::fields::RESERVED_TERM_SLUGS`) because the archive grammar strips a trailing
 /// `/page/{N}` anywhere; content paths only ever collide at the ROOT.
-const RESERVED_TOP_LEVEL_SLUGS: &[&str] = &["page", "feed", "robots.txt", "sitemap.xml"];
+const RESERVED_TOP_LEVEL_SLUGS: &[&str] = &["page", "feed", "robots.txt", "sitemap.xml", "mcp"];
 
 /// Reject a public path whose ROOT segment is a reserved URL base. `path_key` is a
 /// trimmed path key (a Post slug, or a Page's full materialized path) — only its
@@ -48,7 +49,7 @@ pub(super) fn ensure_unreserved_root(path_key: &str) -> Result<(), AdminError> {
     let first = path_key.split('/').next().unwrap_or(path_key);
     if RESERVED_TOP_LEVEL_SLUGS.contains(&first) || crate::seo::is_sitemap_part(first) {
         return Err(AdminError::BadRequest(format!(
-            "the slug {first:?} is reserved (pagination / feeds / search-engine files)"
+            "the slug {first:?} is reserved (pagination / feeds / search-engine files / MCP)"
         )));
     }
     Ok(())

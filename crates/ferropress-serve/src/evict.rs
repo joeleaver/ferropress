@@ -159,10 +159,11 @@ impl ServeEngine {
         // with `invalidate_front_for_content` (the read path caches `/` regardless of handle).
         let front_page_id = self.settings.as_ref().map(|h| h.current().front_page_id);
         let mut front_uses_plugin = false;
-        // The feed bakes PUBLISHED post BODIES, which may contain this plugin's custom block —
-        // stale after a config change, exactly like a permalink. Track whether any published post
-        // uses the plugin so we evict the (single) feed cache entry once, after the scan.
-        let mut feed_uses_plugin = false;
+        // The feed AND every listing (the home galley's pages, every term archive) bake
+        // PUBLISHED post BODIES, which may contain this plugin's custom block — stale after a
+        // config change, exactly like a permalink. Track whether any published post uses the
+        // plugin so those listing caches are evicted once, after the scan.
+        let mut listed_post_uses_plugin = false;
         let mut evicted = 0usize;
 
         for type_name in [POST_TYPE, PAGE_TYPE] {
@@ -190,10 +191,10 @@ impl ServeEngine {
                 if front_page_id == Some(Some(obj.id.0)) {
                     front_uses_plugin = true;
                 }
-                // Only a PUBLISHED post is in the feed window (over-eviction on a draft-only
-                // match would be benign, but this matches the feed's published-only membership).
+                // Only a PUBLISHED post is listed (over-eviction on a draft-only match would be
+                // benign, but this matches the listings' published-only membership).
                 if type_name == POST_TYPE && content::is_published(&obj) {
-                    feed_uses_plugin = true;
+                    listed_post_uses_plugin = true;
                 }
                 let Some(path) = object_output_path(type_name, &obj) else {
                     // The page bakes the plugin but carries no slug/path -> no permalink key to
@@ -207,15 +208,19 @@ impl ServeEngine {
             }
         }
 
-        // Evict `/` precisely when the configured static front page bakes the plugin, or
-        // conservatively when we have no settings handle to identify it (idempotent delete).
-        if front_uses_plugin || front_page_id.is_none() {
+        // Evict `/` precisely when the configured static front page bakes the plugin, when a
+        // listed post does (`/` may be the galley that shows it), or conservatively when we have
+        // no settings handle to identify the front page (idempotent delete).
+        if front_uses_plugin || listed_post_uses_plugin || front_page_id.is_none() {
             self.evict_front(commit).await?;
         }
-        // Evict the feed once if any published post bakes the plugin (the feed is a single cache
-        // entry over all posts, so one delete covers every affected item).
-        if feed_uses_plugin {
+        // A published post that bakes the plugin is in the feed and may be on any listing page:
+        // evict the feed, every later home page and every term archive, once each (blunt, like
+        // a post edit's own listing eviction; they rebuild lazily on the next request).
+        if listed_post_uses_plugin {
             self.evict_feed(commit).await?;
+            self.evict_home_pagination(commit).await?;
+            self.evict_term_archives(commit).await?;
         }
 
         tracing::debug!(

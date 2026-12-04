@@ -1,0 +1,305 @@
+//! Page tools. Each one calls [`crate::admin::pages::service`], the code the admin's
+//! page editor runs, as the token's user. Pages nest: a page's URL is its parent's
+//! path plus its own slug, and moving one redirects its old URL (and its subtree's).
+
+use axum::http::request::Parts;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::schemars::{self, JsonSchema};
+use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::AppState;
+use crate::admin::pages::{CreateRequest, CreateResponse, SaveRequest, SaveResponse, service};
+use crate::admin::publish_date::DateEdit;
+use crate::admin::{AdminError, AuthedUser};
+
+use super::FerropressMcp;
+use super::content::{ContentInput, with_body};
+use super::edit::{ById, PublishArgs, ScheduleArgs, both, date_edit, featured_edit};
+use super::posts::empty_tree;
+use super::reply::{caller, reply};
+
+/// `create_page` arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct CreatePage {
+    /// The title.
+    pub title: String,
+    /// The page's own path segment; absent derives it from the title.
+    #[serde(default)]
+    pub slug: Option<String>,
+    /// The body (absent: an empty page).
+    #[serde(flatten)]
+    pub content: ContentInput,
+    /// "draft" (the default), "pending" (submit for review), or "published".
+    #[serde(default)]
+    pub status: Option<String>,
+    /// A publish date, wall-clock in the site's time zone (YYYY-MM-DDTHH:MM:SS); with
+    /// status "published", a future date schedules the page.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// The parent page's id (absent: a top-level page).
+    #[serde(default)]
+    pub parent: Option<u64>,
+    /// Ordering among its siblings (default 0).
+    #[serde(default)]
+    pub menu_order: i32,
+    /// A page template's value from list_page_templates (absent: the default).
+    #[serde(default)]
+    pub template: Option<String>,
+    /// The featured image's Media id.
+    #[serde(default)]
+    pub featured_media: Option<u64>,
+}
+
+/// `update_page` arguments: every field but `id` is optional, and an absent one is
+/// left as it is.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub(super) struct UpdatePage {
+    /// The page's id.
+    pub id: u64,
+    /// A new title.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// A new slug (the old URL, and every descendant's, then redirects).
+    #[serde(default)]
+    pub slug: Option<String>,
+    /// A new body (replaces the whole body).
+    #[serde(flatten)]
+    pub content: ContentInput,
+    /// A new status: draft, pending, published, private, trashed. Prefer the
+    /// publish / schedule / unpublish / delete tools, which say what they do.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// A new publish date (wall-clock, site time zone, YYYY-MM-DDTHH:MM:SS).
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// Remove the publish date ("publish immediately").
+    #[serde(default)]
+    pub clear_publish_date: bool,
+    /// A new parent page id (moves the page and its subtree).
+    #[serde(default)]
+    pub parent: Option<u64>,
+    /// Make it a top-level page.
+    #[serde(default)]
+    pub top_level: bool,
+    /// A new sibling order.
+    #[serde(default)]
+    pub menu_order: Option<i32>,
+    /// A new template value ("" for the default).
+    #[serde(default)]
+    pub template: Option<String>,
+    /// A new featured image (Media id).
+    #[serde(default)]
+    pub featured_media: Option<u64>,
+    /// Remove the featured image.
+    #[serde(default)]
+    pub clear_featured_media: bool,
+}
+
+#[tool_router(router = pages_router, vis = "pub(super)")]
+impl FerropressMcp {
+    #[tool(
+        description = "List the pages you can edit as a tree: id, title, slug, full path, status, parent, depth, sibling order.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_pages(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(
+            service::list(&self.state, &who)
+                .await
+                .map(|pages| json!({ "pages": pages })),
+        )
+    }
+
+    #[tool(
+        description = "List the page templates the active theme offers (value and label), for create_page / update_page `template`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_page_templates(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::templates(&who).map(|templates| json!({ "templates": templates })))
+    }
+
+    #[tool(
+        description = "Get one page: its fields, place in the tree, publish date, and its body as Markdown and as block-tree JSON (content.markdown_complete says whether the Markdown holds everything).",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(get(&self.state, &who, id).await)
+    }
+
+    #[tool(
+        description = "Create a page (a draft unless you give a status), optionally under a parent. The body is Markdown (`markdown`) or block-tree JSON (`block_tree`). Answers the new id, slug, path and status."
+    )]
+    async fn create_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<CreatePage>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(create(&self.state, &who, args).await)
+    }
+
+    #[tool(
+        description = "Change a page: only the fields you give change. A new body replaces the whole body; a new slug or parent moves its URL (and its subtree's) and redirects the old ones."
+    )]
+    async fn update_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<UpdatePage>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(update(&self.state, &who, args).await)
+    }
+
+    #[tool(
+        description = "Publish a page: now, at its existing date, or at `publish_date` (a future date schedules it). Needs publish rights over the page."
+    )]
+    async fn publish_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<PublishArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let edit = UpdatePage {
+            id: args.id,
+            status: Some("published".to_owned()),
+            publish_date: args.publish_date,
+            ..UpdatePage::default()
+        };
+        reply(update(&self.state, &who, edit).await)
+    }
+
+    #[tool(
+        description = "Schedule a page to go live at `publish_date`. Needs publish rights over the page."
+    )]
+    async fn schedule_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<ScheduleArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let edit = UpdatePage {
+            id: args.id,
+            status: Some("published".to_owned()),
+            publish_date: Some(args.publish_date),
+            ..UpdatePage::default()
+        };
+        reply(update(&self.state, &who, edit).await)
+    }
+
+    #[tool(
+        description = "Unpublish a page (published, scheduled or private) back to a draft. Needs publish rights over the page."
+    )]
+    async fn unpublish_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(update(&self.state, &who, status_edit(id, "draft")).await)
+    }
+
+    #[tool(
+        description = "Move a page to the trash (it leaves the site; restore it with update_page status \"draft\"). A published page needs publish rights over it.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(update(&self.state, &who, status_edit(id, "trashed")).await)
+    }
+}
+
+/// A page with its body in both forms.
+async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<Value, AdminError> {
+    let detail = service::get(state, who, id).await?;
+    let value = serde_json::to_value(detail).map_err(|e| AdminError::Internal(e.into()))?;
+    Ok(with_body(value))
+}
+
+async fn create(
+    state: &AppState,
+    who: &AuthedUser,
+    args: CreatePage,
+) -> Result<CreateResponse, AdminError> {
+    let block_tree = match args.content.into_tree_json()? {
+        Some(tree) => tree,
+        None => empty_tree()?,
+    };
+    let request = CreateRequest {
+        title: args.title,
+        slug: args.slug.unwrap_or_default(),
+        status: args.status,
+        block_tree,
+        featured_media: args.featured_media,
+        parent: args.parent,
+        menu_order: args.menu_order,
+        template: args.template,
+        publish_date: args.publish_date.map_or(DateEdit::Keep, DateEdit::At),
+    };
+    service::create(state, who, request).await
+}
+
+/// Apply a partial edit: read the page as the editor would load it (the same access
+/// check), overlay what the edit gives, and save it through the editor's save.
+async fn update(
+    state: &AppState,
+    who: &AuthedUser,
+    edit: UpdatePage,
+) -> Result<SaveResponse, AdminError> {
+    if edit.top_level && edit.parent.is_some() {
+        return Err(both("parent", "top_level"));
+    }
+    let current = service::get(state, who, edit.id).await?;
+    let block_tree = match edit.content.into_tree_json()? {
+        Some(tree) => tree,
+        None => current.block_tree,
+    };
+    let featured_media = featured_edit(
+        edit.featured_media,
+        edit.clear_featured_media,
+        current.featured_media.map(|media| media.id),
+    )?;
+    let parent = if edit.top_level {
+        None
+    } else {
+        edit.parent.or(current.parent)
+    };
+    let request = SaveRequest {
+        title: edit.title.unwrap_or(current.title),
+        slug: edit.slug.unwrap_or(current.slug),
+        status: edit.status.unwrap_or(current.status),
+        block_tree,
+        featured_media,
+        parent,
+        menu_order: edit.menu_order.unwrap_or(current.menu_order),
+        template: edit.template.or(current.template),
+        publish_date: date_edit(edit.publish_date, edit.clear_publish_date)?,
+    };
+    service::save(state, who, edit.id, request).await
+}
+
+fn status_edit(id: u64, status: &str) -> UpdatePage {
+    UpdatePage {
+        id,
+        status: Some(status.to_owned()),
+        ..UpdatePage::default()
+    }
+}

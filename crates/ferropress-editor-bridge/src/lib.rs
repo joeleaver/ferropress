@@ -19,10 +19,10 @@
 //!
 //! | Ferropress `BlockKind` | editor node(s) |
 //! |------------------------|----------------|
-//! | `Paragraph { runs }`   | `paragraph > (text …)` |
+//! | `Paragraph { runs }`   | `paragraph > (text | hard_break …)` (a `\n` in a run is a `hard_break`) |
 //! | `Heading { level, runs }` | `heading{level} > (text …)` |
 //! | `Quote { runs }`       | `blockquote > paragraph > (text …)` (blockquote holds *block* content) |
-//! | `List { ordered }` + children | `bullet_list`/`ordered_list` > `list_item` > ‹child block› |
+//! | `List { ordered }` + children | `bullet_list`/`ordered_list` > `list_item` > ‹child block›; a nested `List` goes into the item before it (after its one block), else an item of its own |
 //! | `Code { language, source }` | `code_block{language} > text` |
 //! | `Image { media_id, alt }` | `paragraph > image{src,alt}` (image is an *inline* atom) |
 //! | `Embed` / `Custom`     | a `code_block` with a reserved `language` sentinel (see below) |
@@ -59,8 +59,14 @@
 //!   nor the editor's markdown shortcuts ([`MarkdownShortcuts`], which leaves out
 //!   rinch's `---`, `[ ] `, `==…==` and numbered-list `start`) create them; one that
 //!   arrives by pasting HTML degrades (dropped / flattened) rather than corrupting
-//!   surrounding prose. A `hard_break` (Shift+Enter) flattens to a newline run so it
-//!   reads as whitespace without merging the words it separated.
+//!   surrounding prose. A `hard_break` (Shift+Enter) is a `\n` in a run, both ways.
+//!
+//! ## Markdown (feature `markdown`)
+//!
+//! [`markdown`] reads and writes a `BlockTree` as Markdown through this same seam and
+//! rinch-editor-core's Markdown I/O — the server's MCP endpoint uses it, the admin SPA
+//! doesn't enable it. Its input is strict: what the conversion above would drop or
+//! reshape is refused, not degraded.
 
 use std::collections::BTreeMap;
 
@@ -70,6 +76,8 @@ use rinch_editor_core::{Node, Schema};
 
 mod from_doc;
 mod input_rules;
+#[cfg(feature = "markdown")]
+pub mod markdown;
 #[cfg(test)]
 mod tests;
 mod to_doc;

@@ -41,25 +41,6 @@ pub(crate) fn tree_summary(tree: &BlockTree) -> String {
     derive_summary(&tree.plaintext(), SUMMARY_MAX_CHARS)
 }
 
-/// The auto-summary of a stored content object, from its `block_tree`. A missing or unparseable
-/// tree yields an empty summary (the listing row simply shows no excerpt) — never a failure: a
-/// row's summary must not take down the whole listing.
-pub(crate) fn object_summary(obj: &Object) -> String {
-    match obj.get("block_tree") {
-        Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
-            Ok(tree) => tree_summary(&tree),
-            Err(e) => {
-                tracing::warn!(
-                    error = %e, object_id = obj.id.0,
-                    "could not parse a block tree for its summary; showing none",
-                );
-                String::new()
-            }
-        },
-        _ => String::new(),
-    }
-}
-
 /// The author's excerpt when it has any text, else the auto-summary — the "excerpt" a listing
 /// row shows (WordPress's `the_excerpt()` discipline).
 pub(crate) fn excerpt_or_summary(excerpt: String, summary: impl FnOnce() -> String) -> String {

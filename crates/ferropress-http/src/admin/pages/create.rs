@@ -1,7 +1,5 @@
 //! `POST /admin/api/pages`: a new page, from the editor's "New page" flow.
 
-use axum::Json;
-use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -13,7 +11,7 @@ use ferropress_serve::join_page_path;
 
 use super::super::posts::{ensure_media_exists, initial_status};
 use super::super::publish_date::{self, DateEdit, PublishDateDto};
-use super::super::{AdminError, AdminJson, AuthedUser, OnField, content_ops, terms as term_ops};
+use super::super::{AdminError, AuthedUser, OnField, content_ops, terms as term_ops};
 use super::hierarchy::resolve_parent_path;
 use super::relations::{author_edge, featured_edge, parent_edge};
 use super::validate_template;
@@ -62,19 +60,19 @@ pub struct CreateResponse {
 /// parent chain; enforces cross-entity uniqueness; attributes the page to its creator. Serialized
 /// under the hierarchy lock.
 pub async fn create(
-    State(state): State<AppState>,
-    who: AuthedUser,
-    AdminJson(body): AdminJson<CreateRequest>,
-) -> Result<Json<CreateResponse>, AdminError> {
+    state: &AppState,
+    who: &AuthedUser,
+    body: CreateRequest,
+) -> Result<CreateResponse, AdminError> {
     who.require(Capability::EditOwnContent)?;
 
     let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     let status = initial_status(body.status.as_deref()).on_field("status")?;
-    let date_choice = publish_date::parse_choice(&state, &body.publish_date)?;
+    let date_choice = publish_date::parse_choice(state, &body.publish_date)?;
     let now = state.clock.now_millis();
-    let publish = publish_date::resolve(&who, Some(who.id), status, date_choice, None, now)?;
+    let publish = publish_date::resolve(who, Some(who.id), status, date_choice, None, now)?;
     let status = publish.status;
-    publish_date::ensure_schedulable(&state, &publish)?;
+    publish_date::ensure_schedulable(state, &publish)?;
     if status.is_publish_state() {
         who.require_publish(Some(who.id))?;
     }
@@ -83,7 +81,7 @@ pub async fn create(
         .on_field("block_tree")?;
     let template = validate_template(body.template.as_deref()).on_field("template")?;
     if let Some(mid) = body.featured_media {
-        ensure_media_exists(&state, mid)
+        ensure_media_exists(state, mid)
             .await
             .on_field("featured_media")?;
     }
@@ -101,13 +99,13 @@ pub async fn create(
     let taxonomy_guard = state.taxonomy_lock.lock().await;
 
     // Validate the parent (no self on create; a fresh page has no id yet) and compute the path.
-    let parent_path = resolve_parent_path(&state, None, body.parent)
+    let parent_path = resolve_parent_path(state, None, body.parent)
         .await
         .on_field("parent")?;
     let path = join_page_path(parent_path.as_deref(), &slug);
     // A ROOT page must not occupy a reserved URL base (`page`/`feed`).
     content_ops::ensure_unreserved_root(&path).on_field("slug")?;
-    if content_ops::is_taken(&state, &path, &[]).await? {
+    if content_ops::is_taken(state, &path, &[]).await? {
         return Err(
             AdminError::Conflict(format!("the path {path:?} is already in use")).on_field("slug"),
         );
@@ -115,7 +113,7 @@ pub async fn create(
     // The reverse archive-path guard (see `save`): a new page must not land on a
     // live term's archive path — the same collision the term side 409s in the
     // other creation order.
-    if term_ops::all_term_archive_paths(&state)
+    if term_ops::all_term_archive_paths(state)
         .await?
         .contains(&path)
     {
@@ -126,7 +124,7 @@ pub async fn create(
     }
     // Nor may it be the source of an administrator's redirect (an automatic one is retired
     // below, once the page exists).
-    content_ops::ensure_no_manual_redirect_at(&state, &path)
+    content_ops::ensure_no_manual_redirect_at(state, &path)
         .await
         .on_field("slug")?;
 
@@ -156,7 +154,7 @@ pub async fn create(
         .link(&author_edge(id), who.id, FieldMap::new())
         .await
     {
-        rollback(&state, id).await;
+        rollback(state, id).await;
         return Err(e.into());
     }
     // Link the parent (rollback on failure).
@@ -166,7 +164,7 @@ pub async fn create(
             .link(&parent_edge(id), ObjectId(pid), FieldMap::new())
             .await
     {
-        rollback(&state, id).await;
+        rollback(state, id).await;
         return Err(e.into());
     }
     // Attach the featured image if chosen (rollback on failure).
@@ -176,13 +174,13 @@ pub async fn create(
             .link(&featured_edge(id), ObjectId(mid), FieldMap::new())
             .await
     {
-        rollback(&state, id).await;
+        rollback(state, id).await;
         return Err(e.into());
     }
 
     // Shadow-guard: a live page now occupies this path → drop any stale automatic 301 FROM it.
-    content_ops::retire_redirects_at(&state, &path).await?;
-    publish_date::sync_schedule(&state, PAGE_TYPE, id, &publish).await?;
+    content_ops::retire_redirects_at(state, &path).await?;
+    publish_date::sync_schedule(state, PAGE_TYPE, id, &publish).await?;
 
     // Release every lock BEFORE the auto-add hook — it takes `menu_lock` itself, never
     // nested under any of them. A newly-published top-level page joins every auto-add menu.
@@ -190,17 +188,17 @@ pub async fn create(
     drop(redirect_guard);
     drop(hierarchy_guard);
     if published && is_top_level {
-        super::super::menus::auto_add_top_level_page(&state, id.0, &title).await;
+        super::super::menus::auto_add_top_level_page(state, id.0, &title).await;
     }
 
-    Ok(Json(CreateResponse {
+    Ok(CreateResponse {
         id: id.0,
         slug,
         created_at: now,
         path,
         status: status.as_str().to_owned(),
-        publish: PublishDateDto::new(&state, publish.published_at),
-    }))
+        publish: PublishDateDto::new(state, publish.published_at),
+    })
 }
 
 /// Delete a just-created page after a follow-up link failed, to avoid leaving an orphan.

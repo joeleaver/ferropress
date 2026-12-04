@@ -44,7 +44,9 @@
 //! row without it (every row from before that API) reads as an automatic one,
 //! recorded when content moved (`ferropress_core::redirects::RedirectOrigin`); a
 //! remote server needs `manual: Bool` added to its `Redirect` type before this build
-//! connects. A `Comment` attaches to EITHER a
+//! connects. `ApiToken` (per-user bearer credentials, `ferropress_core::api_tokens`)
+//! is a whole new type added the same additive way: a remote server needs it added
+//! before this build connects. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -295,6 +297,16 @@ type Widget {
     meta: Json
 }
 
+type ApiToken {
+    token_digest: String @unique
+    name: String
+    hint: String
+    created_at: DateTime @indexed
+    last_used_at: DateTime
+
+    user: User @on_delete(cascade)
+}
+
 type FeedHeartbeat {
     feed: String @unique
     beat: u64
@@ -332,9 +344,10 @@ mod tests {
         assert!(schema.get_type("Comment").is_some());
         assert!(schema.get_type("User").is_some());
         assert!(schema.get_type(FEED_HEARTBEAT_TYPE).is_some());
-        // 14 content types plus the feed heartbeat; single-site (no tenancy
-        // types).
-        assert_eq!(schema.types.len(), 15);
+        assert!(schema.get_type("ApiToken").is_some());
+        // 14 content types, the API tokens and the feed heartbeat; single-site (no
+        // tenancy types).
+        assert_eq!(schema.types.len(), 16);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

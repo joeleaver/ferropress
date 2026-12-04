@@ -1,23 +1,24 @@
 # ferropress-admin — the admin/editor SPA: a rinch WASM app (login → post list →
 # rich-text editor) that calls the rinch-free admin API in `ferropress-http`.
 #
-# EXCLUDED from the root workspace (see the root Cargo.toml), exactly like
+# EXCLUDED from the root workspace (see the root Cargo.toml), like
 # `ferropress-islands`: a wasm32-only `cdylib` depending on `rinch-web`
 # (browser/web_sys only), so the host `cargo check --workspace` cannot build it. It
-# carries its OWN Cargo.lock and declares its deps directly. rinch is an UPSTREAM
-# (CLAUDE.local.md): pinned by exact git rev, never a path dep.
+# belongs to the admin wasm workspace (`crates/Cargo.toml`) and declares its deps
+# directly. rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev, never
+# a path dep.
 #
 # The BlockTree ⇄ editor `DocNode` conversion lives in `ferropress-editor-bridge`
-# (a path dep — our own crate), which pins `rinch-editor-core` at the SAME rev as
-# below so the `DocNode` type is identical across the bridge and this SPA.
+# (a path dep — our own crate, and a member of the host workspace, which the server
+# uses too). Its `rinch-editor-core` is pinned in the root [workspace.dependencies]
+# at the SAME rev as below, so the `DocNode` type is identical across the bridge and
+# this SPA (`xtask dep-graph` checks every lockfile agrees on the rinch rev).
 #
 # Build with `cargo xtask build-admin` (wasm32 + wasm-bindgen into `dist/`); the
 # server serves `dist/` at `/_fp/admin` and the SPA shell at `/admin`.
-# Its own workspace root (own Cargo.lock): without this, cargo resolves the
-# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
-# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
-# refuses to build. The root manifest's `exclude` list is kept as well.
-[workspace]
+# A member of the admin wasm workspace (`crates/Cargo.toml`), which owns its
+# Cargo.lock and target dir; see there for why that workspace is rooted at
+# `crates/`. The host workspace (the root Cargo.toml) excludes it.
 
 [package]
 name = "ferropress-admin"
@@ -34,10 +35,10 @@ crate-type = ["cdylib"]
 # rinch — UPSTREAM, pinned git rev (MUST match ferropress-editor-bridge).
 # default-features=false drops the desktop/wgpu stack; the web DOM backend is
 # rinch-web, which re-exports the editor (Editor / EditorHandle / create_editor).
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", default-features = false, features = ["components", "theme"] }
-rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["theme"] }
-rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29" }
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["serde"] }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", default-features = false, features = ["components", "theme"] }
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["theme"] }
+rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e" }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["serde"] }
 
 # The BlockTree ⇄ DocNode bridge (our own crate; path is fine — the no-path rule is
 # only for the rinch/rhypedb/jkbase upstreams).
@@ -99,9 +100,5 @@ gloo-timers = { version = "0.3", features = ["futures"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Smaller, faster wasm in dev (mirrors the islands / rinch web examples).
-[profile.dev]
-opt-level = 1
-
-[profile.dev.package."*"]
-opt-level = 2
+# Build profiles live at the workspace root (`crates/Cargo.toml`): cargo ignores a
+# member's own.

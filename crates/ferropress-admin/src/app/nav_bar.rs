@@ -11,22 +11,20 @@ use rinch::prelude::*;
 use rinch::reactive::{Effect, untracked};
 use wasm_bindgen_futures::spawn_local;
 
-use ferropress_form_view::FormValues;
-use ferropress_render_form::{FormSchema, SettingRefs};
-
 use super::comments::CommentsScreen;
 use super::media_library::MediaScreen;
 use super::nav::{self, NavTarget, Route};
+use super::plugins::PluginsScreen;
 use super::profile::ProfileScreen;
 use super::redirects::RedirectsScreen;
+use super::settings::SettingsScreen;
 use super::terms_list::open_terms_view;
 use super::users::UsersScreen;
 use super::widgets::WidgetsScreen;
 use super::{
-    AuthCtx, EntityKind, Load, MenuCtx, SettingsTarget, TermsCtx, TermsViewCtx, View, api,
-    avatar_initial, before_leaving_editor, display_name, is_editor_plus, menu_editor_may_leave,
-    open_menus, open_pages_list, open_plugins, open_posts_list, open_settings,
-    term_editor_may_leave,
+    AuthCtx, EntityKind, Load, MenuCtx, TermsCtx, TermsViewCtx, View, api, avatar_initial,
+    before_leaving_editor, display_name, is_editor_plus, menu_editor_may_leave, open_menus,
+    open_pages_list, open_posts_list, term_editor_may_leave,
 };
 use crate::api::{PostSummary, UserDto};
 
@@ -54,13 +52,8 @@ pub(super) struct NavCtx {
     pub(super) users: UsersScreen,
     pub(super) redirects: RedirectsScreen,
     pub(super) profile: ProfileScreen,
-    pub(super) plugins_list: Signal<Vec<api::PluginDescriptor>>,
-    pub(super) plugins_state: Signal<Load>,
-    pub(super) settings_load: Signal<Load>,
-    pub(super) settings_schema: Signal<Option<FormSchema>>,
-    pub(super) settings_values: Signal<Option<FormValues>>,
-    pub(super) settings_refs: Signal<SettingRefs>,
-    pub(super) settings_target: Signal<SettingsTarget>,
+    pub(super) plugins: PluginsScreen,
+    pub(super) settings: SettingsScreen,
 }
 
 /// Run the showing view's leave guard. `false` means the user chose to stay.
@@ -129,23 +122,9 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Comments => ctx.comments.open(),
         NavTarget::Users => ctx.users.open(),
         NavTarget::Redirects => ctx.redirects.open(),
-        NavTarget::Plugins => open_plugins(
-            ctx.plugins_list,
-            ctx.plugins_state,
-            ctx.notice,
-            ctx.view,
-            ctx.auth,
-        ),
-        NavTarget::Settings => open_settings(
-            ctx.settings_load,
-            ctx.settings_schema,
-            ctx.settings_values,
-            ctx.settings_refs,
-            ctx.settings_target,
-            ctx.notice,
-            ctx.view,
-            ctx.auth,
-        ),
+        NavTarget::Plugins => ctx.plugins.open(),
+        NavTarget::Settings => ctx.settings.open_site(),
+        NavTarget::Appearance => ctx.settings.open_appearance(),
     }
 }
 
@@ -181,7 +160,7 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
         nav::active_target(&Route {
             view: ctx.view.get(),
             kind: ctx.kind.get(),
-            settings_target: &ctx.settings_target.get(),
+            settings_target: &ctx.settings.target.get(),
             active_taxonomy: &ctx.terms_view.active_taxonomy.get(),
             edit_taxonomy: &ctx.terms_view.edit_taxonomy.get(),
         })

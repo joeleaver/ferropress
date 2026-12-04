@@ -11,8 +11,9 @@
 //! current role; see `session`) and yields the caller; handlers then gate on a
 //! [`Capability`].
 //!
-//! The API speaks Ferropress's OWN `BlockTree` JSON — it has NO rinch dependency.
-//! The `BlockTree ⇄ rinch DocNode` conversion lives client-side in the wasm SPA.
+//! The API speaks Ferropress's OWN `BlockTree` JSON. The `BlockTree ⇄ rinch DocNode`
+//! conversion the editor needs lives client-side in the wasm SPA. (This crate uses
+//! the same conversion, `ferropress-editor-bridge`, only for MCP's Markdown.)
 
 use std::sync::Arc;
 
@@ -34,11 +35,11 @@ use ferropress_core::value::{FieldMap, ObjectId};
 
 use crate::AppState;
 
+pub mod api_tokens;
 pub mod auth;
 pub mod comments;
 mod content_ops;
 pub mod media;
-pub mod media_library;
 mod media_usage;
 pub mod menus;
 pub mod pages;
@@ -53,11 +54,12 @@ mod setting_refs;
 mod setting_store;
 pub mod settings;
 pub mod terms;
+pub mod theme_settings;
 pub mod users;
 pub mod widgets;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Admin-side configuration carried on [`AppState`]. Its presence is what *enables*
 /// the admin routes; when `None`, none of `/admin*` is mounted (a public-only
@@ -249,7 +251,7 @@ impl IntoResponse for AdminError {
 impl AdminError {
     /// The HTTP status and client-safe message (an internal cause is logged here and
     /// never serialized).
-    fn status_and_message(self) -> (StatusCode, String) {
+    pub(crate) fn status_and_message(self) -> (StatusCode, String) {
         match self {
             AdminError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AdminError::Unauthorized => (StatusCode::UNAUTHORIZED, "not signed in".to_owned()),
@@ -302,6 +304,15 @@ pub fn api_routes() -> Router<AppState> {
         // Your own profile (any role): display name, and password (needs the current one).
         .route("/admin/api/profile", put(profile::update))
         .route("/admin/api/profile/password", put(profile::change_password))
+        // Your API tokens (bearer credentials for MCP clients): any role, own tokens only.
+        .route(
+            "/admin/api/profile/tokens",
+            get(api_tokens::list).post(api_tokens::create),
+        )
+        .route(
+            "/admin/api/profile/tokens/{id}",
+            axum::routing::delete(api_tokens::revoke),
+        )
         // Users (WP's Users screen): all `ManageUsers` (Administrator).
         .route("/admin/api/users", get(users::list).post(users::create))
         .route(
@@ -373,6 +384,16 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/plugins/{id}/settings",
             get(plugins::get).put(plugins::put),
         )
+        // Theme options: the active theme's (the Appearance screen), or any registered
+        // theme's by id.
+        .route(
+            "/admin/api/appearance/settings",
+            get(theme_settings::get_active).put(theme_settings::put_active),
+        )
+        .route(
+            "/admin/api/themes/{id}/settings",
+            get(theme_settings::get).put(theme_settings::put),
+        )
         // WordPress-style draft preview: render a (possibly unpublished) post through
         // the REAL public theme, uncached, in a new tab. Under `/admin` so the session
         // cookie (Path=/admin) is sent; returns HTML (not JSON). See [`preview`].
@@ -383,18 +404,16 @@ pub fn api_routes() -> Router<AppState> {
         // default 2 MiB body limit would reject a real image, so this route carries
         // its own limit sized to the handler's per-file cap plus multipart-framing
         // headroom (harmless on the bodyless GET). One item: details + usage, alt
-        // edit, delete (refused while in use) — see [`media_library`].
+        // edit, delete (refused while in use) — see [`media`].
         .route(
             "/admin/api/media",
-            get(media_library::list)
+            get(media::list)
                 .post(media::upload)
                 .layer(DefaultBodyLimit::max(media::MAX_UPLOAD_BYTES + (1 << 20))),
         )
         .route(
             "/admin/api/media/{id}",
-            get(media_library::get)
-                .put(media_library::update)
-                .delete(media_library::delete),
+            get(media::get).put(media::update).delete(media::delete),
         )
         // Widgets: the composite cold-session GET + the split write contract (per-
         // widget create/update/delete, one whole-board order PUT). Gated on

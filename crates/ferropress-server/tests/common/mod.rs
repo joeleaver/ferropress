@@ -22,6 +22,8 @@ pub fn run_cli(work: &Path, subcommand: &str, args: &[&str]) -> ExitStatus {
         .arg(work.join("db"))
         .args(args)
         .env_remove("FERROPRESS_STORE")
+        .env_remove("FERROPRESS_THEMES_DIR")
+        .env_remove("FERROPRESS_THEME_DEV")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -121,6 +123,28 @@ impl Server {
         let body = response.body_mut().read_to_string().expect("read the body");
         (response.status().as_u16(), body)
     }
+
+    /// Send `body` as JSON with `method` to `path` with the session `cookie`; the status.
+    pub fn send_json(
+        &self,
+        method: &str,
+        path: &str,
+        cookie: &str,
+        body: &serde_json::Value,
+    ) -> u16 {
+        let request = ureq::http::Request::builder()
+            .method(method)
+            .uri(self.url(path))
+            .header("Cookie", cookie)
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
+            .expect("a well-formed request");
+        Self::agent()
+            .run(request)
+            .unwrap_or_else(|e| panic!("{method} {path}: {e}"))
+            .status()
+            .as_u16()
+    }
 }
 
 impl Drop for Server {
@@ -164,6 +188,8 @@ fn serve_command(work: &Path, addr: SocketAddr, env: &[(&str, &str)]) -> Command
             "00112233445566778899aabbccddeeff",
         )
         .env_remove("FERROPRESS_STORE")
+        .env_remove("FERROPRESS_THEMES_DIR")
+        .env_remove("FERROPRESS_THEME_DEV")
         .env_remove("FERROPRESS_BOOTSTRAP_ADMIN_USER")
         .env_remove("FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD")
         .envs(env.iter().copied());
@@ -175,4 +201,26 @@ fn free_addr() -> SocketAddr {
     TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .expect("reserve a loopback port")
+}
+
+/// Copy the bundled example theme into `<work>/themes/minimal` (the default themes dir,
+/// relative to the server's working directory) and return the copy's path.
+pub fn install_example_theme(work: &Path) -> std::path::PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal");
+    let to = work.join("themes/minimal");
+    copy_dir(&from, &to);
+    to
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("create the theme dir");
+    for entry in std::fs::read_dir(from).expect("read the example theme") {
+        let entry = entry.expect("a dir entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("a file type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy a theme file");
+        }
+    }
 }

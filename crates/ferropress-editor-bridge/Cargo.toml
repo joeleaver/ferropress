@@ -1,50 +1,60 @@
-# ferropress-editor-bridge — the BlockTree ⇄ rinch `DocNode` converter.
+# ferropress-editor-bridge — the BlockTree ⇄ rinch `DocNode` converter, and Markdown
+# in the editor's dialect.
 #
 # The admin SPA edits content in rinch's rich-text editor, whose durable wire shape
 # is `rinch_editor_core::serialize::DocNode`. Ferropress persists content as its OWN
-# `BlockTree` JSON. This crate is the seam between the two, in both directions.
+# `BlockTree` JSON. This crate is the seam between the two, in both directions. With
+# the `markdown` feature it also reads and writes Markdown through the same seam
+# (rinch-editor-core's Markdown I/O), which is how MCP agents read and write bodies:
+# one dialect for the editor and for agents.
 #
-# It is EXCLUDED from the root workspace (see the root Cargo.toml) for one reason:
-# it git-deps `rinch-editor-core`, which the dep-graph lint forbids in any workspace
-# member. `rinch-editor-core` is wasm-clean AND host-buildable (no rinch-dom / winit
-# / web_sys / parley / automerge), so this crate compiles for BOTH the wasm admin
-# bundle AND the host — which is exactly what lets the round-trip fidelity tests run
-# on the host (`cargo test --manifest-path crates/ferropress-editor-bridge/Cargo.toml`).
-# It therefore carries its OWN Cargo.lock and declares its deps directly.
+# A member of the root (host) workspace: the server uses it for MCP's Markdown, and
+# `rinch-editor-core` is pure Rust and wasm-clean (no rinch-dom / winit / web_sys /
+# parley / automerge). The admin SPA's wasm workspace (`crates/Cargo.toml`) path-deps
+# this crate and lists it in its `exclude`, as it does ferropress-core, so the crate
+# stays wasm-clean; the admin doesn't enable `markdown`.
 #
-# rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev, never a path dep.
-# The rev MUST match `crates/ferropress-admin` so the `DocNode` type is one and the
-# same across the bridge and the SPA that hands its output to `Schema::node_from_doc`.
-# Its own workspace root (own Cargo.lock): without this, cargo resolves the
-# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
-# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
-# refuses to build. The root manifest's `exclude` list is kept as well.
-[workspace]
-
+# rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev in the root
+# [workspace.dependencies], never a path dep. That rev MUST match
+# `crates/ferropress-admin` so the `DocNode` type is one and the same across the
+# bridge and the SPA that hands its output to `Schema::node_from_doc`.
 [package]
 name = "ferropress-editor-bridge"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
-description = "BlockTree ⇄ rinch editor DocNode conversion for the Ferropress admin SPA (host-testable)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "BlockTree ⇄ rinch editor DocNode conversion, and Markdown in the editor's dialect (host- and wasm-buildable)."
 publish = false
 
+[lints]
+workspace = true
+
+[features]
+default = []
+# Markdown in and out (`markdown` module), for the server's MCP endpoint.
+markdown = ["rinch-editor-core/markdown"]
+
 [dependencies]
-# First-party — our own crate (a path dep to a sibling is fine; the no-path rule is
-# only for the rinch/rhypedb/jkbase UPSTREAMS).
-ferropress-core = { path = "../ferropress-core" }
-
-# rinch-editor-core — UPSTREAM, pinned git rev. Feature `serde` gives the durable
-# `DocNode` wire type + `Schema::node_from_doc` / `Node::to_doc`.
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["serde"] }
-
-serde_json = "1"
+ferropress-core = { workspace = true }
+rinch-editor-core = { workspace = true }
+# `float_roundtrip`: a float in an embed's or plugin block's JSON reads back as the
+# value its digits name, so the fence the bridge writes reads back as the same
+# block (without it serde_json may land one step off, e.g. on `1.5e-300`).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 # Block uids for content built on the save path (the editor's DocNode carries none).
 # On wasm the `js` feature routes getrandom to the browser crypto API; on the host
 # the OS backend is used and `js` is inert.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-uuid = { version = "1", features = ["v4", "js"] }
+uuid = { workspace = true, features = ["js"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-uuid = { version = "1", features = ["v4"] }
+uuid = { workspace = true }
+
+[dev-dependencies]
+cap = { workspace = true }
+
+[[test]]
+name = "markdown_cost"
+required-features = ["markdown"]

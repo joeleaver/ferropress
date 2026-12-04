@@ -25,6 +25,8 @@ database engine, all in-process.
 - **Extensibility:** plugins run in an embedded, capability-sandboxed WebAssembly runtime —
   deny-by-default, with structural capabilities.
 - **Portable by construction:** the core carries no hosting-vendor lock-in; self-hostable as a single binary.
+- **Agents welcome:** every site serves MCP at `/mcp`, so an AI agent holding one of your API tokens
+  can do what you can do in the admin, with your role. See [docs/mcp.md](docs/mcp.md).
 
 ## Install
 
@@ -32,6 +34,12 @@ Each release ships a prebuilt archive for x86_64 Linux. It contains the server
 binary, the browser bundles and the reference plugins, so you don't compile
 anything. [docs/releases.md](docs/releases.md) covers the archive's layout, how
 to verify a download, a Dockerfile and how a release is cut.
+
+## Themes
+
+A theme is a folder of templates, a `theme.toml` and its static assets, with no build
+step. [docs/themes.md](docs/themes.md) covers the layout, every template variable, assets
+and hot reload, and points to a complete example theme.
 
 ## License
 

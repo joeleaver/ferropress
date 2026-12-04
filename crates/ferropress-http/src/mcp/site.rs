@@ -1,0 +1,64 @@
+//! Site tools: who you are, and the site settings. The settings tools call
+//! [`crate::admin::settings::service`], the code the admin's Settings screen runs, as
+//! the token's user (`ManageSettings`: Administrators).
+
+use axum::http::request::Parts;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::schemars::{self, JsonSchema};
+use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
+use serde::Deserialize;
+
+use crate::admin::settings::service;
+
+use super::FerropressMcp;
+use super::reply::{caller, reply};
+
+/// `update_settings` arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct UpdateSettings {
+    /// The settings to change, `key -> value`, using the keys and types get_settings'
+    /// `schema` lists. Keys you leave out are unchanged; unknown keys are ignored.
+    pub values: serde_json::Map<String, serde_json::Value>,
+}
+
+#[tool_router(router = site_router, vis = "pub(super)")]
+impl FerropressMcp {
+    #[tool(
+        description = "Who this token acts as (id, username, display name, role) and the site's time zone, which every publish date is in.",
+        annotations(read_only_hint = true)
+    )]
+    async fn whoami(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(Ok::<_, crate::admin::AdminError>(
+            crate::admin::auth::whoami(&self.state, who),
+        ))
+    }
+
+    #[tool(
+        description = "Get the site settings: `values` (key -> value), the `schema` that describes each key (label, type, choices), and `refs` (the pages and other items values point at).",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_settings(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::get(&self.state, &who).await)
+    }
+
+    #[tool(
+        description = "Change site settings: give only the keys to change. Each value is checked against the schema; answers the settings as saved."
+    )]
+    async fn update_settings(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(UpdateSettings { values }): Parameters<UpdateSettings>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::put(&self.state, &who, &values).await)
+    }
+}

@@ -10,9 +10,10 @@
 //!         `ferropress-store-remote` (client/wire) and `ferropress-schema-sdl`
 //!         (schema). Any other crate, or any other rhypedb crate on one of
 //!         these, is a violation.
-//!       * No *workspace member* may depend on rinch (rinch is consumed only by
-//!         the EXCLUDED `ferropress-islands` wasm crate, which the workspace
-//!         metadata never sees).
+//!       * rinch crates are chosen on merit, like any upstream, by any crate but
+//!         `ferropress-core`; they must all be one git rev, which every tracked
+//!         `Cargo.lock` is checked for ([`rinch_rev_lint`]), since the workspace and
+//!         the excluded wasm crates lock separately.
 //!       * jkbase must never appear in the graph at all.
 //!   * `wasm-bindgen-version-lint` — fail unless every tracked `Cargo.lock` locks the same
 //!     `wasm-bindgen` and every CI `wasm-bindgen@<version>` CLI pin is that version.
@@ -25,6 +26,10 @@
 //!   * `dist [--out DIR]` — build all of the above plus the release server binary
 //!     and pack the release archive + checksums (default `target/dist/`). See
 //!     [`release`] and `docs/releases.md`.
+//!   * `dist-repro-check [--out DIR]` — run `dist` here and in a copy of the checkout
+//!     at another path, with another `CARGO_HOME`, toolchain path, `HOME` and target
+//!     dir, and fail unless the two archives are byte-identical; `--out` keeps the
+//!     first build's archive (only if they are). See [`dist_repro`].
 //!   * `release-version-check <tag>` — the release workflow's guard: the tag must be
 //!     `v<semver>` and name the `ferropress-server` version.
 //!   * `theme-contract-check [DIR]` — run ferropress-serve's GENERIC external-theme contract
@@ -48,6 +53,7 @@
 //! cargo run --manifest-path xtask/Cargo.toml -- build-admin
 //! cargo run --manifest-path xtask/Cargo.toml -- build-plugins
 //! cargo run --manifest-path xtask/Cargo.toml -- dist
+//! cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check
 //! cargo run --manifest-path xtask/Cargo.toml -- theme-contract-check
 //! cargo run --manifest-path xtask/Cargo.toml -- no-consumer-names-lint
 //! cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server
@@ -57,9 +63,18 @@
 //! the *declared* dependencies of each workspace member without resolving or
 //! fetching the (git) upstreams it is auditing.
 
+mod cargo_env;
 mod cargo_meta;
+mod compiler_cache;
+mod dist_repro;
+#[cfg(test)]
+mod nested_workspace_guard;
+mod path_remap;
 mod release;
 mod rhypedb_server;
+mod rinch_rev_lint;
+mod source_tree;
+mod toolchain;
 mod wasm_bindgen_lint;
 mod wasm_build;
 
@@ -105,6 +120,47 @@ struct Package {
 #[derive(Deserialize)]
 struct Dependency {
     name: String,
+    /// `None` for a normal dependency, else `"dev"` or `"build"`.
+    kind: Option<String>,
+}
+
+/// Whether a dependency name is an upstream that `ferropress-core` must not carry.
+fn is_upstream(dep: &str) -> bool {
+    dep.starts_with("rhypedb")
+        || dep == "rinch"
+        || dep.starts_with("rinch-")
+        || dep.starts_with("jkbase")
+}
+
+/// Upstreams `ferropress-core` reaches through the workspace crates it builds with
+/// (normal and build dependencies, transitively), each with the crate that brings it.
+/// Its own direct dependencies are checked in [`dep_graph_lint`]; third-party crates
+/// can't name these git upstreams, and the zero-upstream CI leg builds core alone.
+fn core_reaches_upstream(packages: &[Package]) -> Vec<(String, String)> {
+    let by_name: std::collections::BTreeMap<&str, &Package> =
+        packages.iter().map(|p| (p.name.as_str(), p)).collect();
+    let mut seen = std::collections::BTreeSet::from(["ferropress-core"]);
+    let mut stack = vec!["ferropress-core"];
+    let mut found = Vec::new();
+    while let Some(name) = stack.pop() {
+        let Some(pkg) = by_name.get(name) else {
+            continue;
+        };
+        for dep in pkg
+            .dependencies
+            .iter()
+            .filter(|d| d.kind.as_deref() != Some("dev"))
+        {
+            let d = dep.name.as_str();
+            if name != "ferropress-core" && is_upstream(d) {
+                found.push((name.to_owned(), d.to_owned()));
+            }
+            if by_name.contains_key(d) && seen.insert(d) {
+                stack.push(d);
+            }
+        }
+    }
+    found
 }
 
 fn main() -> Result<()> {
@@ -116,6 +172,7 @@ fn main() -> Result<()> {
         Some("build-admin") => wasm_build::build_admin(),
         Some("build-plugins") => wasm_build::build_plugins(),
         Some("dist") => release::dist(&args.collect::<Vec<_>>()),
+        Some("dist-repro-check") => dist_repro::dist_repro_check(&args.collect::<Vec<_>>()),
         Some("release-version-check") => release::version_check(args.next()),
         Some("theme-contract-check") => run_theme_contract_check(args.next()),
         Some("no-consumer-names-lint") => no_consumer_names_lint(),
@@ -123,7 +180,7 @@ fn main() -> Result<()> {
         Some("rhypedb-server") => rhypedb_server::install(),
         Some(other) => bail!(
             "unknown xtask subcommand {other:?} (expected `dep-graph`, `build-islands`, \
-             `build-admin`, `build-plugins`, `dist`, `release-version-check`, \
+             `build-admin`, `build-plugins`, `dist`, `dist-repro-check`, `release-version-check`, \
              `theme-contract-check`, `no-consumer-names-lint`, `wasm-bindgen-version-lint` or \
              `rhypedb-server`)"
         ),
@@ -189,10 +246,9 @@ fn dep_graph_lint() -> Result<()> {
                     pkg.name
                 ));
             }
-            if is_rinch {
+            if pkg.name == "ferropress-core" && is_rinch {
                 violations.push(format!(
-                    "`{}` depends on rinch (`{d}`): rinch is deferred — no crate may depend on it yet",
-                    pkg.name
+                    "`ferropress-core` depends on rinch (`{d}`): the core must carry no upstream"
                 ));
             }
             if pkg.name == "ferropress-core" && is_rhypedb {
@@ -209,9 +265,15 @@ fn dep_graph_lint() -> Result<()> {
         }
     }
 
+    for (through, d) in core_reaches_upstream(&meta.packages) {
+        violations.push(format!(
+            "`ferropress-core` reaches `{d}` through `{through}`: the core must carry no upstream"
+        ));
+    }
+
     if violations.is_empty() {
         println!("dep-graph lint: OK ({audited} ferropress crates audited)");
-        Ok(())
+        rinch_rev_lint::run(&repo_root()?)
     } else {
         for v in &violations {
             eprintln!("  ✗ {v}");
@@ -366,7 +428,45 @@ fn no_consumer_names_lint() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{banned_mentions, rhypedb_edge_allowed};
+    use super::{
+        Dependency, Package, banned_mentions, core_reaches_upstream, rhypedb_edge_allowed,
+    };
+
+    fn package(name: &str, deps: &[(&str, Option<&str>)]) -> Package {
+        Package {
+            name: name.to_owned(),
+            dependencies: deps
+                .iter()
+                .map(|(d, kind)| Dependency {
+                    name: (*d).to_owned(),
+                    kind: kind.map(str::to_owned),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn core_reaching_an_upstream_through_a_workspace_crate_is_caught() {
+        let packages = [
+            package(
+                "ferropress-core",
+                &[("serde", None), ("ferropress-a", None)],
+            ),
+            package("ferropress-a", &[("ferropress-b", Some("build"))]),
+            package("ferropress-b", &[("rinch-core", None)]),
+            package("ferropress-c", &[("rhypedb-engine", None)]),
+        ];
+        assert_eq!(
+            core_reaches_upstream(&packages),
+            [("ferropress-b".to_owned(), "rinch-core".to_owned())]
+        );
+        // A dev-dependency doesn't ship with core.
+        let packages = [
+            package("ferropress-core", &[("ferropress-a", Some("dev"))]),
+            package("ferropress-a", &[("rinch-core", None)]),
+        ];
+        assert!(core_reaches_upstream(&packages).is_empty());
+    }
 
     #[test]
     fn consumer_names_are_caught_case_insensitively() {

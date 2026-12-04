@@ -1,0 +1,51 @@
+/* The example theme's stylesheet, served from /_fp/theme/minimal/<version>/css/site.css.
+   Relative URLs resolve inside the same version folder, so ../img/mark.svg below always
+   matches this stylesheet's version. */
+:root {
+  --ink: #1d2327;
+  --paper: #f4efe6;
+  --accent: #1f4e5f;
+  --muted: #5d6b73;
+  --rule: #d9d1c3;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.6; }
+a { color: var(--accent); }
+.site-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem;
+  padding: 1.25rem clamp(1rem, 4vw, 3rem);
+  border-bottom: 3px double var(--rule);
+}
+.brand { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 1.35rem; font-weight: 700; text-decoration: none; color: var(--ink); }
+.brand img { max-height: 2.5rem; }
+.tagline { margin: 0; color: var(--muted); font-style: italic; }
+.site-head nav { margin-left: auto; }
+nav ul { list-style: none; display: flex; gap: 1rem; margin: 0; padding: 0; }
+nav ul ul { display: none; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration: none; }
+.layout { display: grid; gap: 3rem; max-width: 70rem; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 3rem); }
+@media (min-width: 60rem) { .layout:has(.sidebar) { grid-template-columns: minmax(0, 1fr) 16rem; } }
+main { min-width: 0; max-width: 42rem; }
+.entry--wide { max-width: none; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5rem; }
+.kicker, .meta { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0; }
+.kicker { text-transform: uppercase; letter-spacing: 0.12em; }
+.terms { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0; }
+.term { font: 0.8rem/1 ui-sans-serif, system-ui, sans-serif; padding: 0.3rem 0.55rem; border: 1px solid var(--rule); border-radius: 999px; text-decoration: none; }
+.featured, .thumb { max-width: 100%; height: auto; border-radius: 4px; }
+.posts { list-style: none; padding: 0; margin: 0; }
+.posts > li { padding: 1.25rem 0; border-bottom: 1px solid var(--rule); }
+.posts h2 { margin: 0; font-size: 1.4rem; }
+.pager { display: flex; justify-content: space-between; gap: 1rem; padding: 1.5rem 0; color: var(--muted); }
+.sidebar .widget { padding-left: 1rem; border-left: 3px solid var(--rule); margin-bottom: 2rem; }
+.sidebar h2 { font-size: 1rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.preview { margin: 0; padding: 0.5rem 1rem; background: #ffe9a8; text-align: center; }
+.site-foot {
+  display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  padding: 1.5rem clamp(1rem, 4vw, 3rem); border-top: 3px double var(--rule); color: var(--muted);
+  /* A relative URL into this theme's own assets. */
+  background: url(../img/mark.svg) no-repeat right 1rem center / 1.25rem;
+}

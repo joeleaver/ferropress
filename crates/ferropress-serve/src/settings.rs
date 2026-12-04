@@ -98,6 +98,30 @@ pub async fn load_site_settings(store: &Arc<dyn RhypeStore>) -> Result<SiteSetti
     Ok(settings)
 }
 
+/// Every stored theme option: the `theme.<theme id>.<key>` `Setting` rows, full key → parsed
+/// value, for every theme (each theme keeps its own values across theme switches). Validation
+/// against the theme's declaration happens when the values are resolved for a render
+/// ([`crate::themes::settings::ThemeSettings::resolve`]), since the declaration can change
+/// under a stored value. A value that fails to parse as JSON is skipped. One scan of the tiny
+/// `Setting` table.
+pub async fn load_theme_values(store: &Arc<dyn RhypeStore>) -> Result<Map<String, JsonValue>> {
+    let mut out = Map::new();
+    for obj in store.scan(&TypeName::from(SETTING_TYPE)).await? {
+        let (Some(Value::String(key)), Some(Value::String(raw))) =
+            (obj.get("key"), obj.get("value"))
+        else {
+            continue;
+        };
+        if !key.starts_with("theme.") {
+            continue;
+        }
+        if let Ok(parsed) = serde_json::from_str::<JsonValue>(raw) {
+            out.insert(key.clone(), parsed);
+        }
+    }
+    Ok(out)
+}
+
 /// Resolve a `Media` object id to its public `/media/{uuid}` URL, or `None` if the
 /// media is missing or lacks a uuid-shaped token. Mirrors the serve layer's
 /// `featured_image_url`, but keyed by a raw id (a settings value) rather than a

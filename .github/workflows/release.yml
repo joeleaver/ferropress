@@ -9,6 +9,11 @@
 #     from `main`;
 #   * `ci`: the whole CI workflow (lints, clippy, the test suite, the remote
 #     conformance suite, the wasm crates), called as-is, so its commands live once;
+#   * `build`: the archive is built twice, the second time in a copy of the checkout
+#     at another path with another CARGO_HOME, toolchain path, HOME and target dir
+#     (`xtask dist-repro-check`), and the two must be byte-identical; the FIRST
+#     build's archive is the one published, so the bytes released are the bytes
+#     proven reproducible;
 #   * `verify`: the archive, unpacked on a stock debian:bookworm-slim, passes its
 #     checksums, runs `ferropress-server --version`, and serves its bundles and
 #     loads its plugins.
@@ -73,7 +78,12 @@ jobs:
   # symbol version is what users need; docs/releases.md documents 2.34, and the
   # check below fails the build if that ever rises. (Not static musl: the server links
   # OpenSSL through an upstream dependency, see docs/releases.md.) No build cache:
-  # a release is built from a clean slate.
+  # a release is built from a clean slate, and its two cold builds would otherwise
+  # write caches big enough to evict ci.yml's (GitHub keeps 10 GB per repo).
+  #
+  # The Rust toolchain is the `stable` that rust-toolchain.toml names, installed by
+  # rustup on first use; the container supplies the C compiler, linker and glibc.
+  # The archive's toolchain.txt records the versions of all of them.
   build:
     needs: guards
     runs-on: ubuntu-latest
@@ -87,16 +97,22 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
-      - name: Build and package
+      # `dist-repro-check --out` builds the archive, builds it again elsewhere, and
+      # writes the first build's archive and checksums to release-assets/ only if
+      # the two are byte-identical (see docs/releases.md, "Reproducible builds").
+      - name: Build and package, twice, and compare
         run: |
           # The archive's file times: the tagged commit's time, not the build's.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
-          cargo run --manifest-path xtask/Cargo.toml -- dist --out release-assets
+          cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check --out release-assets
       - name: The binary needs no glibc newer than the documented 2.34
         run: |
-          need=$(objdump -T target/release/ferropress-server \
+          # The binary in the archive that will be published, not a build output.
+          server=$(mktemp)
+          tar -xzOf release-assets/*.tar.gz --wildcards '*/ferropress-server' > "$server"
+          need=$(objdump -T "$server" \
             | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)
           echo "newest glibc symbol version used: $need"
           if [ "$(printf '%s\n' "$need" 2.34 | sort -V | tail -1)" != 2.34 ]; then

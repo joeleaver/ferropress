@@ -1,0 +1,21 @@
+# The example theme from docs/themes.md: every template, an external stylesheet and an
+# image, nav locations and a widget area. Copy this folder to start a theme of your own.
+id = "minimal"
+name = "Minimal (example theme)"
+
+[menus]
+primary = "Primary Navigation"
+footer = "Footer Navigation"
+
+[widget_areas]
+sidebar = "Sidebar"
+
+# The theme's own options, edited under Admin → Appearance. Templates read each one as
+# `theme_settings.<key>`.
+[settings.home_full_posts]
+type = "integer"
+label = "Posts shown in full"
+help = "How many of the newest posts the first page of a listing shows in full. The rest show their excerpt."
+default = 2
+min = 0
+max = 10

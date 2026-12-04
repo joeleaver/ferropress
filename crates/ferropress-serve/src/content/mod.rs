@@ -59,6 +59,8 @@ mod build;
 mod chrome;
 mod compose;
 mod context;
+#[cfg(test)]
+mod context_doc;
 mod envelope;
 mod lookup;
 mod not_found;
@@ -177,11 +179,21 @@ pub fn strip_page_suffix(term_path: &str) -> Option<(&str, usize)> {
 pub(super) async fn resolve_archive_page(
     store: &Arc<dyn RhypeStore>,
     theme: &ThemeEngine,
+    custom: &dyn CustomBlockRenderer,
     chrome: &Chrome<'_>,
     term_id: u64,
     page: usize,
 ) -> Resolved {
-    match build_archive(store, chrome.taxonomies, chrome.settings, term_id, page).await {
+    match build_archive(
+        store,
+        custom,
+        chrome.taxonomies,
+        chrome.settings,
+        term_id,
+        page,
+    )
+    .await
+    {
         Ok(Some(archive)) => match compose_archive(theme, chrome, &archive) {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
@@ -219,7 +231,7 @@ pub async fn resolve_path(
             return front_page(store, theme, custom, chrome, page).await;
         }
         if let Some(term_id) = chrome.taxonomies.resolve_archive_path(base) {
-            return resolve_archive_page(store, theme, chrome, term_id, page).await;
+            return resolve_archive_page(store, theme, custom, chrome, term_id, page).await;
         }
     }
 
@@ -229,7 +241,7 @@ pub async fn resolve_path(
     // diverge on what "this path exists" means). A bare taxonomy key (`/category`, no chain)
     // does not resolve, so it falls through untouched to the ordinary permalink flow below.
     if let Some(term_id) = chrome.taxonomies.resolve_archive_path(term_path) {
-        return resolve_archive_page(store, theme, chrome, term_id, 1).await;
+        return resolve_archive_page(store, theme, custom, chrome, term_id, 1).await;
     }
 
     match build_page(store, custom, path).await {

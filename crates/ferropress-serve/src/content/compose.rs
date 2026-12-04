@@ -178,6 +178,7 @@ pub(super) fn post_summaries(chrome: &Chrome<'_>, rows: &[CachedHomePost]) -> Ve
             title: p.title.clone(),
             url: p.url.clone(),
             excerpt: p.excerpt.clone(),
+            body: p.body.clone(),
             dateline: p.published_at.map(|ms| {
                 datefmt::format_datetime(
                     ms,
@@ -285,6 +286,7 @@ pub(super) fn compose_front(
                 archive: None,
                 pager,
                 posts,
+                total: *total,
             };
 
             theme
@@ -387,6 +389,7 @@ pub(super) fn compose_archive(
         }),
         pager,
         posts,
+        total: archive.total,
     };
 
     theme

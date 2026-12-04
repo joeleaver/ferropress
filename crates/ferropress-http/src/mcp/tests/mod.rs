@@ -1,0 +1,116 @@
+//! MCP through the real HTTP transport: each test drives `POST /mcp` on the full
+//! router with a bearer token, as a remote client would.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+use ferropress_auth::api_token;
+use ferropress_core::api_tokens;
+use ferropress_core::store::RhypeStore;
+use ferropress_core::value::now_millis;
+
+pub(crate) use crate::admin::tests::{boot, seed_taxonomy, seed_user};
+use crate::{AppState, router};
+
+mod content;
+mod media_and_settings;
+mod posts;
+mod transport;
+mod updates;
+
+/// Seed a user with `role` and mint them a token; return the secret.
+pub(crate) async fn token_for(store: &Arc<dyn RhypeStore>, slug: &str, role: &str) -> String {
+    let user = seed_user(store, slug, "hunter2hunter2", role).await;
+    let minted = api_token::mint();
+    api_tokens::issue(
+        store.as_ref(),
+        user,
+        "test",
+        &minted.digest,
+        &minted.hint,
+        now_millis(),
+    )
+    .await
+    .expect("issue token");
+    minted.secret
+}
+
+/// POST one JSON-RPC request to `/mcp`; return the HTTP status and the JSON body.
+pub(crate) async fn rpc(
+    state: &AppState,
+    token: Option<&str>,
+    method: &str,
+    params: Value,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        // Every HTTP/1.1 client sends Host (rmcp requires it); any host is accepted.
+        .header(header::HOST, "blog.example.test")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream");
+    if let Some(token) = token {
+        builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let resp = router(state.clone())
+        .oneshot(builder.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let value = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&bytes).into_owned() }));
+    (status, value)
+}
+
+/// Call a tool; return `(is_error, structured content)`. Panics on a transport or
+/// protocol failure, which no tool test expects.
+pub(crate) async fn call(state: &AppState, token: &str, tool: &str, args: Value) -> (bool, Value) {
+    let (status, body) = rpc(
+        state,
+        Some(token),
+        "tools/call",
+        json!({ "name": tool, "arguments": args }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tool}: {body}");
+    let result = body
+        .get("result")
+        .unwrap_or_else(|| panic!("{tool}: no result in {body}"));
+    let is_error = result["isError"].as_bool().unwrap_or(false);
+    (is_error, result["structuredContent"].clone())
+}
+
+/// Call a tool that must succeed; return its answer.
+pub(crate) async fn ok(state: &AppState, token: &str, tool: &str, args: Value) -> Value {
+    let (is_error, answer) = call(state, token, tool, args).await;
+    assert!(!is_error, "{tool} failed: {answer}");
+    answer
+}
+
+/// Call a tool that must be refused; return the error kind (`forbidden`, …).
+pub(crate) async fn refused(state: &AppState, token: &str, tool: &str, args: Value) -> String {
+    let (is_error, answer) = call(state, token, tool, args).await;
+    assert!(is_error, "{tool} should have been refused: {answer}");
+    answer["error"].as_str().unwrap_or_default().to_owned()
+}
+
+/// GET a public path: status and body text.
+pub(crate) async fn public_get(state: &AppState, path: &str) -> (StatusCode, String) {
+    let resp = router(state.clone())
+        .oneshot(Request::get(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}

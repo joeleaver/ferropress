@@ -1,0 +1,185 @@
+//! The parity table against the real admin routes and the real tool list.
+
+use std::collections::BTreeSet;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use tower::ServiceExt;
+
+use super::{ADMIN_PARITY, Coverage};
+use crate::mcp::tests::boot;
+use crate::router;
+
+/// The source of `admin::api_routes`, the one place admin routes are registered.
+const ADMIN_MOD: &str = include_str!("../../admin/mod.rs");
+
+/// Every `(METHOD, path)` `api_routes` registers, read from its source: each
+/// `.route("<path>", <method>(…).<method>(…))`. Axum can't list a router's routes, so
+/// the source is the list; [`every_scanned_route_is_really_routed`] proves the reading
+/// matches what the router serves.
+fn admin_routes() -> Vec<(String, String)> {
+    let start = ADMIN_MOD
+        .find("pub fn api_routes")
+        .expect("admin::api_routes exists");
+    let end = start
+        + ADMIN_MOD[start..]
+            .find("\n}\n")
+            .expect("api_routes has a closing brace");
+    // Drop line comments, which mention routes in prose.
+    let body: String = ADMIN_MOD[start..end]
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for composed in [".merge(", ".nest(", ".nest_service(", ".route_service("] {
+        assert!(
+            !body.contains(composed),
+            "api_routes now composes routers ({composed}); teach this scanner to follow it"
+        );
+    }
+
+    let mut routes = Vec::new();
+    let mut rest = body.as_str();
+    while let Some(at) = rest.find(".route(") {
+        let args = &rest[at + ".route(".len()..];
+        let close = matching_paren(args);
+        let call = &args[..close];
+        let path = call
+            .split('"')
+            .nth(1)
+            .expect("a .route( call starts with its path literal");
+        let handlers = &call[call.find(',').expect("a .route( call has a handler")..];
+        let mut found = false;
+        for method in ["get", "post", "put", "delete", "patch"] {
+            if calls(handlers, method) {
+                routes.push((method.to_uppercase(), path.to_owned()));
+                found = true;
+            }
+        }
+        assert!(found, "no method found for {path}: {handlers}");
+        rest = &args[close..];
+    }
+    routes
+}
+
+/// Index of the `)` closing an argument list whose `(` was just before `s`.
+fn matching_paren(s: &str) -> usize {
+    let mut depth = 1;
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("unbalanced parentheses in api_routes");
+}
+
+/// Whether `expr` calls `name(` as a whole word (`get(`, `.get(`,
+/// `axum::routing::delete(`), not as part of another name.
+fn calls(expr: &str, name: &str) -> bool {
+    expr.match_indices(&format!("{name}(")).any(|(i, _)| {
+        expr[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+    })
+}
+
+#[test]
+fn every_admin_route_has_exactly_one_parity_entry() {
+    let routes = admin_routes();
+    assert!(routes.len() > 40, "the scanner found only {}", routes.len());
+    let table: Vec<(String, String)> = ADMIN_PARITY
+        .iter()
+        .map(|e| (e.method.to_owned(), e.path.to_owned()))
+        .collect();
+
+    let missing: Vec<_> = routes.iter().filter(|r| !table.contains(r)).collect();
+    assert!(
+        missing.is_empty(),
+        "admin routes with no MCP parity entry (add them to mcp::parity::ADMIN_PARITY, with the tools that do the same, or NotYet(\"<unit>\")): {missing:?}"
+    );
+    let stale: Vec<_> = table.iter().filter(|e| !routes.contains(e)).collect();
+    assert!(
+        stale.is_empty(),
+        "parity entries for routes that don't exist: {stale:?}"
+    );
+    let unique: BTreeSet<_> = table.iter().collect();
+    assert_eq!(unique.len(), table.len(), "a route is listed twice");
+}
+
+#[test]
+fn table_tools_and_served_tools_agree() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, state) = boot(dir.path());
+    let served: BTreeSet<String> = crate::mcp::tool_names(state).into_iter().collect();
+    let named: BTreeSet<String> = ADMIN_PARITY
+        .iter()
+        .filter_map(|e| match e.mcp {
+            Coverage::Tools(tools) => Some(tools.iter().map(|t| (*t).to_owned())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let unknown: Vec<_> = named.difference(&served).collect();
+    assert!(
+        unknown.is_empty(),
+        "the table names tools that don't exist: {unknown:?}"
+    );
+    let unlisted: Vec<_> = served.difference(&named).collect();
+    assert!(
+        unlisted.is_empty(),
+        "tools no parity entry names (say which admin route each mirrors): {unlisted:?}"
+    );
+}
+
+#[test]
+fn every_not_yet_names_its_unit_and_every_never_says_why() {
+    for entry in ADMIN_PARITY {
+        match entry.mcp {
+            Coverage::Tools(tools) => assert!(!tools.is_empty(), "{entry:?}"),
+            Coverage::NotYet(unit) => assert!(unit.starts_with("mcp-"), "{entry:?}"),
+            Coverage::Never(why) => assert!(why.len() > 20, "{entry:?}"),
+        }
+    }
+}
+
+/// The scanner's reading against the router: each scanned method + path is routed
+/// (an unauthenticated request is refused by the route itself, not 404/405 from the
+/// fallbacks).
+#[tokio::test]
+async fn every_scanned_route_is_really_routed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, state) = boot(dir.path());
+    for (method, path) in admin_routes() {
+        let uri = path
+            .replace("{location}", "primary")
+            .replace("{action}", "approve")
+            .replace("{id}", "1");
+        let resp = router(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(method.as_str())
+                    .uri(&uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            !matches!(
+                resp.status(),
+                StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+            ),
+            "{method} {uri} answered {}",
+            resp.status()
+        );
+    }
+}

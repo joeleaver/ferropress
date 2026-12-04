@@ -47,12 +47,15 @@ file mentions a banned consumer-project name.)
 
 What core DOES ship is a **generic, env-driven external-theme contract checker** —
 `crates/ferropress-serve/src/tests.rs`'s `external_theme_engines()` and its `external_theme_*`
-tests — structural checks only (the `data-fp-*` hook attributes; that `terms`/`archive` context
+tests — structural checks only (every theme folder loads, so its templates read only the
+`theme_settings` options its `[settings]` declares; the `data-fp-*` hook attributes; that `terms`/`archive` context
 fields, and a widget in every widget area the theme declares, reach the render somewhere via
 injected probe values; no search island is mounted when `features.search` is false), asserting
 nothing about any theme's
 own copy, class names, or scripts. A theme author (in their OWN project, not this one) points it at
-their theme dir to verify they still honor the shared render contract:
+their themes dir (the folder that contains their theme folders) to verify they still honor the
+shared render contract. Core's own test run always checks the bundled example theme
+(`examples/themes/minimal`); `docs/themes.md` is the theme author's reference:
 
 ```sh
 FERROPRESS_EXTERNAL_THEME_DIR=/path/to/your-theme-project/theme \
