@@ -44,7 +44,9 @@ pub trait RhypeStore: Send + Sync + 'static {
     /// does not hold, or a `@unique` value already taken, fails it with
     /// [`CoreError::Conflict`](crate::CoreError::Conflict); any other failed
     /// operation fails it with that operation's error. Either way nothing is
-    /// written. An empty transaction writes nothing and succeeds.
+    /// written, except that an `Unavailable` whose outcome the store cannot
+    /// know (a connection lost after sending) may have committed in full: re-read
+    /// after it. An empty transaction writes nothing and succeeds.
     ///
     /// There is deliberately no default implementation: an adapter that cannot
     /// commit atomically must not pretend to by running the operations one by

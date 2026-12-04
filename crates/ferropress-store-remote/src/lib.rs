@@ -253,3 +253,7 @@ async fn dial_until(addr: &str, opts: &RemoteOptions, deadline: Instant) -> Resu
         delay = (delay * 2).min(opts.reconnect_max);
     }
 }
+
+#[cfg(test)]
+#[path = "connect_tests.rs"]
+mod connect_tests;
