@@ -1,0 +1,75 @@
+# Ferropress — the admin SPA's wasm workspace (one Cargo.lock, one target dir).
+#
+# This is a SECOND virtual workspace, separate from the host workspace in the repo
+# root's Cargo.toml. Its members are the rinch crates the admin SPA is built from:
+#   * ferropress-admin         — the admin SPA, a wasm32 `cdylib`;
+#   * ferropress-editor-bridge — BlockTree ⇄ rinch `DocNode`, host-testable;
+#   * ferropress-form-view     — FormSchema → rinch edit UI.
+# They depend on rinch, which the dep-graph lint bans from host workspace members,
+# so the host workspace excludes them and they never enter its dependency graph or
+# its Cargo.lock.
+#
+# Why the root of this workspace is `crates/` (and not, say, the admin crate): the
+# admin build also compiles two HOST workspace crates, ferropress-core and
+# ferropress-render-form, as path dependencies. Cargo hashes a path package into
+# the `-C metadata` of every unit that links it, and it hashes the path RELATIVE to
+# the workspace root only when the package sits inside that root; outside it, the
+# ABSOLUTE path goes in. Rust symbol names carry that hash, and the compiled wasm
+# (its function order included) follows the symbol names. So when the admin crate
+# was its own workspace root, `ferropress_admin_bg.wasm` depended on where the
+# checkout lived, and two builds of one commit from two paths differed. With the
+# root here, every local package the admin build compiles is inside it and hashes
+# by its relative path, so the bundle is byte-identical wherever it is built.
+#
+# Every crate dir under `crates/` must therefore be one of:
+#   * a member below;
+#   * its own workspace root (`ferropress-islands`, which has a `[workspace]`
+#     table and its own Cargo.lock);
+#   * a host workspace member, listed in `exclude` below. Cargo looks for a crate's
+#     workspace in the nearest enclosing manifest with a `[workspace]` table that
+#     does not exclude it, so a host crate missing from this list would resolve
+#     THIS workspace and every host build would fail. Add new host crates here.
+#
+# Build with `cargo xtask build-admin`; lint and test the members with
+# `cargo clippy --manifest-path crates/Cargo.toml --workspace` and
+# `cargo test --manifest-path crates/Cargo.toml --workspace`. The target dir is
+# `crates/target/`, which the host workspace's `exclude` also names, because its
+# `crates/*` member glob would otherwise take it for a crate.
+
+[workspace]
+resolver = "3"
+members = [
+    "ferropress-admin",
+    "ferropress-editor-bridge",
+    "ferropress-form-view",
+]
+# The host workspace's members (see above). ferropress-core and
+# ferropress-render-form are path dependencies of this workspace too, but stay
+# members of the host one.
+exclude = [
+    "ferropress-auth",
+    "ferropress-blob-localfs",
+    "ferropress-cert-acme",
+    "ferropress-core",
+    "ferropress-http",
+    "ferropress-plugin-host",
+    "ferropress-render",
+    "ferropress-render-form",
+    "ferropress-sched-tokiocron",
+    "ferropress-schema",
+    "ferropress-schema-sdl",
+    "ferropress-secrets-env",
+    "ferropress-serve",
+    "ferropress-server",
+    "ferropress-store-conformance",
+    "ferropress-store-embedded",
+    "ferropress-store-remote",
+    "ferropress-theme",
+]
+
+# Smaller, faster wasm in dev (mirrors the islands / rinch web examples).
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

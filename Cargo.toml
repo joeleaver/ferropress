@@ -13,8 +13,10 @@
 # (public-site islands) and `crates/ferropress-admin` (the admin SPA), plus the
 # excluded host+wasm `crates/ferropress-editor-bridge` (BlockTree ⇄ rinch DocNode
 # conversion, which pins `rinch-editor-core` by git rev). None of them are in
-# [workspace.dependencies]; they live outside the workspace with their own
-# Cargo.lock and never enter the host workspace graph. `ferropress-render-form`
+# [workspace.dependencies]; they live outside the workspace and never enter the
+# host workspace graph. The islands crate has its own Cargo.lock; the admin SPA and
+# the crates it is built from form a second workspace, `crates/Cargo.toml`, with
+# one Cargo.lock (see there for why it is rooted at `crates/`). `ferropress-render-form`
 # remains a rinch-free compiling placeholder until its form-renderer slice lands.
 #
 # Dependency-graph invariant (enforced by xtask + CI): rhypedb appears ONLY on
@@ -34,7 +36,9 @@ members = ["crates/*"]
 #     for wasm via `cargo xtask build-islands`.
 #   * crates/ferropress-admin — the admin SPA: a wasm32-only `cdylib` depending on
 #     rinch-web (browser/web_sys only), same posture as ferropress-islands. Built
-#     for wasm via `cargo xtask build-admin`; served at `/_fp/admin`.
+#     for wasm via `cargo xtask build-admin`; served at `/_fp/admin`. It, the
+#     editor bridge and form-view are the members of the admin wasm workspace
+#     (`crates/Cargo.toml`).
 #   * crates/ferropress-editor-bridge — the BlockTree ⇄ rinch `DocNode` converter
 #     used by the admin SPA. Excluded because it git-deps `rinch-editor-core` (which
 #     the dep-graph lint bans from any workspace member); it is wasm-clean AND
@@ -51,6 +55,9 @@ exclude = [
     #     workspace members); a wasm-consumed library path-dep'd by ferropress-admin.
     "crates/ferropress-form-view",
     "plugins",
+    # The admin wasm workspace's target dir (`crates/Cargo.toml` is its root), which
+    # the `crates/*` member glob would otherwise take for a crate.
+    "crates/target",
 ]
 
 [workspace.package]
@@ -87,8 +94,8 @@ ferropress-cert-acme       = { path = "crates/ferropress-cert-acme" }
 ferropress-plugin-host     = { path = "crates/ferropress-plugin-host" }
 ferropress-serve           = { path = "crates/ferropress-serve" }
 ferropress-http            = { path = "crates/ferropress-http" }
-# NB: ferropress-islands, ferropress-admin, and ferropress-editor-bridge are NOT
-# listed here — they are excluded from the workspace (see [workspace].exclude) and
+# NB: ferropress-islands, ferropress-admin, ferropress-editor-bridge and
+# ferropress-form-view are NOT listed here — they are excluded from the workspace (see [workspace].exclude) and
 # declare their deps directly, pinning rinch by git rev.
 
 # --- rhypedb (UPSTREAM, git, pinned rev) -------------------------------------

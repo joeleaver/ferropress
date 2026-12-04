@@ -9,17 +9,16 @@
 # member. `rinch-editor-core` is wasm-clean AND host-buildable (no rinch-dom / winit
 # / web_sys / parley / automerge), so this crate compiles for BOTH the wasm admin
 # bundle AND the host — which is exactly what lets the round-trip fidelity tests run
-# on the host (`cargo test --manifest-path crates/ferropress-editor-bridge/Cargo.toml`).
-# It therefore carries its OWN Cargo.lock and declares its deps directly.
+# on the host (`cargo test --manifest-path crates/Cargo.toml -p ferropress-editor-bridge`).
+# It belongs to the admin wasm workspace (`crates/Cargo.toml`) and declares its deps
+# directly.
 #
 # rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev, never a path dep.
 # The rev MUST match `crates/ferropress-admin` so the `DocNode` type is one and the
 # same across the bridge and the SPA that hands its output to `Schema::node_from_doc`.
-# Its own workspace root (own Cargo.lock): without this, cargo resolves the
-# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
-# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
-# refuses to build. The root manifest's `exclude` list is kept as well.
-[workspace]
+# A member of the admin wasm workspace (`crates/Cargo.toml`), which owns its
+# Cargo.lock and target dir; see there for why that workspace is rooted at
+# `crates/`. The host workspace (the root Cargo.toml) excludes it.
 
 [package]
 name = "ferropress-editor-bridge"

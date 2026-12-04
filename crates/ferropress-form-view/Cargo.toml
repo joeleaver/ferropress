@@ -1,17 +1,15 @@
 # ferropress-form-view — THE FormSchema → rinch edit-UI renderer for the admin SPA.
 #
-# EXCLUDED from the workspace (like ferropress-admin / ferropress-islands /
+# EXCLUDED from the host workspace (like ferropress-admin / ferropress-islands /
 # ferropress-editor-bridge): it depends on the `rinch` facade, which the dep-graph
-# lint bans from every workspace member. It is a LIBRARY (no cdylib) consumed by
+# lint bans from every host workspace member. It is a LIBRARY (no cdylib) consumed by
 # ferropress-admin via a path dep, so the admin build compiles it for wasm32 and CI
 # checks it under the admin-wasm job. rinch is pinned to the EXACT SAME rev the admin
 # + editor-bridge use — a mismatch would make `NodeHandle` two different types and the
 # cross-crate component call would not type-check.
-# Its own workspace root (own Cargo.lock): without this, cargo resolves the
-# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
-# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
-# refuses to build. The root manifest's `exclude` list is kept as well.
-[workspace]
+# A member of the admin wasm workspace (`crates/Cargo.toml`), which owns its
+# Cargo.lock and target dir; see there for why that workspace is rooted at
+# `crates/`. The host workspace (the root Cargo.toml) excludes it.
 
 [package]
 name = "ferropress-form-view"

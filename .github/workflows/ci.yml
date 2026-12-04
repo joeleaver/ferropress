@@ -198,14 +198,16 @@ jobs:
       - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-islands
 
-  # The admin SPA (ferropress-admin) + its BlockTree⇄DocNode bridge
-  # (ferropress-editor-bridge) are EXCLUDED from the workspace, so the --workspace
-  # jobs above never touch them. Lint the SPA for wasm32, lint + host-test the
-  # bridge (its round-trip fidelity tests are the correctness gate for the seam,
-  # and only run here since the crate is out of the workspace), then build the
-  # wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen`
-  # — one version repo-wide (shared with the islands), enforced by
-  # `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
+  # The admin SPA (ferropress-admin), its BlockTree⇄DocNode bridge
+  # (ferropress-editor-bridge) and its form renderer (ferropress-form-view) are
+  # EXCLUDED from the host workspace: they are the admin wasm workspace,
+  # `crates/Cargo.toml`, so the --workspace jobs above never touch them. Lint them
+  # for wasm32 and the host, and host-test them (the bridge's round-trip fidelity
+  # tests are the correctness gate for the seam, and only run here). Then build the
+  # wasm bundle. The wasm-bindgen CLI
+  # version MUST match the locked `wasm-bindgen` — one version repo-wide (shared
+  # with the islands), enforced by `xtask wasm-bindgen-version-lint`; bump all
+  # lockfiles and pins together.
   admin-wasm:
     runs-on: ubuntu-latest
     steps:
@@ -219,14 +221,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             .
-            crates/ferropress-admin
-            crates/ferropress-editor-bridge
+            crates
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
-      - run: cargo clippy --manifest-path crates/ferropress-editor-bridge/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path crates/ferropress-editor-bridge/Cargo.toml
-      - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path crates/ferropress-admin/Cargo.toml
+      - run: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+      - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
+      - run: cargo test --manifest-path crates/Cargo.toml --workspace
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-admin

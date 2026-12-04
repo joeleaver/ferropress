@@ -1,11 +1,12 @@
 # ferropress-admin — the admin/editor SPA: a rinch WASM app (login → post list →
 # rich-text editor) that calls the rinch-free admin API in `ferropress-http`.
 #
-# EXCLUDED from the root workspace (see the root Cargo.toml), exactly like
+# EXCLUDED from the root workspace (see the root Cargo.toml), like
 # `ferropress-islands`: a wasm32-only `cdylib` depending on `rinch-web`
 # (browser/web_sys only), so the host `cargo check --workspace` cannot build it. It
-# carries its OWN Cargo.lock and declares its deps directly. rinch is an UPSTREAM
-# (CLAUDE.local.md): pinned by exact git rev, never a path dep.
+# belongs to the admin wasm workspace (`crates/Cargo.toml`) and declares its deps
+# directly. rinch is an UPSTREAM (CLAUDE.local.md): pinned by exact git rev, never
+# a path dep.
 #
 # The BlockTree ⇄ editor `DocNode` conversion lives in `ferropress-editor-bridge`
 # (a path dep — our own crate), which pins `rinch-editor-core` at the SAME rev as
@@ -13,11 +14,9 @@
 #
 # Build with `cargo xtask build-admin` (wasm32 + wasm-bindgen into `dist/`); the
 # server serves `dist/` at `/_fp/admin` and the SPA shell at `/admin`.
-# Its own workspace root (own Cargo.lock): without this, cargo resolves the
-# NEAREST enclosing workspace that does not exclude it — e.g. the main checkout's,
-# when this repo is a git worktree nested under it (`.claude/worktrees/*`) — and
-# refuses to build. The root manifest's `exclude` list is kept as well.
-[workspace]
+# A member of the admin wasm workspace (`crates/Cargo.toml`), which owns its
+# Cargo.lock and target dir; see there for why that workspace is rooted at
+# `crates/`. The host workspace (the root Cargo.toml) excludes it.
 
 [package]
 name = "ferropress-admin"
@@ -99,9 +98,5 @@ gloo-timers = { version = "0.3", features = ["futures"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Smaller, faster wasm in dev (mirrors the islands / rinch web examples).
-[profile.dev]
-opt-level = 1
-
-[profile.dev.package."*"]
-opt-level = 2
+# Build profiles live at the workspace root (`crates/Cargo.toml`): cargo ignores a
+# member's own.

@@ -62,6 +62,8 @@ mod cargo_meta;
 mod nested_workspace_guard;
 mod release;
 mod rhypedb_server;
+#[cfg(test)]
+mod source_tree;
 mod wasm_bindgen_lint;
 mod wasm_build;
 
