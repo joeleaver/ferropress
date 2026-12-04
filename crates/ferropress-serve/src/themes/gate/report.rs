@@ -91,7 +91,7 @@ pub struct Issue {
 }
 
 impl Issue {
-    pub(super) fn error(check: &str, message: impl Into<String>) -> Self {
+    pub(crate) fn error(check: &str, message: impl Into<String>) -> Self {
         Self {
             severity: Severity::Error,
             check: check.to_owned(),
@@ -109,7 +109,7 @@ impl Issue {
         }
     }
 
-    pub(super) fn in_file(mut self, path: impl Into<String>, line: Option<usize>) -> Self {
+    pub(crate) fn in_file(mut self, path: impl Into<String>, line: Option<usize>) -> Self {
         self.path = Some(path.into());
         self.line = line;
         self
@@ -118,6 +118,23 @@ impl Issue {
     pub(super) fn on_page(mut self, page: impl Into<String>) -> Self {
         self.page = Some(page.into());
         self
+    }
+}
+
+impl std::fmt::Display for Issue {
+    /// `[check] path:line: message`, with whichever of the path and line it has.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "[{}]", self.check)?;
+        if let Some(path) = &self.path {
+            write!(f, " {path}")?;
+            if let Some(line) = self.line {
+                write!(f, ":{line}")?;
+            }
+        }
+        if let Some(page) = &self.page {
+            write!(f, " (on {page})")?;
+        }
+        write!(f, ": {}", self.message)
     }
 }
 

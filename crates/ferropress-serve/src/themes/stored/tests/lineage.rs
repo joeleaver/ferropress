@@ -33,14 +33,17 @@ pub(super) async fn a_lineage_starts_at_r1_with_every_file_added(h: &Harness) {
     assert_eq!(r1.message, "First boot");
     assert!(r1.created_at > 0);
 
-    // Five distinct bodies (the stylesheet and its copy share one), each stored once.
+    // Every distinct body stored once: the stylesheet and its copy share one.
+    let distinct: std::collections::BTreeSet<&[u8]> =
+        files.paths().map(|p| files.get(p).unwrap()).collect();
+    assert_eq!(distinct.len(), files.paths().count() - 1);
     let stored = h
         .blobs
         .list_prefix(&ferropress_core::ports::BlobKey(OBJECTS_PREFIX.to_owned()))
         .await
         .unwrap();
-    assert_eq!(stored.len(), 5);
-    assert_eq!(h.blobs.puts(), 5);
+    assert_eq!(stored.len(), distinct.len());
+    assert_eq!(h.blobs.puts(), distinct.len());
     assert_eq!(h.refs(files.get(CSS).unwrap()).await, Some(1));
     assert!(stored.contains(&blob_key(&r1.tree.get(LOGO).unwrap().sha256)));
 }
@@ -78,7 +81,9 @@ pub(super) async fn reads_answer_for_every_tree_and_refuse_what_is_missing(h: &H
         h.themes.read_file(THEME, At::Revision(2), CSS).await
     ));
     assert!(not_found(
-        h.themes.read_file(THEME, At::Live, "home.html").await
+        h.themes
+            .read_file(THEME, At::Live, "assets/css/absent.css")
+            .await
     ));
     assert!(not_found(h.themes.read_file("other", At::Live, CSS).await));
     assert!(not_found(h.themes.revision(THEME, 2).await));

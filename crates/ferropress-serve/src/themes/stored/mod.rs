@@ -24,8 +24,9 @@
 //! - [`StoredThemes::rebase_draft`] / [`StoredThemes::resolve_conflicts`]: bring the draft
 //!   up to date (onto a pending deploy's files, or a chosen file base) and resolve its
 //!   conflicts per file ([`draft_rebase`]).
-//! - [`StoredThemes::publish`]: validate the draft through the [`ValidationGate`] seam, then
-//!   commit it as the next revision and clear it.
+//! - [`StoredThemes::publish`]: run the validation gate
+//!   ([`crate::themes::gate::validate`]) on the draft, then commit it as the next revision
+//!   and clear it.
 //! - [`StoredThemes::commit_revision`]: the guarded "make this tree the next live revision"
 //!   step that publish uses, and that reverts and deploys build on.
 //! - [`StoredThemes::check_bases`]: the base check at boot ([`boot`]): each file theme's
@@ -53,7 +54,6 @@ mod commit;
 mod draft;
 mod draft_rebase;
 mod error;
-mod gate;
 mod limits;
 mod merge;
 mod publish;
@@ -77,10 +77,7 @@ pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderThe
 pub use self::draft::FileChange;
 pub use self::draft_rebase::{DraftRebased, RebaseTarget, Resolution};
 pub use self::error::{Result, StoredThemeError};
-pub use self::gate::{GateInput, GateOccasion, GateReport, Problem, Severity, ValidationGate};
-pub use self::limits::{
-    MAX_FILES_PER_WRITE, MAX_TEXT_FILE_BYTES, STORED_ASSET_EXTENSIONS, TEXT_ASSET_EXTENSIONS,
-};
+pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
 pub use self::merge::{FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
@@ -93,22 +90,16 @@ pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::status::{LineageStatus, LocalFiles, LocalThemes, ThemeStatus};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
-/// The stored-theme service: records in the store, bytes in the blob store, and the
-/// validation gate publish runs.
+/// The stored-theme service: records in the store, bytes in the blob store.
 #[derive(Clone)]
 pub struct StoredThemes {
     store: Arc<dyn RhypeStore>,
     blobs: Arc<dyn BlobStore>,
-    gate: Arc<dyn ValidationGate>,
 }
 
 impl StoredThemes {
-    pub fn new(
-        store: Arc<dyn RhypeStore>,
-        blobs: Arc<dyn BlobStore>,
-        gate: Arc<dyn ValidationGate>,
-    ) -> Self {
-        Self { store, blobs, gate }
+    pub fn new(store: Arc<dyn RhypeStore>, blobs: Arc<dyn BlobStore>) -> Self {
+        Self { store, blobs }
     }
 }
 
