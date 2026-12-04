@@ -62,6 +62,7 @@
 //! fetching the (git) upstreams it is auditing.
 
 mod cargo_meta;
+mod compiler_cache;
 mod dist_repro;
 #[cfg(test)]
 mod nested_workspace_guard;

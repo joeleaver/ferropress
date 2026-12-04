@@ -43,6 +43,9 @@
 //! `-ffile-prefix-map`, appended to `CFLAGS` and `CXXFLAGS`, which the `cc` crate
 //! adds to every compile (after any `TARGET_CFLAGS` or `CFLAGS_<target>`). GCC and
 //! Clang both apply the most specific matching map given the order below.
+//!
+//! A C compiler cache's shims on `PATH` would rewrite those paths again, so they are
+//! taken off `PATH` for these builds ([`compiler_cache`]).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -51,6 +54,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::cargo_meta::Metadata;
+use crate::compiler_cache;
 
 /// What `CARGO_HOME` maps to.
 const CARGO_HOME: &str = "/cargo-home";
@@ -92,7 +96,8 @@ impl CargoEnv {
 }
 
 /// Set up `command` (a `cargo build` of the workspace `meta` describes, in the
-/// checkout at `checkout`) with `env`'s overrides and the path remapping.
+/// checkout at `checkout`) with `env`'s overrides, the path remapping, and no C
+/// compiler cache shims on `PATH`.
 pub fn apply(
     command: &mut Command,
     env: &CargoEnv,
@@ -130,6 +135,9 @@ pub fn apply(
         }
         value.push(&c_flags);
         command.env(var, value);
+    }
+    if let Some(path) = env.var_os("PATH") {
+        command.env("PATH", compiler_cache::path_without_shims(&path));
     }
     Ok(())
 }

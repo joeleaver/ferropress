@@ -22,6 +22,8 @@
 //!   and any path one of them wrote would match by construction.
 //! * it runs no `RUSTC_WRAPPER`: a compiler cache that normalizes paths could hand
 //!   it the first build's output, and the check would compare a file with itself.
+//!   C compiler cache shims are off `PATH` for both builds, as for every `dist`
+//!   ([`crate::compiler_cache`]).
 //!
 //! Both builds take the archive's file times from this checkout's `HEAD` (or
 //! `SOURCE_DATE_EPOCH`), as the copy is not a git repository.
