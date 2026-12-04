@@ -30,6 +30,7 @@ use ferropress_form_view::{MediaChosen, OnPickMedia};
 
 use crate::api::{self, PostSummary, UserDto};
 
+mod api_tokens;
 mod comments;
 mod content_list;
 mod dom;
@@ -69,7 +70,7 @@ mod widgets;
 
 // Shared by the screen modules (as `super::…`).
 use content_list::{EntityKind, load_posts, open_pages_list, open_posts_list};
-use dom::{confirm, focus_field, focus_first_modal_input, select_field};
+use dom::{confirm, copy_text, focus_field, focus_first_modal_input, select_field};
 use editor_screen::{EditorCtx, set_featured_via_picker};
 use menus::{MenuCtx, menu_editor_may_leave, open_menus};
 use session::{AuthCtx, avatar_initial, can_upload_media, display_name, is_admin, is_editor_plus};
@@ -324,6 +325,7 @@ pub fn app() -> NodeHandle {
             (menu.dirty, View::MenuEditor),
             (terms_view.dirty, View::TermEditor),
             (widgets_screen.dirty, View::Widgets),
+            (profile_screen.secret_at_stake, View::Profile),
         ],
     );
 
