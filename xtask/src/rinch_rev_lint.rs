@@ -15,28 +15,50 @@ use anyhow::{Context, Result, bail};
 
 use crate::wasm_bindgen_lint::git_ls_files;
 
-/// The rinch commits a `Cargo.lock` locks, each with a package that uses it.
+/// What a rinch package that isn't locked to a git commit of the rinch repo (a path
+/// dependency, or a registry crate) is recorded under in [`locked_commits`].
+pub const NOT_PINNED: &str = "not a git rev of the rinch repo";
+
+/// The rinch commits a `Cargo.lock` locks, each with a package that uses it. A
+/// package from the rinch repo is recognised by its source, whatever the URL's
+/// spelling (https or ssh, with or without `.git` or a trailing `/`); a package
+/// named `rinch` or `rinch-*` from anywhere else is recorded under [`NOT_PINNED`].
 pub fn locked_commits(lock: &str) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let mut name = "";
-    for line in lock.lines() {
-        if let Some(n) = line
-            .strip_prefix("name = \"")
-            .and_then(|l| l.strip_suffix('"'))
-        {
-            name = n;
-        } else if let Some(source) = line
-            .strip_prefix("source = \"git+https://github.com/joeleaver/rinch")
-            .filter(|rest| rest.starts_with(".git") || rest.starts_with('?'))
-            .and_then(|l| l.strip_suffix('"'))
-            && let Some((_, commit)) = source.rsplit_once('#')
-        {
-            found
-                .entry(commit.to_string())
-                .or_insert_with(|| name.to_string());
-        }
+    for package in lock.split("[[package]]").skip(1) {
+        let field = |key: &str| {
+            package.lines().find_map(|l| {
+                l.strip_prefix(key)
+                    .and_then(|l| l.strip_prefix(" = \""))
+                    .and_then(|l| l.strip_suffix('"'))
+            })
+        };
+        let Some(name) = field("name") else { continue };
+        let source = field("source");
+        let commit = source
+            .filter(|s| from_rinch_repo(s))
+            .and_then(|s| s.rsplit_once('#').map(|(_, commit)| commit));
+        let key = match commit {
+            Some(commit) => commit,
+            None if name == "rinch" || name.starts_with("rinch-") => NOT_PINNED,
+            None => continue,
+        };
+        found
+            .entry(key.to_string())
+            .or_insert_with(|| name.to_string());
     }
     found
+}
+
+/// Whether a lockfile `source` is a git checkout of the rinch repo.
+fn from_rinch_repo(source: &str) -> bool {
+    let Some(url) = source.strip_prefix("git+") else {
+        return false;
+    };
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    path.ends_with("github.com/joeleaver/rinch") || path.ends_with("github.com:joeleaver/rinch")
 }
 
 /// Where the locks disagree: empty when every lock holds at most one rinch commit and
@@ -51,7 +73,7 @@ pub fn disagreements(locks: &BTreeMap<String, BTreeMap<String, String>>) -> Vec<
                 .push(format!("{lock} ({package})"));
         }
     }
-    if commits.len() <= 1 {
+    if commits.len() <= 1 && !commits.contains_key(NOT_PINNED) {
         return Vec::new();
     }
     commits
@@ -142,8 +164,32 @@ mod tests {
 
     #[test]
     fn other_git_sources_are_not_rinch() {
-        let other =
-            "name = \"taffy\"\nsource = \"git+https://github.com/joeleaver/taffy-fork?rev=c#c\"\n";
+        let other = "[[package]]\nname = \"taffy\"\nsource = \"git+https://github.com/joeleaver/rinch-taffy?rev=c#c\"\n";
         assert!(locked_commits(other).is_empty());
+    }
+
+    #[test]
+    fn any_spelling_of_the_rinch_repo_is_rinch() {
+        for url in [
+            "git+https://github.com/joeleaver/rinch?rev=a#a",
+            "git+https://github.com/joeleaver/rinch/?branch=main#a",
+            "git+ssh://git@github.com/joeleaver/rinch.git#a",
+            "git+ssh://git@github.com:joeleaver/rinch.git?rev=a#a",
+        ] {
+            let lock = format!("[[package]]\nname = \"rinch-core\"\nsource = \"{url}\"\n");
+            let found = locked_commits(&lock);
+            assert_eq!(found.keys().collect::<Vec<_>>(), ["a"], "{url}");
+        }
+    }
+
+    #[test]
+    fn a_rinch_crate_not_from_a_git_rev_fails() {
+        // A path dependency has no `source` at all.
+        let path = "[[package]]\nname = \"rinch-editor-core\"\nversion = \"0.1.0\"\n";
+        let mut locks = BTreeMap::new();
+        locks.insert("Cargo.lock".into(), locked_commits(path));
+        let problems = disagreements(&locks);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains(NOT_PINNED), "{problems:?}");
     }
 }

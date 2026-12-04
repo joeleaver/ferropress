@@ -109,6 +109,47 @@ struct Package {
 #[derive(Deserialize)]
 struct Dependency {
     name: String,
+    /// `None` for a normal dependency, else `"dev"` or `"build"`.
+    kind: Option<String>,
+}
+
+/// Whether a dependency name is an upstream that `ferropress-core` must not carry.
+fn is_upstream(dep: &str) -> bool {
+    dep.starts_with("rhypedb")
+        || dep == "rinch"
+        || dep.starts_with("rinch-")
+        || dep.starts_with("jkbase")
+}
+
+/// Upstreams `ferropress-core` reaches through the workspace crates it builds with
+/// (normal and build dependencies, transitively), each with the crate that brings it.
+/// Its own direct dependencies are checked in [`dep_graph_lint`]; third-party crates
+/// can't name these git upstreams, and the zero-upstream CI leg builds core alone.
+fn core_reaches_upstream(packages: &[Package]) -> Vec<(String, String)> {
+    let by_name: std::collections::BTreeMap<&str, &Package> =
+        packages.iter().map(|p| (p.name.as_str(), p)).collect();
+    let mut seen = std::collections::BTreeSet::from(["ferropress-core"]);
+    let mut stack = vec!["ferropress-core"];
+    let mut found = Vec::new();
+    while let Some(name) = stack.pop() {
+        let Some(pkg) = by_name.get(name) else {
+            continue;
+        };
+        for dep in pkg
+            .dependencies
+            .iter()
+            .filter(|d| d.kind.as_deref() != Some("dev"))
+        {
+            let d = dep.name.as_str();
+            if name != "ferropress-core" && is_upstream(d) {
+                found.push((name.to_owned(), d.to_owned()));
+            }
+            if by_name.contains_key(d) && seen.insert(d) {
+                stack.push(d);
+            }
+        }
+    }
+    found
 }
 
 fn main() -> Result<()> {
@@ -210,6 +251,12 @@ fn dep_graph_lint() -> Result<()> {
                 ));
             }
         }
+    }
+
+    for (through, d) in core_reaches_upstream(&meta.packages) {
+        violations.push(format!(
+            "`ferropress-core` reaches `{d}` through `{through}`: the core must carry no upstream"
+        ));
     }
 
     if violations.is_empty() {
@@ -369,7 +416,45 @@ fn no_consumer_names_lint() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{banned_mentions, rhypedb_edge_allowed};
+    use super::{
+        Dependency, Package, banned_mentions, core_reaches_upstream, rhypedb_edge_allowed,
+    };
+
+    fn package(name: &str, deps: &[(&str, Option<&str>)]) -> Package {
+        Package {
+            name: name.to_owned(),
+            dependencies: deps
+                .iter()
+                .map(|(d, kind)| Dependency {
+                    name: (*d).to_owned(),
+                    kind: kind.map(str::to_owned),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn core_reaching_an_upstream_through_a_workspace_crate_is_caught() {
+        let packages = [
+            package(
+                "ferropress-core",
+                &[("serde", None), ("ferropress-a", None)],
+            ),
+            package("ferropress-a", &[("ferropress-b", Some("build"))]),
+            package("ferropress-b", &[("rinch-core", None)]),
+            package("ferropress-c", &[("rhypedb-engine", None)]),
+        ];
+        assert_eq!(
+            core_reaches_upstream(&packages),
+            [("ferropress-b".to_owned(), "rinch-core".to_owned())]
+        );
+        // A dev-dependency doesn't ship with core.
+        let packages = [
+            package("ferropress-core", &[("ferropress-a", Some("dev"))]),
+            package("ferropress-a", &[("rinch-core", None)]),
+        ];
+        assert!(core_reaches_upstream(&packages).is_empty());
+    }
 
     #[test]
     fn consumer_names_are_caught_case_insensitively() {
