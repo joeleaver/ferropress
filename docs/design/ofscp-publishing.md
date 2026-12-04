@@ -34,11 +34,18 @@ Spec sections are written **§N**; this doc's own sections are written "section 
   **SHOULD** carry an opaque `cursor`, in the same space as REST history (§7.1 *Resuming after a
   disconnect*).
 - **Resume** (§7.1): `subscribe` takes `since: { <channelId>: <cursor> }`; the provider **MUST** replay
-  every timeline event after it before live events. Replay sends each message's **current** state (an
-  edited message replays edited; a deleted one replays as a tombstone followed by
-  `message.deleted`). If the gap is longer than the provider will replay, it **MUST** signal
-  truncation (recommended: `"truncated": [channelId]` in `subscribed`) and the client backfills from
-  REST.
+  every timeline event after it before live events. Every edit and delete takes a **new timeline
+  position of its own** (§7.1 *Positions*), so a resume replays every edit and delete made after the
+  cursor, including those to articles created long before it. Replay sends each message's
+  **current** state (an edited message replays edited; a deleted one replays as a tombstone
+  followed by `message.deleted`). A cursor taken from a `message.updated`/`message.deleted` event is
+  also valid for REST history, which pages past positions that hold no message.
+- **Truncation** (§7.1 *Truncation*): a provider **MAY** limit replay. When it will not replay the
+  whole gap (or cannot place the cursor), the `subscribed` ack **MUST** list the channel in
+  `truncated`, and for that channel it replays **none** of the gap, only live events. When nothing
+  was truncated `truncated` is omitted, so an absent field means a full replay. A client that sees
+  a channel in `truncated` **MUST NOT** store a live event's cursor as its resume point until it has
+  backfilled the gap.
 - **REST history** (§7.2): `GET /api/groups/{g}/channels/{c}/messages` with `cursor`, `direction`
   (`forward`/`backward`) and `limit` ≤ 100. Items are messages only, tombstones included, in timeline
   order. Public-tier channels are readable **unsigned**, as an anonymous viewer (§4.5 *Anonymous
@@ -49,11 +56,12 @@ Spec sections are written **§N**; this doc's own sections are written "section 
   endpoints deliver only `{id, channel}`, have no edit or delete events, and do not define which
   channels trigger them (oracle, Q1). Web Push (§10.3) notifies a user agent. None of these is a
   content feed for a server.
-- **Truncation is not reliably machine-readable.** §7.1 says the provider **MUST** signal it, but
-  the `truncated` field is only RECOMMENDED and `ws/subscribed.json` does not define it (oracle, Q1).
-  There is no minimum replay window. **Update 2026-12-03:** the owner approved making `truncated`
-  required whenever the provider will not replay the whole gap (oracle Q101, our S1); the spec PR is
-  in progress. See section 1.2 for how the design uses it.
+- **Spec status.** The two bullets above are the spec as merged in lost-conn/ofscp#60 (ofscp main
+  `375c663`, 2026-12-03; our S1–S3, oracle Q101–Q103). Before it, `truncated` was only RECOMMENDED
+  and not in `ws/subscribed.json`, and edits were not guaranteed their own positions (oracle, Q1).
+  The spec is still "Draft v0.1" and its `protocolVersion` was not bumped, so a client **cannot
+  tell** from discovery (§3.1) whether a provider implements the fix. There is no minimum replay
+  window. See section 1.2 for how the design copes.
 
 ### 1.2 The decision
 
@@ -65,11 +73,20 @@ Three cooperating mechanisms, each needed for correctness:
    is in creation order and has no "changed since" query (§7.2), so a poller cannot find an edit
    without re-reading everything.
 2. **Backfill: REST history.** Used at first bind (walk `forward` from the start), and whenever
-   `subscribed` reports truncation. Until every provider the blog talks to implements the approved
-   S1 fix (recognisable by the `protocolVersion` in its discovery document, §3.1, once the fixed spec carries a version of its own; until then, by per-provider configuration), truncation may go
-   unsignalled (section 1.1), so a reconnect after an outage longer than a configured window
-   (default 1 hour) also triggers a sweep (item 3). Against a provider on the fixed spec this
-   extra sweep is dropped; the scheduled sweep stays, for reaped tombstones and as a backstop. Pages are applied in order. A finished forward walk has no
+   `subscribed` lists the channel in `truncated`. A truncated channel gets **no** replay, and
+   history lists messages only at their creation positions, so the backfill has two parts: a
+   `forward` walk from the stored cursor (or, when the provider could not place it, a `backward`
+   walk from the newest item down to one already held) for articles posted in the gap, and a
+   re-read of every **linked** article with the single-message `GET …/messages/{messageId}` (§7.2
+   *A single message*) for edits and deletes in the gap; a `404` there means the article was
+   deleted and reaped, and is applied as a delete. Live events that arrive meanwhile are applied as
+   usual, but per §7.1 their cursors are **not** stored as the resume point until the backfill has
+   finished; then the cursor of the newest event or page item applied becomes the resume point.
+   A provider that predates lost-conn/ofscp#60 may truncate without saying so, and discovery does
+   not reveal which providers do (section 1.1), so each provider entry carries a
+   `trusts_truncation_signal` setting, **off by default**: while it is off, a reconnect after an
+   outage longer than a configured window (default 1 hour) also runs the full sweep (item 3). The
+   scheduled sweep stays either way, for reaped tombstones and as a backstop. Pages are applied in order. A finished forward walk has no
    cursor past its last item (§7.2: `nextCursor` is present only when more items exist, and
    `prevCursor` marks a page's *first* item), so the resume point is taken afterwards: read
    `backward` pages from the newest item, applying each (idempotently), until a page reaches an item
@@ -299,9 +316,9 @@ blocks keep their uid, new ones get a fresh UUIDv7.
 - **Copy, don't hotlink.** Attachment URLs are capability URLs that stop working when the message is
   deleted or edited to drop them (§5.8 *Revocation*), and short-lived URLs expire (`expiresAt`). A
   `403`/`404`/`410` or a passed `expiresAt` before we copied it → re-read the message with the single-message `GET …/messages/{messageId}`
-  the owner approved (oracle Q103, our S3; against a provider without it yet, the worker walks
-  history to find the message, or uses a `message.updated` that arrived meanwhile) for a fresh
-  URL (§5.8), then retry.
+  (§7.2 *A single message*, merged in lost-conn/ofscp#60; it mints a fresh `url` and `expiresAt`
+  each time; against a provider that predates it and answers `404`/`405`, the worker walks
+  history to find the message, or uses a `message.updated` that arrived meanwhile), then retry.
 - Unreferenced media (an edit dropped an attachment) is **not** deleted automatically; the media
   library's usage view shows it as unused.
 
@@ -431,7 +448,10 @@ upstream `ofscp-client` does; Q6). Upstream drafts, **not filed**:
 > and `ws/subscribed.json` does not define it. Make the field normative and add it to the schema, so
 > a client can rely on it instead of re-scanning after every long outage.
 
-**Approved by the owner 2026-12-03 (oracle Q101); spec PR in progress. Not to be filed.**
+**Approved by the owner 2026-12-03 (oracle Q101) and merged in lost-conn/ofscp#60 (ofscp main
+`375c663`): `truncated` is required and in the schema, and a truncated channel gets no replay.
+Not to be filed. Left open: the spec stayed "Draft v0.1" without a `protocolVersion` bump, so a
+client cannot detect a provider that implements it; that is noted with S4–S8 for the owner (Q7).**
 
 **Issue S2 (ofscp spec): history cannot find edits or deletes; §8.5 says it can.**
 > §7.2 history is in timeline order, so a REST reader sees an edit or delete of an older message
@@ -440,8 +460,9 @@ upstream `ofscp-client` does; Q6). Upstream drafts, **not filed**:
 > feed (`GET …/messages/changes?since=<cursor>` returning `message.updated`/`message.deleted` in
 > cursor order) so a client without a socket can sync.
 
-**Owner decision 2026-12-03 (oracle Q102): §8.5's claim is removed; only the WebSocket resume
-replays edits and deletes. No changes feed was added, so REST-only (anonymous) bindings keep relying
+**Owner decision 2026-12-03 (oracle Q102), merged in lost-conn/ofscp#60: §8.5's claim is removed;
+only the WebSocket resume replays edits and deletes, and every edit or delete takes its own
+timeline position (§7.1 *Positions*) so a resume cannot miss one. No changes feed was added, so REST-only (anonymous) bindings keep relying
 on the full sweep (section 1.2). Not to be filed; a changes feed could be proposed separately
 later.**
 
@@ -450,8 +471,9 @@ later.**
 > `GET …/messages/{messageId}` (only `PATCH` and `DELETE` there), so a client must walk history to
 > find one message. Add the `GET`, under the §11.3 read rules.
 
-**Approved by the owner 2026-12-03 (oracle Q103): `GET …/messages/{messageId}` and the DM
-equivalent; spec PR in progress. Not to be filed.**
+**Approved by the owner 2026-12-03 (oracle Q103) and merged in lost-conn/ofscp#60: `GET
+…/messages/{messageId}` (§7.2 *A single message*, anonymous readers allowed, tombstones answered
+`200`, reaped or foreign ids `404`) and the DM equivalent. Not to be filed.**
 
 **Issue S4 (ofscp spec): device pairing.**
 > A user signed in on one device cannot enrol another without typing their password into it (§4.2:
@@ -539,7 +561,7 @@ foundation's conventions; the list below is the contract.
 | P6 | **Follow affordance**: theme hook + `rel="alternate"` for bound channels. | Setting exposed through the existing settings tools. |
 | P7 | **OFSCP discussion island**: server-cached reply listing under linked posts. | `syndication_replies_get` (read), per-post toggle via post tools. |
 
-Upstream, in parallel and after the owner approves the drafts: R1–R3 against re-ofscp, S4–S8 (S1–S3 are already approved and in a spec PR)
+Upstream, in parallel and after the owner approves the drafts: R1–R3 against re-ofscp, S4–S8 (S1–S3 are merged, lost-conn/ofscp#60)
 against the spec. The protocol types P3 and P5 need already exist in `ofscp-core` at `b9ff8f2`
 (section 5.2), so no phase waits on a types change. Where the transport lives depends on Q6: with an
 upstream `ofscp-client` (R1, R2), P3 and P5 each start with an upstream PR to re-ofscp, made as a
@@ -555,7 +577,7 @@ contributor (never by editing the sibling checkout), and the adapter pins its me
 | Q4 | An article with no title and no leading `# heading`? | Publish with "Untitled — <date>" and flag it; or refuse and mark it `failed`? Recommend **publish and flag**. |
 | Q5 | OFSCP replies as the blog's comments? | **Yes, read-only, phase P7**; keep Ferropress comments separately switchable. |
 | Q6 | Write the OFSCP transport (HTTP calls, WebSocket session, resume) upstream as an `ofscp-client` crate shared with postrinch, or inside Ferropress's adapter? | **Upstream** (R1, R2), contributed by PR before P3/P5: two clients writing the same session and resume logic is duplicated protocol code that would drift. |
-| Q7 | File the remaining spec drafts S4–S8 (S1–S3 were approved 2026-12-03)? | **Yes, all five.** S7 is a gap this design works around; S4 removes password handling from servers; S5 makes Q2 moot; S8 would allow cross-provider channels; S6 is small. |
+| Q7 | File the remaining spec drafts S4–S8 (S1–S3 were merged 2026-12-03 in lost-conn/ofscp#60)? Also ask for a `protocolVersion` bump that marks that change (section 1.1) | **Yes, all five, plus the version bump** (without it, section 1.2 must assume silent truncation). S7 is a gap this design works around; S4 removes password handling from servers; S5 makes Q2 moot; S8 would allow cross-provider channels; S6 is small. |
 | Q8 | Re-host remote (`https://`) images in articles? | **Off by default** (render as links, §5.3), switchable per binding. |
 | Q9 | Bind only channels on the author's home provider? | **Yes** (section 6, item 2): elsewhere the host can forge `author`. Any channel there works, including a shared group's; setup warns when others may post articles in it (section 6, item 4). Cross-provider channels wait for S8. |
 
@@ -595,6 +617,8 @@ Brief quotes, as of 2026-12-03:
 - **`ofscp-core` (Q9):** "types-and-crypto only … No HTTP or WS transport, no session logic, no
   retries: the caller does all of that." Request signing: "PRESENT, complete". Resume: "PRESENT as
   frames … Absent: cursor tracking, reconnect/backoff, replay dedupe".
+- **Superseded:** the answers below predate lost-conn/ofscp#60 (ofscp main `375c663`), which
+  resolved S1–S3; where they differ, #60's text wins (oracle, 2026-12-03).
 - **Gaps the oracle is taking to the owner:** the truncation signal is not required or in the
   schema (S1), and REST history cannot find edits or deletes though §8.5 says it can (S2).
 - **Single-message read (Q10):** "Not in spec. The only routes on `…/messages/{messageId}` are
