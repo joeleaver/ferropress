@@ -198,8 +198,9 @@ impl Destination {
 
     /// What to put back in the form field when a stored destination is edited: the text
     /// that [`parse_destination`] reads back as exactly this destination. A local path is
-    /// stored decoded, so each `%` in it is written `%25` (see [`source_as_typed`]); the
-    /// suffix and an off-site URL were stored as typed.
+    /// stored decoded, so it is written as [`source_as_typed`] writes a source (each `%`,
+    /// whitespace, control character, `?` and `#` escaped); the suffix and an off-site URL
+    /// were stored as typed.
     pub fn as_typed(&self) -> String {
         match self {
             Destination::Local { path, suffix } => format!("{}{suffix}", source_as_typed(path)),
