@@ -9,7 +9,7 @@ use ferropress_core::{MENU_ITEM_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE};
 
 use super::model::{MenuDetail, MenuItemNode, ResolvedTarget};
 use super::store::{
-    internal, is_published, item_new_tab, menu_auto_add, menu_item_ids, target_from_field,
+    internal, is_published, item_new_tab, menu_auto_add, menu_item_ids, menu_rev, target_from_field,
 };
 use crate::AppState;
 use crate::admin::AdminError;
@@ -84,6 +84,7 @@ pub(super) async fn load_menu_detail(state: &AppState, id: u64) -> Result<MenuDe
         slug: str_field(&menu, "slug").unwrap_or_default(),
         name: str_field(&menu, "name").unwrap_or_default(),
         auto_add_pages: menu_auto_add(&menu),
+        rev: menu_rev(&menu),
         items,
     })
 }
