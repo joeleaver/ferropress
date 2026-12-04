@@ -161,17 +161,16 @@ impl ServeEngine {
                 // A failed reload fails the change (see `apply_change`): the handle would
                 // otherwise keep the old settings with no later event owed to fix it.
                 let next = settings::load_site_settings(&self.store).await?;
-                // Live theme swap: rebuild + swap the shared handle when the active
-                // `appearance.theme` changed. `swap_to` no-ops when unchanged, keeps the
-                // current theme on a build error, and holds no lock across the rebuild —
-                // and it takes `&str`, so `next` stays fully owned for `settings.set`
-                // below (a co-edited title is never dropped by a theme change).
+                // Live theme: make `appearance.theme` the active theme and the stored theme
+                // options (`theme.<id>.<key>`) its `theme_settings`, in one step. `apply`
+                // rebuilds the engine only if either changed, keeps the current theme on a
+                // build error, and holds no reader lock across the rebuild. It takes `&str`,
+                // so `next` stays fully owned for `settings.set` below (a co-edited title is
+                // never dropped by a theme change). Both reads happen first, so a failed read
+                // applies nothing. No cached page holds theme output, so nothing is evicted.
                 if let Some(theme) = &self.theme {
-                    theme.swap_to(&next.theme);
-                    // A theme option (`theme.<id>.<key>`) composes live too: the handle
-                    // rebuilds its engine when the rendered theme's `theme_settings` change.
-                    // No cached page holds theme output, so nothing is evicted.
-                    theme.set_stored_values(settings::load_theme_values(&self.store).await?);
+                    let values = settings::load_theme_values(&self.store).await?;
+                    theme.apply(&next.theme, values);
                 }
                 if let Some(handle) = &self.settings {
                     handle.set(next);

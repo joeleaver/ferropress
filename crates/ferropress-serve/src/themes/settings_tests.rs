@@ -161,6 +161,10 @@ fn values_are_validated_strictly_never_clamped() {
     );
     assert!(check("home_full_posts", json!(-1)).is_err());
     assert!(check("home_full_posts", json!(2.5)).is_err());
+    // The admin's number field sends every number as a float: a whole one counts, and is
+    // stored as an integer.
+    assert_eq!(check("home_full_posts", json!(3.0)), Ok(json!(3)));
+    assert!(check("home_full_posts", json!(1e30)).is_err());
     assert!(check("home_full_posts", json!("2")).is_err());
     assert_eq!(check("layout", json!("narrow")), Ok(json!("narrow")));
     assert!(

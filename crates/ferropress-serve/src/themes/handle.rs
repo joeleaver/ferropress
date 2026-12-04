@@ -168,27 +168,39 @@ impl ThemeHandle {
         self.registry().settings(id).cloned()
     }
 
-    /// Replace the stored theme options (`theme.*` `Setting` rows, full key → value) after a
-    /// `Setting` change, rebuilding the engine when what the rendered theme's `theme_settings`
-    /// holds changes. Keeps the current engine on a build error, like
-    /// [`swap_to`](Self::swap_to).
+    /// Replace the stored theme options (`theme.*` `Setting` rows, full key → value), keeping
+    /// the active theme. See [`apply`](Self::apply).
     pub fn set_stored_values(&self, stored: Map<String, JsonValue>) {
+        self.apply(&self.current_id(), stored);
+    }
+
+    /// Make `id` the active theme and `stored` the stored theme options (`theme.*` `Setting`
+    /// rows, full key → value) in one step, as a `Setting` change or a resync needs: the engine
+    /// is rebuilt once, and only if the active id changed or the values the rendered theme's
+    /// `theme_settings` holds did. Keeps the current engine on a build error (never serve a
+    /// broken one); the REQUESTED `id` is stored verbatim, as in [`swap_to`](Self::swap_to).
+    pub fn apply(&self, id: &str, stored: Map<String, JsonValue>) {
         let _writer = self.writer.lock();
         let registry = self.registry();
-        let id = self.current_id();
-        let changed = rendered_values(&registry, &id, &stored) != self.state.read().values;
+        let changed = self.current_id() != id
+            || rendered_values(&registry, id, &stored) != self.state.read().values;
         *self.stored.write() = Arc::new(stored);
-        if !changed {
-            return;
+        if changed {
+            self.rebuild(&registry, id);
         }
+    }
+
+    /// Build `id` from `registry` with the stored values and publish it; keep the current
+    /// engine on an error. The caller holds the `writer` mutex.
+    fn rebuild(&self, registry: &Arc<ThemeRegistry>, id: &str) {
         let stored = self.stored();
-        match registry.build_with(&id, &stored) {
+        match registry.build_with(id, &stored) {
             Ok(engine) => {
-                *self.state.write() = ThemeState::new(&registry, &id, engine, &stored);
-                tracing::info!(theme = %id, "rebuilt the live theme for changed theme settings");
+                *self.state.write() = ThemeState::new(registry, id, engine, &stored);
+                tracing::info!(theme = %id, "rebuilt the live public theme");
             }
             Err(e) => {
-                tracing::error!(theme = %id, error = %e, "rebuilding the theme for changed settings; keeping the current one")
+                tracing::error!(theme = %id, error = %e, "building the live theme; keeping the current one")
             }
         }
     }
@@ -211,17 +223,7 @@ impl ThemeHandle {
         if self.current_id() == id {
             return;
         }
-        let registry = self.registry();
-        let stored = self.stored();
-        match registry.build_with(id, &stored) {
-            Ok(engine) => {
-                *self.state.write() = ThemeState::new(&registry, id, engine, &stored);
-                tracing::info!(theme = %id, "swapped live public theme");
-            }
-            Err(e) => {
-                tracing::error!(theme = %id, error = %e, "building the new theme; keeping the current one")
-            }
-        }
+        self.rebuild(&self.registry(), id);
     }
 
     /// Re-scan the themes dir `dir` after an edit ([`ThemeRegistry::reload`], which keeps the

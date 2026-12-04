@@ -356,3 +356,49 @@ async fn a_theme_option_change_reaches_the_templates_live_and_evicts_nothing() {
         "a theme option change must evict no cached page",
     );
 }
+
+/// A resync (after a feed gap, and at startup) reloads the stored theme options as well as
+/// the active theme, so an option written while the feed was down still reaches templates.
+#[tokio::test]
+async fn a_resync_picks_up_a_theme_option_the_feed_missed() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, _) = boot(tmp.path());
+    let themes = tmp.path().join("themes");
+    write_test_theme(&themes, "aurora", "AURORA-MARK");
+    let d = themes.join("aurora");
+    std::fs::write(
+        d.join("theme.toml"),
+        "id = \"aurora\"\nname = \"aurora theme\"\n\n[settings.count]\ntype = \"integer\"\n\
+         label = \"Count\"\ndefault = 2\nmin = 0\nmax = 10\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("home.html"),
+        "{% extends \"base.html\" %}{% block main %}COUNT={{ theme_settings.count }}{% endblock %}",
+    )
+    .unwrap();
+
+    let theme = themed_handle(&themes);
+    let engine = ServeEngine::new(
+        Arc::clone(&store),
+        Arc::clone(&blobs),
+        Arc::new(NoCustomBlocks),
+    )
+    .with_settings(SettingsHandle::new(SiteSettings::defaults()))
+    .with_theme(theme.clone());
+
+    // Both rows land with no change event delivered (the feed gap), then the resync runs.
+    seed_setting(&store, "appearance.theme", "\"aurora\"").await;
+    seed_setting(&store, "theme.aurora.count", "7").await;
+    engine.resync_all("test: feed gap").await;
+
+    assert_eq!(theme.current_id(), "aurora");
+    let home = theme
+        .current()
+        .render("home.html", &minimal_home_ctx())
+        .expect("home renders");
+    assert!(
+        home.contains("COUNT=7"),
+        "the missed option, applied: {home}"
+    );
+}

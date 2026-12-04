@@ -106,6 +106,13 @@ async fn put_persists_under_the_themes_own_prefix_and_get_reflects_it() {
     let (store, state) = boot_with_aurora(tmp.path());
     let cookie = admin_cookie(&state, &store).await;
 
+    // `5.0`: the admin's number field sends every number as a float.
+    let sent = serde_json::json!({
+        "home_full_posts": 5.0,
+        "layout": "narrow",
+        "show_dates": false,
+        "footer_note": "Thanks",
+    });
     let values = serde_json::json!({
         "home_full_posts": 5,
         "layout": "narrow",
@@ -117,7 +124,7 @@ async fn put_persists_under_the_themes_own_prefix_and_get_reflects_it() {
         "PUT",
         ACTIVE,
         &cookie,
-        Some(serde_json::json!({ "values": values })),
+        Some(serde_json::json!({ "values": sent })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

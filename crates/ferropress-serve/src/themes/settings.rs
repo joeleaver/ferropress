@@ -145,14 +145,25 @@ impl ThemeSettings {
     }
 }
 
+/// `value` as an `i64` if it is a whole number: an integer, or a float with no fractional
+/// part inside the `i64` range. The admin's number field sends every number as a float
+/// (`3.0`), so a whole float must count; `2.5` does not.
+fn whole_number(value: &JsonValue) -> Option<i64> {
+    if let Some(n) = value.as_i64() {
+        return Some(n);
+    }
+    let f = value.as_f64()?;
+    // `i64::MAX as f64` rounds up to 2^63, which is out of range, so the upper bound is strict.
+    (f.fract() == 0.0 && f >= i64::MIN as f64 && f < i64::MAX as f64).then_some(f as i64)
+}
+
 impl ThemeSetting {
     /// Check `value` against this option and return it in stored form, or say why not.
     /// Strict: out-of-range numbers and unlisted choices are refused, never clamped.
     pub fn validate(&self, value: &JsonValue) -> Result<JsonValue, String> {
         match &self.kind {
             ThemeSettingKind::Integer { min, max } => {
-                let n = value
-                    .as_i64()
+                let n = whole_number(value)
                     .ok_or_else(|| format!("expected a whole number, got {value}"))?;
                 if n < *min || n > *max {
                     return Err(format!("{n} is outside {min}..={max}"));
