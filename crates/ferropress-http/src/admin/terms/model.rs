@@ -37,6 +37,28 @@ pub struct TermDto {
     pub rev: i64,
 }
 
+/// One term on its own, resolved from just its id (what [`super::service::get`]
+/// returns): the [`TermDto`] fields plus what a list row gets from its context —
+/// the owning taxonomy's key and the term's public archive URL.
+#[derive(Serialize)]
+pub struct TermDetail {
+    pub id: u64,
+    /// The owning taxonomy's KEY (`"category"`, `"tag"`).
+    pub taxonomy: String,
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    pub parent: Option<u64>,
+    /// Depth in the tree (root = 0).
+    pub depth: usize,
+    /// DIRECT published-post assignments (the same number as [`TermDto::count`]).
+    pub count: usize,
+    /// The site-relative archive URL, `/{taxonomy}/{ancestor slugs…}/{slug}`.
+    pub url: String,
+    /// `meta._rev`, the optimistic-concurrency token (see [`TermDto::rev`]).
+    pub rev: i64,
+}
+
 /// `GET /admin/api/terms` response: the taxonomy's terms (name-asc/DFS-ordered, capped
 /// at `limit`) plus a truncation flag — mirrors `LinkCandidatesResponse::posts_truncated`
 /// — so the UI can prompt a narrower `q` once volume passes the limit.

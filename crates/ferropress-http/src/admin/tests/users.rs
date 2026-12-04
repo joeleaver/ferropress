@@ -95,6 +95,7 @@ async fn create_lists_and_signs_in_a_new_user() {
     assert_eq!(body["user"]["display_name"], "ann");
     assert_eq!(body["user"]["role"], "author");
     assert!(body["user"].get("password_hash").is_none());
+    assert_eq!(body["user"]["password_set"], true);
 
     let (status, _, me) = do_login(&state, "ann", "ann-password").await;
     assert_eq!(status, StatusCode::OK);

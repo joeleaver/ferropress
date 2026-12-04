@@ -325,7 +325,7 @@ async fn page_items_in_menu(
 }
 
 /// POST /admin/api/login and return (status, set-cookie value, body json).
-async fn do_login(
+pub(crate) async fn do_login(
     state: &AppState,
     username: &str,
     password: &str,
@@ -585,7 +585,7 @@ pub(crate) async fn seed_taxonomy(
 /// fixtures without exercising `create`'s own guards. `meta` starts empty (rev 0
 /// — a genuinely never-touched term, matching what a migrate-tool-seeded row
 /// looks like before its first admin edit).
-async fn seed_term(
+pub(crate) async fn seed_term(
     store: &Arc<dyn RhypeStore>,
     taxonomy_id: ObjectId,
     slug: &str,

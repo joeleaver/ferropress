@@ -41,14 +41,17 @@ mod comments;
 mod content;
 mod edit;
 mod media;
+mod menus;
 mod pages;
 pub mod parity;
 mod posts;
 mod redirects;
 mod reply;
 mod site;
+mod terms;
 #[cfg(test)]
 pub(crate) mod tests;
+mod users;
 
 /// The largest MCP request body accepted. Media arrives base64-encoded inside the
 /// JSON-RPC message, so this is the upload limit's encoded size (4/3) plus room for
@@ -72,7 +75,20 @@ upload_media, then reference the returned url.
 Posts and pages move between statuses: draft, pending (submitted for review), \
 published, scheduled (published with a future date), private, trashed. \
 Publishing needs publish rights over the item; dates are wall-clock times in the \
-site's time zone (YYYY-MM-DDTHH:MM:SS).";
+site's time zone (YYYY-MM-DDTHH:MM:SS).
+
+Navigation menus are separate from pages: publishing a page doesn't put it in the \
+site's header. To link a page there, call add_menu_item with the theme location \
+(list_menu_locations names them; \"primary\" is usually the header) and the page's id.";
+
+/// The instructions the server sends: [`INSTRUCTIONS`], then what MCP can't do yet,
+/// generated from the parity table's `NotYet` rows (see [`parity::not_yet_sentence`]).
+fn instructions(table: &[parity::Entry]) -> String {
+    match parity::not_yet_sentence(table) {
+        Some(not_yet) => format!("{INSTRUCTIONS}\n\n{not_yet}"),
+        None => INSTRUCTIONS.to_owned(),
+    }
+}
 
 /// The `/mcp` route, behind bearer-token auth. Mounted by [`crate::router`] when the
 /// admin is enabled (tokens are an admin feature).
@@ -144,8 +160,8 @@ fn unauthorized(error: Option<&str>) -> Response {
 }
 
 /// The MCP server: the site's state and the tools, which are split by area
-/// ([`posts`], [`pages`], [`media`], [`site`], [`comments`], [`redirects`]) and combined
-/// here.
+/// ([`posts`], [`pages`], [`media`], [`menus`], [`site`], [`terms`], [`comments`],
+/// [`redirects`], [`users`]) and combined here.
 #[derive(Clone)]
 pub(crate) struct FerropressMcp {
     state: AppState,
@@ -159,9 +175,12 @@ impl FerropressMcp {
             tool_router: Self::posts_router()
                 + Self::pages_router()
                 + Self::media_router()
+                + Self::menus_router()
                 + Self::site_router()
+                + Self::terms_router()
                 + Self::comments_router()
-                + Self::redirects_router(),
+                + Self::redirects_router()
+                + Self::users_router(),
         }
     }
 }
@@ -174,7 +193,7 @@ impl ServerHandler for FerropressMcp {
                 Implementation::new("ferropress", env!("CARGO_PKG_VERSION"))
                     .with_title(self.state.settings.current().title.clone()),
             )
-            .with_instructions(INSTRUCTIONS)
+            .with_instructions(instructions(parity::ADMIN_PARITY))
     }
 }
 

@@ -44,12 +44,22 @@ pub struct UserRow {
     pub email: String,
     #[serde(default)]
     pub role: String,
+    /// Whether the account has a password. One created over MCP has none, and
+    /// can't sign in, until an Administrator sets it here.
+    #[serde(default = "password_set_default")]
+    pub password_set: bool,
     /// Posts they author (trash included).
     #[serde(default)]
     pub posts: usize,
     /// Pages they author (trash included).
     #[serde(default)]
     pub pages: usize,
+}
+
+/// A row from a server that doesn't report `password_set` has one (every
+/// account had a password before MCP could create one without).
+fn password_set_default() -> bool {
+    true
 }
 
 impl UserRow {
