@@ -286,8 +286,8 @@ fn dep_graph_lint() -> Result<()> {
 }
 
 /// Run ferropress-serve's GENERIC external-theme contract checker against a real theme
-/// project (`crates/ferropress-serve/src/tests.rs`'s `external_theme_engines()` and its three
-/// `external_theme_*` tests).
+/// project: the `external_theme_*` tests (`crates/ferropress-serve/src/tests/external_theme*.rs`),
+/// which run the `ferropress_serve::themes::contract` checks on every theme in the dir.
 ///
 /// Ferropress core carries NO knowledge of, or dependency on, any particular consumer theme
 /// project — the checker is entirely env-driven and structural (hook attributes + injected

@@ -52,8 +52,9 @@ use crate::templates::{
 };
 
 use self::load::load_theme;
+pub(crate) use self::load::not_found_sample_context;
 #[cfg(test)]
-pub(crate) use self::load::{not_found_sample_context, sample_context};
+pub(crate) use self::load::sample_context;
 
 /// Load and validate the theme in `folder` exactly as [`ThemeRegistry::load_dir`] does, for the
 /// contract checker: `Err` with the reason the registry would log when it skips the theme.
@@ -332,8 +333,13 @@ impl ThemeRegistry {
         Some((sources.assets.version().to_owned(), asset))
     }
 
-    /// Every asset path theme `id` ships, for the contract checker.
-    #[cfg(test)]
+    /// Whether `id` is a registered theme (the built-in default included). Unlike
+    /// [`build`](Self::build), no fallback: an unknown id is `false`.
+    pub fn is_registered(&self, id: &str) -> bool {
+        self.themes.contains_key(id)
+    }
+
+    /// Every asset path theme `id` ships, for the contract checks.
     pub(crate) fn asset_paths(&self, id: &str) -> Vec<String> {
         self.themes
             .get(id)
@@ -341,9 +347,8 @@ impl ThemeRegistry {
             .unwrap_or_default()
     }
 
-    /// Theme `id`'s template sources as `(template name, source)`, for the contract checker's
+    /// Theme `id`'s template sources as `(template name, source)`, for the contract checks'
     /// static `asset_url` scan.
-    #[cfg(test)]
     pub(crate) fn template_sources(&self, id: &str) -> Vec<(&'static str, String)> {
         let Some(s) = self.themes.get(id) else {
             return Vec::new();
@@ -435,6 +440,7 @@ fn register_engine(
 }
 
 pub mod assets;
+pub mod contract;
 pub mod files;
 mod handle;
 mod load;
