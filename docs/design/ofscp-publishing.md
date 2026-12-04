@@ -74,14 +74,27 @@ Three cooperating mechanisms, each needed for correctness:
    without re-reading everything.
 2. **Backfill: REST history.** Used at first bind (walk `forward` from the start), and whenever
    `subscribed` lists the channel in `truncated`. A truncated channel gets **no** replay, and
-   history lists messages only at their creation positions, so the backfill has two parts: a
-   `forward` walk from the stored cursor (or, when the provider could not place it, a `backward`
-   walk from the newest item down to one already held) for articles posted in the gap, and a
-   re-read of every **linked** article with the single-message `GET …/messages/{messageId}` (§7.2
-   *A single message*) for edits and deletes in the gap; a `404` there means the article was
-   deleted and reaped, and is applied as a delete. Live events that arrive meanwhile are applied as
-   usual, but per §7.1 their cursors are **not** stored as the resume point until the backfill has
-   finished; then the cursor of the newest event or page item applied becomes the resume point.
+   history lists messages only at their creation positions, so the backfill has two parts. When
+   the truncation ack arrives, the worker first snapshots the ids of every message this binding
+   has a record for (linked, or recorded as `failed`, section 1.3); live events applied later do
+   not enter the snapshot.
+   - **New articles in the gap:** a `forward` walk from the stored cursor, or, when the provider
+     could not place it, a `backward` walk from the newest item that stops only at an item **in
+     the snapshot** (an article that arrived live during the backfill does not stop it). If no
+     snapshot item is met, the walk reads to the start of the channel.
+   - **Edits and deletes in the gap:** a re-read of every message in the snapshot with the
+     single-message `GET …/messages/{messageId}` (§7.2 *A single message*). A `200` is applied
+     like any incoming version (a tombstone as a delete). A `404` is **never** applied as a delete
+     here, because it is ambiguous: §7.2 gives it for a reaped message, but also for a channel the
+     reader can no longer see, and a provider that predates the route answers it for everything.
+     After the pass, if any re-read was `404`, the worker reads one history page: a `404` puts the
+     binding in `access_lost` (section 1.3) and changes nothing; otherwise it schedules the full
+     sweep (item 3), whose complete-walk rule is the only thing that treats a message as reaped.
+     Against a provider without the route the sweep thus does the re-reads' job.
+   - **Resume point:** live events arriving meanwhile are applied as usual, but per §7.1 their
+     cursors are **not** stored as the resume point until both parts have finished. Then the
+     resume point is the cursor of the last live event applied, if one was; otherwise it is
+     taken with the `prevCursor` method below. Either is safe once the gap is covered.
    A provider that predates lost-conn/ofscp#60 may truncate without saying so, and discovery does
    not reveal which providers do (section 1.1), so each provider entry carries a
    `trusts_truncation_signal` setting, **off by default**: while it is off, a reconnect after an
