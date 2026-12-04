@@ -82,22 +82,23 @@ pub async fn backfill_rewrites_decoded_redirect_rows_once(store: &dyn RhypeStore
 }
 
 /// A row whose escaped source is, as text, another old row's decoded source waits for that
-/// row to move instead of being reported as a clash. Both are created so the waiting row
-/// comes first in the scan, then whichever order the store scans in, both end up moved.
+/// row to move instead of being reported as a clash. Scan order is not part of the store
+/// contract, so there are two such pairs, created in opposite orders: whichever way the
+/// store scans, one waiting row is reached before the row it waits on.
 pub async fn backfill_moves_a_row_waiting_on_another_old_row(store: &dyn RhypeStore) {
     // Typed `/d%2541`, stored decoded as `/d%41`; it escapes to `/d%2541`.
-    let waiting = redirect(store, "/d%41", "/new", false).await;
-    // Typed `/d%252541`, stored decoded as `/d%2541`: the text the first row needs.
-    let holding = redirect(store, "/d%2541", "/newer", false).await;
+    let waiting_first = redirect(store, "/d%41", "/new", false).await;
+    // Typed `/d%252541`, stored decoded as `/d%2541`: the text the row above needs.
+    let held_second = redirect(store, "/d%2541", "/newer", false).await;
+    // The same pair under `/e`, the held row created first.
+    let held_first = redirect(store, "/e%2541", "/newer", false).await;
+    let waiting_second = redirect(store, "/e%41", "/new", false).await;
 
     let report = backfill_escaped_paths(store).await.expect("backfill");
-    assert_eq!((report.scanned, report.updated, report.clashed), (2, 2, 0));
-    assert_eq!(
-        stored(store, waiting).await,
-        ("/d%2541".to_owned(), "/new".to_owned(), Some(true))
-    );
-    assert_eq!(
-        stored(store, holding).await,
-        ("/d%252541".to_owned(), "/newer".to_owned(), Some(true))
-    );
+    assert_eq!((report.scanned, report.updated, report.clashed), (4, 4, 0));
+    let row = |f: &str, t: &str| (f.to_owned(), t.to_owned(), Some(true));
+    assert_eq!(stored(store, waiting_first).await, row("/d%2541", "/new"));
+    assert_eq!(stored(store, held_second).await, row("/d%252541", "/newer"));
+    assert_eq!(stored(store, held_first).await, row("/e%252541", "/newer"));
+    assert_eq!(stored(store, waiting_second).await, row("/e%2541", "/new"));
 }

@@ -88,11 +88,11 @@ pub struct PathBackfill {
     pub scanned: usize,
     /// Rows rewritten in the escaped form.
     pub updated: usize,
-    /// Rows left as they were because another row already has their source in the escaped
-    /// form: two rows for one path, which only a write around the API can make. A row whose
-    /// escaped source is merely the old text of another row still in the decoded form is not
-    /// counted here; it is retried once that row has moved. Clashed rows are still read
-    /// correctly.
+    /// Rows left as they were because their escaped source is still taken when the run ends:
+    /// another row already has it in the escaped form (two rows for one path, which only a
+    /// write around the API can make), or it is the old text of a row that is itself left
+    /// behind. A row waiting on an old row that does move is retried, not counted here.
+    /// Clashed rows are still read correctly.
     pub clashed: usize,
 }
 
@@ -106,8 +106,9 @@ pub struct PathBackfill {
 /// (typed `/a%2541`) escapes to `/a%2541`, which is what the row typed `/a%252541` holds
 /// until it moves. The unique index on `from_path` refuses the first write while the other
 /// row is unmoved, so refused rows are retried after each pass that moved something.
-/// Escaping only ever lengthens a path, so these waits never form a cycle; whatever is
-/// still refused once a pass moves nothing is a real duplicate, counted as clashed.
+/// Escaping only ever lengthens a path, so these waits never form a cycle. Whatever is
+/// still refused once a pass moves nothing is counted as clashed: a real duplicate, or a
+/// row waiting on one.
 pub async fn backfill_escaped_paths(store: &dyn RhypeStore) -> Result<PathBackfill> {
     let type_name = TypeName::from(crate::REDIRECT_TYPE);
     let mut pending: Vec<(ObjectId, StoredPaths)> = store
