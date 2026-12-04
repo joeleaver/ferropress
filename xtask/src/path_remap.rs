@@ -38,14 +38,18 @@
 //! files; that is deliberate, as a shipped build's flags should not come from one
 //! machine's cargo config (the repo sets none).
 //!
+//! Because these flags name machine paths, cargo keeps a `dist` build's artifacts
+//! apart from a plain `cargo build --release`'s: the two never share compiled
+//! crates (docs/releases.md says more). `-Ztrim-paths` would let them, once stable.
+//!
 //! C and C++ code that build scripts compile (aws-lc, through the `cc` crate) does
 //! the same with `__FILE__`, so the same roots go to the C compiler as
 //! `-ffile-prefix-map`, appended to `CFLAGS` and `CXXFLAGS`, which the `cc` crate
 //! adds to every compile (after any `TARGET_CFLAGS` or `CFLAGS_<target>`). GCC and
 //! Clang both apply the most specific matching map given the order below.
 //!
-//! A C compiler cache's shims on `PATH` would rewrite those paths again, so they are
-//! taken off `PATH` for these builds ([`compiler_cache`]).
+//! A C compiler cache's shims on `PATH` would rewrite those paths again, so these
+//! builds name the real C compilers instead ([`compiler_cache`]).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -53,8 +57,9 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::cargo_env::{CargoEnv, cargo_home, command_dir};
 use crate::cargo_meta::Metadata;
-use crate::compiler_cache;
+use crate::{compiler_cache, toolchain};
 
 /// What `CARGO_HOME` maps to.
 const CARGO_HOME: &str = "/cargo-home";
@@ -63,41 +68,9 @@ const CHECKOUT: &str = "/checkout";
 /// What the cargo target dir and the cargo build dir (`build.build-dir`) map to.
 const TARGET_DIR: &str = "/cargo-target";
 
-/// Environment overrides for one cargo invocation, on top of this process's
-/// environment. `dist-repro-check` uses them to build somewhere else; every other
-/// build passes none.
-#[derive(Default, Clone)]
-pub struct CargoEnv {
-    vars: Vec<(OsString, OsString)>,
-}
-
-impl CargoEnv {
-    /// Set `key` to `value` for the invocation.
-    pub fn set(&mut self, key: &str, value: impl Into<OsString>) {
-        self.vars.push((key.into(), value.into()));
-    }
-
-    /// `key` as the invocation will see it.
-    fn var_os(&self, key: &str) -> Option<OsString> {
-        self.vars
-            .iter()
-            .rev()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
-            .or_else(|| std::env::var_os(key))
-    }
-
-    /// Put the overrides on `command`.
-    pub fn apply(&self, command: &mut Command) {
-        for (key, value) in &self.vars {
-            command.env(key, value);
-        }
-    }
-}
-
 /// Set up `command` (a `cargo build` of the workspace `meta` describes, in the
-/// checkout at `checkout`) with `env`'s overrides, the path remapping, and no C
-/// compiler cache shims on `PATH`.
+/// checkout at `checkout`, run in the dir `command` names) with `env`'s overrides,
+/// the path remapping, and the real C compilers rather than a cache's shims.
 pub fn apply(
     command: &mut Command,
     env: &CargoEnv,
@@ -105,17 +78,21 @@ pub fn apply(
     meta: &Metadata,
 ) -> Result<()> {
     env.apply(command);
-    let cargo_home = cargo_home(env)?;
+    let cwd = command_dir(command)?;
+    let rustc = toolchain::rustc(env, &cwd)?;
     let mut roots = vec![
-        (cargo_home, CARGO_HOME.to_owned()),
+        (cargo_home(env, &cwd)?, CARGO_HOME.to_owned()),
         (checkout.to_path_buf(), CHECKOUT.to_owned()),
         (meta.target_directory.clone(), TARGET_DIR.to_owned()),
     ];
     if let Some(build_dir) = &meta.build_directory {
         roots.push((build_dir.clone(), TARGET_DIR.to_owned()));
     }
-    if let Some(rust_src) = rust_src(env, checkout)? {
-        roots.push(rust_src);
+    if let Some(hash) = &rustc.commit_hash {
+        roots.push((
+            rustc.sysroot.join("lib/rustlib/src/rust"),
+            format!("/rustc/{hash}"),
+        ));
     }
     let pairs = remap_pairs(&roots)?;
     let mut flags = caller_rustflags(env)?;
@@ -136,10 +113,7 @@ pub fn apply(
         value.push(&c_flags);
         command.env(var, value);
     }
-    if let Some(path) = env.var_os("PATH") {
-        command.env("PATH", compiler_cache::path_without_shims(&path));
-    }
-    Ok(())
+    compiler_cache::apply(command, env, &rustc.host)
 }
 
 /// The `-ffile-prefix-map` flags for `pairs`, space-separated as `CFLAGS` is.
@@ -157,57 +131,6 @@ fn c_prefix_maps(pairs: &[(String, String)]) -> Result<String> {
         flags.push(format!("-ffile-prefix-map={from}={to}"));
     }
     Ok(flags.join(" "))
-}
-
-/// The toolchain's `rust-src` dir and the `/rustc/<commit hash>` rustc names it by,
-/// for the toolchain that builds `checkout` (its `rust-toolchain.toml` applies).
-/// `None` for a toolchain with no commit hash (a local build of rustc), which has
-/// no such name to map to.
-fn rust_src(env: &CargoEnv, checkout: &Path) -> Result<Option<(PathBuf, String)>> {
-    let rustc = env.var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let run = |args: &[&str]| -> Result<String> {
-        let mut command = Command::new(&rustc);
-        env.apply(&mut command);
-        let out = command
-            .args(args)
-            .current_dir(checkout)
-            .output()
-            .with_context(|| format!("running rustc {}", args.join(" ")))?;
-        if !out.status.success() {
-            bail!(
-                "rustc {} failed: {}",
-                args.join(" "),
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-        String::from_utf8(out.stdout).context("rustc printed non-UTF-8")
-    };
-    let sysroot = PathBuf::from(run(&["--print", "sysroot"])?.trim());
-    let version = run(&["-vV"])?;
-    let Some(hash) = version
-        .lines()
-        .find_map(|l| l.strip_prefix("commit-hash: "))
-        .map(str::trim)
-        .filter(|h| *h != "unknown")
-    else {
-        return Ok(None);
-    };
-    Ok(Some((
-        sysroot.join("lib/rustlib/src/rust"),
-        format!("/rustc/{hash}"),
-    )))
-}
-
-/// The `CARGO_HOME` cargo will use: the variable if set (relative to the current
-/// dir if relative), else `~/.cargo`.
-pub fn cargo_home(env: &CargoEnv) -> Result<PathBuf> {
-    if let Some(home) = env.var_os("CARGO_HOME").filter(|h| !h.is_empty()) {
-        return Ok(std::env::current_dir()
-            .context("reading the current dir")?
-            .join(home));
-    }
-    let home = std::env::home_dir().context("no CARGO_HOME and no home dir")?;
-    Ok(home.join(".cargo"))
 }
 
 /// The rustflags the caller asked for, which the build keeps: cargo reads

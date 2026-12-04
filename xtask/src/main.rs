@@ -25,9 +25,10 @@
 //!   * `dist [--out DIR]` — build all of the above plus the release server binary
 //!     and pack the release archive + checksums (default `target/dist/`). See
 //!     [`release`] and `docs/releases.md`.
-//!   * `dist-repro-check` — run `dist` here and in a copy of the checkout at another
-//!     path, with another `CARGO_HOME` and target dir, and fail unless the two
-//!     archives are byte-identical. See [`dist_repro`].
+//!   * `dist-repro-check [--out DIR]` — run `dist` here and in a copy of the checkout
+//!     at another path, with another `CARGO_HOME`, toolchain path, `HOME` and target
+//!     dir, and fail unless the two archives are byte-identical; `--out` keeps the
+//!     first build's archive (only if they are). See [`dist_repro`].
 //!   * `release-version-check <tag>` — the release workflow's guard: the tag must be
 //!     `v<semver>` and name the `ferropress-server` version.
 //!   * `theme-contract-check [DIR]` — run ferropress-serve's GENERIC external-theme contract
@@ -61,6 +62,7 @@
 //! the *declared* dependencies of each workspace member without resolving or
 //! fetching the (git) upstreams it is auditing.
 
+mod cargo_env;
 mod cargo_meta;
 mod compiler_cache;
 mod dist_repro;
@@ -70,6 +72,7 @@ mod path_remap;
 mod release;
 mod rhypedb_server;
 mod source_tree;
+mod toolchain;
 mod wasm_bindgen_lint;
 mod wasm_build;
 
@@ -126,7 +129,7 @@ fn main() -> Result<()> {
         Some("build-admin") => wasm_build::build_admin(),
         Some("build-plugins") => wasm_build::build_plugins(),
         Some("dist") => release::dist(&args.collect::<Vec<_>>()),
-        Some("dist-repro-check") => dist_repro::dist_repro_check(),
+        Some("dist-repro-check") => dist_repro::dist_repro_check(&args.collect::<Vec<_>>()),
         Some("release-version-check") => release::version_check(args.next()),
         Some("theme-contract-check") => run_theme_contract_check(args.next()),
         Some("no-consumer-names-lint") => no_consumer_names_lint(),

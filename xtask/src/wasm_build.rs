@@ -17,7 +17,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::path_remap::{self, CargoEnv};
+use crate::cargo_env::CargoEnv;
+use crate::path_remap;
 use crate::{cargo_meta, repo_root};
 
 /// One wasm-bindgen bundle: an excluded `cdylib` crate and the name its JS and
@@ -178,13 +179,15 @@ pub fn build_plugins_in(root: &Path, env: &CargoEnv) -> Result<PathBuf> {
 /// each of these crates commits its `Cargo.lock`, and a build that would change
 /// it is a drift to fix, not to paper over.
 ///
+/// Cargo runs in `root`, as it does for the server, so the same cargo config files
+/// apply to every build of the archive, wherever xtask was started from.
+///
 /// Each excluded crate builds into its workspace's OWN target dir, unless
 /// `CARGO_TARGET_DIR` (or `build.target-dir`) points them all at one; cargo
 /// metadata says which.
 fn cargo_build_wasm(root: &Path, manifest: &Path, what: &str, env: &CargoEnv) -> Result<PathBuf> {
-    let meta = cargo_meta::read_with(manifest, env)?;
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let mut command = Command::new(&cargo);
+    let meta = cargo_meta::read_with(manifest, env, root)?;
+    let mut command = env.cargo(root);
     path_remap::apply(&mut command, env, root, &meta)?;
     let status = command
         .args(["build", "--release", "--locked"])

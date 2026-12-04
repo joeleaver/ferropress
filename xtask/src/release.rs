@@ -12,6 +12,7 @@
 //!   admin/                   admin SPA bundle             (--admin-dir)
 //!   plugins/<name>/          reference plugins            (--plugins-dir)
 //!   LICENSE-MIT  LICENSE-APACHE  README.md
+//!   toolchain.txt            the toolchain that built it
 //! ```
 //!
 //! Next to it go `<archive>.sha256` and `SHA256SUMS` (both `sha256sum` format).
@@ -26,9 +27,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::path_remap::{self, CargoEnv};
-use crate::wasm_build;
-use crate::{cargo_meta, repo_root};
+use crate::cargo_env::CargoEnv;
+use crate::{cargo_meta, path_remap, repo_root, toolchain, wasm_build};
 
 /// The only target a release archive is built for today.
 const TARGET: &str = "x86_64-linux";
@@ -38,6 +38,9 @@ const SERVER_PACKAGE: &str = "ferropress-server";
 
 /// The archive's own README; `{version}` is replaced with the release version.
 const ARCHIVE_README: &str = include_str!("../assets/archive-README.md");
+
+/// The archive's record of the toolchain that built it.
+const TOOLCHAIN_FILE: &str = "toolchain.txt";
 
 /// Files copied verbatim from the repo root into the archive.
 const LICENSE_FILES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
@@ -151,19 +154,22 @@ pub fn dist(args: &[String]) -> Result<()> {
 /// `epoch`. Returns the archive's path. `dist` builds the repo with no overrides;
 /// [`crate::dist_repro`] also builds a copy of it elsewhere.
 pub fn build_dist(root: &Path, env: &CargoEnv, epoch: &str, out: &Path) -> Result<PathBuf> {
-    let meta = cargo_meta::read_with(&root.join("Cargo.toml"), env)?;
+    let meta = cargo_meta::read_with(&root.join("Cargo.toml"), env, root)?;
     let version = server_version(&meta)?;
+    let toolchain = toolchain::record(env, root)?;
+    println!(
+        "dist: building {} with this toolchain:\n{toolchain}",
+        root.display()
+    );
 
     let islands = wasm_build::build_bundle(root, &wasm_build::ISLANDS, env)?;
     let admin = wasm_build::build_bundle(root, &wasm_build::ADMIN, env)?;
     let plugins = wasm_build::build_plugins_in(root, env)?;
 
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let mut command = Command::new(&cargo);
+    let mut command = env.cargo(root);
     path_remap::apply(&mut command, env, root, &meta)?;
     let status = command
         .args(["build", "--release", "--locked", "-p", SERVER_PACKAGE])
-        .current_dir(root)
         .status()
         .context("failed to run `cargo build` for the server")?;
     if !status.success() {
@@ -177,6 +183,7 @@ pub fn build_dist(root: &Path, env: &CargoEnv, epoch: &str, out: &Path) -> Resul
             ("admin", admin, &wasm_build::ADMIN),
         ],
         plugins,
+        toolchain,
     };
     package(root, &version, &built, epoch, out)
 }
@@ -189,6 +196,8 @@ struct Built {
     bundles: [(&'static str, PathBuf, &'static wasm_build::Bundle); 2],
     /// `plugins/dist/`, one dir per reference plugin.
     plugins: PathBuf,
+    /// The archive's `toolchain.txt` ([`toolchain::record`]).
+    toolchain: String,
 }
 
 /// Stage the archive dir, pack it reproducibly, and write its checksums. Returns
@@ -227,6 +236,8 @@ fn package(root: &Path, version: &str, built: &Built, epoch: &str, out: &Path) -
         ARCHIVE_README.replace("{version}", version),
     )
     .context("writing the archive README")?;
+    std::fs::write(top.join(TOOLCHAIN_FILE), &built.toolchain)
+        .context("writing the archive's toolchain record")?;
 
     let archive = format!("{name}.tar.gz");
     pack(&stage, &name, &out.join(format!("{name}.tar")), epoch)?;
@@ -253,7 +264,7 @@ fn is_dist_output(name: &str) -> bool {
 /// Make `out` hold no earlier `dist` output, creating it if missing. Only files
 /// `dist` itself writes are removed; anything else there is an error, so a
 /// mistaken `--out` (the repo root, a home dir) can never delete someone's files.
-fn clear_output_dir(out: &Path) -> Result<()> {
+pub fn clear_output_dir(out: &Path) -> Result<()> {
     std::fs::create_dir_all(out).with_context(|| format!("creating {}", out.display()))?;
     for entry in std::fs::read_dir(out).with_context(|| format!("reading {}", out.display()))? {
         let path = entry?.path();

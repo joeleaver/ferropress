@@ -40,7 +40,7 @@ if [ "$(ls "$work")" != "$name" ]; then
   echo "the archive must hold exactly one top-level dir, $name; it holds: $(ls "$work")" >&2
   exit 1
 fi
-for f in ferropress-server README.md LICENSE-MIT LICENSE-APACHE \
+for f in ferropress-server README.md LICENSE-MIT LICENSE-APACHE toolchain.txt \
   islands/ferropress_islands.js islands/ferropress_islands_bg.wasm \
   admin/ferropress_admin.js admin/ferropress_admin_bg.wasm; do
   [ -f "$root/$f" ] || { echo "missing from the archive: $f" >&2; exit 1; }
