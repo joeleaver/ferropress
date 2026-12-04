@@ -1,0 +1,163 @@
+//! A competing write landing between the service's read and its commit. Each case holds
+//! the service's transaction, writes directly to the store, then lets the commit run:
+//! the guard on what was read must refuse it (or, for reference counts, retry it).
+
+use ferropress_core::value::{FieldMap, Value};
+
+use super::super::StoredThemeError;
+use super::*;
+
+fn is_conflict<T: std::fmt::Debug>(r: &super::super::Result<T>) -> bool {
+    matches!(r, Err(StoredThemeError::Conflict(_)))
+}
+
+pub(super) async fn a_publish_whose_state_moved_before_commit_is_refused(h: &Harness) {
+    h.start(THEME).await;
+    let draft = h
+        .themes
+        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .await
+        .unwrap();
+    let ada = admin();
+    let mut held = h.interposer.hold_next_transaction();
+    let (published, ()) = tokio::join!(h.themes.publish(THEME, draft.version, "m", &ada), async {
+        held.reached().await;
+        // The theme is deleted while the publish is in flight.
+        h.patch_state(
+            THEME,
+            FieldMap::from([("deleted_at".to_owned(), Value::DateTime(5))]),
+        )
+        .await;
+        held.resume();
+    });
+    assert!(is_conflict(&published), "{published:?}");
+    let state = h.state(THEME).await;
+    assert_eq!((state.head, state.live, state.deleted_at), (1, 1, Some(5)));
+    assert_eq!(
+        h.themes.draft(THEME).await.unwrap(),
+        Some(draft),
+        "the draft is kept"
+    );
+}
+
+pub(super) async fn a_publish_whose_draft_moved_before_commit_is_refused(h: &Harness) {
+    h.start(THEME).await;
+    let draft = h
+        .themes
+        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .await
+        .unwrap();
+    let ada = admin();
+    let direct = h.direct();
+    let mut held = h.interposer.hold_next_transaction();
+    let (published, ()) = tokio::join!(h.themes.publish(THEME, draft.version, "m", &ada), async {
+        held.reached().await;
+        direct
+            .write_files(THEME, draft.version, &[write(CSS, "b {}")])
+            .await
+            .unwrap();
+        held.resume();
+    });
+    assert!(is_conflict(&published), "{published:?}");
+    assert_eq!(
+        h.state(THEME).await.head,
+        1,
+        "the older tree was not published"
+    );
+    let kept = h
+        .themes
+        .draft(THEME)
+        .await
+        .unwrap()
+        .expect("the newer draft survives");
+    assert_eq!(kept.version, draft.version + 1);
+    assert_eq!(h.refs(b"b {}").await, Some(1));
+    assert_eq!(
+        h.refs(b"a {}").await,
+        Some(0),
+        "its row waits for the sweep"
+    );
+}
+
+pub(super) async fn a_write_whose_draft_moved_before_commit_is_refused(h: &Harness) {
+    h.start(THEME).await;
+    let draft = h
+        .themes
+        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .await
+        .unwrap();
+    let direct = h.direct();
+    let change = [write("base.html", "lost?")];
+    let mut held = h.interposer.hold_next_transaction();
+    let (written, ()) = tokio::join!(h.themes.write_files(THEME, draft.version, &change), async {
+        held.reached().await;
+        direct
+            .write_files(THEME, draft.version, &[write(CSS, "b {}")])
+            .await
+            .unwrap();
+        held.resume();
+    });
+    assert!(is_conflict(&written), "{written:?}");
+    let kept = h.themes.draft(THEME).await.unwrap().unwrap();
+    assert_eq!(kept.version, draft.version + 1);
+    assert_eq!(
+        kept.tree.get(CSS),
+        Some(&super::super::TreeEntry::of(b"b {}")),
+        "not overwritten"
+    );
+    assert_eq!(h.refs(b"lost?").await, None);
+}
+
+pub(super) async fn a_discard_whose_draft_moved_before_commit_is_refused(h: &Harness) {
+    h.start(THEME).await;
+    let draft = h
+        .themes
+        .write_files(THEME, 0, &[write(CSS, "a {}")])
+        .await
+        .unwrap();
+    let direct = h.direct();
+    let mut held = h.interposer.hold_next_transaction();
+    let (discarded, ()) = tokio::join!(h.themes.discard_draft(THEME, draft.version), async {
+        held.reached().await;
+        // A new file with new bytes: no blob the discard counts down moves, so only the
+        // draft's version can tell the discard it read an older draft.
+        direct
+            .write_files(THEME, draft.version, &[write("assets/css/new.css", "n {}")])
+            .await
+            .unwrap();
+        held.resume();
+    });
+    assert!(is_conflict(&discarded), "{discarded:?}");
+    let kept = h
+        .themes
+        .draft(THEME)
+        .await
+        .unwrap()
+        .expect("the newer draft survives");
+    assert_eq!(kept.version, draft.version + 1);
+    assert_eq!(h.refs(b"n {}").await, Some(1));
+}
+
+pub(super) async fn a_reference_count_that_moved_before_commit_is_recounted(h: &Harness) {
+    h.start(THEME).await;
+    h.start("lean").await;
+    h.start("third").await;
+    let content = "shared {}";
+    let change = [write(CSS, content)];
+    // The blob's row exists first, so both writers update its count (rather than one
+    // losing the race to create it).
+    h.themes.write_files("third", 0, &change).await.unwrap();
+    let direct = h.direct();
+    let mut held = h.interposer.hold_next_transaction();
+    let (written, ()) = tokio::join!(h.themes.write_files(THEME, 0, &change), async {
+        held.reached().await;
+        direct.write_files("lean", 0, &change).await.unwrap();
+        held.resume();
+    });
+    written.unwrap();
+    assert_eq!(
+        h.refs(content.as_bytes()).await,
+        Some(3),
+        "no increment is lost"
+    );
+}
