@@ -211,6 +211,8 @@ mime_guess = "2"
 # Filesystem change notification for theme hot reload (`--theme-dev`): inotify / FSEvents /
 # ReadDirectoryChangesW behind one API.
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+# Unified text diffs between theme revisions (diff_theme, and the export patch).
+similar = "3"
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie

@@ -1,0 +1,336 @@
+//! Bringing the draft up to date (`rebase_theme`; `docs/design/theme-editing.md`, sections
+//! 3.4 step 4 and 5, and 4.1), and resolving its conflicts per file.
+//!
+//! The draft is rebased onto an **upstream** tree:
+//!
+//! - by default, the live revision, rebased onto the pending deploy's files when a rebase
+//!   is pending (step 4), so publishing the draft lands on the newest base and clears it;
+//! - with a chosen base (step 5), the live revision rebased onto this instance's own files,
+//!   which become the newest base only when the draft is published (the draft records
+//!   `chosen_base` and `newest_at_choice`, and publish is guarded on the latter). Nothing
+//!   shared changes before then.
+//!
+//! With no draft, the draft becomes the upstream tree. With one, the draft's own changes
+//! (from the live tree it started from to now) are merged onto the upstream tree with the
+//! same file-level rule, and any new conflicts join the list. A conflicted file holds our
+//! version until it is resolved: kept, replaced by theirs ([`StoredThemes::resolve_conflicts`]),
+//! or written ([`StoredThemes::write_files`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ferropress_core::theme_audit::{self, ChangeTarget, ThemeAction, ThemeChange};
+use ferropress_core::theme_editor::ThemeEditor;
+use ferropress_core::txn::{Guard, GuardValue};
+
+use super::blobs::{Staged, ref_deltas, stage_refs};
+use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
+use super::draft::{gone, moved, stale};
+use super::error::{Result, StoredThemeError};
+use super::merge::{FileConflict, conflicts_from_json, conflicts_to_json, three_way};
+use super::rebase::pending_of;
+use super::records::{DRAFT_TYPE, Draft, ThemeState};
+use super::status::LocalThemes;
+use super::tree::Tree;
+use super::{StoredThemes, now_ms};
+
+/// What to rebase the draft onto.
+#[derive(Debug, Clone, Copy)]
+pub enum RebaseTarget<'a> {
+    /// The live revision, and the pending deploy's files if a rebase is pending.
+    Live,
+    /// This instance's own files (section 3.4, step 5): `seen_base` is the base hash the
+    /// person saw, and `local` this instance's folders. Refused with `conflict` if this
+    /// instance's files for the theme are not `seen_base` (the request reached another
+    /// instance).
+    Files {
+        seen_base: &'a str,
+        local: &'a LocalThemes,
+    },
+}
+
+/// How to resolve one conflicted file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    /// Keep our version (the live edit, or the draft's).
+    KeepOurs,
+    /// Take the files' version.
+    TakeTheirs,
+}
+
+/// The draft after a rebase, and what the rebase did to it (the surface's `rebase_theme`
+/// result).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftRebased {
+    pub draft: Draft,
+    /// The files whose version the rebase changed in the draft, in path order.
+    pub merged: Vec<String>,
+    /// The files still to resolve.
+    pub conflicts: Vec<FileConflict>,
+    /// The files the rebase took back to a version an earlier base had, for the person to
+    /// check (section 3.4, step 3).
+    pub older_versions: Vec<String>,
+}
+
+/// The upstream tree, its base, and what rebasing onto it found.
+struct Upstream {
+    tree: Tree,
+    base: String,
+    chosen: bool,
+    conflicts: Vec<FileConflict>,
+    older_versions: Vec<String>,
+}
+
+impl StoredThemes {
+    /// Bring the theme's draft up to date (module docs), as `editor`, starting one if there
+    /// is none. A draft already on the upstream (started from the live revision, on its
+    /// base) is returned unchanged.
+    pub async fn rebase_draft(
+        &self,
+        editor: &ThemeEditor,
+        theme_id: &str,
+        target: RebaseTarget<'_>,
+    ) -> Result<DraftRebased> {
+        let actor = editor.actor();
+        retrying("rebase the draft", move || async move {
+            let state = self.writable_state(theme_id).await?;
+            let upstream = self.upstream(&state, target).await?;
+            let row = self.draft_row(theme_id).await?;
+            let Some(row) = row else {
+                return self.open_draft(&state).await.map(|a| match a {
+                    Attempt::WaitForSweep(sha) => Attempt::WaitForSweep(sha),
+                    _ => Attempt::Retry,
+                });
+            };
+            let written = row.version > 0;
+            if written && row.from_revision == state.live && row.publish_base() == upstream.base {
+                return Ok(Attempt::Done(DraftRebased {
+                    conflicts: conflicts_from_json(row.conflicts.as_ref())?,
+                    draft: row,
+                    merged: Vec::new(),
+                    older_versions: upstream.older_versions,
+                }));
+            }
+            let (tree, conflicts) = if written {
+                let start = self.revision(theme_id, row.from_revision).await?.tree;
+                merge_draft(&start, &row, &upstream)?
+            } else {
+                (upstream.tree.clone(), upstream.conflicts.clone())
+            };
+            let older_versions: Vec<String> = upstream
+                .older_versions
+                .iter()
+                .filter(|p| tree.get(p) == upstream.tree.get(p))
+                .cloned()
+                .collect();
+            let merged: Vec<String> = changed_paths(&row.tree, &tree)
+                .into_iter()
+                .filter(|p| !conflicts.iter().any(|c| &c.path == p))
+                .collect();
+            let mut next = row.clone();
+            next.version = row.version + 1;
+            next.from_revision = state.live;
+            next.from_base = upstream.base.clone();
+            next.chosen_base = if upstream.chosen {
+                upstream.base.clone()
+            } else {
+                String::new()
+            };
+            next.newest_at_choice = if upstream.chosen {
+                state.newest_base.clone()
+            } else {
+                String::new()
+            };
+            next.tree = tree;
+            next.conflicts = conflicts_to_json(&conflicts);
+            let mut plan = Plan::new();
+            plan.update_if(
+                Role::Draft,
+                DRAFT_TYPE,
+                row.id,
+                next.fields(),
+                Guard::field_eq("version", GuardValue::U64(row.version))
+                    .and_eq("from_revision", GuardValue::U64(row.from_revision)),
+            );
+            let mut paths: BTreeSet<String> = merged.iter().cloned().collect();
+            paths.extend(conflicts.iter().map(|c| c.path.clone()));
+            plan.audit(|tx| {
+                let change = ThemeChange {
+                    theme_id: theme_id.to_owned(),
+                    action: ThemeAction::Rebase,
+                    paths: paths.into_iter().collect(),
+                    target: ChangeTarget::Draft(row.id),
+                };
+                theme_audit::stage(tx, actor, &change, now_ms());
+            });
+            let deltas = ref_deltas(Some(&row.tree), Some(&next.tree));
+            if let Staged::Deleting(sha) =
+                stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
+            {
+                return Ok(Attempt::WaitForSweep(sha));
+            }
+            Ok(match commit(self.store.as_ref(), plan).await? {
+                Outcome::Committed(_) => Attempt::Done(DraftRebased {
+                    draft: next,
+                    merged,
+                    conflicts,
+                    older_versions,
+                }),
+                Outcome::RetryObjects => Attempt::Retry,
+                // The draft or the state moved under us: an opened row being taken over, or
+                // a write; re-read and rebase again (a write is merged like any other).
+                Outcome::Lost(_) => Attempt::Retry,
+            })
+        })
+        .await
+    }
+
+    /// Resolve conflicted files of the draft at `draft_version`, as `editor`: each path
+    /// keeps our version or takes theirs, and leaves the conflict list. A path that is not
+    /// a conflict is refused with `invalid_input`; a stale version with `conflict`.
+    pub async fn resolve_conflicts(
+        &self,
+        editor: &ThemeEditor,
+        theme_id: &str,
+        draft_version: u64,
+        resolutions: &[(String, Resolution)],
+    ) -> Result<Draft> {
+        let actor = editor.actor();
+        retrying("resolve the draft's conflicts", move || async move {
+            let draft = self
+                .draft(theme_id)
+                .await?
+                .ok_or_else(|| gone(theme_id, draft_version))?;
+            if draft.version != draft_version {
+                return Err(stale(theme_id, draft_version, draft.version));
+            }
+            let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
+            let mut next = draft.clone();
+            let mut paths = Vec::new();
+            for (path, resolution) in resolutions {
+                let at = conflicts
+                    .iter()
+                    .position(|c| &c.path == path)
+                    .ok_or_else(|| {
+                        StoredThemeError::invalid_path(
+                            path,
+                            format!("{path} is not a conflict in the draft of {theme_id}"),
+                        )
+                    })?;
+                let conflict = conflicts.remove(at);
+                let pick = match resolution {
+                    Resolution::KeepOurs => conflict.ours,
+                    Resolution::TakeTheirs => conflict.theirs,
+                };
+                match pick {
+                    Some(entry) => next.tree.insert(path.clone(), entry),
+                    None => {
+                        next.tree.remove(path);
+                    }
+                }
+                paths.push(path.clone());
+            }
+            next.version += 1;
+            next.conflicts = conflicts_to_json(&conflicts);
+            let mut plan = Plan::new();
+            plan.update_if(
+                Role::Draft,
+                DRAFT_TYPE,
+                draft.id,
+                next.fields(),
+                Guard::field_eq("version", GuardValue::U64(draft.version)),
+            );
+            plan.audit(|tx| {
+                let change = ThemeChange {
+                    theme_id: theme_id.to_owned(),
+                    action: ThemeAction::Resolve,
+                    paths: paths.clone(),
+                    target: ChangeTarget::Draft(draft.id),
+                };
+                theme_audit::stage(tx, actor, &change, now_ms());
+            });
+            let deltas = ref_deltas(Some(&draft.tree), Some(&next.tree));
+            if let Staged::Deleting(sha) =
+                stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
+            {
+                return Ok(Attempt::WaitForSweep(sha));
+            }
+            Ok(match commit(self.store.as_ref(), plan).await? {
+                Outcome::Committed(_) => Attempt::Done(next),
+                Outcome::RetryObjects => Attempt::Retry,
+                Outcome::Lost(_) => return Err(moved(theme_id, draft_version)),
+            })
+        })
+        .await
+    }
+
+    /// The tree a draft is rebased onto (module docs).
+    async fn upstream(&self, state: &ThemeState, target: RebaseTarget<'_>) -> Result<Upstream> {
+        let theme_id = &state.theme_id;
+        let live = self.revision(theme_id, state.live).await?;
+        let (onto, chosen) = match target {
+            RebaseTarget::Files { seen_base, local } => {
+                if local.base_hash(theme_id) != Some(seen_base) {
+                    return Err(StoredThemeError::Conflict(format!(
+                        "this server's files for {theme_id} are not base {seen_base}; \
+                         ask again from the server whose files you chose"
+                    )));
+                }
+                (Some(seen_base.to_owned()), seen_base != state.newest_base)
+            }
+            RebaseTarget::Live => (pending_of(state)?.map(|(_, onto)| onto), false),
+        };
+        let onto = match onto {
+            Some(hash) if hash != live.base_hash => self.recorded_base(theme_id, &hash).await?,
+            _ => {
+                return Ok(Upstream {
+                    tree: live.tree,
+                    base: live.base_hash,
+                    chosen,
+                    conflicts: Vec::new(),
+                    older_versions: Vec::new(),
+                });
+            }
+        };
+        let from = self.recorded_base(theme_id, &live.base_hash).await?;
+        let merge = three_way(&from.tree, &live.tree, &onto.tree);
+        let older_versions = self.older_versions(&merge, &from, &onto).await?;
+        Ok(Upstream {
+            tree: merge.tree,
+            base: onto.tree_hash,
+            chosen,
+            conflicts: merge.conflicts,
+            older_versions,
+        })
+    }
+}
+
+/// Merge the draft's own changes (from `start`, the live tree it started from) onto the
+/// upstream tree. The conflicts are the draft's against upstream, then upstream's own
+/// (each showing the draft's version as ours), then any the draft still held, one per path.
+fn merge_draft(
+    start: &Tree,
+    draft: &Draft,
+    upstream: &Upstream,
+) -> Result<(Tree, Vec<FileConflict>)> {
+    let merge = three_way(start, &draft.tree, &upstream.tree);
+    let mut conflicts: BTreeMap<String, FileConflict> = merge
+        .conflicts
+        .into_iter()
+        .map(|c| (c.path.clone(), c))
+        .collect();
+    let held = conflicts_from_json(draft.conflicts.as_ref())?;
+    for c in upstream.conflicts.iter().cloned().chain(held) {
+        conflicts
+            .entry(c.path.clone())
+            .or_insert_with(|| FileConflict {
+                ours: merge.tree.get(&c.path).cloned(),
+                ..c
+            });
+    }
+    Ok((merge.tree, conflicts.into_values().collect()))
+}
+
+/// The paths whose version differs between two trees, in path order.
+fn changed_paths(a: &Tree, b: &Tree) -> Vec<String> {
+    b.changes_from(a).paths()
+}

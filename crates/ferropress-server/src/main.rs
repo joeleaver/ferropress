@@ -20,6 +20,7 @@ mod bootstrap;
 mod commands;
 mod config;
 mod store_select;
+mod theme_bases;
 mod tokens;
 
 use std::sync::Arc;
@@ -315,6 +316,21 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // Wired but not yet driven in v1: the cert source comes online in a later
     // increment. Named so the composition seam is real and it stays constructed.
     let _ = &certs;
+
+    // Check each theme folder's files against the stored themes (section 3.4 of
+    // `docs/design/theme-editing.md`): record new files as a base, and rebase the live
+    // revision onto this server's files when they are the newest. Runs after the plugins and
+    // chrome are up (the validation gate renders with them) and before anything serves. It
+    // never fails boot over a theme: each theme's result is logged.
+    theme_bases::check_theme_bases(theme_bases::BaseCheck {
+        store: Arc::clone(&store),
+        blobs: Arc::clone(&blobs),
+        plugins: plugins.clone(),
+        chrome: app_state.chrome(),
+        themes_dir: &cfg.themes_dir,
+        built_at: cfg.themes_built_at,
+    })
+    .await?;
 
     // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.
     //    `start_regen` subscribes to the change feed FIRST, then reloads every

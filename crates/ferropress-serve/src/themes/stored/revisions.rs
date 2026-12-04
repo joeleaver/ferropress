@@ -15,8 +15,8 @@ use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::records::{
-    DRAFT_TYPE, Draft, Origin, REVISION_TYPE, RevertMode, Revision, STATE_TYPE, Source, ThemeState,
-    opt_json, opt_time, s,
+    BASE_TYPE, DRAFT_TYPE, Draft, Origin, REVISION_TYPE, RevertMode, Revision, STATE_TYPE, Source,
+    ThemeBase, ThemeState, opt_json, opt_time, s,
 };
 use super::tree::{Changes, Tree};
 use super::{StoredThemes, now_ms};
@@ -139,8 +139,11 @@ impl RevisionMeta {
 /// `rev`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StateChange {
-    /// Make this base the newest (a person's choice of older files, an exact revert onto
-    /// an older base, a deploy's new files; sections 3.4 and 11.4).
+    /// Make this recorded base the newest: a person's choice of other files (section 3.4,
+    /// step 5) or an exact revert onto an older base (section 11.4). The choice's time
+    /// becomes the newest's stamp (`newest_built_at`) and the base's `newest_since`, so only
+    /// a deploy built after it moves the base again (section 3.3). A deploy's new files
+    /// become newest when their base is recorded, not through a revision.
     pub newest_base: Option<String>,
     /// Clear a pending rebase: any revision that lands on the newest base leaves none.
     pub clear_pending_rebase: bool,
@@ -168,7 +171,22 @@ impl StoredThemes {
         lineage: &NewLineage,
         files: &ThemeFiles,
     ) -> Result<(ThemeState, Revision)> {
+        self.create_lineage_with(lineage, files, None).await
+    }
+
+    /// [`create_lineage`](Self::create_lineage), recording `base` (a file theme's first
+    /// base, whose tree is `files`') in the same transaction, its snapshot's blob references
+    /// counted beside the revision's (section 3.3).
+    pub(super) async fn create_lineage_with(
+        &self,
+        lineage: &NewLineage,
+        files: &ThemeFiles,
+        base: Option<&ThemeBase>,
+    ) -> Result<(ThemeState, Revision)> {
         let tree = Tree::of_files(files);
+        if let Some(base) = base {
+            debug_assert_eq!(base.tree, tree, "a first base is the first revision's tree");
+        }
         let bytes: BTreeMap<String, Vec<u8>> = files
             .paths()
             .map(|p| {
@@ -212,12 +230,15 @@ impl StoredThemes {
             let revision_op = plan.next_op();
             let row = plan.create_row(Role::Revision, REVISION_TYPE, revision.fields());
             stage_authorship(&mut plan, &lineage.meta, &revision, row, &[]);
-            if let Staged::Deleting(sha) = stage_refs(
-                self.store.as_ref(),
-                &mut plan,
-                &ref_deltas(None, Some(tree)),
-            )
-            .await?
+            let mut deltas = ref_deltas(None, Some(tree));
+            if let Some(base) = base {
+                plan.create(Role::Base, BASE_TYPE, base.fields());
+                for d in deltas.values_mut() {
+                    *d += 1;
+                }
+            }
+            if let Staged::Deleting(sha) =
+                stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
             {
                 return Ok(Attempt::WaitForSweep(sha));
             }
@@ -288,7 +309,17 @@ impl StoredThemes {
             tree.changes_from(&parent.tree),
         );
         let deltas = ref_deltas(consume_draft.map(|d| &d.tree), Some(&tree));
+        let chosen_base = match &change.newest_base {
+            Some(hash) => Some(self.base(hash).await?.ok_or_else(|| {
+                StoredThemeError::corrupt(format!(
+                    "{} cannot make base {hash} the newest: no instance recorded it",
+                    state.theme_id
+                ))
+            })?),
+            None => None,
+        };
         let (revision, deltas, change) = (&revision, &deltas, &change);
+        let chosen_base = &chosen_base;
         let revision = retrying("commit the revision", move || async move {
             let mut plan = Plan::new();
             let mut patch = FieldMap::from([
@@ -296,8 +327,12 @@ impl StoredThemes {
                 ("live".to_owned(), Value::U64(number)),
                 ("rev".to_owned(), Value::U64(state.rev + 1)),
             ]);
-            if let Some(base) = &change.newest_base {
-                patch.insert("newest_base".to_owned(), s(base));
+            if let Some(base) = chosen_base {
+                patch.insert("newest_base".to_owned(), s(&base.tree_hash));
+                patch.insert(
+                    "newest_built_at".to_owned(),
+                    Value::DateTime(revision.created_at),
+                );
             }
             if change.clear_pending_rebase {
                 patch.insert("pending_rebase".to_owned(), opt_json(&None));
@@ -309,6 +344,18 @@ impl StoredThemes {
                 patch,
                 Guard::field_eq("rev", GuardValue::U64(state.rev)),
             );
+            if let Some(base) = chosen_base {
+                // Serialized by the state's `rev` guard above, as every base write is.
+                plan.update(
+                    Role::Base,
+                    BASE_TYPE,
+                    base.id,
+                    FieldMap::from([(
+                        "newest_since".to_owned(),
+                        Value::DateTime(revision.created_at),
+                    )]),
+                );
+            }
             if let Some(draft) = consume_draft {
                 plan.delete_if(
                     Role::Draft,
@@ -384,7 +431,7 @@ fn lost(state: &ThemeState, draft: Option<&Draft>, number: u64, role: Role) -> S
         Role::Audit => format!(
             "the draft of {theme} was already published by another writer; re-read the theme"
         ),
-        Role::State | Role::Object => format!(
+        Role::State | Role::Base | Role::Object => format!(
             "{theme} moved since it was read at r{} (another publish, revert or deploy \
              committed first); re-read and try again",
             state.live

@@ -21,11 +21,19 @@
 //! The operations:
 //! - [`StoredThemes::create_lineage`]: a theme's first revision with its `ThemeState`.
 //! - [`StoredThemes::write_files`] / [`StoredThemes::discard_draft`]: the draft.
+//! - [`StoredThemes::rebase_draft`] / [`StoredThemes::resolve_conflicts`]: bring the draft
+//!   up to date (onto a pending deploy's files, or a chosen file base) and resolve its
+//!   conflicts per file ([`draft_rebase`]).
 //! - [`StoredThemes::publish`]: run the validation gate
 //!   ([`crate::themes::gate::validate`]) on the draft, then commit it as the next revision
 //!   and clear it.
 //! - [`StoredThemes::commit_revision`]: the guarded "make this tree the next live revision"
 //!   step that publish uses, and that reverts and deploys build on.
+//! - [`StoredThemes::check_bases`]: the base check at boot ([`boot`]): each file theme's
+//!   first boot, its bases (`ThemeBase`) and the newest-base rule, snapshot byte repair,
+//!   and a deploy's three-way rebase ([`rebase`], [`merge`]), published when clean (Q1) or
+//!   left pending ([`StoredThemes::pending_rebase`]); and the computed
+//!   [`StoredThemes::status`].
 //! - Reads: [`StoredThemes::state`], [`StoredThemes::revision`],
 //!   [`StoredThemes::list_revisions`], [`StoredThemes::draft`],
 //!   [`StoredThemes::read_file`], [`StoredThemes::files_at`].
@@ -42,16 +50,25 @@
 //! no editor: serving the live revision needs them too, so the routes and tools that show
 //! drafts and history to a person check `ManageThemes` themselves.
 
+mod bases;
 mod blobs;
+mod boot;
 mod commit;
+mod diff;
 mod draft;
+mod draft_rebase;
 mod error;
 mod limits;
+mod merge;
 mod publish;
 mod read;
+mod rebase;
 mod records;
+mod reset;
+mod revert;
 mod revisions;
 mod serving;
+mod status;
 mod tree;
 
 #[cfg(test)]
@@ -63,17 +80,24 @@ use ferropress_core::ports::BlobStore;
 use ferropress_core::store::RhypeStore;
 
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
+pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
+pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};
 pub use self::draft::FileChange;
+pub use self::draft_rebase::{DraftRebased, RebaseTarget, Resolution};
 pub use self::error::{Result, StoredThemeError};
 pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
+pub use self::merge::{FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
+pub use self::rebase::{PendingRebase, RebaseOutcome, RebaseProblem};
 pub use self::records::{
-    DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE, RevertMode,
-    Revision, STATE_TYPE, Source, ThemeState, revision_key,
+    BASE_TYPE, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
+    RevertMode, Revision, STATE_TYPE, Source, ThemeBase, ThemeState, revision_key,
 };
+pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
+pub use self::status::{LineageStatus, LocalFiles, LocalThemes, ThemeStatus};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store.
