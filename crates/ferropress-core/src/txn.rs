@@ -41,6 +41,16 @@
 //! re-read before deciding again, just as after a `Conflict`; it must not
 //! assume nothing was written.
 //!
+//! # Links
+//!
+//! A [`TxnOp::Link`] sets a relation field in the same commit as the rows
+//! around it, so a row and the link that says who wrote it can never be seen
+//! (or survive a crash) apart. Either end is a [`RowRef`]: a row that already
+//! exists, or a row an earlier create of the same transaction makes
+//! ([`Transaction::create_row`] gives the reference). A missing source or
+//! target fails the whole transaction with `NotFound`. A link is not guarded:
+//! guard the rows it ties together instead.
+//!
 //! # Change events
 //!
 //! Subscribers see one change event per row the transaction changed, all at
@@ -217,6 +227,30 @@ pub enum TxnOp {
         id: ObjectId,
         guard: Option<Guard>,
     },
+    /// Link `from.field` (a relation of `type_name`) to `to`, as
+    /// [`link`](crate::store::RhypeStore::link) does with no edge fields.
+    Link {
+        type_name: TypeName,
+        from: RowRef,
+        field: String,
+        to: RowRef,
+    },
+}
+
+/// A row an operation names: one that already exists, or the row made by the
+/// create at operation index `op` of the same transaction (which must come
+/// earlier). [`Transaction::create_row`] makes the second kind; one that names
+/// no earlier create of its transaction is refused before anything is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowRef {
+    Existing(ObjectId),
+    Created { op: usize },
+}
+
+impl From<ObjectId> for RowRef {
+    fn from(id: ObjectId) -> Self {
+        RowRef::Existing(id)
+    }
 }
 
 /// An ordered list of writes committed as one (see the module docs).
@@ -236,6 +270,33 @@ impl Transaction {
         self.ops.push(TxnOp::Create {
             type_name: type_name.into(),
             fields,
+        });
+        self
+    }
+
+    /// Create a row of `type_name`, as [`create`](Self::create) does, and give
+    /// a [`RowRef`] that later operations of this transaction use to name it.
+    pub fn create_row(&mut self, type_name: impl Into<TypeName>, fields: FieldMap) -> RowRef {
+        let op = self.ops.len();
+        self.create(type_name, fields);
+        RowRef::Created { op }
+    }
+
+    /// Link `from.field`, a relation of `type_name`, to `to`. Either end may be
+    /// a row created earlier in this transaction. A missing row at either end
+    /// fails the transaction with `NotFound`.
+    pub fn link(
+        &mut self,
+        type_name: impl Into<TypeName>,
+        from: impl Into<RowRef>,
+        field: impl Into<String>,
+        to: impl Into<RowRef>,
+    ) -> &mut Self {
+        self.ops.push(TxnOp::Link {
+            type_name: type_name.into(),
+            from: from.into(),
+            field: field.into(),
+            to: to.into(),
         });
         self
     }
@@ -319,14 +380,33 @@ impl Transaction {
         self.ops.is_empty()
     }
 
-    /// Refuse a transaction past [`MAX_TXN_OPS`]. Adapters call this before
-    /// doing anything else.
-    pub fn check_size(&self) -> Result<()> {
+    /// Refuse a transaction past [`MAX_TXN_OPS`], or one whose link names a
+    /// created row that is not an earlier create of this transaction (a
+    /// [`RowRef`] carried over from another transaction). Adapters call this
+    /// before doing anything else, so both refuse the same transactions with
+    /// [`CoreError::Validation`].
+    pub fn validate(&self) -> Result<()> {
         if self.ops.len() > MAX_TXN_OPS {
             return Err(CoreError::Validation(format!(
                 "transaction has {} operations (max {MAX_TXN_OPS})",
                 self.ops.len()
             )));
+        }
+        for (at, op) in self.ops.iter().enumerate() {
+            if let TxnOp::Link { from, to, .. } = op {
+                for end in [from, to] {
+                    if let RowRef::Created { op: made } = *end {
+                        let is_earlier_create =
+                            made < at && matches!(self.ops[made], TxnOp::Create { .. });
+                        if !is_earlier_create {
+                            return Err(CoreError::Validation(format!(
+                                "operation {at} links a row that operation {made} of this \
+                                 transaction does not create"
+                            )));
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -401,14 +481,33 @@ mod tests {
     }
 
     #[test]
+    fn a_link_must_name_an_earlier_create_of_the_same_transaction() {
+        let mut tx = Transaction::new();
+        let made = tx.create_row("Setting", FieldMap::new());
+        tx.link("Revision", made, "author", ObjectId(1));
+        assert!(tx.validate().is_ok());
+
+        // A reference made by another transaction names no create here.
+        let mut other = Transaction::new();
+        other.delete("Post", ObjectId(1));
+        other.link("Revision", made, "author", ObjectId(1));
+        assert!(matches!(other.validate(), Err(CoreError::Validation(_))));
+
+        // Nor does one pointing at itself or at a later operation.
+        let mut tx = Transaction::new();
+        tx.link("Revision", RowRef::Created { op: 0 }, "author", ObjectId(1));
+        assert!(matches!(tx.validate(), Err(CoreError::Validation(_))));
+    }
+
+    #[test]
     fn the_size_cap_is_enforced() {
         let mut tx = Transaction::new();
         for _ in 0..MAX_TXN_OPS {
             tx.delete("Post", ObjectId(1));
         }
-        assert!(tx.check_size().is_ok());
+        assert!(tx.validate().is_ok());
         tx.delete("Post", ObjectId(1));
-        assert!(matches!(tx.check_size(), Err(CoreError::Validation(_))));
+        assert!(matches!(tx.validate(), Err(CoreError::Validation(_))));
     }
 
     #[test]

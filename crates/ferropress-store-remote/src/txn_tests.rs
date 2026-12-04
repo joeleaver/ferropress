@@ -106,3 +106,36 @@ fn build_validates_writes_like_the_embedded_store() {
     tx.delete("Nope", ObjectId(1));
     assert!(matches!(build(&tx), Err(CoreError::NotFound { id: 0, .. })));
 }
+
+#[test]
+fn a_link_names_its_relation_and_a_created_row_by_placeholder() {
+    use rhypedb_wire::protocol::TxnId;
+
+    let mut tx = Transaction::new();
+    tx.create("User", fields(&[("slug", Value::String("u".into()))]));
+    let rev = tx.create_row("Revision", fields(&[("title", Value::String("r".into()))]));
+    tx.link("Revision", rev, "author", ObjectId(7));
+    let wire = build(&tx).unwrap();
+    let ops = wire.ops();
+    assert_eq!(ops.len(), 3);
+    // Only the create a link names is bound to a placeholder.
+    assert!(matches!(&ops[0], WireOp::Create { bind: None, .. }));
+    let WireOp::Create {
+        bind: Some(name), ..
+    } = &ops[1]
+    else {
+        panic!("the linked create is bound: {:?}", ops[1]);
+    };
+    assert!(matches!(
+        &ops[2],
+        WireOp::Link { type_name, id: TxnId::Ref(r), field: Some(f), target_type, target: TxnId::Id(7), .. }
+            if type_name == "Revision" && r == name && f == "author" && target_type == "User"
+    ));
+}
+
+#[test]
+fn a_link_through_a_field_that_is_no_relation_is_refused() {
+    let mut tx = Transaction::new();
+    tx.link("Revision", ObjectId(1), "title", ObjectId(2));
+    assert!(matches!(build(&tx), Err(CoreError::Store(m)) if m.contains("not a relation")));
+}

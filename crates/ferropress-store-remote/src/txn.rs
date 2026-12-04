@@ -32,17 +32,18 @@
 //! under a running app. There is no fallback to one write at a time.
 
 use base64::Engine as _;
-use rhypedb_client::{Transaction as WireTxn, TxnOpResult};
+use rhypedb_client::{Placeholder, Transaction as WireTxn, TxnOpResult, TxnTarget};
 use serde_json::{Map, Number, Value as Json};
 
 use ferropress_core::error::{CoreError, Result};
 use ferropress_core::txn::{
-    Guard, GuardValue, GuardedField, Transaction, TxnCommitted, TxnOp, check_guard,
+    Guard, GuardValue, GuardedField, RowRef, Transaction, TxnCommitted, TxnOp, check_guard,
 };
 use ferropress_core::value::{FieldMap, ObjectId, Value, datetime_to_rfc3339};
 use ferropress_schema_sdl::FieldKind;
 
 use crate::literal::{check_write_field, ident, int_u64, require_type, string_lit};
+use crate::query::link_relation;
 
 /// A non-finite float has no literal (as in [`crate::literal`]).
 fn float(f: f64) -> Result<Json> {
@@ -151,15 +152,45 @@ fn client_err(e: rhypedb_client::Error) -> CoreError {
 
 /// The wire transaction for `txn`, validated as the embedded store would.
 pub(crate) fn build(txn: &Transaction) -> Result<WireTxn> {
-    txn.check_size()?;
+    txn.validate()?;
     let mut wire = WireTxn::new();
-    for op in txn.ops() {
+    // Each create's placeholder, by operation index, for the links that name
+    // its row (`validate` has checked each names an earlier create).
+    let mut placeholders: Vec<Option<Placeholder>> = vec![None; txn.len()];
+    let target = |placeholders: &[Option<Placeholder>], r: &RowRef| -> TxnTarget {
+        match r {
+            RowRef::Existing(ObjectId(id)) => TxnTarget::from(*id),
+            RowRef::Created { op } => placeholders[*op]
+                .as_ref()
+                .expect("validated: an earlier create")
+                .into(),
+        }
+    };
+    for (at, op) in txn.ops().iter().enumerate() {
         match op {
             TxnOp::Create { type_name, fields } => {
                 let t = type_name.as_str();
                 require_type(t)?;
-                wire.create(ident(t)?, fields_json(t, fields)?)
+                let made = wire
+                    .create(ident(t)?, fields_json(t, fields)?)
                     .map_err(client_err)?;
+                // Bind a placeholder only where a link names the row, so the
+                // wire form of a transaction without links is unchanged.
+                if names_created(txn, at) {
+                    placeholders[at] = Some(made.placeholder());
+                }
+            }
+            TxnOp::Link {
+                type_name,
+                from,
+                field,
+                to,
+            } => {
+                let t = type_name.as_str();
+                let shape = link_relation(t, field)?;
+                let (from, to) = (target(&placeholders, from), target(&placeholders, to));
+                wire.link(ident(t)?, from, ident(&shape.target)?, to)
+                    .field(ident(field)?);
             }
             TxnOp::Update {
                 type_name,
@@ -193,6 +224,14 @@ pub(crate) fn build(txn: &Transaction) -> Result<WireTxn> {
         }
     }
     Ok(wire)
+}
+
+/// Whether a link of `txn` names the row its create at `op` makes.
+fn names_created(txn: &Transaction, op: usize) -> bool {
+    let created = RowRef::Created { op };
+    txn.ops()
+        .iter()
+        .any(|o| matches!(o, TxnOp::Link { from, to, .. } if *from == created || *to == created))
 }
 
 /// The created ids of a committed transaction, in operation order.
