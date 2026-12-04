@@ -1,5 +1,6 @@
 //! The Profile screen (`View::Profile`, every role): change your own display name
-//! and password. Opened from your name in the top bar.
+//! and password, and manage your API tokens (the [`super::api_tokens`] section).
+//! Opened from your name in the top bar.
 //!
 //! A password change asks for the current password (the server checks it), keeps
 //! this browser signed in (the server sets a fresh session cookie) and signs out
@@ -8,6 +9,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::api_tokens::tokens_section;
 use super::users_model::{field_error, general_error};
 use super::{AuthCtx, View, api, confirm};
 use crate::api::{Rejection, SaveError, UserDto};
@@ -43,6 +45,9 @@ pub(super) struct ProfileScreen {
     error: Signal<Option<Rejection>>,
     done: Signal<String>,
     me_user: Signal<Option<UserDto>>,
+    /// Whether the API-tokens section is showing a new token's secret, which leaving
+    /// would lose for good (the nav and the browser ask first).
+    pub(super) secret_at_stake: Signal<bool>,
     view: Signal<View>,
     auth: AuthCtx,
 }
@@ -67,6 +72,7 @@ impl ProfileScreen {
             error: Signal::new(None),
             done: Signal::new(String::new()),
             me_user,
+            secret_at_stake: Signal::new(false),
             view,
             auth,
         }
@@ -104,6 +110,13 @@ impl ProfileScreen {
 
     /// The leave guard (nav): `false` means the user chose to stay.
     pub(super) fn may_leave(self) -> bool {
+        if self.secret_at_stake.get()
+            && !confirm(
+                "Your new API token won\u{2019}t be shown again once you leave. Leave anyway?",
+            )
+        {
+            return false;
+        }
         !self.is_dirty() || confirm("Discard the changes you haven\u{2019}t saved?")
     }
 
@@ -238,6 +251,7 @@ pub(super) fn profile_view(screen: ProfileScreen) -> NodeHandle {
         CONFIRM_FIELD.to_owned(),
         "new-password".to_owned(),
     );
+    let tokens = tokens_section(__scope, screen.secret_at_stake, screen.auth);
     let name_input = rsx! {
         TextInput {
             label: "Display name",
@@ -303,6 +317,7 @@ pub(super) fn profile_view(screen: ProfileScreen) -> NodeHandle {
                         {move || if busy.get() == Busy::Password { "Changing\u{2026}" } else { "Change password" }}
                     }
                 }
+                {tokens}
             }
         }
     }

@@ -1,7 +1,7 @@
 //! The API-token subcommands (`create-token`, `list-tokens`, `revoke-token`): manage a
 //! user's MCP bearer tokens from a shell, for an install with no admin session yet
 //! (or none at all). They issue through [`api_tokens::issue`], the same path the
-//! admin's Profile → API tokens screen takes, so the same name rules and per-user cap
+//! admin's Profile → Your API tokens section takes, so the same name rules and per-user cap
 //! apply.
 
 use anyhow::{Context, Result};

@@ -25,6 +25,7 @@ mod posts;
 mod redirects;
 mod site;
 mod terms;
+mod tokens;
 mod users;
 mod widgets;
 
@@ -36,6 +37,7 @@ pub use posts::*;
 pub use redirects::*;
 pub use site::*;
 pub use terms::*;
+pub use tokens::*;
 pub use users::*;
 pub use widgets::*;
 
@@ -345,10 +347,15 @@ pub fn status_stamp_class(api: &str) -> &'static str {
 /// A coarse relative time from an epoch-millis instant (no date lib in the bundle):
 /// "just now" / "Nm ago" / "Nh ago" / "yesterday" / "Nd ago". Empty when absent.
 pub fn fmt_relative(ms: Option<i64>) -> String {
+    fmt_relative_from(ms, js_sys::Date::now() as i64)
+}
+
+/// [`fmt_relative`] measured from `now` (epoch millis), so it can be tested off the
+/// browser. An instant after `now` (a clock a little ahead) reads "just now".
+pub fn fmt_relative_from(ms: Option<i64>, now: i64) -> String {
     let Some(ms) = ms else {
         return String::new();
     };
-    let now = js_sys::Date::now() as i64;
     let sec = (now - ms).max(0) / 1000;
     if sec < 60 {
         "just now".to_owned()
@@ -368,7 +375,22 @@ pub fn fmt_relative(ms: Option<i64>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ErrorBody, Rejection, rejection_from};
+    use super::{ErrorBody, Rejection, fmt_relative_from, rejection_from};
+
+    #[test]
+    fn relative_times_read_coarsely() {
+        let now = 10 * 86_400_000;
+        assert_eq!(fmt_relative_from(None, now), "");
+        assert_eq!(fmt_relative_from(Some(now - 59_000), now), "just now");
+        assert_eq!(fmt_relative_from(Some(now + 5_000), now), "just now");
+        assert_eq!(fmt_relative_from(Some(now - 5 * 60_000), now), "5m ago");
+        assert_eq!(fmt_relative_from(Some(now - 3 * 3_600_000), now), "3h ago");
+        assert_eq!(fmt_relative_from(Some(now - 86_400_000), now), "yesterday");
+        assert_eq!(
+            fmt_relative_from(Some(now - 12 * 86_400_000), now),
+            "12d ago"
+        );
+    }
 
     fn body(json: &str) -> Option<ErrorBody> {
         Some(serde_json::from_str(json).expect("a valid error body"))

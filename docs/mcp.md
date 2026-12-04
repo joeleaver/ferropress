@@ -8,16 +8,19 @@ allows, because it goes through the same code the admin does.
 ## Connect a client
 
 1. **Get a token.** Name it after the agent or machine that will use it. It looks like `fpat_…`
-   and is shown only once. From a shell on the server:
+   and is shown only once. In the admin, open **Profile** (your name in the top bar) and use
+   **Your API tokens**: type a name, **Create token**, and copy the token from the panel that
+   appears. The same section lists your tokens (name, the token's first characters, when it was
+   created and last used) and revokes them. From a shell on the server instead:
 
    ```bash
    ferropress-server create-token --username you --name "laptop agent"
    ```
 
-   `list-tokens --username you` and `revoke-token --username you --id <id>` manage them. Signed in
-   to the admin, `POST /admin/api/profile/tokens` with `{"name": "laptop agent"}` mints one for
-   you, and `GET` / `DELETE /admin/api/profile/tokens/{id}` list and revoke yours. (A page for
-   this in the admin's profile is coming.)
+   `list-tokens --username you` and `revoke-token --username you --id <id>` manage them. The
+   admin's section uses `POST /admin/api/profile/tokens` with `{"name": "laptop agent"}`, and
+   `GET` / `DELETE /admin/api/profile/tokens/{id}`; those routes take the admin session cookie,
+   never a token.
 
 2. **Point the client at the site** with the token as a bearer header. For Claude Code:
 

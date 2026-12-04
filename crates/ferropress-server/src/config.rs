@@ -191,7 +191,7 @@ pub enum Command {
     /// Mint an API token for a user, print it once, then exit. A token is a bearer
     /// credential for MCP clients (`Authorization: Bearer fpat_…` on `/mcp`) that
     /// acts as the user, with the user's role. Users can also mint their own in the
-    /// admin, under Profile → API tokens.
+    /// admin, under Profile → Your API tokens.
     CreateToken(CreateTokenArgs),
     /// List a user's API tokens (name, hint, created, last used), then exit.
     ListTokens(UserTokensArgs),
