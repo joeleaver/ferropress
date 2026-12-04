@@ -19,6 +19,7 @@ use ferropress_core::error::Result as CoreResult;
 use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
 use ferropress_core::role::Role;
 use ferropress_core::store::RhypeStore;
+use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::users::{NewUser, new_user_fields};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
@@ -408,6 +409,9 @@ impl RhypeStore for Interposed {
         self.inner.update(type_, id, patch).await
     }
 
+    async fn transaction(&self, txn: Transaction) -> CoreResult<TxnCommitted> {
+        self.inner.transaction(txn).await
+    }
     async fn delete(&self, type_: &TypeName, id: ObjectId) -> CoreResult<()> {
         if self.reused_id() == Some(id) {
             self.deleted_reused.store(true, Ordering::SeqCst);

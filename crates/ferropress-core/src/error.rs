@@ -52,6 +52,12 @@ pub enum CoreError {
     /// A port's backend is unavailable / misconfigured.
     #[error("port unavailable: {0}")]
     Unavailable(String),
+
+    /// A [`transaction`](crate::store::RhypeStore::transaction) lost a race: the
+    /// state it was built on moved (a guard no longer held, or a `@unique`
+    /// value was taken). Nothing was written; re-read and decide again.
+    #[error("conflict: {0}")]
+    Conflict(crate::txn::Conflict),
 }
 
 /// Crate-wide result alias.

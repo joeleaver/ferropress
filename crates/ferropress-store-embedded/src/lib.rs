@@ -32,6 +32,7 @@ mod convert;
 mod error;
 mod plugin_settings;
 mod store_impl;
+mod txn;
 
 use std::path::Path;
 use std::sync::Arc;

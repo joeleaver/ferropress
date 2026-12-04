@@ -11,6 +11,7 @@
 //! rhypedb type appears here — that is the whole point of the port. The verbs
 //! mirror, one-to-one where it matters, the engine surface we verified in
 //! `rhypedb-engine::database`: create/create_batch/get/get_many/update/delete,
+//! the guarded write transaction (`write_txn`, → `transaction`),
 //! link/unlink/get_links, filter_scan* (→ `filter`), the vectorizer search
 //! (→ `vector_search`), and the subscription hub (→ `subscribe`).
 
@@ -19,12 +20,15 @@ use futures_core::stream::BoxStream;
 
 use crate::error::Result;
 use crate::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use crate::txn::{Transaction, TxnCommitted};
 use crate::value::{FieldMap, Object, ObjectId, TypeName};
 
 /// A typed object store with relationships, semantic search, and a change feed.
 ///
-/// Implementors: `ferropress-store-embedded::EmbeddedStore` (the only one today,
-/// over the embedded rhypedb engine). The trait is object-safe so the server can
+/// Implementors: `ferropress-store-embedded::EmbeddedStore` (over the embedded
+/// rhypedb engine) and `ferropress-store-remote::RemoteStore` (over a
+/// rhypedb-server). `ferropress-store-conformance` holds both to one contract.
+/// The trait is object-safe so the server can
 /// hold an `Arc<dyn RhypeStore>` and inject it everywhere.
 #[async_trait]
 pub trait RhypeStore: Send + Sync + 'static {
@@ -34,6 +38,18 @@ pub trait RhypeStore: Send + Sync + 'static {
 
     /// Create many objects in one engine batch.
     async fn create_batch(&self, type_: &TypeName, rows: Vec<FieldMap>) -> Result<Vec<ObjectId>>;
+
+    /// Commit several creates, updates and deletes as one, with guards: all of
+    /// them or none (see [`crate::txn`] for the full contract). A guard that
+    /// does not hold, or a `@unique` value already taken, fails it with
+    /// [`CoreError::Conflict`](crate::CoreError::Conflict); any other failed
+    /// operation fails it with that operation's error. Either way nothing is
+    /// written. An empty transaction writes nothing and succeeds.
+    ///
+    /// There is deliberately no default implementation: an adapter that cannot
+    /// commit atomically must not pretend to by running the operations one by
+    /// one.
+    async fn transaction(&self, txn: Transaction) -> Result<TxnCommitted>;
 
     /// Read one object by id. Errors `NotFound` if absent.
     async fn get(&self, type_: &TypeName, id: ObjectId) -> Result<Object>;

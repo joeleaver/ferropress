@@ -31,9 +31,10 @@ use ferropress_core::query::{
     Change, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
 };
 use ferropress_core::store::RhypeStore;
+use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
-use crate::{AdapterError, EmbeddedStore, convert};
+use crate::{AdapterError, EmbeddedStore, convert, txn};
 
 /// Why the embedded store refuses semantic search. It reaches the operator's log
 /// (the search island answers 503 and logs the cause), so it says what to do.
@@ -127,6 +128,14 @@ impl RhypeStore for EmbeddedStore {
             .await,
         )?;
         Ok(objs.into_iter().map(|o| ObjectId(o.id)).collect())
+    }
+
+    /// One engine `WriteTxn` (see the `txn` module).
+    async fn transaction(&self, tx: Transaction) -> CoreResult<TxnCommitted> {
+        let db = Arc::clone(self.db());
+        tokio::task::spawn_blocking(move || txn::commit(&db, tx))
+            .await
+            .map_err(|e| CoreError::Store(format!("blocking task failed: {e}")))?
     }
 
     async fn get(&self, type_: &TypeName, id: ObjectId) -> CoreResult<Object> {

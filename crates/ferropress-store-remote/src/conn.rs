@@ -35,7 +35,9 @@ use std::sync::Mutex as StdMutex;
 use std::time::Instant;
 
 use ferropress_core::error::{CoreError, Result};
-use rhypedb_client::{AsyncClient, Client, ClientConfig, QueryResult};
+use rhypedb_client::{
+    AsyncClient, Client, ClientConfig, QueryResult, Transaction, TransactionResult,
+};
 use tokio::sync::Semaphore;
 
 use crate::RemoteOptions;
@@ -63,6 +65,42 @@ pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
 struct Tagged<C> {
     client: C,
     generation: u64,
+}
+
+/// What one pooled request sends, and what it gets back.
+trait Request {
+    type Reply;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<Self::Reply>> + Send + 'c;
+}
+
+/// A query in the query language.
+struct Query<'a>(&'a str);
+
+impl Request for Query<'_> {
+    type Reply = QueryResult;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<QueryResult>> + Send + 'c {
+        client.query(self.0)
+    }
+}
+
+/// A write transaction (the `Transaction` frame).
+struct Txn<'a>(&'a Transaction);
+
+impl Request for Txn<'_> {
+    type Reply = TransactionResult;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<TransactionResult>> + Send + 'c
+    {
+        client.transaction(self.0)
+    }
 }
 
 /// The async connection pool behind `RhypeStore`.
@@ -121,11 +159,11 @@ impl AsyncPool {
         idle.push(conn);
     }
 
-    async fn attempt(
+    async fn attempt<R: Request>(
         &self,
-        text: &str,
+        request: &R,
         idem: Idempotency,
-    ) -> std::result::Result<QueryResult, Failure> {
+    ) -> std::result::Result<R::Reply, Failure> {
         // Whichever in-flight request finishes first frees the permit this one
         // waits for. The semaphore is never closed.
         let _permit =
@@ -147,7 +185,10 @@ impl AsyncPool {
             Some(c) => c,
             None => self.dial_tagged().await?,
         };
-        let result = conn.client.query(text).await.map_err(Failure::from_client);
+        let result = request
+            .send(&conn.client)
+            .await
+            .map_err(Failure::from_client);
         if matches!(result, Err(Failure::Transport { .. })) {
             // Latched dead: dropped here, redialled by a later request.
             self.reconnect.transport_failed();
@@ -160,9 +201,21 @@ impl AsyncPool {
     /// Run one query with the retry policy above. Untagged: the async
     /// `RhypeStore` writes carry no origin, as on the embedded store.
     pub(crate) async fn query(&self, text: &str, idem: Idempotency) -> Result<QueryResult> {
+        self.request(&Query(text), idem).await
+    }
+
+    /// Commit one write transaction with the retry policy above (a write: it
+    /// is re-sent only when it certainly did not reach the server, or the
+    /// server reports a write conflict, which commits nothing and whose guards
+    /// are decided again on the re-run).
+    pub(crate) async fn transaction(&self, tx: &Transaction) -> Result<TransactionResult> {
+        self.request(&Txn(tx), Idempotency::Write).await
+    }
+
+    async fn request<R: Request>(&self, request: &R, idem: Idempotency) -> Result<R::Reply> {
         let mut attempts = Attempts::new(self.backoff);
         loop {
-            match self.attempt(text, idem).await {
+            match self.attempt(request, idem).await {
                 Ok(r) => return Ok(r),
                 Err(f) => match attempts.after(f, idem, Instant::now()) {
                     Next::Retry { backoff } => {
