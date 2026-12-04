@@ -20,14 +20,14 @@ offer. Section 10 lists the questions the owner must answer.
 | Question | Decision |
 | --- | --- |
 | Storage | Every published state of an edited theme is a **revision**: a complete **tree** (path → SHA-256) stored as a rhypedb row. File bytes live in the `BlobStore`, **content-addressed** (`themes/objects/<sha256>`), so a one-line CSS edit stores one new blob. Nothing lives in the image's filesystem. |
-| Snapshot or overlay | **Store full trees; derive the overlay.** "What changed against the files" is a diff computed on demand, never the stored form. A revision then renders the same whatever the image holds, rollback is a pointer move, and a theme survives its folder disappearing. |
+| Snapshot or overlay | **Store full trees; derive the overlay.** "What changed against the files" is a diff computed on demand, never the stored form. A revision then renders the same whatever the image holds, rollback needs nothing from an old image, and a theme survives its folder disappearing. |
 | Files and edits together | A file theme gets a **base identity**: the hash of its file tree. Edits record the base they were made on. When a deploy brings a new base, a **file-level three-way rebase** runs: files only one side changed merge on their own; files both sides changed are **conflicts**, and the old live revision keeps serving until someone resolves them. Nothing is ever overwritten silently, in either direction. |
 | Back to git | `export_theme_changes` (MCP), an admin download, and `ferropress-server theme export` give the changes as a git-style patch or as files. Once the repo holds the same files and is deployed, the rebase finds the two sides identical and the customization **dissolves**: the theme is plain files again. |
 | Fork | "Duplicate" makes a **store-owned** theme with a new id and no base. It never rebases. The built-in `letterpress` theme can only be forked, not edited in place. |
 | Safety | Edits go to **one draft per theme**. Publishing runs a **validation gate** (limits, manifest, compile, the contract checks, smoke renders, and renders of a sample of the site's real pages) and creates a revision. History, diff and one-step rollback for every revision. Preview on real content before publishing. A render error on a live page falls back to the previous revision for that request. |
 | Who | Administrators only, through the existing, so far unused, `ManageThemes` capability. Over a token, **writes also need an opt-in `themes` scope** on that token, because theme JavaScript runs in every visitor's browser, the admin's included, and can do there whatever the admin's session can. Every change is recorded with its author and token. |
 | Admin | File tree, editor, validate, preview, publish, history with rollback, "modified against base", conflict resolution, export. Designed in HTML first, then ported to rinch. rinch has no code editor component today; phase 1 uses a monospace textarea. |
-| MCP | 16 tools (section 7.2), one per admin action, over the same service code. Writes need the token's `themes` scope. |
+| MCP | 16 tools (section 7.2, in `theme-editing-surface.md`), one per admin action, over the same service code. Writes need the token's `themes` scope. |
 | Phases | P0 foundations, then P1 stored edits of text files with validation, revisions, rebase, export, MCP and a minimal editor. P2 preview and binary assets. P3 forks, zip import and export, line-level merge, a proper code editor. |
 
 ---
@@ -122,18 +122,27 @@ type ThemeRevision {            # immutable once written
     message: String
     created_at: DateTime @indexed
     author: User @on_delete(remove)
+    author_name: String         # kept as text too, so history survives the user's deletion
     via_token: String           # the token's hint when made over a token, else ""
 }
 
-type ThemeState {               # one per edited or store-owned theme; the mutable part
-    theme_id: String @unique
+type ThemeState {               # one per edited or store-owned theme; changes only on
+    theme_id: String @unique    # publish, rollback, rebase and deploys, never on a draft write
     origin: String              # "files" (an edited file theme) | "store" (a fork)
     live: u64                   # live revision number; 0 = none, serve the files
-    base_hash: String           # the base the live revision sits on
-    base_status: String         # current | rebased | conflict | missing | older
-    draft: Json                 # null, or { version, from, base_hash, tree, conflicts }
-    pending_rebase: Json        # null, or { onto, tree, conflicts } (section 3.4, step 4)
+    newest_base: String         # the newest file base any instance has loaded (section 3.4)
+    pending_rebase: Json        # null, or { from_base, onto } (section 3.4, step 4)
+    runtime_failures: Json      # section 4.4
     rev: u64                    # bumped by every write; every update is guarded on it
+}
+
+type ThemeDraft {               # at most one per theme (section 4.1)
+    theme_id: String @unique
+    version: u64                # bumped by every write
+    from_revision: u64          # the live revision it started from (0 = from the files)
+    from_base: String           # the file base it started from
+    tree: Json
+    conflicts: Json             # paths still to resolve, each with base, ours and theirs
 }
 
 type ThemeBase {                # a file base this site has seen
@@ -141,7 +150,12 @@ type ThemeBase {                # a file base this site has seen
     theme_id: String @indexed
     tree: Json
     first_seen: DateTime
-    superseded: Bool
+}
+
+type ThemeObject {              # one per stored file body (section 2.2, "Blobs")
+    sha256: String @unique
+    refs: u64
+    deleting: Bool
 }
 
 type ThemeChange {              # the audit trail (section 5.4)
@@ -151,21 +165,40 @@ type ThemeChange {              # the audit trail (section 5.4)
     paths: Json
     revision: u64               # the revision it produced, or that later published it
     author: User @on_delete(remove)
+    author_name: String
     via_token: String
 }
 ```
 
-**Write order.** Blobs are written before the rows that name them, as the media upload already
-does, so a row never points at missing bytes. A crash can leave unreferenced blobs; a sweep (on
-the `Scheduler` port, daily) deletes blobs under `themes/objects/` that no revision, draft or
-base names and that are older than a day.
+The draft is its own row so that typing in the editor does not touch `ThemeState`: the regen loop
+rebuilds a live theme only when `ThemeState` changes, so a draft write costs no instance a
+rebuild.
 
-**Commit points.** Every operation that changes more than one row (publish writes a revision and
-moves `ThemeState.live`) runs as one rhypedb transaction guarded on `ThemeState.rev`. Two admins,
-an admin and an agent, or two server instances racing therefore cannot both win: the loser gets a
-`conflict` error and retries on fresh state. This needs a `transaction` verb with guards on the
-`RhypeStore` port, implemented by both the embedded and the remote adapter (phase P0). The engine
-and the client already support it; only the port is missing.
+**Blobs and their references.** Bytes are content-addressed, so a new file can name a blob an old
+draft left behind, and a naive "delete unreferenced blobs" sweep could delete it in the instant
+between the check and the new reference. To make that impossible, each blob has a `ThemeObject`
+row counting the revisions, drafts and base snapshots that name it, changed in the same
+transaction as the rows that name it:
+
+- A **writer** first commits its rows and the reference counts, guarded on each `ThemeObject`
+  not being `deleting`, and only then writes the bytes (an overwrite with identical bytes is
+  harmless). If it meets a `deleting` row, it waits until the row is gone and creates a new one.
+- The **sweep** (on the `Scheduler` port, daily) marks an object `deleting` in a transaction
+  guarded on `refs = 0`, then deletes the blob, then deletes the row. A writer that committed
+  before the mark has made `refs` non-zero, so the guard fails; a writer after the mark waits,
+  and writes the bytes after the sweep's delete.
+- A crash between a writer's commit and its byte write leaves a reference with no bytes. That can
+  only be a draft file (publish reads every blob of the tree to validate it, so it refuses and
+  names the file to write again), never anything live.
+
+**Commit points.** Every operation that changes more than one row (publish writes a revision,
+moves `ThemeState.live`, deletes the draft and adjusts reference counts) runs as one rhypedb
+transaction guarded on `ThemeState.rev` and the draft's `version`. Two admins, an admin and an
+agent, or two server instances racing therefore cannot both win: the loser gets a `conflict`
+error and retries on fresh state. The `RhypeStore` port has no guarded multi-row transaction
+today (`create_batch` creates several rows, but takes no guard and does nothing else). P0 adds a
+`transaction` verb with guards, implemented by both the embedded and the remote adapter. The
+rhypedb engine and client already support it; only the port is missing.
 
 ### 2.3 Full trees, not overlays
 
@@ -196,8 +229,8 @@ new version, as editing a file on disk does today; the current version is `immut
 version still answers with the current file and `no-cache`. Page caches hold no theme output, so
 publish evicts nothing.
 
-Draft assets are never served at `/_fp/theme/…`. Preview serves them under the admin path (section
-4.3) with `Cache-Control: no-store`.
+Draft assets are never served at `/_fp/theme/…`. Only the preview serves them, behind a
+short-lived preview token and with `Cache-Control: no-store` (section 4.3).
 
 ### 2.5 Loading stored themes
 
@@ -253,51 +286,72 @@ file theme is **customized** (its live tree differs from its base), and its base
 
 ### 3.3 Base identity
 
-A file theme's **base** is the tree hash of its folder as loaded. Each time a site loads a file
-theme that has a `ThemeState`, it records the base in `ThemeBase` if it is new. Every revision
-records the base it sits on.
+A file theme's **base** is the tree hash of its folder as loaded. When an instance loads a file
+theme that has a `ThemeState`, it records the base in `ThemeBase` if it has never been seen, with
+its tree, and snapshots its bytes as blobs, so every instance can work with any recorded base
+whatever its own image holds. Every revision records the base it sits on.
+
+A base recorded for the first time becomes the theme's `newest_base` (a guarded update). A base
+that has been seen before never becomes newest again on its own: only a person can choose it
+(step 5 below). That one rule keeps instances running different images from fighting, because
+**only an instance whose files are the newest base acts on them**. An instance still on an older
+image writes nothing about bases; it serves the live revision from the store like every other
+instance.
 
 A file theme with no `ThemeState` is served from the folder, as today. Editing it does not
 change that until the first publish; until then the files stay live.
 
 ### 3.4 When a deploy brings a new base
 
-At boot (and on a hot reload in `--theme-dev` mode), for each file theme with a live revision,
-compare the folder's tree hash **N** with the live revision's base hash **O**:
+At boot (and on a hot reload in `--theme-dev` mode), each instance takes its folder's tree hash
+**N** for each file theme with a live revision, whose base hash is **O**. It acts only when N is
+the theme's `newest_base` (the case after it has just recorded N):
 
-1. **N = O.** Nothing to do (`base_status: current`).
-2. **N differs from O, is not superseded, and is not already the `onto` of a pending rebase.**
-   Run a **file-level three-way rebase** of the live tree **L** from O onto N, path by path over
-   all three trees (a hash, or absent):
+1. **N = O.** Nothing to do.
+2. **N ≠ O, and no pending rebase onto N.** Run a **file-level three-way rebase** of the live
+   tree **L** from O onto N, path by path over all three trees (a hash, or absent):
    - L = O → take N's version (the edit didn't touch it; follow the files, including adds and
      deletes);
    - N = O → keep L's version (the files didn't change it; keep the edit);
    - L = N → keep it (both made the same change; this is how an exported change comes home);
    - otherwise → **conflict**.
 3. **No conflicts.** Validate the merged tree (section 4.2). If it passes, publish it as a
-   revision of kind `rebase`, authored by the system and recorded in history and the audit trail
-   (`base_status: rebased`, shown until someone dismisses it). Rollback works on it like any
-   other revision. If validation fails, treat it as a conflict whose reason is the validation
-   error.
+   revision of kind `rebase`, authored by the system and recorded in history and the audit trail.
+   The admin shows "updated from the files on <date>" until someone dismisses it. Rollback works
+   on it like any other revision. If validation fails, treat it as a conflict whose reason is the
+   validation error.
 4. **Conflicts.** Change nothing that is live: the previous live revision keeps serving, because
-   it is a complete tree that does not depend on the new files. Record the merged tree and the
-   conflicted paths (each with base, ours and theirs) as `ThemeState.pending_rebase`, separate
-   from any draft someone is working on, and set `base_status: conflict`. The admin shows a
-   banner, `list_themes` reports it, and the server logs a warning naming the files. To resolve
-   it, someone brings the pending rebase into the draft: with no draft, the draft becomes the
-   merged tree; with a draft, the draft's own changes (from its `from` revision to the draft) are
-   merged onto the merged tree with the same file-level rule, and any new conflicts join the
-   list. They then resolve each file (keep ours, take theirs, or edit) and publish, which clears
-   the pending rebase. A later boot with the same N finds the pending rebase and does nothing.
-5. **N is a base already marked superseded** (an older image restarting during a rolling deploy,
-   or a deliberate rollback deploy): no automatic rebase, or two image versions could flip the
-   site back and forth. Set `base_status: older`. The admin offers "rebase onto the files on
-   disk" for when the rollback was deliberate.
-6. **The folder is gone.** The live revision keeps serving (`base_status: missing`). The admin
-   offers to convert the theme to store-owned, or to delete it.
+   it is a complete tree that does not depend on the new files. Set
+   `ThemeState.pending_rebase = { from_base: O, onto: N }`. It stores no merged tree: the merge
+   and its conflicts are computed whenever they are read, from the current live tree and the two
+   recorded bases, so they can never go stale. After **every** publish or rollback while a rebase
+   is pending, the rebase is tried again from the new live tree; if it is now clean, step 3
+   applies and the pending rebase clears. The admin shows a banner, `list_themes` reports it, and
+   the server logs a warning naming the files. To resolve it, someone brings the pending rebase
+   into the draft (`rebase_theme`): with no draft, the draft becomes the merged tree; with a
+   draft, the draft's own changes (from its start to now) are merged onto the merged tree with the
+   same file-level rule, and any new conflicts join the list. They resolve each file (keep ours,
+   take theirs, or edit) and publish; the draft then sits on N, so the publish clears the pending
+   rebase.
+5. **Files older than the newest base** (an old image restarting during a rolling deploy, or a
+   deliberate rollback deploy): that instance does nothing automatically, or two image versions
+   could flip the site back and forth. The admin, answering from such an instance, shows "the
+   files on this server are an older version" and offers "rebase onto these files". That action
+   carries the base hash the person saw, and is refused if the answering instance's files differ,
+   so a request that lands on another instance cannot rebase onto something else. It makes that
+   base the newest again and runs steps 2 to 4 into the draft, for the person to publish.
+6. **The folder is gone, or no longer loads.** The live revision keeps serving. The answering
+   instance reports "missing" or "fails to load" (with the loader's error), and the admin offers
+   to convert the theme to store-owned, or to delete it.
 
-When a rebase supersedes O, O is marked superseded. Rebases are guarded on `ThemeState.rev`, so
-when several instances boot together, one does the work and the others load its result.
+**Status is computed, not stored.** `list_themes` and the admin report a theme as *conflict* when
+a rebase is pending, *current* when the live revision sits on the newest base, and *behind*
+otherwise; and, separately, what the answering instance's own files are: the newest base, older,
+unrecorded, missing, or failing to load. Nothing an old instance sees can overwrite what a new
+one recorded.
+
+Rebases and base records are guarded on `ThemeState.rev`, so when several instances boot together,
+one does the work and the others load its result.
 
 If the merged tree equals N exactly, the edits have all reached the files. The theme is shown as
 **not customized** again: its live tree is its base. It keeps its history.
@@ -325,14 +379,19 @@ those files → the customization dissolves. Three ways to export, all giving th
   status, and a patch.
 - **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3 for the zip).
 - **CLI**: `ferropress-server theme export --theme <id> --patch out.patch`, or
-  `--into ./themes/<id>`, which writes the live tree's changed files into a folder and removes
+  `--into ./themes/<id>`, which first checks that the folder's tree hash equals the export's
+  base and refuses otherwise (so it can never write old versions over newer files), then writes
+  the live tree's changed files into the folder and removes
   deleted ones. It reads the store directly, like `create-token`.
 
 The patch is a git-style unified diff with paths relative to the theme folder (`a/base.html`,
 `b/assets/css/site.css`), so `git apply --directory=themes/<id>` applies it from the repo root.
 Binary files are listed as changed but not encoded in the patch (use the files or the folder
-export for them). The export header names the base hash it was made against. If the repo's files
-no longer match that base, `git apply` refuses rather than corrupting anything.
+export for them). The export header names the base hash it was made against. `git apply` checks
+each hunk's context lines, not that hash, so it refuses a hunk whose surroundings changed but can
+apply cleanly to a folder that has moved on elsewhere. `ferropress-server theme base-hash
+<dir>` prints a folder's tree hash, so a person or an agent can compare it with the header
+first; the `--into` export does that check itself.
 
 Exporting is never required. A site can stay customized forever; it just carries the conflict
 risk above.
@@ -364,15 +423,21 @@ and in the admin at once will see conflicts, which is the correct answer.
   the live tree (or from the files, if there is no live revision).
 - **Only publish changes what is live.** Publish validates the draft, writes a revision, moves
   `live`, and clears the draft, in one guarded transaction.
-- **A draft never undoes a newer live revision.** The draft records the revision it started
-  from. If `live` has moved since (an automatic rebase, a rollback, another publish), publishing
-  is refused with `conflict` until the draft is updated (`rebase_theme`): its own changes (from its start to now)
-  are merged onto the new live tree with the file-level rule of section 3.4, and any file both
-  sides changed is listed as a conflict to resolve. Without this, a draft opened before a deploy
+- **A draft never undoes a newer live revision, or newer files.** The draft records the live
+  revision and the file base it started from. Publishing is refused with `conflict` until the
+  draft is updated (`rebase_theme`) if either has moved: `live` changed since (an automatic
+  rebase, a rollback, another publish), or the draft's base is not the newest base (a deploy
+  arrived, which matters most for a theme's first publish, when nothing is live yet and no boot
+  rebase runs). Updating merges the draft's own changes (from its start to now) onto the current
+  live tree, or onto the newest files, with the file-level rule of section 3.4, and lists any
+  file both sides changed as a conflict to resolve. Without this, a draft opened before a deploy
   and published after it would quietly put the old versions of the deploy's files back.
-- **Revisions are immutable.** Rollback publishes an earlier revision's tree as a new revision
-  (kind `rollback`), after validating it again, since Ferropress may have changed since. History
-  is never rewritten.
+- **Revisions are immutable.** Rollback to revision *r* re-applies *r*'s own edits on top of the
+  newest files: it rebases *r*'s tree from *r*'s base onto the newest base with the same
+  file-level rule, so rolling back an edit never also rolls back a deploy. If that conflicts, the
+  result goes into the draft to resolve instead. The result is validated again (Ferropress may
+  have changed since) and published as a new revision of kind `rollback`. History is never
+  rewritten.
 - **Reset** puts the base's version of chosen files (or all of them) into the draft. It does not
   publish by itself.
 - **Diff** works between any two of: `base`, `live`, `draft`, or a revision number. Text files
@@ -411,27 +476,39 @@ Every error has a `check`, a `path` and, where MiniJinja or the TOML parser give
 **The render budget is a prerequisite.** The gate renders templates someone just typed. Without
 the wall-clock budget that `ferropress-theme` still marks `TODO`, a template with nested loops
 over large ranges would pin a server thread during validation, and later on every request. P0
-enables MiniJinja's `fuel` (a deterministic instruction budget, which needs the crate's `fuel`
-feature) on every render, live and preview, and adds the missing `Timeout` error, so the existing
-`SandboxLimits::render_timeout` is enforced instead of ignored. It also installs the function
-allow-list the same file marks `TODO`.
+adds two limits to every render, live and preview. MiniJinja's `fuel` (the crate's `fuel`
+feature) is a deterministic instruction budget: the same template fails the same way every time,
+which makes a refusal reproducible. Fuel counts instructions, not time, so one slow call can
+spend little fuel and much time; the wall-clock `SandboxLimits::render_timeout`, enforced by
+rendering on a worker thread with a new `Timeout` error, backs it up. P0 also installs the
+function allow-list the same file marks `TODO`.
 
 ### 4.3 Preview on real content
 
-- **Admin:** `GET /admin/theme-preview/{id}/{*path}` renders any public URL of the site through the
-  theme's **draft** (or `?rev=<n>` for a revision), uncached, with a preview banner, `noindex`
-  and `no-store`. Like the post preview, it lives under `/admin` so the session cookie is sent.
-  Draft assets are served at `/admin/theme-preview/{id}/_assets/{version}/{*path}`, and the draft
-  engine's `asset_url` points there. Relative `url()` references between assets still resolve,
-  because they share the version folder. Links inside the preview page stay inside the preview.
-- **Sandboxed.** Every preview response carries `Content-Security-Policy: sandbox allow-scripts
-  allow-forms allow-popups` (no `allow-same-origin`). The draft's scripts run, so the preview is
-  faithful, but in an opaque origin: they cannot read the admin's pages or send credentialed
-  requests to `/admin/api`. Without this, previewing a draft written by someone else, or by an
-  agent, would run that draft's JavaScript with the previewer's session. The islands bundle
-  (`/_fp/islands/`) loads as a module script, which an opaque origin can only fetch with CORS, so
-  islands and preview assets answer with `Access-Control-Allow-Origin: *` (they are public files
-  anyway, and preview assets are scoped by an unguessable content version).
+- **Admin:** `GET /admin/theme-preview/{id}?path=/some/post&rev=` is an ordinary admin page (session
+  cookie, `ManageThemes`) with an address box and a preview banner around a frame. It mints a
+  **preview token**: signed with the server's key, valid for 15 minutes, and bound to the user,
+  the theme, and the draft version (or revision) being previewed.
+- **The frame** loads `/_fp/theme-preview/{token}/{*path}`, which renders that public URL through
+  the draft (or revision), uncached, `noindex`, `no-store` and `Referrer-Policy: no-referrer`.
+  Its assets are served at `/_fp/theme-preview/{token}/_assets/{version}/{*path}`, and the draft
+  engine's `asset_url` points there; relative `url()` references between assets still resolve,
+  because they share the version folder. These routes authenticate by the token in the path,
+  not by the cookie, which matters because of the next point. Draft assets are therefore never
+  public: without a live token, these routes answer 404.
+- **Sandboxed.** Every `/_fp/theme-preview/` response carries `Content-Security-Policy: sandbox
+  allow-scripts allow-forms allow-popups` (no `allow-same-origin`). The draft's scripts run, so
+  the preview is faithful, but in an opaque origin: they cannot read the admin's pages, and the
+  browser treats their requests to `/admin/api` as cross-site, so the `SameSite=Strict` session
+  cookie is not sent. Without this, previewing a draft written by someone else, or by an agent,
+  would run that draft's JavaScript with the previewer's session. The opaque origin is also why
+  the frame cannot rely on the cookie. A token that leaks reveals one draft for 15 minutes and
+  grants nothing else.
+- **Islands and links.** The islands bundle (`/_fp/islands/`) loads as a module script, which an
+  opaque origin can only fetch with CORS, so the islands files and the preview assets answer with
+  `Access-Control-Allow-Origin: *` (the islands files are public anyway; preview assets still
+  need the token). Links in the previewed page lead to the public site, not the preview; the
+  address box previews another path.
 - **MCP:** `preview_theme` returns the rendered HTML of one path as text, plus the validation
   warnings for that page. An agent cannot use a browser session, and it reads HTML better than it
   reads a screenshot.
@@ -445,6 +522,9 @@ store error). For a theme with stored revisions:
 - `ThemeHandle` keeps a **fallback engine** next to the live one: the previous published revision
   (or, for the first revision, the file base). A render error with the live engine re-renders
   that request with the fallback, logs the error with the path, and counts it.
+- The asset route serves the fallback's asset version too, as current (`immutable`), while a
+  fallback is held. Otherwise a fallback page would link its own asset version, and the route's
+  rule for an old version would answer with the live revision's files.
 - The count is written to `ThemeState` at most once a minute, and the admin and `list_themes` show
   "revision 12 failed on /some/path; served revision 11 there".
 - Nothing switches the live revision automatically: a person decides between rolling back and
@@ -495,6 +575,9 @@ changes a draft or what is live. A session needs no scope: the owner at the keyb
   theme. Theme code runs in every visitor's browser, including yours while you are signed in, so
   this token can act as you there. Only give it to an agent you trust like yourself."* The CLI
   gets `create-token --scope themes`.
+- Theme options are inputs to theme code: a template may print one with `| safe`, so a token
+  that can set options could turn one into script. When MCP gains the theme-options tools (unit
+  `mcp-appearance`), writing options over a token needs the `themes` scope too.
 - The token list shows each token's scopes. Changing a token's scopes means minting a new token,
   so a scope can never be added to a token that already leaked.
 - `AuthedUser` gains how the request was authenticated (`Session` or `Token { id, hint, scopes }`),
@@ -523,113 +606,19 @@ example `admin.example.com`), so that no public-page script is same-origin with 
 That is a deployment change with its own design, outside this project; it is recommended as a
 follow-up (Q8). The scope in 5.3 is what makes this design safe without it.
 
-## 6. Admin UX (outline)
+## 6–8. Admin UX, HTTP API, MCP tools and CLI
 
-Designed in plain HTML and CSS first (the frontend-design skill), then ported to rinch, as the
-project's process requires. A new **Appearance → Theme editor** screen, Administrators only:
-
-- **Theme list:** each theme's kind, whether it is active, *Customized* or not, base status, last
-  revision, and a draft marker. Actions: Edit, Duplicate, Delete (store-owned and not active).
-- **Editor:** a file tree on the left (rinch-components already has a `Tree`), with a mark per
-  file: modified, added or deleted against the base, and conflicted. The editor sits on the right.
-  Text files open in the editor; images show a preview with "Replace" (P2). A toolbar has
-  **Validate**, **Preview** (opens the sandboxed preview in a new tab, P2), **Publish** (asks for
-  a message) and **Discard draft**. Validation results list each error with its file and line;
-  clicking one opens the file there.
-- **Modified against base:** a view listing only the changed files, each with a side-by-side diff
-  and a "Reset to files" button (into the draft).
-- **History:** revisions newest first, each with kind, author, token, message and the files it
-  changed; a diff against the previous revision or against live; **Roll back to this**.
-- **Conflicts after a deploy:** a banner on the editor and on the dashboard. A list of conflicted
-  files, each with three panes (base, the files' new version, the live version) and **Keep
-  ours**, **Take theirs** or **Edit**; then Validate and Publish.
-- **Export:** download the patch (and later a zip), with the CLI and MCP equivalents shown.
-
-**The editor component.** rinch has no code editor today. Reading `/home/joe/dev/rinch`
-(`e03f79a25`): `rinch-components` offers `Textarea`, `Tree`, `Tabs` and a display-only `Code`;
-`rinch-editable` has text-editing primitives (positions, selections, commands, undo) that a code
-editor could be built on. Phase P1 uses a monospace `Textarea` with line numbers drawn beside it:
-honest, workable for small edits, and enough for validation errors to point at lines. A proper
-code editor (syntax highlighting for HTML, Jinja, CSS and JS, search, indentation) belongs
-upstream as a rinch component built on `rinch-editable`, contributed by PR to rinch (Q5).
-
-## 7. HTTP API and MCP
-
-Both call one service module, `admin::themes::service`, with the caller's `AuthedUser`, as every
-other MCP tool does. `{id}` is the theme id. `from` and `to` take `base`, `live`, `draft` or a
-revision number.
-
-### 7.1 Admin routes
-
-| Method and path | Does | MCP tool |
-| --- | --- | --- |
-| `GET /admin/api/themes` | List themes with kind, active, customized, base status, live revision, draft | `list_themes` |
-| `GET /admin/api/themes/{id}/files?from=` | The tree, each file with size, hash, status against base | `list_theme_files` |
-| `GET /admin/api/themes/{id}/files/{*path}?from=` | One file's bytes | `read_theme_file` |
-| `PUT /admin/api/themes/{id}/draft` | Write and delete files in the draft (`draft_version`, `files`) | `write_theme_files` |
-| `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
-| `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
-| `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
-| `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
-| `GET /admin/api/themes/{id}/revisions` | History, with the changes in each | `list_theme_revisions` |
-| `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
-| `POST /admin/api/themes/{id}/rollback` | Publish revision `n`'s tree again | `rollback_theme` |
-| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision, the pending rebase if there is one, or (for base status `older`) the files on disk | `rebase_theme` |
-| `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
-| `POST /admin/api/themes/{id}/fork` | Duplicate into a store-owned theme (P3) | `fork_theme` |
-| `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme (P3) | `delete_theme` |
-| `GET /admin/theme-preview/{id}/{*path}` | Sandboxed HTML preview (P2) | `preview_theme` |
-| `GET /admin/theme-preview/{id}/_assets/{version}/{*path}` | Draft assets for that preview (P2) | `preview_theme` (its page names these URLs; the HTML is what an agent needs) |
-
-Every route gets its entry in `ADMIN_PARITY` (`crates/ferropress-http/src/mcp/parity.rs`) in the
-same change that adds it, with the tool named above. The parity test then holds both sides.
-
-### 7.2 MCP tools
-
-Writes need `ManageThemes` and the token's `themes` scope; reads need `ManageThemes`. Errors use
-the existing shape `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict",
-"message", "field"}`; validation failures are `invalid_input` with a `problems` list
-(`{check, path, line, message, severity}`).
-
-| Tool | Arguments | Returns |
-| --- | --- | --- |
-| `list_themes` | none | `[{id, name, kind: "built_in"/"files"/"store", active, customized, live_revision, base: {hash, status}, draft: {version, changed_paths, conflicts} or null, runtime_failures}]` |
-| `list_theme_files` | `theme`, `from?` (default `live`) | `[{path, size, sha256, kind: "manifest"/"template"/"asset", status: "unchanged"/"modified"/"added"/"deleted"/"conflict"}]` |
-| `read_theme_file` | `theme`, `path`, `from?` | `{path, sha256, size, encoding: "utf8"/"base64", content}` |
-| `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
-| `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
-| `discard_theme_draft` | `theme`, `draft_version` | `{}` |
-| `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
-| `preview_theme` | `theme`, `path`, `from?` (default `draft`) | `{status, html, problems}` (P2) |
-| `publish_theme` | `theme`, `draft_version`, `message` | `{revision, tree_hash}` |
-| `list_theme_revisions` | `theme`, `limit?` (default 20), `before?` | `[{number, kind, message, author, via_token, created_at, base_hash, changes: [{author, via_token, action, paths}]}]` |
-| `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
-| `rollback_theme` | `theme`, `revision`, `message?` | `{revision}` |
-| `rebase_theme` | `theme`, `onto_disk?` (for base status `older`) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}]}` |
-| `export_theme_changes` | `theme`, `from?` (default `live`) | `{base_hash, patch, files: [{path, status, encoding, content}]}` |
-| `fork_theme` | `theme`, `new_id`, `name` | `{id, revision}` (P3) |
-| `delete_theme` | `theme` | `{}` (P3) |
-
-Activating a theme stays `update_settings` with `appearance.theme`, which MCP already covers.
-`docs/mcp.md` gets a **Themes** row and a short section on the scope.
-
-## 8. CLI
-
-`ferropress-server theme …`, reading the store directly, for operators and deploy scripts:
-
-- `theme status [--theme <id>]`: kind, customized, base status, live revision, conflicts.
-- `theme export --theme <id> (--patch <file> | --into <dir>)`: section 3.6.
-
-No CLI command edits a theme: editing goes through the validated service, and the admin and MCP
-already reach it.
+These are in a companion file, [`theme-editing-surface.md`](theme-editing-surface.md), to keep
+each file readable: section 6 outlines the admin screens, section 7 lists every admin route and
+MCP tool with its arguments and results (with the parity entries), and section 8 the CLI.
 
 ## 9. Phases
 
 Each phase ships on its own, with tests, and is proved by running the app.
 
 **P0: foundations (no new user-facing feature).**
-- The render budget: MiniJinja `fuel`, the `Timeout` error, `render_timeout` enforced, the
-  function allow-list (closes the `TODO`s in `ferropress-theme`).
+- The render budget: MiniJinja `fuel`, plus `render_timeout` enforced on a worker thread with a
+  `Timeout` error, and the function allow-list (closes the `TODO`s in `ferropress-theme`).
 - `load_theme` from an in-memory file map; folders become one source of that map.
 - The contract checks as a runtime module, `themes::contract`, used by the tests, the xtask and
   (later) the gate. The external checker's behavior is unchanged.
@@ -643,12 +632,12 @@ CSS or a template from the admin or an agent, safely, and get it back to git.
 - The schema (section 2.2), blobs, one draft per theme, publish, revisions, rollback, reset,
   diff, and the gate (section 4.2, all eight steps).
 - Base tracking and the file-level rebase at boot, with auto-publish of clean rebases (subject to
-  Q1), conflict drafts, and the superseded and missing cases.
+  Q1), pending rebases, and the older, missing and failing-folder cases.
 - The fallback engine (section 4.4).
 - Export as patch and files (MCP, admin download, CLI), and `theme status`.
 - `ManageThemes` enforced; token scopes with `themes`; `AuthedUser` knows its credential;
   `ThemeChange` audit rows.
-- All the P1 MCP tools and routes in section 7, with their parity entries.
+- All the P1 MCP tools and routes in section 7 (`theme-editing-surface.md`), with their parity entries.
 - Admin: theme list, file tree, textarea editor, validate, publish, history with rollback,
   modified-against-base list with reset, and a conflict list with keep ours or take theirs per
   file.
@@ -660,8 +649,8 @@ CSS or a template from the admin or an agent, safely, and get it back to git.
   customization; a token without `themes` cannot write; the audit trail names the token.
 
 **P2: preview and binary assets.**
-- The sandboxed preview route, draft asset serving, CORS on islands and preview assets, and
-  `preview_theme`.
+- The preview page, preview tokens, the sandboxed frame and draft asset routes, CORS on islands
+  and preview assets, and `preview_theme`.
 - Binary assets (images, fonts): upload in the admin, base64 over MCP.
 - Side-by-side diff and the three-pane conflict view in the admin.
 
