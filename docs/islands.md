@@ -1,0 +1,81 @@
+# The public-site islands, and how a theme styles them
+
+Ferropress's public pages are static HTML. Two parts of them are live **islands**,
+small rinch apps compiled to WebAssembly (`crates/ferropress-islands`) that mount
+into placeholder elements the page chrome emits:
+
+| Island   | Mounts into                                         | What it does                              |
+|----------|-----------------------------------------------------|-------------------------------------------|
+| Comments | `#fp-comments`                                      | lists approved comments, posts a new one  |
+| Search   | `#fp-search` and every `[data-fp-island="search"]` | semantic search over published posts      |
+
+## What an island leaves alone
+
+An island is a guest in a page your theme styled. It injects two `<style>`
+elements into `<head>`, and neither of them restyles your page:
+
+- `#fp-islands-style`, the islands' own sheet. Every rule in it is scoped to an
+  `.fp-*` class on the islands' own markup.
+- `[data-rinch-theme]`, which rinch injects for every mounted app. The islands
+  configure it to hold only rinch's `:root` custom properties (`--rinch-*`),
+  with no element rules. Your `html`, `body`, headings, links, code and form
+  controls keep exactly the computed styles your stylesheet gives them, on a
+  page with an island and on one without.
+
+Both rules are tested (`crates/ferropress-islands/src/styles/tests.rs`).
+
+## How an island looks by default
+
+The islands take their look from your theme:
+
+- Font family and text colour are inherited from the placeholder element they
+  mount into. The island sets its own size (`0.95rem`) and line height (`1.55`).
+- Muted text (dates, counts, labels), borders and the confirmation box's tint
+  are mixed from that inherited text colour, so they read on light and dark
+  themes alike.
+- Links (comment authors, search results) are left to your theme's own `a`
+  rules.
+- The heading is an `h2`, so your `h2` rules apply, with the island's size and
+  margin on top (class `fp-h2`).
+- Inputs have a transparent background and inherit your text colour. The submit
+  and search buttons are outlined in the text colour.
+
+## Theming the islands
+
+Set any of these custom properties on the placeholder element, on a parent of
+it, or on `:root`. Every one is optional.
+
+| Property             | Used for                                    | Default                               |
+|----------------------|---------------------------------------------|---------------------------------------|
+| `--fp-fg`            | the island's text colour                    | the inherited colour                  |
+| `--fp-muted`         | dates, counts, labels, status lines         | text colour at 62%                    |
+| `--fp-border`        | input borders, reply rail, form divider     | text colour at 20% (inputs 28%)       |
+| `--fp-surface`       | input and textarea background               | `transparent`                         |
+| `--fp-surface-2`     | the "awaiting moderation" box background    | text colour at 6%                     |
+| `--fp-accent`        | button fill and border, input focus ring    | none: outlined button, text-coloured focus ring |
+| `--fp-on-accent`     | button text                                 | the inherited colour                  |
+| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` at 85%                  |
+| `--fp-on-accent-hover` | button text on hover                      | `--fp-on-accent`                      |
+| `--fp-danger`        | error messages                              | `#d1453b`                             |
+| `--fp-radius`        | input, button and box corner radius         | `8px`                                 |
+
+Set `--fp-on-accent` whenever you set `--fp-accent`, so the button text keeps its
+contrast on the fill. For example, a dark theme with an amber accent:
+
+```css
+#fp-comments, #fp-search, [data-fp-island] {
+  --fp-accent: #f0b45a;
+  --fp-on-accent: #10182f;
+  --fp-surface: rgb(255 255 255 / 4%);
+}
+```
+
+The islands render into the page's own DOM (no shadow root), so for anything the
+properties don't cover, write ordinary rules against the islands' classes, for
+example `.fp-island a { text-decoration: underline; }` or
+`.fp-comment .fp-author { font-variant: small-caps; }`. The classes are listed
+in `crates/ferropress-islands/src/styles.rs`. They are the islands' markup, not a
+stable contract the way the custom properties above are.
+
+Don't style rinch's `--rinch-*` properties for the islands: they don't read
+them.
