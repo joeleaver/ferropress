@@ -1,45 +1,138 @@
 # Theme editing: admin, HTTP API, MCP and CLI
 
 Companion to [`theme-editing.md`](theme-editing.md), which holds the decisions, the reasons and
-the open questions. This file is the surface those decisions produce. Section numbers continue
-the main doc's, and "section N" refers to either file.
+the open questions, and to [`theme-editing-history.md`](theme-editing-history.md), which holds
+the revision and lineage model. This file is the surface those decisions produce. Section
+numbers continue across the three files, and "section N" refers to any of them.
 
-## 6. Admin UX (outline)
+## 6. Admin UX
 
 Designed in plain HTML and CSS first (the frontend-design skill), then ported to rinch, as the
-project's process requires. A new **Appearance → Theme editor** screen, Administrators only:
+project's process requires. A new **Appearance → Theme editor** screen, Administrators only.
 
-- **Theme list:** each theme's kind, whether it is active, *Customized* or not, base status, last
-  revision, and a draft marker. Actions: Edit, Duplicate, Delete (store-owned and not active).
+### 6.1 Screens
+
+- **Theme list:** each theme's name and id, kind, whether it is active, *Customized* or not, base
+  status, "revision 36" with its date and author, a draft marker, and for a fork "forked from
+  Letterpress r12". Actions: Edit, History, Duplicate, Delete (store-owned and not active), and
+  a "Deleted themes" list with Restore (P3).
 - **Editor:** a file tree on the left (rinch-components already has a `Tree`), with a mark per
-  file: modified, added or deleted against the base, and conflicted. The editor sits on the right.
-  Text files open in the editor; images show a preview with "Replace" (P2). A toolbar has
-  **Validate**, **Preview** (opens the sandboxed preview in a new tab, P2), **Publish** (asks for
-  a message) and **Discard draft**. Validation results list each error with its file and line;
-  clicking one opens the file there.
-- **Modified against base:** a view listing only the changed files, each with a side-by-side diff
-  and a "Reset to files" button (into the draft).
-- **History:** revisions newest first, each with kind, author, token, message and the files it
-  changed; a diff against the previous revision or against live; **Roll back to this**.
+  file: modified, added or deleted against the base, and conflicted. The code editor (section
+  6.3) sits on the right, one tab per open file. Images show a preview with "Replace" (P2). A
+  toolbar has **Validate**, **Preview** (opens the sandboxed preview in a new tab, P2),
+  **Publish** (asks for a message) and **Discard draft**. Validation results list each error
+  with its file and line; clicking one opens the file at that line. The header says what the
+  draft sits on: "Draft on revision 36 of Big and Bold".
+- **Modified against base:** only the changed files, each with a diff and a "Reset to files"
+  button (into the draft).
 - **Conflicts after a deploy:** a banner on the editor and on the dashboard. A list of conflicted
   files, each with three panes (base, the files' new version, the live version) and **Keep
   ours**, **Take theirs** or **Edit**, and a list of files the new files take back to an older
   version, to check; then Validate and Publish.
 - **Export:** download the patch (and later a zip), with the CLI and MCP equivalents shown.
 
-**The editor component.** rinch has no code editor today. Reading rinch
-(`e03f79a25`): `rinch-components` offers `Textarea`, `Tree`, `Tabs` and a display-only `Code`;
-`rinch-editable` has text-editing primitives (positions, selections, commands, undo) that a code
-editor could be built on. Phase P1 uses a monospace `Textarea` with line numbers drawn beside it:
-honest, workable for small edits, and enough for validation errors to point at lines. A proper
-code editor (syntax highlighting for HTML, Jinja, CSS and JS, search, indentation) belongs
-upstream as a rinch component built on `rinch-editable`, contributed by PR to rinch (Q5).
+### 6.2 History and lineage
+
+The owner's test: it must be easy to see "this is revision 36 of Big and Bold" and revert to
+32. So the History screen leads with the theme and its number, and every revision is one row.
+
+**Header.** "Big and Bold · revision 36 (live) · 37 revisions · forked from Letterpress r12 ·
+on the files deployed 2 December". The fork link opens the source theme's history at r12.
+
+**Timeline,** newest first, paged (50 a page), filterable by source:
+
+| Column | Shows |
+| --- | --- |
+| Number | `r36`; the live one is marked **Live** |
+| Source | a badge: Admin, MCP, Deploy (with "merged" when it carried edits), Revert ("to r32"), Fork ("from Letterpress r12"), Import |
+| Who | the author's name, and for MCP the token's name and hint (`laptop agent · fpat_k3J9…`); "System" for a deploy |
+| When | relative ("2 hours ago"), with the exact time on hover |
+| Message | the publish message, or the generated one for a deploy or revert |
+| Changed | "3 files", expanding to the list, each marked added, modified or deleted, each opening its diff against the parent |
+
+A deploy whose rebase is pending shows as a marker row above the newest revision, not a
+revision: "Deploy of 4 December waiting: 2 conflicts", linking to the conflict view.
+
+**Row actions:**
+
+- **View files:** the file tree as of that revision, each file opened in the code editor in
+  read-only mode ("Viewing r32 · read-only"). "Copy to draft" puts the file's content at r32 into
+  the draft, for a one-file revert.
+- **Compare:** tick any two rows, or "Compare with live" on one, to get a diff between them: the
+  list of changed files and, per file, a unified diff (side by side in P2), or old and new size
+  and hash for a binary file.
+- **Preview** (P2): opens the sandboxed preview (section 4.3) on that revision, with a revision
+  token, so a past state can be seen on the site's real pages before reverting to it.
+- **Revert to this:** a dialog with the summary of what changes (the diff from live to that
+  revision), a message prefilled with "Reverted to r32", and **Revert**. When a deploy lies
+  between the two (section 11.4), the dialog also asks:
+  *"r34 brought new files from a deploy. Keep the newer files and undo only the edits since r32
+  (recommended), or go back to exactly r32, files included?"* The second choice says that the
+  newer image's files will then wait as "a different version" until someone rebases onto them.
+  After the revert the timeline shows r37 on top, "Revert to r32", live.
+
+**Lineage** (P3, with forks): a panel above the timeline drawing the theme's ancestry as a
+chain of themes: Letterpress (built-in, Ferropress 0.2) → r12 of Letterpress → **Big and Bold**
+r1 … r36, and below it the themes forked from this one, each at the revision it forked from
+("Big and Bold Dark, forked from r30"). Every node links to that theme's history at that
+revision, and "Compare with this" diffs across the two themes. Deleted themes appear greyed,
+still followable.
+
+### 6.3 The code editor: rinch-ce
+
+The editor is rinch-ce's `rinch_code_editor::CodeEditor` (owner's decision, Q5), from P1, the
+first phase that has an admin editor: no plain text box first. rinch-ce
+(`github.com/joeleaver/rinch-ce`) is an upstream we own, read-only from here: changes go to it
+as issues and PRs. What it offers, read at `4547462`:
+
+- A Monaco-parity rinch component: rope buffer, multi-cursor editing, undo, tree-sitter
+  highlighting, virtualized scrolling, mouse selection, clipboard. Its props are the initial
+  `text`, the `language`, `peers` (collaborators), `on_change`, and an `EditorHandle` that reads
+  the text and selection. No folding, minimap, diagnostics or LSP yet.
+- **Languages**, each a cargo feature compiled in: Rust, TypeScript, JavaScript, HTML, CSS, JSON,
+  TOML, YAML and Markdown. A theme needs `lang-html` (templates), `lang-css`, `lang-javascript`
+  (`js`, `mjs`), `lang-json` (`json`, `map`) and `lang-toml` (`theme.toml`). There is no Jinja or
+  MiniJinja grammar, so `{{ … }}` and `{% … %}` show as plain HTML text, and no XML grammar for
+  SVG.
+- **wasm:** it already runs in the browser on rinch-web (`examples/code-editor-web`). Grammars are
+  C, so the admin's wasm build needs a clang with the `wasm32` target, locally and in CI, and must
+  copy rinch-ce's `[patch.crates-io]` block for the forked grammars (HTML, JavaScript, JSON and
+  TOML are forked for wasm; CSS builds as published).
+- **Size:** each grammar is "a few hundred KB gzipped" by rinch-ce's own note; its web demo with
+  only the Rust grammar is a 4.5 MB `.wasm` uncompressed (a July build, profile not recorded). A
+  local admin build is 10.3 MB uncompressed. The P0 spike measures the admin's gzipped size before
+  and after with the five grammars, and the result goes in the PR.
+- **The rinch rev.** Ferropress pins rinch at `578b6b8a2` (2026-12-03) in every lockfile, and
+  `xtask`'s rinch-rev lint fails a build that locks two revs. rinch-ce declares rinch as
+  `branch = "main"`, and its own lock is at `7b58166d6` (2026-10-22), 3,057 commits older than
+  Ferropress's pin. Cargo treats a `branch` and a `rev` of the same repository as two sources,
+  so adding rinch-ce as it stands would bring a second rinch into the admin, which fails both the
+  lint and the type checks (a `rinch::Signal` from one is not one from the other). So P0 needs
+  rinch-ce to build against Ferropress's rev, and a way for a consumer that pins rinch by rev to
+  use it, upstream, before P1 can mount the editor.
+
+**What the admin needs from rinch-ce,** to file as rinch-ce issues (two already exist):
+
+| Need | For | Status | Phase |
+| --- | --- | --- | --- |
+| Consumers that pin rinch by `rev` can depend on rinch-ce without a second rinch, and rinch-ce builds against current rinch | Any use at all | to file | P0 |
+| A read-only mode | Viewing a file as of a past revision, and the base and "theirs" panes of a conflict | to file | P1 |
+| Moving the caret to a line from the embedder | A validation error opens its file at its line | open, joeleaver/rinch-ce#2 | P1 |
+| Colours themeable by the embedder | The editor matches the admin's theme, light and dark | open, joeleaver/rinch-ce#3 | P1 |
+| Jinja (MiniJinja) highlighting inside HTML (a Jinja grammar injected into HTML) | Templates, the files edited most | to file | P1 |
+| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab | to file | P1 |
+| Find and replace | Editing larger stylesheets and templates | to file | P2 |
+| An XML grammar | SVG assets | to file | P2 |
+
+P1 depends on the P0 and P1 rows landing upstream. The admin keeps each file's text in its own
+state and remounts the editor per file only if the upstream answer to "replacing the document"
+is that a remount is the supported way.
 
 ## 7. HTTP API and MCP
 
 Both call one service module, `admin::themes::service`, with the caller's `AuthedUser`, as every
-other MCP tool does. `{id}` is the theme id. `from` and `to` take `base`, `live`, `draft` or a
-revision number.
+other MCP tool does. `{id}` is the theme id. `from` and `to` take `base`, `live`, `draft`, a
+revision number, or `<theme>@<number>` for another theme's revision.
 
 ### 7.1 Admin routes
 
@@ -53,14 +146,17 @@ revision number.
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
-| `GET /admin/api/themes/{id}/revisions` | History, with the changes in each | `list_theme_revisions` |
+| `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
+| `GET /admin/api/themes/{id}/revisions/{n}` | One revision: its record, its file list, the audit rows tied to it | `get_theme_revision` |
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
-| `POST /admin/api/themes/{id}/rollback` | Publish revision `n`'s tree again | `rollback_theme` |
-| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; when nothing is live yet, onto the newest base; or, with `onto_disk_base`, onto this server's older files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
+| `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when a deploy lies between (section 11.4) | `revert_theme` |
+| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base`, onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
 | `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
-| `POST /admin/api/themes/{id}/fork` | Duplicate into a store-owned theme (P3) | `fork_theme` |
-| `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme (P3) | `delete_theme` |
-| `GET /admin/theme-preview/{id}` | The preview page, which mints a preview token (P2) | `preview_theme` |
+| `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
+| `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
+| `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme, keeping its history (P3) | `delete_theme` |
+| `POST /admin/api/themes/{id}/restore` | Undo a delete (P3) | `restore_theme` |
+| `GET /admin/theme-preview/{id}?path=&rev=` | The preview page, which mints a preview token for the draft or a revision (P2) | `preview_theme` |
 
 The frame routes under `/_fp/theme-preview/{token}/` are not admin routes: they serve what the
 preview page and `preview_theme` already grant, to whoever holds the token. Every admin route gets
@@ -69,40 +165,49 @@ same change that adds it, with the tool named above. The parity test then holds 
 
 ### 7.2 MCP tools
 
-Writes need `ManageThemes` and the token's `themes` scope; reads need `ManageThemes`. Errors use
-the existing shape `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict",
-"message", "field"}`; validation failures are `invalid_input` with a `problems` list
-(`{check, path, line, message, severity}`).
+Every tool needs `ManageThemes`, checked by the service from the token's user's current role;
+there is no token scope (section 5.3). Errors use the existing shape `{"error": "forbidden" |
+"not_found" | "invalid_input" | "conflict", "message", "field"}`; validation failures are
+`invalid_input` with a `problems` list (`{check, path, line, message, severity}`). A revision
+record, `Rev` below, is `{number, parent, source, message, author, via_token, created_at,
+base_hash, tree_hash, changes: {added, modified, deleted}, reverted_to, revert_mode, deploy,
+forked_from}`.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_themes` | none | `[{id, name, kind: "built_in"/"files"/"store", active, customized, live_revision, base: {hash, newest, status: "current"/"behind"/"conflict", this_server: "newest"/"older"/"missing"/"fails_to_load"}, pending_rebase: {conflicts, older_versions} or null, draft: {version, changed_paths, conflicts, chosen_base} or null, runtime_failures}]` |
+| `list_themes` | none | `[{id, name, kind: "built_in"/"files"/"store", active, customized, live_revision, head, forked_from, base: {hash, newest, status: "current"/"behind"/"conflict", this_server: "newest"/"older"/"missing"/"fails_to_load"}, pending_rebase: {conflicts, older_versions} or null, draft: {version, from_revision, changed_paths, conflicts, chosen_base} or null, runtime_failures}]` |
 | `list_theme_files` | `theme`, `from?` (default `live`) | `[{path, size, sha256, kind: "manifest"/"template"/"asset", status: "unchanged"/"modified"/"added"/"deleted"/"conflict"}]` |
-| `read_theme_file` | `theme`, `path`, `from?` | `{path, sha256, size, encoding: "utf8"/"base64", content}` |
+| `read_theme_file` | `theme`, `path`, `from?` (a revision number reads the file as of that revision) | `{path, sha256, size, encoding: "utf8"/"base64", content}` |
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
 | `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
-| `preview_theme` | `theme`, `path`, `from?` (default `draft`) | `{status, html, problems}` (P2) |
-| `publish_theme` | `theme`, `draft_version`, `message` | `{revision, tree_hash}` |
-| `list_theme_revisions` | `theme`, `limit?` (default 20), `before?` | `[{number, kind, message, author, via_token, created_at, base_hash, changes: [{author, via_token, action, paths}]}]` |
+| `preview_theme` | `theme`, `path`, `from?` (default `draft`; a revision number previews that revision) | `{status, html, problems}` (P2) |
+| `publish_theme` | `theme`, `draft_version`, `message` | `Rev` |
+| `list_theme_revisions` | `theme`, `limit?` (default 20), `before?`, `source?` | `{theme: {id, name, live, head}, pending_deploy: {onto, conflicts} or null, revisions: [Rev]}` |
+| `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
-| `rollback_theme` | `theme`, `revision`, `message?` | `{revision}` |
+| `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when a deploy lies between), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
 | `export_theme_changes` | `theme`, `from?` (default `live`) | `{base_hash, patch, files: [{path, status, encoding, content}]}` |
-| `fork_theme` | `theme`, `new_id`, `name` | `{id, revision}` (P3) |
+| `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
+| `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
+| `restore_theme` | `theme` | `{}` (P3) |
 
 Activating a theme stays `update_settings` with `appearance.theme`, which MCP already covers.
-`docs/mcp.md` gets a **Themes** row and a short section on the scope.
+`docs/mcp.md` gets a **Themes** row, and its note on tokens says what an Administrator's token
+can reach through theme code (section 5.1).
 
 ## 8. CLI
 
 `ferropress-server theme …`, reading the store directly, for operators and deploy scripts:
 
 - `theme status [--theme <id>]`: kind, customized, base status, live revision, conflicts.
+- `theme history --theme <id> [--limit <n>]`: the timeline as text, for an operator without the
+  admin at hand.
 - `theme export --theme <id> (--patch <file> | --into <dir>)`: section 3.6.
 - `theme base-hash <dir>`: a folder's tree hash, to compare with an export's base.
 
-No CLI command edits a theme: editing goes through the validated service, and the admin and MCP
-already reach it.
+No CLI command edits a theme or reverts one: changes go through the validated service, and the
+admin and MCP already reach it.

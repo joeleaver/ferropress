@@ -37,7 +37,7 @@ themes/
         └── img/mark.svg
 ```
 
-The built-in theme (`default`) is always available, whatever the themes dir holds. The site
+The built-in theme (id `letterpress`) is always available, whatever the themes dir holds. The site
 owner picks the active theme in the **Appearance** section of the admin's **Settings**.
 Switching takes effect at once, with no restart.
 
