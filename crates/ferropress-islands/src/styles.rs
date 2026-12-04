@@ -18,14 +18,23 @@ use rinch_core::element::{BaseStyles, ComponentStyles, ThemeProviderProps};
 
 /// The rinch theme every island mounts with.
 ///
-/// * [`BaseStyles::Off`]: rinch's base styles (the `box-sizing` reset, the
-///   `html`, `body`, heading, link, code and form-control rules, the focus
-///   rules, the reduced-motion rule) and the `color-scheme` on `:root` would
-///   restyle the host page, so the theme sheet carries only the `--rinch-*`
-///   custom properties on `:root`, which no island rule reads.
-/// * [`ComponentStyles::Off`]: the islands are raw elements with their own
-///   classes, so rinch's component sheet (about 1,300 `.rinch-*` rules) is
-///   left out.
+/// With it, the `<style data-rinch-theme>` sheet each mount injects carries
+/// exactly:
+///
+/// * a `:root` block declaring only the `--rinch-*` custom properties, which
+///   no island rule reads;
+/// * a `color-scheme` rule on elements with a `rinch-*` class
+///   (`[class^="rinch-"], [class*=" rinch-"]`);
+/// * rinch's window-chrome rules (`.rinch-context-menu*`,
+///   `.rinch-borderlesswindow*`, `.rinch-app-menu*`), which rinch keeps even
+///   with the component sheet off, and which match only that chrome's markup.
+///
+/// [`BaseStyles::Off`] leaves out the base styles (the `box-sizing` reset;
+/// the `html`, `body`, heading, link, code and form-control rules; the focus
+/// rules; the reduced-motion rule) and the `color-scheme` on `:root`, all of
+/// which would restyle the host page. [`ComponentStyles::Off`] leaves out the
+/// component sheet (about 1,300 `.rinch-*` rules): the islands are raw
+/// elements with their own classes.
 pub fn island_theme() -> ThemeProviderProps {
     ThemeProviderProps {
         base_styles: BaseStyles::Off,

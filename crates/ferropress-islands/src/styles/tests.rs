@@ -7,89 +7,16 @@
 //! (`body`, `h1`, `a`, `*`, …) overrides the theme wherever specificity ties.
 //! These tests read every selector of both sheets and require each one to be
 //! scoped to markup the islands or rinch own.
+//!
+//! rinch-web also injects `<style data-rinch-editor-web>` once per page, a
+//! single rule scoped to `[data-pm-editor]` (rinch's editor, which no island
+//! mounts). Its CSS is a private constant of rinch-web, so these tests can't
+//! read it; the browser check in the PR reads it from the page instead.
+
+mod reader;
 
 use super::{ISLAND_CSS, island_theme};
-
-/// Every selector in `css`: [`rules`]' selector lists, split.
-fn selectors(css: &str) -> Vec<String> {
-    rules(css)
-        .into_iter()
-        .flat_map(|(selectors, _)| selectors)
-        .collect()
-}
-
-/// Every style rule in `css`, as its selectors and its declaration text. The
-/// contents of `@keyframes` (`from`, `50%`) and of descriptor blocks
-/// (`@font-face`) are not style rules and are skipped; a conditional group's
-/// (`@media`, `@supports`, `@layer`) are rules and are read.
-fn rules(css: &str) -> Vec<(Vec<String>, String)> {
-    let mut text = String::with_capacity(css.len());
-    let mut rest = css;
-    while let Some(start) = rest.find("/*") {
-        text.push_str(&rest[..start]);
-        let end = rest[start..].find("*/").expect("closed comment") + start + 2;
-        rest = &rest[end..];
-    }
-    text.push_str(rest);
-
-    // Per open block: whether its children are style rules, and, for a
-    // style rule being read, the index of its entry in `out`.
-    let mut blocks: Vec<(bool, Option<usize>)> = Vec::new();
-    let mut out: Vec<(Vec<String>, String)> = Vec::new();
-    let mut prelude = String::new();
-    for ch in text.chars() {
-        let reading = blocks.last().and_then(|&(_, rule)| rule);
-        match ch {
-            '{' => {
-                let head = prelude.trim().to_owned();
-                prelude.clear();
-                let in_rules = blocks.last().is_none_or(|&(rules, _)| rules);
-                if let Some(at) = head.strip_prefix('@') {
-                    let name = at.split(|c: char| !c.is_alphanumeric() && c != '-').next();
-                    let group = matches!(name, Some("media" | "supports" | "layer"));
-                    blocks.push((in_rules && group, None));
-                } else if in_rules {
-                    let selectors = head.split(',').map(|s| s.trim().to_owned()).collect();
-                    out.push((selectors, String::new()));
-                    // A style rule's body is declarations, not rules.
-                    blocks.push((false, Some(out.len() - 1)));
-                } else {
-                    blocks.push((false, None));
-                }
-            }
-            '}' => {
-                blocks.pop();
-                prelude.clear();
-            }
-            ';' => prelude.clear(),
-            _ => prelude.push(ch),
-        }
-        if let Some(i) = reading
-            && ch != '}'
-        {
-            out[i].1.push(ch);
-        }
-    }
-    out
-}
-
-/// The property names declared in a rule's declaration text.
-fn properties(declarations: &str) -> Vec<String> {
-    declarations
-        .split(';')
-        .filter_map(|d| d.split_once(':'))
-        .map(|(name, _)| name.trim().to_owned())
-        .collect()
-}
-
-/// Whether `selector` can match only inside markup carrying one of the
-/// `owners` class/attribute prefixes. What follows the last sibling
-/// combinator must name an owner on its subject or an ancestor:
-/// `.fp-a + p` matches a page's `p` beside an island, `.fp-a p` does not.
-fn owned_by(selector: &str, owners: &[&str]) -> bool {
-    let after_siblings = selector.rsplit(['+', '~']).next().unwrap_or(selector);
-    owners.iter().any(|o| after_siblings.contains(o))
-}
+use reader::{owned_by, properties, rules, selectors};
 
 /// The islands' own sheet styles only `.fp-*` markup.
 #[test]
@@ -135,7 +62,7 @@ const RINCH_OWNED: &[&str] = &[
 #[test]
 fn rinch_theme_sheet_matches_nothing_on_the_host_page() {
     let css = rinch::generate_theme_css_string(&island_theme());
-    let all = rules(&css);
+    let all = rules(&css).expect("the theme sheet reads");
     assert!(
         all.iter().any(|(s, _)| s == &[":root"]),
         "the reader found the theme sheet's rules: {all:?}"
@@ -162,23 +89,4 @@ fn rinch_theme_sheet_matches_nothing_on_the_host_page() {
         !css.contains("prefers-reduced-motion"),
         "the reduced-motion rule overrides every animation on the host page"
     );
-}
-
-/// The test's own reader: a rule outside an owner is found, keyframe stops are
-/// not taken for selectors, and comments are skipped.
-#[test]
-fn selector_reader_finds_unscoped_rules_and_skips_keyframes() {
-    let css = "/* c { } */ :root { --a: 1; } @media (x) { body, .fp-a h1 { m: 0 } } \
-               @keyframes k { from { o: 0 } 50% { o: 1 } } .fp-b + p { c: red }";
-    assert_eq!(selectors(css), [":root", "body", ".fp-a h1", ".fp-b + p"]);
-    let unscoped: Vec<_> = selectors(css)
-        .into_iter()
-        .filter(|s| !owned_by(s, &[".fp-"]))
-        .collect();
-    assert_eq!(unscoped, [":root", "body", ".fp-b + p"]);
-    let root = &rules(css)[0];
-    assert_eq!(root.0, [":root"]);
-    assert_eq!(properties(&root.1), ["--a"]);
-    let both = rules(":root { --a: url(x); color-scheme: dark }");
-    assert_eq!(properties(&both[0].1), ["--a", "color-scheme"]);
 }

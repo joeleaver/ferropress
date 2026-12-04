@@ -11,19 +11,24 @@ into placeholder elements the page chrome emits:
 
 ## What an island leaves alone
 
-An island is a guest in a page your theme styled. It injects two `<style>`
-elements into `<head>`, and neither of them restyles your page:
+An island is a guest in a page your theme styled. It injects three `<style>`
+elements into `<head>`, and none of them restyles your page:
 
 - `#fp-islands-style`, the islands' own sheet. Every rule in it is scoped to an
   `.fp-*` class on the islands' own markup.
 - `[data-rinch-theme]`, which rinch injects for every mounted app. The islands
   configure it (`BaseStyles::Off`) to hold only rinch's `:root` custom
   properties (`--rinch-*`) and rules scoped to rinch's own `rinch-*` classes,
-  which nothing on your page carries. Your `html`, `body`, headings, links, code and form
-  controls keep exactly the computed styles your stylesheet gives them, on a
-  page with an island and on one without.
+  which nothing on your page carries.
+- `[data-rinch-editor-web]`, which rinch-web injects once per page. It holds one
+  rule, scoped to `[data-pm-editor]` (rinch's rich-text editor, which no island
+  uses), so it matches nothing on your page.
 
-Both rules are tested (`crates/ferropress-islands/src/styles/tests.rs`).
+Your `html`, `body`, headings, links, code and form controls keep exactly the
+computed styles your stylesheet gives them, on a page with an island and on one
+without. The first two sheets are tested
+(`crates/ferropress-islands/src/styles/tests.rs`). The third is a private
+constant inside rinch-web, so the tests can't read it.
 
 ## How an island looks by default
 
