@@ -34,6 +34,7 @@ pub fn markdown_to_tree(md: &str) -> Result<BlockTree, MarkdownError> {
     let mut cursor = Cursor {
         source: md,
         events: Parser::new_ext(md, options).into_offset_iter().peekable(),
+        list_depth: 0,
     };
     let mut blocks = Vec::new();
     while let Some((event, range)) = cursor.next() {
@@ -53,10 +54,19 @@ enum Ctx {
     Quote,
 }
 
+/// How deeply lists may nest. The walk recurses once per list level, so without a
+/// bound a short hostile input (`- - - - …`, two bytes a level) overflows the stack
+/// and aborts the process. Sixteen levels is far beyond real writing, and keeps every
+/// tree this parser builds well inside the 128-level JSON nesting limit the block-tree
+/// JSON is read back under (each list level is two JSON levels: object, children).
+pub const MAX_LIST_DEPTH: usize = 16;
+
 /// The event stream plus the source text (for error positions).
 struct Cursor<'a> {
     source: &'a str,
     events: Peekable<OffsetIter<'a>>,
+    /// How many lists enclose the current position.
+    list_depth: usize,
 }
 
 impl<'a> Cursor<'a> {
@@ -157,6 +167,12 @@ impl<'a> Cursor<'a> {
             Tag::List(start) => {
                 if ctx == Ctx::Quote {
                     return Err(self.error(&range, quote_content_message("a list")));
+                }
+                if self.list_depth >= MAX_LIST_DEPTH {
+                    return Err(self.error(
+                        &range,
+                        format!("lists nest at most {MAX_LIST_DEPTH} levels deep"),
+                    ));
                 }
                 if let Some(start) = start.filter(|&n| n != 1) {
                     return Err(self.error(
@@ -270,6 +286,14 @@ impl<'a> Cursor<'a> {
 
     /// A list (its start already consumed): each item's blocks become children.
     fn list(&mut self, ordered: bool) -> Result<Block, MarkdownError> {
+        self.list_depth += 1;
+        let list = self.list_items(ordered);
+        self.list_depth -= 1;
+        list
+    }
+
+    /// The items of a list whose depth [`Self::list`] has already counted.
+    fn list_items(&mut self, ordered: bool) -> Result<Block, MarkdownError> {
         let mut children = Vec::new();
         while let Some((event, range)) = self.next() {
             match event {

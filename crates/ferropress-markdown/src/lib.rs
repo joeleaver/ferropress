@@ -97,4 +97,4 @@ mod parse;
 
 pub use emit::{Rendered, tree_to_markdown};
 pub use error::MarkdownError;
-pub use parse::markdown_to_tree;
+pub use parse::{MAX_LIST_DEPTH, markdown_to_tree};

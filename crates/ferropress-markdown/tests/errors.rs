@@ -4,7 +4,7 @@
 mod common;
 
 use common::UUID;
-use ferropress_markdown::{MarkdownError, markdown_to_tree};
+use ferropress_markdown::{MAX_LIST_DEPTH, MarkdownError, markdown_to_tree};
 
 fn error(md: &str) -> MarkdownError {
     match markdown_to_tree(md) {
@@ -151,4 +151,38 @@ fn errors_point_at_later_lines() {
     assert_error("# Title\n\nFine.\n\n- ok\n- [ ] task\n", 6, "task-list");
     let e = error("para\n\nmore text <em>x</em>\n");
     assert_eq!((e.line, e.column), (3, 11));
+}
+
+/// `levels` lists, each nested in the last item of the one before, one per line.
+fn nested_list(levels: usize) -> String {
+    (0..levels)
+        .map(|level| format!("{}- level {level}\n", "  ".repeat(level)))
+        .collect()
+}
+
+#[test]
+fn lists_nest_up_to_the_limit() {
+    assert!(markdown_to_tree(&nested_list(MAX_LIST_DEPTH)).is_ok());
+    // The first list too deep is named on its own line.
+    assert_error(
+        &nested_list(MAX_LIST_DEPTH + 1),
+        MAX_LIST_DEPTH + 1,
+        "lists nest at most",
+    );
+}
+
+/// Regression: `- - - - … x` nests a list per two bytes, and the walk recursing once
+/// per level used to overflow the stack and abort the process. It must refuse, on a
+/// thread with tokio's default 2 MiB worker stack.
+#[test]
+fn a_hostile_nesting_is_refused_not_a_stack_overflow() {
+    let md = format!("{}x", "- ".repeat(10_000));
+    let refused = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || markdown_to_tree(&md).map(|_| ()).map_err(|e| e.to_string()))
+        .unwrap()
+        .join()
+        .expect("the parser must not crash");
+    let message = refused.expect_err("10,000 levels must be refused");
+    assert!(message.contains("lists nest at most"), "{message}");
 }
