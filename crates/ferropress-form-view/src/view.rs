@@ -76,6 +76,47 @@ impl Default for OnPickMedia {
     }
 }
 
+/// The signature a [`FieldAside`] wraps: given the render scope, a field, and that
+/// field's live value signal, build the extra line under the field's row, or nothing.
+type AsideFn = dyn Fn(&mut RenderScope, &Field, Signal<Value>) -> Option<NodeHandle>;
+
+/// A host-provided extra line under each field's row: what the host knows about a field
+/// that the schema does not carry, with any actions on it. The admin's Appearance screen
+/// uses it for a theme option's "saved or default" line and its "Reset to default"
+/// button; the site and plugin forms pass the default, which adds nothing.
+///
+/// It is called once per field when the row is built, with the field's live value
+/// signal, so the line it returns can track unsaved edits reactively. A plain struct,
+/// never `Option<_>` or a bare `Rc<dyn Fn>` as a prop, and passed under a field name that
+/// does not start with `on`, for the `rsx!` coercion reasons [`OnPickMedia`] gives.
+#[derive(Clone)]
+pub struct FieldAside(Rc<AsideFn>);
+
+impl FieldAside {
+    /// Wrap a builder for the extra line (`None` = nothing under this field).
+    pub fn new(
+        build: impl Fn(&mut RenderScope, &Field, Signal<Value>) -> Option<NodeHandle> + 'static,
+    ) -> Self {
+        Self(Rc::new(build))
+    }
+
+    fn build(
+        &self,
+        scope: &mut RenderScope,
+        field: &Field,
+        state: Signal<Value>,
+    ) -> Option<NodeHandle> {
+        (self.0)(scope, field, state)
+    }
+}
+
+impl Default for FieldAside {
+    /// Nothing under any field: the site settings and plugin forms.
+    fn default() -> Self {
+        Self(Rc::new(|_scope, _field, _state| None))
+    }
+}
+
 /// Shared context handed to every field row.
 #[derive(Clone, Default)]
 struct FormContext {
@@ -91,6 +132,8 @@ struct FormContext {
     /// default when the host provides none). NOT named `on_*` — `rsx!` treats any
     /// `on*` prop as an event handler and mis-coerces it.
     media_picker: OnPickMedia,
+    /// The host's extra line under each row (nothing by default; see [`FieldAside`]).
+    aside: FieldAside,
 }
 
 /// Render a whole declarative form. Mount this in the admin SPA with the schema,
@@ -99,7 +142,8 @@ struct FormContext {
 /// host's file-dialog + upload + library modal (see [`OnPickMedia`]); pass `None`
 /// when a schema uses no `MediaPicker` (the button then no-ops). `notify` (MF15) fires
 /// on every field write — a host wires it into an unsaved-changes ("dirty") `Signal`;
-/// pass [`OnFormChange::default`] when a form doesn't need one.
+/// pass [`OnFormChange::default`] when a form doesn't need one. `aside` adds a host line
+/// under each field ([`FieldAside`]); omit it (the default) for none.
 #[component]
 pub fn SchemaForm(
     schema: FormSchema,
@@ -107,6 +151,7 @@ pub fn SchemaForm(
     refs: SettingRefs,
     media_picker: OnPickMedia,
     notify: OnFormChange,
+    aside: FieldAside,
 ) -> NodeHandle {
     // Install the change-notify listener on THIS mount's `FormValues` handle —
     // `set` (the single write choke point every field ends up calling) fires it on
@@ -126,6 +171,7 @@ pub fn SchemaForm(
         states: Rc::new(states),
         refs: Rc::new(refs),
         media_picker,
+        aside,
     };
 
     rsx! {
@@ -178,6 +224,8 @@ fn FieldRow(field: Field, ctx: FormContext) -> NodeHandle {
         .help
         .clone()
         .map(|h| rsx! { p { class: "setrow__help", {h} } });
+    // The host's line under the row, built before the dispatch moves `field.widget`.
+    let aside = ctx.aside.build(__scope, &field, state);
 
     // FERROPRESS-FORM-DISPATCH — the one and only ControlKind -> edit-control match.
     // A plain-Rust match (so each arm may use `let`) returning the control node. Moved
@@ -381,6 +429,7 @@ fn FieldRow(field: Field, ctx: FormContext) -> NodeHandle {
             div { class: "setrow__label", {label} }
             div { class: "setrow__control", {control} }
             {help}
+            {aside}
         }
     }
 }

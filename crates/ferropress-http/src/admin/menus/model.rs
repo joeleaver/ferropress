@@ -33,6 +33,13 @@ pub struct MenuDetail {
     /// WordPress's "Automatically add new top-level pages to this menu" flag (stored in
     /// `Menu.meta.auto_add_pages`). Echoed so the editor reflects the persisted state.
     pub auto_add_pages: bool,
+    /// The menu's revision (`Menu.meta._rev`): it moves when a change to the item tree
+    /// completes (a save, an added or auto-added item) and on every location (re)binding;
+    /// a save that fails partway leaves it unmoved until the (idempotent) save is
+    /// resubmitted and completes. A client that
+    /// sends it back with a whole-tree save ([`SaveItemsRequest::rev`]) has the save
+    /// refused if the menu changed since it read it, instead of overwriting that change.
+    pub rev: i64,
     pub items: Vec<MenuItemNode>,
 }
 
@@ -93,7 +100,9 @@ pub struct CreateMenuRequest {
 /// `PUT /menus/{id}` body.
 #[derive(Deserialize)]
 pub struct UpdateMenuRequest {
-    pub name: String,
+    /// The new name (absent = keep the current one).
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub slug: Option<String>,
     /// When present, sets `Menu.meta.auto_add_pages` (absent = leave it unchanged).
@@ -105,6 +114,42 @@ pub struct UpdateMenuRequest {
 #[derive(Deserialize)]
 pub struct SaveItemsRequest {
     pub items: Vec<MenuItemNode>,
+    /// The [`MenuDetail::rev`] the forest was edited from. Required: absent, the save is
+    /// refused with a 400 on `rev`; when the menu's current revision differs, with a 409
+    /// (nothing written either way), so a change made in between (another editor's save,
+    /// an agent's added item, an auto-added page) isn't silently dropped by this
+    /// whole-tree replace. An `Option` on the wire only so a missing `rev` gets that
+    /// field-attributed 400 rather than a generic body-parse error.
+    #[serde(default)]
+    pub rev: Option<i64>,
+}
+
+/// Add ONE item to a menu without resending its whole tree: the item goes under
+/// `parent_item_id` (absent: the top level, or the parent of the item it is placed
+/// next to), right after `after_item_id` or right before `before_item_id` (neither:
+/// last among its siblings). Item ids are the `id`s [`MenuDetail::items`] carries.
+#[derive(Deserialize)]
+pub struct AddItemRequest {
+    pub target: LinkTarget,
+    /// The item's text; absent/empty uses the target's title (required for a `custom`
+    /// target, which has none).
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub new_tab: bool,
+    #[serde(default)]
+    pub parent_item_id: Option<u64>,
+    #[serde(default)]
+    pub after_item_id: Option<u64>,
+    #[serde(default)]
+    pub before_item_id: Option<u64>,
+}
+
+/// The answer to an [`AddItemRequest`]: the new item's id and the whole menu after it.
+#[derive(Serialize)]
+pub struct AddItemResponse {
+    pub item_id: u64,
+    pub menu: MenuDetail,
 }
 
 /// `GET /admin/api/menus/link-candidates` query: an optional title/href search `q`

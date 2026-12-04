@@ -104,12 +104,19 @@ async fn initialize_names_the_site_and_explains_itself() {
     let result = &body["result"];
     assert_eq!(result["serverInfo"]["name"], "ferropress");
     assert!(result["capabilities"]["tools"].is_object(), "{result}");
-    assert!(
-        result["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("Markdown")
+    let instructions = result["instructions"].as_str().unwrap();
+    assert!(instructions.contains("Markdown"));
+    // What MCP can't do yet would be said up front, from the parity table; every admin
+    // area is covered, so the instructions carry no such sentence.
+    assert_eq!(
+        instructions,
+        crate::mcp::instructions(crate::mcp::parity::ADMIN_PARITY)
     );
+    assert!(
+        !instructions.contains("Not available over MCP yet"),
+        "{instructions}"
+    );
+    assert!(instructions.contains("add_menu_item"), "{instructions}");
 }
 
 #[tokio::test]
@@ -129,6 +136,7 @@ async fn tools_list_offers_every_tool_with_an_input_schema() {
         "create_page",
         "upload_media",
         "get_settings",
+        "list_widgets",
     ] {
         assert!(
             names.contains(&expected),

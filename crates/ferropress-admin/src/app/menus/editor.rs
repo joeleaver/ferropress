@@ -10,7 +10,7 @@ use super::cabinet::open_menus;
 use super::picker::{open_picker, picker_modal, validate_custom_url};
 use super::rows::{DropGap, MenuRowView};
 use super::tree::{DropDest, apply_drop, build_rows, rows_to_forest};
-use super::{MenuCtx, RowKind};
+use super::{MenuCtx, MenuMeta, RowKind};
 
 /// The menu editor (`View::MenuEditor`, "the routing table"): one menu's name, slug and
 /// item tree, with the add-item picker over it while open.
@@ -69,6 +69,20 @@ pub(in super::super) fn menu_editor_view(menu: MenuCtx, terms: TermsCtx) -> Node
                     // role="alert" — this was the one other surface
                     // still missing it.
                     div { class: "editor__error", role: "alert", {move || menu.notice.get()} }
+                }
+                // A save refused because the menu changed elsewhere since it loaded. The
+                // person's edits stay on screen until they choose to reload.
+                if menu.stale.get() {
+                    div { class: "editor__error menued__stale", role: "alert",
+                        p {
+                            "This menu was changed somewhere else since you opened it (for example in another tab, by an agent, or by a page added automatically), so nothing was saved. Your changes are still here."
+                        }
+                        button {
+                            class: "btn btn--ghost", style: "width:auto",
+                            onclick: move || reload_menu_editor(menu),
+                            "Reload (discards your changes)"
+                        }
+                    }
                 }
                 if matches!(menu.load.get(), Load::Loading) {
                     div { class: "galley__state", "Loading the menu\u{2026}" }
@@ -159,6 +173,7 @@ pub(in super::super) fn menu_editor_view(menu: MenuCtx, terms: TermsCtx) -> Node
 /// per-row signals from the response.
 pub(super) fn open_menu_editor(id: u64, menu: MenuCtx) {
     menu.notice.set(String::new());
+    menu.stale.set(false);
     menu.edit_id.set(Some(id));
     menu.load.set(Load::Loading);
     menu.dirty.set(false);
@@ -176,8 +191,7 @@ pub(super) fn open_menu_editor(id: u64, menu: MenuCtx) {
         }
         match result {
             Ok(detail) => {
-                menu.name.set(detail.name.clone());
-                menu.slug.set(detail.slug.clone());
+                seed_meta(menu, meta_of(&detail));
                 seed_tree_from_detail(menu, detail);
                 menu.dirty.set(false);
                 menu.load.set(Load::Ready);
@@ -189,6 +203,17 @@ pub(super) fn open_menu_editor(id: u64, menu: MenuCtx) {
             }
         }
     });
+}
+
+/// Reload the open menu from the server after a refused (stale) save. The button that
+/// calls this says it discards the person's changes, so it asks nothing more.
+fn reload_menu_editor(menu: MenuCtx) {
+    if menu.saving.get() {
+        return;
+    }
+    if let Some(id) = menu.edit_id.get() {
+        open_menu_editor(id, menu);
+    }
 }
 
 /// Leave the editor for the Menus list — guarded by an unsaved-changes confirm.
@@ -209,13 +234,30 @@ pub(in super::super) fn menu_editor_may_leave(menu: MenuCtx) -> bool {
     true
 }
 
-/// Rebuild the tree structure + per-row edit signals from a loaded/saved [`api::MenuDetail`].
+/// A loaded/saved menu's own settings.
+fn meta_of(detail: &api::MenuDetail) -> MenuMeta {
+    MenuMeta {
+        name: detail.name.clone(),
+        slug: detail.slug.clone(),
+        auto_add: detail.auto_add_pages,
+    }
+}
+
+/// Show `meta` as the menu's settings and remember it as what the server holds (the
+/// baseline a later save diffs against).
+fn seed_meta(menu: MenuCtx, meta: MenuMeta) {
+    menu.name.set(meta.name.clone());
+    menu.slug.set(meta.slug.clone());
+    menu.auto_add.set(meta.auto_add);
+    menu.base.set(meta);
+}
+
+/// Rebuild the tree structure + per-row edit signals from a loaded/saved
+/// [`api::MenuDetail`], and keep its revision for the next save.
 pub(super) fn seed_tree_from_detail(menu: MenuCtx, detail: api::MenuDetail) {
     // Keep the authoritative id from the response (a load/save always echoes it).
     menu.edit_id.set(Some(detail.id));
-    // Seed the auto-add flag from the authoritative response — the SINGLE source, so a load and a
-    // post-save re-seed both reflect exactly what the server persisted (never a duplicated set).
-    menu.auto_add.set(detail.auto_add_pages);
+    menu.rev.set(detail.rev);
     // Reuse the currently-mounted rows' signals for cids that survive (a re-seed after
     // save), so a still-mounted MenuRowView's inputs keep binding to live cells (see
     // `push_subtree`). On a fresh open the current map is empty, so all are new.
@@ -230,9 +272,12 @@ pub(super) fn seed_tree_from_detail(menu: MenuCtx, detail: api::MenuDetail) {
 
 // ── save / delete ─────────────────────────────────────────────────────────────
 
-/// Persist the menu: validate custom URLs, rename the menu, then reconcile its whole
-/// item forest. Re-seeds the editor from the authoritative save response (new ids +
-/// fresh resolved display) and clears the dirty flag. Gated on a clean load (must-fix M1).
+/// Persist the menu: validate custom URLs, reconcile its whole item forest (sent with
+/// the `rev` it was loaded at), then save whatever the person changed of its name, slug
+/// and auto-add flag. Items go first so a menu changed elsewhere refuses the save before
+/// anything is written; the editor then keeps the person's edits and offers a reload.
+/// Re-seeds the editor from the authoritative answers (new ids, fresh resolved display,
+/// the new rev) and clears the dirty flag. Gated on a clean load (must-fix M1).
 fn save_menu(menu: MenuCtx) {
     if menu.saving.get() {
         return;
@@ -275,61 +320,83 @@ fn save_menu(menu: MenuCtx) {
 
     menu.notice.set(String::new());
     menu.saving.set(true);
-    let name = menu.name.get();
-    let slug = menu.slug.get();
-    let auto_add = menu.auto_add.get();
+    let edited = MenuMeta {
+        name: menu.name.get(),
+        slug: menu.slug.get(),
+        auto_add: menu.auto_add.get(),
+    };
+    let changes = menu.base.get().changes(&edited);
+    let rev = menu.rev.get();
     // The save itself completes whatever the user does next; only its effect
     // on the editor is limited to this visit.
     let visit = menu.visit.get();
     spawn_local(async move {
-        // Rename first (so a slug/name/auto-add edit persists even if the item PUT later fails).
-        match api::update_menu(id, &name, Some(&slug), Some(auto_add)).await {
-            Ok(m) => {
-                if menu.on_visit(visit) {
-                    menu.name.set(m.name);
-                    menu.slug.set(m.slug);
-                }
-            }
-            Err(api::ApiError::Unauthorized) => {
+        let detail = match api::save_menu_items(id, rev, &forest).await {
+            Ok(detail) => detail,
+            Err(api::SaveItemsError::Unauthorized) => {
                 menu.saving.set(false);
                 menu.auth.session_expired();
                 return;
             }
-            Err(api::ApiError::Message(e)) => {
+            Err(api::SaveItemsError::Stale) => {
+                menu.saving.set(false);
+                if menu.on_visit(visit) {
+                    menu.stale.set(true);
+                }
+                return;
+            }
+            Err(api::SaveItemsError::Message(e)) => {
                 menu.saving.set(false);
                 if menu.on_visit(visit) {
                     menu.notice.set(e);
                 }
                 return;
             }
+        };
+        let mut saved = meta_of(&detail);
+        // The items are saved: show them (new ids, the new rev) at once. The settings
+        // inputs keep the person's edits until their own save answers.
+        if menu.on_visit(visit) {
+            menu.stale.set(false);
+            seed_tree_from_detail(menu, detail);
         }
-        let result = api::save_menu_items(id, &forest).await;
-        if !menu.on_visit(visit) && !matches!(result, Err(api::ApiError::Unauthorized)) {
+        if !changes.is_empty() {
+            match api::update_menu(id, &changes).await {
+                Ok(m) => {
+                    saved.name = m.name;
+                    saved.slug = m.slug;
+                    if let Some(flag) = changes.auto_add_pages {
+                        saved.auto_add = flag;
+                    }
+                }
+                Err(api::ApiError::Unauthorized) => {
+                    menu.saving.set(false);
+                    menu.auth.session_expired();
+                    return;
+                }
+                Err(api::ApiError::Message(e)) => {
+                    menu.saving.set(false);
+                    if menu.on_visit(visit) {
+                        // The items are saved, the settings aren't: keep the person's
+                        // edits (still unsaved) over what the server now holds.
+                        menu.base.set(saved);
+                        menu.notice.set(e);
+                    }
+                    return;
+                }
+            }
+        }
+        menu.saving.set(false);
+        if !menu.on_visit(visit) {
             // Left while it saved: the save stands; the editor showing now
             // (if any) is another visit's, never reseeded from this one.
-            menu.saving.set(false);
             return;
         }
-        match result {
-            Ok(detail) => {
-                menu.name.set(detail.name.clone());
-                menu.slug.set(detail.slug.clone());
-                seed_tree_from_detail(menu, detail);
-                menu.dirty.set(false);
-                menu.saving.set(false);
-                menu.toast.set(true);
-                TimeoutFuture::new(1600).await;
-                menu.toast.set(false);
-            }
-            Err(api::ApiError::Unauthorized) => {
-                menu.saving.set(false);
-                menu.auth.session_expired();
-            }
-            Err(api::ApiError::Message(e)) => {
-                menu.saving.set(false);
-                menu.notice.set(e);
-            }
-        }
+        seed_meta(menu, saved);
+        menu.dirty.set(false);
+        menu.toast.set(true);
+        TimeoutFuture::new(1600).await;
+        menu.toast.set(false);
     });
 }
 

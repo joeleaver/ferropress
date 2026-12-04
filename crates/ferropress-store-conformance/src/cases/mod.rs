@@ -10,5 +10,6 @@ pub mod links;
 pub mod origin;
 pub mod ports;
 pub mod publish;
+pub mod redirects;
 pub mod seed;
 pub mod vector;

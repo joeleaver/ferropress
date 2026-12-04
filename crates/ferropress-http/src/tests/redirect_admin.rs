@@ -13,7 +13,7 @@ use super::*;
 /// GET `path` until its (status, `Location`) is `want`; panics with the last answer after a
 /// bounded wait. The regen loop applies a write asynchronously, so the first read after an
 /// admin write may still see the previous table.
-async fn until_answers(
+pub(super) async fn until_answers(
     site: &super::live_site::LiveSite,
     path: &str,
     want: (StatusCode, Option<&str>),
@@ -123,9 +123,9 @@ async fn a_non_ascii_redirect_matches_the_encoded_request_and_answers_encoded() 
     .await;
 }
 
-/// A source is decoded once, when it is typed, and never again: `/a%2541` is stored as
-/// `/a%41`, answers the request a browser sends for it (`/a%2541`), and is a different
-/// source from `/aA` (which a second decode would have made it).
+/// A source is decoded once, when it is typed, and never again: `/a%2541` (the literal path
+/// `/a%41`) is stored as `/a%2541`, answers the request a browser sends for it (`/a%2541`),
+/// and is a different source from `/aA` (which a second decode would have made it).
 #[tokio::test]
 async fn an_escaped_percent_in_a_source_is_decoded_once() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -146,7 +146,7 @@ async fn an_escaped_percent_in_a_source_is_decoded_once() {
     };
     let (code, json) = add("/a%2541", "/x").await;
     assert_eq!(code, StatusCode::CREATED, "{json}");
-    assert_eq!(json["redirect"]["from_path"], "/a%41");
+    assert_eq!(json["redirect"]["from_path"], "/a%2541");
     until_answers(
         &site,
         "/a%2541",
@@ -157,7 +157,7 @@ async fn an_escaped_percent_in_a_source_is_decoded_once() {
     assert_eq!(status, StatusCode::NOT_FOUND, "/aA is not that source");
 
     let (code, json) = add("/aA", "/y").await;
-    assert_eq!(code, StatusCode::CREATED, "no clash with /a%41: {json}");
+    assert_eq!(code, StatusCode::CREATED, "no clash with /a%2541: {json}");
     until_answers(&site, "/aA", (StatusCode::MOVED_PERMANENTLY, Some("/y"))).await;
     until_answers(
         &site,
@@ -165,6 +165,40 @@ async fn an_escaped_percent_in_a_source_is_decoded_once() {
         (StatusCode::MOVED_PERMANENTLY, Some("/x")),
     )
     .await;
+}
+
+/// Issues #82 and #83 on the live site: a source with spaces, sent as the admin SPA sends it,
+/// answers its encoded request; and `/x` → `/x%3Fy` sends the browser to the path `/x?y`
+/// (`Location: /x%3Fy`), which is not `/x`, so it doesn't come back round.
+#[tokio::test]
+async fn spaces_and_an_escaped_question_mark_are_served_as_their_paths() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let cookie = site.admin_session("owner").await;
+    for (from, to) in [("/my%20old%20page", "/new"), ("/x", "/x%3Fy")] {
+        let (code, json) = site
+            .admin(
+                "POST",
+                "/admin/api/redirects",
+                &cookie,
+                serde_json::json!({ "from_path": from, "to_path": to }),
+            )
+            .await;
+        assert_eq!(code, StatusCode::CREATED, "{from}: {json}");
+    }
+    until_answers(
+        &site,
+        "/my%20old%20page",
+        (StatusCode::MOVED_PERMANENTLY, Some("/new")),
+    )
+    .await;
+    until_answers(&site, "/x", (StatusCode::MOVED_PERMANENTLY, Some("/x%3Fy"))).await;
+    let (status, location, _) = site.visit("/x%3Fy").await;
+    assert_eq!(
+        (status, location),
+        (StatusCode::NOT_FOUND, None),
+        "the destination is its own path, not /x again"
+    );
 }
 
 /// Every route in the router's table ([`crate::route_paths::PublicRoute::ALL`]), plus the API

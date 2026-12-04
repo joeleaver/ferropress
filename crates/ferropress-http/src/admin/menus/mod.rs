@@ -10,7 +10,8 @@
 //!
 //! Every endpoint is gated on `Capability::ManageMenus` (Editor+). The item tree
 //! is edited by a single **whole-tree PUT** (`/menus/{id}/items`): the client sends
-//! the FULL desired forest and the server reconciles it (delete-absent, upsert-
+//! the FULL desired forest, with the `rev` it read it at (a stale one is a 409, so the
+//! replace never drops a change made in between), and the server reconciles it (delete-absent, upsert-
 //! present, set parent + contiguous `item_order` in one topological pass) under the
 //! [`menu_lock`](crate::AppState::menu_lock). The desired-state shape makes the PUT
 //! idempotent and safely re-submittable after a partial failure — rhypedb has no
@@ -42,9 +43,10 @@ use crate::AppState;
 
 pub(crate) use auto_add::auto_add_top_level_page;
 pub use model::{
-    AssignLocationRequest, AssignLocationResponse, CreateMenuRequest, LinkCandidate,
-    LinkCandidateQuery, LinkCandidatesResponse, MenuDetail, MenuItemNode, MenuLocationRow, MenuRef,
-    MenuSummary, ResolvedTarget, SaveItemsRequest, UpdateMenuRequest,
+    AddItemRequest, AddItemResponse, AssignLocationRequest, AssignLocationResponse,
+    CreateMenuRequest, LinkCandidate, LinkCandidateQuery, LinkCandidatesResponse, MenuDetail,
+    MenuItemNode, MenuLocationRow, MenuRef, MenuSummary, ResolvedTarget, SaveItemsRequest,
+    UpdateMenuRequest,
 };
 
 /// `GET /admin/api/menus` — every menu with its item count, name-sorted.
@@ -94,7 +96,8 @@ pub async fn delete(
 }
 
 /// `PUT /admin/api/menus/{id}/items` — reconcile the menu's item tree to the FULL
-/// desired forest in the body; 200 with the reconciled menu.
+/// desired forest in the body; 200 with the reconciled menu. The body's `rev` is
+/// required (400 without it, 409 when stale; see [`service::save_items`]).
 pub async fn save_items(
     State(state): State<AppState>,
     who: AuthedUser,

@@ -4,7 +4,7 @@
 //! the plain request shapes re-exported from [`super`] ([`super::CreateTermRequest`] …), outputs the response DTOs, errors
 //! [`AdminError`] (each variant maps to the HTTP status the handlers return).
 //!
-//! * Reads ([`fn@list_taxonomies`], [`fn@list`]) require `EditOwnContent` and take no lock.
+//! * Reads ([`fn@list_taxonomies`], [`fn@list`], [`fn@get`]) require `EditOwnContent` and take no lock.
 //! * Writes ([`fn@create`], [`fn@update`], [`fn@delete`]) require `ManageTerms` and run under
 //!   [`AppState::taxonomy_lock`] — the ONLY lock this module takes (see the lock-order
 //!   section of [`super`]).
@@ -13,6 +13,7 @@
 
 mod create;
 mod delete;
+mod get;
 mod update;
 
 use std::collections::{HashMap, HashSet};
@@ -31,6 +32,7 @@ use crate::fields::str_field;
 pub use create::create;
 pub(in crate::admin) use create::create_term_core;
 pub use delete::delete;
+pub use get::get;
 pub use update::update;
 
 /// The hard ceiling on an explicit `limit` (a runaway-payload guard), mirrors
@@ -101,36 +103,11 @@ pub async fn list(
     let rows = load_term_rows(state, taxonomy.id).await?;
     let want_counts = query.counts != Some(0);
 
-    // Live DIRECT counts: one batched inverse traversal (Term.objects), then one
-    // batched post read to apply the publish gate — a raw link count would count
-    // drafts/trashed (over-counting AND leaking a draft's membership). Skipped
-    // ENTIRELY (no store read at all) when the caller doesn't want counts — this is
-    // the near-full published-post scan `?counts=0` exists to avoid.
+    // Skipped ENTIRELY (no store read at all) when the caller doesn't want counts —
+    // this is the near-full published-post scan `?counts=0` exists to avoid.
     let counts: HashMap<u64, usize> = if want_counts {
         let ids: Vec<ObjectId> = rows.keys().map(|id| ObjectId(*id)).collect();
-        let links_per = state
-            .store
-            .get_links_many(&TypeName::from(TERM_TYPE), &ids, "objects")
-            .await?;
-        let mut post_ids: Vec<ObjectId> = links_per.iter().flatten().copied().collect();
-        post_ids.sort_unstable();
-        post_ids.dedup();
-        let published: HashSet<ObjectId> = if post_ids.is_empty() {
-            HashSet::new()
-        } else {
-            state
-                .store
-                .get_many(&TypeName::from(POST_TYPE), &post_ids)
-                .await?
-                .iter()
-                .filter(|o| is_published(o))
-                .map(|o| o.id)
-                .collect()
-        };
-        ids.iter()
-            .zip(&links_per)
-            .map(|(id, links)| (id.0, links.iter().filter(|p| published.contains(p)).count()))
-            .collect()
+        published_direct_counts(state, &ids).await?
     } else {
         HashMap::new()
     };
@@ -193,4 +170,38 @@ pub async fn list(
         terms: out,
         truncated,
     })
+}
+
+/// Live DIRECT counts for `ids`: how many PUBLISHED posts hold exactly each term. One
+/// batched inverse traversal (`Term.objects`), then one batched post read to apply
+/// the publish gate — a raw link count would count drafts/trashed (over-counting AND
+/// leaking a draft's membership). Shared by [`list`] and [`get`].
+async fn published_direct_counts(
+    state: &AppState,
+    ids: &[ObjectId],
+) -> Result<HashMap<u64, usize>, AdminError> {
+    let links_per = state
+        .store
+        .get_links_many(&TypeName::from(TERM_TYPE), ids, "objects")
+        .await?;
+    let mut post_ids: Vec<ObjectId> = links_per.iter().flatten().copied().collect();
+    post_ids.sort_unstable();
+    post_ids.dedup();
+    let published: HashSet<ObjectId> = if post_ids.is_empty() {
+        HashSet::new()
+    } else {
+        state
+            .store
+            .get_many(&TypeName::from(POST_TYPE), &post_ids)
+            .await?
+            .iter()
+            .filter(|o| is_published(o))
+            .map(|o| o.id)
+            .collect()
+    };
+    Ok(ids
+        .iter()
+        .zip(&links_per)
+        .map(|(id, links)| (id.0, links.iter().filter(|p| published.contains(p)).count()))
+        .collect())
 }

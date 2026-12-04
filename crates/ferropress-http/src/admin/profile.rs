@@ -45,7 +45,19 @@ pub async fn update(
     who: AuthedUser,
     AdminJson(body): AdminJson<UpdateProfile>,
 ) -> Result<Json<SessionResponse>, AdminError> {
-    let display_name = users::validate_display_name(&body.display_name)?;
+    set_display_name(&state, who, &body.display_name)
+        .await
+        .map(Json)
+}
+
+/// Change the caller's own display name (any role; the profile service the admin
+/// and MCP both call). Returns the caller as they now stand.
+pub async fn set_display_name(
+    state: &AppState,
+    who: AuthedUser,
+    display_name: &str,
+) -> Result<SessionResponse, AdminError> {
+    let display_name = users::validate_display_name(display_name)?;
     let user_type = TypeName::from(USER_TYPE);
     let row = state.store.get(&user_type, who.id).await?;
     let bio = str_field(&row, "bio").unwrap_or_default();
@@ -60,15 +72,15 @@ pub async fn update(
         ),
     ]);
     state.store.update(&user_type, who.id, patch).await?;
-    Ok(Json(SessionResponse {
+    Ok(SessionResponse {
         user: UserDto {
             id: who.id.0,
             username: who.username,
             display_name,
             role: who.role,
         },
-        timezone: site_zone(&state),
-    }))
+        timezone: site_zone(state),
+    })
 }
 
 /// `PUT /admin/api/profile/password` — change your password (204 + a fresh

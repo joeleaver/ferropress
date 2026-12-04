@@ -44,7 +44,11 @@
 //! row without it (every row from before that API) reads as an automatic one,
 //! recorded when content moved (`ferropress_core::redirects::RedirectOrigin`); a
 //! remote server needs `manual: Bool` added to its `Redirect` type before this build
-//! connects. `ApiToken` (per-user bearer credentials, `ferropress_core::api_tokens`)
+//! connects. `Redirect.escaped_paths` (Bool) was added the same way: `true` on a
+//! row whose `from_path` and `to_path` are written in the escaped form, and a row
+//! without it holds the decoded paths it was written with
+//! (`ferropress_core::redirects::StoredPaths`); a remote server needs
+//! `escaped_paths: Bool` added before this build connects. `ApiToken` (per-user bearer credentials, `ferropress_core::api_tokens`)
 //! is a whole new type added the same additive way: a remote server needs it added
 //! before this build connects. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
@@ -286,6 +290,7 @@ type Redirect {
     to_path: String
     status_code: u32
     manual: Bool
+    escaped_paths: Bool
 }
 
 type Widget {

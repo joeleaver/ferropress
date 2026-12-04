@@ -161,6 +161,12 @@ any value in a save is refused, none of that save is stored. If a theme update n
 option so a saved value no longer fits, templates see the default instead, and the server
 logs a warning.
 
+**Saved or default.** Under each option, **Appearance** says whether it holds a value the owner
+saved or the theme's default, and names the default. A saved option has a **Reset to default**
+button: it deletes the stored value, so the theme's default applies again (and follows the
+theme if a later version changes it). Saving the form stores only the options you changed, so
+an option you never touched keeps following the theme's default.
+
 **Changes take effect at once.** A saved value reaches the next page served, with no restart
 and no page to rebuild: core composes the theme's frame around each page on every request, so
 nothing cached holds an old value.
@@ -170,12 +176,21 @@ nothing cached holds an old value.
 
 | Request | Does |
 | --- | --- |
-| `GET /admin/api/appearance/settings` | The active theme's id, label, option form and current values. |
-| `PUT /admin/api/appearance/settings` | Save `{ "values": { "<key>": value, … } }` for the active theme. |
+| `GET /admin/api/appearance/settings` | The active theme's id, label, option form, current values, and `saved`. |
+| `PUT /admin/api/appearance/settings` | Save `{ "values": { "<key>": value, … }, "reset": ["<key>", …] }` for the active theme. Both are optional. |
 | `GET /admin/api/themes/<id>/settings` | The same, for any registered theme. 404 for an unknown id. |
-| `PUT /admin/api/themes/<id>/settings` | Save values for theme `<id>`, active or not. |
+| `PUT /admin/api/themes/<id>/settings` | Save or reset options of theme `<id>`, active or not. |
 
-A refused save is a 400 whose message names every bad key.
+`values` always holds every option: the saved value, or the default when none is saved. `saved`
+lists the keys whose value the owner saved, so a setup script can tell "saved 2" from "defaults
+to 2" and leave an owner's choice alone. `reset` deletes a saved value; the default applies again
+and the key leaves `saved`. A stored value the theme no longer allows counts as not saved, since
+templates see the default. Only options the theme declares can be reset, and any other field in
+the body is refused.
+
+A refused save is a 400 whose message names every bad key (an undeclared key, a bad value, or a
+key both set and reset). Nothing is written then. The same reads and writes are the MCP tools
+`get_theme_settings` and `update_theme_settings` (see [MCP](mcp.md)).
 
 ## Templates
 

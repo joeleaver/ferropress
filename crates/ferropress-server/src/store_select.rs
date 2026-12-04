@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 
 use ferropress_core::publish::backfill_published_at;
+use ferropress_core::redirects::backfill_escaped_paths;
 use ferropress_core::seed::{Provisioned, SeedOutcome, provision_defaults};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::{ContentReader, ContentWriter, PluginSettingsReader};
@@ -116,7 +117,9 @@ pub fn with_plugin_capabilities(host: PluginHost, selected: &SelectedStore) -> P
 /// owner deleted stays deleted (see `ferropress_core::seed`); then the
 /// publish-date backfill, which dates any Published post or page that has no
 /// `published_at` (see `ferropress_core::publish`) and writes nothing once
-/// every such row is dated.
+/// every such row is dated; then the redirect-path backfill, which rewrites a
+/// redirect stored before the escaped path form in that form (see
+/// `ferropress_core::redirects`) and writes nothing once every row is.
 pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
     provision_taxonomies(store).await?;
     let report = backfill_published_at(store)
@@ -132,6 +135,22 @@ pub async fn seed_on_start(store: &dyn RhypeStore) -> Result<()> {
         tracing::warn!(
             count = report.undatable,
             "published posts/pages with neither a publish nor a creation date stay undated"
+        );
+    }
+    let paths = backfill_escaped_paths(store)
+        .await
+        .context("rewriting redirect paths in the escaped form")?;
+    if paths.updated > 0 {
+        tracing::info!(
+            updated = paths.updated,
+            "rewrote redirects stored before the escaped path form"
+        );
+    }
+    if paths.clashed > 0 {
+        tracing::warn!(
+            count = paths.clashed,
+            "redirects left in the decoded path form: another redirect already has their \
+             source (they are still served; delete the duplicate under Redirects)"
         );
     }
     Ok(())

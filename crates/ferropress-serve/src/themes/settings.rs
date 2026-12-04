@@ -111,6 +111,24 @@ impl ThemeSettings {
             .collect()
     }
 
+    /// The options of theme `theme_id` whose [`resolve`](Self::resolve)d value is one the
+    /// owner saved, not a default: a declared option with a stored value the current
+    /// declaration allows. In declaration order. A stored value the declaration no longer
+    /// allows is not listed (templates see the default for it), and neither is a stored
+    /// key the theme no longer declares.
+    pub fn saved(&self, theme_id: &str, stored: &Map<String, JsonValue>) -> Vec<String> {
+        let prefix = theme_setting_prefix(theme_id);
+        self.0
+            .iter()
+            .filter(|setting| {
+                stored
+                    .get(&format!("{prefix}{}", setting.key))
+                    .is_some_and(|raw| setting.validate(raw).is_ok())
+            })
+            .map(|setting| setting.key.clone())
+            .collect()
+    }
+
     /// The admin form for these options: one section, fields keyed by option key.
     pub fn form_schema(&self) -> FormSchema {
         if self.0.is_empty() {

@@ -5,7 +5,7 @@ use super::*;
 
 /// A `PluginCatalog` double: one configurable plugin (`demo`) and one that ships no
 /// settings (`plain`).
-struct FakeCatalog;
+pub(crate) struct FakeCatalog;
 impl ferropress_render_form::PluginCatalog for FakeCatalog {
     fn plugins(&self) -> Vec<ferropress_render_form::PluginDescriptor> {
         // Intentionally NOT name-sorted, to prove the handler sorts.
@@ -75,7 +75,7 @@ fn demo_schema() -> ferropress_render_form::FormSchema {
     }
 }
 
-fn boot_with_plugins(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+pub(crate) fn boot_with_plugins(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     let (store, state) = boot(dir);
     (store, state.with_plugin_catalog(Arc::new(FakeCatalog)))
 }
