@@ -142,6 +142,7 @@ type ThemeDraft {               # at most one per theme (section 4.1)
     from_revision: u64          # the live revision it started from (0 = from the files)
     from_base: String           # the file base it started from
     chosen_base: String         # an older base a person chose (section 3.4, step 5), else ""
+    newest_at_choice: String    # the newest base when it was chosen; publish is guarded on it
     tree: Json
     conflicts: Json             # paths still to resolve, each with base, ours and theirs
 }
@@ -151,6 +152,7 @@ type ThemeBase {                # a file base this site has seen
     theme_id: String @indexed
     tree: Json
     first_seen: DateTime
+    newest_since: DateTime      # when it last became newest; orders "earlier" in section 3.4
 }
 
 type ThemeObject {              # one per stored file body (section 2.2, "Blobs")
@@ -330,9 +332,11 @@ before rebasing, the next instance on N does it:
    history and the audit trail. The admin shows "updated from the files on <date>" until someone
    dismisses it. Rollback works on it like any other revision. If validation fails, treat it as a
    conflict whose reason is the validation error. "Brought back" means a file the merge takes from
-   N returns to a version (or absence) that an earlier recorded base had and O had moved past: a
-   late-booting older image, or a revert in git. The files cannot tell which, so both wait for a
-   person (step 4), with those files listed as "older version".
+   N returns to a version (or absence) that an earlier base had and O had moved past, where
+   "earlier" is the order in which bases **became newest** (first boot, or a published step-5
+   choice, recorded as `newest_since`): a late-booting older image, or a revert in git. The
+   files cannot tell which, so both wait for a person (step 4), with those files listed as
+   "older version".
 4. **Conflicts, or older versions brought back.** Change nothing that is live: the previous live
    revision keeps serving, because it is a complete tree that does not depend on the new files.
    Set `ThemeState.pending_rebase = { from_base: O, onto: N }`. It stores no merged tree: the
@@ -354,7 +358,7 @@ before rebasing, the next instance on N does it:
    so a request that lands on another instance cannot rebase onto something else. It changes
    nothing shared: it runs steps 2 to 4 into the draft and sets the draft's `chosen_base`.
    **Publishing that draft** makes that base newest in the same transaction, guarded on
-   `newest_base` not having moved since (else `conflict`, rebase again). Until then restarting
+   `newest_base` still being the draft's `newest_at_choice` (else `conflict`, rebase again). Until then restarting
    instances see the old newest base and do nothing, so nothing goes live unreviewed.
 6. **The folder is gone, or no longer loads.** The live revision keeps serving. The answering
    instance reports "missing" or "fails to load" (with the loader's error), and the admin offers

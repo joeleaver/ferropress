@@ -56,7 +56,7 @@ revision number.
 | `GET /admin/api/themes/{id}/revisions` | History, with the changes in each | `list_theme_revisions` |
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/rollback` | Publish revision `n`'s tree again | `rollback_theme` |
-| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one, or, with `onto_disk_base`, onto this server's older files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
+| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; when nothing is live yet, onto the newest base; or, with `onto_disk_base`, onto this server's older files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
 | `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate into a store-owned theme (P3) | `fork_theme` |
 | `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme (P3) | `delete_theme` |
