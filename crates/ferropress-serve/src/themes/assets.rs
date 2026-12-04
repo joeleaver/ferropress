@@ -2,8 +2,8 @@
 //! served at `/_fp/theme/<theme-id>/<version>/<path>`.
 //!
 //! Assets are read into memory when the theme loads, alongside its templates, so a theme is
-//! one self-contained value no matter where it came from: today a folder on disk, later a
-//! store row. Serving never touches the filesystem, so a request path can only ever name a
+//! one self-contained value no matter where it came from: a folder on disk or an in-memory
+//! [`ThemeFiles`](super::files::ThemeFiles) tree such as a stored revision. Serving never touches the filesystem, so a request path can only ever name a
 //! file that was admitted here; there is nothing to traverse.
 //!
 //! **One version per theme.** `<version>` is a hash over every asset's path and bytes, so
@@ -11,11 +11,12 @@
 //! would break relative references between assets (`url(../img/bg.png)` in a stylesheet
 //! must land in the same version folder), which theme CSS relies on everywhere.
 //!
-//! **What is admitted.** Regular files under `assets/`, recursively, whose every path
-//! component is a visible name (no leading `.`) of valid UTF-8. A symlink is followed only
-//! when its target resolves inside the theme's own `assets/` folder, to a path that is itself
-//! visible; one that points anywhere else (outside the theme, or at the theme's templates,
-//! manifest or a hidden file) is refused and logged. So nothing but `assets/` is ever served. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
+//! **What is admitted from a folder.** Regular files under `assets/`, recursively, whose
+//! every path component is a visible name (no leading `.`) of valid UTF-8. A symlink is
+//! followed only when its target resolves inside the theme's own `assets/` folder, to a path
+//! that is itself visible; one that points anywhere else (outside the theme, or at the theme's
+//! templates, manifest or a hidden file) is refused and logged. So nothing but `assets/` is
+//! ever served. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
 //! reject the whole theme, like any other load error, so a mistake can't balloon memory.
 
 use std::collections::BTreeMap;
@@ -129,42 +130,6 @@ impl ThemeAssets {
         })
     }
 
-    /// Read `<theme_dir>/assets/` (absent → no assets). See the module docs for what is
-    /// admitted; a refused hidden file or escaping symlink is logged and skipped, while an
-    /// I/O error or a broken cap fails the load.
-    pub fn load_dir(theme_dir: &Path) -> Result<Self, String> {
-        let root = theme_dir.join(ASSETS_DIR);
-        match std::fs::symlink_metadata(&root) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::empty()),
-            Err(e) => return Err(format!("reading {}: {e}", root.display())),
-            Ok(_) => {}
-        }
-        let resolve = |path: &Path| {
-            path.canonicalize()
-                .map_err(|e| format!("resolving {}: {e}", path.display()))
-        };
-        // `assets/` must be the theme's own folder, not a symlink: one pointing at the theme
-        // itself (`assets -> .`) or another of its folders would serve its templates, manifest
-        // or `.git` as assets.
-        let assets_root = resolve(&root)?;
-        if assets_root != resolve(theme_dir)?.join(ASSETS_DIR) {
-            tracing::warn!(
-                path = %root.display(),
-                target = %assets_root.display(),
-                "refusing a theme assets folder that is a symlink; assets/ must be a real folder"
-            );
-            return Ok(Self::empty());
-        }
-        let mut walk = Walk {
-            assets_root,
-            files: BTreeMap::new(),
-            total: 0,
-            ancestors: Vec::new(),
-        };
-        walk.dir(&root, "")?;
-        Self::from_files(walk.files)
-    }
-
     /// The theme-wide version that goes in every asset URL.
     pub fn version(&self) -> &str {
         &self.version
@@ -187,6 +152,43 @@ impl ThemeAssets {
             .map(|p| (p.to_owned(), asset_url(theme_id, &self.version, p)))
             .collect()
     }
+}
+
+/// Read the admitted files under `<theme_dir>/assets/` as `(path relative to assets/, bytes)`
+/// (absent → none). See the module docs for what is admitted; a refused hidden file or
+/// escaping symlink is logged and skipped, while an I/O error or a broken cap fails the read.
+/// The caps are checked before each file is read, so an oversized file is never loaded.
+pub(super) fn read_assets_dir(theme_dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let root = theme_dir.join(ASSETS_DIR);
+    match std::fs::symlink_metadata(&root) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(format!("reading {}: {e}", root.display())),
+        Ok(_) => {}
+    }
+    let resolve = |path: &Path| {
+        path.canonicalize()
+            .map_err(|e| format!("resolving {}: {e}", path.display()))
+    };
+    // `assets/` must be the theme's own folder, not a symlink: one pointing at the theme
+    // itself (`assets -> .`) or another of its folders would serve its templates, manifest
+    // or `.git` as assets.
+    let assets_root = resolve(&root)?;
+    if assets_root != resolve(theme_dir)?.join(ASSETS_DIR) {
+        tracing::warn!(
+            path = %root.display(),
+            target = %assets_root.display(),
+            "refusing a theme assets folder that is a symlink; assets/ must be a real folder"
+        );
+        return Ok(BTreeMap::new());
+    }
+    let mut walk = Walk {
+        assets_root,
+        files: BTreeMap::new(),
+        total: 0,
+        ancestors: Vec::new(),
+    };
+    walk.dir(&root, "")?;
+    Ok(walk.files)
 }
 
 /// The public URL of asset `path` of theme `theme_id` at `version`. Each path segment is

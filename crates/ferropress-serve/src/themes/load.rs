@@ -1,33 +1,53 @@
-//! Loading + validating an on-disk theme: read its manifest + templates, then compile and
-//! smoke-render every production shape so the registry's `registered ⇒ renderable` invariant
-//! holds (a broken theme is rejected at load, never on a live page).
+//! Loading + validating a theme tree ([`ThemeFiles`], from a folder or from memory): read its
+//! manifest + templates, then compile and smoke-render every production shape so the
+//! registry's `registered ⇒ renderable` invariant holds (a broken theme is rejected at load,
+//! never on a live page).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 
 use ferropress_core::entity::is_valid_plugin_id;
 
-use super::assets::ThemeAssets;
+use super::assets::{ASSETS_DIR, ThemeAssets};
+use super::files::{MANIFEST, ThemeFiles};
 use super::settings::{ThemeSettings, undeclared_references};
 use super::{ThemeManifest, ThemeSources, default_locations, register_engine};
 use crate::templates::BASE_TEMPLATE;
 use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
 
-/// Load + VALIDATE one on-disk theme from its dir + `theme.toml` path. Returns `(id, sources)`
-/// only if the manifest parses with a valid id, all four canonical templates are present, its
-/// `assets/` folder loads ([`ThemeAssets::load_dir`]), and
-/// the theme both compiles and smoke-renders — so the registry's `registered ⇒ renderable`
-/// invariant holds and a broken theme is rejected at load rather than failing a later boot or
-/// render. Any problem is an `Err(String)` the caller logs and skips.
-pub(super) fn load_theme(
-    dir: &Path,
-    manifest_path: &Path,
-) -> Result<(String, ThemeSources), String> {
-    let text = std::fs::read_to_string(manifest_path)
-        .map_err(|e| format!("reading {}: {e}", manifest_path.display()))?;
+/// Load + VALIDATE one theme tree. Returns `(id, sources)` only if `theme.toml` is present
+/// and parses with a valid id, all four canonical templates are present and UTF-8, its
+/// `assets/` files form a valid [`ThemeAssets`] set, and the theme both compiles and
+/// smoke-renders, so the registry's `registered ⇒ renderable` invariant holds and a broken
+/// theme is rejected at load rather than failing a later boot or render. Any problem is an
+/// `Err(String)` the caller logs and skips (or, for a stored edit, shows its author).
+///
+/// The tree's source does not matter: a folder ([`ThemeFiles::read_dir`]) and a stored
+/// revision ([`ThemeFiles::new`]) load through this one function, so the same bytes give the
+/// same theme, down to its asset version.
+pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), String> {
+    let mut texts = BTreeMap::new();
+    let mut asset_files = BTreeMap::new();
+    for (path, bytes) in files.into_map() {
+        match path
+            .strip_prefix(ASSETS_DIR)
+            .and_then(|p| p.strip_prefix('/'))
+        {
+            Some(rel) => {
+                asset_files.insert(rel.to_owned(), bytes);
+            }
+            None => {
+                let text = String::from_utf8(bytes)
+                    .map_err(|e| format!("{path} is not valid UTF-8: {e}"))?;
+                texts.insert(path, text);
+            }
+        }
+    }
+    let text = texts
+        .remove(MANIFEST)
+        .ok_or_else(|| format!("the theme has no {MANIFEST}"))?;
     let manifest: ThemeManifest =
-        toml::from_str(&text).map_err(|e| format!("parsing {}: {e}", manifest_path.display()))?;
+        toml::from_str(&text).map_err(|e| format!("parsing {MANIFEST}: {e}"))?;
 
     let id = manifest.id.trim().to_owned();
     if !is_valid_plugin_id(&id) {
@@ -41,9 +61,10 @@ pub(super) fn load_theme(
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| id.clone());
 
-    let read = |file: &str| -> Result<String, String> {
-        let path = dir.join(file);
-        std::fs::read_to_string(&path).map_err(|e| format!("reading {}: {e}", path.display()))
+    let mut take = |file: &str| -> Result<String, String> {
+        texts
+            .remove(file)
+            .ok_or_else(|| format!("the theme has no {file}"))
     };
     // A `[menus]` table declares this theme's nav locations (key → human label); absent/empty
     // falls back to the default single `primary`. Sorted by key for the stable order the admin
@@ -56,14 +77,16 @@ pub(super) fn load_theme(
     let settings = ThemeSettings::from_manifest(manifest.settings)?;
     let sources = ThemeSources {
         label,
-        base: read("base.html")?,
-        single: read("single.html")?,
-        home: read("home.html")?,
-        page_wide: read("page-wide.html")?,
-        not_found: read_optional(&dir.join(NOT_FOUND_TEMPLATE))?,
+        base: take(BASE_TEMPLATE)?,
+        single: take(SINGLE_TEMPLATE)?,
+        home: take(HOME_TEMPLATE)?,
+        page_wide: take(PAGE_WIDE_TEMPLATE)?,
+        not_found: texts.remove(NOT_FOUND_TEMPLATE),
         locations,
         widget_areas,
-        assets: Arc::new(ThemeAssets::load_dir(dir).map_err(|e| format!("loading assets: {e}"))?),
+        assets: Arc::new(
+            ThemeAssets::from_files(asset_files).map_err(|e| format!("loading assets: {e}"))?,
+        ),
         settings,
     };
 
@@ -215,17 +238,6 @@ pub(super) fn load_theme(
             .map_err(|e| format!("rendering {NOT_FOUND_TEMPLATE}: {e}"))?;
     }
     Ok((id, sources))
-}
-
-/// Read an OPTIONAL theme file: `Ok(None)` when it does not exist, `Ok(Some(source))` when it
-/// does, and an `Err` for any other I/O failure (a present-but-unreadable file is a broken
-/// theme, not an absent template).
-fn read_optional(path: &Path) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(source) => Ok(Some(source)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("reading {}: {e}", path.display())),
-    }
 }
 
 /// Validate a manifest's `[widget_areas]` table into `(key, label)` pairs in key order. A key

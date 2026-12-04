@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · export (mockup)</title>
+<!--
+  Screen 6, export (theme-editing-surface.md 6.1, 8, 8.1). Gets live edits back into git:
+  edit live → export → commit → deploy → the rebase sees L = N → the customization dissolves.
+  The admin downloads the patch now; the changed files as a zip are P3. The CLI and MCP
+  equivalents are shown beside it. Exports the live revision, never the draft.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+</head>
+<body data-states="normal:Normal,none:Nothing to export,error:Download failed">
+
+<header class="adminnav"><div class="adminnav__bar">
+  <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
+  <nav class="adminnav__entries" aria-label="Admin">
+    <a class="adminnav__item" href="#">Posts</a><a class="adminnav__item" href="#">Pages</a>
+    <a class="adminnav__item is-active" href="themes.html" aria-current="page">Appearance</a><a class="adminnav__item" href="#">Settings</a>
+  </nav>
+</div></header>
+<header class="masthead"><div class="masthead__bar">
+  <span class="masthead__here"><a href="themes.html">Theme editor</a> / <b>Big and Bold</b> / Export</span>
+  <span class="masthead__spacer"></span>
+  <a class="btn btn--quiet" href="editor.html">Edit</a>
+  <a class="btn btn--quiet" href="history.html">History</a>
+  <a class="btn btn--quiet" href="modified.html">Modified against files</a>
+</div></header>
+
+<main class="wrap">
+  <div class="galley__head">
+    <div>
+      <h1 class="galley__title">Export changes to git</h1>
+      <p class="galley__sub">Live revision 36 against its files (deployed 2 December, tree <code>c07a…</code>). Commit the result to your repo and deploy; once the files match, Big and Bold stops being customized.</p>
+    </div>
+  </div>
+
+  <div data-state="normal error">
+    <div class="errorbox" data-state="error" hidden role="alert" style="margin-bottom:1.25rem">
+      <strong>The patch didn't download.</strong>
+      <p>The server answered 409: revision 37 went live while you were on this page, so the export would no longer match what's live. Load the page again to export r37.</p>
+      <button class="btn btn--ghost btn--sm" type="button">Load again</button>
+    </div>
+
+    <div class="two">
+      <section class="panel">
+        <h2 class="panel__title">A patch</h2>
+        <p class="small">A git-style diff of the 5 changed files, with paths inside the theme folder. Apply it from your repo's root.</p>
+        <a class="btn btn--primary" href="#" download>Download big-and-bold-r36.patch</a>
+        <p class="small muted" style="margin:.5rem 0 0">4.1 KB · text files only. Binary files are listed in it, not included: use the files export for those.</p>
+      </section>
+      <section class="panel">
+        <h2 class="panel__title">The changed files <span class="phase">P3</span></h2>
+        <p class="small">A zip with the changed files as they are live, and a list of the deleted ones.</p>
+        <button class="btn btn--ghost" type="button" disabled>Download a zip</button>
+        <p class="small muted" style="margin:.5rem 0 0">Until then, the CLI writes them straight into your theme folder (below).</p>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2 class="panel__title">In the patch</h2>
+      <div style="display:grid;gap:.2rem">
+        <div class="fileline"><b class="fs fs--m">M</b>assets/css/site.css<span class="delta"><span class="add">+9</span> <span class="del">−4</span></span></div>
+        <div class="fileline"><b class="fs fs--m">M</b>partials/post-card.html<span class="delta"><span class="add">+4</span> <span class="del">−1</span></span></div>
+        <div class="fileline"><b class="fs fs--m">M</b>post.html<span class="delta"><span class="add">+4</span></span></div>
+        <div class="fileline"><b class="fs fs--a">A</b>assets/css/print.css<span class="delta"><span class="add">+38</span></span></div>
+        <div class="fileline"><b class="fs fs--d">D</b>partials/old-sidebar.html<span class="delta"><span class="del">−22</span></span></div>
+      </div>
+      <details style="margin-top:.8rem">
+        <summary class="small">Show the patch's first lines</summary>
+        <div class="cmd"><span class="c"># ferropress theme export: big-and-bold r36
+# base tree c07a5e19… (themes/big-and-bold as deployed 2026-12-02)</span>
+diff --git a/assets/css/site.css b/assets/css/site.css
+--- a/assets/css/site.css
++++ b/assets/css/site.css
+@@ -140,7 +140,10 @@ .post blockquote
+ .post blockquote {
+-  font-size: 1.25rem;
++  font-size: clamp(1.4rem, 3vw, 2.1rem);</div>
+      </details>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel__title">Apply it in your repo</h2>
+      <p class="small">Check that your folder is still the files this patch was made against. <code>git apply</code> checks each change's surrounding lines, not the whole folder.</p>
+      <div class="cmd">ferropress-server theme base-hash themes/big-and-bold   <span class="c"># should print c07a5e19…</span></div>
+      <div class="cmd">git apply --directory=themes/big-and-bold big-and-bold-r36.patch</div>
+      <p class="small">Or let the CLI write the files and remove deleted ones. It refuses if the folder isn't the export's base, so it never writes old versions over newer files:</p>
+      <div class="cmd">ferropress-server theme export --theme big-and-bold --into ./themes/big-and-bold</div>
+      <p class="small">An agent over MCP gets the same files and patch:</p>
+      <div class="cmd">export_theme_changes { "theme": "big-and-bold" }</div>
+    </section>
+  </div>
+
+  <div class="empty" data-state="none" hidden>
+    <h3>Nothing to export</h3>
+    <p>Big and Bold's live revision is exactly its files, so git already has everything. Exporting is never required: a theme can stay customized, it just risks conflicts when a deploy changes the same files.</p>
+    <a class="btn btn--ghost" href="history.html">See the history</a>
+  </div>
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>

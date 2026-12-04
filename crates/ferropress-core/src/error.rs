@@ -58,6 +58,13 @@ pub enum CoreError {
     /// value was taken). Nothing was written; re-read and decide again.
     #[error("conflict: {0}")]
     Conflict(crate::txn::Conflict),
+
+    /// A theme template failed to render page chrome: a template error, or a refusal by the
+    /// theme sandbox's render budget (fuel, time or output size). Carries the theme engine's
+    /// message, which names the template and the cause. Never shown to a visitor: the public
+    /// site answers with core's 500 page and logs this.
+    #[error("theme render failed: {0}")]
+    Render(String),
 }
 
 /// Crate-wide result alias.

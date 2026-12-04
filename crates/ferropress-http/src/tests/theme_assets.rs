@@ -192,3 +192,57 @@ async fn nothing_outside_the_admitted_assets_is_reachable() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_theme_loaded_from_memory_is_framed_and_serves_its_assets() {
+    use ferropress_serve::themes::files::ThemeFiles;
+    // The same theme as [`themes_dir`], but as bytes in memory: no folder is ever read.
+    let mut files = std::collections::BTreeMap::new();
+    files.insert("theme.toml".to_owned(), b"id = \"aurora\"\n".to_vec());
+    files.insert(
+        "base.html".to_owned(),
+        b"<link rel=\"stylesheet\" href=\"{{ asset_url('css/site.css') }}\">{% block main %}{% endblock %}"
+            .to_vec(),
+    );
+    for name in ["single.html", "home.html", "page-wide.html"] {
+        files.insert(
+            name.to_owned(),
+            b"{% extends \"base.html\" %}{% block main %}x{% endblock %}".to_vec(),
+        );
+    }
+    files.insert(
+        "assets/css/site.css".to_owned(),
+        b"body{color:red}".to_vec(),
+    );
+    let mut registry = ferropress_serve::ThemeRegistry::builtin();
+    registry
+        .insert_files(ThemeFiles::new(files).expect("a valid tree"))
+        .expect("loads");
+    let tmp = tempfile::tempdir().unwrap();
+    let state = AppState::new(
+        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store")),
+        Arc::new(LocalFsBlobStore::new(tmp.path().join("blobs"))),
+        ferropress_serve::ThemeHandle::new(registry, "aurora").expect("theme builds"),
+    );
+
+    let url = stylesheet_url(&state);
+    let (status, html) = get(&state, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains(&format!("href=\"{url}\"")), "{html}");
+
+    let (status, headers, body) = send(&state, Method::GET, &url, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"body{color:red}");
+    assert_eq!(
+        get_header(&headers, header::CONTENT_TYPE),
+        "text/css; charset=utf-8"
+    );
+    assert_eq!(
+        get_header(&headers, header::CACHE_CONTROL),
+        "public, max-age=31536000, immutable"
+    );
+
+    // Byte-identical to the same theme read from a folder: same version, same URL.
+    let from_disk = themed_state(tmp.path());
+    assert_eq!(stylesheet_url(&from_disk), url);
+}
