@@ -62,14 +62,15 @@
         <div class="trow__meta">
           <span class="trow__rev"><a href="history.html"><span class="plate plate--sm"><i>r</i>36</span></a> 2 hours ago · jane via laptop agent</span>
           <span class="stamp stamp--conflict">Deploy waiting · 2 conflicts</span>
-          <span class="stamp stamp--draft" title="Draft on r36, 2 files changed, last saved 14:21 by jane">Draft open · jane</span>
+          <span class="stamp stamp--draft" title="Draft on r36, 3 files changed, last saved 14:21 by jane">Draft open · jane</span>
         </div>
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="editor.html">Edit</a>
           <a class="btn btn--ghost btn--sm" href="history.html">History</a>
           <a class="btn btn--quiet btn--sm" href="export.html">Export</a>
-          <button class="btn btn--quiet btn--sm" type="button" title="Fork into a store-owned theme (P3)">Duplicate</button>
+          <button class="btn btn--quiet btn--sm" type="button" disabled title="Fork into a store-owned theme">Duplicate <span class="phase">P3</span></button>
         </div>
+        <p class="trow__note trow__note--warn">Revision 36 failed on <code>/archive/2024/</code> at 13:40 (<a href="editor.html">archive.html:14</a>: <code>post.kicker</code> is undefined), so that page kept revision 35. Every other page serves 36.</p>
       </div>
 
       <!-- 2. A file theme nobody edited: it still has a history, one revision per deploy. -->
@@ -80,17 +81,18 @@
         </div>
         <div class="trow__meta">
           <span class="tag tag--file">File theme <small>themes/field-notes</small></span>
-          <span class="muted">Same as its files</span>
+          <a href="modified.html">Customized · 1 file</a>
         </div>
         <div class="trow__meta">
-          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>4</span></a> 2 Dec · deploy</span>
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>4</span></a> 2 Dec · deploy, merged</span>
           <span class="stamp stamp--live">Current</span>
         </div>
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">Edit</a>
           <a class="btn btn--ghost btn--sm" href="#">History</a>
-          <button class="btn btn--quiet btn--sm" type="button">Duplicate</button>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
         </div>
+        <p class="trow__note trow__note--ok">Updated from the files on 2 December. They merged cleanly with the 1 file edited here, as revision 4. <a href="#">See what changed</a> <button class="linkbtn" type="button">Dismiss</button></p>
       </div>
 
       <!-- 3. Customized and behind; and this server's own files are older (mid rolling deploy). -->
@@ -110,7 +112,7 @@
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">Edit</a>
           <a class="btn btn--ghost btn--sm" href="#">History</a>
-          <button class="btn btn--quiet btn--sm" type="button">Duplicate</button>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
         </div>
         <p class="trow__note">The files on this server are an older version than the newest (tree <code>4be1…</code> vs <code>c07a…</code>). It keeps serving revision 9 from the store. <button class="linkbtn" type="button">Rebase onto these files</button> (into the draft; nothing goes live until you publish).</p>
       </div>
@@ -131,10 +133,32 @@
         </div>
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">History</a>
-          <button class="btn btn--ghost btn--sm" type="button">Convert to store-owned</button>
+          <button class="btn btn--ghost btn--sm" type="button" disabled>Convert to store-owned <span class="phase">P3</span></button>
           <button class="btn btn--danger btn--sm" type="button">Delete</button>
         </div>
         <p class="trow__note">This server has no <code>themes/ledger</code> folder. Revision 2 keeps serving from the store.</p>
+      </div>
+
+      <!-- 4b. A file theme whose folder is there but fails to load (3.4 step 6). -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Atlas</div>
+          <span class="trow__id">atlas</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--file">File theme <small>themes/atlas</small></span>
+          <span class="muted">Same as its files</span>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>5</span></a> 30 Nov · deploy</span>
+          <span class="stamp stamp--conflict">Fails to load</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">History</a>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
+        </div>
+        <p class="trow__note">The files deployed 4 December don't load, so they were not taken in and revision 5 keeps serving from the store. Fix them in git and deploy again.</p>
+        <div class="cmd trow__err">themes/atlas/theme.toml:4: unknown key `setings` in [theme] (did you mean `settings`?)</div>
       </div>
 
       <!-- 5. A store-owned fork (P3 in the phases; shown so the list's columns hold all kinds). -->
@@ -153,7 +177,7 @@
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">Edit</a>
           <a class="btn btn--ghost btn--sm" href="#">History</a>
-          <button class="btn btn--quiet btn--sm" type="button">Duplicate</button>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
           <button class="btn btn--danger btn--sm" type="button">Delete</button>
         </div>
       </div>
@@ -166,12 +190,12 @@
         </div>
         <div class="trow__meta">
           <span class="tag tag--builtin">Built in <small>Ferropress 0.3.0</small></span>
-          <span class="muted">Comes with Ferropress. Duplicate it to edit a copy.</span>
+          <span class="muted">Comes with Ferropress. Fork only.</span>
         </div>
         <div class="trow__meta"><span class="trow__rev">No revisions</span></div>
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">View files</a>
-          <button class="btn btn--ghost btn--sm" type="button">Duplicate</button>
+          <button class="btn btn--ghost btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
         </div>
       </div>
     </div>
@@ -214,9 +238,9 @@
     </div>
     <div class="empty">
       <h3>No editable themes yet</h3>
-      <p>Letterpress is built into Ferropress, so it can't be edited in place. Duplicate it to get a copy you can edit here, or add a theme folder under <code>--themes-dir</code> and restart.</p>
-      <button class="btn btn--primary" type="button">Duplicate Letterpress</button>
-      <p class="small" style="margin-top:.75rem"><span class="phase">P3</span> Duplicating arrives with store-owned themes.</p>
+      <p>Letterpress is built into Ferropress, so it can't be edited in place. Add a theme folder under <code>--themes-dir</code> and restart, and it shows here, editable.</p>
+      <a class="btn btn--ghost" href="#">View Letterpress's files</a>
+      <p class="small" style="margin-top:.75rem"><span class="phase">P3</span> Duplicating Letterpress into a copy you can edit here arrives with store-owned themes.</p>
     </div>
   </div>
 </main>

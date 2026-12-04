@@ -33,23 +33,23 @@
     </div>
   </div>
 
-  <p style="max-width:46rem">One story runs through every screen: <b>Big and Bold</b> (<code>big-and-bold</code>) is a file theme, live at <b>revision 36</b>. r34 was the deploy of 2 December. Reverting to r32 makes <b>r37</b>. A deploy of 4 December is waiting with two conflicts. The bar at the top of each page switches between its states and between light and dark; <code>?state=…&amp;theme=dark</code> does the same from the URL.</p>
+  <p style="max-width:46rem">One story runs through every screen: <b>Big and Bold</b> (<code>big-and-bold</code>) is a file theme, live at <b>revision 36</b>. r34 was the deploy of 2 December. Reverting to r32 makes <b>r37</b>. A deploy of 4 December is waiting with two conflicts; states named “deploy waiting” show that, and the rest show the theme before it arrived. The bar at the top of each page switches between its states and between light and dark; <code>?state=…&amp;theme=dark</code> does the same from the URL.</p>
 
   <ol class="screens">
     <li>
       <h2><a href="themes.html">Theme list</a></h2>
-      <p>Each theme's kind (file, store-owned, built-in), whether it's customized, its live revision with date and author, an open draft, and base status: current, behind, a waiting deploy with its conflicts, older files on this server, a missing folder.</p>
+      <p>Each theme's kind (file, store-owned, built-in), whether it's customized, its live revision with date and author, an open draft, and base status: current, behind, a waiting deploy with its conflicts, older files on this server, a missing folder, files that fail to load, a page served by the previous revision, and a deploy that merged on its own.</p>
       <p class="states">States: <a href="themes.html">normal</a>, <a href="themes.html?state=loading">loading</a>, <a href="themes.html?state=error">error</a>, <a href="themes.html?state=empty">only the built-in</a>.</p>
     </li>
     <li>
       <h2><a href="editor.html">Editor</a></h2>
       <p>File tree marked against the files (M, A, D, C, O) and against live (a dot), tabs, the code editor as rinch-ce draws it, what the draft sits on, Validate, Preview (P2), Publish with a message, Discard draft, and validation results that open file:line.</p>
-      <p class="states">States: <a href="editor.html">errors</a>, <a href="editor.html?state=validating">validating</a>, <a href="editor.html?state=publish">publish dialog</a>, <a href="editor.html?state=published">published</a>, <a href="editor.html?state=deploy">deploy waiting</a>, <a href="editor.html?state=nodraft">no draft</a>, <a href="editor.html?state=stale">draft moved</a>, <a href="editor.html?state=loadfail">file failed to open</a>.</p>
+      <p class="states">States: <a href="editor.html">errors</a>, <a href="editor.html?state=validating">validating</a>, <a href="editor.html?state=publish">publish dialog</a>, <a href="editor.html?state=published">published</a>, <a href="editor.html?state=deploy">deploy waiting</a>, <a href="editor.html?state=nodraft">no draft</a>, <a href="editor.html?state=stale">draft moved</a>, <a href="editor.html?state=behind">live moved on</a>, <a href="editor.html?state=delete">file deleted</a>, <a href="editor.html?state=discard">discard draft</a>, <a href="editor.html?state=loadfail">file failed to open</a>.</p>
     </li>
     <li>
       <h2><a href="history.html">History</a></h2>
       <p>Led by the number. Numbered revisions with source, author and token, time, message and changed files; compare any two; view the files as of a revision, read-only, with Copy to draft; revert, with the dialog showing what r37 will be and asking which files to keep when a deploy lies between.</p>
-      <p class="states">States: <a href="history.html">timeline</a>, <a href="history.html?state=compare">compare r32↔r36</a>, <a href="history.html?state=view">view r32</a>, <a href="history.html?state=revert">revert, keep newer files</a>, <a href="history.html?state=revertexact">revert, exactly r32</a>, <a href="history.html?state=revertfail">revert refused</a>, <a href="history.html?state=reverted">after the revert</a>, <a href="history.html?state=deploy">deploy waiting</a>, <a href="history.html?state=filtered">filter with no results</a>, <a href="history.html?state=loading">loading</a>, <a href="history.html?state=error">error</a>.</p>
+      <p class="states">States: <a href="history.html">timeline</a>, <a href="history.html?state=compare">compare r32↔r36</a>, <a href="history.html?state=view">view r32</a>, <a href="history.html?state=revertsimple">revert to r35, same files</a>, <a href="history.html?state=revert">revert to r32, keep newer files</a>, <a href="history.html?state=revertexact">revert to r32, exactly</a>, <a href="history.html?state=revertdeploy">revert while a deploy waits</a>, <a href="history.html?state=revertfail">revert refused</a>, <a href="history.html?state=reverted">after the revert</a>, <a href="history.html?state=deploy">deploy waiting</a>, <a href="history.html?state=filtered">filter with no results</a>, <a href="history.html?state=loading">loading</a>, <a href="history.html?state=error">error</a>.</p>
     </li>
     <li>
       <h2><a href="modified.html">Modified against the files</a></h2>
@@ -59,7 +59,7 @@
     <li>
       <h2><a href="conflicts.html">Conflicts after a deploy</a></h2>
       <p>Bring the new files into the draft, then Keep ours, Take theirs or Edit per conflicted file, check the files taken back to an older version, validate and publish.</p>
-      <p class="states">States: <a href="conflicts.html?state=start">not in the draft yet</a>, <a href="conflicts.html">resolving</a>, <a href="conflicts.html?state=ready">ready to publish</a>, <a href="conflicts.html?state=none">nothing waiting</a>, <a href="conflicts.html?state=error">error</a>.</p>
+      <p class="states">States: <a href="conflicts.html?state=start">not in the draft yet</a>, <a href="conflicts.html">resolving</a>, <a href="conflicts.html?state=ready">ready to publish</a>, <a href="conflicts.html?state=invalid">merged but invalid</a>, <a href="conflicts.html?state=none">nothing waiting</a>, <a href="conflicts.html?state=error">error</a>.</p>
     </li>
     <li>
       <h2><a href="export.html">Export</a></h2>
@@ -78,13 +78,13 @@
 
   <h2 class="panel__title" style="margin-top:2rem">Where section 6 was unclear, and what the mockups assume</h2>
   <ol class="notes">
-    <li><b>The 6.2 header example contradicts itself.</b> “revision 36 (live) · 37 revisions” can't both hold, since numbering is linear and live is always one of 1…N (11.1). And “forked from Letterpress r12” makes Big and Bold store-owned, which has no files, so “on the files deployed 2 December” and a revert across a deploy (6.2, 11.4) can't apply to it. The mockups make Big and Bold a file theme with 36 revisions, and show a fork as a separate theme (Big and Bold Dark, from r30).</li>
+    <li><b>The 6.2 header example contradicts itself.</b> “revision 36 (live) · 37 revisions” can't both hold, since numbering is linear and live is always one of 1…N (11.1). And “forked from Letterpress r12” makes Big and Bold store-owned, which has no files, so “on the files deployed 2 December” and a revert across a deploy (6.2, 11.4) can't apply to it. The mockups make Big and Bold a file theme with 36 revisions, and show a fork as a separate theme (Big and Bold Dark, from r30). Letterpress, being built in, has no revisions at all, so “Letterpress r12” can't exist either.</li>
     <li><b>Publish while a deploy waits.</b> 4.1 refuses to publish a draft whose files aren't the newest, but 6.1's editor doesn't say what the editor shows then. Mocked: a banner, Publish disabled, and “Bring in the new files”.</li>
     <li><b>Which tree “Modified against base” compares.</b> 6.1 doesn't say live or draft. Mocked: live by default, with a switch to the draft.</li>
     <li><b>Files taken back to an older version have no actions.</b> 6.1 says “to check”. Mocked: Take the older version, or Keep live.</li>
     <li><b>The editor's marks are only against the files.</b> An editor also needs to see what the draft changed against live, or a person can't tell what Publish will change. Mocked: a dot beside the M/A/D/C letter.</li>
     <li><b>The revert dialog's failure and draft cases.</b> 11.4 refuses a revert that fails validation and refuses <code>into_draft</code> while a draft exists; 6.2's dialog doesn't show either. Mocked as the “revert refused” state.</li>
-    <li><b>Delete for file themes.</b> 6.1 offers Delete for store-owned themes only, but 3.4 step 6 offers it, with Convert to store-owned, when a file theme's folder is missing. Mocked on the list.</li>
+    <li><b>Delete for file themes.</b> 6.1 offers Delete for store-owned themes only, but 3.4 step 6 offers it, with Convert to store-owned, when a file theme's folder is missing. Mocked on the list, with Convert marked P3 since it needs store-owned themes.</li>
     <li><b>Export of files in P1.</b> The P1 bullet says “Export as patch and files (MCP, admin download, CLI)”, while 6.1 and 8.1 make the admin's zip P3. Mocked: the admin downloads the patch in P1; files come from the CLI and MCP.</li>
     <li><b>Letterpress is “fork only”.</b> The mockups also let you view its files read-only, which needs no new API beyond reading a theme's tree.</li>
   </ol>

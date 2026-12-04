@@ -16,7 +16,7 @@
 -->
 <link rel="stylesheet" href="theme-editing.css">
 </head>
-<body data-states="normal:Resolving,start:Not in draft yet,ready:Ready to publish,none:Nothing waiting,error:Error">
+<body data-states="normal:Resolving,start:Not in draft yet,ready:Ready to publish,invalid:Merged but invalid,none:Nothing waiting,error:Error">
 
 <header class="adminnav"><div class="adminnav__bar">
   <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
@@ -160,6 +160,29 @@
       <button class="btn btn--ghost btn--sm" type="button">Validate again</button>
       <a class="btn btn--primary btn--sm" href="editor.html?state=publish">Publish…</a>
     </div>
+  </section>
+
+  <!-- 3.4 step 3: no file conflicts, but the merged theme fails validation. Treated as a
+       conflict whose reason is the validation error; it waits here like any other. -->
+  <div class="galley__head" data-state="invalid" hidden>
+    <div>
+      <h1 class="galley__title">The deploy of 4 December is waiting</h1>
+      <p class="galley__sub">New files, tree <code>91d2…</code>, arrived 13:05. They merged cleanly with the live edits, but the result doesn't validate, so it didn't go live. Revision 36 keeps serving.</p>
+    </div>
+  </div>
+  <section data-state="invalid" hidden>
+    <h2 class="panel__title">Merged cleanly, but fails validation</h2>
+    <div class="flist">
+      <div class="fitem">
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>base.html</span>
+          <span class="fitem__what"><a href="editor.html?state=deploy">base.html:31</a>: includes <code>partials/old-sidebar.html</code>, which live deleted in r32. The new files changed this line; live deleted the file. Neither side alone is wrong.</span>
+          <div class="fitem__acts"><a class="btn btn--ghost btn--sm" href="editor.html?state=deploy">Fix in the draft</a></div>
+        </div>
+      </div>
+    </div>
+    <p class="small muted">Bringing the merge into the draft keeps both sides' changes. Fix the error there, validate, and publish: that makes revision 37 on the 4 December files.</p>
+    <button class="btn btn--primary" type="button" data-go="normal">Bring into the draft</button>
   </section>
 
   <div class="empty" data-state="none" hidden>

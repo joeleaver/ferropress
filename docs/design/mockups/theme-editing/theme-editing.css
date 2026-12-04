@@ -217,6 +217,10 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .trow__actions { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
 .trow--deleted { opacity: .6; }
 .trow__note { grid-column: 1 / -1; font-size: .85rem; color: var(--steel); margin: 0; }
+.trow__note--warn { color: var(--ink-2); border-left: 3px solid var(--ochre); padding-left: .6rem; }
+.trow__note--ok { color: var(--ink-2); border-left: 3px solid var(--green); padding-left: .6rem; }
+.trow__note .linkbtn { margin-left: .5rem; }
+.trow__err { grid-column: 1 / -1; margin: 0; }
 
 /* ── THE REVISION PLATE ───────────────────────────────────────────── */
 .plate { font-family: var(--ff-display); font-weight: 700; color: var(--ink); letter-spacing: -.01em; font-variant-numeric: lining-nums tabular-nums; }

@@ -16,7 +16,7 @@
 -->
 <link rel="stylesheet" href="theme-editing.css">
 </head>
-<body data-states="normal:Timeline,compare:Compare r32↔r36,view:View r32,revert:Revert (keep files),revertexact:Revert (exactly),revertfail:Revert refused,reverted:After revert,deploy:Deploy waiting,filtered:Filter empty,loading:Loading,error:Error">
+<body data-states="normal:Timeline,compare:Compare r32↔r36,view:View r32,revertsimple:Revert to r35,revert:Revert to r32 (keep files),revertexact:Revert to r32 (exactly),revertdeploy:Revert while a deploy waits,revertfail:Revert refused,reverted:After revert,deploy:Deploy waiting,filtered:Filter empty,loading:Loading,error:Error">
 
 <header class="adminnav"><div class="adminnav__bar">
   <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
@@ -35,7 +35,7 @@
 
 <main class="wrap">
   <!-- ── HEADER: the theme and its number ─────────────────────────── -->
-  <div class="hhead" data-state="normal compare view revert revertexact revertfail deploy filtered error">
+  <div class="hhead" data-state="normal compare view revert revertexact revertfail revertsimple revertdeploy deploy filtered error">
     <span class="plate plate--xl plate--live" aria-label="Revision 36"><i>r</i>36</span>
     <div>
       <h1 class="hhead__theme">Big and Bold</h1>
@@ -99,7 +99,7 @@
           <div class="dl"><b>303</b><b>307</b><i></i><span>  }</span></div>
         </div>
       </div>
-      <details><summary class="fileline"><b class="fs fs--m">M</b>partials/post-card.html<span class="delta"><span class="add">+3</span> <span class="del">−1</span></span></summary></details>
+      <details><summary class="fileline"><b class="fs fs--m">M</b>partials/post-card.html<span class="delta"><span class="add">+1</span> <span class="del">−1</span></span></summary></details>
       <details><summary class="fileline"><b class="fs fs--m">M</b>post.html<span class="delta"><span class="add">+4</span> <span class="del">−0</span></span></summary></details>
       <details><summary class="fileline"><b class="fs fs--m">M</b>base.html<span class="delta"><span class="add">+2</span> <span class="del">−2</span></span></summary></details>
       <details><summary class="fileline"><b class="fs fs--m">M</b>theme.toml<span class="delta"><span class="add">+5</span> <span class="del">−0</span></span></summary></details>
@@ -129,11 +129,16 @@
             <li><a class="tree__item" href="#"><span>base.html</span></a></li>
             <li><a class="tree__item" href="#"><span>index.html</span></a></li>
             <li><a class="tree__item" href="#"><span>post.html</span></a></li>
+            <li><a class="tree__item" href="#"><span>page.html</span></a></li>
+            <li><a class="tree__item" href="#"><span>archive.html</span></a></li>
+            <li><a class="tree__item" href="#"><span>404.html</span></a></li>
             <li><span class="tree__item tree__item--dir">partials/</span>
-              <ul><li><a class="tree__item" href="#"><span>footer.html</span></a></li>
+              <ul><li><a class="tree__item" href="#"><span>header.html</span></a></li><li><a class="tree__item" href="#"><span>footer.html</span></a></li>
                 <li><a class="tree__item is-open" href="#"><span>post-card.html</span></a></li></ul></li>
             <li><span class="tree__item tree__item--dir">assets/css/</span>
               <ul><li><a class="tree__item" href="#"><span>site.css</span></a></li><li><a class="tree__item" href="#"><span>print.css</span></a></li></ul></li>
+            <li><span class="tree__item tree__item--dir">assets/img/</span>
+              <ul><li><a class="tree__item" href="#"><span>logo.svg</span></a></li></ul></li>
           </ul>
         </aside>
         <div class="ed__main">
@@ -155,15 +160,15 @@
   </div>
 
   <!-- ── FILTERS ───────────────────────────────────────────────────── -->
-  <div class="filters" role="group" aria-label="Filter by source" data-state="normal compare deploy reverted filtered revert revertexact revertfail">
+  <div class="filters" role="group" aria-label="Filter by source" data-state="normal compare deploy reverted filtered revert revertexact revertfail revertsimple revertdeploy">
     <span class="filters__label">Source</span>
-    <button class="chipbtn" type="button" aria-pressed="true" data-state="normal compare deploy reverted revert revertexact revertfail">All</button>
+    <button class="chipbtn" type="button" aria-pressed="true" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">All</button>
     <button class="chipbtn" type="button" aria-pressed="false" data-state="filtered" hidden>All</button>
     <button class="chipbtn" type="button" aria-pressed="false">Admin</button>
     <button class="chipbtn" type="button" aria-pressed="false">MCP</button>
     <button class="chipbtn" type="button" aria-pressed="false">Deploy</button>
     <button class="chipbtn" type="button" aria-pressed="false">Revert</button>
-    <button class="chipbtn" type="button" aria-pressed="false" data-state="normal compare deploy reverted revert revertexact revertfail">Fork</button>
+    <button class="chipbtn" type="button" aria-pressed="false" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">Fork</button>
     <button class="chipbtn" type="button" aria-pressed="true" data-state="filtered" hidden>Fork</button>
     <span class="ed__spacer"></span>
     <span class="small muted" data-state="normal deploy reverted">Tick two rows to compare them</span>
@@ -176,8 +181,8 @@
   </div>
 
   <!-- ── TIMELINE ──────────────────────────────────────────────────── -->
-  <ol class="tl" aria-label="Revisions, newest first" data-state="normal compare deploy reverted revert revertexact revertfail">
-    <li class="tl__marker" data-state="deploy" hidden>
+  <ol class="tl" aria-label="Revisions, newest first" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__marker" data-state="deploy revertdeploy" hidden>
       <strong>Deploy of 4 December waiting: 2 conflicts.</strong> Not a revision yet; r36 keeps serving.
       <a class="linkbtn" href="conflicts.html">Resolve conflicts</a>
     </li>
@@ -197,11 +202,11 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
-      <span class="tl__check"><input type="checkbox" aria-label="Select r36" data-state="compare" hidden checked><input type="checkbox" aria-label="Select r36" data-state="normal deploy reverted revert revertexact revertfail"></span>
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+      <span class="tl__check"><input type="checkbox" aria-label="Select r36" data-state="compare" hidden checked><input type="checkbox" aria-label="Select r36" data-state="normal deploy reverted revert revertexact revertfail revertsimple revertdeploy"></span>
       <span class="tl__num"><i>r</i>36</span>
       <div class="tl__main">
-        <div class="tl__line1"><span class="stamp stamp--live" data-state="normal compare deploy revert revertexact revertfail">Live</span><span class="tag src--mcp">MCP</span></div>
+        <div class="tl__line1"><span class="stamp stamp--live" data-state="normal compare deploy revert revertexact revertfail revertsimple revertdeploy">Live</span><span class="tag src--mcp">MCP</span></div>
         <p class="tl__msg">Tighten post-card spacing on mobile</p>
         <details class="tl__files" open><summary>2 files</summary><ul>
           <li class="fileline"><b class="fs fs--m">M</b><a href="#">assets/css/site.css</a><span class="delta"><span class="add">+3</span> <span class="del">−1</span></span></li>
@@ -211,7 +216,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button" data-state="reverted" hidden>Revert to this</button><button class="btn btn--quiet" type="button" data-state="reverted" hidden>Compare with live</button><button class="btn btn--quiet" type="button" title="P2" disabled>Preview</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r35"></span>
       <span class="tl__num"><i>r</i>35</span>
       <div class="tl__main">
@@ -220,10 +225,10 @@
         <details class="tl__files"><summary>1 file</summary><ul><li class="fileline"><b class="fs fs--m">M</b><a href="#">post.html</a></li></ul></details>
       </div>
       <div class="tl__who">jane<time class="tl__when" datetime="2026-12-03T16:42" title="3 Dec 2026, 16:42">yesterday</time></div>
-      <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
+      <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><a class="btn btn--quiet" href="#" data-go="revertsimple">Revert to this</a></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r34"></span>
       <span class="tl__num"><i>r</i>34</span>
       <div class="tl__main">
@@ -240,7 +245,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r33"></span>
       <span class="tl__num"><i>r</i>33</span>
       <div class="tl__main">
@@ -252,7 +257,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r32"></span>
       <span class="tl__num"><i>r</i>32</span>
       <div class="tl__main">
@@ -273,7 +278,7 @@
       <div class="tl__acts"><a class="btn btn--quiet" href="#" data-go="revert">Revert to this</a></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r31"></span>
       <span class="tl__num"><i>r</i>31</span>
       <div class="tl__main">
@@ -285,7 +290,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r30"></span>
       <span class="tl__num"><i>r</i>30</span>
       <div class="tl__main">
@@ -297,9 +302,9 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__gap" data-state="normal compare deploy reverted revert revertexact revertfail"><button class="linkbtn" type="button">Show r29 to r2</button> · 28 more revisions</li>
+    <li class="tl__gap" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy"><button class="linkbtn" type="button">Show r29 to r2</button> · 28 more revisions</li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail">
+    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r1"></span>
       <span class="tl__num"><i>r</i>1</span>
       <div class="tl__main">
@@ -353,11 +358,11 @@
         <div class="fileline"><b class="fs fs--m">M</b><a href="#">assets/css/site.css</a><span class="delta"><span class="add">+4</span> <span class="del">−9</span></span></div>
         <div class="fileline"><b class="fs fs--m">M</b><a href="#">partials/post-card.html</a><span class="delta"><span class="add">+1</span> <span class="del">−1</span></span></div>
         <div class="fileline"><b class="fs fs--m">M</b><a href="#">post.html</a><span class="delta"><span class="add">+0</span> <span class="del">−4</span></span></div>
-        <div class="fileline"><b class="fs fs--m">M</b><a href="#">base.html</a><span class="muted small">2 Dec files</span></div>
-        <div class="fileline"><b class="fs fs--m">M</b><a href="#">theme.toml</a><span class="muted small">2 Dec files</span></div>
-        <div class="fileline"><b class="fs fs--m">M</b><a href="#">partials/footer.html</a><span class="muted small">2 Dec files</span></div>
-        <div class="fileline"><b class="fs fs--d">D</b><a href="#">assets/js/menu.js</a><span class="muted small">2 Dec files</span></div>
-        <div class="fileline"><b class="fs fs--d">D</b><a href="#">assets/img/hero.jpg</a><span class="muted small">2 Dec files</span></div>
+        <div class="fileline"><b class="fs fs--m">M</b><a href="#">base.html</a><span class="muted small">back to 28 Nov</span></div>
+        <div class="fileline"><b class="fs fs--m">M</b><a href="#">theme.toml</a><span class="muted small">back to 28 Nov</span></div>
+        <div class="fileline"><b class="fs fs--m">M</b><a href="#">partials/footer.html</a><span class="muted small">back to 28 Nov</span></div>
+        <div class="fileline"><b class="fs fs--d">D</b><a href="#">assets/js/menu.js</a><span class="muted small">back to 28 Nov</span></div>
+        <div class="fileline"><b class="fs fs--d">D</b><a href="#">assets/img/hero.jpg</a><span class="muted small">back to 28 Nov</span></div>
       </div>
 
       <div class="field" style="margin-top:1rem"><label for="rv-msg">Message</label><input class="input" id="rv-msg" value="Reverted to r32"></div>
@@ -370,7 +375,7 @@
       </div>
       <div class="errorbox" data-state="revertfail" hidden role="alert">
         <strong>r32 doesn't pass validation with this Ferropress.</strong>
-        <p><code>partials/post-card.html:5</code>: unknown filter <code>datefmt</code> (removed in Ferropress 0.3). Bring r32 into the draft to fix it there, then publish. Jane's draft is open on this theme: publish or discard it first.</p>
+        <p><code>partials/footer.html:7</code>: unknown function <code>feed_link</code> (renamed <code>feed_url</code> in Ferropress 0.3). Bring r32 into the draft to fix it there, then publish. Jane's draft is open on this theme: publish or discard it first.</p>
         <button class="btn btn--ghost btn--sm" type="button" disabled>Bring r32 into the draft</button>
       </div>
       <p class="small muted" style="margin-bottom:0">The open draft (jane, 3 files) stays as it is; it will need updating before it can publish. Validation runs again, because Ferropress may have changed since r32.</p>
@@ -380,6 +385,49 @@
       <a class="btn btn--primary" href="#" data-go="reverted" data-state="revert revertexact">Revert to r32</a>
       <button class="btn btn--primary" type="button" disabled data-state="revertfail" hidden>Revert to r32</button>
     </div>
+  </div>
+</div>
+<!-- ── REVERT TO r35: same files, no question (11.4, exact) ─────── -->
+<div class="scrim" data-state="revertsimple" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rs-title">
+    <div class="dialog__head"><h2 class="dialog__title" id="rs-title">Revert Big and Bold to revision 35</h2></div>
+    <div class="dialog__body">
+      <p style="margin-top:0">r35 sits on the same files as live, so r37 will be exactly r35.</p>
+      <p class="field__label">What changes against live (2 files)</p>
+      <div class="fileline"><b class="fs fs--m">M</b><a href="#">assets/css/site.css</a><span class="muted small">undoes r36</span><span class="delta"><span class="add">+1</span> <span class="del">−3</span></span></div>
+      <div class="fileline"><b class="fs fs--m">M</b><a href="#">partials/post-card.html</a><span class="muted small">undoes r36</span><span class="delta"><span class="add">+1</span> <span class="del">−1</span></span></div>
+      <div class="field" style="margin-top:1rem"><label for="rs-msg">Message</label><input class="input" id="rs-msg" value="Reverted to r35"></div>
+      <div class="result"><span class="plate"><i>r</i>37</span>
+        <p><span class="tag src--revert">Revert <small>to r35</small></span> · jane · parent r36</p>
+        <p>Goes live on the 2 December files. r36 stays in history.</p></div>
+      <p class="small muted" style="margin-bottom:0">The open draft (jane, 3 files) stays as it is; it will need updating before it can publish. Validation runs again first.</p>
+    </div>
+    <div class="dialog__foot"><a class="btn btn--ghost" href="#" data-go="normal">Cancel</a><a class="btn btn--primary" href="#" data-go="normal">Revert to r35</a></div>
+  </div>
+</div>
+
+<!-- ── REVERT WHILE A DEPLOY WAITS (11.4 edits_only onto the newest files, with conflicts) ── -->
+<div class="scrim" data-state="revertdeploy" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rd-title">
+    <div class="dialog__head"><h2 class="dialog__title" id="rd-title">Revert Big and Bold to revision 32</h2></div>
+    <div class="dialog__body">
+      <p style="margin-top:0">Since r32 the theme moved to newer files (<a href="#">r34: deploy of 2 December</a>), and the deploy of 4 December is waiting. Which files should the revert sit on?</p>
+      <label class="radio"><input type="radio" name="rdmode" checked>
+        <strong>Keep the newest files (4 December), undo only the edits since r32</strong>
+        <p>Recommended. r32's edits are merged onto the 4 December files. Two files conflict, so the result goes into the draft to resolve, and publishing it makes r37.</p></label>
+      <label class="radio"><input type="radio" name="rdmode">
+        <strong>Go back to exactly r32, files included</strong>
+        <p>Makes r37 live at once on the 28 November files. The 4 December deploy keeps waiting, its conflicts worked out again against r37.</p></label>
+      <p class="field__label">Conflicts to resolve in the draft</p>
+      <div class="fileline"><b class="fs fs--c">C</b>assets/css/site.css<span class="muted small">both changed since 2 Dec</span></div>
+      <div class="fileline"><b class="fs fs--c">C</b>partials/post-card.html<span class="muted small">same</span></div>
+      <div class="errorbox" role="alert" style="margin-top:1rem">
+        <strong>Jane's draft is open on this theme.</strong>
+        <p>A revert into the draft needs the draft empty, so it never mixes into someone's work. Publish or discard that draft first.</p>
+        <a class="btn btn--ghost btn--sm" href="editor.html">Open the draft</a>
+      </div>
+    </div>
+    <div class="dialog__foot"><a class="btn btn--ghost" href="#" data-go="deploy">Cancel</a><button class="btn btn--primary" type="button" disabled>Revert into the draft</button></div>
   </div>
 </div>
 <script src="mockup.js"></script>
