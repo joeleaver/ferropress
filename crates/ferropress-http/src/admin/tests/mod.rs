@@ -80,7 +80,7 @@ mod preview;
 
 /// Plugin config (GET /admin/api/plugins, GET/PUT /admin/api/plugins/{id}/settings
 /// — ManagePlugins). Uses a fake PluginCatalog so the tests need no built wasm.
-mod plugin_config;
+pub(crate) mod plugin_config;
 
 /// Pages: hierarchy, cascade + redirects, cross-entity uniqueness, preview.
 mod pages;
