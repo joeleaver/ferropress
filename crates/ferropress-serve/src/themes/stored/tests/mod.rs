@@ -110,6 +110,7 @@ scenarios!(
     revert::a_revert_goes_through_the_gate,
     revert::a_revert_leaves_an_open_draft_alone,
     revert::a_revert_across_bases_refuses_without_a_mode,
+    revert::a_pending_deploy_also_needs_a_mode,
     revert::edits_only_keeps_the_deploys_files,
     revert::edits_only_conflicts_go_into_the_draft,
     revert::exact_brings_back_the_older_files_and_makes_their_base_newest,

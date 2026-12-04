@@ -104,6 +104,18 @@ pub(super) async fn reverting_to_what_is_live_is_refused(h: &Harness) {
         );
     }
     assert_eq!(h.state(THEME).await.head, 3, "nothing was written");
+    let mut into = to(1);
+    into.into_draft = true;
+    let refused = h.themes.revert(&h.admin, THEME, into, &h.site).await;
+    assert!(
+        matches!(refused, Err(StoredThemeError::InvalidInput { .. })),
+        "into the draft too: {refused:?}"
+    );
+    assert_eq!(
+        h.themes.draft(THEME).await.unwrap(),
+        None,
+        "no draft opened"
+    );
     let missing = h.themes.revert(&h.admin, THEME, to(9), &h.site).await;
     assert!(matches!(missing, Err(StoredThemeError::NotFound(_))));
 }
@@ -219,10 +231,13 @@ pub(super) async fn a_revert_leaves_an_open_draft_alone(h: &Harness) {
         .await;
     assert!(matches!(stale, Err(StoredThemeError::Conflict(_))));
     // A revert into the draft is refused while one exists, naming its version.
-    let mut request = to(1);
+    let mut request = to(2);
     request.into_draft = true;
     match h.themes.revert(&h.admin, THEME, request, &h.site).await {
-        Err(StoredThemeError::Conflict(m)) => assert!(m.contains("version 1"), "{m}"),
+        Err(StoredThemeError::Conflict(m)) => {
+            assert!(m.contains("version 1"), "{m}");
+            assert!(m.contains("revert of bold to r2"), "names the revert: {m}");
+        }
         other => panic!("expected a conflict, got {other:?}"),
     }
 }
@@ -441,4 +456,23 @@ pub(super) async fn an_exact_revert_into_the_draft_publishes_onto_its_base(h: &H
     assert_eq!(r5.revert_mode, Some(RevertMode::Exact));
     assert_eq!(r5.base_hash, bases.a);
     assert_eq!(h.state(THEME).await.newest_base, bases.a);
+}
+
+/// A deploy of newer files whose rebase is still pending moves the newest base without
+/// a revision: reverting to a revision on the older base needs a mode, and says why.
+pub(super) async fn a_pending_deploy_also_needs_a_mode(h: &Harness) {
+    let a = boot_first(h, THEME, &a_files(THEME)).await;
+    h.publish_css("r2 {}", &h.admin).await;
+    let b = record_newest(h, THEME, &b_files(THEME)).await;
+    match h.themes.revert(&h.admin, THEME, to(1), &h.site).await {
+        Err(StoredThemeError::InvalidInput { message, field, .. }) => {
+            assert_eq!(field.as_deref(), Some("mode"));
+            assert!(message.contains("rebase is still pending"), "{message}");
+            assert!(
+                message.contains(&a[..12]) && message.contains(&b[..12]),
+                "{message}"
+            );
+        }
+        other => panic!("expected invalid_input, got {other:?}"),
+    }
 }

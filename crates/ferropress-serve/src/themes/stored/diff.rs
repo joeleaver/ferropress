@@ -205,22 +205,68 @@ fn file_diff_body(
 }
 
 /// A git-style unified diff of one text file, `None` on the side where it is absent.
+///
+/// Paths are written as git writes them, so `git apply` reads them back: quoted C-style
+/// when they hold a byte git quotes (a control character, `"`, `\`, or non-ASCII), and
+/// followed by a tab on the `---`/`+++` lines when they hold a space. A file whose text did
+/// not change (an empty file added or deleted) has no `---`/`+++` lines or hunks, as in git.
 pub fn unified_patch(path: &str, old: Option<&str>, new: Option<&str>) -> String {
-    let mut out = format!("diff --git a/{path} b/{path}\n");
+    let (a, b) = (
+        git_quote(&format!("a/{path}")),
+        git_quote(&format!("b/{path}")),
+    );
+    let mut out = format!("diff --git {a} {b}\n");
     match (old, new) {
         (None, Some(_)) => out.push_str("new file mode 100644\n"),
         (Some(_), None) => out.push_str("deleted file mode 100644\n"),
         _ => {}
     }
-    let (a, b) = (
-        old.map_or_else(|| "/dev/null".to_owned(), |_| format!("a/{path}")),
-        new.map_or_else(|| "/dev/null".to_owned(), |_| format!("b/{path}")),
-    );
     let diff = TextDiff::configure()
         .timeout(DIFF_TIMEOUT)
         .diff_lines(old.unwrap_or(""), new.unwrap_or(""));
-    let hunks = diff.unified_diff().header(&a, &b).to_string();
-    out.push_str(&hunks);
+    let hunks = diff.unified_diff().to_string();
+    if hunks.is_empty() {
+        return out;
+    }
+    let tab = if path.contains(' ') { "\t" } else { "" };
+    let from = old.map_or_else(|| "/dev/null".to_owned(), |_| a.clone());
+    let to = new.map_or_else(|| "/dev/null".to_owned(), |_| b.clone());
+    let (from_tab, to_tab) = (
+        if old.is_some() { tab } else { "" },
+        if new.is_some() { tab } else { "" },
+    );
+    out.push_str(&format!("--- {from}{from_tab}\n+++ {to}{to_tab}\n{hunks}"));
+    out
+}
+
+/// `name` as git writes a path in a diff header (`quote_c_style`, with git's default
+/// `core.quotePath`): as is, unless it holds a control character, `"`, `\` or a non-ASCII
+/// byte, when it is double-quoted with those escaped (non-ASCII and other control bytes
+/// as three-digit octal).
+fn git_quote(name: &str) -> String {
+    let needs = name
+        .bytes()
+        .any(|b| b < 0x20 || b == b'"' || b == b'\\' || b >= 0x7f);
+    if !needs {
+        return name.to_owned();
+    }
+    let mut out = String::from("\"");
+    for b in name.bytes() {
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\t' => out.push_str("\\t"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            0x07 => out.push_str("\\a"),
+            0x08 => out.push_str("\\b"),
+            0x0b => out.push_str("\\v"),
+            0x0c => out.push_str("\\f"),
+            b if !(0x20..0x7f).contains(&b) => out.push_str(&format!("\\{b:03o}")),
+            b => out.push(b as char),
+        }
+    }
+    out.push('"');
     out
 }
 
@@ -258,6 +304,35 @@ mod tests {
     fn a_missing_final_newline_is_marked() {
         let patch = unified_patch("t.txt", Some("a"), Some("b"));
         assert!(patch.contains("\\ No newline at end of file"), "{patch}");
+    }
+
+    #[test]
+    fn paths_are_written_as_git_writes_them() {
+        let spaced = unified_patch("assets/my file.css", Some("a\n"), Some("b\n"));
+        assert!(
+            spaced.starts_with(
+                "diff --git a/assets/my file.css b/assets/my file.css\n\
+                 --- a/assets/my file.css\t\n+++ b/assets/my file.css\t\n@@"
+            ),
+            "{spaced}"
+        );
+        let quoted = unified_patch("assets/caf\u{e9} \"x\".css", None, Some("a\n"));
+        assert!(
+            quoted.starts_with(
+                "diff --git \"a/assets/caf\\303\\251 \\\"x\\\".css\" \
+                 \"b/assets/caf\\303\\251 \\\"x\\\".css\"\nnew file mode 100644\n\
+                 --- /dev/null\n+++ \"b/assets/caf\\303\\251 \\\"x\\\".css\"\t\n"
+            ),
+            "{quoted}"
+        );
+    }
+
+    #[test]
+    fn an_empty_file_added_has_no_hunks() {
+        assert_eq!(
+            unified_patch("e.css", None, Some("")),
+            "diff --git a/e.css b/e.css\nnew file mode 100644\n"
+        );
     }
 
     #[test]

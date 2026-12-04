@@ -319,6 +319,15 @@ pub(super) async fn reset_refuses_what_it_cannot_do(h: &Harness) {
             "{bad:?}: {refused:?}"
         );
     }
+    // Resetting what already matches the base changes nothing, and is refused.
+    let noop = h
+        .themes
+        .reset_files(&h.admin, THEME, started.version, Some(&[CSS.to_owned()]))
+        .await;
+    assert!(
+        matches!(noop, Err(StoredThemeError::InvalidInput { .. })),
+        "{noop:?}"
+    );
     assert_eq!(
         h.themes.draft(THEME).await.unwrap().unwrap().version,
         started.version,

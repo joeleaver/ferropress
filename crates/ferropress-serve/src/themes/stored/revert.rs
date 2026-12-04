@@ -21,7 +21,7 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::StoredThemes;
 use super::blobs::load_tree;
 use super::error::{Result, StoredThemeError};
-use super::merge::{FileConflict, three_way};
+use super::merge::{FileConflict, conflicts_to_json, three_way};
 use super::publish::Published;
 use super::records::{Draft, DraftRevert, RevertMode, Revision, Source, ThemeState};
 use super::revisions::{RevisionMeta, StateChange};
@@ -72,13 +72,21 @@ impl StoredThemes {
     /// the validation gate renders, as for [`publish`](Self::publish).
     ///
     /// Refused with `invalid_input` when the revision's base is not the newest and no mode
-    /// is given (the message names both bases and the revisions that moved it), when the
-    /// result is exactly the live revision on its base (nothing to revert), and with
-    /// `rejected` (code `invalid_input`, the gate's report attached) when the gate fails
-    /// it (bring it into the draft to fix it). Refused with `conflict`
-    /// when the theme moved while the revert committed, or, for `into_draft`, while a draft
-    /// exists. A direct revert leaves an existing draft alone; that draft then waits for a
-    /// rebase before it can publish, as after any other publish.
+    /// is given (the message names both bases and the revisions that moved it, or the
+    /// deploy whose rebase is pending), and when the result is exactly the live revision on
+    /// its base (nothing to revert, into the draft or not). An `exact` revert to files equal
+    /// to live's on live's own base is that case too, even with a deploy's rebase pending:
+    /// keeping the current files over a pending deploy is a choice of files in the draft
+    /// (section 3.4, step 5), not a revert. Refused with `rejected` (code `invalid_input`,
+    /// the gate's report attached) when the gate fails it (bring it into the draft to fix
+    /// it). Refused with `conflict` when the theme moved while the revert committed, or
+    /// when it goes into the draft (`into_draft`, or an `edits_only` rebase that conflicted)
+    /// while a draft exists. A direct revert leaves an existing draft alone; that draft
+    /// then waits for a rebase before it can publish, as after any other publish.
+    ///
+    /// A revert brought into the draft stays recorded on it through later edits and
+    /// resets, and its publish records the revert (section 11.4); discarding the draft
+    /// drops it.
     pub async fn revert(
         &self,
         editor: &ThemeEditor,
@@ -89,12 +97,6 @@ impl StoredThemes {
         let state = self.writable_state(theme_id).await?;
         let target = self.revision(theme_id, request.to).await?;
         let outcome = self.revert_outcome(&state, &target, request.mode).await?;
-        if request.into_draft || !outcome.conflicts.is_empty() {
-            return self
-                .revert_into_draft(editor, &state, &target, outcome)
-                .await;
-        }
-
         let live = self.revision(theme_id, state.live).await?;
         if outcome.tree == live.tree && outcome.base == live.base_hash {
             return Err(StoredThemeError::invalid(format!(
@@ -102,6 +104,12 @@ impl StoredThemes {
                 target.number, live.number
             )));
         }
+        if request.into_draft || !outcome.conflicts.is_empty() {
+            return self
+                .revert_into_draft(editor, &state, &target, outcome)
+                .await;
+        }
+
         // Ferropress itself may have changed since r was published, and a deploy's
         // revision never went through the gate: validate it as any publish is.
         let input = GateInput {
@@ -261,15 +269,23 @@ impl StoredThemes {
             to: target.number,
             mode: outcome.mode,
         };
-        let conflicts = (!outcome.conflicts.is_empty()).then(|| {
-            serde_json::Value::Array(
-                outcome
-                    .conflicts
-                    .iter()
-                    .map(FileConflict::to_json)
-                    .collect(),
-            )
-        });
+        // An opened row a write left at version 0 holds nothing yet: the revert may use it.
+        if let Some(open) = self.draft(theme_id).await?.filter(|d| d.version > 0) {
+            let why = if outcome.conflicts.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " (its edits_only rebase conflicted on {}, so it must go into the draft)",
+                    paths_of(&outcome.conflicts)
+                )
+            };
+            return Err(StoredThemeError::Conflict(format!(
+                "cannot bring the revert of {theme_id} to r{} into the draft{why}: theme \
+                 {theme_id} already has a draft (version {}); publish or discard it first",
+                target.number, open.version
+            )));
+        }
+        let conflicts = conflicts_to_json(&outcome.conflicts);
         let edit = |now: &ThemeState, draft: &mut Draft| {
             if now.newest_base != newest_seen {
                 return Err(StoredThemeError::Conflict(format!(
@@ -315,4 +331,10 @@ fn display_base(hash: &str) -> &str {
     } else {
         &hash[..hash.len().min(12)]
     }
+}
+
+/// The paths of `conflicts`, for a message.
+fn paths_of(conflicts: &[FileConflict]) -> String {
+    let paths: Vec<&str> = conflicts.iter().map(|c| c.path.as_str()).collect();
+    paths.join(", ")
 }

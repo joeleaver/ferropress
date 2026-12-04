@@ -26,7 +26,8 @@ impl StoredThemes {
     /// if the draft moved, or now sits on another base. Resetting a conflicted file
     /// resolves its conflict with the base's version, as writing it would (resetting all of
     /// them resolves every conflict). The `reset` audit row names the paths whose bytes
-    /// changed.
+    /// changed. A reset that would change nothing (no bytes, no conflict) is refused with
+    /// `invalid_input`, and writes no version or audit row.
     pub async fn reset_files(
         &self,
         editor: &ThemeEditor,
@@ -87,12 +88,17 @@ impl StoredThemes {
             }
             check_tree(&draft.tree)?;
             let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
+            let held = conflicts.len();
             conflicts.retain(|c| paths.is_some_and(|p| !p.contains(&c.path)));
+            let changed = draft.tree.changes_from(&before).paths();
+            if changed.is_empty() && conflicts.len() == held {
+                return Err(StoredThemeError::invalid(format!(
+                    "the draft of {theme_id} already has its base's version of every file \
+                     named: there is nothing to reset"
+                )));
+            }
             draft.conflicts = conflicts_to_json(&conflicts);
-            Ok(vec![(
-                ThemeAction::Reset,
-                draft.tree.changes_from(&before).paths(),
-            )])
+            Ok(vec![(ThemeAction::Reset, changed)])
         };
         self.edit_draft(
             editor,
