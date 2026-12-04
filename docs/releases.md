@@ -39,7 +39,8 @@ ferropress-<version>-x86_64-linux/
 │   └── <name>/              plugin.toml + its wasm (e.g. wiki/ferropress_plugin_wiki.wasm)
 ├── LICENSE-MIT
 ├── LICENSE-APACHE
-└── README.md
+├── README.md
+└── toolchain.txt            the toolchain that built it (see below)
 ```
 
 `xtask/src/release.rs` builds this layout, and `.github/scripts/verify-release-archive.sh` checks it.
@@ -47,13 +48,40 @@ ferropress-<version>-x86_64-linux/
 ## Reproducible builds
 
 The archive for one commit is byte-identical wherever it is built, on the same
-toolchain and wasm-bindgen CLI: in another checkout path, with another
-`CARGO_HOME` path, and with other cargo target and build dirs. That holds for
-everything in it: the server binary, both wasm bundles and the plugins. Its file
-times come from the commit (or `SOURCE_DATE_EPOCH`), and its file modes and
-ordering are fixed.
+toolchain: in another checkout path, with another `CARGO_HOME`, another copy of
+the Rust toolchain, another `HOME` and other cargo target and build dirs. That
+holds for everything in it: the server binary, both wasm bundles and the plugins.
+Its file times come from the commit (or `SOURCE_DATE_EPOCH`), and its file modes
+and ordering are fixed.
 
-How the build keeps the machine out of its output:
+### The toolchain
+
+"The same toolchain" is more than Rust. aws-lc, which the server links, is C,
+compiled by the system C compiler, and the server binary is linked by the system
+linker against the system C library's startup files. So the toolchain is: rustc
+and cargo, the `wasm-bindgen` CLI, the C and C++ compilers, the linker, and the C
+library. Each archive records the version of every one of them in `toolchain.txt`,
+and the release workflow prints it in its log. To rebuild a release byte for byte,
+use those versions.
+
+Where they come from in a release: the Rust toolchain is the `stable` that
+`rust-toolchain.toml` names, as of the day the release is built (rustup installs it
+in the container); the `wasm-bindgen` CLI is pinned in the workflows; and the C
+compiler, linker and C library are Debian bookworm's, from the `rust:1-bookworm`
+container image.
+
+Neither the image nor the Rust version is pinned further. Pinning the image by
+digest, or `rust-toolchain.toml` to a version, would keep releases on a compiler
+that only goes forward when someone bumps it, and the repository has no automated
+bumping for either. The project tracks stable on purpose (the comment in
+`rust-toolchain.toml` says when it would pin). What the guarantee needs is that a
+build can be repeated, and `toolchain.txt` names what to repeat it with. Within
+bookworm the C toolchain stays on the same upstream versions (Debian stable takes
+only fixes, as new Debian revisions, which `toolchain.txt` names too), and the
+nightly check below runs on the same moving image and stable, so a toolchain
+update that broke reproducibility shows within a day.
+
+### How the build keeps the machine out of its output
 
 - **Machine paths.** rustc writes source paths into its output (every panic
   location), absolute ones for registry and git dependencies. Every build `dist`
@@ -77,23 +105,73 @@ How the build keeps the machine out of its output:
   the server (on a busy 24-core machine, so the times are rough): without LTO
   161 s and 55,355,880 bytes; thin LTO 141 s and 55,744,104 bytes; fat LTO 344 s
   and 42,907,192 bytes. Both kinds of LTO remove the bytes; thin costs no build
-  time, which matters as CI builds the archive twice.
-- **C compiler caches.** A compiler cache installed as shims on `PATH` (kache,
-  ccache, ...) rewrites source paths for the C compiler again: with kache's, aws-lc's
-  `__FILE__` becomes `/kache/cc-root/...`. Every build `dist` runs takes such shim
-  directories off `PATH` and compiles C with the compiler left there, as the release
-  container does (`xtask/src/compiler_cache.rs`). A `CC` or `CXX` you set is used
-  as it is. A rustc wrapper (`RUSTC_WRAPPER`) is kept: it does not change rustc's
-  output, which the check below proves by building its second copy without one.
+  time, which matters as a release builds the archive twice.
+- **C compiler caches.** A compiler cache installed as shims (kache, ccache, ...:
+  a `cc`, `gcc` and so on early on `PATH` that are the cache's own binary)
+  rewrites source paths for the C compiler again: with kache's, aws-lc's
+  `__FILE__` becomes `/kache/cc-root/...`. Every build `dist` runs therefore sets
+  `CC`, `CXX` and the host linker to the first `cc` and `c++` on `PATH` that are
+  not a cache, as the release container (which has none) runs. `PATH` itself is
+  not changed. A shim is recognized by name once symlinks are resolved, or as a
+  hard link to or a copy of a cache binary that is on `PATH`; a copy of a cache
+  whose own binary is nowhere on `PATH` is not (`xtask/src/compiler_cache.rs`).
+  A `CC`, `CXX` or linker you set is used as it is. A rustc wrapper
+  (`RUSTC_WRAPPER`) is kept: it does not change rustc's output, which the check
+  below proves by building its second copy without one.
 - **The checkout's location.** The admin SPA is built in its own workspace,
   `crates/Cargo.toml`, rooted at `crates/` so that every local crate it compiles
   is inside that workspace (the comment there says why that matters).
 
-CI checks the whole archive on every pull request into `main`:
+### The check
+
 `cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check` runs `dist` in
-the checkout and again in a copy at another path, with another `CARGO_HOME` path,
-its own target dir and no rustc wrapper, and fails unless the two archives are
-byte-identical. If they differ, it names each file in them that does.
+the checkout, then again in a copy of the checkout at another path, and fails
+unless the two archives are byte-identical. If they differ, it names each file in
+them that does. The second build also runs with:
+
+- a new, empty `CARGO_HOME` (only the cargo config files are copied in), so every
+  dependency is downloaded again and really sits at another path;
+- a copy of the Rust toolchain at another path, run directly, with an empty
+  `RUSTUP_HOME`, so the standard library's source paths move too;
+- a new, empty `HOME` and `TMPDIR`;
+- its own target and build dirs, and no rustc wrapper.
+
+It cannot move the C compiler, linker, C library or `wasm-bindgen`, which both
+builds run from where they are installed. Their install paths are fixed by the
+container a release is built in, and none of them writes its own path into what
+it builds; a dependency that baked one in would not be caught.
+
+With `--out DIR` it writes the first build's archive and checksums to `DIR`, and
+removes them again if the check fails. The release workflow publishes that
+archive, so the bytes released are the bytes proven reproducible.
+
+It runs in two places, as it takes two cold release builds (too slow to gate
+every pull request):
+
+- **Every release** (`release.yml`, the `build` job), which publishes only if it
+  passes.
+- **Every night on `main`** (`repro.yml`, also runnable by hand on any branch with
+  `gh workflow run repro.yml --ref <branch>`), so a dependency bump or a new
+  stable Rust that leaks a path is caught within a day, not at the next release.
+  GitHub mails a failed scheduled run to whoever last changed the workflow's
+  schedule.
+
+Neither reads or writes a build cache: the second build must be cold, and two
+release builds' caches would evict `ci.yml`'s (GitHub keeps 10 GB per
+repository). On every pull request, `ci.yml` runs xtask's unit tests, which build
+a tiny crate twice the same way and check that a path the remapping covers
+leaves no trace while a leaked one (`env!("CARGO_MANIFEST_DIR")`) fails the
+comparison.
+
+### `dist` and `cargo build --release` do not share a build
+
+Because `dist` passes the remapping flags, cargo treats its server build and a
+plain `cargo build --release` as different builds: each compiles everything once,
+and the two sets of artifacts are then cached side by side in `target/`, so
+switching between them does not rebuild either. `target/release/ferropress-server`
+is whichever ran last. Sharing one build would need the remapping in a form cargo
+applies to every build, which is `-Ztrim-paths`, not stable yet; a fixed cargo
+config can't carry it, as the paths it maps differ per machine.
 
 ### Two lockfiles
 
@@ -252,9 +330,11 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
    - **`ci`:** the whole CI workflow (`ci.yml`, called with `workflow_call`)
      passes on the tagged commit: lints, clippy, the test suite, the remote
      conformance suite and the wasm crates.
-   - **`build`:** `cargo run --manifest-path xtask/Cargo.toml -- dist` builds the
-     archive and its checksums in a `rust:1-bookworm` container, and checks the
-     binary needs no glibc newer than the 2.34 documented above.
+   - **`build`:** `cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check
+     --out release-assets` builds the archive and its checksums in a
+     `rust:1-bookworm` container, builds it again elsewhere and requires the two to
+     be byte-identical (see "The check" above), and checks the binary needs no
+     glibc newer than the 2.34 documented above.
    - **`verify`:** the archive passes its checksums, layout check,
      `--version` and a `serve` smoke test (bundles served byte for byte, every
      plugin loaded) on a stock `debian:bookworm-slim`.
