@@ -6,7 +6,7 @@ use rinch::prelude::Signal;
 use super::super::{AuthCtx, View};
 use super::editor::seed_tree_from_detail;
 use super::picker::{add_row, candidate_kind_of};
-use super::{MenuCtx, RowKind, api};
+use super::{MenuCtx, MenuMeta, RowKind, api};
 
 // S4/B3: an EXHAUSTIVE table over every `LinkCandidate::kind` string the
 // server can send, plus a genuinely unrecognized one — the regression
@@ -118,6 +118,7 @@ fn a_reseed_from_a_short_lived_scope_keeps_its_edit_signals() {
         slug: "main".to_owned(),
         name: "Main".to_owned(),
         auto_add_pages: false,
+        rev: 3,
         items: vec![api::MenuItemNode {
             id: Some(1),
             client_id: "1".to_owned(),
@@ -142,4 +143,43 @@ fn a_reseed_from_a_short_lived_scope_keeps_its_edit_signals() {
         .expect("the item was seeded");
     assert_eq!(edit.label.try_get().as_deref(), Some("Home"));
     assert_eq!(edit.new_tab.try_get(), Some(true));
+    assert_eq!(menu.rev.get(), 3, "the next save sends the rev it loaded");
+}
+
+/// A save sends only the settings the person changed, so it never writes back a
+/// loaded name, slug or auto-add flag over a change made elsewhere since.
+#[test]
+fn a_save_changes_only_the_settings_the_person_edited() {
+    let loaded = MenuMeta {
+        name: "Main".to_owned(),
+        slug: "main".to_owned(),
+        auto_add: false,
+    };
+    assert!(loaded.changes(&loaded).is_empty());
+
+    let edited = MenuMeta {
+        auto_add: true,
+        ..loaded.clone()
+    };
+    assert_eq!(
+        loaded.changes(&edited),
+        api::MenuChanges {
+            name: None,
+            slug: None,
+            auto_add_pages: Some(true),
+        }
+    );
+
+    let edited = MenuMeta {
+        name: "Primary".to_owned(),
+        ..loaded.clone()
+    };
+    assert_eq!(
+        loaded.changes(&edited),
+        api::MenuChanges {
+            name: Some("Primary".to_owned()),
+            slug: None,
+            auto_add_pages: None,
+        }
+    );
 }

@@ -91,6 +91,9 @@ mod menus;
 /// Nav menus: the auto-add-new-pages hook (Increment 4, F3).
 mod menu_auto_add;
 
+/// Nav menus: the whole-tree save's required `rev` (missing → 400, stale → 409, nothing written).
+mod menu_rev;
+
 /// Taxonomy terms: CRUD + hierarchy, write gates, listing (counts, `q`, limit), stale-rev guard.
 mod terms;
 
