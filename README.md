@@ -35,6 +35,10 @@ binary, the browser bundles and the reference plugins, so you don't compile
 anything. [docs/releases.md](docs/releases.md) covers the archive's layout, how
 to verify a download, a Dockerfile and how a release is cut.
 
+The server keeps its data in an embedded database by default. To use a separate
+rhypedb server instead (jkbase's managed database, for one), see
+[docs/remote-store.md](docs/remote-store.md), which also says which server versions work.
+
 ## Themes
 
 A theme is a folder of templates, a `theme.toml` and its static assets, with no build

@@ -129,9 +129,10 @@ error and retries on fresh state; section 11.3 shows how this keeps revision num
 `RhypeStore` port has no guarded multi-row transaction
 today (`create_batch` creates several rows, but takes no guard and does nothing else). P0 adds a
 `transaction` verb with guards, implemented by both the embedded and the remote adapter. The
-rhypedb engine and client have it on rhypedb's `master`, but not at the rev Ferropress pins
-(`20aa951f2`, 2026-12-01), so P0 first bumps the rhypedb pin, and a remote rhypedb server (jkbase's
-managed one included) must run a version with transactions before this build connects to it.
+rhypedb engine and client have it from rhypedb 0.3.0, but not at the rev Ferropress pinned
+until P0 (`20aa951f2`, 2026-12-01), so P0 first bumps the rhypedb pin (now 0.3.1), and a remote
+rhypedb server (jkbase's managed one included) must run 0.3.0 or later: an older one is refused
+at connect ([remote-store.md](../remote-store.md)).
 
 ### 2.3 Full trees, not overlays
 
