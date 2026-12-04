@@ -58,6 +58,7 @@ scenarios!(
     publish::publishing_an_identical_tree_is_refused_and_keeps_the_draft,
     publish::the_real_gate_refuses_a_broken_template_with_its_line,
     publish::a_clean_edit_publishes_through_the_real_gate_with_its_warnings,
+    publish::the_gate_compares_the_draft_with_live,
     publish::publish_is_refused_when_live_or_the_base_moved,
     publish::a_draft_with_conflicts_cannot_publish,
     publish::a_draft_holding_a_revert_publishes_a_revert,

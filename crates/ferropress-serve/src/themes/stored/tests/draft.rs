@@ -179,6 +179,22 @@ pub(super) async fn writes_past_the_limits_are_refused_and_change_nothing(h: &Ha
     ] {
         assert!(invalid(w(vec![write(path, "x")]).await).is_some(), "{path}");
     }
+    // A write with several bad files names them all, and no one field.
+    let several = vec![
+        bytes("assets/fonts/a.woff2", b"x".to_vec()),
+        write(CSS, "fine {}"),
+        bytes("404.html", vec![0xc3]),
+    ];
+    match w(several).await {
+        Err(StoredThemeError::InvalidInput {
+            field, problems, ..
+        }) => {
+            assert_eq!(field, None);
+            let paths: Vec<_> = problems.iter().filter_map(|p| p.path.as_deref()).collect();
+            assert_eq!(paths, ["assets/fonts/a.woff2", "404.html"]);
+        }
+        other => panic!("expected invalid_input, got {other:?}"),
+    }
     let twice = vec![write(CSS, "a"), write(CSS, "b")];
     assert_eq!(invalid(w(twice).await), Some(Some(CSS.into())));
     let gone = vec![FileChange::Delete {

@@ -193,6 +193,40 @@ pub(super) async fn the_real_gate_refuses_a_broken_template_with_its_line(h: &Ha
     assert_eq!(h.themes.draft(THEME).await.unwrap(), Some(draft));
 }
 
+pub(super) async fn the_gate_compares_the_draft_with_live(h: &Harness) {
+    h.start(THEME).await;
+    // Live's home page has the rows hook; a draft that drops it newly breaks the contract,
+    // an error only if the gate saw live (a gap live has too would only warn, Q9).
+    let home = String::from_utf8(theme_files(THEME).get("home.html").unwrap().to_vec()).unwrap();
+    assert!(
+        home.contains(" data-fp-rows>"),
+        "the example theme's rows hook moved"
+    );
+    let draft = h
+        .themes
+        .write_files(
+            &h.admin,
+            THEME,
+            0,
+            &[write("home.html", &home.replace(" data-fp-rows>", ">"))],
+        )
+        .await
+        .unwrap();
+    match h
+        .themes
+        .publish(&h.admin, THEME, draft.version, "m", &h.site)
+        .await
+    {
+        Err(StoredThemeError::Rejected { report, .. }) => {
+            assert!(
+                report.errors().any(|(step, _)| step == Step::Contract),
+                "{report:#?}"
+            );
+        }
+        other => panic!("expected the gate to refuse it, got {other:?}"),
+    }
+}
+
 pub(super) async fn a_clean_edit_publishes_through_the_real_gate_with_its_warnings(h: &Harness) {
     h.start(THEME).await;
     let draft = h

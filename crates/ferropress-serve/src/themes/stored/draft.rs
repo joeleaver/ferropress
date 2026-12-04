@@ -79,6 +79,8 @@ impl StoredThemes {
         }
         if !problems.is_empty() {
             let mut paths: Vec<&str> = problems.iter().filter_map(|p| p.path.as_deref()).collect();
+            // Each file's issues come out together, and no path is written twice (refused
+            // above), so removing neighbouring repeats leaves each path once.
             paths.dedup();
             return Err(StoredThemeError::InvalidInput {
                 message: format!("{} cannot be stored as written", paths.join(", ")),
