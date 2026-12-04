@@ -25,6 +25,8 @@ database engine, all in-process.
 - **Extensibility:** plugins run in an embedded, capability-sandboxed WebAssembly runtime —
   deny-by-default, with structural capabilities.
 - **Portable by construction:** the core carries no hosting-vendor lock-in; self-hostable as a single binary.
+- **Agents welcome:** every site serves MCP at `/mcp`, so an AI agent holding one of your API tokens
+  can do what you can do in the admin, with your role. See [docs/mcp.md](docs/mcp.md).
 
 ## Install
 
