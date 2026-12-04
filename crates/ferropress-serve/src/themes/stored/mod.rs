@@ -44,6 +44,7 @@ mod draft;
 mod error;
 mod gate;
 mod limits;
+mod merge;
 mod publish;
 mod read;
 mod records;
@@ -65,6 +66,7 @@ pub use self::gate::{GateInput, GateOccasion, GateReport, Problem, Severity, Val
 pub use self::limits::{
     MAX_FILES_PER_WRITE, MAX_TEXT_FILE_BYTES, STORED_ASSET_EXTENSIONS, TEXT_ASSET_EXTENSIONS,
 };
+pub use self::merge::{MergeConflict, Rebased, rebase_tree};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::records::{
