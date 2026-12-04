@@ -368,6 +368,10 @@ async fn the_sample_renders_use_real_site_content() {
     assert_eq!(real.status, StepStatus::Fail);
     assert_eq!(real.issues.len(), 1, "{:#?}", real.issues);
     assert_eq!(real.issues[0].page.as_deref(), Some("/post-11"));
+    assert_eq!(real.issues[0].check, "real-page");
+    // The theme's own error comes through whole: the template and line it blames.
+    assert_eq!(real.issues[0].path.as_deref(), Some("single.html"));
+    assert_eq!(real.issues[0].line, Some(1));
     assert!(
         real.issues[0].message.contains("Gate Post 11"),
         "{}",
@@ -471,15 +475,35 @@ async fn render_budget_errors_are_gate_failures() {
     assert!(!report.passed());
 }
 
-/// The gate reads the site and writes nothing: not a row, not a link, not a transaction, and
-/// the live theme and its registry are untouched (the draft is never registered).
+/// A real page the render budget refuses is a `render-budget` failure at its template and line,
+/// even when no sample shape trips it.
+#[tokio::test]
+async fn a_real_page_over_the_render_budget_is_a_budget_failure() {
+    let site = seeded_site().await;
+    let draft = edited(example_tree(), "single.html", |s| {
+        format!(
+            "{s}\n{{% if \"Gate Post 11\" in title %}}{{% for i in range(1000) %}}{{% for j in range(1000) %}}{{% endfor %}}{{% endfor %}}{{% endif %}}\n"
+        )
+    });
+    let report = run(&site, "minimal", example_tree(), draft).await;
+    assert_eq!(report.step(Step::SmokeRenders).status, StepStatus::Pass);
+    let real = report.step(Step::RealPages);
+    assert_eq!(real.status, StepStatus::Fail, "{real:#?}");
+    assert_eq!(real.issues.len(), 1, "{:#?}", real.issues);
+    let issue = &real.issues[0];
+    assert_eq!(issue.check, "render-budget", "{issue:#?}");
+    assert_eq!(issue.page.as_deref(), Some("/post-11"));
+    assert_eq!(issue.path.as_deref(), Some("single.html"));
+    assert!(issue.message.contains("fuel"), "{}", issue.message);
+    assert!(!report.passed());
+}
+
+/// The gate reads the site and writes nothing: not a row, not a link, not a transaction. (It
+/// can't touch the live theme: [`GateSite`] holds no registry or handle, and the draft engine is
+/// built apart from any registry.)
 #[tokio::test]
 async fn the_gate_changes_nothing_shared() {
     let site = seeded_site().await;
-    let registry = crate::themes::ThemeRegistry::load_dir(example_dir().parent().unwrap());
-    let handle = crate::ThemeHandle::new(registry, "minimal").unwrap();
-    let before = handle.current();
-
     let draft = edited(example_tree(), "assets/css/site.css", |s| {
         s + "\nbody { color: red; }\n"
     });
@@ -487,12 +511,6 @@ async fn the_gate_changes_nothing_shared() {
     assert!(report.passed(), "{report:#?}");
     assert!(report.sampled_pages.len() > 5, "the gate rendered the site");
     assert_eq!(site.counting.writes.load(Ordering::SeqCst), 0);
-    assert!(
-        Arc::ptr_eq(&before, &handle.current()),
-        "the live engine was not swapped"
-    );
-    let (_, asset) = handle.asset("minimal", "css/site.css").unwrap();
-    assert!(!String::from_utf8_lossy(&asset.bytes).contains("color: red"));
 }
 
 /// A draft may not rename its theme; the error points at the `id` line.

@@ -14,13 +14,14 @@ use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{Object, PAGE_TYPE, POST_TYPE, TERM_TYPE};
-use ferropress_theme::ThemeEngine;
+use ferropress_theme::{ThemeEngine, ThemeError};
 
 use super::report::{Issue, SampledPage};
 use super::{GateSite, OUTPUT_WARN_BYTES, output_size_warning};
-use crate::content::{self, Resolved, is_published, sort_newest_first, str_field};
+use crate::content::{self, ResolveError, Resolved, is_published, sort_newest_first, str_field};
 use crate::content_index::href_from_fields;
 use crate::taxonomies::TaxonomySet;
+use crate::themes::load::engine_location;
 
 /// The URL the 404 sample renders for: no real page lives under `/_fp/`.
 pub(super) const NOT_FOUND_SAMPLE_PATH: &str = "/_fp/theme-gate/no-such-page";
@@ -78,29 +79,30 @@ pub(super) async fn render_sample(
             // this site, so not part of the sample.
             Resolved::NotFound if page.url == FRONT_PAGE_2 => {}
             Resolved::NotFound => {
-                // Content changed between picking and rendering; nothing to say about the
-                // theme, but say why the page is missing from the sample.
+                // Not the theme's doing (content changed after the pick, or the URL doesn't
+                // resolve); say why the page is missing from the sample.
                 issues.push(
                     Issue::warning(
                         "page-gone",
                         format!(
-                            "{} ({}) was not found when rendered; it changed while the gate ran",
+                            "{} ({}) was picked for the sample but not found when rendered",
                             page.label, page.url
                         ),
                     )
                     .on_page(&page.url),
                 );
             }
-            Resolved::Error(e) => {
+            Resolved::Error(ResolveError::Theme(e)) => {
+                issues.push(theme_failure(&e, &page, None));
+                sampled.push(page);
+            }
+            // The site's own content failed to load: not the theme's fault, but the page
+            // went unchecked, so the gate can't pass it.
+            Resolved::Error(ResolveError::Content(e)) => {
                 issues.push(
                     Issue::error(
-                        "real-page",
-                        format!(
-                            "{} ({}) failed to render: {}",
-                            page.label,
-                            page.url,
-                            error_text(&e)
-                        ),
+                        "site-content",
+                        format!("{} ({}) could not be loaded: {e}", page.label, page.url),
                     )
                     .on_page(&page.url),
                 );
@@ -124,19 +126,7 @@ pub(super) async fn render_sample(
             sampled.push(not_found);
         }
         Some(Err(e)) => {
-            let (path, line) = crate::themes::load::engine_location(&e);
-            issues.push(
-                Issue::error(
-                    if e.is_budget() {
-                        "render-budget"
-                    } else {
-                        "real-page"
-                    },
-                    format!("{} failed to render: {e}", not_found.label),
-                )
-                .in_file(path.unwrap_or_else(|| "404.html".to_owned()), line)
-                .on_page(&not_found.url),
-            );
+            issues.push(theme_failure(&e, &not_found, Some("404.html")));
             sampled.push(not_found);
         }
     }
@@ -146,11 +136,24 @@ pub(super) async fn render_sample(
 /// The front page's second page.
 const FRONT_PAGE_2: &str = "/page/2";
 
-/// A render error's text without `CoreError`'s own prefix, which says only "render".
-fn error_text(error: &CoreError) -> String {
-    match error {
-        CoreError::Render(message) => message.clone(),
-        other => other.to_string(),
+/// The issue for a sampled page the theme failed to render: a budget refusal is
+/// `render-budget`, anything else `real-page`, at the template and line the engine blames
+/// (else `fallback_template`, the template the page is known to use).
+fn theme_failure(error: &ThemeError, page: &SampledPage, fallback_template: Option<&str>) -> Issue {
+    let check = if error.is_budget() {
+        "render-budget"
+    } else {
+        "real-page"
+    };
+    let issue = Issue::error(
+        check,
+        format!("{} ({}) failed to render: {error}", page.label, page.url),
+    )
+    .on_page(&page.url);
+    let (path, line) = engine_location(error);
+    match path.or_else(|| fallback_template.map(str::to_owned)) {
+        Some(path) => issue.in_file(path, line),
+        None => issue,
     }
 }
 

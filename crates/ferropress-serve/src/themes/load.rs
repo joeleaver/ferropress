@@ -103,16 +103,29 @@ pub(crate) fn line_at(text: &str, offset: usize) -> usize {
     text[..end].matches('\n').count() + 1
 }
 
-/// The 1-based line of the first occurrence of `needle` in `text`, if any.
-pub(crate) fn first_line_of(text: &str, needle: &str) -> Option<usize> {
-    text.find(needle).map(|at| line_at(text, at))
+/// The 1-based line of the first occurrence of the dotted name `name` in `text` (a whole
+/// name: `theme_settings.accent` does not match inside `theme_settings.accent_color`), if any.
+pub(crate) fn first_line_of_name(text: &str, name: &str) -> Option<usize> {
+    let continues_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(name)
+        .find(|&(at, _)| {
+            !text[at + name.len()..].starts_with(continues_name)
+                && !text[..at].ends_with(continues_name)
+        })
+        .map(|(at, _)| line_at(text, at))
 }
 
-/// The file and line a template-engine error points at, if it names them.
+/// The file and line a template-engine error points at, if it names them. A budget refusal or a
+/// worker fault names the template being rendered, with no line.
 pub(crate) fn engine_location(error: &ThemeError) -> (Option<String>, Option<usize>) {
     match error {
         ThemeError::Template(e) => (e.name().map(str::to_owned), e.line()),
-        _ => (None, None),
+        ThemeError::OutputTooLarge { template, .. }
+        | ThemeError::OutOfFuel { template, .. }
+        | ThemeError::Timeout { template, .. }
+        | ThemeError::WorkerPanicked { template }
+        | ThemeError::Overloaded { template, .. } => (Some(template.clone()), None),
+        ThemeError::Worker(_) => (None, None),
     }
 }
 
@@ -350,7 +363,7 @@ fn reject_undeclared_settings(
                     missing.join(", theme_settings.")
                 ),
             )
-            .at_line(first_line_of(source, &format!("theme_settings.{first}"))));
+            .at_line(first_line_of_name(source, &format!("theme_settings.{first}"))));
         }
     }
     Ok(())

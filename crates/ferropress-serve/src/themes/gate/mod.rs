@@ -150,9 +150,15 @@ fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> Off
             let failed = step_of(error.stage);
             let issue = load_issue(&error);
             let failed_issue = if failed == Step::Limits {
-                // The loader's file stage refuses only what step 1 scans for (UTF-8 text and
-                // the asset rules), so when step 1 found something it already says why.
-                if limits.is_empty() {
+                // Step 1 scans for most of what the loader's file stage refuses; when it has
+                // already flagged the same file, that issue says why. Otherwise keep the
+                // loader's, so the author sees every reason in one run.
+                let already_said = limits.iter().any(|known| {
+                    known.severity == Severity::Error
+                        && known.path.is_some()
+                        && known.path == issue.path
+                });
+                if !already_said {
                     limits.push(issue);
                 }
                 None

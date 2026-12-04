@@ -63,7 +63,7 @@ pub use authors::{AuthorDirectory, AuthorsHandle, load_author_directory};
 pub use cache::{PrerenderCache, RenderTicket};
 pub use clock::{Clock, ManualTime};
 pub use content::{
-    Chrome, ChromeSnapshot, Features, NOT_FOUND_TITLE, Resolved, default_theme,
+    Chrome, ChromeSnapshot, Features, NOT_FOUND_TITLE, ResolveError, Resolved, default_theme,
     default_theme_handle, render_not_found, render_preview, resolve_path, resolve_published_entity,
     serve_path, slug_from_path, status_page, strip_page_suffix,
 };

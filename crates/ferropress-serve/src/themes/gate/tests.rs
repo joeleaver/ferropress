@@ -5,6 +5,7 @@ use super::css::url_references;
 use super::limits::{MAX_TEXT_FILE_BYTES, check_file};
 use super::{id_line, line_at_bytes};
 use crate::themes::assets::MAX_ASSET_BYTES;
+use crate::themes::load::first_line_of_name;
 
 #[test]
 fn check_file_accepts_the_tree_files_and_allowed_assets() {
@@ -69,4 +70,19 @@ fn id_line_finds_the_top_level_id_only() {
     assert_eq!(id_line("# a theme\n\nid = \"x\"\n"), Some(3));
     assert_eq!(id_line("name = \"n\"\n[menus]\nid = \"x\"\n"), None);
     assert_eq!(id_line("identity = 1\nid=\"x\""), Some(2));
+}
+
+#[test]
+fn first_line_of_name_matches_whole_names_only() {
+    let source = "{{ theme_settings.accent_color }}\n{{ theme_settings.accent }}\n";
+    assert_eq!(first_line_of_name(source, "theme_settings.accent"), Some(2));
+    assert_eq!(
+        first_line_of_name(source, "theme_settings.accent_color"),
+        Some(1)
+    );
+    assert_eq!(
+        first_line_of_name("{{ my_theme_settings.accent }}", "theme_settings.accent"),
+        None
+    );
+    assert_eq!(first_line_of_name(source, "theme_settings.missing"), None);
 }
