@@ -1,6 +1,6 @@
 //! Unit tests for the theme registry, disk loading and the live handle.
 
-use super::load::{archive_and_is_home_pairing_is_valid, sample_context};
+use super::samples::{archive_and_is_home_pairing_is_valid, sample_context};
 use super::*;
 use crate::{AuthorDirectory, Chrome, WidgetBoard};
 use std::sync::Arc;

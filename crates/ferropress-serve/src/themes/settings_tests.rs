@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::load::sample_context;
+use super::samples::sample_context;
 use super::settings::{RawSettings, ThemeSettingKind, ThemeSettings, undeclared_references};
 use super::tests::write_theme;
 use super::*;

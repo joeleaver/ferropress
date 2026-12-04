@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::load::sample_context;
+use super::samples::sample_context;
 use super::tests::write_theme;
 use super::watch::ThemeWatcher;
 use super::*;

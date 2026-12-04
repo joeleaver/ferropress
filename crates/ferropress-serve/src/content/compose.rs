@@ -37,7 +37,7 @@ pub async fn render_preview(
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }
 
@@ -73,7 +73,7 @@ pub(super) async fn compose_single(
     is_home: bool,
     preview_status: Option<&str>,
     current_path: Option<&str>,
-) -> Result<String, CoreError> {
+) -> Result<String, ResolveError> {
     let dateline = page.published_at.map(|ms| {
         datefmt::format_datetime(ms, &chrome.settings.date_format, &chrome.settings.timezone)
     });
@@ -145,9 +145,8 @@ pub(super) async fn compose_single(
     theme
         .render_async(template_name_for(page.template.as_deref()), &ctx)
         .await
-        // ThemeError does not convert to CoreError; carry its message so the HTTP
-        // layer can log it and return a generic 500.
-        .map_err(|e| CoreError::Render(e.to_string()))
+        // Kept whole: the HTTP layer logs it, the theme gate reports its template and line.
+        .map_err(ResolveError::Theme)
 }
 
 /// The root-relative path a single page is canonical at: `/` for the front page — both when
@@ -217,7 +216,7 @@ pub(super) async fn front_page(
             Err(e) => Resolved::Error(e),
         },
         Ok(None) => Resolved::NotFound,
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }
 
@@ -230,7 +229,7 @@ pub(super) async fn compose_front(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
     front: &CachedFront,
-) -> Result<String, CoreError> {
+) -> Result<String, ResolveError> {
     match front {
         // A static front never paginates (page is always 1), so its own path (the site root)
         // is always current.
@@ -295,7 +294,7 @@ pub(super) async fn compose_front(
             theme
                 .render_async(HOME_TEMPLATE, &ctx)
                 .await
-                .map_err(|e| CoreError::Render(e.to_string()))
+                .map_err(ResolveError::Theme)
         }
     }
 }
@@ -316,7 +315,7 @@ pub(super) async fn compose_archive(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
     archive: &CachedTermArchive,
-) -> Result<String, CoreError> {
+) -> Result<String, ResolveError> {
     let entry = chrome.taxonomies.term(archive.term_id);
     let name = entry.map(|e| e.name.clone()).unwrap_or_default();
     let description = entry.and_then(|e| {
@@ -399,7 +398,7 @@ pub(super) async fn compose_archive(
     theme
         .render_async(HOME_TEMPLATE, &ctx)
         .await
-        .map_err(|e| CoreError::Render(e.to_string()))
+        .map_err(ResolveError::Theme)
 }
 
 /// One resolved pagination control for a listing (home or archive): hrefs for the adjacent

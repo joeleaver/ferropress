@@ -53,7 +53,7 @@ mod budget;
 mod pool;
 pub mod sandbox;
 
-pub use sandbox::{DEFAULT_FUEL, SandboxLimits};
+pub use sandbox::{DEFAULT_FUEL, DEFAULT_MAX_OUTPUT_BYTES, SandboxLimits};
 
 /// Errors raised while rendering page chrome.
 #[derive(Debug, Error)]
