@@ -75,7 +75,7 @@ pub(in super::super) fn menu_editor_view(menu: MenuCtx, terms: TermsCtx) -> Node
                 if menu.stale.get() {
                     div { class: "editor__error menued__stale", role: "alert",
                         p {
-                            "This menu was changed somewhere else since you opened it (in another tab, by an agent, or by a page added automatically), so nothing was saved. Your changes are still here."
+                            "This menu was changed somewhere else since you opened it (for example in another tab, by an agent, or by a page added automatically), so nothing was saved. Your changes are still here."
                         }
                         button {
                             class: "btn btn--ghost", style: "width:auto",
@@ -212,7 +212,6 @@ fn reload_menu_editor(menu: MenuCtx) {
         return;
     }
     if let Some(id) = menu.edit_id.get() {
-        menu.dirty.set(false);
         open_menu_editor(id, menu);
     }
 }

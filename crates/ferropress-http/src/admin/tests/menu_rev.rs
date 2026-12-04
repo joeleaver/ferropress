@@ -170,3 +170,32 @@ async fn a_stale_save_cannot_drop_an_auto_added_page() {
         "nothing of the refused save was written: {after}"
     );
 }
+
+/// The editor saves the items first, then the menu's settings, and keeps the rev the
+/// items save answered. That holds only while a settings update leaves the rev alone:
+/// if it moved the rev, the editor's next save would be refused as stale.
+#[tokio::test]
+async fn a_settings_update_does_not_move_the_rev() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let menu_id = create_menu(&state, &cookie, "Main").await;
+    let before = get_menu(&state, &cookie, menu_id).await["rev"].clone();
+
+    let (s, body) = send(
+        &state,
+        "PUT",
+        &format!("/admin/api/menus/{menu_id}"),
+        &cookie,
+        Some(serde_json::json!({ "name": "Primary", "slug": "primary", "auto_add_pages": true })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+
+    let after = get_menu(&state, &cookie, menu_id).await;
+    assert_eq!(after["name"], "Primary", "{after}");
+    assert_eq!(
+        after["rev"], before,
+        "a settings update leaves the rev: {after}"
+    );
+}
