@@ -40,14 +40,16 @@
 
 mod blobs;
 mod commit;
+mod diff;
 mod draft;
 mod error;
 mod gate;
 mod limits;
-mod merge;
 mod publish;
 mod read;
 mod records;
+mod reset;
+mod revert;
 mod revisions;
 mod tree;
 
@@ -60,14 +62,15 @@ use ferropress_core::ports::BlobStore;
 use ferropress_core::store::RhypeStore;
 
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
+pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};
 pub use self::draft::FileChange;
 pub use self::error::{Result, StoredThemeError};
 pub use self::gate::{GateInput, GateOccasion, GateReport, Problem, Severity, ValidationGate};
 pub use self::limits::{
     MAX_FILES_PER_WRITE, MAX_TEXT_FILE_BYTES, STORED_ASSET_EXTENSIONS, TEXT_ASSET_EXTENSIONS,
 };
-pub use self::merge::{MergeConflict, Rebased, rebase_tree};
 pub use self::publish::Published;
+pub use self::revert::{RevertRequest, Reverted};
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::records::{
     DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE, RevertMode,

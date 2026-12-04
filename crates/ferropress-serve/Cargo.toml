@@ -60,6 +60,8 @@ mime_guess = { workspace = true }
 notify = { workspace = true }
 percent-encoding = { workspace = true }
 sha2 = { workspace = true }
+# The unified diff of a text file between two theme trees (`themes::stored::diff`).
+similar = { workspace = true }
 # The stored-theme service's `ValidationGate` seam is an async trait object.
 async-trait = { workspace = true }
 
