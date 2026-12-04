@@ -27,6 +27,7 @@ use ferropress_core::query::{
     Change, ChangeKind, Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
 };
 use ferropress_core::store::RhypeStore;
+use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{POST_TYPE, SETTING_TYPE, Status, TAXONOMY_TYPE, TERM_TYPE};
 use ferropress_render::NoCustomBlocks;
@@ -86,6 +87,9 @@ impl RhypeStore for GapStore {
     }
     async fn update(&self, t: &TypeName, id: ObjectId, p: FieldMap) -> CoreResult<()> {
         self.inner.update(t, id, p).await
+    }
+    async fn transaction(&self, txn: Transaction) -> CoreResult<TxnCommitted> {
+        self.inner.transaction(txn).await
     }
     async fn delete(&self, t: &TypeName, id: ObjectId) -> CoreResult<()> {
         self.inner.delete(t, id).await

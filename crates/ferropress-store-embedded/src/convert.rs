@@ -187,6 +187,8 @@ mod tests {
             object_id: 7,
             fields: Some(fields),
             origin: None,
+            edge: None,
+            peer_fields: None,
         };
         let change = from_change_event(ev);
         // Delete now carries the (pre-delete) scalar fields, forwarded as JSON.

@@ -3,8 +3,9 @@
 //! subscriber excluding it (the action-hook bridge's loop guard) never sees
 //! them, while untagged writes still come through.
 //!
-//! Links and unlinks produce no change events at all, tagged or not
-//! (rhypedb#66), so there is nothing to tag there.
+//! Links and unlinks produce no change events on the port's feed at all,
+//! tagged or not (the adapters drop rhypedb's edge events, see
+//! `RhypeStore::subscribe`), so there is nothing to tag there.
 
 use std::sync::Arc;
 

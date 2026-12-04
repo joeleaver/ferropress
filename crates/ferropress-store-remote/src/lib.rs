@@ -31,14 +31,18 @@
 //!
 //! Upstream behaviours the adapter inherits rather than works around:
 //! `get_links_many` runs one traversal per source (the query language has no
-//! traversal that keeps targets grouped by source); link/unlink publish no
-//! change events, tagged or not (rhypedb#66, on the embedded engine too) — the
-//! admin writers already end every link mutation with a settling Update of the object (the
-//! "eventless-link touch" in `ferropress-http`'s admin terms/menus/pages), and
-//! this adapter relies on nothing beyond that; subscriptions carry no keepalive
-//! (rhypedb#71), so each change feed proves its own subscription live with a
-//! heartbeat it writes and must receive back (the `canary` module), using the
-//! schema's `FeedHeartbeat` type.
+//! traversal that keeps targets grouped by source).
+//!
+//! Choices the adapter makes over what the server offers: the server publishes
+//! an event for each link and unlink (rhypedb#66), which this adapter drops,
+//! as the embedded one does, because the port's feed carries object writes
+//! only (`RhypeStore::subscribe`; the admin writers end every link mutation
+//! with a settling Update of the object, the "eventless-link touch" in
+//! `ferropress-http`'s admin terms/menus/pages). And each change feed proves
+//! its own subscription live end to end, with a heartbeat row it writes and
+//! must receive back (the `canary` module, using the schema's `FeedHeartbeat`
+//! type), rather than asking for the client's protocol-level subscription
+//! heartbeat (rhypedb#71), which would only show the connection is up.
 
 mod canary;
 mod conn;
@@ -54,6 +58,7 @@ mod retry;
 mod schema_check;
 mod store_impl;
 mod subscribe;
+mod txn;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -164,7 +169,10 @@ impl RemoteStore {
     ///
     /// An unreachable or still-starting server is retried with backoff for up to
     /// [`RemoteOptions::connect_deadline`]; after that this fails with
-    /// `CoreError::Unavailable` naming the address and the last error. A schema
+    /// `CoreError::Unavailable` naming the address and the last error. A server
+    /// that predates write transactions (rhypedb-server before 0.3.0) fails
+    /// immediately with `CoreError::Unavailable` saying so: the port's
+    /// `transaction` cannot be served by one write at a time. A schema
     /// mismatch fails immediately with a per-type, per-field diff.
     ///
     /// Options that cannot work (see [`RemoteOptions::canary_stale_after`]) fail
@@ -173,6 +181,7 @@ impl RemoteStore {
         opts.validate()?;
         let deadline = Instant::now() + opts.connect_deadline;
         let first = dial_until(addr, &opts, deadline).await?;
+        require_transactions(&first, addr).await?;
         let left = deadline.saturating_duration_since(Instant::now());
         schema_check::verify_async(http_base, &opts, left).await?;
         let reconnect = Arc::new(Reconnect::new(http_base.to_owned(), opts.clone()));
@@ -196,6 +205,25 @@ impl RemoteStore {
 
     pub(crate) fn sync_conn(&self) -> &SyncConn {
         &self.sync
+    }
+}
+
+/// Refuse a server that cannot run write transactions, before the store is
+/// handed out. An empty transaction writes nothing and commits at once on a
+/// server that has them; one that predates them answers the request as
+/// unknown.
+async fn require_transactions(client: &AsyncClient, addr: &str) -> Result<()> {
+    match client
+        .transaction(&rhypedb_client::Transaction::new())
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(rhypedb_client::Error::TransactionsUnsupported) => Err(CoreError::Unavailable(
+            format!("rhypedb at {addr}: {}", error::TRANSACTIONS_UNSUPPORTED),
+        )),
+        Err(e) => Err(CoreError::Unavailable(format!(
+            "rhypedb at {addr}: checking that it runs write transactions failed: {e}"
+        ))),
     }
 }
 
@@ -225,3 +253,7 @@ async fn dial_until(addr: &str, opts: &RemoteOptions, deadline: Instant) -> Resu
         delay = (delay * 2).min(opts.reconnect_max);
     }
 }
+
+#[cfg(test)]
+#[path = "connect_tests.rs"]
+mod connect_tests;

@@ -21,7 +21,7 @@ pub(super) fn is_published(obj: &Object) -> bool {
 /// Bump a menu's `meta._rev` counter and persist it — a deliberate `Menu` Update that emits
 /// a ChangeEvent the serve regen loop reloads the live `MenuHandle` on.
 ///
-/// This exists because rhypedb `link`/`unlink` are EVENTLESS: the item↔menu and location↔menu
+/// This exists because `link`/`unlink` are EVENTLESS on the store feed: the item↔menu and location↔menu
 /// relationships are edges, so a save that only re-links (a location rebind) or whose final
 /// mutation is a bare `link` (a pure item append) produces no trailing change event, and the
 /// feed-driven reload — which is what keeps the invariant "a menu edit is reflected live" — would

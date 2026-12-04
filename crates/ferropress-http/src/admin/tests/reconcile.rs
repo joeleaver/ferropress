@@ -11,6 +11,7 @@ use futures_core::stream::BoxStream;
 
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::query::{FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::Object;
 
 use super::*;
@@ -51,6 +52,9 @@ impl RhypeStore for CountingStore {
     }
     async fn update(&self, t: &TypeName, id: ObjectId, p: FieldMap) -> CoreResult<()> {
         self.inner.update(t, id, p).await
+    }
+    async fn transaction(&self, txn: Transaction) -> CoreResult<TxnCommitted> {
+        self.inner.transaction(txn).await
     }
     async fn delete(&self, t: &TypeName, id: ObjectId) -> CoreResult<()> {
         self.inner.delete(t, id).await

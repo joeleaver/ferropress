@@ -35,7 +35,9 @@ use std::sync::Mutex as StdMutex;
 use std::time::Instant;
 
 use ferropress_core::error::{CoreError, Result};
-use rhypedb_client::{AsyncClient, Client, ClientConfig, QueryResult};
+use rhypedb_client::{
+    AsyncClient, Client, ClientConfig, QueryResult, Transaction, TransactionResult,
+};
 use tokio::sync::Semaphore;
 
 use crate::RemoteOptions;
@@ -48,6 +50,14 @@ pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
         connect_timeout: Some(opts.connect_timeout),
         read_timeout: Some(opts.request_timeout),
         write_timeout: Some(opts.request_timeout),
+        // Liveness is this adapter's own business: each change feed proves it
+        // end to end with a canary round (`canary.rs`), and a request's
+        // timeouts bound every query. So no TCP keepalive, and no protocol
+        // heartbeat on subscriptions (the client's default would ask for
+        // one): either would add a second, differently-timed way for a feed to
+        // fail that the reconnect logic was not built around.
+        keepalive: None,
+        subscription_heartbeat: None,
     }
 }
 
@@ -55,6 +65,42 @@ pub(crate) fn client_config(opts: &RemoteOptions) -> ClientConfig {
 struct Tagged<C> {
     client: C,
     generation: u64,
+}
+
+/// What one pooled request sends, and what it gets back.
+trait Request {
+    type Reply;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<Self::Reply>> + Send + 'c;
+}
+
+/// A query in the query language.
+struct Query<'a>(&'a str);
+
+impl Request for Query<'_> {
+    type Reply = QueryResult;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<QueryResult>> + Send + 'c {
+        client.query(self.0)
+    }
+}
+
+/// A write transaction (the `Transaction` frame).
+struct Txn<'a>(&'a Transaction);
+
+impl Request for Txn<'_> {
+    type Reply = TransactionResult;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<TransactionResult>> + Send + 'c
+    {
+        client.transaction(self.0)
+    }
 }
 
 /// The async connection pool behind `RhypeStore`.
@@ -113,11 +159,11 @@ impl AsyncPool {
         idle.push(conn);
     }
 
-    async fn attempt(
+    async fn attempt<R: Request>(
         &self,
-        text: &str,
+        request: &R,
         idem: Idempotency,
-    ) -> std::result::Result<QueryResult, Failure> {
+    ) -> std::result::Result<R::Reply, Failure> {
         // Whichever in-flight request finishes first frees the permit this one
         // waits for. The semaphore is never closed.
         let _permit =
@@ -139,7 +185,10 @@ impl AsyncPool {
             Some(c) => c,
             None => self.dial_tagged().await?,
         };
-        let result = conn.client.query(text).await.map_err(Failure::from_client);
+        let result = request
+            .send(&conn.client)
+            .await
+            .map_err(Failure::from_client);
         if matches!(result, Err(Failure::Transport { .. })) {
             // Latched dead: dropped here, redialled by a later request.
             self.reconnect.transport_failed();
@@ -152,9 +201,21 @@ impl AsyncPool {
     /// Run one query with the retry policy above. Untagged: the async
     /// `RhypeStore` writes carry no origin, as on the embedded store.
     pub(crate) async fn query(&self, text: &str, idem: Idempotency) -> Result<QueryResult> {
+        self.request(&Query(text), idem).await
+    }
+
+    /// Commit one write transaction with the retry policy above (a write: it
+    /// is re-sent only when it certainly did not reach the server, or the
+    /// server reports a write conflict, which commits nothing and whose guards
+    /// are decided again on the re-run).
+    pub(crate) async fn transaction(&self, tx: &Transaction) -> Result<TransactionResult> {
+        self.request(&Txn(tx), Idempotency::Write).await
+    }
+
+    async fn request<R: Request>(&self, request: &R, idem: Idempotency) -> Result<R::Reply> {
         let mut attempts = Attempts::new(self.backoff);
         loop {
-            match self.attempt(text, idem).await {
+            match self.attempt(request, idem).await {
                 Ok(r) => return Ok(r),
                 Err(f) => match attempts.after(f, idem, Instant::now()) {
                     Next::Retry { backoff } => {
@@ -281,8 +342,8 @@ impl SyncConn {
     /// Run one write, stamping `origin` on every change event it produces
     /// (rhypedb's `ExecuteWithOrigin`/`QueryWithOrigin` frames), exactly as the
     /// embedded engine's `*_with_origin` verbs do. A subscriber filtering with
-    /// `exclude_origin = origin` never sees it. Links and unlinks produce no
-    /// change events, tagged or not (rhypedb#66).
+    /// `exclude_origin = origin` never sees it. Links and unlinks put no event
+    /// on the port's feed, tagged or not (`RhypeStore::subscribe`).
     pub(crate) fn write_with_origin(&self, text: &str, origin: u64) -> Result<QueryResult> {
         self.run(text, Idempotency::Write, Some(origin))
     }
@@ -326,6 +387,8 @@ pub(crate) fn shape_error(what: &str, got: &QueryResult) -> CoreError {
         QueryResult::Scored(_) => "a ranked list",
         QueryResult::Single(_) => "a single object",
         QueryResult::Done => "no result",
+        QueryResult::Page { .. } => "a page",
+        QueryResult::Transaction(_) => "a transaction result",
     };
     CoreError::Store(format!("{what}: unexpected result shape ({shape})"))
 }

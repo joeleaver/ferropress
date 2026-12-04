@@ -8,13 +8,14 @@ use rhypedb_client::QueryResult;
 use ferropress_core::error::{CoreError, Result};
 use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
 use ferropress_core::store::RhypeStore;
+use ferropress_core::txn::{Transaction, TxnCommitted, txn_error};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName};
 
 use crate::conn::{one_object, shape_error};
 use crate::convert::from_wire_object;
 use crate::literal::require_type;
 use crate::retry::Idempotency;
-use crate::{RemoteStore, query, subscribe};
+use crate::{RemoteStore, query, subscribe, txn};
 
 /// The single object a `get`/`create`/`update` answers with.
 pub(crate) fn single(what: &str, r: QueryResult) -> Result<Object> {
@@ -64,6 +65,15 @@ impl RhypeStore for RemoteStore {
                 .map(|o| o.id)
                 .collect(),
         )
+    }
+
+    /// One `Transaction` request (see the `txn` module).
+    async fn transaction(&self, tx: Transaction) -> Result<TxnCommitted> {
+        let wire = txn::build(&tx)?;
+        match self.pool().transaction(&wire).await {
+            Ok(result) => Ok(txn::committed(result)),
+            Err(e) => Err(txn_error(e)),
+        }
     }
 
     async fn get(&self, type_: &TypeName, id: ObjectId) -> Result<Object> {

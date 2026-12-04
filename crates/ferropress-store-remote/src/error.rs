@@ -13,14 +13,18 @@
 //! | `unique constraint violated: T.f = v`                | `UniqueViolation { T, f }`    |
 //! | `type mismatch for field 'f': expected X, got Y`     | `TypeMismatch { "", f, .. }`  |
 //! | `embedding model unavailable: m`                     | `Unavailable(m)`              |
+//! | `transaction aborted: the guard of operation N …`    | `Conflict(Guard { op: N })`   |
 //! | `write conflict`                                     | retried, then `Store`         |
 //! | any other engine message                             | `Store(<engine message>)`     |
 //!
 //! Anything that is not an engine error (a parse/type/governor error) becomes
-//! `Store(<server text>)`. Transport failures (connect, I/O, a latched-dead
+//! `Store(<server text>)`. A server that predates write transactions
+//! (`TransactionsUnsupported`) is `Unavailable`, saying which server this build
+//! needs: it is a deployment fault, and nothing was written. Transport failures (connect, I/O, a latched-dead
 //! connection) become `Unavailable` naming the server address.
 
 use ferropress_core::error::CoreError;
+use ferropress_core::txn::Conflict;
 use rhypedb_client::Error as ClientError;
 
 /// How one request failed, before it is turned into a `CoreError`. The
@@ -54,6 +58,9 @@ impl Failure {
                 Some(core) => Failure::Core(core),
                 None => Failure::WriteConflict,
             },
+            ClientError::TransactionsUnsupported => {
+                Failure::Core(CoreError::Unavailable(TRANSACTIONS_UNSUPPORTED.to_owned()))
+            }
             other => Failure::Core(CoreError::Store(other.to_string())),
         }
     }
@@ -76,6 +83,11 @@ impl Failure {
         }
     }
 }
+
+/// The error for a rhypedb server that predates write transactions.
+pub(crate) const TRANSACTIONS_UNSUPPORTED: &str = "the server predates write transactions (it answered \
+     the Transaction request as unknown); this build of Ferropress needs rhypedb-server \
+     0.3.0 or later. Nothing was written. Upgrade the server (docs/remote-store.md)";
 
 /// Map a server error string. `None` means "write conflict" (retryable).
 pub(crate) fn map_server_message(msg: &str) -> Option<CoreError> {
@@ -118,6 +130,12 @@ pub(crate) fn map_server_message(msg: &str) -> Option<CoreError> {
             detail: detail.to_owned(),
         });
     }
+    if let Some(rest) = engine.strip_prefix("transaction aborted: the guard of operation ")
+        && let Some((op, _)) = rest.split_once(' ')
+        && let Ok(op) = op.parse::<usize>()
+    {
+        return Some(CoreError::Conflict(Conflict::Guard { op }));
+    }
     if let Some(m) = engine.strip_prefix("embedding model unavailable: ") {
         return Some(CoreError::Unavailable(m.to_owned()));
     }
@@ -157,6 +175,10 @@ mod tests {
             map("engine error: embedding model unavailable: loading"),
             CoreError::Unavailable(m) if m == "loading"
         ));
+        assert!(matches!(
+            map("engine error: transaction aborted: the guard of operation 2 rejected its object"),
+            CoreError::Conflict(Conflict::Guard { op: 2 })
+        ));
         assert!(map_server_message("engine error: write conflict").is_none());
         assert!(matches!(
             map("engine error: field not found: 'x' on type 'Post'"),
@@ -165,6 +187,16 @@ mod tests {
         assert!(matches!(
             map("parse error at position 3: expected literal value"),
             CoreError::Store(m) if m.starts_with("parse error")
+        ));
+    }
+
+    #[test]
+    fn a_server_without_transactions_is_unavailable_and_says_what_to_run() {
+        let f = Failure::from_client(ClientError::TransactionsUnsupported);
+        assert!(matches!(
+            f.into_core("db:7001"),
+            CoreError::Unavailable(m) if m.contains("rhypedb-server 0.3.0 or later")
+                && m.contains("Nothing was written")
         ));
     }
 

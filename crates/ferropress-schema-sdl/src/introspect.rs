@@ -81,6 +81,26 @@ pub enum ScalarKind {
     Json,
 }
 
+impl ScalarKind {
+    /// The type's name as the schema spells it (`String`, `U64`, ...), which is
+    /// also how the engine's type-mismatch messages render it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ScalarKind::String => "String",
+            ScalarKind::U32 => "U32",
+            ScalarKind::U64 => "U64",
+            ScalarKind::I32 => "I32",
+            ScalarKind::I64 => "I64",
+            ScalarKind::F32 => "F32",
+            ScalarKind::F64 => "F64",
+            ScalarKind::Bool => "Bool",
+            ScalarKind::DateTime => "DateTime",
+            ScalarKind::Bytes => "Bytes",
+            ScalarKind::Json => "Json",
+        }
+    }
+}
+
 /// What kind of field `type.field` is in the canonical schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
@@ -219,6 +239,16 @@ fn type_lines(td: &TypeDef) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scalar_kind_is_named_as_its_debug_form_renders_it() {
+        use ScalarKind::*;
+        for k in [
+            String, U32, U64, I32, I64, F32, F64, Bool, DateTime, Bytes, Json,
+        ] {
+            assert_eq!(k.name(), format!("{k:?}"));
+        }
+    }
 
     #[test]
     fn identical_schema_has_no_mismatches() {

@@ -219,6 +219,8 @@ Ubuntu 22.04, RHEL 9 (and Rocky or Alma 9), or anything newer. It also needs:
   the binary will not start without it.
 - **The system CA certificates** (`ca-certificates`), for outbound TLS (ACME, a
   remote store over HTTPS).
+- **For a remote store only:** rhypedb-server 0.3.0 or later, with write
+  transactions. [remote-store.md](remote-store.md) has the details.
 
 On Debian bookworm, install them with
 `apt-get install --no-install-recommends libssl3 ca-certificates`.

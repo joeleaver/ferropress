@@ -53,6 +53,12 @@ pub enum CoreError {
     #[error("port unavailable: {0}")]
     Unavailable(String),
 
+    /// A [`transaction`](crate::store::RhypeStore::transaction) lost a race: the
+    /// state it was built on moved (a guard no longer held, or a `@unique`
+    /// value was taken). Nothing was written; re-read and decide again.
+    #[error("conflict: {0}")]
+    Conflict(crate::txn::Conflict),
+
     /// A theme template failed to render page chrome: a template error, or a refusal by the
     /// theme sandbox's render budget (fuel, time or output size). Carries the theme engine's
     /// message, which names the template and the cause. Never shown to a visitor: the public
