@@ -21,7 +21,7 @@ use ferropress_form_view::{FieldAside, OnFormChange, OnPickMedia, SchemaForm};
 use ferropress_render_form::{FormSchema, SettingRefs};
 
 use super::{AuthCtx, Load, View, api, focus_field};
-use bound::{BoundForm, Endpoint, SaveRequest, can_save, save_request};
+use bound::{BoundForm, Endpoint, SaveRequest, can_reset, can_save, save_request};
 
 mod bound;
 mod theme_line;
@@ -292,6 +292,8 @@ impl SettingsScreen {
     fn reset(self, key: String, label: String, default: String) {
         let SettingsScreen {
             form,
+            load,
+            target,
             refs,
             saving,
             notice,
@@ -302,8 +304,7 @@ impl SettingsScreen {
             ..
         } = self;
         // Only on the theme's own form, loaded and on screen.
-        let theme_form = self.can_save()
-            && form.with(|f| f.as_ref().is_some_and(|f| f.endpoint == Endpoint::Theme));
+        let theme_form = form.with(|f| can_reset(load.get(), &target.get(), f.as_ref()));
         if saving.get() || !theme_form {
             return;
         }

@@ -77,6 +77,11 @@ pub(super) fn can_save(load: Load, on_screen: &SettingsTarget, form: Option<&Bou
     matches!(load, Load::Ready) && form.is_some_and(|f| f.endpoint == Endpoint::of(on_screen))
 }
 
+/// Whether a theme option may be reset now: Save could run, on the theme's own form.
+pub(super) fn can_reset(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
+    can_save(load, on_screen, form) && form.is_some_and(|f| f.endpoint == Endpoint::Theme)
+}
+
 /// What a Save pressed now sends, or `None` when it must do nothing: while a form
 /// loads, after a load failed, or when the form showing isn't the target's.
 pub(super) fn save_request(
@@ -160,6 +165,22 @@ mod tests {
         assert!(can_save(Load::Ready, &site, Some(&form)));
         assert_eq!(save_request(Load::Loading, &site, Some(&form)), None);
         assert_eq!(save_request(Load::Error, &site, Some(&form)), None);
+    }
+
+    #[test]
+    fn reset_runs_only_on_the_loaded_theme_form() {
+        let theme = SettingsTarget::Theme {
+            label: String::new(),
+        };
+        let form = BoundForm::new(Endpoint::Theme, Map::new());
+        assert!(can_reset(Load::Ready, &theme, Some(&form)));
+        assert!(!can_reset(Load::Loading, &theme, Some(&form)));
+        assert!(!can_reset(Load::Ready, &theme, None));
+        assert!(!can_reset(
+            Load::Ready,
+            &SettingsTarget::Site,
+            Some(&site_form())
+        ));
     }
 
     #[test]
