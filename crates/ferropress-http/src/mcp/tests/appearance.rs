@@ -143,6 +143,13 @@ async fn a_misspelt_argument_is_refused_not_ignored() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let refused = body.get("error").is_some() || body["result"]["isError"] == json!(true);
-    assert!(refused, "a misspelt argument must not succeed: {body}");
+    // rmcp answers arguments that don't fit the schema with a tool error naming the field.
+    assert_eq!(
+        body["result"]["isError"], true,
+        "a misspelt argument must not succeed: {body}"
+    );
+    let text = body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("unknown field `resets`"), "{text}");
 }
