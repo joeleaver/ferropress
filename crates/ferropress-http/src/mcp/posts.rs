@@ -41,7 +41,7 @@ pub(super) struct CreatePost {
     /// The featured image's Media id.
     #[serde(default)]
     pub featured_media: Option<u64>,
-    /// Term ids (categories, tags) to assign.
+    /// Term ids (categories, tags) to assign, from list_terms or create_term.
     #[serde(default)]
     pub terms: Option<Vec<u64>>,
     /// New tags to create (or reuse by name) and assign.
@@ -80,8 +80,9 @@ pub(super) struct UpdatePost {
     /// Remove the featured image.
     #[serde(default)]
     pub clear_featured_media: bool,
-    /// The complete set of term ids the post should have (replaces the current set;
-    /// `[]` clears). Absent leaves the terms alone.
+    /// The complete set of term ids the post should have, from list_terms or
+    /// create_term (replaces the current set; `[]` clears). Absent leaves the terms
+    /// alone.
     #[serde(default)]
     pub terms: Option<Vec<u64>>,
     /// New tags to create (or reuse by name) and add.
