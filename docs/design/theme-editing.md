@@ -21,7 +21,7 @@ offer. Section 10 lists the questions the owner must answer.
 | --- | --- |
 | Storage | Every published state of an edited theme is a **revision**: a complete **tree** (path → SHA-256) stored as a rhypedb row. File bytes live in the `BlobStore`, **content-addressed** (`themes/objects/<sha256>`), so a one-line CSS edit stores one new blob. Nothing lives in the image's filesystem. |
 | Snapshot or overlay | **Store full trees; derive the overlay.** "What changed against the files" is a diff computed on demand, never the stored form. A revision then renders the same whatever the image holds, rollback needs nothing from an old image, and a theme survives its folder disappearing. |
-| Files and edits together | A file theme gets a **base identity**: the hash of its file tree. Edits record the base they were made on. When a deploy brings a new base, a **file-level three-way rebase** runs: files only one side changed merge on their own; files both sides changed are **conflicts**, and the old live revision keeps serving until someone resolves them. Nothing is ever overwritten silently, in either direction. |
+| Files and edits together | A file theme gets a **base identity**: the hash of its file tree, recorded from the first boot, edited or not; bases are ordered by when their image first booted. Edits record the base they were made on. When a deploy brings a new base, a **file-level three-way rebase** runs: files only one side changed merge on their own; files both sides changed are **conflicts**, and files that go back to an older version wait for a person; meanwhile the old live revision keeps serving. Nothing is ever overwritten silently, in either direction. |
 | Back to git | `export_theme_changes` (MCP), an admin download, and `ferropress-server theme export` give the changes as a git-style patch or as files. Once the repo holds the same files and is deployed, the rebase finds the two sides identical and the customization **dissolves**: the theme is plain files again. |
 | Fork | "Duplicate" makes a **store-owned** theme with a new id and no base. It never rebases. The built-in `letterpress` theme can only be forked, not edited in place. |
 | Safety | Edits go to **one draft per theme**. Publishing runs a **validation gate** (limits, manifest, compile, the contract checks, smoke renders, and renders of a sample of the site's real pages) and creates a revision. History, diff and one-step rollback for every revision. Preview on real content before publishing. A render error on a live page falls back to the previous revision for that request. |
@@ -126,11 +126,11 @@ type ThemeRevision {            # immutable once written
     via_token: String           # the token's hint when made over a token, else ""
 }
 
-type ThemeState {               # one per edited or store-owned theme; changes only on
-    theme_id: String @unique    # publish, rollback, rebase and deploys, never on a draft write
-    origin: String              # "files" (an edited file theme) | "store" (a fork)
+type ThemeState {               # one per file theme (from its first boot) or store-owned theme;
+    theme_id: String @unique    # changes on publish, rollback, rebase and deploys, never on a
+    origin: String              # draft write. origin: "files" | "store" (a fork)
     live: u64                   # live revision number; 0 = none, serve the files
-    newest_base: String         # the newest file base any instance has loaded (section 3.4)
+    newest_base: String         # the newest file base (section 3.3)
     pending_rebase: Json        # null, or { from_base, onto } (section 3.4, step 4)
     runtime_failures: Json      # section 4.4
     rev: u64                    # bumped by every write; every update is guarded on it
@@ -141,6 +141,7 @@ type ThemeDraft {               # at most one per theme (section 4.1)
     version: u64                # bumped by every write
     from_revision: u64          # the live revision it started from (0 = from the files)
     from_base: String           # the file base it started from
+    chosen_base: String         # an older base a person chose (section 3.4, step 5), else ""
     tree: Json
     conflicts: Json             # paths still to resolve, each with base, ours and theirs
 }
@@ -187,9 +188,11 @@ transaction as the rows that name it:
   guarded on `refs = 0`, then deletes the blob, then deletes the row. A writer that committed
   before the mark has made `refs` non-zero, so the guard fails; a writer after the mark waits,
   and writes the bytes after the sweep's delete.
-- A crash between a writer's commit and its byte write leaves a reference with no bytes. That can
-  only be a draft file (publish reads every blob of the tree to validate it, so it refuses and
-  names the file to write again), never anything live.
+- A crash between a writer's commit and its byte write leaves a reference with no bytes. In a
+  draft, publish refuses (it reads every blob to validate) and names the file. In a base snapshot,
+  each boot on that base writes any missing blobs; until then a rebase, reset or diff needing them
+  refuses, naming the files. A revision's blobs were all read when it was validated, so nothing
+  live can lack bytes.
 
 **Commit points.** Every operation that changes more than one row (publish writes a revision,
 moves `ThemeState.live`, deletes the draft and adjusts reference counts) runs as one rhypedb
@@ -217,8 +220,8 @@ follow the image automatically. It is rejected because:
 A full tree costs almost nothing extra, because unchanged files are the same blobs. The overlay
 is still what people want to look at, so it is **derived**: "modified against base" is
 `diff(base tree, live tree)`, shown per file as modified, added or deleted. Base snapshots are
-recorded too (`ThemeBase`, plus their bytes as blobs once a theme is first edited), so the old
-base is available for the diff and, later, for a line-level merge.
+recorded too (`ThemeBase`, plus their bytes as blobs, from the first boot that sees them), so the
+old base is available for the diff and, later, for a line-level merge.
 
 ### 2.4 Assets, hashes and caching
 
@@ -286,26 +289,33 @@ file theme is **customized** (its live tree differs from its base), and its base
 
 ### 3.3 Base identity
 
-A file theme's **base** is the tree hash of its folder as loaded. When an instance loads a file
-theme that has a `ThemeState`, it records the base in `ThemeBase` if it has never been seen, with
-its tree, and snapshots its bytes as blobs, so every instance can work with any recorded base
-whatever its own image holds. Every revision records the base it sits on.
+A file theme's **base** is the tree hash of its folder as loaded. At every boot, each instance
+records its base for **every file theme, edited or not**: the first to see a theme creates its
+`ThemeState` (`live` 0, so the folder keeps serving as today), and a base never seen before is
+added to `ThemeBase` with its tree, its bytes snapshotted as blobs. Any instance can then work
+with any recorded base whatever its own image holds. Every revision and draft records its base.
 
-A base recorded for the first time becomes the theme's `newest_base` (a guarded update). A base
-that has been seen before never becomes newest again on its own: only a person can choose it
-(step 5 below). That one rule keeps instances running different images from fighting, because
-**only an instance whose files are the newest base acts on them**. An instance still on an older
-image writes nothing about bases; it serves the live revision from the store like every other
-instance.
+**Which base is newest.** Two folders do not say which is newer, so the order is the order in
+which images first boot, which is the order they were deployed. A base recorded for the first time
+becomes `newest_base`, in the same guarded transaction. A base seen before never becomes newest
+again on its own; only publishing a person's choice can (step 5 below). Recording from the first
+boot is what makes this hold: an old image restarting mid-deploy finds its base already seen and
+changes nothing, so **only an instance whose files are the newest base acts on them**. Others
+write nothing about bases (beyond repairing snapshot bytes, section 2.2) and serve the live
+revision from the store.
 
-A file theme with no `ThemeState` is served from the folder, as today. Editing it does not
-change that until the first publish; until then the files stay live.
+The order cannot see an image that first boots *after* a newer one (a superseded deploy whose
+instance starts late): its base looks new. Step 3 holds it when it brings back a version an
+earlier base had, which is the usual shape; otherwise its rebase goes live like a deploy, visible
+in history and the banner, with the newer image's instances reporting "older", and one rollback
+undoes it (Q11).
 
 ### 3.4 When a deploy brings a new base
 
-At boot (and on a hot reload in `--theme-dev` mode), each instance takes its folder's tree hash
-**N** for each file theme with a live revision, whose base hash is **O**. It acts only when N is
-the theme's `newest_base` (the case after it has just recorded N):
+At boot (and on a hot reload in `--theme-dev` mode), after recording its base, each instance takes
+its folder's tree hash **N** for each file theme with a live revision, whose base hash is **O**.
+It acts only when N is the theme's `newest_base`, so if the instance that recorded N crashed
+before rebasing, the next instance on N does it:
 
 1. **N = O.** Nothing to do.
 2. **N ≠ O, and no pending rebase onto N.** Run a **file-level three-way rebase** of the live
@@ -315,31 +325,37 @@ the theme's `newest_base` (the case after it has just recorded N):
    - N = O → keep L's version (the files didn't change it; keep the edit);
    - L = N → keep it (both made the same change; this is how an exported change comes home);
    - otherwise → **conflict**.
-3. **No conflicts.** Validate the merged tree (section 4.2). If it passes, publish it as a
-   revision of kind `rebase`, authored by the system and recorded in history and the audit trail.
-   The admin shows "updated from the files on <date>" until someone dismisses it. Rollback works
-   on it like any other revision. If validation fails, treat it as a conflict whose reason is the
-   validation error.
-4. **Conflicts.** Change nothing that is live: the previous live revision keeps serving, because
-   it is a complete tree that does not depend on the new files. Set
-   `ThemeState.pending_rebase = { from_base: O, onto: N }`. It stores no merged tree: the merge
-   and its conflicts are computed whenever they are read, from the current live tree and the two
-   recorded bases, so they can never go stale. After **every** publish or rollback while a rebase
-   is pending, the rebase is tried again from the new live tree; if it is now clean, step 3
-   applies and the pending rebase clears. The admin shows a banner, `list_themes` reports it, and
-   the server logs a warning naming the files. To resolve it, someone brings the pending rebase
-   into the draft (`rebase_theme`): with no draft, the draft becomes the merged tree; with a
-   draft, the draft's own changes (from its start to now) are merged onto the merged tree with the
-   same file-level rule, and any new conflicts join the list. They resolve each file (keep ours,
-   take theirs, or edit) and publish; the draft then sits on N, so the publish clears the pending
-   rebase.
+3. **No conflicts, nothing older brought back.** Validate the merged tree (section 4.2). If it
+   passes, publish it as a revision of kind `rebase`, authored by the system and recorded in
+   history and the audit trail. The admin shows "updated from the files on <date>" until someone
+   dismisses it. Rollback works on it like any other revision. If validation fails, treat it as a
+   conflict whose reason is the validation error. "Brought back" means a file the merge takes from
+   N returns to a version (or absence) that an earlier recorded base had and O had moved past: a
+   late-booting older image, or a revert in git. The files cannot tell which, so both wait for a
+   person (step 4), with those files listed as "older version".
+4. **Conflicts, or older versions brought back.** Change nothing that is live: the previous live
+   revision keeps serving, because it is a complete tree that does not depend on the new files.
+   Set `ThemeState.pending_rebase = { from_base: O, onto: N }`. It stores no merged tree: the
+   merge and what it holds are computed when read, from the live tree and the recorded bases, so
+   they can never go stale. After **every** publish or rollback while a rebase is pending, the
+   rebase is tried again from the new live tree; if step 3 now applies, it does, and the pending
+   rebase clears. The admin shows a banner,
+   `list_themes` reports it, and the server logs a warning naming the files. To resolve it,
+   someone brings the pending rebase into the draft (`rebase_theme`): with no draft, the draft
+   becomes the merged tree; with a draft, the draft's own changes (from its start to now) are
+   merged onto the merged tree with the same file-level rule, and any new conflicts join the list.
+   They resolve each file (keep ours, take theirs, or edit), check the files marked "older
+   version", and publish; the draft then sits on N, so the publish clears the pending rebase.
 5. **Files older than the newest base** (an old image restarting during a rolling deploy, or a
    deliberate rollback deploy): that instance does nothing automatically, or two image versions
    could flip the site back and forth. The admin, answering from such an instance, shows "the
    files on this server are an older version" and offers "rebase onto these files". That action
    carries the base hash the person saw, and is refused if the answering instance's files differ,
-   so a request that lands on another instance cannot rebase onto something else. It makes that
-   base the newest again and runs steps 2 to 4 into the draft, for the person to publish.
+   so a request that lands on another instance cannot rebase onto something else. It changes
+   nothing shared: it runs steps 2 to 4 into the draft and sets the draft's `chosen_base`.
+   **Publishing that draft** makes that base newest in the same transaction, guarded on
+   `newest_base` not having moved since (else `conflict`, rebase again). Until then restarting
+   instances see the old newest base and do nothing, so nothing goes live unreviewed.
 6. **The folder is gone, or no longer loads.** The live revision keeps serving. The answering
    instance reports "missing" or "fails to load" (with the loader's error), and the admin offers
    to convert the theme to store-owned, or to delete it.
@@ -347,18 +363,18 @@ the theme's `newest_base` (the case after it has just recorded N):
 **Status is computed, not stored.** `list_themes` and the admin report a theme as *conflict* when
 a rebase is pending, *current* when the live revision sits on the newest base, and *behind*
 otherwise; and, separately, what the answering instance's own files are: the newest base, older,
-unrecorded, missing, or failing to load. Nothing an old instance sees can overwrite what a new
-one recorded.
+missing, or failing to load.
 
-Rebases and base records are guarded on `ThemeState.rev`, so when several instances boot together,
-one does the work and the others load its result.
+Rebases and base records are guarded on `ThemeState.rev` (creating a `ThemeState` is guarded by
+its unique `theme_id`), so when several instances boot together, one does the work and the others
+load its result.
 
 If the merged tree equals N exactly, the edits have all reached the files. The theme is shown as
 **not customized** again: its live tree is its base. It keeps its history.
 
 Step 3 publishes without a person in the loop. It is safe in the sense that matters: only
-untouched files change, and only to what the deploy shipped, after validation. But it is a policy
-choice, so it is question Q1.
+untouched files change, only forward, and only to what the deploy shipped, after validation. But
+it is a policy choice, so it is question Q1.
 
 ### 3.5 Who wins
 
@@ -411,7 +427,8 @@ is never replaced silently.
 
 `--theme-dev` keeps working as today for themes with no live revision. For an edited theme, a
 change on disk is a new base, and the rebase runs on each reload. Developers who edit both on disk
-and in the admin at once will see conflicts, which is the correct answer.
+and in the admin at once will see conflicts, which is the correct answer. Putting a file on disk
+back to an earlier version waits as "older version" (step 3), for the same reason.
 
 ## 4. Safety
 
@@ -420,7 +437,8 @@ and in the admin at once will see conflicts, which is the correct answer.
 - **One draft per theme,** shared by everyone editing it, like a working copy. Every write names
   the `draft_version` it was based on; a stale version is refused with `conflict`, so two editors
   never overwrite each other silently. The first write to a theme with no draft starts one from
-  the live tree (or from the files, if there is no live revision).
+  the live tree, or, if there is no live revision, from the newest base's recorded tree, never
+  from the answering instance's own folder, which may be an older image mid-deploy.
 - **Only publish changes what is live.** Publish validates the draft, writes a revision, moves
   `live`, and clears the draft, in one guarded transaction.
 - **A draft never undoes a newer live revision, or newer files.** The draft records the live
@@ -428,10 +446,13 @@ and in the admin at once will see conflicts, which is the correct answer.
   draft is updated (`rebase_theme`) if either has moved: `live` changed since (an automatic
   rebase, a rollback, another publish), or the draft's base is not the newest base (a deploy
   arrived, which matters most for a theme's first publish, when nothing is live yet and no boot
-  rebase runs). Updating merges the draft's own changes (from its start to now) onto the current
-  live tree, or onto the newest files, with the file-level rule of section 3.4, and lists any
-  file both sides changed as a conflict to resolve. Without this, a draft opened before a deploy
-  and published after it would quietly put the old versions of the deploy's files back.
+  rebase runs). The one exception is a draft whose base a person chose (section 3.4, step 5),
+  which may publish onto that base. Updating merges the draft's own changes (from its start to
+  now) onto the current live tree, or onto the newest files, with the file-level rule of section
+  3.4. It lists any file both sides changed as a conflict to resolve, and any file that goes back
+  to an older version (section 3.4, step 3) for the person to check. Without this, a draft opened
+  before a deploy and published after it would quietly put the old versions of the deploy's files
+  back.
 - **Revisions are immutable.** Rollback to revision *r* re-applies *r*'s own edits on top of the
   newest files: it rebases *r*'s tree from *r*'s base onto the newest base with the same
   file-level rule, so rolling back an edit never also rolls back a deploy. If that conflicts, the
@@ -488,7 +509,9 @@ function allow-list the same file marks `TODO`.
 - **Admin:** `GET /admin/theme-preview/{id}?path=/some/post&rev=` is an ordinary admin page (session
   cookie, `ManageThemes`) with an address box and a preview banner around a frame. It mints a
   **preview token**: signed with the server's key, valid for 15 minutes, and bound to the user,
-  the theme, and the draft version (or revision) being previewed.
+  the theme, and either "the draft" or one revision. A draft token renders the draft as it is at
+  each request (the built engine is cached per draft version), so a save and a reload show the
+  change with no new token; once the draft is gone, the frame says so.
 - **The frame** loads `/_fp/theme-preview/{token}/{*path}`, which renders that public URL through
   the draft (or revision), uncached, `noindex`, `no-store` and `Referrer-Policy: no-referrer`.
   Its assets are served at `/_fp/theme-preview/{token}/_assets/{version}/{*path}`, and the draft
@@ -509,6 +532,10 @@ function allow-list the same file marks `TODO`.
   `Access-Control-Allow-Origin: *` (the islands files are public anyway; preview assets still
   need the token). Links in the previewed page lead to the public site, not the preview; the
   address box previews another path.
+- **What works in preview:** layout, CSS, fonts, images, the theme's scripts, islands mounting.
+  Not anything that calls the site's APIs (search, comments, a script's own `fetch`): the opaque
+  origin sends `Origin: null`, and opening the APIs to `null` would open them to every sandboxed
+  page on the web. The banner says "search and comments are not live in preview".
 - **MCP:** `preview_theme` returns the rendered HTML of one path as text, plus the validation
   warnings for that page. An agent cannot use a browser session, and it reads HTML better than it
   reads a screenshot.
@@ -631,8 +658,9 @@ Each phase ships on its own, with tests, and is proved by running the app.
 CSS or a template from the admin or an agent, safely, and get it back to git.
 - The schema (section 2.2), blobs, one draft per theme, publish, revisions, rollback, reset,
   diff, and the gate (section 4.2, all eight steps).
-- Base tracking and the file-level rebase at boot, with auto-publish of clean rebases (subject to
-  Q1), pending rebases, and the older, missing and failing-folder cases.
+- Base recording for every file theme from its first boot, the newest-base rule, snapshot byte
+  repair, and the file-level rebase at boot, with auto-publish of clean rebases (subject to Q1),
+  pending rebases, "older version" holds, and the older, missing and failing-folder cases.
 - The fallback engine (section 4.4).
 - Export as patch and files (MCP, admin download, CLI), and `theme status`.
 - `ManageThemes` enforced; token scopes with `themes`; `AuthedUser` knows its credential;
@@ -645,12 +673,15 @@ CSS or a template from the admin or an agent, safely, and get it back to git.
 - Tests: publish and rollback round trip; a broken template is refused with its line; a draft
   that removes `data-fp-rows` is refused while a base that never had it only warns; a stale
   `draft_version` is refused; the rebase table in section 3.4, case by case, including two
-  instances racing; an export applied to a copy of the folder and redeployed dissolves the
+  instances racing; a v1 draft of a never-published theme, published after v2 deploys, must
+  rebase onto v2; a v1 instance restarting after v2's first boot changes nothing; a revert waits
+  as "older version"; step 5 changes nothing shared until publish; snapshot bytes are repaired;
+  an export applied to a copy of the folder and redeployed dissolves the
   customization; a token without `themes` cannot write; the audit trail names the token.
 
 **P2: preview and binary assets.**
 - The preview page, preview tokens, the sandboxed frame and draft asset routes, CORS on islands
-  and preview assets, and `preview_theme`.
+  and preview assets, and `preview_theme`. Tests: a draft token survives draft writes.
 - Binary assets (images, fonts): upload in the admin, base64 over MCP.
 - Side-by-side diff and the three-pane conflict view in the admin.
 
@@ -664,7 +695,7 @@ CSS or a template from the admin or an agent, safely, and get it back to git.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| Q1 | When a deploy changes only files nobody edited live, should the merge go live on its own (after validation), or wait for someone to click? | **Go live on its own.** Otherwise every deploy of an edited theme silently fails to ship, which is the opposite failure, and harder to notice. Conflicts and validation failures always wait. |
+| Q1 | When a deploy changes only files nobody edited live, should the merge go live on its own (after validation), or wait for someone to click? | **Go live on its own.** Otherwise every deploy of an edited theme silently fails to ship, which is the opposite failure, and harder to notice. Conflicts, validation failures, and files going back to an older version (a late-booting old image, or a revert in git: the files can't tell which) always wait. |
 | Q2 | Should API tokens need an explicit `themes` scope to change a theme? | **Yes, off by default.** Theme script runs with the owner's session (section 5.1), so without a scope every admin token can do what tokens were barred from doing. |
 | Q3 | May an agent publish, or only write drafts for a person to publish? | **Publish, with the scope.** Parity says anything the admin can do, MCP can do; the scope, validation, history and rollback are the safeguards. |
 | Q4 | Is the built-in `letterpress` theme editable in place, or only by forking? | **Fork only.** It changes with every Ferropress release and no repo owns it, so in-place edits would conflict on every upgrade with nowhere to export them to. |
@@ -674,3 +705,4 @@ CSS or a template from the admin or an agent, safely, and get it back to git.
 | Q8 | Plan a separate admin origin as a follow-up? | **Yes**, as its own design. It is the structural fix for theme script acting as a signed-in admin. |
 | Q9 | Should contract checks block a publish only when the edit breaks one (pass on live, fail on draft), and only warn when the base already fails it? | **Yes.** It catches every regression without making an imperfect base uneditable. |
 | Q10 | If a deploy adds a folder whose id equals a store-owned theme, which wins? | **The stored theme**, with a warning in the admin. A deploy must never silently replace live work. |
+| Q11 | Should a deployment be able to stamp its build order (for example the commit time, `--themes-built-at`), so a base stamped older never becomes newest? | **Not now.** First-boot order covers ordinary orchestrators, which do not start a superseded deploy's instance after the next deploy's; the gap left (section 3.3) is visible and one rollback away. Add the stamp if a target proves otherwise. |

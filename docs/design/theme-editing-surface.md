@@ -23,7 +23,8 @@ project's process requires. A new **Appearance → Theme editor** screen, Admini
   changed; a diff against the previous revision or against live; **Roll back to this**.
 - **Conflicts after a deploy:** a banner on the editor and on the dashboard. A list of conflicted
   files, each with three panes (base, the files' new version, the live version) and **Keep
-  ours**, **Take theirs** or **Edit**; then Validate and Publish.
+  ours**, **Take theirs** or **Edit**, and a list of files the new files take back to an older
+  version, to check; then Validate and Publish.
 - **Export:** download the patch (and later a zip), with the CLI and MCP equivalents shown.
 
 **The editor component.** rinch has no code editor today. Reading rinch
@@ -55,7 +56,7 @@ revision number.
 | `GET /admin/api/themes/{id}/revisions` | History, with the changes in each | `list_theme_revisions` |
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/rollback` | Publish revision `n`'s tree again | `rollback_theme` |
-| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one, or, with `onto_disk_base`, onto this server's older files (section 3.4, step 5) | `rebase_theme` |
+| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one, or, with `onto_disk_base`, onto this server's older files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
 | `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate into a store-owned theme (P3) | `fork_theme` |
 | `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme (P3) | `delete_theme` |
@@ -75,7 +76,7 @@ the existing shape `{"error": "forbidden" | "not_found" | "invalid_input" | "con
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `list_themes` | none | `[{id, name, kind: "built_in"/"files"/"store", active, customized, live_revision, base: {hash, newest, status: "current"/"behind"/"conflict", this_server: "newest"/"older"/"unrecorded"/"missing"/"fails_to_load"}, pending_rebase: {conflicts} or null, draft: {version, changed_paths, conflicts} or null, runtime_failures}]` |
+| `list_themes` | none | `[{id, name, kind: "built_in"/"files"/"store", active, customized, live_revision, base: {hash, newest, status: "current"/"behind"/"conflict", this_server: "newest"/"older"/"missing"/"fails_to_load"}, pending_rebase: {conflicts, older_versions} or null, draft: {version, changed_paths, conflicts, chosen_base} or null, runtime_failures}]` |
 | `list_theme_files` | `theme`, `from?` (default `live`) | `[{path, size, sha256, kind: "manifest"/"template"/"asset", status: "unchanged"/"modified"/"added"/"deleted"/"conflict"}]` |
 | `read_theme_file` | `theme`, `path`, `from?` | `{path, sha256, size, encoding: "utf8"/"base64", content}` |
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
@@ -87,7 +88,7 @@ the existing shape `{"error": "forbidden" | "not_found" | "invalid_input" | "con
 | `list_theme_revisions` | `theme`, `limit?` (default 20), `before?` | `[{number, kind, message, author, via_token, created_at, base_hash, changes: [{author, via_token, action, paths}]}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `rollback_theme` | `theme`, `revision`, `message?` | `{revision}` |
-| `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}]}` |
+| `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
 | `export_theme_changes` | `theme`, `from?` (default `live`) | `{base_hash, patch, files: [{path, status, encoding, content}]}` |
 | `fork_theme` | `theme`, `new_id`, `name` | `{id, revision}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
