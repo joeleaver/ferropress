@@ -7,9 +7,7 @@ use ferropress_core::error::CoreError;
 use super::{FallbackSources, ServedTheme};
 use crate::themes::files::ThemeFiles;
 use crate::themes::load::load_theme_detailed;
-use crate::themes::stored::{
-    Revision, StoredThemeError, StoredThemes, ThemeState, TreeReadError,
-};
+use crate::themes::stored::{Revision, StoredThemeError, StoredThemes, ThemeState, TreeReadError};
 use crate::themes::{ThemeRegistry, ThemeSources};
 
 /// What loading a theme's stored lineage produced.

@@ -25,7 +25,10 @@ impl ThemeRegistry {
     /// revision it serves, and its fallback revision recorded beside it. A theme served
     /// from its folder keeps the folder's sources; a stored theme with no folder (a
     /// store-owned one) is added.
-    pub(in crate::themes) fn overlaid(&self, served: &BTreeMap<String, ServedTheme>) -> ThemeRegistry {
+    pub(in crate::themes) fn overlaid(
+        &self,
+        served: &BTreeMap<String, ServedTheme>,
+    ) -> ThemeRegistry {
         let mut themes = self.themes.clone();
         let mut fallbacks = BTreeMap::new();
         for (id, theme) in served {

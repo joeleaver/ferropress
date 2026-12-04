@@ -59,13 +59,19 @@ impl ThemeState {
     ) -> Self {
         let rendered = registry.rendered_id(id);
         let revision = served.get(rendered).and_then(|t| t.served);
-        let fallback = match (registry.build_fallback_with(id, stored), served.get(rendered)) {
-            (Some(Ok(engine)), Some(ServedTheme { fallback: Some(f), .. })) => {
-                Some(FallbackEngine {
-                    engine: Arc::new(engine),
-                    revision: f.revision,
-                })
-            }
+        let fallback = match (
+            registry.build_fallback_with(id, stored),
+            served.get(rendered),
+        ) {
+            (
+                Some(Ok(engine)),
+                Some(ServedTheme {
+                    fallback: Some(f), ..
+                }),
+            ) => Some(FallbackEngine {
+                engine: Arc::new(engine),
+                revision: f.revision,
+            }),
             (Some(Err(e)), _) => {
                 // Unreachable in practice: the fallback revision compiled when it loaded.
                 tracing::error!(theme = %rendered, error = %e, "building the fallback theme revision; serving the live one without one");
@@ -297,11 +303,7 @@ impl ThemeHandle {
 
     /// The state for `id` built from `registry`, with the stored values and the served
     /// revisions. The caller holds the `writer` mutex.
-    fn build_state(
-        &self,
-        registry: &ThemeRegistry,
-        id: &str,
-    ) -> Result<ThemeState, ThemeError> {
+    fn build_state(&self, registry: &ThemeRegistry, id: &str) -> Result<ThemeState, ThemeError> {
         let stored = self.stored();
         let engine = registry.build_with(id, &stored)?;
         let served = Arc::clone(&self.served.read());
@@ -416,7 +418,11 @@ impl ThemeHandle {
         let _writer = self.writer.lock();
         let folder = Arc::new(self.folder_registry().reload(dir));
         let served = Arc::clone(&self.served.read());
-        self.republish(folder, served, &format!("reloading themes from {}", dir.display()));
+        self.republish(
+            folder,
+            served,
+            &format!("reloading themes from {}", dir.display()),
+        );
         tracing::info!(dir = %dir.display(), "reloaded themes");
     }
 
