@@ -158,15 +158,26 @@ pub async fn get_theme_settings() -> Result<ThemeSettingsDto, ApiError> {
         .map_err(|e| ApiError::Message(e.to_string()))
 }
 
-/// `PUT /admin/api/appearance/settings` — persist the active theme's options; returns the
-/// fresh schema + values. The server refuses an out-of-range or unlisted value, and its
+/// `PUT /admin/api/appearance/settings` body: the options to save (bare key → value) and
+/// the options to reset to the theme's default (their stored values are deleted). The
+/// server refuses a key that is in both.
+#[derive(Serialize)]
+struct PutThemeSettingsBody {
+    values: serde_json::Map<String, serde_json::Value>,
+    reset: Vec<String>,
+}
+
+/// `PUT /admin/api/appearance/settings` — save `values` and reset the `reset` keys of the
+/// active theme's options, in one all-or-nothing write; returns the fresh schema, values
+/// and `saved` list. The server refuses an out-of-range or unlisted value, and its
 /// message is surfaced; a 401 routes back to login.
 pub async fn put_theme_settings(
     values: serde_json::Map<String, serde_json::Value>,
+    reset: Vec<String>,
 ) -> Result<ThemeSettingsDto, ApiError> {
     let built = Request::put("/admin/api/appearance/settings")
         .credentials(RequestCredentials::SameOrigin)
-        .json(&PutSettingsBody { values });
+        .json(&PutThemeSettingsBody { values, reset });
     let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
     let resp = req
         .send()
@@ -195,5 +206,34 @@ mod tests {
         assert_eq!(dto.label, "Aurora");
         assert_eq!(dto.saved, ["layout"]);
         assert_eq!(dto.settings.values["home_full_posts"], 2);
+    }
+
+    /// A reset goes out as the server's `PutThemeSettingsRequest` reads it: exactly the
+    /// `values` and `reset` fields (it refuses unknown fields), the key bare.
+    #[test]
+    fn a_reset_sends_the_key_under_reset_and_no_values() {
+        let body = PutThemeSettingsBody {
+            values: serde_json::Map::new(),
+            reset: vec!["home_full_posts".to_owned()],
+        };
+        assert_eq!(
+            serde_json::to_value(&body).unwrap(),
+            serde_json::json!({ "values": {}, "reset": ["home_full_posts"] })
+        );
+    }
+
+    /// A save sends only its values, with an empty `reset`.
+    #[test]
+    fn a_save_sends_values_and_an_empty_reset() {
+        let mut values = serde_json::Map::new();
+        values.insert("home_full_posts".to_owned(), serde_json::json!(4));
+        let body = PutThemeSettingsBody {
+            values,
+            reset: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&body).unwrap(),
+            serde_json::json!({ "values": { "home_full_posts": 4 }, "reset": [] })
+        );
     }
 }

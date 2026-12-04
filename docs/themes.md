@@ -161,6 +161,12 @@ any value in a save is refused, none of that save is stored. If a theme update n
 option so a saved value no longer fits, templates see the default instead, and the server
 logs a warning.
 
+**Saved or default.** Under each option, **Appearance** says whether it holds a value the owner
+saved or the theme's default, and names the default. A saved option has a **Reset to default**
+button: it deletes the stored value, so the theme's default applies again (and follows the
+theme if a later version changes it). Saving the form stores only the options you changed, so
+an option you never touched keeps following the theme's default.
+
 **Changes take effect at once.** A saved value reaches the next page served, with no restart
 and no page to rebuild: core composes the theme's frame around each page on every request, so
 nothing cached holds an old value.
