@@ -7,7 +7,7 @@ use std::fmt;
 
 use ferropress_core::error::CoreError;
 
-use super::gate::Problem;
+use crate::themes::gate::{GateReport, Issue};
 
 /// Why a stored-theme operation did nothing (or, for [`Store`](Self::Store) with an
 /// `Unavailable` cause, may have committed: see [`ferropress_core::txn`]).
@@ -19,13 +19,20 @@ pub enum StoredThemeError {
     /// moved under a draft, newer files, or another writer that won the race. Nothing was
     /// written; re-read and decide again.
     Conflict(String),
-    /// The request itself is refused: a path, a size, a type, a validation error, or a
-    /// publish with nothing to publish. `field` names the offending argument or path where
-    /// there is one; `problems` holds the gate's or the limits' findings.
+    /// The request itself is refused: a path, a size, a type, or a publish with nothing to
+    /// publish. `field` names the offending argument or path where there is one; `problems`
+    /// holds the limits' findings (section 4.5), each with its file.
     InvalidInput {
         message: String,
         field: Option<String>,
-        problems: Vec<Problem>,
+        problems: Vec<Issue>,
+    },
+    /// The validation gate refused the draft (section 4.2). `report` is the whole report:
+    /// every step, each error with its file and line, the warnings and the pages it
+    /// rendered, for the admin and MCP to show. Nothing was written.
+    Rejected {
+        message: String,
+        report: Box<GateReport>,
     },
     /// The store or the blob store failed.
     Store(CoreError),
@@ -38,7 +45,7 @@ impl StoredThemeError {
         match self {
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
-            Self::InvalidInput { .. } => "invalid_input",
+            Self::InvalidInput { .. } | Self::Rejected { .. } => "invalid_input",
             Self::Store(_) => "store",
         }
     }
@@ -78,6 +85,13 @@ impl fmt::Display for StoredThemeError {
                 f.write_str(message)?;
                 for p in problems {
                     write!(f, "; {p}")?;
+                }
+                Ok(())
+            }
+            Self::Rejected { message, report } => {
+                f.write_str(message)?;
+                for (_, issue) in report.errors() {
+                    write!(f, "; {issue}")?;
                 }
                 Ok(())
             }

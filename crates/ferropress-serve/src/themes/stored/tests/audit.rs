@@ -4,7 +4,7 @@
 
 use ferropress_core::theme_audit::{self, ThemeAction, ThemeChangeRow};
 
-use super::super::{At, FileChange, Problem, Severity, StoredThemeError};
+use super::super::{At, FileChange, StoredThemeError};
 use super::*;
 
 async fn trail(h: &Harness) -> Vec<ThemeChangeRow> {
@@ -64,7 +64,7 @@ pub(super) async fn every_change_is_audited_and_publish_ties_its_draft(h: &Harne
 
     let r2 = h
         .themes
-        .publish(&h.admin, THEME, d2.version, "m")
+        .publish(&h.admin, THEME, d2.version, "m", &h.site)
         .await
         .unwrap()
         .revision;
@@ -107,7 +107,7 @@ pub(super) async fn every_change_is_audited_and_publish_ties_its_draft(h: &Harne
         .await
         .unwrap();
     h.themes
-        .publish(&h.admin, THEME, d4.version, "m")
+        .publish(&h.admin, THEME, d4.version, "m", &h.site)
         .await
         .unwrap();
     let rows = trail(h).await;
@@ -131,18 +131,27 @@ pub(super) async fn a_refused_change_writes_no_audit_row(h: &Harness) {
         .write_files(&h.admin, THEME, 0, &[write(CSS, "b {}")])
         .await;
     assert!(matches!(stale, Err(StoredThemeError::Conflict(_))));
-    h.gate.problems.lock().push(Problem {
-        check: "render".into(),
-        path: Some("base.html".into()),
-        line: None,
-        message: "broken".into(),
-        severity: Severity::Error,
-    });
-    let blocked = h.themes.publish(&h.admin, THEME, draft.version, "m").await;
-    assert!(matches!(
-        blocked,
-        Err(StoredThemeError::InvalidInput { .. })
-    ));
+    assert_eq!(
+        trail(h).await.len(),
+        before,
+        "a refused write writes no row"
+    );
+    let draft = h
+        .themes
+        .write_files(
+            &h.admin,
+            THEME,
+            draft.version,
+            &[write("base.html", "{% if %}")],
+        )
+        .await
+        .unwrap();
+    let before = trail(h).await.len();
+    let blocked = h
+        .themes
+        .publish(&h.admin, THEME, draft.version, "m", &h.site)
+        .await;
+    assert!(matches!(blocked, Err(StoredThemeError::Rejected { .. })));
     assert_eq!(trail(h).await.len(), before);
 }
 

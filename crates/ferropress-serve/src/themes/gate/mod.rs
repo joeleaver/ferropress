@@ -44,7 +44,7 @@ mod report;
 #[cfg(test)]
 mod tests;
 
-pub use self::limits::{MAX_TEXT_FILE_BYTES, STORED_ASSET_TYPES, check_file};
+pub use self::limits::{MAX_TEXT_FILE_BYTES, STORED_ASSET_TYPES, check_asset_totals, check_file};
 pub use self::report::{GateReport, Issue, SampledPage, Severity, Step, StepReport, StepStatus};
 
 /// What the gate validates: the draft, and the tree it would replace.

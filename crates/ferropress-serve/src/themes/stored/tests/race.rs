@@ -57,8 +57,8 @@ pub(super) async fn two_publishes_racing_get_r37_and_a_conflict(h: &Harness) {
         .unwrap();
     let (ada, bot) = (h.admin.clone(), h.agent.clone());
     let (a, b) = tokio::join!(
-        h.themes.publish(&ada, THEME, draft.version, "a"),
-        h.themes.publish(&bot, THEME, draft.version, "b"),
+        h.themes.publish(&ada, THEME, draft.version, "a", &h.site),
+        h.themes.publish(&bot, THEME, draft.version, "b", &h.site),
     );
     let (won, lost) = match (a, b) {
         (Ok(won), Err(lost)) | (Err(lost), Ok(won)) => (won, lost),
@@ -81,7 +81,7 @@ pub(super) async fn two_publishes_racing_get_r37_and_a_conflict(h: &Harness) {
     let deploy = RevisionMeta::system(Source::Deploy, "base-1", "deploy");
     let (ada, no_bytes) = (h.admin.clone(), BTreeMap::new());
     let (publish, commit) = tokio::join!(
-        h.themes.publish(&ada, THEME, draft.version, "b"),
+        h.themes.publish(&ada, THEME, draft.version, "b", &h.site),
         h.themes.commit_revision(
             &state,
             r1.tree,
