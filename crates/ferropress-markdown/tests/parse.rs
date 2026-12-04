@@ -250,3 +250,20 @@ fn not_enabled_extensions_stay_text() {
         tree(vec![p("$x$ H~2~O ^sup^ [[wiki]] # heading {#id}")])
     );
 }
+
+/// Regression: every text run used to rescan the whole stack of open emphasis, so
+/// `*a *a *a … x ***…` was quadratic (400 KB took 6.6 s in a release build). It is
+/// linear now; the bound is generous enough for a slow debug build.
+#[test]
+fn deeply_nested_emphasis_parses_in_linear_time() {
+    let n = 100_000;
+    let md = format!("{}x{}", "*a ".repeat(n), "*".repeat(n));
+    let started = std::time::Instant::now();
+    let tree = markdown_to_tree(&md).expect("nested emphasis is valid Markdown");
+    let took = started.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(5),
+        "{n} nested emphases took {took:?}"
+    );
+    assert_eq!(tree.blocks.len(), 1);
+}

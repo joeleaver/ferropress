@@ -38,7 +38,73 @@ pub(super) enum Stop {
 /// An open inline container.
 enum Frame {
     Mark(Mark),
-    Link(String),
+    Link,
+}
+
+/// The inline containers open at the walk's position. Besides the stack (to know
+/// what each end tag closes) it keeps a count per mark and the open links' targets,
+/// so a text run reads its marks and href in constant time. Rescanning the stack
+/// per run instead made `*a *a *a … x***…` quadratic: 2 MiB of it took minutes.
+#[derive(Default)]
+struct Open {
+    frames: Vec<Frame>,
+    /// How many frames of each mark are open, indexed by [`mark_slot`].
+    counts: [usize; 3],
+    /// The open links' targets, innermost last.
+    links: Vec<String>,
+}
+
+impl Open {
+    fn push_mark(&mut self, mark: Mark) {
+        self.counts[mark_slot(mark)] += 1;
+        self.frames.push(Frame::Mark(mark));
+    }
+
+    fn push_link(&mut self, href: String) {
+        self.links.push(href);
+        self.frames.push(Frame::Link);
+    }
+
+    fn pop(&mut self) {
+        match self.frames.pop() {
+            Some(Frame::Mark(mark)) => self.counts[mark_slot(mark)] -= 1,
+            Some(Frame::Link) => {
+                self.links.pop();
+            }
+            None => {}
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    /// A run of `text` under the open containers (plus the code mark for a code span).
+    fn run(&self, text: &str, code: bool) -> Piece {
+        let mut found: Vec<Mark> = [Mark::Bold, Mark::Italic, Mark::Strike]
+            .into_iter()
+            .filter(|&mark| self.counts[mark_slot(mark)] > 0)
+            .collect();
+        if code {
+            found.push(Mark::Code);
+        }
+        Piece::Run(InlineRun {
+            text: text.to_owned(),
+            marks: marks::names(&found),
+            href: self.links.last().cloned(),
+        })
+    }
+}
+
+/// The slot of a mark an emphasis-like tag opens, in [`Open::counts`]. Code is a
+/// span, never an open container.
+fn mark_slot(mark: Mark) -> usize {
+    match mark {
+        Mark::Bold => 0,
+        Mark::Italic => 1,
+        Mark::Strike => 2,
+        Mark::Code => unreachable!("code is a span, not an open container"),
+    }
 }
 
 /// Whether `tag` opens inline content (rather than a block).
@@ -78,7 +144,7 @@ impl<'a> Cursor<'a> {
     /// Parse inline content up to `stop`.
     pub(super) fn inline(&mut self, stop: Stop) -> Result<Vec<Piece>, MarkdownError> {
         let mut pieces = Vec::new();
-        let mut stack: Vec<Frame> = Vec::new();
+        let mut open = Open::default();
         loop {
             if let Stop::BeforeBlock = stop {
                 match self.peek() {
@@ -91,13 +157,13 @@ impl<'a> Cursor<'a> {
                 break;
             };
             match event {
-                Event::Text(text) => pieces.push(run(&text, &stack, false)),
-                Event::Code(text) => pieces.push(run(&text, &stack, true)),
-                Event::SoftBreak => pieces.push(run(" ", &stack, false)),
-                Event::HardBreak => pieces.push(run("\n", &stack, false)),
-                Event::Start(Tag::Emphasis) => stack.push(Frame::Mark(Mark::Italic)),
-                Event::Start(Tag::Strong) => stack.push(Frame::Mark(Mark::Bold)),
-                Event::Start(Tag::Strikethrough) => stack.push(Frame::Mark(Mark::Strike)),
+                Event::Text(text) => pieces.push(open.run(&text, false)),
+                Event::Code(text) => pieces.push(open.run(&text, true)),
+                Event::SoftBreak => pieces.push(open.run(" ", false)),
+                Event::HardBreak => pieces.push(open.run("\n", false)),
+                Event::Start(Tag::Emphasis) => open.push_mark(Mark::Italic),
+                Event::Start(Tag::Strong) => open.push_mark(Mark::Bold),
+                Event::Start(Tag::Strikethrough) => open.push_mark(Mark::Strike),
                 Event::Start(Tag::Link {
                     link_type,
                     dest_url,
@@ -117,17 +183,15 @@ impl<'a> Cursor<'a> {
                         LinkType::Email => format!("mailto:{dest_url}"),
                         _ => dest_url.into_string(),
                     };
-                    stack.push(Frame::Link(href));
+                    open.push_link(href);
                 }
                 Event::End(
                     TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link,
-                ) => {
-                    stack.pop();
-                }
+                ) => open.pop(),
                 Event::Start(Tag::Image {
                     dest_url, title, ..
                 }) => {
-                    if !stack.is_empty() {
+                    if !open.is_empty() {
                         return Err(self.error(
                             &range,
                             "an image can't be inside a link or emphasis; put the image in a \
@@ -188,27 +252,4 @@ impl<'a> Cursor<'a> {
         }
         Ok(alt)
     }
-}
-
-/// A run of `text` under the open frames (plus the code mark for a code span).
-fn run(text: &str, stack: &[Frame], code: bool) -> Piece {
-    let mut found: Vec<Mark> = stack
-        .iter()
-        .filter_map(|frame| match frame {
-            Frame::Mark(mark) => Some(*mark),
-            Frame::Link(_) => None,
-        })
-        .collect();
-    if code {
-        found.push(Mark::Code);
-    }
-    let href = stack.iter().rev().find_map(|frame| match frame {
-        Frame::Link(href) => Some(href.clone()),
-        Frame::Mark(_) => None,
-    });
-    Piece::Run(InlineRun {
-        text: text.to_owned(),
-        marks: marks::names(&found),
-        href,
-    })
 }
