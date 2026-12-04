@@ -87,6 +87,7 @@ ferropress-cert-acme       = { path = "crates/ferropress-cert-acme" }
 ferropress-plugin-host     = { path = "crates/ferropress-plugin-host" }
 ferropress-serve           = { path = "crates/ferropress-serve" }
 ferropress-http            = { path = "crates/ferropress-http" }
+ferropress-markdown        = { path = "crates/ferropress-markdown" }
 # NB: ferropress-islands, ferropress-admin, and ferropress-editor-bridge are NOT
 # listed here — they are excluded from the workspace (see [workspace].exclude) and
 # declare their deps directly, pinning rinch by git rev.
@@ -147,6 +148,11 @@ ammonia = "4"
 # Percent-decoding of redirect paths (ferropress-core's `redirects`): a request path
 # arrives encoded (`/caf%C3%A9`) while paths are stored decoded, as slugs are.
 percent-encoding = "2"
+# CommonMark parser behind `ferropress-markdown` (Markdown <-> BlockTree, the
+# authoring format MCP agents read and write). No default features: neither its
+# `html` renderer nor its `getopts` CLI is used; Ferropress renders HTML through
+# `ferropress-render` only.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 # --- Media -------------------------------------------------------------------
 # Header-only image sniffing: validates an upload really is a known image and
