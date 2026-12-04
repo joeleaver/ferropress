@@ -28,8 +28,11 @@
 #     table and its own Cargo.lock);
 #   * a host workspace member, listed in `exclude` below. Cargo looks for a crate's
 #     workspace in the nearest enclosing manifest with a `[workspace]` table that
-#     does not exclude it, so a host crate missing from this list would resolve
-#     THIS workspace and every host build would fail. Add new host crates here.
+#     does not exclude it. Builds from the repo root are unaffected, but cargo run
+#     on a host crate missing from this list (`--manifest-path` to it, or from
+#     its dir, as rust-analyzer and `cargo test` in the crate do) would resolve
+#     THIS workspace and fail. Add new host crates here; the xtask nested-workspace
+#     guard test fails until you do.
 #
 # Build with `cargo xtask build-admin`; lint and test the members with
 # `cargo clippy --manifest-path crates/Cargo.toml --workspace` and

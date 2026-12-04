@@ -126,5 +126,32 @@ fn excluded_crates_resolve_their_own_workspace_when_nested() -> Result<()> {
     assert_eq!(canon(&meta.workspace_root), canon(&nested.join("crates")));
     let meta = cargo_meta::read(&nested.join("Cargo.toml"))?;
     assert_eq!(canon(&meta.workspace_root), canon(&nested));
+
+    // Every host workspace member resolves the host workspace from its OWN
+    // manifest too. A host crate under `crates/` sits inside the admin wasm
+    // workspace's root, so unless `crates/Cargo.toml` excludes it, cargo run on its
+    // manifest or in its dir resolves THAT workspace and fails (builds from the
+    // repo root still work, which is why nothing else would notice).
+    assert!(
+        meta.packages.len() >= 10,
+        "expected the host workspace's members, got {} packages",
+        meta.packages.len()
+    );
+    for package in &meta.packages {
+        let resolved = cargo_meta::read(&package.manifest_path).with_context(|| {
+            format!(
+                "host workspace member {} must resolve from its own manifest; is it \
+                 missing from the `exclude` list in {ADMIN_WORKSPACE}?",
+                package.name
+            )
+        })?;
+        assert_eq!(
+            canon(&resolved.workspace_root),
+            canon(&nested),
+            "host workspace member {} resolved the wrong workspace root; add it to the \
+             `exclude` list in {ADMIN_WORKSPACE}",
+            package.name
+        );
+    }
     Ok(())
 }

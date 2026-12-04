@@ -23,6 +23,9 @@ pub struct Metadata {
 pub struct Package {
     pub name: String,
     pub version: String,
+    /// Read by the nested-checkout guard test only.
+    #[cfg(test)]
+    pub manifest_path: PathBuf,
 }
 
 /// Run `cargo metadata --format-version 1 --no-deps` on `manifest`. Offline and
