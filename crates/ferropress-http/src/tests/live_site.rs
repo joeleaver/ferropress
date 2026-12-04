@@ -27,7 +27,7 @@ const PASSWORD: &str = "correct horse battery staple";
 
 /// A running site: the store (to seed or inspect rows), the state the router serves, and
 /// the regen task, stopped when the site is dropped.
-pub(super) struct LiveSite {
+pub(crate) struct LiveSite {
     pub store: Arc<dyn RhypeStore>,
     pub state: AppState,
     regen: tokio::task::JoinHandle<()>,
@@ -43,7 +43,7 @@ impl Drop for LiveSite {
 /// `ferropress-server` wires one: seed every live handle from the store, share each with both
 /// the regen loop and the read path, await `start_regen` (so nothing is served before the
 /// state is current), then spawn `run_regen`. Seed content through the returned site's store.
-pub(super) async fn boot_live(dir: &Path) -> LiveSite {
+pub(crate) async fn boot_live(dir: &Path) -> LiveSite {
     let store: Arc<dyn RhypeStore> =
         Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     boot_live_over(dir, store).await

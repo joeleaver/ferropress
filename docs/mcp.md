@@ -87,10 +87,12 @@ tells you the zone). Publishing with a future date schedules the item.
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
 | Settings | `get_settings`, `update_settings` |
+| Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
-block-tree JSON, the same limit the admin editor has. Refusals come back as tool errors the agent can read:
+block-tree JSON, the same limit the admin editor has. `update_widget` needs the
+widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
 
 ## Parity with the admin
@@ -98,8 +100,7 @@ block-tree JSON, the same limit the admin editor has. Refusals come back as tool
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), widgets
-(`mcp-widgets`), a theme's own settings (`mcp-appearance`), comment moderation
+Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), a theme's own settings (`mcp-appearance`), comment moderation
 (`mcp-comments`), users and your profile (`mcp-users`), redirects (`mcp-redirects`), plugin
 settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
 site settings, which MCP already covers.

@@ -129,6 +129,7 @@ async fn tools_list_offers_every_tool_with_an_input_schema() {
         "create_page",
         "upload_media",
         "get_settings",
+        "list_widgets",
     ] {
         assert!(
             names.contains(&expected),
