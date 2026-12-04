@@ -7,6 +7,11 @@
 //! is meant to be one. Ferropress has several lockfiles (the host workspace and the
 //! excluded wasm crates), so this checks what they actually lock: every rinch
 //! package in every tracked `Cargo.lock` must come from one commit.
+//!
+//! rinch-ce (`github.com/joeleaver/rinch-ce`, the admin's code editor) is a
+//! separate upstream whose crates are named `rinch-code-editor*`. They are not
+//! rinch packages: rinch-ce pins rinch by rev, and the rinch it brings is locked
+//! as packages of the rinch repo, which this checks like any other.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,7 +27,8 @@ pub const NOT_PINNED: &str = "not a git rev of the rinch repo";
 /// The rinch commits a `Cargo.lock` locks, each with a package that uses it. A
 /// package from the rinch repo is recognised by its source, whatever the URL's
 /// spelling (https or ssh, with or without `.git` or a trailing `/`); a package
-/// named `rinch` or `rinch-*` from anywhere else is recorded under [`NOT_PINNED`].
+/// from the rinch-ce repo is skipped; a package named `rinch` or `rinch-*` from
+/// anywhere else is recorded under [`NOT_PINNED`].
 pub fn locked_commits(lock: &str) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
     for package in lock.split("[[package]]").skip(1) {
@@ -35,6 +41,9 @@ pub fn locked_commits(lock: &str) -> BTreeMap<String, String> {
         };
         let Some(name) = field("name") else { continue };
         let source = field("source");
+        if source.is_some_and(|s| from_repo(s, "rinch-ce")) {
+            continue;
+        }
         let commit = source
             .filter(|s| from_rinch_repo(s))
             .and_then(|s| s.rsplit_once('#').map(|(_, commit)| commit));
@@ -52,13 +61,19 @@ pub fn locked_commits(lock: &str) -> BTreeMap<String, String> {
 
 /// Whether a lockfile `source` is a git checkout of the rinch repo.
 fn from_rinch_repo(source: &str) -> bool {
+    from_repo(source, "rinch")
+}
+
+/// Whether a lockfile `source` is a git checkout of `github.com/joeleaver/<repo>`.
+fn from_repo(source: &str, repo: &str) -> bool {
     let Some(url) = source.strip_prefix("git+") else {
         return false;
     };
     let path = url.split(['?', '#']).next().unwrap_or_default();
     let path = path.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
-    path.ends_with("github.com/joeleaver/rinch") || path.ends_with("github.com:joeleaver/rinch")
+    path.ends_with(&format!("github.com/joeleaver/{repo}"))
+        || path.ends_with(&format!("github.com:joeleaver/{repo}"))
 }
 
 /// Where the locks disagree: empty when every lock holds at most one rinch commit and
@@ -166,6 +181,34 @@ mod tests {
     fn other_git_sources_are_not_rinch() {
         let other = "[[package]]\nname = \"taffy\"\nsource = \"git+https://github.com/joeleaver/rinch-taffy?rev=c#c\"\n";
         assert!(locked_commits(other).is_empty());
+    }
+
+    #[test]
+    fn rinch_ce_crates_are_not_rinch_but_the_rinch_they_bring_is() {
+        // rinch-ce's crates share the `rinch-` prefix; the rinch they depend on is
+        // locked as packages of the rinch repo, and two revs of it still fail.
+        let ce = "source = \"git+https://github.com/joeleaver/rinch-ce?rev=e#e\"";
+        let text = format!(
+            "[[package]]\nname = \"rinch-code-editor\"\n{ce}\n\
+             [[package]]\nname = \"rinch-code-editor-model\"\n{ce}\n{}",
+            lock(&[("rinch", "aaa")])
+        );
+        let found = locked_commits(&text);
+        assert_eq!(found.keys().collect::<Vec<_>>(), ["aaa"]);
+
+        let two = format!("{text}{}", lock(&[("rinch-core", "bbb")]));
+        let mut locks = BTreeMap::new();
+        locks.insert("crates/Cargo.lock".into(), locked_commits(&two));
+        assert_eq!(disagreements(&locks).len(), 2);
+    }
+
+    #[test]
+    fn a_rinch_ce_crate_not_from_git_fails() {
+        // A path dependency on rinch-ce is no more allowed than one on rinch.
+        let path = "[[package]]\nname = \"rinch-code-editor\"\nversion = \"0.1.0\"\n";
+        let mut locks = BTreeMap::new();
+        locks.insert("crates/Cargo.lock".into(), locked_commits(path));
+        assert!(disagreements(&locks)[0].contains(NOT_PINNED));
     }
 
     #[test]
