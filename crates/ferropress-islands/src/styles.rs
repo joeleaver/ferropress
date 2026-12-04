@@ -103,7 +103,13 @@ pub const ISLAND_CSS: &str = r#"
   background: var(--fp-accent, transparent); color: var(--fp-on-accent, inherit);
   border: 1px solid var(--fp-accent, currentColor); border-radius: var(--fp-radius, 8px); padding: 8px 16px;
 }
-.fp-btn:hover { background: var(--fp-accent-hover, color-mix(in srgb, var(--fp-accent, currentColor) 85%, transparent)); color: var(--fp-on-accent-hover, var(--fp-on-accent, inherit)); }
+/* Hover: the accent at 85%, or, on a theme that sets no accent (the label
+   then stays the text colour), a light tint of the text colour, never a fill
+   the label can't be read on. */
+.fp-btn:hover {
+  background: var(--fp-accent-hover, color-mix(in srgb, var(--fp-accent, color-mix(in srgb, currentColor 10%, transparent)) 85%, transparent));
+  color: var(--fp-on-accent-hover, var(--fp-on-accent, inherit));
+}
 .fp-btn[disabled] { opacity: 0.6; cursor: default; }
 .fp-confirm { margin-top: 28px; padding: 14px 16px; border-radius: var(--fp-radius, 8px); background: var(--fp-surface-2, color-mix(in srgb, currentColor 6%, transparent)); border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
 .fp-confirm strong { display: block; }

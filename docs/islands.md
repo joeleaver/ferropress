@@ -44,7 +44,8 @@ The islands take their look from your theme:
 - The heading is an `h2`, so your `h2` rules apply, with the island's size and
   margin on top (class `fp-h2`).
 - Inputs have a transparent background and inherit your text colour. The submit
-  and search buttons are outlined in the text colour.
+  and search buttons are outlined in the text colour, and on hover take a light
+  tint of it, so the label stays readable.
 
 ## Theming the islands
 
@@ -60,7 +61,7 @@ it, or on `:root`. Every one is optional.
 | `--fp-surface-2`     | the "awaiting moderation" box background    | text colour at 6%                     |
 | `--fp-accent`        | button fill and border, input focus ring    | none: outlined button, text-coloured focus ring |
 | `--fp-on-accent`     | button text                                 | the inherited colour                  |
-| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` at 85%                  |
+| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` at 85%; with no accent, the text colour at 8.5% |
 | `--fp-on-accent-hover` | button text on hover                      | `--fp-on-accent`                      |
 | `--fp-danger`        | error messages                              | `#d1453b`                             |
 | `--fp-radius`        | input, button and box corner radius         | `8px`                                 |
