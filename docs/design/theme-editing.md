@@ -292,7 +292,8 @@ before rebasing, the next instance on N does it:
    merge and what it holds are computed when read, from the live tree and the recorded bases, so
    they can never go stale. After **every** publish or revert while a rebase is pending (except
    an exact revert that makes another base newest, which clears it, section 11.4), the
-   rebase is tried again from the new live tree; if step 3 now applies, it does, and the pending
+   rebase is tried again from the new live tree; a publish or revert whose result already sits
+   on `onto` clears it in its own transaction; if step 3 now applies, it does, and the pending
    rebase clears. The admin shows a banner,
    `list_themes` reports it, and the server logs a warning naming the files. To resolve it,
    someone brings the pending rebase into the draft (`rebase_theme`): with no draft, the draft
