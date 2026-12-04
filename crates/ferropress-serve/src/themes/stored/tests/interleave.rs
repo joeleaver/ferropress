@@ -20,16 +20,19 @@ pub(super) async fn a_publish_whose_state_moved_before_commit_is_refused(h: &Har
         .unwrap();
     let ada = h.admin.clone();
     let mut held = h.interposer.hold_next_transaction();
-    let (published, ()) = tokio::join!(h.themes.publish(&ada, THEME, draft.version, "m"), async {
-        held.reached().await;
-        // The theme is deleted while the publish is in flight.
-        h.patch_state(
-            THEME,
-            FieldMap::from([("deleted_at".to_owned(), Value::DateTime(5))]),
-        )
-        .await;
-        held.resume();
-    });
+    let (published, ()) = tokio::join!(
+        h.themes.publish(&ada, THEME, draft.version, "m", &h.site),
+        async {
+            held.reached().await;
+            // The theme is deleted while the publish is in flight.
+            h.patch_state(
+                THEME,
+                FieldMap::from([("deleted_at".to_owned(), Value::DateTime(5))]),
+            )
+            .await;
+            held.resume();
+        }
+    );
     assert!(is_conflict(&published), "{published:?}");
     let state = h.state(THEME).await;
     assert_eq!((state.head, state.live, state.deleted_at), (1, 1, Some(5)));
@@ -50,14 +53,17 @@ pub(super) async fn a_publish_whose_draft_moved_before_commit_is_refused(h: &Har
     let ada = h.admin.clone();
     let direct = h.direct();
     let mut held = h.interposer.hold_next_transaction();
-    let (published, ()) = tokio::join!(h.themes.publish(&ada, THEME, draft.version, "m"), async {
-        held.reached().await;
-        direct
-            .write_files(&h.admin, THEME, draft.version, &[write(CSS, "b {}")])
-            .await
-            .unwrap();
-        held.resume();
-    });
+    let (published, ()) = tokio::join!(
+        h.themes.publish(&ada, THEME, draft.version, "m", &h.site),
+        async {
+            held.reached().await;
+            direct
+                .write_files(&h.admin, THEME, draft.version, &[write(CSS, "b {}")])
+                .await
+                .unwrap();
+            held.resume();
+        }
+    );
     assert!(is_conflict(&published), "{published:?}");
     assert_eq!(
         h.state(THEME).await.head,
@@ -162,7 +168,7 @@ pub(super) async fn taking_over_an_opened_row_that_was_brought_up_to_date_reread
         // fails on its own change: the row is still at version 0, with a new tree.
         h.deploy_new_toml(&direct).await;
         let missing = [FileChange::Delete {
-            path: "home.html".into(),
+            path: "assets/css/absent.css".into(),
         }];
         assert!(
             direct

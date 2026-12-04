@@ -45,7 +45,11 @@ impl StoredThemes {
                 }
             }
         }
-        let at = if draft_version == 0 { At::Live } else { At::Draft };
+        let at = if draft_version == 0 {
+            At::Live
+        } else {
+            At::Draft
+        };
         let base_hash = self.base_hash_at(theme_id, at).await?;
         if base_hash.is_empty() {
             return Err(StoredThemeError::invalid(format!(
@@ -80,7 +84,10 @@ impl StoredThemes {
                 }
             }
             check_tree(&draft.tree)?;
-            Ok(vec![(ThemeAction::Reset, draft.tree.changes_from(&before).paths())])
+            Ok(vec![(
+                ThemeAction::Reset,
+                draft.tree.changes_from(&before).paths(),
+            )])
         };
         self.edit_draft(
             editor,

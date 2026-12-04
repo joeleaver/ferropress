@@ -132,7 +132,9 @@ impl StoredThemes {
             At::Draft => self
                 .draft(theme_id)
                 .await?
-                .ok_or_else(|| StoredThemeError::NotFound(format!("theme {theme_id} has no draft")))?
+                .ok_or_else(|| {
+                    StoredThemeError::NotFound(format!("theme {theme_id} has no draft"))
+                })?
                 .publish_base()
                 .to_owned(),
             At::Live => {
@@ -181,10 +183,12 @@ fn file_diff_body(
     old_bytes: Option<&[u8]>,
     new_bytes: Option<&[u8]>,
 ) -> FileDiffBody {
-    let text = |b: Option<&[u8]>| match b {
-        None => Some(""),
-        Some(b) => std::str::from_utf8(b).ok(),
-    };
+    fn text(bytes: Option<&[u8]>) -> Option<&str> {
+        match bytes {
+            None => Some(""),
+            Some(b) => std::str::from_utf8(b).ok(),
+        }
+    }
     match (text(old_bytes), text(new_bytes)) {
         (Some(o), Some(n)) => FileDiffBody::Patch(unified_patch(
             path,
@@ -260,7 +264,13 @@ mod tests {
     fn a_non_utf8_side_is_binary() {
         let old = TreeEntry::of(b"text");
         let new = TreeEntry::of(&[0xff, 0x00]);
-        let body = file_diff_body("logo.png", Some(&old), Some(&new), Some(b"text"), Some(&[0xff, 0x00]));
+        let body = file_diff_body(
+            "logo.png",
+            Some(&old),
+            Some(&new),
+            Some(b"text"),
+            Some(&[0xff, 0x00]),
+        );
         assert_eq!(
             body,
             FileDiffBody::Binary {

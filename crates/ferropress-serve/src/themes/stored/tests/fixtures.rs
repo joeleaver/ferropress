@@ -1,5 +1,6 @@
-//! The test harness: a store, a blob store that counts its writes, a scripted gate, and a
-//! small theme.
+//! The test harness: a store, a blob store that counts its writes, the site the validation
+//! gate renders, and a real theme (the bundled example, `examples/themes/minimal`), so every
+//! publish runs the real gate.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,14 +15,13 @@ use ferropress_core::role::Role;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::value::ObjectId;
+use ferropress_render::NoCustomBlocks;
 use ferropress_store_embedded::EmbeddedStore;
-use parking_lot::Mutex;
 
-use super::super::{
-    GateInput, GateReport, NewLineage, Origin, Problem, Result, RevisionMeta, Severity, Source,
-    StoredThemes, ThemeState, ValidationGate,
-};
+use super::super::{NewLineage, Origin, RevisionMeta, Source, StoredThemes, ThemeState};
 use crate::themes::files::ThemeFiles;
+use crate::themes::gate::GateSite;
+use crate::{AuthorDirectory, ChromeSnapshot, Features, MenuSet, WidgetBoard};
 
 pub(crate) const THEME: &str = "bold";
 pub(crate) const CSS: &str = "assets/css/site.css";
@@ -29,12 +29,13 @@ pub(crate) const LOGO: &str = "assets/img/logo.png";
 /// Bytes that are not UTF-8, as a real PNG's are.
 pub(crate) const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00];
 
-/// A store, counting blobs, a scripted gate, and the service over them.
+/// A store, counting blobs, the gate's site, and the service over them.
 pub(crate) struct Harness {
     pub themes: StoredThemes,
     pub store: Arc<dyn RhypeStore>,
     pub blobs: Arc<CountingBlobs>,
-    pub gate: Arc<ScriptedGate>,
+    /// The site every publish's gate run renders: the harness's own (empty) site.
+    pub site: GateSite,
     /// The store under [`Harness::themes`], able to hold its next transaction.
     pub interposer: Arc<super::interpose::Interposer>,
     /// Ada, an Administrator, in the admin (her session).
@@ -67,14 +68,14 @@ impl Harness {
             inner: LocalFsBlobStore::new(dir.path().join("blobs")),
             puts: AtomicUsize::new(0),
         });
-        let gate = Arc::new(ScriptedGate::default());
+        let site = gate_site(&store).await;
         let interposer = Arc::new(super::interpose::Interposer::new(store.clone()));
         let (admin, agent) = editors(store.as_ref()).await;
         Self {
-            themes: StoredThemes::new(interposer.clone(), blobs.clone(), gate.clone()),
+            themes: StoredThemes::new(interposer.clone(), blobs.clone()),
             store,
             blobs,
-            gate,
+            site,
             interposer,
             admin,
             agent,
@@ -87,7 +88,7 @@ impl Harness {
     /// A second service over the same store and blobs that bypasses [`Self::interposer`]:
     /// the competing writer while the harness's own commit is held.
     pub(crate) fn direct(&self) -> StoredThemes {
-        StoredThemes::new(self.store.clone(), self.blobs.clone(), self.gate.clone())
+        StoredThemes::new(self.store.clone(), self.blobs.clone())
     }
 
     /// Start `theme`'s lineage from [`theme_files`] as a file theme on base `"base-1"`.
@@ -124,28 +125,73 @@ pub(crate) fn lineage(theme: &str) -> NewLineage {
     }
 }
 
-/// A small theme tree: a manifest, two templates, a stylesheet, a copy of it (the same
-/// bytes at two paths), and a binary logo.
+/// The stylesheet every fixture theme starts with, at [`CSS`] and again at `copy.css` (the
+/// same bytes at two paths).
+pub(crate) const START_CSS: &[u8] = b"body { color: black; }\n";
+
+/// A real theme, so publishes pass the real gate: the bundled example theme with its id set
+/// to `theme`, its stylesheet set to [`START_CSS`] and copied to `assets/css/copy.css`, and
+/// a binary logo at [`LOGO`].
 pub(crate) fn theme_files(theme: &str) -> ThemeFiles {
-    let css = b"body { color: black; }\n".to_vec();
-    ThemeFiles::new(BTreeMap::from([
-        (
-            "theme.toml".to_owned(),
-            format!("id = \"{theme}\"\nname = \"Bold\"\n").into_bytes(),
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal");
+    let mut files = ThemeFiles::read_dir(&dir)
+        .expect("read the example theme")
+        .into_map();
+    let manifest = String::from_utf8(files["theme.toml"].clone()).expect("a UTF-8 manifest");
+    assert!(
+        manifest.contains("id = \"minimal\"\n"),
+        "the example theme's id line moved"
+    );
+    let manifest = manifest.replacen("id = \"minimal\"\n", &format!("id = \"{theme}\"\n"), 1);
+    files.insert("theme.toml".to_owned(), manifest.into_bytes());
+    files.insert(CSS.to_owned(), START_CSS.to_vec());
+    files.insert("assets/css/copy.css".to_owned(), START_CSS.to_vec());
+    files.insert(LOGO.to_owned(), PNG.to_vec());
+    ThemeFiles::new(files).expect("a valid tree")
+}
+
+/// The file theme `theme`'s `path` with a harmless edit (a template comment): a change the
+/// gate passes.
+pub(crate) fn edited(theme: &str, path: &str, n: u32) -> String {
+    let original = theme_files(theme)
+        .get(path)
+        .expect("the theme has the file")
+        .to_vec();
+    format!(
+        "{}{{# edit {n} #}}\n",
+        String::from_utf8(original).expect("a UTF-8 template")
+    )
+}
+
+/// The gate's view of the harness's site: its store (read only), no plugin blocks, and the
+/// chrome and theme options the store holds.
+async fn gate_site(store: &Arc<dyn RhypeStore>) -> GateSite {
+    let chrome = ChromeSnapshot {
+        settings: Arc::new(
+            crate::settings::load_site_settings(store)
+                .await
+                .expect("settings"),
         ),
-        (
-            "base.html".to_owned(),
-            b"<html>{% block body %}{% endblock %}</html>\n".to_vec(),
+        authors: Arc::new(AuthorDirectory::default()),
+        menus: Arc::new(MenuSet::default()),
+        index: Arc::new(
+            crate::load_content_index(store)
+                .await
+                .expect("content index"),
         ),
-        (
-            "single.html".to_owned(),
-            b"{% extends \"base.html\" %}\n".to_vec(),
-        ),
-        (CSS.to_owned(), css.clone()),
-        ("assets/css/copy.css".to_owned(), css),
-        (LOGO.to_owned(), PNG.to_vec()),
-    ]))
-    .expect("a valid tree")
+        taxonomies: Arc::new(crate::load_taxonomies(store).await.expect("taxonomies")),
+        widgets: Arc::new(WidgetBoard::default()),
+        features: Features::default(),
+    };
+    GateSite {
+        store: store.clone(),
+        custom: Arc::new(NoCustomBlocks),
+        chrome,
+        theme_values: crate::load_theme_values(store)
+            .await
+            .expect("theme options"),
+    }
 }
 
 /// The API token [`Harness::agent`] uses: its `ApiToken` row id and hint.
@@ -189,38 +235,6 @@ pub(crate) fn write(path: &str, text: &str) -> super::super::FileChange {
     super::super::FileChange::Write {
         path: path.to_owned(),
         content: text.as_bytes().to_vec(),
-    }
-}
-
-/// A gate double: it reports the problems a test sets, and remembers what it was given.
-#[derive(Default)]
-pub(crate) struct ScriptedGate {
-    pub problems: Mutex<Vec<Problem>>,
-    pub seen: Mutex<Vec<(ThemeFiles, ThemeFiles)>>,
-}
-
-impl ScriptedGate {
-    pub(crate) fn report(&self, check: &str, severity: Severity) {
-        self.problems.lock().push(Problem {
-            check: check.to_owned(),
-            path: Some("single.html".to_owned()),
-            line: Some(3),
-            message: format!("{check} failed"),
-            severity,
-        });
-    }
-}
-
-#[async_trait]
-impl ValidationGate for ScriptedGate {
-    async fn validate(&self, input: GateInput<'_>) -> Result<GateReport> {
-        self.seen
-            .lock()
-            .push((input.live.clone(), input.candidate.clone()));
-        Ok(GateReport {
-            problems: self.problems.lock().clone(),
-            pages_rendered: Vec::new(),
-        })
     }
 }
 
@@ -291,7 +305,13 @@ impl Harness {
             .await
             .expect("write the draft");
         self.themes
-            .publish(editor, THEME, draft.version, &format!("css: {css}"))
+            .publish(
+                editor,
+                THEME,
+                draft.version,
+                &format!("css: {css}"),
+                &self.site,
+            )
             .await
             .expect("publish")
             .revision
@@ -352,6 +372,27 @@ impl Harness {
         );
         self.store
             .update(&"ThemeState".into(), state.id, patch)
+            .await
+            .unwrap();
+    }
+
+    /// Record a file base `hash` for `theme` with the live revision's tree, as an instance
+    /// that booted with other folder bytes would have (section 3.3). Its bytes are the live
+    /// revision's, so no blob count changes.
+    pub(crate) async fn record_base(&self, theme: &str, hash: &str) {
+        let state = self.state(theme).await;
+        let live = self.themes.revision(theme, state.live).await.unwrap();
+        let base = super::super::ThemeBase {
+            id: ObjectId(0), // assigned by the store
+            tree_hash: hash.to_owned(),
+            theme_id: theme.to_owned(),
+            tree: live.tree,
+            first_seen: 0,
+            newest_since: None,
+            built_at: None,
+        };
+        self.store
+            .create(&super::super::BASE_TYPE.into(), base.fields())
             .await
             .unwrap();
     }

@@ -45,11 +45,13 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578
 # it MUST be the rev above, written as the full hash: Cargo unifies the two only
 # when the sources match exactly, else the editor brings a second rinch (and the
 # rinch-rev lint fails). Bump rinch here only to a rev some rinch-ce commit pins.
-# The grammars a theme needs: templates (HTML), stylesheets, scripts, JSON
+# The grammars a theme needs: templates (MiniJinja, its HTML highlighted too;
+# `lang-jinja` brings `lang-html`), stylesheets, scripts, JSON
 # (`json`, source maps) and `theme.toml`. They are C: a wasm32 build needs a clang
 # that targets wasm32 (and its llvm-ar), plus the grammar `[patch.crates-io]` in
 # `crates/Cargo.toml`.
-rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2", features = [
+rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "31fa5ce1a97653e44893d820534b0d5fb0857cac", features = [
+    "lang-jinja",
     "lang-html",
     "lang-css",
     "lang-javascript",
@@ -125,7 +127,7 @@ serde_json = "1"
 # The code editor's language registry, to test that every grammar the admin
 # names is compiled in. Same rinch-ce rev as `rinch-code-editor` above (a
 # different one would be a second copy, with its own registry).
-rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2", features = [
+rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "31fa5ce1a97653e44893d820534b0d5fb0857cac", features = [
     "tree-sitter",
 ] }
 

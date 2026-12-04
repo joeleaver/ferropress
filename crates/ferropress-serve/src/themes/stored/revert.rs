@@ -21,12 +21,12 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::StoredThemes;
 use super::blobs::load_tree;
 use super::error::{Result, StoredThemeError};
-use super::gate::{GateInput, GateOccasion};
 use super::merge::{FileConflict, three_way};
 use super::publish::Published;
 use super::records::{Draft, DraftRevert, RevertMode, Revision, Source, ThemeState};
 use super::revisions::{RevisionMeta, StateChange};
 use super::tree::Tree;
+use crate::themes::gate::{self, GateInput, GateSite};
 
 /// What a revert asks for (`revert_theme`'s arguments).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +47,11 @@ pub struct RevertRequest<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reverted {
     /// Published as the next live revision.
-    Published(Published),
+    Published(Box<Published>),
     /// Put into the draft, with the revert recorded on it: asked for with `into_draft`, or
     /// an `edits_only` revert whose rebase conflicted (`conflicts` lists those paths).
     IntoDraft {
-        draft: Draft,
+        draft: Box<Draft>,
         conflicts: Vec<FileConflict>,
     },
 }
@@ -68,12 +68,14 @@ struct Outcome {
 }
 
 impl StoredThemes {
-    /// Revert the theme to revision `request.to`, as `editor` (module docs).
+    /// Revert the theme to revision `request.to`, as `editor` (module docs). `site` is what
+    /// the validation gate renders, as for [`publish`](Self::publish).
     ///
     /// Refused with `invalid_input` when the revision's base is not the newest and no mode
     /// is given (the message names both bases and the revisions that moved it), when the
-    /// result is exactly the live revision on its base (nothing to revert), and when the
-    /// gate reports an error (bring it into the draft to fix it). Refused with `conflict`
+    /// result is exactly the live revision on its base (nothing to revert), and with
+    /// `rejected` (code `invalid_input`, the gate's report attached) when the gate fails
+    /// it (bring it into the draft to fix it). Refused with `conflict`
     /// when the theme moved while the revert committed, or, for `into_draft`, while a draft
     /// exists. A direct revert leaves an existing draft alone; that draft then waits for a
     /// rebase before it can publish, as after any other publish.
@@ -82,12 +84,15 @@ impl StoredThemes {
         editor: &ThemeEditor,
         theme_id: &str,
         request: RevertRequest<'_>,
+        site: &GateSite,
     ) -> Result<Reverted> {
         let state = self.writable_state(theme_id).await?;
         let target = self.revision(theme_id, request.to).await?;
         let outcome = self.revert_outcome(&state, &target, request.mode).await?;
         if request.into_draft || !outcome.conflicts.is_empty() {
-            return self.revert_into_draft(editor, &state, &target, outcome).await;
+            return self
+                .revert_into_draft(editor, &state, &target, outcome)
+                .await;
         }
 
         let live = self.revision(theme_id, state.live).await?;
@@ -97,28 +102,22 @@ impl StoredThemes {
                 target.number, live.number
             )));
         }
-        // Ferropress itself may have changed since r was published: validate it again.
-        let candidate = load_tree(self.blobs.as_ref(), &outcome.tree).await?;
-        let live_files = load_tree(self.blobs.as_ref(), &live.tree).await?;
-        let report = self
-            .gate
-            .validate(GateInput {
-                theme_id,
-                origin: state.origin,
-                live: &live_files,
-                candidate: &candidate,
-                occasion: GateOccasion::Revert,
-            })
-            .await?;
-        if report.has_errors() {
-            return Err(StoredThemeError::InvalidInput {
+        // Ferropress itself may have changed since r was published, and a deploy's
+        // revision never went through the gate: validate it as any publish is.
+        let input = GateInput {
+            theme_id: theme_id.to_owned(),
+            live: load_tree(self.blobs.as_ref(), &live.tree).await?,
+            draft: load_tree(self.blobs.as_ref(), &outcome.tree).await?,
+        };
+        let report = gate::validate(input, site).await;
+        if !report.passed() {
+            return Err(StoredThemeError::Rejected {
                 message: format!(
                     "reverting {theme_id} to r{} failed validation; bring the revert into the \
                      draft (into_draft) to fix it",
                     target.number
                 ),
-                field: None,
-                problems: report.problems,
+                report: Box::new(report),
             });
         }
 
@@ -144,10 +143,10 @@ impl StoredThemes {
                 &Default::default(),
             )
             .await?;
-        Ok(Reverted::Published(Published {
+        Ok(Reverted::Published(Box::new(Published {
             revision,
-            warnings: report.warnings(),
-        }))
+            report,
+        })))
     }
 
     /// The tree, base and mode reverting to `target` produces, from the theme as `state`
@@ -193,7 +192,11 @@ impl StoredThemes {
 
     /// The `invalid_input` for a revert across bases without a mode: it names *r*'s base,
     /// the newest base, and what moved it (section 11.4: the tool "never guesses").
-    async fn mode_required(&self, state: &ThemeState, target: &Revision) -> Result<StoredThemeError> {
+    async fn mode_required(
+        &self,
+        state: &ThemeState,
+        target: &Revision,
+    ) -> Result<StoredThemeError> {
         let after = self
             .list_revisions(
                 &state.theme_id,
@@ -210,7 +213,10 @@ impl StoredThemes {
             .filter(|w| w[0].base_hash != w[1].base_hash)
             .map(|w| w[0].number)
             .collect();
-        if after.last().is_some_and(|r| r.base_hash != target.base_hash) {
+        if after
+            .last()
+            .is_some_and(|r| r.base_hash != target.base_hash)
+        {
             movers.push(after.last().map_or(0, |r| r.number));
         }
         movers.sort_unstable();
@@ -256,7 +262,13 @@ impl StoredThemes {
             mode: outcome.mode,
         };
         let conflicts = (!outcome.conflicts.is_empty()).then(|| {
-            serde_json::Value::Array(outcome.conflicts.iter().map(FileConflict::to_json).collect())
+            serde_json::Value::Array(
+                outcome
+                    .conflicts
+                    .iter()
+                    .map(FileConflict::to_json)
+                    .collect(),
+            )
         });
         let edit = |now: &ThemeState, draft: &mut Draft| {
             if now.newest_base != newest_seen {
@@ -290,7 +302,7 @@ impl StoredThemes {
             )
             .await?;
         Ok(Reverted::IntoDraft {
-            draft,
+            draft: Box::new(draft),
             conflicts: outcome.conflicts,
         })
     }

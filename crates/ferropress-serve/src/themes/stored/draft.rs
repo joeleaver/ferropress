@@ -12,7 +12,8 @@ use ferropress_core::value::ObjectId;
 use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
-use super::limits::{check_path, check_text_file, check_tree, check_write_count};
+use super::limits::{check_path, check_tree, check_write_count, check_written_file};
+use super::merge::{conflicts_from_json, conflicts_to_json};
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::tree::{Tree, TreeEntry, sha256_hex};
 use super::{StoredThemes, now_ms};
@@ -43,7 +44,9 @@ impl StoredThemes {
     /// current one, or the write is refused with `conflict`. Returns the draft as written,
     /// with its new version.
     ///
-    /// Every file is checked against the limits (section 4.5) before anything is written.
+    /// Every file is checked against the limits (section 4.5, the gate's
+    /// [`check_file`](crate::themes::gate::check_file)) before anything is written, and the
+    /// write is refused with every file's problems listed.
     /// The write's `ThemeChange` audit rows (one for the files written, one for those
     /// deleted) commit with it. The bytes are stored after the draft's commit (section
     /// 11.8). If storing them fails, the draft has already moved to its new version: re-read
@@ -58,6 +61,7 @@ impl StoredThemes {
         check_write_count(changes.len())?;
         let mut seen = BTreeSet::new();
         let mut bytes = BTreeMap::new();
+        let mut problems = Vec::new();
         for change in changes {
             let path = change.path();
             if !seen.insert(path) {
@@ -68,19 +72,42 @@ impl StoredThemes {
             }
             match change {
                 FileChange::Write { content, .. } => {
-                    check_text_file(path, content)?;
+                    problems.extend(check_written_file(path, content));
                     bytes.insert(sha256_hex(content), content.clone());
                 }
                 FileChange::Delete { .. } => check_path(path)?,
             }
         }
+        if !problems.is_empty() {
+            let mut paths: Vec<&str> = problems.iter().filter_map(|p| p.path.as_deref()).collect();
+            // Each file's issues come out together, and no path is written twice (refused
+            // above), so removing neighbouring repeats leaves each path once.
+            paths.dedup();
+            return Err(StoredThemeError::InvalidInput {
+                message: format!("{} cannot be stored as written", paths.join(", ")),
+                field: (paths.len() == 1).then(|| paths[0].to_owned()),
+                problems,
+            });
+        }
         let edit = |_: &ThemeState, draft: &mut Draft| {
             apply(&mut draft.tree, changes)?;
             check_tree(&draft.tree)?;
+            // Writing or deleting a conflicted file resolves it with the content written
+            // (section 3.4, step 4: "keep ours, take theirs, or edit").
+            let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
+            conflicts.retain(|c| !seen.contains(c.path.as_str()));
+            draft.conflicts = conflicts_to_json(&conflicts);
             Ok(audit_changes(changes))
         };
-        self.edit_draft(editor, theme_id, draft_version, "write the draft", &bytes, edit)
-            .await
+        self.edit_draft(
+            editor,
+            theme_id,
+            draft_version,
+            "write the draft",
+            &bytes,
+            edit,
+        )
+        .await
     }
 
     /// Change the theme's draft as `editor`, in one transaction guarded on its version:
@@ -207,7 +234,7 @@ impl StoredThemes {
     /// Open the theme's draft row, at version 0 with the live tree, in a transaction of
     /// its own (see [`Draft`]): the first write then names the row in its audit record.
     /// Whoever opens it, the caller re-reads and writes to it.
-    async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
+    pub(super) async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
         let opened = self.fresh_draft(state).await?;
         let mut plan = Plan::new();
         plan.create(Role::Draft, DRAFT_TYPE, opened.fields());

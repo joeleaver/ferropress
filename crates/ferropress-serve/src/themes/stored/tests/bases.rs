@@ -7,14 +7,14 @@ use ferropress_core::theme_audit::{self, ThemeChangeRow};
 
 use super::super::boot::{BootAction, FolderTheme, bytes_by_sha};
 use super::super::merge::three_way;
-use super::super::{
-    RevisionMeta, Source, StateChange, ThemeBase, ThemeState, Tree,
-};
+use super::super::{RevisionMeta, Source, StateChange, ThemeBase, ThemeState, Tree};
 use super::*;
 use crate::themes::files::ThemeFiles;
 
-/// Base B's `base.html`, which base A had otherwise.
-pub(crate) const B_BASE_HTML: &[u8] = b"<html class=\"b\">{% block body %}{% endblock %}</html>\n";
+/// Base B's `base.html`: A's with an edit of its own.
+pub(crate) fn b_base_html(theme: &str) -> Vec<u8> {
+    edited(theme, "base.html", 100).into_bytes()
+}
 /// A file base B adds.
 pub(crate) const B_ADDED: &str = "assets/css/b.css";
 
@@ -35,7 +35,7 @@ pub(crate) fn b_files(theme: &str) -> ThemeFiles {
         .paths()
         .map(|p| (p.to_owned(), a_files(theme).get(p).unwrap().to_vec()))
         .collect();
-    files.insert("base.html".to_owned(), B_BASE_HTML.to_vec());
+    files.insert("base.html".to_owned(), b_base_html(theme));
     files.insert(B_ADDED.to_owned(), b"added by B".to_vec());
     ThemeFiles::new(files).expect("a valid tree")
 }
@@ -75,11 +75,23 @@ pub(crate) async fn record_newest(h: &Harness, theme: &str, files: &ThemeFiles) 
     tree.hash()
 }
 
-/// Commit `tree` on `base` as `theme`'s next revision, of `meta`'s source.
+/// Commit `tree` as `theme`'s next revision, with `meta`'s source and base, past the gate
+/// (as a deploy commits). Its blobs must be stored already.
 pub(crate) async fn commit(h: &Harness, theme: &str, tree: Tree, meta: RevisionMeta) {
+    commit_bytes(h, theme, tree, meta, &BTreeMap::new()).await;
+}
+
+/// [`commit`], storing `bytes` (by SHA-256) for blobs the tree brings.
+pub(crate) async fn commit_bytes(
+    h: &Harness,
+    theme: &str,
+    tree: Tree,
+    meta: RevisionMeta,
+    bytes: &BTreeMap<String, Vec<u8>>,
+) {
     let state: ThemeState = h.state(theme).await;
     h.themes
-        .commit_revision(&state, tree, meta, StateChange::default(), None, &BTreeMap::new())
+        .commit_revision(&state, tree, meta, StateChange::default(), None, bytes)
         .await
         .expect("commit the revision");
 }
@@ -92,7 +104,13 @@ pub(crate) async fn publish_file(h: &Harness, theme: &str, path: &str, text: &st
         .await
         .unwrap();
     h.themes
-        .publish(&h.admin, theme, draft.version, &format!("edit {path}"))
+        .publish(
+            &h.admin,
+            theme,
+            draft.version,
+            &format!("edit {path}"),
+            &h.site,
+        )
         .await
         .unwrap();
 }
@@ -123,7 +141,7 @@ pub(crate) async fn two_bases(h: &Harness) -> Bases {
 pub(crate) async fn conflicting_bases(h: &Harness) -> (&'static str, String) {
     const OTHER: &str = "other";
     boot_first(h, OTHER, &a_files(OTHER)).await;
-    publish_file(h, OTHER, "base.html", "<html>r2</html>\n").await;
+    publish_file(h, OTHER, "base.html", &edited(OTHER, "base.html", 2)).await;
     let b = record_newest(h, OTHER, &b_files(OTHER)).await;
     let resolved = RevisionMeta::by(&h.admin, Source::Admin, &b, "take the new files");
     commit(h, OTHER, Tree::of_files(&b_files(OTHER)), resolved).await;
@@ -140,7 +158,7 @@ pub(crate) async fn boot_folder(h: &Harness, files: ThemeFiles) -> BootAction {
         files,
     };
     h.themes
-        .check_base(&folder, None, &h.gate_site())
+        .check_base(&folder, None, &h.site)
         .await
         .expect("the base check")
         .action
