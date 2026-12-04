@@ -90,8 +90,8 @@ use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
 pub use model::{
-    CreateTermRequest, ListTermsQuery, ListTermsResponse, TaxonomyDto, TermDto, TermRef,
-    UpdateTermRequest,
+    CreateTermRequest, ListTermsQuery, ListTermsResponse, TaxonomyDto, TermDetail, TermDto,
+    TermRef, UpdateTermRequest,
 };
 
 // The pieces other admin modules share: the post save's inline tag creation and
