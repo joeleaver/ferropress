@@ -106,11 +106,16 @@ async fn initialize_names_the_site_and_explains_itself() {
     assert!(result["capabilities"]["tools"].is_object(), "{result}");
     let instructions = result["instructions"].as_str().unwrap();
     assert!(instructions.contains("Markdown"));
-    // What MCP can't do yet is said up front, from the parity table; menus are covered.
-    let not_yet = crate::mcp::parity::not_yet_sentence(crate::mcp::parity::ADMIN_PARITY)
-        .expect("some areas are still to come");
-    assert!(instructions.ends_with(&not_yet), "{instructions}");
-    assert!(!not_yet.contains("menus"), "{not_yet}");
+    // What MCP can't do yet would be said up front, from the parity table; every admin
+    // area is covered, so the instructions carry no such sentence.
+    assert_eq!(
+        instructions,
+        crate::mcp::instructions(crate::mcp::parity::ADMIN_PARITY)
+    );
+    assert!(
+        !instructions.contains("Not available over MCP yet"),
+        "{instructions}"
+    );
     assert!(instructions.contains("add_menu_item"), "{instructions}");
 }
 
@@ -131,6 +136,7 @@ async fn tools_list_offers_every_tool_with_an_input_schema() {
         "create_page",
         "upload_media",
         "get_settings",
+        "list_widgets",
     ] {
         assert!(
             names.contains(&expected),

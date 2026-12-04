@@ -174,9 +174,13 @@ pub const ADMIN_PARITY: &[Entry] = &[
     e("GET", "/admin/api/media/{id}", Tools(&["get_media"])),
     e("PUT", "/admin/api/media/{id}", Tools(&["set_media_alt"])),
     e("DELETE", "/admin/api/media/{id}", Tools(&["delete_media"])),
-    e("GET", "/admin/api/widgets", NotYet("mcp-widgets")),
-    e("POST", "/admin/api/widgets", NotYet("mcp-widgets")),
-    e("PUT", "/admin/api/widgets/order", NotYet("mcp-widgets")),
+    e("GET", "/admin/api/widgets", Tools(&["list_widgets"])),
+    e("POST", "/admin/api/widgets", Tools(&["create_widget"])),
+    e(
+        "PUT",
+        "/admin/api/widgets/order",
+        Tools(&["reorder_widgets"]),
+    ),
     e("GET", "/admin/api/comments", Tools(&["list_comments"])),
     e(
         "GET",
@@ -193,8 +197,12 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/comments/{id}/{action}",
         Tools(&["moderate_comment"]),
     ),
-    e("PUT", "/admin/api/widgets/{id}", NotYet("mcp-widgets")),
-    e("DELETE", "/admin/api/widgets/{id}", NotYet("mcp-widgets")),
+    e("PUT", "/admin/api/widgets/{id}", Tools(&["update_widget"])),
+    e(
+        "DELETE",
+        "/admin/api/widgets/{id}",
+        Tools(&["delete_widget"]),
+    ),
     e(
         "GET",
         "/admin/api/appearance/settings",

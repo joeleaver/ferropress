@@ -11,8 +11,10 @@ use gloo_net::http::Request;
 
 use super::{ApiError, NETWORK_ERROR, SaveError, classify, send_empty, send_save};
 
-/// One redirect (`GET /admin/api/redirects` row), as stored: `from_path` decoded and
-/// normalized, `to_path` a local path or an absolute `http(s)` URL.
+/// One redirect (`GET /admin/api/redirects` row), as stored: `from_path` normalized and in
+/// the escaped form (`ferropress_core::redirects`), `to_path` a local path in that form (with
+/// any `?query#fragment`) or an absolute `http(s)` URL. Sent back unchanged, each is the same
+/// path.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 pub struct RedirectRow {
     pub id: u64,
@@ -38,7 +40,8 @@ struct RedirectResponse {
     redirect: RedirectRow,
 }
 
-/// The `POST`/`PUT` body: the whole redirect, as typed (the server canonicalizes it).
+/// The `POST`/`PUT` body: the whole redirect. Its paths are read as typed (escapes decoded
+/// once), and the escaped form `check` builds reads back as itself.
 #[derive(Serialize, Debug, PartialEq, Clone)]
 pub struct RedirectBody {
     pub from_path: String,
@@ -122,6 +125,31 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&body).unwrap(),
             serde_json::json!({ "from_path": "/old", "to_path": "/new", "status_code": 302 })
+        );
+    }
+
+    /// Escaped paths travel as they are, both ways: what is listed is what is sent back.
+    #[test]
+    fn escaped_paths_cross_the_wire_unchanged() {
+        let one: RedirectResponse = serde_json::from_str(
+            r#"{"redirect":{"id":3,"from_path":"/my%20old%20page",
+                "to_path":"/x%3Fy?q=caf\u00e9#top","status_code":301}}"#,
+        )
+        .unwrap();
+        assert_eq!(one.redirect.from_path, "/my%20old%20page");
+        assert_eq!(one.redirect.to_path, "/x%3Fy?q=caf\u{e9}#top");
+        let body = RedirectBody {
+            from_path: one.redirect.from_path.clone(),
+            to_path: one.redirect.to_path.clone(),
+            status_code: one.redirect.status_code,
+        };
+        assert_eq!(
+            serde_json::to_value(&body).unwrap(),
+            serde_json::json!({
+                "from_path": "/my%20old%20page",
+                "to_path": "/x%3Fy?q=caf\u{e9}#top",
+                "status_code": 301
+            })
         );
     }
 }

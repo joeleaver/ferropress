@@ -17,15 +17,32 @@ fn normalize_is_slash_canonical() {
 }
 
 #[test]
-fn lookup_key_decodes_and_normalizes_a_request_path() {
-    assert_eq!(lookup_key("/caf%C3%A9/"), "/café");
-    assert_eq!(lookup_key("/wp/sms-opt-in/"), "/wp/sms-opt-in");
-    // Escapes that aren't UTF-8 are keyed as sent, never a panic.
-    assert_eq!(lookup_key("/bad%FF"), "/bad%FF");
+fn lookup_key_decodes_a_request_path_once_into_the_escaped_form() {
+    let key = |p: &str| lookup_key(p).expect(p);
+    assert_eq!(key("/caf%C3%A9/"), "/café");
+    assert_eq!(key("/wp/sms-opt-in/"), "/wp/sms-opt-in");
+    assert_eq!(key("/my%20old%20page"), "/my%20old%20page");
+    assert_eq!(key("/x%3Fy"), "/x%3Fy");
+    assert_eq!(key("/a%23b"), "/a%23b");
+    // A request for the literal path `/a%41` (sent as `/a%2541`) is not `/aA`.
+    assert_eq!(key("/a%2541"), "/a%2541");
+    assert_eq!(key("/a%41"), "/aA");
+    // Escapes that aren't UTF-8 match nothing, never a panic: not the literal `/bad%25FF`.
+    assert_eq!(lookup_key("/bad%FF"), None);
 }
 
 #[test]
-fn a_source_is_stored_decoded_without_its_trailing_slash() {
+fn the_escaped_form_escapes_only_what_the_field_rules_would_misread() {
+    assert_eq!(path_from_decoded("/a%41"), "/a%2541");
+    assert_eq!(path_from_decoded("/caf\u{e9}/"), "/caf\u{e9}");
+    assert_eq!(path_from_decoded("/my old?#"), "/my%20old%3F%23");
+    assert_eq!(path_from_decoded("/nb\u{a0}sp"), "/nb%C2%A0sp");
+    assert_eq!(path_from_decoded("/tab\there"), "/tab%09here");
+    assert_eq!(path_from_decoded("about/"), "/about");
+}
+
+#[test]
+fn a_source_is_stored_in_the_escaped_form_without_its_trailing_slash() {
     assert_eq!(
         validate_source("/wp/sms-opt-in/").unwrap(),
         "/wp/sms-opt-in"
@@ -33,6 +50,16 @@ fn a_source_is_stored_decoded_without_its_trailing_slash() {
     assert_eq!(validate_source("  /old  ").unwrap(), "/old");
     assert_eq!(validate_source("/caf%C3%A9").unwrap(), "/café");
     assert_eq!(validate_source("/café").unwrap(), "/café");
+    assert_eq!(validate_source("/caf\u{e9}/").unwrap(), "/café");
+    assert_eq!(
+        validate_source("/my%20old%20page/").unwrap(),
+        "/my%20old%20page"
+    );
+    assert_eq!(validate_source("/a%2541").unwrap(), "/a%2541");
+    assert_eq!(validate_source("/a%41").unwrap(), "/aA");
+    assert_eq!(validate_source("/x%3Fy").unwrap(), "/x%3Fy");
+    assert_eq!(validate_source("/x%23y").unwrap(), "/x%23y");
+    assert_eq!(validate_source("/100%25").unwrap(), "/100%25");
 }
 
 #[test]
@@ -189,9 +216,9 @@ fn chains_that_end_or_leave_the_site_are_not_loops() {
 
 #[test]
 fn a_stored_destination_is_never_decoded_again() {
-    // Typed `/a%2541?q=%41` → stored `/a%41?q=%41`; serving keeps `/a%41`.
+    // Typed `/a%2541?q=%41`: the literal path `/a%41`, stored `/a%2541?q=%41`.
     let typed = parse_destination("/a%2541?q=%41").unwrap();
-    assert_eq!(typed.stored(), "/a%41?q=%41");
+    assert_eq!(typed.stored(), "/a%2541?q=%41");
     let stored = Destination::from_stored(&typed.stored());
     assert_eq!(stored, typed);
     assert_eq!(stored.location(), "/a%2541?q=%41");
@@ -205,37 +232,99 @@ fn a_stored_destination_is_never_decoded_again() {
 }
 
 #[test]
-fn a_stored_value_put_back_in_the_form_saves_unchanged() {
-    for stored in [
-        "/a%41",
-        "/caf\u{e9}",
-        "/100%",
-        "/plain",
-        "/my old page",
-        "/a?b",
-        "/a#b",
-        "/nb\u{a0}sp",
-    ] {
+fn an_escaped_question_mark_or_hash_stays_in_the_path() {
+    // Issue #83: `/x%3Fy` is the path `/x?y`, not `/x` with the query `y`.
+    for (typed, path) in [("/x%3Fy", "/x%3Fy"), ("/x%23y", "/x%23y")] {
+        let d = parse_destination(typed).unwrap();
         assert_eq!(
-            validate_source(&source_as_typed(stored)).unwrap(),
-            stored,
-            "{stored}"
+            d,
+            Destination::Local {
+                path: path.to_owned(),
+                suffix: String::new(),
+            }
+        );
+        assert_eq!(d.stored(), path);
+        assert_eq!(Destination::from_stored(&d.stored()), d, "{typed}");
+        assert_eq!(d.location(), path);
+    }
+    let with_query = parse_destination("/x%3Fy?z=1").unwrap();
+    assert_eq!(with_query.local_path(), Some("/x%3Fy"));
+    assert_eq!(Destination::from_stored(&with_query.stored()), with_query);
+    assert_eq!(with_query.location(), "/x%3Fy?z=1");
+}
+
+#[test]
+fn a_redirect_to_an_escaped_question_mark_is_not_a_loop() {
+    // `/x` → `/x%3Fy` sends a browser to the path `/x?y`, which `/x` doesn't match.
+    let to = parse_destination("/x%3Fy").unwrap();
+    assert!(check_no_loop("/x", &to, &HashMap::new()).is_ok());
+    // Written decoded or escaped, a path back to the source is the same path, and a loop.
+    let from = validate_source("/my%20old%20page").unwrap();
+    for typed in ["/my%20old%20page", "/my%20old%20page/"] {
+        let back = parse_destination(typed).unwrap();
+        assert!(
+            check_no_loop(&from, &back, &HashMap::new()).is_err(),
+            "{typed}"
         );
     }
-    assert_eq!(source_as_typed("/a%41"), "/a%2541");
-    assert_eq!(source_as_typed("/caf\u{e9}"), "/caf\u{e9}");
-    assert_eq!(source_as_typed("/my old?#"), "/my%20old%3F%23");
-    assert_eq!(source_as_typed("/nb\u{a0}sp"), "/nb%C2%A0sp");
-    for stored in [
-        "/a%41?x=%41",
+    let from = validate_source("/caf%C3%A9").unwrap();
+    for typed in ["/caf\u{e9}", "/caf%C3%A9", "/caf%c3%a9/"] {
+        let back = parse_destination(typed).unwrap();
+        assert!(
+            check_no_loop(&from, &back, &HashMap::new()).is_err(),
+            "{typed}"
+        );
+    }
+    // Round a chain stored in the escaped form, in either spelling.
+    let table = HashMap::from([("/x%3Fy".to_owned(), Destination::from_stored("/x"))]);
+    let err = check_no_loop("/x", &parse_destination("/x%3fy").unwrap(), &table).unwrap_err();
+    assert!(
+        err.message.contains("/x \u{2192} /x%3Fy \u{2192} /x"),
+        "{}",
+        err.message
+    );
+    // `/a%2541` (the literal `/a%41`) and `/aA` are different paths.
+    let from = validate_source("/aA").unwrap();
+    assert!(
+        check_no_loop(
+            &from,
+            &parse_destination("/a%2541").unwrap(),
+            &HashMap::new()
+        )
+        .is_ok()
+    );
+    assert!(check_no_loop(&from, &parse_destination("/a%41").unwrap(), &HashMap::new()).is_err());
+}
+
+#[test]
+fn the_escaped_form_reads_back_as_itself() {
+    // Whatever is shown can be sent back unchanged: the field rules return it as it is.
+    for typed in [
+        "/a%2541",
+        "/caf\u{e9}",
+        "/100%25",
+        "/plain",
+        "/my%20old%20page",
+        "/a%3Fb",
+        "/a%23b",
+        "/nb%C2%A0sp",
+    ] {
+        let source = validate_source(typed).unwrap();
+        assert_eq!(source, typed);
+        assert_eq!(validate_source(&source).unwrap(), source, "{typed}");
+    }
+    for typed in [
+        "/a%2541?x=%41",
         "/",
         "https://example.com/a%20b?c=1",
-        "/new page",
-        "/new page?x=1",
+        "/new%20page",
+        "/new%20page?x=1",
+        "/x%3Fy?z#f",
     ] {
-        let dest = Destination::from_stored(stored);
-        let again = parse_destination(&dest.as_typed()).unwrap();
-        assert_eq!(again.stored(), stored, "{stored}");
+        let dest = parse_destination(typed).unwrap();
+        assert_eq!(dest.stored(), typed);
+        assert_eq!(parse_destination(&dest.stored()).unwrap(), dest, "{typed}");
+        assert_eq!(Destination::from_stored(&dest.stored()), dest, "{typed}");
     }
 }
 

@@ -5,25 +5,43 @@
 //! Three callers share this module, so none can disagree with another:
 //!   * the admin Redirects API (`ferropress-http`), which validates what a site
 //!     owner types before writing a row;
-//!   * the live redirect table (`ferropress-serve::redirects`), which keys stored rows
-//!     with [`normalize_path`] and request paths with [`lookup_key`], and builds each
+//!   * the live redirect table (`ferropress-serve::redirects`), which reads stored rows
+//!     with [`StoredPaths::of_row`] and request paths with [`lookup_key`], and builds each
 //!     `Location` header with [`Destination::location`];
 //!   * the wasm admin SPA, which runs the same validators for inline errors before
 //!     a save is sent.
 //!
-//! ## Canonical forms
+//! ## The one form a path is written in
 //!
-//! Paths are stored **decoded**, as slugs are (`/café`, never `/caf%C3%A9`), with one
-//! leading `/` and no trailing `/` ([`normalize_path`]). A browser sends a request
-//! path encoded, so [`lookup_key`] decodes it ONCE before matching. A stored source is
-//! already decoded, so it is keyed with [`normalize_path`] alone: decoding it again
-//! would turn a stored `/a%41` (requested as `/a%2541`) into `/aA`. A local `Location`
-//! is re-encoded with [`crate::encode_path`]. An off-site destination is stored as the
-//! `url` crate serializes it (already encoded, ASCII host).
+//! A redirect's source path, and the path of a local destination, are always written in
+//! ONE text form: the escaped form ([`path_from_decoded`]). It is what is stored
+//! (`from_path`, `to_path`), what the admin API, MCP and the SPA show, what their forms send
+//! back, and what the duplicate, loop and repoint checks compare. It is the decoded path
+//! (`/café`, as slugs are stored), with one leading `/` and no trailing `/`
+//! ([`normalize_path`]), in which every character the field rules would refuse or read
+//! differently is written as its `%` escape: each `%` (the literal path `/a%41` is
+//! `/a%2541`), each whitespace or control character (`/my%20old%20page`), and `?` and `#`
+//! (`/x%3Fy`, so a path is never mistaken for a path plus a query). Everything else,
+//! non-ASCII included, is written as itself.
 //!
-//! A source is matched on its path only: it carries no query or fragment. A local
-//! destination may carry both; they pass through to the `Location` verbatim
-//! (non-ASCII bytes percent-encoded).
+//! The form is a fixed point of the field rules: [`validate_source`] and
+//! [`parse_destination`] read text as a person types it (escapes decoded once) and return
+//! this form, and given this form they return it unchanged. So any client may send back
+//! what it was shown, and two paths are the same exactly when their escaped forms are equal.
+//!
+//! A browser sends a request path percent-encoded, so [`lookup_key`] decodes it once and
+//! writes it in the escaped form before matching. A local `Location` is the decoded path
+//! re-encoded with [`crate::encode_path`]. A local destination's `?query#fragment` is kept
+//! as typed (non-ASCII bytes percent-encoded in the `Location`); an off-site destination is
+//! stored as the `url` crate serializes it (already encoded, ASCII host).
+//!
+//! A source is matched on its path only: it carries no query or fragment.
+//!
+//! Rows written before this form stored the decoded path itself, which is ambiguous (a
+//! decoded `?` in a destination's path reads as the start of a query, and a literal `%`
+//! can't be told from an escape). Such a row has no [`ESCAPED_PATHS_FIELD`]: it is read as
+//! the decoded form it is ([`StoredPaths::of_row`]), and rewritten in the escaped form at
+//! start-up ([`backfill_escaped_paths`]) or whenever it is next written.
 //!
 //! ## Origin
 //!
@@ -38,7 +56,11 @@ use percent_encoding::percent_decode_str;
 use crate::input::InvalidInput;
 
 mod origin;
+mod stored;
 pub use origin::{MANUAL_FIELD, RedirectOrigin};
+pub use stored::{
+    ESCAPED_PATHS_FIELD, PathBackfill, StoredPaths, backfill_escaped_paths, is_escaped,
+};
 
 /// The redirect statuses a row may carry: 301 (moved permanently), 302 (found),
 /// 307 (temporary, method kept) and 308 (permanent, method kept).
@@ -77,8 +99,8 @@ pub fn status_label(code: u32) -> Option<&'static str> {
 
 /// Normalize a site path for redirect keying: one leading `/`, no trailing `/` (the
 /// root stays `"/"`). `"/about/team/"`, `"about/team"` and `"/about/team"` all become
-/// `"/about/team"`. Does not decode: this is the key of a STORED path, which is already
-/// decoded; a request path is keyed with [`lookup_key`].
+/// `"/about/team"`. Neither decodes nor escapes, so a path keeps whichever form it was given
+/// in (the escaped form never escapes a `/`); a request path is keyed with [`lookup_key`].
 pub fn normalize_path(path: &str) -> String {
     let trimmed = path.trim_matches('/');
     if trimmed.is_empty() {
@@ -88,24 +110,48 @@ pub fn normalize_path(path: &str) -> String {
     }
 }
 
-/// The key a REQUEST path is looked up under: percent-decoded once, then
-/// [`normalize_path`]ed, so `/caf%C3%A9/` finds the row stored as `/café`. A path
-/// whose escapes don't decode to UTF-8 is keyed as sent (it can match no stored row,
-/// which are all valid UTF-8, unless one was stored that way verbatim).
-///
-/// Only for a path as a browser sends it: a stored source is already decoded and is
-/// keyed with [`normalize_path`].
-pub fn lookup_key(request_path: &str) -> String {
-    match percent_decode_str(request_path).decode_utf8() {
-        Ok(decoded) => normalize_path(&decoded),
-        Err(_) => normalize_path(request_path),
-    }
+/// The key a REQUEST path is looked up under: percent-decoded once, then written in the
+/// escaped form ([`path_from_decoded`]), so `/caf%C3%A9/` finds the row stored as `/café`
+/// and `/my%20old%20page` the one stored as `/my%20old%20page`. `None` for a path whose
+/// escapes don't decode to UTF-8: no stored path can be that (the field rules refuse it),
+/// and keying it as sent would let the bytes `/a%FF` match the literal path `/a%25FF`.
+pub fn lookup_key(request_path: &str) -> Option<String> {
+    percent_decode_str(request_path)
+        .decode_utf8()
+        .ok()
+        .map(|decoded| path_from_decoded(&decoded))
 }
 
-/// Check the path a redirect is FROM and return its stored form. It must be a local
-/// absolute path (`/old-page`), not the site root, with no query, fragment,
-/// whitespace, empty segment or `.`/`..` segment. Percent-escapes are decoded and a
-/// trailing `/` dropped, so `/wp/sms-opt-in/` is stored as `/wp/sms-opt-in`.
+/// A decoded path (a request's, or a post's or page's `/slug`) in the escaped form every
+/// redirect path is written in (see the module docs): [`normalize_path`]ed, with each `%`,
+/// whitespace or control character, `?` and `#` written as its `%XX` escape (one per UTF-8
+/// byte). `/my old page/` is `/my%20old%20page`, `/a%41` is `/a%2541`, `/café` is `/café`.
+pub fn path_from_decoded(decoded: &str) -> String {
+    let normalized = normalize_path(decoded);
+    let mut escaped = String::with_capacity(normalized.len());
+    for c in normalized.chars() {
+        if c == '%' || c == '?' || c == '#' || c.is_whitespace() || c.is_control() {
+            let mut utf8 = [0; 4];
+            for b in c.encode_utf8(&mut utf8).bytes() {
+                escaped.push_str(&format!("%{b:02X}"));
+            }
+        } else {
+            escaped.push(c);
+        }
+    }
+    escaped
+}
+
+/// The decoded path an escaped one stands for: the inverse of [`path_from_decoded`].
+fn decoded_path(escaped: &str) -> String {
+    percent_decode_str(escaped).decode_utf8_lossy().into_owned()
+}
+
+/// Check the path a redirect is FROM and return it in the escaped form it is stored in. It
+/// must be a local absolute path (`/old-page`), not the site root, with no query, fragment,
+/// whitespace, empty segment or `.`/`..` segment. Percent-escapes are decoded once and a
+/// trailing `/` dropped, then the path is written in the escaped form: `/wp/sms-opt-in/` is
+/// `/wp/sms-opt-in`, `/caf%C3%A9` is `/café`, and `/a%2541` stays `/a%2541`.
 pub fn validate_source(raw: &str) -> Result<String, InvalidInput> {
     let err = |m: &str| InvalidInput::new(FROM_FIELD, m);
     let s = raw.trim();
@@ -133,15 +179,18 @@ pub fn validate_source(raw: &str) -> Result<String, InvalidInput> {
 /// Where a redirect sends the visitor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
-    /// A path on this site. `path` is canonical (decoded, normalized); `suffix` is
-    /// the `?query` and/or `#fragment` typed after it (empty when none).
+    /// A path on this site. `path` is in the escaped form (see the module docs), so it
+    /// holds no literal `?` or `#`; `suffix` is the `?query` and/or `#fragment` typed
+    /// after it (empty when none).
     Local { path: String, suffix: String },
     /// An absolute `http(s)` URL on another site, as the `url` crate serializes it.
     External(String),
 }
 
 impl Destination {
-    /// The stored `to_path` value.
+    /// The stored `to_path` value, which is also how it is shown and sent back: the
+    /// escaped path then the suffix, or the off-site URL. [`Destination::from_stored`] and
+    /// [`parse_destination`] both read it back as exactly this destination.
     pub fn stored(&self) -> String {
         match self {
             Destination::Local { path, suffix } => format!("{path}{suffix}"),
@@ -149,7 +198,7 @@ impl Destination {
         }
     }
 
-    /// The canonical local path, when the destination is on this site.
+    /// The local path (escaped form), when the destination is on this site.
     pub fn local_path(&self) -> Option<&str> {
         match self {
             Destination::Local { path, .. } => Some(path),
@@ -157,24 +206,43 @@ impl Destination {
         }
     }
 
-    /// The `Location` header value: a local path percent-encoded (its suffix with
-    /// any non-ASCII byte encoded), an external URL as stored.
+    /// The `Location` header value: a local path percent-encoded (the decoded path through
+    /// [`crate::encode_path`], so `/x%3Fy` stays `/x%3Fy` and `/café` is `/caf%C3%A9`; its
+    /// suffix with any non-ASCII byte encoded), an external URL as stored.
     pub fn location(&self) -> String {
         match self {
             Destination::Local { path, suffix } => {
-                format!("{}{}", crate::encode_path(path), encode_non_ascii(suffix))
+                format!(
+                    "{}{}",
+                    crate::encode_path(&decoded_path(path)),
+                    encode_non_ascii(suffix)
+                )
             }
             Destination::External(url) => url.clone(),
         }
     }
 
-    /// Read a STORED `to_path` (for serving, and for the loop and repoint checks). It is
-    /// already canonical, so it is split and normalized but never decoded again: a stored
-    /// `/a%41` (typed as `/a%2541`) stays `/a%41`. A row from before these rules (or written
-    /// by hand) that is neither a local path nor an `http(s)` URL with a host is served as
-    /// the local path it normalizes to, as the table always has, which can never leave the
-    /// site.
+    /// Read a `to_path` stored in the escaped form (for serving, and for the loop and
+    /// repoint checks; which form a row is in is [`StoredPaths::of_row`]'s to tell). It is
+    /// split at its first `?` or `#` (the escaped path holds neither) and normalized, never
+    /// decoded: `/a%2541` stays `/a%2541`, and `/x%3Fy` is the path `/x%3Fy` with no query.
+    /// A value that is neither a local path nor an `http(s)` URL with a host (only ever
+    /// written by hand) is served as the local path it normalizes to, which can never leave
+    /// the site.
     pub fn from_stored(stored: &str) -> Destination {
+        Self::read_stored(stored, normalize_path)
+    }
+
+    /// Read a `to_path` a row without [`ESCAPED_PATHS_FIELD`] stored, from before the
+    /// escaped form: its path is the decoded path itself. It is split where it always was
+    /// when served (at the first `?` or `#`), and its path written in the escaped form.
+    pub(crate) fn from_decoded_stored(stored: &str) -> Destination {
+        Self::read_stored(stored, path_from_decoded)
+    }
+
+    /// [`from_stored`](Self::from_stored), with `path_form` writing a stored local path in
+    /// the escaped form.
+    fn read_stored(stored: &str, path_form: fn(&str) -> String) -> Destination {
         let s = stored.trim();
         if has_web_scheme(s) {
             if let Ok(url) = Url::parse(s)
@@ -186,29 +254,17 @@ impl Destination {
         } else if s.starts_with('/') && !s.starts_with("//") {
             let (path, suffix) = split_suffix(s);
             return Destination::Local {
-                path: normalize_path(path),
+                path: path_form(path),
                 suffix: suffix.to_owned(),
             };
         }
         Destination::Local {
-            path: normalize_path(stored),
+            path: path_form(s),
             suffix: String::new(),
         }
     }
 
-    /// What to put back in the form field when a stored destination is edited: the text
-    /// that [`parse_destination`] reads back as exactly this destination. A local path is
-    /// stored decoded, so it is written as [`source_as_typed`] writes a source (each `%`,
-    /// whitespace, control character, `?` and `#` escaped); the suffix and an off-site URL
-    /// were stored as typed.
-    pub fn as_typed(&self) -> String {
-        match self {
-            Destination::Local { path, suffix } => format!("{}{suffix}", source_as_typed(path)),
-            Destination::External(url) => url.clone(),
-        }
-    }
-
-    /// This destination with its local path moved from `old` to `new` (both canonical),
+    /// This destination with its local path moved from `old` to `new` (both escaped form),
     /// keeping any `?query`/`#fragment`; `None` when it doesn't point at `old`. Used when a
     /// page or post moves, so a redirect to `/old?x=1` follows it to `/new?x=1`.
     pub fn repointed(&self, old: &str, new: &str) -> Option<Destination> {
@@ -220,29 +276,6 @@ impl Destination {
             _ => None,
         }
     }
-}
-
-/// What to put back in the form field when a stored source (or local path) is edited: the
-/// stored, decoded form with every character the field rules would refuse or read
-/// differently written as its `%` escape, so [`validate_source`] decodes it back to exactly
-/// the stored value. That is each `%` (`/a%41` is shown as `/a%2541`, not as `/a%41`,
-/// which would be saved as `/aA`), each whitespace or control character (`/my old page` is
-/// shown as `/my%20old%20page`, since a typed space is refused), and `?` and `#` (which
-/// would otherwise start a query or fragment). Everything else, non-ASCII included, is
-/// shown as stored.
-pub fn source_as_typed(stored: &str) -> String {
-    let mut typed = String::with_capacity(stored.len());
-    for c in stored.chars() {
-        if c == '%' || c == '?' || c == '#' || c.is_whitespace() || c.is_control() {
-            let mut utf8 = [0; 4];
-            for b in c.encode_utf8(&mut utf8).bytes() {
-                typed.push_str(&format!("%{b:02X}"));
-            }
-        } else {
-            typed.push(c);
-        }
-    }
-    typed
 }
 
 /// Check where a redirect points and return it parsed: a local path (`/new-page`,
@@ -296,7 +329,7 @@ pub fn validate_status(code: Option<u32>) -> Result<u32, InvalidInput> {
 
 /// Refuse a redirect `from → to` that would send a visitor in a circle: straight
 /// back to itself, or round a chain of other redirects in `table` (every OTHER row,
-/// keyed by its canonical `from_path`) back to `from`. The error names the circle.
+/// keyed by its `from_path` in the escaped form) back to `from`. The error names the circle.
 pub fn check_no_loop(
     from: &str,
     to: &Destination,
@@ -332,9 +365,9 @@ pub fn check_no_loop(
     Ok(())
 }
 
-/// Validate and canonicalize a local path (`raw` starts with one `/`, has no query
-/// or fragment): no whitespace or control character, escapes that decode to UTF-8,
-/// no empty or `.`/`..` segment. Returns the decoded, [`normalize_path`]ed form.
+/// Validate a typed local path (`raw` starts with one `/`, has no query or fragment): no
+/// whitespace or control character, escapes that decode to UTF-8, no empty or `.`/`..`
+/// segment. Returns it decoded once and written in the escaped form ([`path_from_decoded`]).
 fn local_path(field: &'static str, raw: &str) -> Result<String, InvalidInput> {
     let err = |m: &str| InvalidInput::new(field, m);
     if !raw.starts_with('/') || raw.starts_with("//") {
@@ -361,7 +394,7 @@ fn local_path(field: &'static str, raw: &str) -> Result<String, InvalidInput> {
             }
         }
     }
-    Ok(normalize_path(&decoded))
+    Ok(path_from_decoded(&decoded))
 }
 
 /// Split a local destination at its first `?` or `#`: the path, then the suffix (empty

@@ -124,6 +124,9 @@ mod widget_config;
 /// Redirect origins: content can't take an administrator's redirect's path, and still
 /// retires an automatic one.
 mod redirect_origin;
+/// Redirect paths: the one escaped form they are written in, through every write and read,
+/// and rows stored before it.
+mod redirect_paths;
 /// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
 /// automatic moved-page rows.
 mod redirects;

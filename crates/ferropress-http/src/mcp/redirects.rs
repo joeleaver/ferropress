@@ -23,10 +23,13 @@ use super::reply::{caller, reply};
 pub(super) struct CreateRedirect {
     /// The path visitors arrive at on this site, starting with `/` (e.g. "/old-post").
     /// Only the path: no domain, `?query` or `#fragment`. A trailing `/` is dropped and
-    /// percent-escapes are decoded. Not the home page `/`.
+    /// percent-escapes are decoded once, so write a space as `%20`, a `%` as `%25`, and a
+    /// `?` or `#` that belongs to the path as `%3F` or `%23`. A path as list_redirects shows
+    /// it may be sent back unchanged. Not the home page `/`.
     pub from_path: String,
     /// Where to send them: a path on this site (e.g. "/new-post", may carry a `?query`
-    /// or `#fragment`) or a full `http://` / `https://` URL on another site.
+    /// or `#fragment`; its path is read like from_path's) or a full `http://` /
+    /// `https://` URL on another site.
     pub to_path: String,
     /// 301 (moved permanently, the default), 302 (found), 307 (temporary redirect) or
     /// 308 (permanent redirect).
@@ -53,7 +56,7 @@ pub(super) struct UpdateRedirect {
 #[tool_router(router = redirects_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "List every redirect on the site, sorted by from_path. Each has an `id` (what update_redirect and delete_redirect take), `from_path` (where visitors arrive, as stored: decoded, no trailing /), `to_path` (where they are sent: a path here or an http(s) URL), `status_code` (301/302/307/308) and `origin`: \"manual\" (added by an administrator; no post or page can take its path until it is deleted) or \"auto\" (recorded when a post or page moved; content that takes its path again retires it). Administrators only.",
+        description = "List every redirect on the site, sorted by from_path. Each has an `id` (what update_redirect and delete_redirect take), `from_path` (where visitors arrive, no trailing /), `to_path` (where they are sent: a path here, with any ?query or #fragment, or an http(s) URL), `status_code` (301/302/307/308) and `origin`: \"manual\" (added by an administrator; no post or page can take its path until it is deleted) or \"auto\" (recorded when a post or page moved; content that takes its path again retires it). Paths are shown with each %, space, ? and # that belongs to the path escaped (\"/my%20old%20page\", \"/x%3Fy\"); other characters, accented ones included, as themselves. A path sent back to create_redirect or update_redirect exactly as shown is the same path. Administrators only.",
         annotations(read_only_hint = true)
     )]
     async fn list_redirects(
