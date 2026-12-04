@@ -33,6 +33,27 @@ pub(super) use editor::{menu_editor_may_leave, menu_editor_view};
 /// in lockstep with that const (a menu deeper than the theme's recursion cap 500s the site).
 const MAX_MENU_DEPTH: u32 = 5;
 
+/// A menu's own settings, as the editor shows them or as the server last answered them.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MenuMeta {
+    name: String,
+    slug: String,
+    auto_add: bool,
+}
+
+impl MenuMeta {
+    /// What saving `edited` over `self` (the last answered state) changes: only the
+    /// fields that differ, so a save doesn't write back a loaded value over a change
+    /// made elsewhere since.
+    fn changes(&self, edited: &MenuMeta) -> api::MenuChanges {
+        api::MenuChanges {
+            name: (edited.name != self.name).then(|| edited.name.clone()),
+            slug: (edited.slug != self.slug).then(|| edited.slug.clone()),
+            auto_add_pages: (edited.auto_add != self.auto_add).then_some(edited.auto_add),
+        }
+    }
+}
+
 /// What a menu row points at. The id-based kinds carry their target id; a `Custom`
 /// item's URL lives in its editable per-row signal (not here), so the target is
 /// reconstructed at save time. Kind never changes without remove+re-add (WP-faithful),
@@ -141,6 +162,15 @@ pub(super) struct MenuCtx {
     /// WordPress's "automatically add new top-level pages" flag for the open menu. Seeded from
     /// the load/save response (the single source), toggled by the editor, persisted on Save.
     auto_add: Signal<bool>,
+    /// The name, slug and auto-add flag as the server last answered them, so a save
+    /// sends only what the person changed ([`MenuMeta::changes`]).
+    base: Signal<MenuMeta>,
+    /// The menu's revision the open tree was loaded (or last saved) at, sent back with
+    /// every items save so one over a change made elsewhere is refused.
+    rev: Signal<i64>,
+    /// A save was refused because the menu changed elsewhere since `rev`. The editor
+    /// keeps the person's edits on screen and offers a reload (which discards them).
+    stale: Signal<bool>,
     /// The tree STRUCTURE (drives the `for`); reorder/add/remove only.
     tree: Signal<Vec<MenuRow>>,
     /// cid -> per-row edit signals (label / URL / new-tab).
@@ -220,6 +250,9 @@ impl MenuCtx {
             name: Signal::new(String::new()),
             slug: Signal::new(String::new()),
             auto_add: Signal::new(false),
+            base: Signal::new(MenuMeta::default()),
+            rev: Signal::new(0i64),
+            stale: Signal::new(false),
             tree: Signal::new(Vec::<MenuRow>::new()),
             edits: Signal::new(HashMap::<String, RowEdit>::new()),
             next_cid: Signal::new(0u64),
