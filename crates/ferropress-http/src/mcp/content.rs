@@ -28,7 +28,7 @@ pub(super) struct ContentInput {
     pub block_tree: Option<Value>,
 }
 
-/// The largest body a tool accepts, measured as block-tree JSON: axum's default 2 MiB
+/// The largest body a tool accepts, as Markdown and as block-tree JSON: axum's default 2 MiB
 /// request limit, which is what the admin editor's save is held to. The MCP request
 /// limit is far larger (it carries base64 media), so without this an agent could
 /// store a body the admin itself would refuse.
@@ -42,6 +42,15 @@ impl ContentInput {
         let (tree, field) = match (self.markdown, self.block_tree) {
             (Some(_), Some(_)) => return Err(super::edit::both("markdown", "block_tree")),
             (Some(md), None) => {
+                // Bound the parser's input, not only its output: a short tree can come
+                // from long Markdown.
+                if md.len() > MAX_BODY_BYTES {
+                    return Err(AdminError::BadRequest(format!(
+                        "the Markdown is {} bytes; the most is {MAX_BODY_BYTES}",
+                        md.len()
+                    ))
+                    .on_field("markdown"));
+                }
                 let tree = ferropress_markdown::markdown_to_tree(&md)
                     .map_err(|e| AdminError::BadRequest(e.to_string()).on_field("markdown"))?;
                 (

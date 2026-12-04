@@ -165,6 +165,28 @@ async fn a_body_bigger_than_the_admin_accepts_is_refused() {
     .await;
     assert!(is_error, "{answer}");
     assert_eq!(answer["field"], "markdown", "{answer}");
+    assert!(
+        answer["message"].as_str().unwrap().contains("Markdown is"),
+        "refused before parsing: {answer}"
+    );
+
+    // Short Markdown can still make a body too big as JSON (each word a paragraph).
+    let wide = "w\n\n".repeat(crate::mcp::content::MAX_BODY_BYTES / 6);
+    let (is_error, answer) = call(
+        &state,
+        &token,
+        "create_post",
+        json!({ "title": "Too big as JSON", "markdown": wide }),
+    )
+    .await;
+    assert!(is_error, "{answer}");
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap()
+            .contains("block-tree JSON"),
+        "{answer}"
+    );
 
     // Just under the limit is fine.
     let fits = "word ".repeat(crate::mcp::content::MAX_BODY_BYTES / 10);
