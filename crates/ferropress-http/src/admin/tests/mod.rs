@@ -73,14 +73,14 @@ mod role_scoping;
 mod settings;
 
 /// Theme options (GET/PUT /admin/api/appearance/settings and /admin/api/themes/{id}/settings).
-mod theme_settings;
+pub(crate) mod theme_settings;
 
 /// Draft preview (GET /admin/preview/{id}) — WordPress-style new-tab preview.
 mod preview;
 
 /// Plugin config (GET /admin/api/plugins, GET/PUT /admin/api/plugins/{id}/settings
 /// — ManagePlugins). Uses a fake PluginCatalog so the tests need no built wasm.
-mod plugin_config;
+pub(crate) mod plugin_config;
 
 /// Pages: hierarchy, cascade + redirects, cross-entity uniqueness, preview.
 mod pages;
@@ -403,7 +403,7 @@ async fn do_get(state: &AppState, cookie: &str, id: u64) -> (StatusCode, serde_j
 // Shared: an administrator session cookie (plugins, pages, menus, taxonomies, media)
 // ---------------------------------------------------------------------------
 
-async fn admin_cookie(state: &AppState, store: &Arc<dyn RhypeStore>) -> String {
+pub(crate) async fn admin_cookie(state: &AppState, store: &Arc<dyn RhypeStore>) -> String {
     seed_user(store, "jane", "hunter2hunter2", "administrator").await;
     let (_, cookie, _) = do_login(state, "jane", "hunter2hunter2").await;
     session_pair(&cookie.unwrap())
@@ -531,7 +531,7 @@ async fn all_redirects(store: &Arc<dyn RhypeStore>) -> Vec<(String, String)> {
 // ---------------------------------------------------------------------------
 
 /// Issue an authed admin request with an optional JSON body; return (status, json).
-async fn send(
+pub(crate) async fn send(
     state: &AppState,
     method: &str,
     uri: &str,
