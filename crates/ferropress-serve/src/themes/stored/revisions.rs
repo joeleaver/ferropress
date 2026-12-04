@@ -24,6 +24,21 @@ use crate::themes::files::ThemeFiles;
 
 /// A new revision's lineage fields (section 11.2), everything but its number, parent, tree
 /// and change lists, which the commit computes.
+///
+/// The author can't be set by hand, so a revision can't name a person nobody checked for
+/// `ManageThemes`:
+///
+/// ```compile_fail
+/// use ferropress_core::actor::{Actor, Credential};
+/// use ferropress_core::value::ObjectId;
+/// use ferropress_serve::themes::stored::{RevisionMeta, Source};
+///
+/// let unchecked = Actor { user: ObjectId(1), name: "eve".into(), credential: Credential::Session };
+/// let meta = RevisionMeta {
+///     author: Some(unchecked),
+///     ..RevisionMeta::system(Source::Admin, "", "")
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct RevisionMeta {
     pub source: Source,
@@ -32,8 +47,9 @@ pub struct RevisionMeta {
     pub message: String,
     /// Who made it; `None` for the system (a deploy). A person's revision records their
     /// name and token, links its `author` and writes its `ThemeChange` audit row, all in
-    /// the transaction that creates it.
-    pub author: Option<Actor>,
+    /// the transaction that creates it. Private, so only [`by`](Self::by), from a
+    /// [`ThemeEditor`], can set it; read it with [`author`](Self::author).
+    author: Option<Actor>,
     pub reverted_to: u64,
     pub revert_mode: Option<RevertMode>,
     pub deploy: Option<Json>,
@@ -64,6 +80,11 @@ impl RevisionMeta {
             forked_from_theme: String::new(),
             forked_from: None,
         }
+    }
+
+    /// Who made it: the checked editor's actor, or `None` for the system.
+    pub fn author(&self) -> Option<&Actor> {
+        self.author.as_ref()
     }
 
     /// The audit action a person's revision of this source records.

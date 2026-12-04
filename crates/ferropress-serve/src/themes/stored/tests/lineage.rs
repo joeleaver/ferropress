@@ -102,11 +102,9 @@ pub(super) async fn the_timeline_pages_newest_first_and_filters_by_source(h: &Ha
     h.publish_css("c {}", &h.agent).await;
     let r2 = h.themes.revision(THEME, 2).await.unwrap();
     let state = h.state(THEME).await;
-    let meta = RevisionMeta {
-        reverted_to: 2,
-        revert_mode: Some(super::super::RevertMode::Exact),
-        ..RevisionMeta::by(&h.admin, Source::Revert, "base-1", "Reverted to r2")
-    };
+    let mut meta = RevisionMeta::by(&h.admin, Source::Revert, "base-1", "Reverted to r2");
+    meta.reverted_to = 2;
+    meta.revert_mode = Some(super::super::RevertMode::Exact);
     let r5 = h
         .themes
         .commit_revision(

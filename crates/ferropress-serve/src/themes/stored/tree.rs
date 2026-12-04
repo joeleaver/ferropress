@@ -69,7 +69,6 @@ impl Tree {
     }
 
     /// Whether the tree holds no file.
-    /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
@@ -181,6 +180,7 @@ impl Changes {
         paths
     }
 
+    /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
         self.added.is_empty() && self.modified.is_empty() && self.deleted.is_empty()
     }

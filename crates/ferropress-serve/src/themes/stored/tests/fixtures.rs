@@ -115,9 +115,10 @@ pub(crate) fn lineage(theme: &str) -> NewLineage {
         theme_id: theme.to_owned(),
         origin: Origin::Files,
         name: format!("The {theme} theme"),
-        meta: RevisionMeta {
-            deploy: Some(serde_json::json!({ "base_hash": "base-1", "merged": false })),
-            ..RevisionMeta::system(Source::Deploy, "base-1", "First boot")
+        meta: {
+            let mut meta = RevisionMeta::system(Source::Deploy, "base-1", "First boot");
+            meta.deploy = Some(serde_json::json!({ "base_hash": "base-1", "merged": false }));
+            meta
         },
         newest_built_at: None,
     }
