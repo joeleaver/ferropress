@@ -1,0 +1,82 @@
+//! The stored-theme service's tests. Every scenario takes a [`Harness`] and runs against
+//! the embedded store, and, with the `remote-store-tests` feature (which CI's
+//! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
+
+mod audit;
+mod blobs;
+mod draft;
+mod fixtures;
+mod interleave;
+mod interpose;
+mod lineage;
+mod publish;
+mod race;
+mod units;
+
+pub(super) use fixtures::*;
+
+/// One test per scenario and store: `embedded::<case>` always, `remote::<case>` with the
+/// feature on.
+macro_rules! scenarios {
+    ($($module:ident :: $case:ident),* $(,)?) => {
+        mod embedded {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+                async fn $case() {
+                    let h = super::Harness::embedded().await;
+                    super::$module::$case(&h).await;
+                }
+            )*
+        }
+        #[cfg(feature = "remote-store-tests")]
+        mod remote {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+                async fn $case() {
+                    let h = super::Harness::remote().await;
+                    super::$module::$case(&h).await;
+                }
+            )*
+        }
+    };
+}
+
+scenarios!(
+    lineage::a_lineage_starts_at_r1_with_every_file_added,
+    lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
+    lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,
+    lineage::the_timeline_pages_newest_first_and_filters_by_source,
+    lineage::a_deleted_theme_refuses_writes_but_keeps_its_history,
+    draft::the_first_write_starts_a_draft_from_live,
+    draft::a_stale_draft_version_is_refused_everywhere,
+    draft::a_second_draft_cannot_be_started,
+    draft::writes_past_the_limits_are_refused_and_change_nothing,
+    draft::a_draft_keeps_binary_files_it_does_not_touch,
+    draft::discarding_a_draft_drops_its_references,
+    publish::publish_records_the_revision_and_its_lineage,
+    publish::an_mcp_publish_names_its_token,
+    publish::publishing_an_identical_tree_is_refused_and_keeps_the_draft,
+    publish::a_gate_error_blocks_and_warnings_pass_through,
+    publish::the_gate_sees_live_and_the_candidate,
+    publish::publish_is_refused_when_live_or_the_base_moved,
+    publish::a_draft_with_conflicts_cannot_publish,
+    publish::a_draft_holding_a_revert_publishes_a_revert,
+    publish::a_chosen_older_base_becomes_the_newest,
+    publish::missing_bytes_refuse_publish_naming_the_file,
+    race::two_publishes_racing_get_r37_and_a_conflict,
+    race::two_revision_commits_racing_leave_no_gap_and_no_duplicate,
+    race::two_draft_starts_racing_get_one_draft,
+    race::drafts_sharing_a_new_blob_both_land,
+    blobs::identical_bytes_are_one_blob_stored_once,
+    blobs::reference_counts_follow_drafts_and_revisions,
+    blobs::a_writer_waits_out_a_sweep_and_recreates_the_row,
+    audit::every_change_is_audited_and_publish_ties_its_draft,
+    audit::a_refused_change_writes_no_audit_row,
+    audit::a_first_write_that_never_landed_leaves_no_draft,
+    interleave::a_publish_whose_state_moved_before_commit_is_refused,
+    interleave::a_publish_whose_draft_moved_before_commit_is_refused,
+    interleave::a_write_whose_draft_moved_before_commit_is_refused,
+    interleave::a_discard_whose_draft_moved_before_commit_is_refused,
+    interleave::a_reference_count_that_moved_before_commit_is_recounted,
+    interleave::taking_over_an_opened_row_that_was_brought_up_to_date_rereads_it,
+);

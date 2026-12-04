@@ -91,7 +91,7 @@ type ThemeState {               # one per file theme (from its first boot) or st
 type ThemeDraft {               # at most one per theme (section 4.1); the first write creates
                                 # the row, publish or discard deletes it, so its id names one draft
     theme_id: String @unique
-    version: u64                # bumped by every write
+    version: u64                # bumped by every write; 0 = opened, nothing written yet (below)
     from_revision: u64          # the live revision it started from
     from_base: String           # the file base it started from
     chosen_base: String         # an older base a person chose (section 3.4, step 5), else ""
@@ -130,6 +130,16 @@ type ThemeChange {              # the audit trail (section 5.4)
     via_token: String
 }
 ```
+
+A first write takes two transactions, because its audit row must name the draft row's id and a
+transaction cannot read back the id of a row it is still creating. The first **opens** the row at
+version 0, with the live revision's tree and nothing written; the second writes to it, guarded on
+version 0 and on `from_revision`. An opened row is no draft: every read and write treats it as
+absent. If the second transaction never lands, the row stays opened, and the next first write
+takes it over, first bringing it up to the live revision if live has moved. It can hold no audit
+rows (a row is only written with a write that takes the row past version 0), so taking it over
+never ties one draft's rows to another. A write that cannot apply to the live tree is refused
+before a row is opened for it.
 
 The draft is its own row so that typing in the editor does not touch `ThemeState`: the regen loop
 rebuilds a live theme only when `ThemeState` changes, so a draft write costs no instance a
