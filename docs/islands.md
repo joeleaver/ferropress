@@ -67,14 +67,33 @@ it, or on `:root`. Every one is optional.
 | `--fp-surface`       | input and textarea background               | `transparent`                         |
 | `--fp-surface-2`     | the "awaiting moderation" box background    | text colour at 6%                     |
 | `--fp-accent`        | button fill and border, input focus ring    | none: outlined button, text-coloured focus ring |
-| `--fp-on-accent`     | button text                                 | the inherited colour                  |
-| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` at 85%; with no accent, the text colour at 8.5% |
+| `--fp-on-accent`     | button text                                 | with an accent, black or white, whichever reads on it; with none, the inherited colour |
+| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` moved 15% away from its label (toward white for a black label, black for a white one); with no accent, the text colour at 8.5% |
 | `--fp-on-accent-hover` | button text on hover                      | `--fp-on-accent`                      |
 | `--fp-danger`        | error messages                              | `#d1453b` mixed 75% with the text colour |
 | `--fp-radius`        | input, button and box corner radius         | `8px`                                 |
 
-Set `--fp-on-accent` whenever you set `--fp-accent`, so the button text keeps its
-contrast on the fill. For example, a dark theme with an amber accent:
+### The button label when you set only `--fp-accent`
+
+You may set `--fp-accent` alone. The button label is then chosen by contrast:
+white on an accent whose luminance is below 0.17913, black on one at or above
+it. That is where black and white tie, at 4.58:1, so the label meets WCAG AA
+(4.5:1) on any opaque accent. The hover fill moves the accent 15% further from the label's colour,
+which only raises the contrast. The pick uses CSS relative colour syntax
+(`color(from var(--fp-accent) xyz-d65 …)`, in every current browser); a
+browser without it keeps the label in the inherited colour, as before.
+
+The islands pick rather than ask you to pair the two because a missing pair
+fails silently: a dark accent under a theme's dark text is unreadable, and
+nothing warns the theme author. `crates/ferropress-islands/src/styles/tests/contrast.rs`
+checks the pick against a sweep of the whole sRGB cube, at rest and hovered,
+on a light and a dark page. A translucent accent is blended with the page, so
+the guarantee holds only for an opaque one.
+
+Set `--fp-on-accent` yourself when you want a brand colour instead of black or
+white; it always wins, and you then own its contrast (set `--fp-accent-hover`
+too if your label is not on the side the hover moves away from). For example, a
+dark theme with an amber accent:
 
 ```css
 #fp-comments, #fp-search, [data-fp-island] {

@@ -2,7 +2,8 @@
 //! properties, as core's built-in theme doesn't: every element the island
 //! sheet styles keeps its text at WCAG AA contrast (4.5:1) against what is
 //! behind it (the page, or a fill the sheet paints), on a light and a dark
-//! page.
+//! page. And a theme that sets only `--fp-accent` still gets a readable
+//! button label.
 //!
 //! Each checked element is given as its path from the island root, so colour
 //! inheritance and stacked fills are worked out the way a browser does.
@@ -277,6 +278,60 @@ fn muted_text_stays_muted() {
             );
         }
     }
+}
+
+/// The button paths, at rest and hovered.
+const BUTTONS: &[&[Element]] = &[&[ISLAND, FORM, BUTTON], &[ISLAND, FORM, BUTTON_HOVER]];
+
+/// A theme that sets `--fp-accent` and not `--fp-on-accent` gets a label that
+/// reads on the fill, at rest and hovered, for any opaque accent: a sweep of
+/// the sRGB cube, plus the colours nearest the black/white crossover.
+#[test]
+fn an_accent_alone_keeps_the_button_label_readable() {
+    let sheet = sheet();
+    let steps: Vec<u8> = (0..=255).step_by(15).collect();
+    let mut accents: Vec<String> = Vec::new();
+    for &r in &steps {
+        for &g in &steps {
+            for &b in &steps {
+                accents.push(format!("#{r:02x}{g:02x}{b:02x}"));
+            }
+        }
+    }
+    // Luminance close to 0.1791 (where black and white tie at 4.58:1).
+    accents.extend(["#3a6eff", "#e60000", "#757575", "#767676", "#2f8f2f"].map(String::from));
+    let mut failed = Vec::new();
+    for accent in &accents {
+        let found = failures(&sheet, BUTTONS, &[("--fp-accent", accent)]);
+        failed.extend(found.into_iter().map(|f| format!("{accent}: {f}")));
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failures: {:?}",
+        failed.len(),
+        &failed[..failed.len().min(10)]
+    );
+}
+
+/// A theme's own `--fp-on-accent` (and hover pair) wins over the automatic
+/// label.
+#[test]
+fn a_set_on_accent_wins() {
+    let sheet = sheet();
+    let page = &pages()[1];
+    let theme = [("--fp-accent", "#f0b45a"), ("--fp-on-accent", "#10182f")];
+    for path in BUTTONS {
+        let shown = look(&sheet, path, page, &theme).unwrap();
+        assert_eq!(shown.text, Rgba::rgb(0x10, 0x18, 0x2f), "{path:?}");
+    }
+    let theme = [
+        ("--fp-accent", "#f0b45a"),
+        ("--fp-accent-hover", "#ffffff"),
+        ("--fp-on-accent-hover", "#000000"),
+    ];
+    let hovered = look(&sheet, BUTTONS[1], page, &theme).unwrap();
+    assert_eq!(hovered.text, Rgba::rgb(0, 0, 0));
+    assert_eq!(hovered.backdrop, Rgba::rgb(255, 255, 255));
 }
 
 /// Substitution: set, fallback, and invalid at computed-value time.

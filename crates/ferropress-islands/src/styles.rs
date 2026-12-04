@@ -100,15 +100,29 @@ pub const ISLAND_CSS: &str = r#"
 .fp-textarea { min-height: 84px; resize: vertical; }
 .fp-btn {
   justify-self: start; font: inherit; font-weight: 550; cursor: pointer;
-  background: var(--fp-accent, transparent); color: var(--fp-on-accent, inherit);
+  /* For a theme that sets --fp-accent but not --fp-on-accent: white on an
+     accent darker than luminance 0.17913, black on one at or above it, the
+     pick that is at least 4.58:1 for every opaque accent (black and white
+     tie there). The hover fill moves the accent 15% the other way, which
+     only raises that contrast. With no accent both are invalid at
+     computed-value time, so unset, and the fallbacks below apply. */
+  --fp-btn-auto-label: color(from var(--fp-accent) xyz-d65
+    clamp(0, (0.17913 - y) * infinity, 0.950456)
+    clamp(0, (0.17913 - y) * infinity, 1)
+    clamp(0, (0.17913 - y) * infinity, 1.089058) / 1);
+  --fp-btn-auto-hover: color-mix(in srgb, var(--fp-accent) 85%, color(from var(--fp-accent) xyz-d65
+    clamp(0, (y - 0.17913) * infinity, 0.950456)
+    clamp(0, (y - 0.17913) * infinity, 1)
+    clamp(0, (y - 0.17913) * infinity, 1.089058) / 1));
+  background: var(--fp-accent, transparent);
+  color: var(--fp-on-accent, var(--fp-btn-auto-label, inherit));
   border: 1px solid var(--fp-accent, currentColor); border-radius: var(--fp-radius, 8px); padding: 8px 16px;
 }
-/* Hover: the accent at 85%, or, on a theme that sets no accent (the label
-   then stays the text colour), a light tint of the text colour, never a fill
-   the label can't be read on. */
+/* Hover, with no accent (the label then stays the text colour): a light tint
+   of the text colour, never a fill the label can't be read on. */
 .fp-btn:hover {
-  background: var(--fp-accent-hover, color-mix(in srgb, var(--fp-accent, color-mix(in srgb, currentColor 10%, transparent)) 85%, transparent));
-  color: var(--fp-on-accent-hover, var(--fp-on-accent, inherit));
+  background: var(--fp-accent-hover, var(--fp-btn-auto-hover, color-mix(in srgb, currentColor 8.5%, transparent)));
+  color: var(--fp-on-accent-hover, var(--fp-on-accent, var(--fp-btn-auto-label, inherit)));
 }
 .fp-btn[disabled] { opacity: 0.6; cursor: default; }
 .fp-confirm { margin-top: 28px; padding: 14px 16px; border-radius: var(--fp-radius, 8px); background: var(--fp-surface-2, color-mix(in srgb, currentColor 6%, transparent)); border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
