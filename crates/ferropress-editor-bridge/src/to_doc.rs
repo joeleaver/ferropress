@@ -79,14 +79,15 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
             } else {
                 vec![text_node(source.clone(), Vec::new())]
             };
-            branch(
-                "code_block",
-                attrs1(
-                    "language",
-                    JsonAttr::Str(language.clone().unwrap_or_default()),
-                ),
-                content,
-            )
+            // No language is no `language` attribute, as the editor's ``` shortcut
+            // and its Markdown reader make one: rinch's document keeps an attribute
+            // set to its default ("") apart from an unset one, so writing "" would
+            // make the same code block two different documents.
+            let attrs = match language.as_deref() {
+                Some(l) if !l.is_empty() => attrs1("language", JsonAttr::Str(l.to_owned())),
+                _ => BTreeMap::new(),
+            };
+            branch("code_block", attrs, content)
         }
 
         // `image` is an INLINE atom; wrap it in a paragraph to be a valid `doc` child.
