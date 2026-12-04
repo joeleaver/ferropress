@@ -1,5 +1,6 @@
 //! Browser helpers shared by every screen: the native confirm dialog, the
-//! next-tick focus moves, and the `beforeunload` guard for unsaved editors.
+//! next-tick focus moves, copying to the clipboard, and the `beforeunload` guard
+//! for unsaved editors.
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
@@ -12,6 +13,16 @@ pub(super) fn confirm(message: &str) -> bool {
     web_sys::window()
         .and_then(|w| w.confirm_with_message(message).ok())
         .unwrap_or(true)
+}
+
+/// Put `text` on the clipboard. `false` when the browser refused (no permission, an
+/// insecure context, or no clipboard at all), so the caller can say so.
+pub(super) async fn copy_text(text: &str) -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let promise = window.navigator().clipboard().write_text(text);
+    wasm_bindgen_futures::JsFuture::from(promise).await.is_ok()
 }
 
 /// Focus the first input in a just-opened `.media-modal` (the media and menu-item pickers),

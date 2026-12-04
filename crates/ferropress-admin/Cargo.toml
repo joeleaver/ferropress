@@ -92,6 +92,10 @@ web-sys = { version = "0.3", features = [
     # `onkeydown`/`onblur` (rinch#1678/#2731).
     "EventTarget",
     "BeforeUnloadEvent",
+    # Profile → API tokens: the Copy button puts a new token's secret on the
+    # clipboard (navigator.clipboard.writeText).
+    "Navigator",
+    "Clipboard",
 ] }
 
 # HTTP (fetch) + JSON + a small timer for the save toast.

@@ -20,6 +20,7 @@ mod media;
 mod menus;
 mod redirects;
 mod rinch_skin;
+mod tokens;
 mod widgets;
 
 const STYLE_ID: &str = "fp-admin-style";
@@ -41,12 +42,13 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}{}{}{}",
         media::MEDIA_CSS,
         menus::MENUS_CSS,
         widgets::WIDGETS_CSS,
         comments::COMMENTS_CSS,
         redirects::REDIRECTS_CSS,
+        tokens::TOKENS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));
     if let Some(head) = doc.head() {
