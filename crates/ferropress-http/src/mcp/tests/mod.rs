@@ -20,6 +20,7 @@ mod content;
 mod media_and_settings;
 mod plugins;
 mod posts;
+mod preview;
 mod transport;
 mod updates;
 

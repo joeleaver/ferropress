@@ -87,6 +87,7 @@ tells you the zone). Publishing with a future date schedules the item.
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
 | Settings | `get_settings`, `update_settings` |
+| Preview | `preview_post`, `preview_page`: a draft (or any status) rendered as the admin's Preview shows it, answered as its HTML |
 | Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (Administrators) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
@@ -101,8 +102,8 @@ The rule is that anything you can do in the admin, an agent can do over MCP.
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
 Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), widgets
 (`mcp-widgets`), a theme's own settings (`mcp-appearance`), comment moderation
-(`mcp-comments`), users and your profile (`mcp-users`), redirects (`mcp-redirects`) and draft
-previews (`mcp-preview`). The theme itself is chosen in the site settings, which MCP already covers.
+(`mcp-comments`), users and your profile (`mcp-users`) and redirects (`mcp-redirects`). The
+theme itself is chosen in the site settings, which MCP already covers.
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
 must not be able to manage credentials.
@@ -111,5 +112,7 @@ must not be able to manage credentials.
 
 - The path `/mcp` is reserved: a post or page can't take the slug `mcp`. A post that had it
   before this release is still stored, but the MCP endpoint answers that URL; give it a new slug.
+- `preview_post` / `preview_page` answer the preview's HTML, not a link: the admin's preview is a
+  page behind the session cookie, and a link an agent could open would mean a credential in a URL.
 - There is no standard yet for a site to advertise its MCP endpoint, so Ferropress doesn't guess
   at one; it is always `/mcp`.

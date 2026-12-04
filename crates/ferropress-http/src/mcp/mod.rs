@@ -44,6 +44,7 @@ mod pages;
 pub mod parity;
 mod plugins;
 mod posts;
+mod preview;
 mod reply;
 mod site;
 #[cfg(test)]
@@ -143,8 +144,8 @@ fn unauthorized(error: Option<&str>) -> Response {
 }
 
 /// The MCP server: the site's state and the tools, which are split by area
-/// ([`posts`], [`pages`], [`media`], [`site`], [`plugins`]) and
-/// combined here.
+/// ([`posts`], [`pages`], [`media`], [`site`], [`plugins`], [`preview`]) and combined
+/// here.
 #[derive(Clone)]
 pub(crate) struct FerropressMcp {
     state: AppState,
@@ -159,7 +160,8 @@ impl FerropressMcp {
                 + Self::pages_router()
                 + Self::media_router()
                 + Self::site_router()
-                + Self::plugins_router(),
+                + Self::plugins_router()
+                + Self::preview_router(),
         }
     }
 }
