@@ -13,7 +13,7 @@ use ferropress_core::input::InvalidInput;
 use ferropress_core::redirects::{
     DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, REDIRECT_STATUSES, RedirectOrigin,
     SOURCE_TAKEN, STATUS_FIELD, TO_FIELD, check_no_loop, normalize_path, parse_destination,
-    source_as_typed, status_label, validate_source, validate_status,
+    status_label, validate_source, validate_status,
 };
 use rinch::prelude::SelectOption;
 
@@ -40,21 +40,24 @@ impl RedirectForm {
         }
     }
 
-    /// The form for editing `row`: each path as it would be typed, so saving it unchanged
-    /// stores it unchanged (a stored `/a%41` is shown as `/a%2541`).
+    /// The form for editing `row`: each path as the server answered it. That is the escaped
+    /// form (`ferropress_core::redirects`), which is also how it would be typed, so saving
+    /// it unchanged stores it unchanged (the literal path `/a%41` is `/a%2541`, and
+    /// `/my old page` is `/my%20old%20page`).
     pub(super) fn from_row(row: &RedirectRow) -> Self {
         RedirectForm {
-            from: source_as_typed(&row.from_path),
-            to: Destination::from_stored(&row.to_path).as_typed(),
+            from: row.from_path.clone(),
+            to: row.to_path.clone(),
             status: row.status_code.to_string(),
         }
     }
 }
 
-/// Check `form` before it is sent and build the body (canonical forms, as the server
-/// stores them). `editing` is the redirect being edited, left out of the duplicate and
-/// loop checks against `rows` (the list as last read). The first failing field, in form
-/// order, is the refusal.
+/// Check `form` before it is sent and build the body: each path in the escaped form the
+/// validators return, which the server's own validators read back as exactly that path (so
+/// a path is decoded once, here or there, never twice). `editing` is the redirect being
+/// edited, left out of the duplicate and loop checks against `rows` (the list as last read,
+/// its paths in the same form). The first failing field, in form order, is the refusal.
 pub(super) fn check(
     form: &RedirectForm,
     editing: Option<u64>,
@@ -65,7 +68,7 @@ pub(super) fn check(
     let status =
         validate_status(Some(form.status.trim().parse().unwrap_or(0))).map_err(rejection)?;
     let others = || rows.iter().filter(|r| Some(r.id) != editing);
-    // Stored sources are already decoded: keyed as stored, never decoded again.
+    // Listed sources are in the escaped form already: compared as listed, never decoded.
     if others().any(|r| normalize_path(&r.from_path) == from) {
         return Err(Rejection {
             message: SOURCE_TAKEN.to_owned(),
@@ -161,7 +164,7 @@ pub(super) fn origin_note(origin: RedirectOrigin) -> &'static str {
     }
 }
 
-/// Whether a stored `to_path` leaves the site.
+/// Whether a listed `to_path` leaves the site.
 pub(super) fn is_external(to_path: &str) -> bool {
     matches!(Destination::from_stored(to_path), Destination::External(_))
 }
@@ -265,20 +268,96 @@ mod tests {
         assert_eq!(err.message, SOURCE_TAKEN);
     }
 
+    /// What the server makes of a body: it runs the same validators on it, as typed.
+    fn as_the_server_reads(body: &RedirectBody) -> (String, String) {
+        (
+            validate_source(&body.from_path).expect("the server accepts the source"),
+            parse_destination(&body.to_path)
+                .expect("the server accepts the destination")
+                .stored(),
+        )
+    }
+
     #[test]
-    fn a_stored_source_is_not_decoded_again() {
-        // `/a%41` (typed as `/a%2541`) and `/aA` are different sources.
-        let rows = [row(1, "/a%41", "/b")];
+    fn a_listed_source_is_not_decoded_again() {
+        // The literal path `/a%41` is listed as `/a%2541`; it and `/aA` are different sources.
+        let rows = [row(1, "/a%2541", "/b")];
         assert!(check(&form("/aA", "/x", "301"), None, &rows).is_ok());
         let err = check(&form("/a%2541", "/x", "301"), None, &rows).unwrap_err();
         assert_eq!(err.message, SOURCE_TAKEN);
         // Opened for editing and saved unchanged, it keeps its stored form.
-        let r = row(1, "/a%41", "/to%41?q=%41");
+        let r = row(1, "/a%2541", "/to%2541?q=%41");
         let opened = RedirectForm::from_row(&r);
         assert_eq!(opened.from, "/a%2541");
         let body = check(&opened, Some(1), &rows).unwrap();
-        assert_eq!(body.from_path, "/a%41");
-        assert_eq!(body.to_path, "/to%41?q=%41");
+        assert_eq!(body.from_path, "/a%2541");
+        assert_eq!(body.to_path, "/to%2541?q=%41");
+        assert_eq!(
+            as_the_server_reads(&body),
+            ("/a%2541".to_owned(), "/to%2541?q=%41".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_path_with_spaces_can_be_saved_unchanged() {
+        // Issue #82: a row whose path has spaces is listed (and opened) escaped, and what the
+        // form sends is a path the server accepts and stores as the same path.
+        let r = row(1, "/my%20old%20page", "/new%20home?x=1");
+        let opened = RedirectForm::from_row(&r);
+        assert_eq!(opened.from, "/my%20old%20page");
+        assert_eq!(opened.to, "/new%20home?x=1");
+        assert!(!is_dirty(&opened, Some(&r)));
+        let body = check(&opened, Some(1), std::slice::from_ref(&r)).unwrap();
+        assert_eq!(body.from_path, "/my%20old%20page");
+        assert_eq!(body.to_path, "/new%20home?x=1");
+        assert_eq!(
+            as_the_server_reads(&body),
+            (r.from_path.clone(), r.to_path.clone())
+        );
+        // Typed fresh, the same.
+        let body = check(&form("/my%20old%20page/", "/new", "301"), None, &[]).unwrap();
+        assert_eq!(body.from_path, "/my%20old%20page");
+        assert_eq!(as_the_server_reads(&body).0, "/my%20old%20page");
+    }
+
+    #[test]
+    fn an_escaped_percent_is_sent_so_the_server_keeps_it() {
+        // Issue #82: typing `/a%2541` (the literal path `/a%41`) is saved as that path,
+        // not decoded again by the server into `/aA`.
+        let body = check(&form("/a%2541", "/b%2541", "301"), None, &[]).unwrap();
+        assert_eq!(body.from_path, "/a%2541");
+        assert_eq!(body.to_path, "/b%2541");
+        assert_eq!(
+            as_the_server_reads(&body),
+            ("/a%2541".to_owned(), "/b%2541".to_owned())
+        );
+    }
+
+    #[test]
+    fn escaped_question_marks_hashes_and_unicode_reach_the_server_as_typed() {
+        for (typed_from, typed_to, from, to) in [
+            ("/x", "/x%3Fy", "/x", "/x%3Fy"),
+            ("/a%23b", "/c%23d#top", "/a%23b", "/c%23d#top"),
+            (
+                "/caf%C3%A9/",
+                "/th\u{e9}?q=\u{e9}",
+                "/caf\u{e9}",
+                "/th\u{e9}?q=\u{e9}",
+            ),
+        ] {
+            let body = check(&form(typed_from, typed_to, "301"), None, &[]).unwrap();
+            assert_eq!((body.from_path.as_str(), body.to_path.as_str()), (from, to));
+            assert_eq!(as_the_server_reads(&body), (from.to_owned(), to.to_owned()));
+        }
+        // `/x` → `/x%3Fy` is no loop: the destination is the path `/x?y`.
+        let rows = [row(1, "/x%3Fy", "/x")];
+        let err = check(&form("/x", "/x%3fy", "301"), None, &rows).unwrap_err();
+        assert_eq!(
+            err.field.as_deref(),
+            Some(TO_FIELD),
+            "a loop through /x%3Fy"
+        );
+        assert!(check(&form("/x", "/x%3Fy", "301"), None, &[]).is_ok());
     }
 
     #[test]

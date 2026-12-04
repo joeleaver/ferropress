@@ -6,7 +6,10 @@
 //!
 //! The shape of each field — a local `from_path`; a local or `http(s)` `to_path`; a 301/302/
 //! 307/308 status, default 301 — is [`ferropress_core::redirects`], shared with the serve
-//! side and the admin SPA. On top of that, a redirect FROM a path is refused when:
+//! side and the admin SPA, and so is the one form a path is written in (the escaped form):
+//! a path is read as typed (escapes decoded once), stored, compared and answered in that
+//! form, and sending back a path exactly as this API answered it changes nothing. On top of
+//! that, a redirect FROM a path is refused when:
 //!
 //! * **the site answers that path itself** with an explicit route (feeds, sitemap, media,
 //!   the admin, the APIs; [`crate::route_paths`]) — the redirect could never fire. 400.
@@ -49,8 +52,8 @@ use std::collections::HashMap;
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::redirects::{
-    self, DEFAULT_REDIRECT_STATUS, Destination, FROM_FIELD, MANUAL_FIELD, RedirectOrigin,
-    normalize_path,
+    self, DEFAULT_REDIRECT_STATUS, Destination, ESCAPED_PATHS_FIELD, FROM_FIELD, MANUAL_FIELD,
+    RedirectOrigin, StoredPaths,
 };
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -61,7 +64,7 @@ use super::RedirectRow;
 use crate::AppState;
 use crate::fields::str_field;
 
-/// What a caller asks to store, as typed.
+/// What a caller asks to store, as typed (or as this API answered it: the same thing).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RedirectInput {
     pub from_path: String,
@@ -79,27 +82,22 @@ pub struct RedirectPatch {
 }
 
 impl RedirectPatch {
-    /// The full input this patch makes of the stored row `before`. A kept path is given
-    /// back as typed ([`redirects::source_as_typed`], [`Destination::as_typed`]), so the
-    /// field rules read it as exactly the stored value (a stored `%` is not decoded again).
+    /// The full input this patch makes of the stored row `before`. A kept path is given in
+    /// the escaped form ([`StoredPaths::of_row`], whichever form the row was written in),
+    /// which the field rules read back as exactly that path.
     fn over(self, before: &Object) -> RedirectInput {
+        let kept = row_of(before);
         RedirectInput {
-            from_path: self.from_path.unwrap_or_else(|| {
-                redirects::source_as_typed(&str_field(before, "from_path").unwrap_or_default())
-            }),
-            to_path: self.to_path.unwrap_or_else(|| {
-                Destination::from_stored(&str_field(before, "to_path").unwrap_or_default())
-                    .as_typed()
-            }),
-            status_code: self.status_code.or(Some(row_of(before).status_code)),
+            from_path: self.from_path.unwrap_or(kept.from_path),
+            to_path: self.to_path.unwrap_or(kept.to_path),
+            status_code: self.status_code.or(Some(kept.status_code)),
         }
     }
 }
 
-/// An input that passed the field rules, in canonical form.
+/// An input that passed the field rules, its paths in the escaped form.
 struct Valid {
-    from: String,
-    to: Destination,
+    paths: StoredPaths,
     status: u32,
 }
 
@@ -132,7 +130,7 @@ pub async fn create(
 ) -> Result<RedirectRow, AdminError> {
     who.require(Capability::ManageRedirects)?;
     let valid = validate(&input)?;
-    check_source_is_free_of_the_site(state, &valid.from).await?;
+    check_source_is_free_of_the_site(state, &valid.paths.from).await?;
 
     let _guard = state.redirect_lock.lock().await;
     check_against_other_redirects(&valid, &table(state).await?, None)?;
@@ -141,7 +139,7 @@ pub async fn create(
         .create(&redirect_type(), fields_of(&valid))
         .await
         .map_err(unique_to_conflict)?;
-    if let Err(clash) = check_no_content_at(state, &valid.from).await {
+    if let Err(clash) = check_no_content_at(state, &valid.paths.from).await {
         state.store.delete(&redirect_type(), id).await?;
         return Err(clash);
     }
@@ -158,7 +156,7 @@ pub async fn update(
 ) -> Result<RedirectRow, AdminError> {
     who.require(Capability::ManageRedirects)?;
     let valid = validate(&input)?;
-    check_source_is_free_of_the_site(state, &valid.from).await?;
+    check_source_is_free_of_the_site(state, &valid.paths.from).await?;
 
     let _guard = state.redirect_lock.lock().await;
     let id = ObjectId(id);
@@ -189,7 +187,7 @@ pub async fn patch(
     let id = ObjectId(id);
     let before = state.store.get(&redirect_type(), id).await?;
     let valid = validate(&patch.over(&before))?;
-    check_source_is_free_of_the_site(state, &valid.from).await?;
+    check_source_is_free_of_the_site(state, &valid.paths.from).await?;
     write_update(state, id, &before, &valid).await
 }
 
@@ -208,7 +206,7 @@ async fn write_update(
         .update(&redirect_type(), id, fields_of(valid))
         .await
         .map_err(unique_to_conflict)?;
-    if let Err(clash) = check_no_content_at(state, &valid.from).await {
+    if let Err(clash) = check_no_content_at(state, &valid.paths.from).await {
         state
             .store
             .update(&redirect_type(), id, restorable_fields(before))
@@ -232,16 +230,20 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
 /// The field rules ([`ferropress_core::redirects`]), each failure a 400 naming its field.
 fn validate(input: &RedirectInput) -> Result<Valid, AdminError> {
     Ok(Valid {
-        from: redirects::validate_source(&input.from_path)?,
-        to: redirects::parse_destination(&input.to_path)?,
+        paths: StoredPaths {
+            from: redirects::validate_source(&input.from_path)?,
+            to: redirects::parse_destination(&input.to_path)?,
+        },
         status: redirects::validate_status(input.status_code)?,
     })
 }
 
-/// Refuse a source the site itself answers before the redirect table, or that content
-/// uses (see the module docs for why each wins).
+/// Refuse a source (escaped form) the site itself answers before the redirect table, or that
+/// content uses (see the module docs for why each wins). The site's routes and content are
+/// keyed by decoded path, so they are asked about the decoded source.
 async fn check_source_is_free_of_the_site(state: &AppState, from: &str) -> Result<(), AdminError> {
-    if crate::route_paths::is_routed(from) {
+    let decoded = StoredPaths::decoded_from(from);
+    if crate::route_paths::is_routed(&decoded) {
         return Err(AdminError::BadRequest(
             "the site answers this path itself (feeds, sitemap, media or the admin), \
              so a redirect from it would never be used"
@@ -249,7 +251,7 @@ async fn check_source_is_free_of_the_site(state: &AppState, from: &str) -> Resul
         ))
         .on_field(FROM_FIELD);
     }
-    if crate::path_is_front_or_archive_owned(&state.taxonomies, from) {
+    if crate::path_is_front_or_archive_owned(&state.taxonomies, &decoded) {
         return Err(AdminError::Conflict(
             "the home page's listing or a category/tag archive is at this path, \
              and it is shown instead of any redirect"
@@ -260,9 +262,11 @@ async fn check_source_is_free_of_the_site(state: &AppState, from: &str) -> Resul
     check_no_content_at(state, from).await
 }
 
-/// Refuse a source a post or page (in any status) uses.
+/// Refuse a source (escaped form) a post or page (in any status) uses. Content is stored
+/// under its decoded path.
 async fn check_no_content_at(state: &AppState, from: &str) -> Result<(), AdminError> {
-    let key = from.trim_start_matches('/');
+    let decoded = StoredPaths::decoded_from(from);
+    let key = decoded.trim_start_matches('/');
     if occupants_of(state, key).await?.is_empty() {
         Ok(())
     } else {
@@ -283,18 +287,19 @@ fn check_against_other_redirects(
     except: Option<ObjectId>,
 ) -> Result<(), AdminError> {
     let others = || table.iter().filter(|row| Some(row.id) != except);
-    if others().any(|row| row.key == valid.from) {
+    if others().any(|row| row.key == valid.paths.from) {
         return Err(AdminError::Conflict(redirects::SOURCE_TAKEN.to_owned())).on_field(FROM_FIELD);
     }
     let chains: HashMap<String, Destination> = others()
         .map(|row| (row.key.clone(), row.to.clone()))
         .collect();
-    redirects::check_no_loop(&valid.from, &valid.to, &chains)?;
+    redirects::check_no_loop(&valid.paths.from, &valid.paths.to, &chains)?;
     Ok(())
 }
 
-/// Every stored redirect, keyed as the serve table keys a stored source: normalized, never
-/// decoded again (a new source is compared in its stored form, so the two agree).
+/// Every stored redirect, keyed as the serve table keys it: its source in the escaped form
+/// ([`StoredPaths::of_row`], whichever form the row was written in), the form a new source
+/// is compared in.
 async fn table(state: &AppState) -> Result<Vec<TableRow>, AdminError> {
     Ok(state
         .store
@@ -302,12 +307,11 @@ async fn table(state: &AppState) -> Result<Vec<TableRow>, AdminError> {
         .await?
         .iter()
         .filter_map(|row| {
-            let from = str_field(row, "from_path")?;
-            let to = str_field(row, "to_path")?;
+            let paths = StoredPaths::of_row(row)?;
             Some(TableRow {
                 id: row.id,
-                key: normalize_path(&from),
-                to: Destination::from_stored(&to),
+                key: paths.from,
+                to: paths.to,
             })
         })
         .collect())
@@ -315,16 +319,15 @@ async fn table(state: &AppState) -> Result<Vec<TableRow>, AdminError> {
 
 /// The stored fields of a valid input: an administrator's row, so a manual one.
 fn fields_of(valid: &Valid) -> FieldMap {
-    let mut fields = FieldMap::new();
-    fields.insert("from_path".to_owned(), Value::String(valid.from.clone()));
-    fields.insert("to_path".to_owned(), Value::String(valid.to.stored()));
+    let mut fields = valid.paths.fields();
     fields.insert("status_code".to_owned(), Value::U32(valid.status));
     fields.insert(MANUAL_FIELD.to_owned(), RedirectOrigin::Manual.stored());
     fields
 }
 
-/// The fields of `before`, to undo an update with. Its origin is restored as it read
-/// (a row stored without the field was automatic, and is written back as such).
+/// The fields of `before`, to undo an update with. Its origin and its paths' form are
+/// restored as they read (a row stored without either field was automatic, with decoded
+/// paths, and is written back as such).
 fn restorable_fields(before: &Object) -> FieldMap {
     let mut fields: FieldMap = ["from_path", "to_path", "status_code"]
         .into_iter()
@@ -334,15 +337,27 @@ fn restorable_fields(before: &Object) -> FieldMap {
         MANUAL_FIELD.to_owned(),
         RedirectOrigin::of_row(before).stored(),
     );
+    fields.insert(
+        ESCAPED_PATHS_FIELD.to_owned(),
+        Value::Bool(redirects::is_escaped(before)),
+    );
     fields
 }
 
-/// A stored row as the API shows it.
+/// A stored row as the API shows it: its paths in the escaped form, whichever form the row
+/// was written in, so what the API answers is what it takes.
 fn row_of(row: &Object) -> RedirectRow {
+    let (from_path, to_path) = match StoredPaths::of_row(row) {
+        Some(paths) => (paths.from, paths.to.stored()),
+        None => (
+            str_field(row, "from_path").unwrap_or_default(),
+            str_field(row, "to_path").unwrap_or_default(),
+        ),
+    };
     RedirectRow {
         id: row.id.0,
-        from_path: str_field(row, "from_path").unwrap_or_default(),
-        to_path: str_field(row, "to_path").unwrap_or_default(),
+        from_path,
+        to_path,
         status_code: match row.get("status_code") {
             Some(Value::U32(code)) => *code,
             _ => DEFAULT_REDIRECT_STATUS,

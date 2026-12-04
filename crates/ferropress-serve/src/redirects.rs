@@ -9,9 +9,10 @@
 //!
 //! Every rule about a row — its canonical paths, a local or off-site destination, the allowed
 //! statuses — lives in [`ferropress_core::redirects`], which this table, the admin API and the
-//! admin SPA share: a stored source is keyed with [`normalize_path`] (it is already decoded),
-//! a request path with [`lookup_key`] (percent-decoded once, then slash-normalized the same
-//! way), and a hit's `Location` is [`Destination::location`].
+//! admin SPA share: a stored row's paths are read with [`StoredPaths::of_row`] (in the escaped
+//! form, whichever form the row was written in), a request path is keyed with [`lookup_key`]
+//! (percent-decoded once, then written in that same form), and a hit's `Location` is
+//! [`Destination::location`].
 //!
 //! The table is resolved **live**, exactly like [`SiteSettings`](crate::settings) and the
 //! [`AuthorDirectory`](crate::authors): an in-memory [`RedirectMap`] the regen loop refreshes
@@ -29,7 +30,7 @@ use std::sync::Arc;
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::Result;
 use ferropress_core::redirects::{
-    DEFAULT_REDIRECT_STATUS, Destination, REDIRECT_STATUSES, lookup_key,
+    DEFAULT_REDIRECT_STATUS, Destination, REDIRECT_STATUSES, StoredPaths, lookup_key,
 };
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{TypeName, Value};
@@ -62,7 +63,7 @@ struct Entry {
     status: u16,
 }
 
-/// In-memory map from a canonical source path (decoded, absolute, no trailing slash) to its
+/// In-memory map from a source path (escaped form, absolute, no trailing slash) to its
 /// redirect. Cheap to clone (reloaded wholesale on a `Redirect` change) and read (a
 /// `HashMap` lookup, no store round-trip).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -71,23 +72,27 @@ pub struct RedirectMap {
 }
 
 impl RedirectMap {
-    /// Build a map from stored `(from_path, to_path, status)` triples — for tests + the loader.
-    /// See [`insert`](Self::insert) for how each is read.
+    /// Build a map from `(from_path, to_path, status)` triples written in the escaped form (as
+    /// a row stores them now) — for tests. See [`insert`](Self::insert) for how each is read.
     pub fn from_triples(triples: impl IntoIterator<Item = (String, String, u32)>) -> Self {
         let mut map = RedirectMap::default();
         for (from, to, status) in triples {
-            map.insert(&from, &to, status);
+            map.insert(
+                StoredPaths {
+                    from: normalize_path(&from),
+                    to: Destination::from_stored(&to),
+                },
+                status,
+            );
         }
         map
     }
 
-    /// Insert one stored row. The source is stored decoded, so it is keyed with
-    /// [`normalize_path`] only (never decoded a second time); the destination is read with [`Destination::from_stored`]; a status
+    /// Insert one row's paths (escaped form, as [`StoredPaths::of_row`] reads them). A status
     /// outside 301/302/307/308 serves as the default 301. A self-redirect or a from-root entry
     /// is dropped so the table can never redirect the front page or loop on itself.
-    fn insert(&mut self, from: &str, to: &str, status: u32) {
-        let from = normalize_path(from);
-        let to = Destination::from_stored(to);
+    fn insert(&mut self, paths: StoredPaths, status: u32) {
+        let StoredPaths { from, to } = paths;
         if to.local_path() == Some(from.as_str()) || from == "/" {
             return;
         }
@@ -104,12 +109,13 @@ impl RedirectMap {
     /// terminus — bounded by [`MAX_REDIRECT_HOPS`] with a visited-set, so a stray chain or
     /// cycle can never loop. `None` when the path is not a redirect source.
     ///
-    /// `path` is the request path as the browser sent it (percent-encoded). A chain is only
+    /// `path` is the request path as the browser sent it (percent-encoded); one whose escapes
+    /// aren't UTF-8 is no redirect source ([`lookup_key`]). A chain is only
     /// followed through LOCAL destinations — an off-site one ends it. A collapsed chain's
     /// status is what the hops promise together ([`combine_status`]): permanent only if every
     /// hop is, method-preserving only if every hop is.
     pub fn lookup(&self, path: &str) -> Option<RedirectTarget> {
-        let start = lookup_key(path);
+        let start = lookup_key(path)?;
         let first = self.by_from.get(&start)?;
         let mut to = &first.to;
         let mut status = first.status;
@@ -169,16 +175,14 @@ fn combine_status(a: u16, b: u16) -> u16 {
 pub async fn load_redirects(store: &Arc<dyn RhypeStore>) -> Result<RedirectMap> {
     let mut map = RedirectMap::default();
     for r in store.scan(&TypeName::from(REDIRECT_TYPE)).await? {
-        let (Some(Value::String(from)), Some(Value::String(to))) =
-            (r.get("from_path"), r.get("to_path"))
-        else {
+        let Some(paths) = StoredPaths::of_row(&r) else {
             continue;
         };
         let status = match r.get("status_code") {
             Some(Value::U32(c)) => *c,
             _ => DEFAULT_REDIRECT_STATUS,
         };
-        map.insert(from, to, status);
+        map.insert(paths, status);
     }
     Ok(map)
 }
@@ -277,16 +281,40 @@ mod tests {
 
     #[test]
     fn a_stored_source_is_never_decoded_a_second_time() {
-        // An owner who typed `/a%2541` stored `/a%41`; a browser asks for that path as
-        // `/a%2541`. Decoding the stored source again would key it as `/aA`.
-        let map = RedirectMap::from_triples([triple("/a%41", "/x", 301)]);
+        // An owner who typed `/a%2541` (the literal path `/a%41`) stored `/a%2541`; a browser
+        // asks for that path as `/a%2541`. Decoding the stored source would key it as `/aA`.
+        let map = RedirectMap::from_triples([triple("/a%2541", "/x", 301)]);
         assert_eq!(map.lookup("/a%2541").expect("its own request").to, "/x");
         assert!(map.lookup("/aA").is_none(), "not the twice-decoded path");
         // And `/aA` is a different source that can sit beside it.
-        let map = RedirectMap::from_triples([triple("/a%41", "/x", 301), triple("/aA", "/y", 301)]);
+        let map =
+            RedirectMap::from_triples([triple("/a%2541", "/x", 301), triple("/aA", "/y", 301)]);
         assert_eq!(map.len(), 2);
         assert_eq!(map.lookup("/a%2541").unwrap().to, "/x");
         assert_eq!(map.lookup("/aA").unwrap().to, "/y");
+        assert_eq!(map.lookup("/a%41").unwrap().to, "/y");
+    }
+
+    #[test]
+    fn a_source_with_spaces_matches_its_encoded_request() {
+        let map = RedirectMap::from_triples([triple("/my%20old%20page", "/new", 301)]);
+        assert_eq!(map.lookup("/my%20old%20page").expect("matches").to, "/new");
+        assert_eq!(map.lookup("/my%20old%20page/").expect("matches").to, "/new");
+        // Bytes that aren't UTF-8 match nothing, not the literal text `%FF`.
+        let map = RedirectMap::from_triples([triple("/a%25FF", "/new", 301)]);
+        assert!(map.lookup("/a%FF").is_none());
+        assert!(map.lookup("/a%25FF").is_some());
+    }
+
+    #[test]
+    fn a_redirect_to_an_escaped_question_mark_does_not_loop() {
+        // Issue #83: `/x` → the path `/x?y` sends `Location: /x%3Fy`, which `/x` doesn't
+        // match, so the browser lands on `/x%3Fy` rather than coming back to `/x`.
+        let map = RedirectMap::from_triples([triple("/x", "/x%3Fy", 301)]);
+        assert_eq!(map.lookup("/x").expect("redirects").to, "/x%3Fy");
+        assert!(map.lookup("/x%3Fy").is_none());
+        let map = RedirectMap::from_triples([triple("/x", "/x%23y?q=1", 302)]);
+        assert_eq!(map.lookup("/x").unwrap().to, "/x%23y?q=1");
     }
 
     #[test]

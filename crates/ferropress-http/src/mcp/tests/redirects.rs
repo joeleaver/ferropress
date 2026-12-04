@@ -97,23 +97,25 @@ async fn redirects_are_created_listed_partly_updated_and_deleted() {
     );
 }
 
-/// A kept path is stored decoded; updating another field must neither decode it again (a
-/// stored `/a%41` would otherwise become `/aA`) nor refuse what was typed escaped (a stored
-/// space, `?` or `#`, refused if it were typed bare).
+/// A path is stored and listed in the escaped form; updating another field keeps it exactly
+/// (a literal `/a%41`, listed `/a%2541`, must not become `/aA`), and a path sent back exactly
+/// as listed is the same path (a space, `?` or `#` in it is listed escaped, so it isn't
+/// refused as typed bare). Issue #82's case, over MCP.
 #[tokio::test]
 async fn a_partial_update_keeps_an_escaped_path_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state) = boot(dir.path());
     let admin = token_for(&store, "root", "administrator").await;
-    for (from, to, stored_from, stored_to) in [
-        ("/a%2541", "/b%2542?q=1", "/a%41", "/b%42?q=1"),
+    for (from, to, listed_from, listed_to) in [
+        ("/a%2541", "/b%2542?q=1", "/a%2541", "/b%2542?q=1"),
         (
+            "/my%20old%20page/",
+            "/new%20page",
             "/my%20old%20page",
             "/new%20page",
-            "/my old page",
-            "/new page",
         ),
-        ("/what%3Fand%23", "/x", "/what?and#", "/x"),
+        ("/what%3fand%23", "/x%3Fy", "/what%3Fand%23", "/x%3Fy"),
+        ("/caf%C3%A9", "/th\u{e9}#top", "/caf\u{e9}", "/th\u{e9}#top"),
     ] {
         let made = ok(
             &state,
@@ -124,7 +126,7 @@ async fn a_partial_update_keeps_an_escaped_path_exactly() {
         .await;
         assert_eq!(
             (&made["from_path"], &made["to_path"]),
-            (&json!(stored_from), &json!(stored_to))
+            (&json!(listed_from), &json!(listed_to))
         );
         let after = ok(
             &state,
@@ -139,7 +141,49 @@ async fn a_partial_update_keeps_an_escaped_path_exactly() {
                 &after["to_path"],
                 &after["status_code"]
             ),
-            (&json!(stored_from), &json!(stored_to), &json!(308))
+            (&json!(listed_from), &json!(listed_to), &json!(308))
+        );
+        let resent = ok(
+            &state,
+            &admin,
+            "update_redirect",
+            json!({ "id": made["id"], "from_path": after["from_path"], "to_path": after["to_path"] }),
+        )
+        .await;
+        assert_eq!(
+            (&resent["from_path"], &resent["to_path"]),
+            (&json!(listed_from), &json!(listed_to)),
+            "sent back as listed"
+        );
+    }
+}
+
+/// Issue #83 over MCP: `/x` → `/x%3Fy` is accepted (it points at the path `/x?y`); a
+/// redirect from that path back to `/x` is the loop, however its escape is written.
+#[tokio::test]
+async fn an_escaped_question_mark_is_a_path_not_a_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "root", "administrator").await;
+    let made = ok(
+        &state,
+        &admin,
+        "create_redirect",
+        json!({ "from_path": "/x", "to_path": "/x%3Fy" }),
+    )
+    .await;
+    assert_eq!(made["to_path"], "/x%3Fy");
+    for back in ["/x%3Fy", "/x%3fy/"] {
+        assert_eq!(
+            refusal(
+                &state,
+                &admin,
+                "create_redirect",
+                json!({ "from_path": back, "to_path": "/x" })
+            )
+            .await,
+            kind("invalid_input", "to_path"),
+            "{back}"
         );
     }
 }
