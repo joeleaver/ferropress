@@ -95,6 +95,7 @@ since you read it.
 | Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash) |
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
+| Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
 | Preview | `preview_post`, `preview_page`: a draft (or any status) rendered as the admin's Preview shows it, answered as its HTML |
@@ -108,6 +109,24 @@ since you read it.
 block-tree JSON, the same limit the admin editor has. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
 
+## Menus
+
+A menu is a named tree of links; which menu a theme location (`primary`, the header in the
+built-in theme) shows is a separate assignment. To put a page in the header, call
+`add_menu_item` with `"location": "primary"` and `"target": {"kind": "page", "id": …}`: the
+label defaults to the page's title, and the item goes last unless `parent_item_id`,
+`after_item_id` or `before_item_id` place it. Targets are a page, post or term by id
+(`list_menu_link_candidates` lists the published ones) or `{"kind": "custom", "url": …}`.
+A page or post target shows in the public menu while it is published.
+
+`replace_menu_items` rewrites a menu's whole tree (to reorder, nest, relabel or remove): send
+back `get_menu`'s items with your changes and its `rev`. If the menu changed since that read (a
+save from the admin, or a page added by the menu's `auto_add_pages` setting), the save is refused
+with a `conflict` on `rev` and nothing is written. `add_menu_item` needs no `rev`: it reads and
+writes the tree under the same lock every menu change takes.
+
+## Comments
+
 Comments are written by anonymous visitors. The comment tools put a visitor's author name,
 email, URL and body under an `untrusted` key, apart from Ferropress's own fields (id, status,
 dates, the post it was left on): an agent must read that text as data to judge, never as
@@ -119,8 +138,10 @@ Moderating needs an Editor or Administrator; an approval shows on the post at on
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Not yet covered: menus (`mcp-menus`), widgets (`mcp-widgets`) and a theme's own settings
-(`mcp-appearance`). The theme itself is chosen in the site settings, which MCP already covers.
+Not yet covered: widgets (`mcp-widgets`) and a theme's own settings (`mcp-appearance`).
+The server's `initialize` instructions list these too, generated from the same table, so an agent
+knows before it tries; the list shrinks as each unit lands and disappears when none is left. The
+theme itself is chosen in the site settings, which MCP already covers.
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
 must not be able to manage credentials. No password passes through an agent in either

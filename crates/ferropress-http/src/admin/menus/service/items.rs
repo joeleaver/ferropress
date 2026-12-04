@@ -4,21 +4,23 @@ use std::collections::{HashMap, HashSet};
 
 use ferropress_core::error::CoreError;
 use ferropress_core::role::Capability;
-use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{MENU_ITEM_TYPE, MENU_TYPE};
 
 use super::super::display::load_menu_detail;
 use super::super::forest::{sibling_ordinals, topo_order, validate_forest};
-use super::super::model::{MenuDetail, SaveItemsRequest};
+use super::super::model::{MenuDetail, MenuItemNode, SaveItemsRequest};
 use super::super::store::{
-    internal, item_parent_edge, menu_edge, menu_item_ids, target_to_value, touch_menu,
+    internal, item_parent_edge, menu_edge, menu_item_ids, menu_rev, target_to_value, touch_menu,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, reconcile_to_one};
 
 /// Reconcile the menu's item tree to the FULL desired forest in the body
 /// (`PUT /admin/api/menus/{id}/items`), returning the reconciled menu. See the
-/// [`menus`](crate::admin::menus) module docs for the reconcile contract.
+/// [`menus`](crate::admin::menus) module docs for the reconcile contract. When the body
+/// carries a `rev` and the menu has changed since that revision, nothing is written and
+/// the save is a [`AdminError::Conflict`] on the `rev` field.
 pub async fn save_items(
     state: &AppState,
     who: &AuthedUser,
@@ -40,6 +42,32 @@ pub async fn save_items(
         .get(&TypeName::from(MENU_TYPE), ObjectId(id))
         .await?;
 
+    // The optimistic-concurrency check, under the same lock every tree change takes, so
+    // nothing can change the menu between this comparison and the writes below.
+    if let Some(expected) = body.rev {
+        let current = menu_rev(&menu);
+        if expected != current {
+            return Err(AdminError::Conflict(format!(
+                "the menu changed since you read it (you sent rev {expected}, it is now at rev \
+                 {current}); read it again and reapply your change"
+            ))
+            .on_field("rev"));
+        }
+    }
+
+    reconcile_locked(state, &menu, &body.items).await
+}
+
+/// The reconcile itself: make `menu`'s items exactly the forest `items`, then return the
+/// menu as stored. The caller holds [`menu_lock`](crate::AppState::menu_lock), has run
+/// [`validate_forest`] on `items`, and read `menu` under that lock.
+pub(super) async fn reconcile_locked(
+    state: &AppState,
+    menu: &Object,
+    items: &[MenuItemNode],
+) -> Result<MenuDetail, AdminError> {
+    let id = menu.id.0;
+
     // The menu's current items — the deletion baseline + the ownership allow-list.
     let existing = menu_item_ids(state, ObjectId(id)).await?;
     let existing_set: HashSet<u64> = existing.iter().map(|o| o.0).collect();
@@ -47,7 +75,7 @@ pub async fn save_items(
     // Every node that claims an id must claim one of THIS menu's items (no adopting
     // another menu's item, no resurrecting a stale id), and no id twice.
     let mut claimed: HashSet<u64> = HashSet::new();
-    for n in &body.items {
+    for n in items {
         if let Some(nid) = n.id {
             if !existing_set.contains(&nid) {
                 return Err(AdminError::BadRequest(format!(
@@ -62,8 +90,8 @@ pub async fn save_items(
         }
     }
 
-    let ordered = topo_order(&body.items)?;
-    let ordinals = sibling_ordinals(&body.items);
+    let ordered = topo_order(items)?;
+    let ordinals = sibling_ordinals(items);
 
     // Reconcile order is UPSERT-then-DELETE, deliberately. rhypedb has no multi-object
     // transaction, so a fault partway through can't be rolled back; upserting first
@@ -165,7 +193,7 @@ pub async fn save_items(
     // commits, so a reload racing those creates could observe a partial forest with no trailing
     // event to correct it. This touch guarantees a final event once the tree is fully linked,
     // so the live `MenuHandle` always converges on the settled state.
-    touch_menu(state, &menu).await?;
+    touch_menu(state, menu).await?;
 
     // Return the reconciled menu (identity + freshly-numbered item forest + resolved
     // display) as the AUTHORITATIVE save result: the client re-seeds its editor from

@@ -42,9 +42,10 @@ use crate::AppState;
 
 pub(crate) use auto_add::auto_add_top_level_page;
 pub use model::{
-    AssignLocationRequest, AssignLocationResponse, CreateMenuRequest, LinkCandidate,
-    LinkCandidateQuery, LinkCandidatesResponse, MenuDetail, MenuItemNode, MenuLocationRow, MenuRef,
-    MenuSummary, ResolvedTarget, SaveItemsRequest, UpdateMenuRequest,
+    AddItemRequest, AddItemResponse, AssignLocationRequest, AssignLocationResponse,
+    CreateMenuRequest, LinkCandidate, LinkCandidateQuery, LinkCandidatesResponse, MenuDetail,
+    MenuItemNode, MenuLocationRow, MenuRef, MenuSummary, ResolvedTarget, SaveItemsRequest,
+    UpdateMenuRequest,
 };
 
 /// `GET /admin/api/menus` — every menu with its item count, name-sorted.
