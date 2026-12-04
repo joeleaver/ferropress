@@ -4,9 +4,7 @@
 
 use ferropress_core::theme_audit::{self, ThemeAction, ThemeChangeRow};
 
-use std::collections::BTreeMap;
-
-use super::super::{At, FileChange, Problem, RevisionMeta, Severity, Source, StoredThemeError};
+use super::super::{At, FileChange, Problem, Severity, StoredThemeError};
 use super::*;
 
 async fn trail(h: &Harness) -> Vec<ThemeChangeRow> {
@@ -150,14 +148,7 @@ pub(super) async fn a_refused_change_writes_no_audit_row(h: &Harness) {
 
 pub(super) async fn a_first_write_that_never_landed_leaves_no_draft(h: &Harness) {
     h.start(THEME).await;
-    // The first write opens its draft row, then its write is lost before the commit.
-    let mut held = h.interposer.hold_transaction_after(1);
-    let change = [write(CSS, "a {}")];
-    let (lost, ()) = tokio::join!(h.themes.write_files(&h.admin, THEME, 0, &change), async {
-        held.reached().await;
-        held.fail();
-    });
-    assert!(lost.is_err());
+    h.leave_an_opened_row().await;
     assert_eq!(
         h.themes.draft(THEME).await.unwrap(),
         None,
@@ -170,23 +161,8 @@ pub(super) async fn a_first_write_that_never_landed_leaves_no_draft(h: &Harness)
     assert!(trail(h).await.is_empty());
 
     // Live moves on (a deploy changes theme.toml); the next first write starts from it.
-    let state = h.state(THEME).await;
-    let r1 = h.themes.revision(THEME, 1).await.unwrap();
-    let old_toml = h
-        .themes
-        .read_file(THEME, At::Live, "theme.toml")
-        .await
-        .unwrap()
-        .bytes;
-    let new_toml = b"id = \"bold\"\nname = \"Bolder\"\n".to_vec();
-    let mut tree = r1.tree.clone();
-    tree.insert("theme.toml".into(), super::super::TreeEntry::of(&new_toml));
-    let bytes = BTreeMap::from([(super::super::sha256_hex(&new_toml), new_toml.clone())]);
-    let deploy = RevisionMeta::system(Source::Deploy, "base-1", "deploy");
-    h.themes
-        .commit_revision(&state, tree, deploy, Default::default(), None, &bytes)
-        .await
-        .unwrap();
+    let (old_toml, new_toml) = h.deploy_new_toml(&h.themes).await;
+    let change = [write(CSS, "a {}")];
 
     let draft = h
         .themes

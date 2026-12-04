@@ -81,7 +81,13 @@ impl StoredThemes {
             let state = self.writable_state(theme_id).await?;
             let row = self.draft_row(theme_id).await?;
             let mut next = match (draft_version, row) {
-                (0, None) => return self.open_draft(&state).await,
+                (0, None) => {
+                    // Refuse a write that cannot apply before opening a row for it.
+                    let mut tree = self.revision(theme_id, state.live).await?.tree;
+                    apply(&mut tree, changes)?;
+                    check_tree(&tree)?;
+                    return self.open_draft(&state).await;
+                }
                 (0, Some(d)) if d.version == 0 && d.from_revision != state.live => {
                     return self.reopen_draft(&state, &d).await;
                 }
@@ -106,12 +112,15 @@ impl StoredThemes {
             let old_version = next.version;
             next.version += 1;
             let mut plan = Plan::new();
+            // Guarded on the tree's origin too: bringing an opened row up to date keeps it at
+            // version 0 but changes `from_revision` (and the tree the deltas below are from).
             plan.update_if(
                 Role::Draft,
                 DRAFT_TYPE,
                 next.id,
                 next.fields(),
-                Guard::field_eq("version", GuardValue::U64(old_version)),
+                Guard::field_eq("version", GuardValue::U64(old_version))
+                    .and_eq("from_revision", GuardValue::U64(next.from_revision)),
             );
             let at = now_ms();
             plan.audit(|tx| {
@@ -134,6 +143,9 @@ impl StoredThemes {
             Ok(match commit(self.store.as_ref(), plan).await? {
                 Outcome::Committed(_) => Attempt::Done(next),
                 Outcome::RetryObjects => Attempt::Retry,
+                // The opened row was brought up to date under us; re-read it and write again
+                // (a write that landed meanwhile makes the re-read a conflict).
+                Outcome::Lost(Role::Draft) if old_version == 0 => Attempt::Retry,
                 Outcome::Lost(_) if draft_version == 0 => {
                     return Err(StoredThemeError::Conflict(format!(
                         "another writer started a draft of {theme_id} first"

@@ -77,11 +77,10 @@ pub(super) async fn stage_refs(
         match find_object(store, sha).await? {
             Some(row) if row.deleting => return Ok(Staged::Deleting(sha.clone())),
             Some(row) => {
-                let refs = i64::try_from(row.refs).unwrap_or(i64::MAX) + delta;
-                let refs = u64::try_from(refs).map_err(|_| {
+                let refs = row.refs.checked_add_signed(*delta).ok_or_else(|| {
                     StoredThemeError::corrupt(format!(
-                        "blob {sha} has {} references; dropping {} would make it negative",
-                        row.refs, -delta
+                        "blob {sha} has {} references; moving them by {delta} leaves no valid count",
+                        row.refs
                     ))
                 })?;
                 plan.update_if(

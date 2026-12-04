@@ -78,4 +78,5 @@ scenarios!(
     interleave::a_write_whose_draft_moved_before_commit_is_refused,
     interleave::a_discard_whose_draft_moved_before_commit_is_refused,
     interleave::a_reference_count_that_moved_before_commit_is_recounted,
+    interleave::taking_over_an_opened_row_that_was_brought_up_to_date_rereads_it,
 );

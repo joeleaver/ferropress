@@ -69,6 +69,7 @@ impl Tree {
     }
 
     /// Whether the tree holds no file.
+    /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
@@ -169,7 +170,6 @@ pub struct Changes {
 }
 
 impl Changes {
-    /// Whether nothing changed.
     /// Every path the change touched, sorted.
     pub fn paths(&self) -> Vec<String> {
         let mut paths: Vec<String> = [&self.added, &self.modified, &self.deleted]

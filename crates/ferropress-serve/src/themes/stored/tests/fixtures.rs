@@ -296,6 +296,43 @@ impl Harness {
             .revision
     }
 
+    /// Deploy a revision through `themes` that changes only `theme.toml`, as a new image's
+    /// files would. Returns the old and new `theme.toml` bytes.
+    pub(crate) async fn deploy_new_toml(&self, themes: &StoredThemes) -> (Vec<u8>, Vec<u8>) {
+        let state = self.state(THEME).await;
+        let live = themes.revision(THEME, state.live).await.unwrap();
+        let old = themes
+            .read_file(THEME, super::super::At::Live, "theme.toml")
+            .await
+            .unwrap()
+            .bytes;
+        let new = format!("id = \"{THEME}\"\nname = \"Bold r{}\"\n", state.head + 1).into_bytes();
+        let mut tree = live.tree;
+        tree.insert("theme.toml".into(), super::super::TreeEntry::of(&new));
+        let bytes = BTreeMap::from([(super::super::sha256_hex(&new), new.clone())]);
+        let deploy = RevisionMeta::system(Source::Deploy, "base-1", "deploy");
+        themes
+            .commit_revision(&state, tree, deploy, Default::default(), None, &bytes)
+            .await
+            .expect("deploy");
+        (old, new)
+    }
+
+    /// Leave an opened (version 0) draft row behind: a first write that opens its row, then
+    /// loses its write before the commit.
+    pub(crate) async fn leave_an_opened_row(&self) {
+        let mut held = self.interposer.hold_transaction_after(1);
+        let change = [write(CSS, "never landed {}")];
+        let (lost, ()) = tokio::join!(
+            self.themes.write_files(&self.admin, THEME, 0, &change),
+            async {
+                held.reached().await;
+                held.fail();
+            }
+        );
+        assert!(lost.is_err());
+    }
+
     /// The `ThemeObject` reference count of the blob of `bytes`, if it has a row.
     pub(crate) async fn refs(&self, bytes: &[u8]) -> Option<u64> {
         super::super::blobs::find_object(self.store.as_ref(), &super::super::sha256_hex(bytes))

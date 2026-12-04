@@ -4,7 +4,7 @@
 
 use ferropress_core::value::{FieldMap, Value};
 
-use super::super::StoredThemeError;
+use super::super::{At, FileChange, StoredThemeError};
 use super::*;
 
 fn is_conflict<T: std::fmt::Debug>(r: &super::super::Result<T>) -> bool {
@@ -148,6 +148,52 @@ pub(super) async fn a_discard_whose_draft_moved_before_commit_is_refused(h: &Har
         .expect("the newer draft survives");
     assert_eq!(kept.version, draft.version + 1);
     assert_eq!(h.refs(b"n {}").await, Some(1));
+}
+
+pub(super) async fn taking_over_an_opened_row_that_was_brought_up_to_date_rereads_it(h: &Harness) {
+    h.start(THEME).await;
+    h.leave_an_opened_row().await;
+    let direct = h.direct();
+    let change = [write(CSS, "x {}")];
+    let mut held = h.interposer.hold_next_transaction();
+    let (written, ()) = tokio::join!(h.themes.write_files(&h.admin, THEME, 0, &change), async {
+        held.reached().await;
+        // Live moves on, and another first write brings the opened row up to date, then
+        // fails on its own change: the row is still at version 0, with a new tree.
+        h.deploy_new_toml(&direct).await;
+        let missing = [FileChange::Delete {
+            path: "home.html".into(),
+        }];
+        assert!(
+            direct
+                .write_files(&h.admin, THEME, 0, &missing)
+                .await
+                .is_err()
+        );
+        held.resume();
+    });
+    let draft = written.unwrap();
+    assert_eq!(
+        (draft.version, draft.from_revision),
+        (1, 2),
+        "written onto the fresh row"
+    );
+    let file = |at| h.themes.read_file(THEME, at, "theme.toml");
+    let (r1_toml, new_toml) = (
+        file(At::Revision(1)).await.unwrap().bytes,
+        file(At::Live).await.unwrap().bytes,
+    );
+    assert_eq!(file(At::Draft).await.unwrap().bytes, new_toml);
+    assert_eq!(
+        h.refs(&r1_toml).await,
+        Some(1),
+        "only r1 names its theme.toml"
+    );
+    assert_eq!(
+        h.refs(&new_toml).await,
+        Some(2),
+        "r2 and the draft name the new one"
+    );
 }
 
 pub(super) async fn a_reference_count_that_moved_before_commit_is_recounted(h: &Harness) {

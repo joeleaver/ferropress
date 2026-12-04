@@ -110,8 +110,8 @@ impl StoredThemes {
             });
         }
 
-        let actor = editor.actor();
-        let mut meta = RevisionMeta::by(actor, Source::of(&actor.credential), &base, message);
+        let source = Source::of(&editor.actor().credential);
+        let mut meta = RevisionMeta::by(editor, source, &base, message);
         if let Some(revert) = draft.revert {
             meta.source = Source::Revert;
             meta.reverted_to = revert.to;

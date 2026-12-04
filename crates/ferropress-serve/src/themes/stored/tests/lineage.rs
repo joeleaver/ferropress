@@ -105,7 +105,7 @@ pub(super) async fn the_timeline_pages_newest_first_and_filters_by_source(h: &Ha
     let meta = RevisionMeta {
         reverted_to: 2,
         revert_mode: Some(super::super::RevertMode::Exact),
-        ..RevisionMeta::by(h.admin.actor(), Source::Revert, "base-1", "Reverted to r2")
+        ..RevisionMeta::by(&h.admin, Source::Revert, "base-1", "Reverted to r2")
     };
     let r5 = h
         .themes

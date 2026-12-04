@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use ferropress_core::actor::Actor;
 use ferropress_core::theme_audit::{self, ChangeTarget, ThemeAction, ThemeChange};
+use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::txn::{Guard, GuardValue, RowRef};
 use ferropress_core::value::{FieldMap, ObjectId, Value};
 use serde_json::Value as Json;
@@ -41,10 +42,11 @@ pub struct RevisionMeta {
 }
 
 impl RevisionMeta {
-    /// A revision `actor` made, of `source`, on `base_hash`.
-    pub fn by(actor: &Actor, source: Source, base_hash: &str, message: &str) -> Self {
+    /// A revision `editor` made, of `source`, on `base_hash`. Only a
+    /// [`ThemeEditor`] (a caller holding `ManageThemes`) can author a revision.
+    pub fn by(editor: &ThemeEditor, source: Source, base_hash: &str, message: &str) -> Self {
         Self {
-            author: Some(actor.clone()),
+            author: Some(editor.actor().clone()),
             ..Self::system(source, base_hash, message)
         }
     }

@@ -226,7 +226,7 @@ pub(super) async fn publish_is_refused_when_live_or_the_base_moved(h: &Harness) 
     let r1 = h.themes.revision(THEME, 1).await.unwrap();
     let mut tree = r1.tree.clone();
     tree.remove("assets/css/copy.css");
-    let meta = super::super::RevisionMeta::by(h.admin.actor(), Source::Revert, "base-1", "");
+    let meta = super::super::RevisionMeta::by(&h.admin, Source::Revert, "base-1", "");
     h.themes
         .commit_revision(
             &state,
