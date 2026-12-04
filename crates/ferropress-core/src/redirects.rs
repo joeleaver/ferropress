@@ -198,8 +198,9 @@ impl Destination {
 
     /// What to put back in the form field when a stored destination is edited: the text
     /// that [`parse_destination`] reads back as exactly this destination. A local path is
-    /// stored decoded, so each `%` in it is written `%25` (see [`source_as_typed`]); the
-    /// suffix and an off-site URL were stored as typed.
+    /// stored decoded, so it is written as [`source_as_typed`] writes a source (each `%`,
+    /// whitespace, control character, `?` and `#` escaped); the suffix and an off-site URL
+    /// were stored as typed.
     pub fn as_typed(&self) -> String {
         match self {
             Destination::Local { path, suffix } => format!("{}{suffix}", source_as_typed(path)),
@@ -222,11 +223,26 @@ impl Destination {
 }
 
 /// What to put back in the form field when a stored source (or local path) is edited: the
-/// stored, decoded form with each `%` written `%25`, so [`validate_source`] decodes it back
-/// to exactly the stored value (`/a%41` is shown as `/a%2541`, not as `/a%41`, which would
-/// be saved as `/aA`). Everything else, non-ASCII included, is shown as stored.
+/// stored, decoded form with every character the field rules would refuse or read
+/// differently written as its `%` escape, so [`validate_source`] decodes it back to exactly
+/// the stored value. That is each `%` (`/a%41` is shown as `/a%2541`, not as `/a%41`,
+/// which would be saved as `/aA`), each whitespace or control character (`/my old page` is
+/// shown as `/my%20old%20page`, since a typed space is refused), and `?` and `#` (which
+/// would otherwise start a query or fragment). Everything else, non-ASCII included, is
+/// shown as stored.
 pub fn source_as_typed(stored: &str) -> String {
-    stored.replace('%', "%25")
+    let mut typed = String::with_capacity(stored.len());
+    for c in stored.chars() {
+        if c == '%' || c == '?' || c == '#' || c.is_whitespace() || c.is_control() {
+            let mut utf8 = [0; 4];
+            for b in c.encode_utf8(&mut utf8).bytes() {
+                typed.push_str(&format!("%{b:02X}"));
+            }
+        } else {
+            typed.push(c);
+        }
+    }
+    typed
 }
 
 /// Check where a redirect points and return it parsed: a local path (`/new-page`,

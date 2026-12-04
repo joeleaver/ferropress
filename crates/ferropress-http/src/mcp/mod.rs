@@ -37,6 +37,7 @@ use crate::AppState;
 use crate::admin::{AdminError, api_tokens};
 use crate::route_paths::MCP_ENDPOINT;
 
+mod comments;
 mod content;
 mod edit;
 mod media;
@@ -45,10 +46,11 @@ pub mod parity;
 mod plugins;
 mod posts;
 mod preview;
+mod redirects;
 mod reply;
 mod site;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The largest MCP request body accepted. Media arrives base64-encoded inside the
 /// JSON-RPC message, so this is the upload limit's encoded size (4/3) plus room for
@@ -144,8 +146,8 @@ fn unauthorized(error: Option<&str>) -> Response {
 }
 
 /// The MCP server: the site's state and the tools, which are split by area
-/// ([`posts`], [`pages`], [`media`], [`site`], [`plugins`], [`preview`]) and combined
-/// here.
+/// ([`posts`], [`pages`], [`media`], [`site`], [`comments`], [`redirects`], [`plugins`],
+/// [`preview`]) and combined here.
 #[derive(Clone)]
 pub(crate) struct FerropressMcp {
     state: AppState,
@@ -160,6 +162,8 @@ impl FerropressMcp {
                 + Self::pages_router()
                 + Self::media_router()
                 + Self::site_router()
+                + Self::comments_router()
+                + Self::redirects_router()
                 + Self::plugins_router()
                 + Self::preview_router(),
         }
