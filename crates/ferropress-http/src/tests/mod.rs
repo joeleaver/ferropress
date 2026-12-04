@@ -317,3 +317,4 @@ mod redirects;
 mod scheduled_publish;
 mod seo;
 mod serve_loop;
+mod theme_assets;

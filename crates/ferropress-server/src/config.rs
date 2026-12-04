@@ -311,9 +311,23 @@ pub struct ServerConfig {
     /// `theme.toml` manifest (`id` + optional `name`) and the four canonical templates
     /// `base.html` / `single.html` / `home.html` / `page-wide.html`. Discovered at boot on
     /// top of the always-present built-in default theme; a missing directory just means only
-    /// the built-in theme is available. (Themes are plain files — no build step.)
+    /// the built-in theme is available. (Themes are plain files — no build step.) See
+    /// `docs/themes.md`.
     #[arg(long, env = "FERROPRESS_THEMES_DIR", default_value = "./themes")]
     pub themes_dir: PathBuf,
+
+    /// Theme development mode: watch the themes directory and reload a theme as soon as one of
+    /// its templates, its manifest or an asset changes, with no restart. An edit that no longer
+    /// loads is logged and the theme's last good version keeps serving. Off by default, so a
+    /// production site's themes never change underneath it. The environment variable takes
+    /// the usual on/off spellings (`1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`).
+    #[arg(
+        long,
+        env = "FERROPRESS_THEME_DEV",
+        action = clap::ArgAction::SetTrue,
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    pub theme_dev: bool,
 
     /// Directory holding the built wasm admin bundle (the `dist/` output of
     /// `cargo xtask build-admin`). Served at `/_fp/admin`; the SPA shell is at
@@ -469,5 +483,22 @@ mod tests {
         };
         assert_eq!(names("rhypedb_addr").as_deref(), Some("JKBASE_DB_TCP_ADDR"));
         assert_eq!(names("rhypedb_http").as_deref(), Some("JKBASE_DB_HTTP_URL"));
+    }
+
+    /// Theme development mode is opt-in: a plain `serve` never watches the themes dir.
+    #[test]
+    fn theme_dev_is_off_unless_asked_for() {
+        let theme_dev = |args: &[&str]| {
+            let mut argv = vec!["ferropress-server", "serve"];
+            argv.extend_from_slice(args);
+            match Cli::try_parse_from(argv).expect("parses").command {
+                Command::Serve(cfg) => cfg.theme_dev,
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        assert!(!theme_dev(&[]));
+        assert!(theme_dev(&["--theme-dev"]));
+        // `FERROPRESS_THEME_DEV=1`/`=0` is covered end to end in `tests/theme_dev_e2e.rs`
+        // (the env var is set on a child process there, not raced in this one).
     }
 }

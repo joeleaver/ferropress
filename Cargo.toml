@@ -182,6 +182,12 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 # /usr/share/zoneinfo, so the self-contained binary stays portable.
 time-tz = "2"
 parking_lot = "0.12"
+# Content-Type of theme static assets, from their extension (already in the graph through
+# tower-http's ServeDir).
+mime_guess = "2"
+# Filesystem change notification for theme hot reload (`--theme-dev`): inotify / FSEvents /
+# ReadDirectoryChangesW behind one API.
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie

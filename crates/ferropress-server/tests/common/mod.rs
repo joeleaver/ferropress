@@ -22,6 +22,8 @@ pub fn run_cli(work: &Path, subcommand: &str, args: &[&str]) -> ExitStatus {
         .arg(work.join("db"))
         .args(args)
         .env_remove("FERROPRESS_STORE")
+        .env_remove("FERROPRESS_THEMES_DIR")
+        .env_remove("FERROPRESS_THEME_DEV")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -121,6 +123,28 @@ impl Server {
         let body = response.body_mut().read_to_string().expect("read the body");
         (response.status().as_u16(), body)
     }
+
+    /// Send `body` as JSON with `method` to `path` with the session `cookie`; the status.
+    pub fn send_json(
+        &self,
+        method: &str,
+        path: &str,
+        cookie: &str,
+        body: &serde_json::Value,
+    ) -> u16 {
+        let request = ureq::http::Request::builder()
+            .method(method)
+            .uri(self.url(path))
+            .header("Cookie", cookie)
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
+            .expect("a well-formed request");
+        Self::agent()
+            .run(request)
+            .unwrap_or_else(|e| panic!("{method} {path}: {e}"))
+            .status()
+            .as_u16()
+    }
 }
 
 impl Drop for Server {
@@ -164,6 +188,8 @@ fn serve_command(work: &Path, addr: SocketAddr, env: &[(&str, &str)]) -> Command
             "00112233445566778899aabbccddeeff",
         )
         .env_remove("FERROPRESS_STORE")
+        .env_remove("FERROPRESS_THEMES_DIR")
+        .env_remove("FERROPRESS_THEME_DEV")
         .env_remove("FERROPRESS_BOOTSTRAP_ADMIN_USER")
         .env_remove("FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD")
         .envs(env.iter().copied());

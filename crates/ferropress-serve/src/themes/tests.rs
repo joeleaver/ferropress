@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 /// Write a minimal valid on-disk theme (manifest + the four canonical templates) into
 /// `parent/<id>/`, whose base carries `marker` so a render can be attributed to it.
-fn write_theme(parent: &Path, id: &str, marker: &str) {
+pub(super) fn write_theme(parent: &Path, id: &str, marker: &str) {
     let dir = parent.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

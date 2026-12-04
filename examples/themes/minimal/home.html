@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block main %}
+{% if archive %}
+<header class="archive">
+  <h1>{{ archive.name }}</h1>
+  {% if archive.description %}<p>{{ archive.description }}</p>{% endif %}
+  <p class="meta">{{ archive.total }} {% if archive.total == 1 %}post{% else %}posts{% endif %}</p>
+</header>
+{% endif %}
+{% if posts %}
+<ol class="posts" data-fp-rows>
+  {% for post in posts %}
+  <li>
+    {% if post.featured_image %}<img class="thumb" src="{{ post.featured_image }}" alt="" loading="lazy">{% endif %}
+    <h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
+    <p class="meta">{% if post.dateline %}<time>{{ post.dateline }}</time>{% endif %}{% if post.author %} &middot; {{ post.author }}{% endif %}</p>
+    {% if post.excerpt %}<p>{{ post.excerpt }}</p>{% endif %}
+    {% if post.terms %}<ul class="terms">{% for term in post.terms %}<li><a href="{{ term.href }}" class="term">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p class="empty">{% if archive %}Nothing filed under {{ archive.name }} yet.{% else %}Nothing published yet.{% endif %}</p>
+{% endif %}
+{% if pager %}
+<nav class="pager" aria-label="Pagination" data-fp-pager>
+  {% if pager.newer %}<a href="{{ pager.newer }}">&larr; Newer</a>{% endif %}
+  <span>Page {{ pager.page }} of {{ pager.total_pages }}</span>
+  {% if pager.older %}<a href="{{ pager.older }}" data-fp-next>Older &rarr;</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

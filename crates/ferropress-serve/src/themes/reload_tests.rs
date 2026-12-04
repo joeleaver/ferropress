@@ -1,0 +1,131 @@
+//! Theme development mode: a re-scan picks up edits, keeps the last good version of a theme
+//! whose edit breaks it, and the watcher drives it with no restart.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use super::load::sample_context;
+use super::tests::write_theme;
+use super::watch::ThemeWatcher;
+use super::*;
+
+fn render_home(handle: &ThemeHandle) -> String {
+    handle
+        .current()
+        .render("home.html", &sample_context(true, serde_json::json!([])))
+        .expect("home renders")
+}
+
+/// Overwrite `<themes>/<id>/base.html` with a base whose head carries `marker`.
+fn write_base(themes: &Path, id: &str, marker: &str) {
+    std::fs::write(
+        themes.join(id).join("base.html"),
+        format!(
+            "<!doctype html><html><head><!--{marker}--></head>\
+             <body>{{% block main %}}{{% endblock %}}</body></html>"
+        ),
+    )
+    .unwrap();
+}
+
+/// A handle over `themes`, with theme `id` active.
+fn handle_on(themes: &Path, id: &str) -> ThemeHandle {
+    ThemeHandle::new(ThemeRegistry::load_dir(themes), id).expect("handle builds")
+}
+
+#[test]
+fn a_reload_picks_up_a_template_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "FIRST");
+    let handle = handle_on(tmp.path(), "aurora");
+    assert!(render_home(&handle).contains("FIRST"));
+
+    write_base(tmp.path(), "aurora", "SECOND");
+    handle.reload_dir(tmp.path());
+    let html = render_home(&handle);
+    assert!(html.contains("SECOND"), "{html}");
+    assert_eq!(handle.current_id(), "aurora");
+}
+
+#[test]
+fn a_broken_edit_keeps_the_last_good_version_until_it_is_fixed() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "GOOD");
+    let handle = handle_on(tmp.path(), "aurora");
+
+    // A syntax error: the theme no longer loads, so the last good version keeps serving and
+    // the theme stays selectable.
+    std::fs::write(tmp.path().join("aurora/base.html"), "{% block main %}").unwrap();
+    handle.reload_dir(tmp.path());
+    assert!(render_home(&handle).contains("GOOD"));
+    assert!(handle.choices().iter().any(|c| c.value == "aurora"));
+
+    // A half-saved manifest is the same: the id can't even be read, the folder still keys it.
+    std::fs::write(tmp.path().join("aurora/theme.toml"), "id = ").unwrap();
+    handle.reload_dir(tmp.path());
+    assert!(render_home(&handle).contains("GOOD"));
+
+    // Fixing both serves the fix.
+    std::fs::write(tmp.path().join("aurora/theme.toml"), "id = \"aurora\"\n").unwrap();
+    write_base(tmp.path(), "aurora", "FIXED");
+    handle.reload_dir(tmp.path());
+    assert!(render_home(&handle).contains("FIXED"));
+}
+
+#[test]
+fn a_reload_picks_up_asset_edits_with_a_new_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "A");
+    let css = tmp.path().join("aurora/assets/css/site.css");
+    std::fs::create_dir_all(css.parent().unwrap()).unwrap();
+    std::fs::write(&css, "body{color:red}").unwrap();
+    std::fs::write(
+        tmp.path().join("aurora/base.html"),
+        "<link href=\"{{ asset_url('css/site.css') }}\">{% block main %}{% endblock %}",
+    )
+    .unwrap();
+    let handle = handle_on(tmp.path(), "aurora");
+    let (v1, _) = handle.asset("aurora", "css/site.css").unwrap();
+    assert!(render_home(&handle).contains(&v1));
+
+    std::fs::write(&css, "body{color:blue}").unwrap();
+    handle.reload_dir(tmp.path());
+    let (v2, asset) = handle.asset("aurora", "css/site.css").unwrap();
+    assert_ne!(v1, v2);
+    assert_eq!(&asset.bytes[..], b"body{color:blue}");
+    let html = render_home(&handle);
+    assert!(html.contains(&v2) && !html.contains(&v1), "{html}");
+}
+
+#[test]
+fn a_reload_adds_new_themes_and_drops_removed_ones() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "A");
+    let handle = handle_on(tmp.path(), DEFAULT_THEME);
+    write_theme(tmp.path(), "borealis", "B");
+    handle.reload_dir(tmp.path());
+    let ids = |h: &ThemeHandle| h.choices().into_iter().map(|c| c.value).collect::<Vec<_>>();
+    assert!(ids(&handle).contains(&"borealis".to_owned()));
+
+    std::fs::remove_file(tmp.path().join("aurora/theme.toml")).unwrap();
+    handle.reload_dir(tmp.path());
+    assert!(!ids(&handle).contains(&"aurora".to_owned()));
+}
+
+#[test]
+fn the_watcher_reloads_an_edit_without_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "BEFORE");
+    let handle = handle_on(tmp.path(), "aurora");
+    let _watcher = ThemeWatcher::start(handle.clone(), tmp.path()).expect("watcher starts");
+
+    write_base(tmp.path(), "aurora", "AFTER");
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while !render_home(&handle).contains("AFTER") {
+        assert!(
+            Instant::now() < deadline,
+            "the edit was not picked up within 1.5s"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

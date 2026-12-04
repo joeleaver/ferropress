@@ -14,12 +14,55 @@ use crate::{Chrome, WidgetBoard};
 // script, run from within that project (see this repo's CLAUDE.md).
 // ---------------------------------------------------------------------------
 
-/// Discover every non-default theme registered from `FERROPRESS_EXTERNAL_THEME_DIR` — the
-/// same themes-directory layout [`crate::themes::ThemeRegistry::load_dir`] scans in
-/// production (one subfolder per theme, each a `theme.toml` + the four canonical templates).
-/// Unset or empty -> an empty `Vec` and an `eprintln!` explaining how to run these checks for
-/// real; every caller below treats that as "nothing to check" and returns cleanly, so this
-/// module never fails on a machine with no external theme project checked out.
+/// The bundled example theme's themes dir (`examples/themes`, one folder: `minimal`) — the
+/// complete theme `docs/themes.md` walks through. Every contract check below always runs on it,
+/// so the documented example can never drift out of the contract.
+fn example_themes_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes")
+}
+
+/// The themes dirs the contract checks run on, each with its registry and the ids of the
+/// non-default themes it registered: the bundled example ([`example_themes_dir`]) always, plus
+/// `FERROPRESS_EXTERNAL_THEME_DIR` when set — the same themes-directory layout
+/// [`crate::themes::ThemeRegistry::load_dir`] scans in production (one subfolder per theme,
+/// each a `theme.toml` + the four canonical templates). Unset -> an `eprintln!` explaining how
+/// to run these checks against your own theme, and only the example is checked.
+fn contract_registries() -> Vec<(crate::themes::ThemeRegistry, Vec<String>)> {
+    let example = registered(&example_themes_dir());
+    assert!(
+        example.1.iter().any(|id| id == "minimal"),
+        "the bundled example theme (examples/themes/minimal) must load; run with \
+         RUST_LOG=error to see why it was skipped"
+    );
+    let mut found = vec![example];
+    match std::env::var("FERROPRESS_EXTERNAL_THEME_DIR") {
+        Ok(dir) => {
+            let external = registered(std::path::Path::new(&dir));
+            assert_external_themes_found(&dir, external.1.len());
+            found.push(external);
+        }
+        Err(_) => eprintln!(
+            "external-theme contract check: FERROPRESS_EXTERNAL_THEME_DIR is not set, so only \
+             the bundled example theme is checked (point it at a themes/ dir -- one subfolder \
+             per theme, each a theme.toml + the four canonical templates -- to check your own)"
+        ),
+    }
+    found
+}
+
+/// `dir`'s registry and the ids of the non-default themes it registered.
+fn registered(dir: &std::path::Path) -> (crate::themes::ThemeRegistry, Vec<String>) {
+    let registry = crate::themes::ThemeRegistry::load_dir(dir);
+    let ids = registry
+        .choices()
+        .into_iter()
+        .map(|c| c.value)
+        .filter(|id| id != ferropress_render_form::DEFAULT_THEME)
+        .collect();
+    (registry, ids)
+}
+
+/// Every theme under check (see [`contract_registries`]) as `(id, engine)`.
 fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
     external_themes()
         .into_iter()
@@ -27,38 +70,98 @@ fn external_theme_engines() -> Vec<(String, ThemeEngine)> {
         .collect()
 }
 
-/// One external theme: its id, its engine, and its declared widget areas (`(key, label)`).
+/// One theme under check: its id, its engine, and its declared widget areas (`(key, label)`).
 type ExternalTheme = (String, ThemeEngine, Vec<(String, String)>);
 
 /// [`external_theme_engines`] plus each theme's declared widget areas, for the widget-area
 /// contract check.
 fn external_themes() -> Vec<ExternalTheme> {
-    let dir = match std::env::var("FERROPRESS_EXTERNAL_THEME_DIR") {
-        Ok(dir) => dir,
-        Err(_) => {
-            eprintln!(
-                "skipping external-theme contract check: FERROPRESS_EXTERNAL_THEME_DIR is not \
-                 set (point it at a themes/ dir -- one subfolder per theme, each a theme.toml \
-                 + the four canonical templates -- to run this for real against your own theme)"
-            );
-            return Vec::new();
-        }
-    };
-    let registry = crate::themes::ThemeRegistry::load_dir(std::path::Path::new(&dir));
-    let found: Vec<ExternalTheme> = registry
-        .choices()
+    contract_registries()
         .into_iter()
-        .filter(|c| c.value != ferropress_render_form::DEFAULT_THEME)
-        .map(|c| {
-            let engine = registry
-                .build(&c.value)
-                .expect("a registered external theme must build");
-            let areas = registry.widget_areas(&c.value);
-            (c.value, engine, areas)
+        .flat_map(|(registry, ids)| {
+            ids.into_iter()
+                .map(|id| {
+                    let engine = registry.build(&id).expect("a registered theme must build");
+                    let areas = registry.widget_areas(&id);
+                    (id, engine, areas)
+                })
+                .collect::<Vec<_>>()
         })
-        .collect();
-    assert_external_themes_found(&dir, found.len());
-    found
+        .collect()
+}
+
+/// The asset paths a template names with a LITERAL `asset_url("...")` / `asset_url('...')`
+/// call, in order. A dynamic argument (`asset_url(name)`) is not a literal and is skipped.
+fn literal_asset_refs(source: &str) -> Vec<String> {
+    let source = strip_template_comments(source);
+    let mut refs = Vec::new();
+    let mut rest = source.as_str();
+    while let Some(at) = rest.find("asset_url(") {
+        rest = &rest[at + "asset_url(".len()..];
+        let arg = rest.trim_start();
+        let Some(quote) = arg.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            continue;
+        };
+        if let Some(end) = arg[1..].find(quote) {
+            refs.push(arg[1..1 + end].to_owned());
+        }
+    }
+    refs
+}
+
+/// `source` without its `{# … #}` comments, which never render (an unclosed one runs to the
+/// end, as MiniJinja would reject it anyway).
+fn strip_template_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("{#") {
+        out.push_str(&rest[..start]);
+        rest = match rest[start + 2..].find("#}") {
+            Some(end) => &rest[start + 2 + end + 2..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn literal_asset_refs_finds_quoted_literals_only() {
+    assert_eq!(
+        literal_asset_refs(
+            r#"<link href="{{ asset_url('css/a.css') }}"><img src="{{ asset_url( "img/b.png" ) }}">{{ asset_url(name) }}"#
+        ),
+        ["css/a.css", "img/b.png"]
+    );
+    assert_eq!(
+        literal_asset_refs(
+            "{# old: {{ asset_url('css/gone.css') }} #}{{ asset_url('css/a.css') }}{#- x -#}"
+        ),
+        ["css/a.css"],
+        "commented-out references never render, so they are not checked"
+    );
+}
+
+/// Every literal `asset_url(...)` in every template of a theme names a file the theme ships.
+/// The boot probe already rejects a theme whose RENDERED branches reference a missing asset;
+/// this static scan also covers branches no probe shape reaches (a missing file there would
+/// otherwise fail only that live page).
+#[test]
+fn external_theme_asset_urls_resolve() {
+    for (registry, ids) in contract_registries() {
+        for id in ids {
+            let shipped = registry.asset_paths(&id);
+            for (template, source) in registry.template_sources(&id) {
+                for path in literal_asset_refs(&source) {
+                    assert!(
+                        shipped.contains(&path),
+                        "{id}: {template} references asset_url({path:?}), but the theme ships \
+                         no assets/{path} (shipped: {shipped:?})"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Review C7's guard, pulled out as a pure function purely so it's directly,

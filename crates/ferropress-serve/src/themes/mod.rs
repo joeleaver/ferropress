@@ -6,7 +6,8 @@
 //! (`id` + optional `name`), the four canonical template files
 //! `base.html` / `single.html` / `home.html` / `page-wide.html`, and optionally `404.html`
 //! (the not-found page; a theme without one gets core's minimal fallback — see
-//! [`crate::render_not_found`]).
+//! [`crate::render_not_found`]), and optionally an `assets/` folder of static files served at
+//! a cache-busting URL (see [`assets`]; templates reach them with `asset_url("css/site.css")`).
 //!
 //! The template NAMES + the page-template mapping ([`crate::templates`]) and the render
 //! context (`SingleCtx`/`HomeCtx`/`SiteCtx` in [`crate::content`]) are SHARED across every
@@ -22,6 +23,13 @@
 //! admitting it, so **registered ⇒ renderable**. A themes-dir problem never fails boot — the
 //! built-in default is always present and is the fallback [`ThemeRegistry::build`] resolves an
 //! unknown id to.
+//!
+//! The registry is a VALUE: in production it is built once at boot; with theme development
+//! mode on (`--theme-dev`, see [`watch`]) a fresh one is scanned after every edit under the
+//! themes dir ([`ThemeRegistry::reload`]) and swapped into the live [`ThemeHandle`], keeping
+//! the last good version of any theme whose edit no longer loads. A theme is fully described
+//! by its in-memory [`ThemeSources`] (templates, manifest data and asset bytes), so a later
+//! store-backed theme source only has to produce the same value.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,9 +37,9 @@ use std::sync::Arc;
 
 use ferropress_render_form::{Choice, DEFAULT_THEME};
 use ferropress_theme::{SandboxLimits, ThemeEngine, ThemeError};
-use parking_lot::RwLock;
 use serde::Deserialize;
 
+use self::assets::ThemeAssets;
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
     PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SINGLE_SRC, SINGLE_TEMPLATE,
@@ -68,6 +76,9 @@ struct ThemeSources {
     /// admin-facing catalogue: the render path hands the theme every area's widgets
     /// (`widgets.<key>`), so the theme decides what it shows.
     widget_areas: Vec<(String, String)>,
+    /// The theme's static assets (`assets/`), shared so a registry reload that keeps this
+    /// theme does not copy its bytes.
+    assets: Arc<ThemeAssets>,
 }
 
 /// The default nav location every theme has when its manifest declares no `[menus]` — a
@@ -116,16 +127,22 @@ fn builtin_sources() -> ThemeSources {
             ("footer".to_owned(), "Footer".to_owned()),
             ("sidebar".to_owned(), "Sidebar".to_owned()),
         ],
+        // The built-in inlines its stylesheet and scripts.
+        assets: Arc::new(ThemeAssets::empty()),
     }
 }
 
 /// The set of themes available to frame the site: the always-present built-in default plus any
-/// discovered on disk. Built once at boot and thereafter immutable (folder additions/edits need
-/// a restart). Held (behind an `Arc`) by [`ThemeHandle`], which builds engines from it.
+/// discovered on disk. Immutable once built; theme development mode replaces it wholesale with
+/// a [`reload`](Self::reload)ed one. Held (behind an `Arc`) by [`ThemeHandle`], which builds
+/// engines from it.
 pub struct ThemeRegistry {
     /// id -> sources. Always contains [`DEFAULT_THEME`] (the built-in). A `BTreeMap` gives the
     /// stable alphabetical order [`choices`](Self::choices) promises.
     themes: BTreeMap<String, ThemeSources>,
+    /// theme folder -> the id it registered under, for every disk theme. A reload keys "the
+    /// last good version" by folder, since a broken edit may leave no readable id.
+    origins: BTreeMap<PathBuf, String>,
 }
 
 impl ThemeRegistry {
@@ -134,7 +151,10 @@ impl ThemeRegistry {
     pub fn builtin() -> Self {
         let mut themes = BTreeMap::new();
         themes.insert(DEFAULT_THEME.to_owned(), builtin_sources());
-        Self { themes }
+        Self {
+            themes,
+            origins: BTreeMap::new(),
+        }
     }
 
     /// Scan `dir` for on-disk themes and register the ones that load cleanly, on top of the
@@ -148,6 +168,21 @@ impl ThemeRegistry {
     /// deterministically (first wins) and the built-in (seeded first) is un-shadowable — the
     /// same unified "id already present → skip + warn" rule covers both.
     pub fn load_dir(dir: &Path) -> Self {
+        Self::scan(dir, None)
+    }
+
+    /// Re-scan `dir` after an edit, keeping the LAST GOOD version of every theme that no longer
+    /// loads: a theme folder that loaded before but now fails (a template syntax error, a
+    /// half-saved manifest, a missing asset) keeps serving its previous sources, and the error
+    /// is logged. A folder whose `theme.toml` is gone is a removed theme; a new folder that
+    /// fails is skipped, exactly as at boot. Like [`load_dir`](Self::load_dir), infallible.
+    pub fn reload(&self, dir: &Path) -> Self {
+        Self::scan(dir, Some(self))
+    }
+
+    /// The scan behind [`load_dir`](Self::load_dir) and [`reload`](Self::reload); `previous`
+    /// supplies the last good version of a theme whose folder now fails to load.
+    fn scan(dir: &Path, previous: Option<&ThemeRegistry>) -> Self {
         let mut registry = Self::builtin();
 
         if !dir.is_dir() {
@@ -174,21 +209,37 @@ impl ThemeRegistry {
             if !manifest_path.exists() {
                 continue;
             }
-            match load_theme(&sub, &manifest_path) {
-                Ok((id, sources)) => {
-                    // Unified collision rule: the built-in (seeded first) and any earlier disk
-                    // theme win. A disk theme claiming "letterpress" is thus ignored here.
-                    if registry.themes.contains_key(&id) {
-                        tracing::warn!(id = %id, dir = %sub.display(), "theme id already registered; skipping");
+            let (id, sources) = match load_theme(&sub, &manifest_path) {
+                Ok(loaded) => loaded,
+                Err(e) => match previous.and_then(|p| p.last_good(&sub)) {
+                    Some(last_good) => {
+                        tracing::error!(dir = %sub.display(), error = %e, "theme edit does not load; keeping its last good version");
+                        last_good
+                    }
+                    None => {
+                        tracing::error!(dir = %sub.display(), error = %e, "skipping theme");
                         continue;
                     }
-                    tracing::info!(id = %id, dir = %sub.display(), "loaded theme");
-                    registry.themes.insert(id, sources);
-                }
-                Err(e) => tracing::error!(dir = %sub.display(), error = %e, "skipping theme"),
+                },
+            };
+            // Unified collision rule: the built-in (seeded first) and any earlier disk
+            // theme win. A disk theme claiming "letterpress" is thus ignored here.
+            if registry.themes.contains_key(&id) {
+                tracing::warn!(id = %id, dir = %sub.display(), "theme id already registered; skipping");
+                continue;
             }
+            tracing::info!(id = %id, dir = %sub.display(), "loaded theme");
+            registry.origins.insert(sub, id.clone());
+            registry.themes.insert(id, sources);
         }
         registry
+    }
+
+    /// The id + sources the theme folder `dir` registered in this registry, if it did.
+    fn last_good(&self, dir: &Path) -> Option<(String, ThemeSources)> {
+        let id = self.origins.get(dir)?;
+        let sources = self.themes.get(id)?;
+        Some((id.clone(), sources.clone()))
     }
 
     /// Build a [`ThemeEngine`] for `id`, its four templates registered under the canonical
@@ -197,32 +248,77 @@ impl ThemeRegistry {
     /// In practice infallible (only compilable themes are registered), but returns `Result`
     /// because template registration is fallible in principle.
     pub fn build(&self, id: &str) -> Result<ThemeEngine, ThemeError> {
-        register_engine(self.resolve(id))
+        let (resolved, sources) = self.resolve(id);
+        register_engine(resolved, sources)
+    }
+
+    /// The asset at `path` of the REGISTERED theme `id`, with that theme's current asset
+    /// version, for the asset route. Every registered theme's assets are served, not only the
+    /// active one's: they are public files (as WordPress serves every installed theme's), and
+    /// a page rendered just before a theme switch still gets its stylesheet. An unknown id is
+    /// `None`: unlike [`build`](Self::build), assets never fall back to the default theme.
+    pub fn asset(&self, id: &str, path: &str) -> Option<(String, assets::ThemeAsset)> {
+        let sources = self.themes.get(id)?;
+        let asset = sources.assets.get(path)?.clone();
+        Some((sources.assets.version().to_owned(), asset))
+    }
+
+    /// Every asset path theme `id` ships, for the contract checker.
+    #[cfg(test)]
+    pub(crate) fn asset_paths(&self, id: &str) -> Vec<String> {
+        self.themes
+            .get(id)
+            .map(|s| s.assets.paths().map(str::to_owned).collect())
+            .unwrap_or_default()
+    }
+
+    /// Theme `id`'s template sources as `(template name, source)`, for the contract checker's
+    /// static `asset_url` scan.
+    #[cfg(test)]
+    pub(crate) fn template_sources(&self, id: &str) -> Vec<(&'static str, String)> {
+        let Some(s) = self.themes.get(id) else {
+            return Vec::new();
+        };
+        let mut out = vec![
+            (BASE_TEMPLATE, s.base.clone()),
+            (SINGLE_TEMPLATE, s.single.clone()),
+            (HOME_TEMPLATE, s.home.clone()),
+            (PAGE_WIDE_TEMPLATE, s.page_wide.clone()),
+        ];
+        if let Some(nf) = &s.not_found {
+            out.push((NOT_FOUND_TEMPLATE, nf.clone()));
+        }
+        out
     }
 
     /// The nav locations the theme `id` declares (`(key, label)`), for the admin's assign UI.
     /// Resolves the id the SAME way [`build`](Self::build) does (an unknown/stale id falls back
     /// to the default), so the locations offered always match the theme actually rendered.
     pub fn locations(&self, id: &str) -> Vec<(String, String)> {
-        self.resolve(id).locations.clone()
+        self.resolve(id).1.locations.clone()
     }
 
     /// The widget areas the theme `id` declares (`(key, label)`), resolved like
     /// [`locations`](Self::locations).
     pub fn widget_areas(&self, id: &str) -> Vec<(String, String)> {
-        self.resolve(id).widget_areas.clone()
+        self.resolve(id).1.widget_areas.clone()
     }
 
     /// The sources for `id`, falling back to the always-seeded built-in default for an
     /// unknown/stale id (so a misspelled/removed `appearance.theme` degrades to the default
     /// rather than erroring). The single fallback rule shared by [`build`](Self::build) and
-    /// [`locations`](Self::locations).
-    fn resolve(&self, id: &str) -> &ThemeSources {
-        self.themes.get(id).unwrap_or_else(|| {
-            self.themes
-                .get(DEFAULT_THEME)
-                .expect("the built-in default theme is always seeded")
-        })
+    /// [`locations`](Self::locations). Returns the id actually resolved alongside, since asset
+    /// URLs are built from it.
+    fn resolve<'a>(&'a self, id: &'a str) -> (&'a str, &'a ThemeSources) {
+        match self.themes.get(id) {
+            Some(sources) => (id, sources),
+            None => (
+                DEFAULT_THEME,
+                self.themes
+                    .get(DEFAULT_THEME)
+                    .expect("the built-in default theme is always seeded"),
+            ),
+        }
     }
 
     /// The selectable themes as picker choices — the built-in default first, then the rest in
@@ -248,10 +344,11 @@ impl ThemeRegistry {
 }
 
 /// Register a theme's four sources (plus its optional `404.html`) into a fresh sandboxed
-/// [`ThemeEngine`] under the canonical template names. Fails only if a source does not compile
-/// (MiniJinja parse error).
-fn register_engine(sources: &ThemeSources) -> Result<ThemeEngine, ThemeError> {
+/// [`ThemeEngine`] under the canonical template names, with `asset_url` resolving to theme
+/// `id`'s asset URLs. Fails only if a source does not compile (MiniJinja parse error).
+fn register_engine(id: &str, sources: &ThemeSources) -> Result<ThemeEngine, ThemeError> {
     let mut theme = ThemeEngine::new(SandboxLimits::default());
+    theme.set_asset_urls(sources.assets.url_map(id));
     theme.add_template(BASE_TEMPLATE.to_owned(), sources.base.clone())?;
     theme.add_template(SINGLE_TEMPLATE.to_owned(), sources.single.clone())?;
     theme.add_template(HOME_TEMPLATE.to_owned(), sources.home.clone())?;
@@ -262,150 +359,15 @@ fn register_engine(sources: &ThemeSources) -> Result<ThemeEngine, ThemeError> {
     Ok(theme)
 }
 
-/// The current live theme: the built [`ThemeEngine`] paired with the `appearance.theme` id it
-/// was built from. The id is kept so the regen loop can rebuild only when the active theme
-/// actually changes, not on every `Setting` write.
-struct ThemeState {
-    /// The **requested** `appearance.theme` id this engine was built for — used solely for
-    /// change-detection. It may differ from the theme actually rendered: an unknown id resolves
-    /// to the built-in default via [`ThemeRegistry::build`], yet the requested id is stored
-    /// verbatim so that later fixing the typo (or restoring a removed theme's folder) is
-    /// re-detected as a change (self-healing). Do NOT read it as "the theme currently on screen".
-    id: String,
-    engine: Arc<ThemeEngine>,
-    /// The nav locations the CURRENTLY RENDERED theme declares (resolved via
-    /// [`ThemeRegistry::locations`], so a fallback to the default carries the default's
-    /// locations). Kept beside the engine so the admin assign UI + a theme swap stay in lockstep.
-    locations: Vec<(String, String)>,
-    /// The widget areas the CURRENTLY RENDERED theme declares, kept in lockstep like
-    /// `locations`.
-    widget_areas: Vec<(String, String)>,
-}
-
-/// A cheaply-cloneable handle to the current live public theme, bundling the boot-immutable
-/// [`ThemeRegistry`] with the currently-built engine. Shared between the HTTP read path (which
-/// frames every page + renders the Appearance picker) and the [`ServeEngine`](crate::ServeEngine)
-/// regen loop (which rebuilds + swaps the engine when `appearance.theme` changes). A theme
-/// switch takes effect with no restart and — because cached page envelopes hold only
-/// theme-agnostic body HTML — with no page-cache eviction.
-///
-/// Reads clone the inner engine `Arc` under a short read lock; a swap replaces it under a short
-/// write lock. Holding the cloned `Arc` for one render means a concurrent swap can never tear an
-/// in-flight render. The [`current_id`](Self::current_id) → build → set sequence in
-/// [`swap_to`](Self::swap_to) is race-free ONLY because the sequential regen loop is the SOLE
-/// writer (like the settings/authors/redirects handles); the admin PUT must persist the `Setting`
-/// and let the change feed drive `swap_to`, never call it directly.
-#[derive(Clone)]
-pub struct ThemeHandle {
-    registry: Arc<ThemeRegistry>,
-    state: Arc<RwLock<ThemeState>>,
-}
-
-impl ThemeHandle {
-    /// Seed the handle from `registry`, building the engine for `id` (at startup, from the live
-    /// `appearance.theme` setting). On a build error falls back to the built-in default, so boot
-    /// can never fail on a themes-dir problem (defensive — `registered ⇒ buildable` and an
-    /// unknown id already resolves to the default inside [`ThemeRegistry::build`]). The stored
-    /// id is the REQUESTED `id` verbatim.
-    pub fn new(registry: ThemeRegistry, id: &str) -> Result<Self, ThemeError> {
-        let engine = match registry.build(id) {
-            Ok(engine) => engine,
-            Err(e) => {
-                tracing::error!(theme = %id, error = %e, "building the boot theme; falling back to the default");
-                registry.build(DEFAULT_THEME)?
-            }
-        };
-        let locations = registry.locations(id);
-        let widget_areas = registry.widget_areas(id);
-        Ok(Self {
-            registry: Arc::new(registry),
-            state: Arc::new(RwLock::new(ThemeState {
-                id: id.to_owned(),
-                engine: Arc::new(engine),
-                locations,
-                widget_areas,
-            })),
-        })
-    }
-
-    /// The current built theme engine. Cloning the `Arc` is cheap; hold it for one render.
-    pub fn current(&self) -> Arc<ThemeEngine> {
-        Arc::clone(&self.state.read().engine)
-    }
-
-    /// The `appearance.theme` id the current engine was built from — for change-detection (see
-    /// [`ThemeState::id`]; it names the *requested* theme, which may differ from the rendered
-    /// one when the id is unknown/removed).
-    pub fn current_id(&self) -> String {
-        self.state.read().id.clone()
-    }
-
-    /// Rebuild + swap to `id` via the registry, IFF the active id changed. Keeps the current
-    /// theme on a build error (never serve a broken one). The REQUESTED `id` is stored verbatim,
-    /// so restoring a removed theme (or fixing a typo) is re-detected as a change.
-    ///
-    /// Lock discipline: NO lock is held across `registry.build` (MiniJinja compilation) or across
-    /// the read→write transition — `parking_lot::RwLock` is non-reentrant, and holding it would
-    /// both self-deadlock and stall every HTTP reader for the whole compile. Race-free only under
-    /// the single-writer discipline documented on the type.
-    pub fn swap_to(&self, id: &str) {
-        if self.current_id() == id {
-            return;
-        }
-        match self.registry.build(id) {
-            Ok(engine) => {
-                self.set(id, engine);
-                tracing::info!(theme = %id, "swapped live public theme");
-            }
-            Err(e) => {
-                tracing::error!(theme = %id, error = %e, "building the new theme; keeping the current one")
-            }
-        }
-    }
-
-    /// The selectable theme choices for the Appearance picker. Always includes the CURRENT id:
-    /// if the active theme's folder was removed/renamed after its id was saved, the registry no
-    /// longer lists it, but the admin Save PUTs the full value set and `coerce_values` rejects an
-    /// out-of-vocab `Select` — so append the current id as an "(unavailable)" option to keep
-    /// every settings PUT valid while still letting the admin switch to a real theme.
-    pub fn choices(&self) -> Vec<Choice> {
-        let mut choices = self.registry.choices();
-        let current = self.current_id();
-        if !choices.iter().any(|c| c.value == current) {
-            choices.push(Choice {
-                value: current.clone(),
-                label: format!("{current} (unavailable)"),
-            });
-        }
-        choices
-    }
-
-    /// The nav locations the currently-rendered theme declares (`(key, human label)`), for
-    /// the admin's *assign a menu to a location* surface. Read under a short read lock.
-    pub fn locations(&self) -> Vec<(String, String)> {
-        self.state.read().locations.clone()
-    }
-
-    /// The widget areas the currently-rendered theme declares (`(key, human label)`), for the
-    /// admin Widgets screen's area picker.
-    pub fn widget_areas(&self) -> Vec<(String, String)> {
-        self.state.read().widget_areas.clone()
-    }
-
-    /// Replace the current theme (id + engine + declared locations + widget areas) under one short write lock.
-    /// Private: the only caller is [`swap_to`](Self::swap_to), which enforces the lock +
-    /// single-writer discipline.
-    fn set(&self, id: &str, engine: ThemeEngine) {
-        let locations = self.registry.locations(id);
-        let widget_areas = self.registry.widget_areas(id);
-        let mut state = self.state.write();
-        state.id = id.to_owned();
-        state.engine = Arc::new(engine);
-        state.locations = locations;
-        state.widget_areas = widget_areas;
-    }
-}
-
+pub mod assets;
+mod handle;
 mod load;
+pub mod watch;
+
+pub use self::handle::ThemeHandle;
+#[cfg(test)]
+mod asset_tests;
+#[cfg(test)]
+mod reload_tests;
 #[cfg(test)]
 mod tests;

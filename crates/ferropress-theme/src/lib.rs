@@ -17,6 +17,8 @@
 //!
 //! [`set_recursion_limit`]: minijinja::Environment::set_recursion_limit
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use minijinja::{AutoEscape, Environment};
@@ -92,6 +94,37 @@ impl ThemeEngine {
         Ok(())
     }
 
+    /// Install the `asset_url(path)` template function: it maps a theme-relative asset path
+    /// (`"css/site.css"`) to the public URL `urls` holds for it, and fails the render with a
+    /// clear message for a path the theme does not ship. The caller (the serve layer) owns the
+    /// URL scheme; this crate only exposes the lookup to templates. Installing it again
+    /// replaces the previous map.
+    ///
+    /// The URLs are emitted as SAFE strings (not autoescaped), so a stylesheet link reads
+    /// `/_fp/theme/...` rather than `&#x2f;_fp&#x2f;...`. The caller must therefore hand over
+    /// only URLs free of HTML-special characters (`&`, `<`, `>`, `"`, `'`); the serve layer's
+    /// are, since it percent-encodes every path segment.
+    pub fn set_asset_urls(&mut self, urls: BTreeMap<String, String>) {
+        let urls = Arc::new(urls);
+        self.env.add_function(
+            "asset_url",
+            move |path: &str| -> std::result::Result<minijinja::Value, minijinja::Error> {
+                urls.get(path)
+                    .cloned()
+                    .map(minijinja::Value::from_safe_string)
+                    .ok_or_else(|| {
+                        minijinja::Error::new(
+                            minijinja::ErrorKind::InvalidOperation,
+                            format!(
+                                "asset_url: the theme has no asset {path:?} (paths are relative to \
+                             the theme's assets/ folder, e.g. \"css/site.css\")"
+                            ),
+                        )
+                    })
+            },
+        );
+    }
+
     /// Whether a template is registered under `name` — lets a caller pick an OPTIONAL
     /// template (one a theme may omit) and fall back when it is absent, without matching
     /// on a render error.
@@ -162,6 +195,38 @@ mod tests {
             .expect("add_template");
         assert!(engine.has_template("404.html"));
         assert!(!engine.has_template("500.html"));
+    }
+
+    /// `asset_url` maps a shipped path to its URL and fails the render, naming the path, for
+    /// one the theme does not ship.
+    #[test]
+    fn asset_url_resolves_shipped_paths_and_rejects_others() {
+        let mut engine = ThemeEngine::new(SandboxLimits::default());
+        engine.set_asset_urls(BTreeMap::from([(
+            "css/site.css".to_owned(),
+            "/_fp/theme/t/v1/css/site.css".to_owned(),
+        )]));
+        engine
+            .add_template(
+                "ok".to_owned(),
+                "{{ asset_url('css/site.css') }}".to_owned(),
+            )
+            .expect("add_template");
+        engine
+            .add_template(
+                "missing".to_owned(),
+                "{{ asset_url('css/gone.css') }}".to_owned(),
+            )
+            .expect("add_template");
+        assert_eq!(
+            engine.render("ok", &Ctx { x: "" }).expect("render"),
+            "/_fp/theme/t/v1/css/site.css"
+        );
+        let err = engine
+            .render("missing", &Ctx { x: "" })
+            .expect_err("a missing asset fails the render")
+            .to_string();
+        assert!(err.contains("css/gone.css"), "{err}");
     }
 
     /// Same assertion through a canonical `.html`-named template, so the

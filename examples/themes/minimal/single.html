@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block main %}
+<article class="entry">
+  <header>
+    {% if kicker %}<p class="kicker">{{ kicker }}</p>{% endif %}
+    <h1>{{ title }}</h1>
+    <p class="meta">{% if dateline %}<time>{{ dateline }}</time>{% endif %}{% if author %} &middot; {{ author }}{% endif %}</p>
+    {% if terms %}<ul class="terms">{% for term in terms %}<li><a href="{{ term.href }}" class="term term--{{ term.taxonomy }}">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
+  </header>
+  {% if featured_image %}<img class="featured" src="{{ featured_image }}" alt="">{% endif %}
+  <div class="body">{{ body | safe }}</div>
+  {% if not preview_status %}<div id="fp-comments"></div>{% endif %}
+</article>
+{% endblock %}
