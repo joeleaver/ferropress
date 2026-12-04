@@ -44,10 +44,11 @@ mod media;
 mod pages;
 pub mod parity;
 mod posts;
+mod redirects;
 mod reply;
 mod site;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The largest MCP request body accepted. Media arrives base64-encoded inside the
 /// JSON-RPC message, so this is the upload limit's encoded size (4/3) plus room for
@@ -143,7 +144,8 @@ fn unauthorized(error: Option<&str>) -> Response {
 }
 
 /// The MCP server: the site's state and the tools, which are split by area
-/// ([`posts`], [`pages`], [`media`], [`site`]) and combined here.
+/// ([`posts`], [`pages`], [`media`], [`site`], [`comments`], [`redirects`]) and combined
+/// here.
 #[derive(Clone)]
 pub(crate) struct FerropressMcp {
     state: AppState,
@@ -158,7 +160,8 @@ impl FerropressMcp {
                 + Self::pages_router()
                 + Self::media_router()
                 + Self::site_router()
-                + Self::comments_router(),
+                + Self::comments_router()
+                + Self::redirects_router(),
         }
     }
 }
