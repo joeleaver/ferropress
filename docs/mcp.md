@@ -88,6 +88,7 @@ tells you the zone). Publishing with a future date schedules the item.
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
 | Settings | `get_settings`, `update_settings` |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
+| Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
@@ -107,7 +108,7 @@ The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
 Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), widgets
-(`mcp-widgets`), a theme's own settings (`mcp-appearance`), redirects (`mcp-redirects`), plugin
+(`mcp-widgets`), a theme's own settings (`mcp-appearance`), plugin
 settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
 site settings, which MCP already covers.
 

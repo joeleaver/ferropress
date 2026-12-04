@@ -27,7 +27,7 @@
 //! written (`ferropress_serve::redirects`). So a write here takes effect as soon as the loop
 //! sees it — on every instance — with no page to regenerate and no cached page to evict.
 
-mod service;
+pub mod service;
 #[cfg(test)]
 mod tests;
 
@@ -41,7 +41,7 @@ use ferropress_core::redirects::RedirectOrigin;
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
-pub use service::RedirectInput;
+pub use service::{RedirectInput, RedirectPatch};
 
 /// One redirect as the API shows it.
 #[derive(Serialize, Debug, Clone, PartialEq)]

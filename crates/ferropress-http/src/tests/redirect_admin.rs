@@ -13,7 +13,7 @@ use super::*;
 /// GET `path` until its (status, `Location`) is `want`; panics with the last answer after a
 /// bounded wait. The regen loop applies a write asynchronously, so the first read after an
 /// admin write may still see the previous table.
-async fn until_answers(
+pub(super) async fn until_answers(
     site: &super::live_site::LiveSite,
     path: &str,
     want: (StatusCode, Option<&str>),

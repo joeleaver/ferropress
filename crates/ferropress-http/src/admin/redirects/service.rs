@@ -1,5 +1,5 @@
 //! The Redirects service: every rule and write behind the admin Redirects API, callable
-//! by any admin surface (the HTTP handlers in [`super`] today, MCP next) with the caller's
+//! by any admin surface (the HTTP handlers in [`super`], and MCP's redirect tools) with the caller's
 //! [`AuthedUser`] — the capability check is here, not in a handler.
 //!
 //! ## Rules
@@ -70,6 +70,32 @@ pub struct RedirectInput {
     pub status_code: Option<u32>,
 }
 
+/// A partial change to a stored redirect: each `None` keeps the stored value.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RedirectPatch {
+    pub from_path: Option<String>,
+    pub to_path: Option<String>,
+    pub status_code: Option<u32>,
+}
+
+impl RedirectPatch {
+    /// The full input this patch makes of the stored row `before`. A kept path is given
+    /// back as typed ([`redirects::source_as_typed`], [`Destination::as_typed`]), so the
+    /// field rules read it as exactly the stored value (a stored `%` is not decoded again).
+    fn over(self, before: &Object) -> RedirectInput {
+        RedirectInput {
+            from_path: self.from_path.unwrap_or_else(|| {
+                redirects::source_as_typed(&str_field(before, "from_path").unwrap_or_default())
+            }),
+            to_path: self.to_path.unwrap_or_else(|| {
+                Destination::from_stored(&str_field(before, "to_path").unwrap_or_default())
+                    .as_typed()
+            }),
+            status_code: self.status_code.or(Some(row_of(before).status_code)),
+        }
+    }
+}
+
 /// An input that passed the field rules, in canonical form.
 struct Valid {
     from: String,
@@ -137,16 +163,55 @@ pub async fn update(
     let _guard = state.redirect_lock.lock().await;
     let id = ObjectId(id);
     let before = state.store.get(&redirect_type(), id).await?;
-    check_against_other_redirects(&valid, &table(state).await?, Some(id))?;
+    write_update(state, id, &before, &valid).await
+}
+
+/// Change only the fields `patch` gives; the others keep their stored values. Otherwise
+/// exactly [`update`]: the merged redirect passes every rule, and the row is manual from
+/// then on. The stored row is read and merged under [`AppState::redirect_lock`], so a
+/// concurrent write can't be lost between the read and the write; the site and content
+/// checks then run under the lock too (they take no lock of their own), since they need
+/// the merged source. A patch that changes nothing is refused (400) rather than quietly
+/// making an automatic row manual.
+pub async fn patch(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+    patch: RedirectPatch,
+) -> Result<RedirectRow, AdminError> {
+    who.require(Capability::ManageRedirects)?;
+    if patch == RedirectPatch::default() {
+        return Err(AdminError::BadRequest(
+            "give at least one of from_path, to_path or status_code to change".to_owned(),
+        ));
+    }
+    let _guard = state.redirect_lock.lock().await;
+    let id = ObjectId(id);
+    let before = state.store.get(&redirect_type(), id).await?;
+    let valid = validate(&patch.over(&before))?;
+    check_source_is_free_of_the_site(state, &valid.from).await?;
+    write_update(state, id, &before, &valid).await
+}
+
+/// Write `valid` over the row `before`, after checking it against the other redirects, and
+/// undo the write if content took the source meanwhile. The caller holds
+/// [`AppState::redirect_lock`] and read `before` under it.
+async fn write_update(
+    state: &AppState,
+    id: ObjectId,
+    before: &Object,
+    valid: &Valid,
+) -> Result<RedirectRow, AdminError> {
+    check_against_other_redirects(valid, &table(state).await?, Some(id))?;
     state
         .store
-        .update(&redirect_type(), id, fields_of(&valid))
+        .update(&redirect_type(), id, fields_of(valid))
         .await
         .map_err(unique_to_conflict)?;
     if let Err(clash) = check_no_content_at(state, &valid.from).await {
         state
             .store
-            .update(&redirect_type(), id, restorable_fields(&before))
+            .update(&redirect_type(), id, restorable_fields(before))
             .await?;
         return Err(clash);
     }

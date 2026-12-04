@@ -313,6 +313,7 @@ mod media_serving;
 mod plugins;
 mod publish_flow;
 mod redirect_admin;
+mod redirect_mcp;
 mod redirects;
 mod scheduled_publish;
 mod seo;
