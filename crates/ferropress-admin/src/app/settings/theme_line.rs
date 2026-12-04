@@ -8,7 +8,7 @@
 //! [`theme_model`](super::theme_model).
 
 use rinch::prelude::*;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use ferropress_form_view::FieldAside;
 use ferropress_render_form::Field;
@@ -36,7 +36,7 @@ fn option_line(
 ) -> NodeHandle {
     let SettingsScreen {
         saved,
-        baseline,
+        form,
         saving,
         ..
     } = screen;
@@ -44,9 +44,18 @@ fn option_line(
     let label = field.label.clone();
     let default = describe_default(field);
 
+    // Measured against the baseline of the form this line belongs to (the values the
+    // server last sent for the theme).
     let current = {
         let key = key.clone();
-        Memo::new(move || option_state(&key, &saved.get(), &baseline.get(), &state.get()))
+        Memo::new(move || {
+            let (saved, state) = (saved.get(), state.get());
+            form.with(|f| {
+                let empty = Map::new();
+                let baseline = f.as_ref().map_or(&empty, |f| &f.baseline);
+                option_state(&key, &saved, baseline, &state)
+            })
+        })
     };
     let is_saved = Memo::new(move || current.get().saved);
     let edited = Memo::new(move || current.get().edited);
