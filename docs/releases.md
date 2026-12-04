@@ -47,38 +47,53 @@ ferropress-<version>-x86_64-linux/
 ## Reproducible builds
 
 The archive for one commit is byte-identical wherever it is built, on the same
-toolchain and wasm-bindgen CLI: its file times come from the commit (or
-`SOURCE_DATE_EPOCH`), and its file modes and ordering are fixed.
+toolchain and wasm-bindgen CLI: in another checkout path, with another
+`CARGO_HOME` path, and with other cargo target and build dirs. That holds for
+everything in it: the server binary, both wasm bundles and the plugins. Its file
+times come from the commit (or `SOURCE_DATE_EPOCH`), and its file modes and
+ordering are fixed.
 
-Where the build runs does not matter either:
+How the build keeps the machine out of its output:
 
 - **Machine paths.** rustc writes source paths into its output (every panic
   location), absolute ones for registry and git dependencies. Every build `dist`
-  runs, the server binary, both wasm bundles and the plugins, therefore remaps
-  `CARGO_HOME`, the checkout, and the cargo target and build dirs to fixed
-  placeholders (`/cargo-home`, `/checkout`, and `/cargo-target` for both dirs)
-  with `--remap-path-prefix`. The standard library's paths are already
+  runs therefore remaps `CARGO_HOME`, the checkout, and the cargo target and build
+  dirs to fixed placeholders (`/cargo-home`, `/checkout`, and `/cargo-target` for
+  both dirs) with `--remap-path-prefix`. The standard library's paths are already
   `/rustc/<commit hash>/...`. The flags are passed as `CARGO_ENCODED_RUSTFLAGS`,
   after any rustflags set in `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`; rustflags
   from a cargo config file do not apply to these builds. C code that build scripts
   compile (aws-lc) gets the same maps as `-ffile-prefix-map` in `CFLAGS` and
   `CXXFLAGS`. `xtask/src/path_remap.rs` has the details.
-- **One known exception: the server binary and `CARGO_HOME`.** A dependency of the
-  plugin host, `witx` (through extism and wiggle), builds a path from
-  `env!("CARGO_MANIFEST_DIR")`, which no compiler flag remaps. The function is dead
-  code and is dropped at link time, but the linker keeps its exception-handling
-  table, whose offsets depend on the length of that path. So the server binary is
-  byte-identical only between builds whose `CARGO_HOME` is the same path. The
-  release workflow always builds in `rust:1-bookworm`, where it is
-  `/usr/local/cargo`. The wasm bundles and plugins do not depend on it.
+- **Paths a dependency bakes in itself.** A path from `env!("CARGO_MANIFEST_DIR")`
+  is not one rustc remaps. One dependency of the plugin host, `witx` (through
+  extism and wiggle), has one, in a function the server never calls. Without LTO
+  the linker drops that function but keeps its exception-handling table (rustc
+  does not tie the table's section to the function's), and the table's offsets
+  depend on the length of the path, so the server binary depended on where
+  `CARGO_HOME` was. The release profile therefore builds with cross-crate thin
+  LTO (root `Cargo.toml`, `[profile.release]`), which removes dead functions
+  before any code is generated for them. Measured on one cold release build of
+  the server (on a busy 24-core machine, so the times are rough): without LTO
+  161 s and 55,355,880 bytes; thin LTO 141 s and 55,744,104 bytes; fat LTO 344 s
+  and 42,907,192 bytes. Both kinds of LTO remove the bytes; thin costs no build
+  time, which matters as CI builds the archive twice.
+- **C compiler caches.** A compiler cache installed as shims on `PATH` (kache,
+  ccache, ...) rewrites source paths for the C compiler again: with kache's, aws-lc's
+  `__FILE__` becomes `/kache/cc-root/...`. Every build `dist` runs takes such shim
+  directories off `PATH` and compiles C with the compiler left there, as the release
+  container does (`xtask/src/compiler_cache.rs`). A `CC` or `CXX` you set is used
+  as it is. A rustc wrapper (`RUSTC_WRAPPER`) is kept: it does not change rustc's
+  output, which the check below proves by building its second copy without one.
 - **The checkout's location.** The admin SPA is built in its own workspace,
   `crates/Cargo.toml`, rooted at `crates/` so that every local crate it compiles
   is inside that workspace (the comment there says why that matters).
 
-CI checks the admin bundle on every pull request into `main`:
-`cargo run --manifest-path xtask/Cargo.toml -- admin-repro-check` builds it in the
-checkout and again in a copy at another path, with another `CARGO_HOME` path, its
-own target dir and no rustc wrapper, and fails unless the two are byte-identical.
+CI checks the whole archive on every pull request into `main`:
+`cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check` runs `dist` in
+the checkout and again in a copy at another path, with another `CARGO_HOME` path,
+its own target dir and no rustc wrapper, and fails unless the two archives are
+byte-identical. If they differ, it names each file in them that does.
 
 ### Two lockfiles
 

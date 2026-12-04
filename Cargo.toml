@@ -220,3 +220,14 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# Cross-crate (thin) LTO, so that the release server binary does not depend on where
+# CARGO_HOME is. A dependency (witx, through extism and wiggle) builds a path with
+# `env!("CARGO_MANIFEST_DIR")` in a function the server never calls. Without LTO,
+# the linker drops that function but keeps its exception-handling table (rustc does
+# not tie the table's section to the function's), and the table's offsets depend on
+# the path's length. LTO removes dead functions before any code or table is
+# generated for them. `xtask dist-repro-check` proves the result; docs/releases.md
+# has the measurements behind choosing thin over fat LTO.
+[profile.release]
+lto = "thin"
