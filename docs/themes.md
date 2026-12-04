@@ -10,6 +10,7 @@ so it always matches what this page describes.
 
 - [Directory layout](#directory-layout)
 - [`theme.toml`](#themetoml)
+- [Theme options](#theme-options)
 - [Templates](#templates)
 - [Context reference](#context-reference)
 - [Hooks and islands](#hooks-and-islands)
@@ -37,11 +38,12 @@ themes/
 ```
 
 The built-in theme (`default`) is always available, whatever the themes dir holds. The site
-owner picks the active theme under **Appearance** in the admin. Switching takes effect at once,
-with no restart.
+owner picks the active theme in the **Appearance** section of the admin's **Settings**.
+Switching takes effect at once, with no restart.
 
-A theme is registered only if it loads cleanly: the manifest parses, every required template
-is present and compiles, its assets load, and each template renders every page shape the
+A theme is registered only if it loads cleanly: the manifest parses (its
+[options](#theme-options) included), every required template is present and compiles, its
+templates read only the options it declares, its assets load, and each template renders every page shape the
 server can produce (with sample content). A theme that fails is skipped and the server logs
 why. So a theme the admin lists can always render.
 
@@ -57,6 +59,13 @@ footer = "Footer Navigation"
 
 [widget_areas]                       # optional
 sidebar = "Sidebar"
+
+[settings.home_full_posts]           # optional, see "Theme options"
+type = "integer"
+label = "Posts shown in full"
+default = 2
+min = 0
+max = 10
 ```
 
 | Field | Meaning |
@@ -65,6 +74,104 @@ sidebar = "Sidebar"
 | `name` | The label the admin shows. Defaults to `id`. |
 | `[menus]` | The nav locations the theme renders, as `key = "Label"`. The admin assigns a menu to each; templates read it as `nav.<key>`. Absent or empty means one location, `primary`. |
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Absent means none. |
+| `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
+
+## Theme options
+
+A choice the site owner should make, such as how many posts a listing shows in full, belongs
+in a theme option, not a number written into a template. Declare each option under
+`[settings]` in `theme.toml`. The admin shows the active theme's options as a form under
+**Appearance**, and templates read the current values from `theme_settings`.
+
+```toml
+[settings.home_full_posts]
+type = "integer"
+label = "Posts shown in full"
+help = "How many of the newest posts the front page shows in full."
+default = 2
+min = 0
+max = 10
+
+[settings.layout]
+type = "select"
+label = "Layout"
+default = "wide"
+options = [
+  { value = "wide", label = "Wide" },
+  { value = "narrow", label = "Narrow" },
+]
+
+[settings.show_dates]
+type = "boolean"
+label = "Show dates"
+default = true
+
+[settings.footer_note]
+type = "text"
+label = "Footer note"
+default = ""
+max_length = 80
+```
+
+The form lists options in the order the manifest declares them.
+
+| Field | Types | Meaning |
+| --- | --- | --- |
+| `type` | all | `integer`, `select`, `boolean` or `text`. Required. |
+| `label` | all | The form label. Required, not blank. |
+| `help` | all | A line of help under the field. Optional. |
+| `default` | all | The value until the owner sets one. Required, and must itself be a valid value. |
+| `min`, `max` | `integer` | The allowed range, inclusive. Both required; `min` ≤ `max`. |
+| `options` | `select` | The choices, each `{ value = "…", label = "…" }`. At least one; values unique. |
+| `max_length` | `text` | The longest value allowed, in characters: 1 to 1000. Optional, default 200. |
+
+An option's key is an ASCII letter followed by ASCII letters, digits or `_`, at most 64
+characters. A field that does not apply to the type (`options` on an integer, say) and an
+unknown field are errors. A manifest with a bad option fails to load, so the theme is
+skipped, and the server logs which option is wrong and why.
+
+**In templates**, `theme_settings.<key>` holds the option's value: what the owner saved, or the
+default until they save one. It is set in every template, `404.html` included. Text values are
+autoescaped like any other value. The example theme uses `home_full_posts` to decide how many
+posts its front page shows in full:
+
+```jinja
+{% for post in posts %}
+  {% if (not pager or pager.page == 1) and loop.index <= theme_settings.home_full_posts %}
+    <article>{{ post.body | safe }}</article>
+  {% else %}
+    <p>{{ post.excerpt }}</p>
+  {% endif %}
+{% endfor %}
+```
+
+A template may only read options its manifest declares. A theme whose template reads
+`theme_settings.X` for an undeclared `X` fails to load, and the error names the template and
+the option. The check reads the template source, so it sees `theme_settings.X` written out,
+not a computed key such as `theme_settings[name]`.
+
+**Values are kept per theme**, under the setting key `theme.<id>.<key>`
+(`theme.minimal.home_full_posts`). Switching to another theme and back keeps each theme's
+values. A saved value is checked when it is written: out of range, not in the options, too
+long, the wrong type, or a key the theme does not declare is refused, and nothing in that
+save is stored. If a theme update narrows an option so a saved value no longer fits, templates
+see the default instead, and the server logs a warning.
+
+**Changes take effect at once.** A saved value reaches the next page served, with no restart
+and no page to rebuild: core composes the theme's frame around each page on every request, so
+nothing cached holds an old value.
+
+**The admin API** reads and writes options with the same rules, for an administrator (the
+`ManageSettings` capability). Values are keyed by the option's bare key:
+
+| Request | Does |
+| --- | --- |
+| `GET /admin/api/appearance/settings` | The active theme's id, label, option form and current values. |
+| `PUT /admin/api/appearance/settings` | Save `{ "values": { "<key>": value, … } }` for the active theme. |
+| `GET /admin/api/themes/<id>/settings` | The same, for any registered theme. 404 for an unknown id. |
+| `PUT /admin/api/themes/<id>/settings` | Save values for theme `<id>`, active or not. |
+
+A refused save is a 400 whose message names every bad key.
 
 ## Templates
 
@@ -170,11 +277,12 @@ can't drift.
 Every listing row carries both `post.excerpt` and `post.body`, so a theme can show the newest
 posts in full and the rest as excerpts, the way many blogs do. `loop.index` counts from 1 on
 each page, so test `pager` too if only the first page should expand (it is null when the list
-fits on one page):
+fits on one page). Make the count a [theme option](#theme-options), so the site owner sets it
+rather than the template:
 
 ```jinja
 {% for post in posts %}
-  {% if (not pager or pager.page == 1) and loop.index <= 2 %}
+  {% if (not pager or pager.page == 1) and loop.index <= theme_settings.home_full_posts %}
     <article>{{ post.body | safe }}</article>
   {% else %}
     <p>{{ post.excerpt }}</p>
@@ -280,8 +388,9 @@ files is never picked up half-written.
 
 ## Checking a theme against the contract
 
-Ferropress ships a checker for the structural contract above: the pager and archive hooks,
-that terms, archive fields and every declared widget area reach the page, that search is not
+Ferropress ships a checker for the structural contract above: that every theme folder loads
+(including that templates read only declared [theme options](#theme-options)), the pager and
+archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
 mounted when `features.search` is false, that every page shape renders, and that every literal
 `asset_url` reference resolves. It asserts nothing about your copy, class names or styling.
 
