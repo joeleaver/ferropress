@@ -135,6 +135,9 @@ pub async fn put_plugin_settings(
 pub struct ThemeSettingsDto {
     /// The theme's human label.
     pub label: String,
+    /// The option keys whose value the owner saved, in declaration order; every other key in
+    /// `settings.values` is the theme's default.
+    pub saved: Vec<String>,
     #[serde(flatten)]
     pub settings: SettingsDto,
 }
@@ -175,4 +178,22 @@ pub async fn put_theme_settings(
     resp.json::<ThemeSettingsDto>()
         .await
         .map_err(|e| ApiError::Message(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The theme-options answer as the server writes it (`ThemeSettingsDto` in
+    /// `admin/theme_settings`): `saved` beside the flattened schema and values.
+    #[test]
+    fn reads_the_servers_theme_options_with_saved() {
+        let json = r#"{"theme":"aurora","label":"Aurora","saved":["layout"],
+            "schema":{"sections":[]},"values":{"layout":"narrow","home_full_posts":2},
+            "refs":{}}"#;
+        let dto: ThemeSettingsDto = serde_json::from_str(json).unwrap();
+        assert_eq!(dto.label, "Aurora");
+        assert_eq!(dto.saved, ["layout"]);
+        assert_eq!(dto.settings.values["home_full_posts"], 2);
+    }
 }

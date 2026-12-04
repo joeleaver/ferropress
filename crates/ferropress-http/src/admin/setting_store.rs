@@ -70,3 +70,15 @@ pub(crate) async fn upsert_setting(
     }
     Ok(())
 }
+
+/// Remove the setting `key`, so readers fall back to its default. A key with no row is
+/// already removed: `Ok`.
+pub(crate) async fn delete_setting(state: &AppState, key: &str) -> Result<(), AdminError> {
+    if let Some(existing) = load_setting(state, key).await? {
+        state
+            .store
+            .delete(&TypeName::from(SETTING_TYPE), existing.id)
+            .await?;
+    }
+    Ok(())
+}
