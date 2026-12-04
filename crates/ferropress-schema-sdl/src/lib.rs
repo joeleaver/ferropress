@@ -50,7 +50,8 @@
 //! (`ferropress_core::redirects::StoredPaths`); a remote server needs
 //! `escaped_paths: Bool` added before this build connects. `ApiToken` (per-user bearer credentials, `ferropress_core::api_tokens`)
 //! is a whole new type added the same additive way: a remote server needs it added
-//! before this build connects. A `Comment` attaches to EITHER a
+//! before this build connects. `ThemeChange` (the theme-editing audit trail,
+//! `ferropress_core::theme_audit`) is new the same way. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -312,6 +313,19 @@ type ApiToken {
     user: User @on_delete(cascade)
 }
 
+type ThemeChange {
+    theme_id: String @indexed
+    at: DateTime @indexed
+    action: String
+    paths: Json
+    revision: u64
+    draft: u64 @indexed
+    author_name: String
+    via_token: String
+
+    author: User @on_delete(remove)
+}
+
 type FeedHeartbeat {
     feed: String @unique
     beat: u64
@@ -350,9 +364,10 @@ mod tests {
         assert!(schema.get_type("User").is_some());
         assert!(schema.get_type(FEED_HEARTBEAT_TYPE).is_some());
         assert!(schema.get_type("ApiToken").is_some());
-        // 14 content types, the API tokens and the feed heartbeat; single-site (no
-        // tenancy types).
-        assert_eq!(schema.types.len(), 16);
+        assert!(schema.get_type("ThemeChange").is_some());
+        // 14 content types, the API tokens, the theme audit trail and the feed
+        // heartbeat; single-site (no tenancy types).
+        assert_eq!(schema.types.len(), 17);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

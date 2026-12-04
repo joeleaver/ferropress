@@ -30,6 +30,7 @@ fn user(role: Role) -> AuthedUser {
         role,
         username: "u".to_owned(),
         display_name: "U".to_owned(),
+        credential: ferropress_core::actor::Credential::Session,
     }
 }
 
