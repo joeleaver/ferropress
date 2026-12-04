@@ -47,6 +47,7 @@ mod reply;
 mod site;
 #[cfg(test)]
 mod tests;
+mod users;
 
 /// The largest MCP request body accepted. Media arrives base64-encoded inside the
 /// JSON-RPC message, so this is the upload limit's encoded size (4/3) plus room for
@@ -156,7 +157,8 @@ impl FerropressMcp {
             tool_router: Self::posts_router()
                 + Self::pages_router()
                 + Self::media_router()
-                + Self::site_router(),
+                + Self::site_router()
+                + Self::users_router(),
         }
     }
 }
