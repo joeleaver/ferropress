@@ -84,8 +84,11 @@ type ThemeState {               # one per file theme (from its first boot) or st
     newest_built_at: DateTime   # its build stamp, or the time of a person's choice; unset if none
     pending_rebase: Json        # null, or { from_base, onto } (section 3.4, step 4)
     runtime_failures: Json      # section 4.4
+    failures_rev: u64           # bumped by every runtime_failures write, which is guarded on it
+                                # (not on rev, so a failure report never fails a publish's guard)
     deleted_at: DateTime        # a deleted store-owned theme (11.6); else unset
-    rev: u64                    # bumped by every write; every update is guarded on it
+    rev: u64                    # bumped by every write but a runtime_failures report; every
+                                # such update is guarded on it
 }
 
 type ThemeDraft {               # at most one per theme (section 4.1); the first write creates

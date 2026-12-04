@@ -19,7 +19,7 @@ mod rebasing;
 mod revert;
 mod units;
 
-pub(super) use fixtures::*;
+pub(in crate::themes) use fixtures::*;
 
 /// One test per scenario and store: `embedded::<case>` always, `remote::<case>` with the
 /// feature on.

@@ -300,6 +300,10 @@ pub struct ServeEngine {
     /// a rebuild never reads around them. No page is evicted: widget areas are live chrome.
     /// `None` (tests) skips the rebuild. Same handle the HTTP read path holds.
     widgets: Option<WidgetHandle>,
+    /// Keeps the theme handle serving every theme's stored live revision (theme editing):
+    /// refreshed on each `ThemeState` change, and reloaded on subscribe and after a gap.
+    /// `None` (tests) serves the themes dir only.
+    live_themes: Option<themes::live::LiveThemes>,
 }
 
 impl ServeEngine {
@@ -324,6 +328,7 @@ impl ServeEngine {
             taxonomies: None,
             resync_backoff: ResyncBackoff::default(),
             widgets: None,
+            live_themes: None,
         }
     }
 
@@ -411,6 +416,15 @@ impl ServeEngine {
     /// the next request, evicting no cached page.
     pub fn with_widgets(mut self, widgets: WidgetHandle) -> Self {
         self.widgets = Some(widgets);
+        self
+    }
+
+    /// Keep `live_themes`' handle serving every theme's stored live revision: the regen loop
+    /// refreshes a theme on each change to its `ThemeState`, and reloads them all when it
+    /// subscribes and after a change-feed gap. Wire the same handle as
+    /// [`with_theme`](Self::with_theme).
+    pub fn with_live_themes(mut self, live_themes: themes::live::LiveThemes) -> Self {
+        self.live_themes = Some(live_themes);
         self
     }
 
