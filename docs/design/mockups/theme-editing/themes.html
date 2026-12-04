@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · themes (mockup)</title>
+<!--
+  Screen 1, the theme list (theme-editing-surface.md 6.1). Appearance → Theme editor, Administrators
+  only. One row per theme: name and id, kind, active, customized, base status, the live revision
+  with its date and author, a draft marker, and for a fork where it came from.
+  Status words follow 3.4 "Status is computed": conflict (a rebase is pending), current (live sits
+  on the newest base), behind (otherwise); and, apart from that, what this server's own files are.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+</head>
+<body data-states="normal:Normal,loading:Loading,error:Error,empty:Only the built-in">
+
+<header class="adminnav"><div class="adminnav__bar">
+  <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
+  <nav class="adminnav__entries" aria-label="Admin">
+    <a class="adminnav__item" href="#">Posts</a><a class="adminnav__item" href="#">Media</a><a class="adminnav__item" href="#">Pages</a>
+    <a class="adminnav__item" href="#">Comments</a><a class="adminnav__item is-active" href="#" aria-current="page">Appearance</a>
+    <a class="adminnav__item" href="#">Menus</a><a class="adminnav__item" href="#">Widgets</a><a class="adminnav__item" href="#">Users</a><a class="adminnav__item" href="#">Settings</a>
+  </nav>
+</div></header>
+<header class="masthead"><div class="ruler"></div><div class="masthead__bar">
+  <span class="masthead__here"><a href="#">Appearance</a> / <b>Theme editor</b></span>
+  <span class="masthead__spacer"></span>
+  <a class="btn btn--quiet" href="#">Theme options</a>
+</div></header>
+
+<main class="wrap">
+  <div class="galley__head">
+    <div>
+      <h1 class="galley__title">Themes</h1>
+      <p class="galley__sub">Edit a theme's files here or over MCP. Every publish is a numbered revision you can go back to.</p>
+    </div>
+  </div>
+
+  <!-- ── NORMAL ─────────────────────────────────────────────────── -->
+  <div data-state="normal">
+    <!-- The same banner sits on the dashboard while a deploy waits (6.1, Conflicts). -->
+    <div class="banner banner--conflict" role="status">
+      <div class="banner__body">
+        <strong>The deploy of 4 December is waiting on Big and Bold: 2 files conflict with live edits.</strong>
+        <p>The site keeps serving revision 36 until someone resolves them. Nothing is lost.</p>
+      </div>
+      <a class="btn btn--primary btn--sm" href="conflicts.html">Resolve conflicts</a>
+    </div>
+
+    <div class="themes" role="list">
+      <!-- 1. The active file theme, customized, with a pending rebase and an open draft. -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Big and Bold <span class="stamp stamp--live">Active</span></div>
+          <span class="trow__id">big-and-bold</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--file">File theme <small>themes/big-and-bold</small></span>
+          <span><a href="modified.html">Customized: 5 files differ from the files</a></span>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="history.html"><span class="plate plate--sm"><i>r</i>36</span></a> 2 hours ago · jane via laptop agent</span>
+          <span class="stamp stamp--conflict">Deploy waiting · 2 conflicts</span>
+          <span class="stamp stamp--draft" title="Draft on r36, 3 files changed, last saved 14:21 by jane">Draft open · jane</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="editor.html">Edit</a>
+          <a class="btn btn--ghost btn--sm" href="history.html">History</a>
+          <a class="btn btn--quiet btn--sm" href="export.html">Export</a>
+          <button class="btn btn--quiet btn--sm" type="button" disabled title="Fork into a store-owned theme">Duplicate <span class="phase">P3</span></button>
+        </div>
+        <p class="trow__note trow__note--warn">Revision 36 failed on <code>/archive/2024/</code> at 13:40 (<a href="editor.html">archive.html:14</a>: <code>post.kicker</code> is undefined), so that page kept revision 35. Every other page serves 36.</p>
+      </div>
+
+      <!-- 2. A file theme nobody edited: it still has a history, one revision per deploy. -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Field Notes</div>
+          <span class="trow__id">field-notes</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--file">File theme <small>themes/field-notes</small></span>
+          <a href="modified.html">Customized · 1 file</a>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>4</span></a> 2 Dec · deploy, merged</span>
+          <span class="stamp stamp--live">Current</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">Edit</a>
+          <a class="btn btn--ghost btn--sm" href="#">History</a>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
+        </div>
+        <p class="trow__note trow__note--ok">Updated from the files on 2 December. They merged cleanly with the 1 file edited here, as revision 4. <a href="#">See what changed</a> <button class="linkbtn" type="button">Dismiss</button></p>
+      </div>
+
+      <!-- 3. Customized and behind; and this server's own files are older (mid rolling deploy). -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Quiet Hours</div>
+          <span class="trow__id">quiet-hours</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--file">File theme <small>themes/quiet-hours</small></span>
+          <span><a href="#">Customized: 1 file differs</a></span>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>9</span></a> 26 Nov · marcus</span>
+          <span class="stamp stamp--behind" title="The live revision is not on the newest files">Behind newest files</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">Edit</a>
+          <a class="btn btn--ghost btn--sm" href="#">History</a>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
+        </div>
+        <p class="trow__note">The files on this server are an older version than the newest (tree <code>4be1…</code> vs <code>c07a…</code>). It keeps serving revision 9 from the store. <button class="linkbtn" type="button">Rebase onto these files</button> (into the draft; nothing goes live until you publish).</p>
+      </div>
+
+      <!-- 4. The folder is gone from this server (3.4 step 6). -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Ledger</div>
+          <span class="trow__id">ledger</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--file">File theme <small>themes/ledger</small></span>
+          <span class="muted">Same as its files</span>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>2</span></a> 14 Nov · deploy</span>
+          <span class="stamp stamp--conflict">Folder missing</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">History</a>
+          <button class="btn btn--ghost btn--sm" type="button" disabled>Convert to store-owned <span class="phase">P3</span></button>
+          <button class="btn btn--danger btn--sm" type="button">Delete</button>
+        </div>
+        <p class="trow__note">This server has no <code>themes/ledger</code> folder. Revision 2 keeps serving from the store.</p>
+      </div>
+
+      <!-- 4b. A file theme whose folder is there but fails to load (3.4 step 6). -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Atlas</div>
+          <span class="trow__id">atlas</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--file">File theme <small>themes/atlas</small></span>
+          <span class="muted">Not customized</span>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>5</span></a> 30 Nov · deploy</span>
+          <span class="stamp stamp--conflict">Fails to load</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">History</a>
+          <button class="btn btn--ghost btn--sm" type="button" disabled>Convert to store-owned <span class="phase">P3</span></button>
+          <button class="btn btn--danger btn--sm" type="button">Delete</button>
+        </div>
+        <p class="trow__note">The files deployed 4 December don't load, so they were not taken in and revision 5 keeps serving from the store. Fix them in git and deploy again.</p>
+        <div class="cmd trow__err">themes/atlas/theme.toml:4: unknown key `setings` in [theme] (did you mean `settings`?)</div>
+      </div>
+
+      <!-- 5. A store-owned fork (P3 in the phases; shown so the list's columns hold all kinds). -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Big and Bold Dark</div>
+          <span class="trow__id">big-and-bold-dark</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--store">Store-owned <small>no files</small></span>
+          <span class="muted">Forked from <a href="history.html">Big and Bold r30</a></span>
+        </div>
+        <div class="trow__meta">
+          <span class="trow__rev"><a href="#"><span class="plate plate--sm"><i>r</i>3</span></a> 1 Dec · jane</span>
+        </div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">Edit</a>
+          <a class="btn btn--ghost btn--sm" href="#">History</a>
+          <button class="btn btn--quiet btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
+          <button class="btn btn--danger btn--sm" type="button">Delete</button>
+        </div>
+      </div>
+
+      <!-- 6. The built-in: fork only. -->
+      <div class="trow" role="listitem">
+        <div>
+          <div class="trow__name">Letterpress</div>
+          <span class="trow__id">letterpress</span>
+        </div>
+        <div class="trow__meta">
+          <span class="tag tag--builtin">Built in <small>Ferropress 0.3.0</small></span>
+          <span class="muted">Comes with Ferropress. Fork only.</span>
+        </div>
+        <div class="trow__meta"><span class="trow__rev">No revisions</span></div>
+        <div class="trow__actions">
+          <a class="btn btn--ghost btn--sm" href="#">View files</a>
+          <button class="btn btn--ghost btn--sm" type="button" disabled>Duplicate <span class="phase">P3</span></button>
+        </div>
+      </div>
+    </div>
+
+    <details class="panel" style="margin-top:1.5rem">
+      <summary><b>Deleted themes</b> <span class="muted">· 1</span> <span class="phase">P3</span></summary>
+      <div class="trow trow--deleted" style="border-bottom:0">
+        <div><div class="trow__name">Broadsheet Test</div><span class="trow__id">broadsheet-test</span></div>
+        <div class="trow__meta"><span class="tag tag--store">Store-owned</span><span class="muted">Deleted 20 Nov by jane</span></div>
+        <div class="trow__meta"><span class="trow__rev"><span class="plate plate--sm"><i>r</i>6</span> was live</span></div>
+        <div class="trow__actions"><a class="btn btn--quiet btn--sm" href="#">History</a><button class="btn btn--ghost btn--sm" type="button">Restore</button></div>
+      </div>
+    </details>
+  </div>
+
+  <!-- ── LOADING ────────────────────────────────────────────────── -->
+  <div data-state="loading" hidden aria-busy="true">
+    <p class="sr-only" role="status">Loading themes</p>
+    <div class="trow"><div><span class="skel" style="width:60%"></span><span class="skel" style="width:35%;margin-top:.5rem"></span></div><div><span class="skel" style="width:70%"></span></div><div><span class="skel" style="width:55%"></span></div><div><span class="skel" style="width:6rem"></span></div></div>
+    <div class="trow"><div><span class="skel" style="width:50%"></span><span class="skel" style="width:30%;margin-top:.5rem"></span></div><div><span class="skel" style="width:60%"></span></div><div><span class="skel" style="width:45%"></span></div><div><span class="skel" style="width:6rem"></span></div></div>
+    <div class="trow"><div><span class="skel" style="width:55%"></span><span class="skel" style="width:40%;margin-top:.5rem"></span></div><div><span class="skel" style="width:65%"></span></div><div><span class="skel" style="width:50%"></span></div><div><span class="skel" style="width:6rem"></span></div></div>
+  </div>
+
+  <!-- ── ERROR ──────────────────────────────────────────────────── -->
+  <div data-state="error" hidden>
+    <div class="errorbox" role="alert">
+      <strong>The themes didn't load.</strong>
+      <p>The server answered 503: the store is not reachable. The site keeps serving its live revisions. Try again in a moment; if it keeps failing, check the server log.</p>
+      <button class="btn btn--ghost btn--sm" type="button">Try again</button>
+    </div>
+  </div>
+
+  <!-- ── EMPTY: no theme folders, only the built-in ─────────────── -->
+  <div data-state="empty" hidden>
+    <div class="trow">
+      <div><div class="trow__name">Letterpress <span class="stamp stamp--live">Active</span></div><span class="trow__id">letterpress</span></div>
+      <div class="trow__meta"><span class="tag tag--builtin">Built in <small>Ferropress 0.3.0</small></span></div>
+      <div class="trow__meta"><span class="trow__rev">No revisions</span></div>
+      <div class="trow__actions"><a class="btn btn--ghost btn--sm" href="#">View files</a></div>
+    </div>
+    <div class="empty">
+      <h3>No editable themes yet</h3>
+      <p>Letterpress is built into Ferropress, so it can't be edited in place. Add a theme folder under <code>--themes-dir</code> and restart, and it shows here, editable.</p>
+      <a class="btn btn--ghost" href="#">View Letterpress's files</a>
+      <p class="small" style="margin-top:.75rem"><span class="phase">P3</span> Duplicating Letterpress into a copy you can edit here arrives with store-owned themes.</p>
+    </div>
+  </div>
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>

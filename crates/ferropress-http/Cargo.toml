@@ -82,3 +82,5 @@ futures-core = { workspace = true }
 tokio-stream = { workspace = true }
 # Feed tests parse the RSS/Atom documents instead of substring-matching them.
 roxmltree = { workspace = true }
+# The render-budget test reads the log line a refused page render leaves.
+tracing-subscriber = { workspace = true }

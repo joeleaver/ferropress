@@ -206,6 +206,23 @@ Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two valu
 already HTML and must be written with `| safe`: `body` (the rendered post) and a widget's
 `html`. Both are sanitized by core before your template sees them.
 
+### What a template may call, and how long it may run
+
+Templates run in a sandbox. Besides `asset_url` and the theme's own macros, they can call
+only this allow-list of MiniJinja builtins (the exact list is in `ferropress_theme::sandbox`):
+
+- **Functions:** `range`, `dict`, `namespace`.
+- **Filters:** all of MiniJinja's builtin filters except `indent`, `format` and `pprint`.
+- **Tests:** all of MiniJinja's builtin tests.
+
+Anything else (`debug()`, `| indent`, `| format`, …) fails the render as an unknown function
+or filter. The load-time sample renders catch it in any branch they reach.
+
+Every render also has a budget: about a million template instructions (MiniJinja's fuel), 250 ms
+of wall-clock time, and 8 MiB of output. The built-in theme's largest page uses under a tenth of
+the instructions. A page that goes over is not served: the visitor gets a plain error page, and
+the server log names the page, the template and the limit it hit.
+
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
@@ -410,8 +427,10 @@ files is never picked up half-written.
 Ferropress ships a checker for the structural contract above: that every theme folder loads
 (including that templates read only declared [theme options](#theme-options)), the pager and
 archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
-mounted when `features.search` is false, that every page shape renders, and that every literal
-`asset_url` reference resolves. It asserts nothing about your copy, class names or styling.
+mounted when `features.search` is false, that a listing row's body shown as markup is not
+escaped, that every page shape renders, and that every literal `asset_url` reference resolves.
+It asserts nothing about your copy, class names or styling. Each failure names the check (such
+as `pager-hooks`), the template, and what in it failed (such as `page 1 data-fp-next`).
 
 Point it at the folder that **contains** your theme folders (the themes dir, not the theme
 itself), from a Ferropress checkout:

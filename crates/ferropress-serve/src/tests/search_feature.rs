@@ -11,6 +11,7 @@ use crate::widgets::load_widget_board;
 use crate::{Chrome, Features, WidgetBoard};
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::query::{FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, Object};
 
 /// The embedded store, reporting that it answers semantic search — as the remote store does.
@@ -36,6 +37,9 @@ impl RhypeStore for SearchingStore {
     }
     async fn update(&self, t: &TypeName, id: ObjectId, p: FieldMap) -> CoreResult<()> {
         self.0.update(t, id, p).await
+    }
+    async fn transaction(&self, txn: Transaction) -> CoreResult<TxnCommitted> {
+        self.0.transaction(txn).await
     }
     async fn delete(&self, t: &TypeName, id: ObjectId) -> CoreResult<()> {
         self.0.delete(t, id).await

@@ -7,7 +7,7 @@
 # Upstream policy (CLAUDE.md §2): rinch / rhypedb / jkbase are REAL external
 # upstreams. They are NEVER depended on via `path = "../…"`. rhypedb is pulled
 # by git, pinned to an exact rev so every rhypedb-* crate resolves to the same
-# tree (they share version 0.1.0 in one repo — mixing revs is unsupported).
+# tree (they share one version in one repo — mixing revs is unsupported).
 #
 # rinch crates are chosen on merit, like any other upstream: pinned by exact git
 # rev, and the SAME rev everywhere — here and in the excluded wasm32 crates
@@ -106,17 +106,17 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578
 
 # --- rhypedb (UPSTREAM, git, pinned rev) -------------------------------------
 # ALL rhypedb-* deps MUST share this exact pinned rev (the crates share one repo
-# + version 0.1.0; mixing revs is unsupported upstream). The pin is deliberate.
+# + one version; mixing revs is unsupported upstream). The pin is deliberate.
 # engine: default-features = false + onnx-dynamic so `cargo build` needs no
 # network and ONNX is dlopen'd at runtime (ORT_DYLIB_PATH) — the offline build
 # posture. Only ferropress-store-embedded enables engine/subscribe;
 # ferropress-schema-sdl uses rhypedb-schema (no ONNX feature surface at all);
 # only ferropress-store-remote uses client/wire (the networked adapter).
-rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862" }
-rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862", default-features = false, features = ["onnx-dynamic"] }
-rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862" }
-rhypedb-client = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862", features = ["async"] }
-rhypedb-wire = { git = "https://github.com/joeleaver/rhypedb.git", rev = "20aa951f2fcae2d2afcc9116b60d9bf09ebf1862" }
+rhypedb-schema = { git = "https://github.com/joeleaver/rhypedb.git", rev = "b7679c9a43fbc42ae06f3dc01149acc2011e33e6" }
+rhypedb-engine = { git = "https://github.com/joeleaver/rhypedb.git", rev = "b7679c9a43fbc42ae06f3dc01149acc2011e33e6", default-features = false, features = ["onnx-dynamic"] }
+rhypedb-subscribe = { git = "https://github.com/joeleaver/rhypedb.git", rev = "b7679c9a43fbc42ae06f3dc01149acc2011e33e6" }
+rhypedb-client = { git = "https://github.com/joeleaver/rhypedb.git", rev = "b7679c9a43fbc42ae06f3dc01149acc2011e33e6", features = ["async"] }
+rhypedb-wire = { git = "https://github.com/joeleaver/rhypedb.git", rev = "b7679c9a43fbc42ae06f3dc01149acc2011e33e6" }
 
 # --- Async runtime -----------------------------------------------------------
 tokio = { version = "1", features = ["full"] }

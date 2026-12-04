@@ -6,6 +6,7 @@ use futures_core::stream::BoxStream;
 
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::query::{Edge, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::Object;
 
 /// A `RhypeStore` double for the search handler: it returns canned
@@ -56,6 +57,9 @@ impl RhypeStore for MockSearchStore {
         unimplemented!()
     }
     async fn update(&self, _t: &TypeName, _id: ObjectId, _p: FieldMap) -> CoreResult<()> {
+        unimplemented!()
+    }
+    async fn transaction(&self, _txn: Transaction) -> CoreResult<TxnCommitted> {
         unimplemented!()
     }
     async fn delete(&self, _t: &TypeName, _id: ObjectId) -> CoreResult<()> {

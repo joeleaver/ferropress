@@ -75,7 +75,7 @@ pub(crate) fn id_lit(id: u64) -> Result<String> {
     })
 }
 
-fn int_u64(n: u64) -> Result<String> {
+pub(crate) fn int_u64(n: u64) -> Result<String> {
     i64::try_from(n).map(|n| n.to_string()).map_err(|_| {
         CoreError::Store(format!(
             "u64 value {n} exceeds i64::MAX: rhypedb's query language has only i64 integer \

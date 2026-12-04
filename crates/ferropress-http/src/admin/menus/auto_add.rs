@@ -17,7 +17,7 @@ use crate::fields::i32_field;
 /// re-parent can't add a duplicate. Mirrors `save_items`' create+link discipline — a failed
 /// `link` DELETES the just-created orphan (an unlinked `MenuItem` is invisible to
 /// `menu_item_ids`, never rendered, and never reclaimed) — and a successful append ends with
-/// `touch_menu` so the live `MenuHandle` reloads (rhypedb `link` emits no change event).
+/// `touch_menu` so the live `MenuHandle` reloads (a `link` puts no event on the store feed).
 /// `item_order` is one past the current max (the next whole-tree save renumbers contiguously).
 /// The caller holds `menu_lock`.
 async fn append_page_item(

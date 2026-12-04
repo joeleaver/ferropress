@@ -196,8 +196,8 @@ pub(super) async fn reconcile_locked(
     }
 
     // Bump the menu's `meta._rev` LAST — a reliable `Menu` Update ChangeEvent that fires
-    // AFTER every (eventless) item `link`/`unlink` above has committed. rhypedb's link/unlink
-    // emit no change event, so the serve regen loop's menu reload keys off object create/
+    // AFTER every (eventless) item `link`/`unlink` above has committed. Link/unlink
+    // put no event on the store feed, so the serve regen loop's menu reload keys off object create/
     // update/delete events; the individual item creates fire BEFORE their `link` to this menu
     // commits, so a reload racing those creates could observe a partial forest with no trailing
     // event to correct it. This touch guarantees a final event once the tree is fully linked,
