@@ -169,7 +169,10 @@ pub async fn update(
 /// Change only the fields `patch` gives; the others keep their stored values. Otherwise
 /// exactly [`update`]: the merged redirect passes every rule, and the row is manual from
 /// then on. The stored row is read and merged under [`AppState::redirect_lock`], so a
-/// concurrent write can't be lost between the read and the write.
+/// concurrent write can't be lost between the read and the write; the site and content
+/// checks then run under the lock too (they take no lock of their own), since they need
+/// the merged source. A patch that changes nothing is refused (400) rather than quietly
+/// making an automatic row manual.
 pub async fn patch(
     state: &AppState,
     who: &AuthedUser,
@@ -177,6 +180,11 @@ pub async fn patch(
     patch: RedirectPatch,
 ) -> Result<RedirectRow, AdminError> {
     who.require(Capability::ManageRedirects)?;
+    if patch == RedirectPatch::default() {
+        return Err(AdminError::BadRequest(
+            "give at least one of from_path, to_path or status_code to change".to_owned(),
+        ));
+    }
     let _guard = state.redirect_lock.lock().await;
     let id = ObjectId(id);
     let before = state.store.get(&redirect_type(), id).await?;

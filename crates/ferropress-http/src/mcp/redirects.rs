@@ -86,7 +86,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Change a redirect (id from list_redirects): give only the fields to change; the others are kept. The result must pass every rule create_redirect checks. An \"auto\" redirect becomes \"manual\" once changed here. Answers the redirect as stored. Administrators only."
+        description = "Change a redirect (id from list_redirects): give only the fields to change (at least one); the others are kept. The result must pass every rule create_redirect checks. An \"auto\" redirect becomes \"manual\" once changed here. Answers the redirect as stored. Administrators only."
     )]
     async fn update_redirect(
         &self,

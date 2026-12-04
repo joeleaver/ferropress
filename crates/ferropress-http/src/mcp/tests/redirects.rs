@@ -97,39 +97,51 @@ async fn redirects_are_created_listed_partly_updated_and_deleted() {
     );
 }
 
-/// A kept path is stored decoded; updating another field must not decode it again (a
-/// stored `/a%41` would otherwise become `/aA`).
+/// A kept path is stored decoded; updating another field must neither decode it again (a
+/// stored `/a%41` would otherwise become `/aA`) nor refuse what was typed escaped (a stored
+/// space, `?` or `#`, refused if it were typed bare).
 #[tokio::test]
 async fn a_partial_update_keeps_an_escaped_path_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state) = boot(dir.path());
     let admin = token_for(&store, "root", "administrator").await;
-    let made = ok(
-        &state,
-        &admin,
-        "create_redirect",
-        json!({ "from_path": "/a%2541", "to_path": "/b%2542?q=1" }),
-    )
-    .await;
-    assert_eq!(
-        (&made["from_path"], &made["to_path"]),
-        (&json!("/a%41"), &json!("/b%42?q=1"))
-    );
-    let after = ok(
-        &state,
-        &admin,
-        "update_redirect",
-        json!({ "id": made["id"], "status_code": 308 }),
-    )
-    .await;
-    assert_eq!(
+    for (from, to, stored_from, stored_to) in [
+        ("/a%2541", "/b%2542?q=1", "/a%41", "/b%42?q=1"),
         (
-            &after["from_path"],
-            &after["to_path"],
-            &after["status_code"]
+            "/my%20old%20page",
+            "/new%20page",
+            "/my old page",
+            "/new page",
         ),
-        (&json!("/a%41"), &json!("/b%42?q=1"), &json!(308))
-    );
+        ("/what%3Fand%23", "/x", "/what?and#", "/x"),
+    ] {
+        let made = ok(
+            &state,
+            &admin,
+            "create_redirect",
+            json!({ "from_path": from, "to_path": to }),
+        )
+        .await;
+        assert_eq!(
+            (&made["from_path"], &made["to_path"]),
+            (&json!(stored_from), &json!(stored_to))
+        );
+        let after = ok(
+            &state,
+            &admin,
+            "update_redirect",
+            json!({ "id": made["id"], "status_code": 308 }),
+        )
+        .await;
+        assert_eq!(
+            (
+                &after["from_path"],
+                &after["to_path"],
+                &after["status_code"]
+            ),
+            (&json!(stored_from), &json!(stored_to), &json!(308))
+        );
+    }
 }
 
 #[tokio::test]
@@ -279,6 +291,12 @@ async fn each_rule_is_refused_naming_its_field() {
         )
         .await,
         kind("invalid_input", "status_code")
+    );
+
+    // An update that changes nothing.
+    assert_eq!(
+        refusal(&state, &admin, "update_redirect", json!({ "id": a["id"] })).await,
+        kind("invalid_input", "")
     );
 
     // Nothing a refusal touched was written.
