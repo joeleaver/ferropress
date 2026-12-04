@@ -36,7 +36,7 @@ ferropress-core = { path = "../ferropress-core" }
 
 # rinch-editor-core — UPSTREAM, pinned git rev. Feature `serde` gives the durable
 # `DocNode` wire type + `Schema::node_from_doc` / `Node::to_doc`.
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "8c5da403af457e9b83dea0e159a91afaaf78aa29", features = ["serde"] }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["serde"] }
 
 serde_json = "1"
 
