@@ -11,6 +11,7 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::StoredThemes;
 use super::error::{Result, StoredThemeError};
 use super::limits::{check_path, check_tree, check_write_count};
+use super::merge::{conflicts_from_json, conflicts_to_json};
 use super::read::At;
 use super::records::{Draft, ThemeState};
 
@@ -22,9 +23,10 @@ impl StoredThemes {
     ///
     /// Refused with `invalid_input` for a store-owned theme (it has no file base), for a
     /// path neither the draft nor the base has, or one named twice. Refused with `conflict`
-    /// if the draft moved, or now sits on another base. Conflicts the draft holds are left
-    /// for the person to resolve; a reset only changes files. The `reset` audit row names
-    /// the paths whose bytes changed.
+    /// if the draft moved, or now sits on another base. Resetting a conflicted file
+    /// resolves its conflict with the base's version, as writing it would (resetting all of
+    /// them resolves every conflict). The `reset` audit row names the paths whose bytes
+    /// changed.
     pub async fn reset_files(
         &self,
         editor: &ThemeEditor,
@@ -84,6 +86,9 @@ impl StoredThemes {
                 }
             }
             check_tree(&draft.tree)?;
+            let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
+            conflicts.retain(|c| paths.is_some_and(|p| !p.contains(&c.path)));
+            draft.conflicts = conflicts_to_json(&conflicts);
             Ok(vec![(
                 ThemeAction::Reset,
                 draft.tree.changes_from(&before).paths(),

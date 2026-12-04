@@ -335,6 +335,26 @@ pub(super) async fn edits_only_conflicts_go_into_the_draft(h: &Harness) {
         rows.iter()
             .any(|r| r.action == Some(ThemeAction::Revert) && r.draft == draft.id.0)
     );
+    // Resetting the conflicted file takes the newest base's version and resolves it.
+    let reset = h
+        .themes
+        .reset_files(
+            &h.admin,
+            theme,
+            draft.version,
+            Some(&["base.html".to_owned()]),
+        )
+        .await
+        .unwrap();
+    assert!(!reset.has_conflicts());
+    let r5 = h
+        .themes
+        .publish(&h.admin, theme, reset.version, "", &h.site)
+        .await
+        .unwrap()
+        .revision;
+    assert_eq!((r5.source, r5.reverted_to), (Source::Revert, 2));
+    assert_eq!(r5.base_hash, b);
 }
 pub(super) async fn exact_brings_back_the_older_files_and_makes_their_base_newest(h: &Harness) {
     let bases = two_bases(h).await;
