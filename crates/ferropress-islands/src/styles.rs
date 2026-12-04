@@ -5,8 +5,8 @@
 //! * **Nothing an island injects matches the host page.** The islands' own
 //!   sheet ([`ISLAND_CSS`]) styles only their `.fp-*` markup. rinch's theme
 //!   sheet, which every rinch mount injects into `<head>`, is configured by
-//!   [`island_theme`] to leave out its component sheet; see that function for
-//!   what it still carries.
+//!   [`island_theme`] to carry no base styles and no component sheet; see
+//!   that function for what it still carries.
 //! * **The host theme drives the islands' look.** The islands inherit the
 //!   page's font and text colour, and derive their muted text, borders and
 //!   tints from that colour. A theme sets the `--fp-*` custom properties
@@ -14,13 +14,21 @@
 //!   palette (a fixed light or dark scheme that knows nothing of the host) is
 //!   not used.
 
-use rinch_core::element::{ComponentStyles, ThemeProviderProps};
+use rinch_core::element::{BaseStyles, ComponentStyles, ThemeProviderProps};
 
-/// The rinch theme every island mounts with. The islands are raw elements with
-/// their own classes, so rinch's component sheet (about 1,300 `.rinch-*`
-/// rules) is left out.
+/// The rinch theme every island mounts with.
+///
+/// * [`BaseStyles::Off`]: rinch's base styles (the `box-sizing` reset, the
+///   `html`, `body`, heading, link, code and form-control rules, the focus
+///   rules, the reduced-motion rule) and the `color-scheme` on `:root` would
+///   restyle the host page, so the theme sheet carries only the `--rinch-*`
+///   custom properties on `:root`, which no island rule reads.
+/// * [`ComponentStyles::Off`]: the islands are raw elements with their own
+///   classes, so rinch's component sheet (about 1,300 `.rinch-*` rules) is
+///   left out.
 pub fn island_theme() -> ThemeProviderProps {
     ThemeProviderProps {
+        base_styles: BaseStyles::Off,
         component_styles: ComponentStyles::Off,
         ..Default::default()
     }

@@ -17,8 +17,9 @@ elements into `<head>`, and neither of them restyles your page:
 - `#fp-islands-style`, the islands' own sheet. Every rule in it is scoped to an
   `.fp-*` class on the islands' own markup.
 - `[data-rinch-theme]`, which rinch injects for every mounted app. The islands
-  configure it to hold only rinch's `:root` custom properties (`--rinch-*`),
-  with no element rules. Your `html`, `body`, headings, links, code and form
+  configure it (`BaseStyles::Off`) to hold only rinch's `:root` custom
+  properties (`--rinch-*`) and rules scoped to rinch's own `rinch-*` classes,
+  which nothing on your page carries. Your `html`, `body`, headings, links, code and form
   controls keep exactly the computed styles your stylesheet gives them, on a
   page with an island and on one without.
 

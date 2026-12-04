@@ -10,11 +10,19 @@
 
 use super::{ISLAND_CSS, island_theme};
 
-/// Every style rule's selector list in `css`, split into its selectors. The
-/// contents of `@keyframes` (`from`, `50%`) and of descriptor blocks
-/// (`@font-face`) are not selectors and are skipped; a conditional group's
-/// (`@media`, `@supports`, `@layer`) are rules and are read.
+/// Every selector in `css`: [`rules`]' selector lists, split.
 fn selectors(css: &str) -> Vec<String> {
+    rules(css)
+        .into_iter()
+        .flat_map(|(selectors, _)| selectors)
+        .collect()
+}
+
+/// Every style rule in `css`, as its selectors and its declaration text. The
+/// contents of `@keyframes` (`from`, `50%`) and of descriptor blocks
+/// (`@font-face`) are not style rules and are skipped; a conditional group's
+/// (`@media`, `@supports`, `@layer`) are rules and are read.
+fn rules(css: &str) -> Vec<(Vec<String>, String)> {
     let mut text = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(start) = rest.find("/*") {
@@ -24,37 +32,54 @@ fn selectors(css: &str) -> Vec<String> {
     }
     text.push_str(rest);
 
-    // Per open block: whether its children are style rules.
-    let mut rule_blocks: Vec<bool> = Vec::new();
-    let mut out = Vec::new();
+    // Per open block: whether its children are style rules, and, for a
+    // style rule being read, the index of its entry in `out`.
+    let mut blocks: Vec<(bool, Option<usize>)> = Vec::new();
+    let mut out: Vec<(Vec<String>, String)> = Vec::new();
     let mut prelude = String::new();
     for ch in text.chars() {
+        let reading = blocks.last().and_then(|&(_, rule)| rule);
         match ch {
             '{' => {
                 let head = prelude.trim().to_owned();
                 prelude.clear();
-                let in_rules = rule_blocks.last().copied().unwrap_or(true);
+                let in_rules = blocks.last().is_none_or(|&(rules, _)| rules);
                 if let Some(at) = head.strip_prefix('@') {
                     let name = at.split(|c: char| !c.is_alphanumeric() && c != '-').next();
                     let group = matches!(name, Some("media" | "supports" | "layer"));
-                    rule_blocks.push(in_rules && group);
-                } else {
-                    if in_rules {
-                        out.extend(head.split(',').map(|s| s.trim().to_owned()));
-                    }
+                    blocks.push((in_rules && group, None));
+                } else if in_rules {
+                    let selectors = head.split(',').map(|s| s.trim().to_owned()).collect();
+                    out.push((selectors, String::new()));
                     // A style rule's body is declarations, not rules.
-                    rule_blocks.push(false);
+                    blocks.push((false, Some(out.len() - 1)));
+                } else {
+                    blocks.push((false, None));
                 }
             }
             '}' => {
-                rule_blocks.pop();
+                blocks.pop();
                 prelude.clear();
             }
             ';' => prelude.clear(),
             _ => prelude.push(ch),
         }
+        if let Some(i) = reading
+            && ch != '}'
+        {
+            out[i].1.push(ch);
+        }
     }
     out
+}
+
+/// The property names declared in a rule's declaration text.
+fn properties(declarations: &str) -> Vec<String> {
+    declarations
+        .split(';')
+        .filter_map(|d| d.split_once(':'))
+        .map(|(name, _)| name.trim().to_owned())
+        .collect()
 }
 
 /// Whether `selector` can match only inside markup carrying one of the
@@ -90,21 +115,48 @@ fn island_sheet_takes_no_colour_from_rinch() {
     );
 }
 
+/// What marks markup as rinch's own: its `rinch-*` classes (as a class
+/// selector, or the attribute selectors `BaseStyles::Off` uses to give them
+/// the theme's `color-scheme`) and its `data-rinch*` attributes. No host page
+/// uses them.
+const RINCH_OWNED: &[&str] = &[
+    ".rinch-",
+    "[class^=\"rinch-\"]",
+    "[class*=\" rinch-\"]",
+    "[data-rinch",
+];
+
 /// The rinch theme sheet the islands' mounts inject holds nothing that
-/// matches the host page: only the `:root` custom properties and rules scoped
-/// to rinch's own classes. Its base styles (`html`, `body`, `h1`–`h6`, `a`,
-/// `code`, `*`, the focus rules and the reduced-motion rule) restyled every
-/// page with a comments island on it.
+/// matches the host page: only rules scoped to rinch's own classes, and on
+/// `:root` only custom properties. Its base styles (`html`, `body`, `h1`–`h6`,
+/// `a`, `code`, `*`, the focus rules and the reduced-motion rule) restyled
+/// every page with a comments island on it, and a `color-scheme` on `:root`
+/// turns a dark page's form controls and scrollbars light.
 #[test]
 fn rinch_theme_sheet_matches_nothing_on_the_host_page() {
     let css = rinch::generate_theme_css_string(&island_theme());
+    let all = rules(&css);
+    assert!(
+        all.iter().any(|(s, _)| s == &[":root"]),
+        "the reader found the theme sheet's rules: {all:?}"
+    );
     let unscoped: Vec<_> = selectors(&css)
         .into_iter()
-        .filter(|s| s != ":root" && !owned_by(s, &[".rinch-", "[data-rinch"]))
+        .filter(|s| s != ":root" && !owned_by(s, RINCH_OWNED))
         .collect();
     assert!(
         unscoped.is_empty(),
         "rinch theme rules that restyle the host page: {unscoped:?}"
+    );
+    let on_root: Vec<_> = all
+        .iter()
+        .filter(|(s, _)| s.iter().any(|s| s == ":root"))
+        .flat_map(|(_, body)| properties(body))
+        .filter(|p| !p.starts_with("--"))
+        .collect();
+    assert!(
+        on_root.is_empty(),
+        "rinch theme properties declared on the host page's root: {on_root:?}"
     );
     assert!(
         !css.contains("prefers-reduced-motion"),
@@ -124,4 +176,9 @@ fn selector_reader_finds_unscoped_rules_and_skips_keyframes() {
         .filter(|s| !owned_by(s, &[".fp-"]))
         .collect();
     assert_eq!(unscoped, [":root", "body", ".fp-b + p"]);
+    let root = &rules(css)[0];
+    assert_eq!(root.0, [":root"]);
+    assert_eq!(properties(&root.1), ["--a"]);
+    let both = rules(":root { --a: url(x); color-scheme: dark }");
+    assert_eq!(properties(&both[0].1), ["--a", "color-scheme"]);
 }
