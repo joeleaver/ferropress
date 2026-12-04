@@ -1,0 +1,181 @@
+//! **MCP** — every Ferropress site serves the [Model Context Protocol] at `/mcp`, so an
+//! agent can do what a signed-in person does in the admin, as that person.
+//!
+//! * **Transport:** Streamable HTTP (rmcp, the official Rust SDK), stateless: each
+//!   POST carries one JSON-RPC message and gets its answer as JSON. Nothing is kept
+//!   between requests, so any number of server processes can answer.
+//! * **Auth:** every request needs `Authorization: Bearer fpat_…`, a per-user API
+//!   token ([`crate::admin::api_tokens`]). It acts as its owner, with the owner's role
+//!   as stored at that request. A missing or bad token is `401` with
+//!   `WWW-Authenticate: Bearer` (RFC 6750) before any MCP message is read. The admin
+//!   session cookie is NOT accepted here, so a page in a browser can't drive MCP with
+//!   someone's session (no CSRF), and the `Host` allow-list rmcp applies to local
+//!   servers is turned off: a DNS-rebinding page has no token to send.
+//! * **One code path:** every tool calls the same transport-free service the admin
+//!   HTTP API calls (`admin::posts::service`, …) with the same [`AuthedUser`](crate::admin::AuthedUser), so roles,
+//!   capabilities, validation and side effects (regeneration, menus, redirects) are
+//!   identical. A tool parses, calls, and shapes; it holds no rules of its own.
+//! * **Parity:** [`parity`] maps every admin route to its tool, or to the unit that
+//!   will add it; a test fails when an admin route has no entry.
+//!
+//! [Model Context Protocol]: https://modelcontextprotocol.io
+
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
+use rmcp::{ServerHandler, tool_handler};
+
+use crate::AppState;
+use crate::admin::{AdminError, api_tokens};
+use crate::route_paths::MCP_ENDPOINT;
+
+mod content;
+mod edit;
+mod media;
+mod pages;
+mod posts;
+mod reply;
+mod site;
+#[cfg(test)]
+mod tests;
+
+/// The largest MCP request body accepted. Media arrives base64-encoded inside the
+/// JSON-RPC message, so this is the upload limit's encoded size (4/3) plus room for
+/// the envelope.
+const MAX_REQUEST_BYTES: usize = crate::admin::media::MAX_UPLOAD_BYTES / 3 * 4 + 64 * 1024;
+
+/// What the server tells a client about itself when it connects.
+const INSTRUCTIONS: &str = "\
+This is a Ferropress site. You act as the user whose API token you hold, with that \
+user's role: an action they couldn't take in the admin fails here the same way.
+
+Content (posts and pages) is read and written as Markdown, or as Ferropress's block-tree \
+JSON when Markdown can't say something (an embed, a plugin block). Every read returns \
+both, and says when the Markdown left something out. Images in content are Media: \
+upload with upload_media, then reference the returned url.
+
+Posts and pages move between statuses: draft, pending (submitted for review), \
+published, scheduled (published with a future date), private, trashed. \
+Publishing needs publish rights over the item; dates are wall-clock times in the \
+site's time zone (YYYY-MM-DDTHH:MM:SS).";
+
+/// The `/mcp` route, behind bearer-token auth. Mounted by [`crate::router`] when the
+/// admin is enabled (tokens are an admin feature).
+pub(crate) fn routes(state: &AppState) -> Router<AppState> {
+    let server_state = state.clone();
+    let service = StreamableHttpService::new(
+        move || Ok(FerropressMcp::new(server_state.clone())),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            // Stateless, JSON answers: no session to keep, no stream to hold open.
+            .with_legacy_session_mode(false)
+            .with_json_response(true)
+            // Bearer auth is mandatory (above): the Host check guards cookie-less
+            // local servers against DNS rebinding, which a token already defeats.
+            .disable_allowed_hosts()
+            .with_max_request_body_bytes(MAX_REQUEST_BYTES),
+    );
+    Router::new()
+        .route_service(MCP_ENDPOINT, service)
+        .layer(middleware::from_fn_with_state(state.clone(), require_token))
+}
+
+/// Authenticate the bearer token and put its [`AuthedUser`](crate::admin::AuthedUser) in the request's
+/// extensions, where the tools read it. Refuses with 401 (or 500 on a store fault)
+/// before the request reaches MCP.
+async fn require_token(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
+    let Some(secret) = bearer(req.headers()) else {
+        return unauthorized(None);
+    };
+    match api_tokens::service::authenticate(&state, secret).await {
+        Ok(caller) => {
+            req.extensions_mut().insert(caller);
+            next.run(req).await
+        }
+        Err(AdminError::Unauthorized) => unauthorized(Some("invalid_token")),
+        Err(other) => other.into_response(),
+    }
+}
+
+/// The token in an `Authorization: Bearer <token>` header (the scheme is
+/// case-insensitive, RFC 9110 §11.1).
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then(|| token.trim())
+        .filter(|t| !t.is_empty())
+}
+
+/// 401 with the RFC 6750 challenge: no `error` when no token was sent (§3.1), and
+/// `invalid_token` when one was and it didn't authenticate.
+fn unauthorized(error: Option<&str>) -> Response {
+    let challenge = match error {
+        None => r#"Bearer realm="ferropress""#.to_owned(),
+        Some(code) => format!(r#"Bearer realm="ferropress", error="{code}""#),
+    };
+    let mut resp = (
+        StatusCode::UNAUTHORIZED,
+        axum::Json(serde_json::json!({
+            "error": "an API token is required: Authorization: Bearer fpat_… (mint one in the admin under Profile → API tokens)"
+        })),
+    )
+        .into_response();
+    if let Ok(value) = HeaderValue::from_str(&challenge) {
+        resp.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+    }
+    resp
+}
+
+/// The MCP server: the site's state and the tools, which are split by area
+/// ([`posts`], [`pages`], [`media`], [`site`]) and combined here.
+#[derive(Clone)]
+pub(crate) struct FerropressMcp {
+    state: AppState,
+    tool_router: ToolRouter<Self>,
+}
+
+impl FerropressMcp {
+    fn new(state: AppState) -> Self {
+        Self {
+            state,
+            tool_router: Self::posts_router()
+                + Self::pages_router()
+                + Self::media_router()
+                + Self::site_router(),
+        }
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for FerropressMcp {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(
+                Implementation::new("ferropress", env!("CARGO_PKG_VERSION"))
+                    .with_title(self.state.settings.current().title.clone()),
+            )
+            .with_instructions(INSTRUCTIONS)
+    }
+}
+
+/// The tool names [`FerropressMcp`] serves (the parity test checks the table against
+/// this, so a table entry can't name a tool that doesn't exist).
+#[cfg(test)]
+pub(crate) fn tool_names(state: AppState) -> Vec<String> {
+    FerropressMcp::new(state)
+        .tool_router
+        .list_all()
+        .into_iter()
+        .map(|t| t.name.into_owned())
+        .collect()
+}

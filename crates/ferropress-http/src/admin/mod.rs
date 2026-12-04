@@ -58,7 +58,7 @@ pub mod users;
 pub mod widgets;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Admin-side configuration carried on [`AppState`]. Its presence is what *enables*
 /// the admin routes; when `None`, none of `/admin*` is mounted (a public-only
@@ -250,7 +250,7 @@ impl IntoResponse for AdminError {
 impl AdminError {
     /// The HTTP status and client-safe message (an internal cause is logged here and
     /// never serialized).
-    fn status_and_message(self) -> (StatusCode, String) {
+    pub(crate) fn status_and_message(self) -> (StatusCode, String) {
         match self {
             AdminError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AdminError::Unauthorized => (StatusCode::UNAUTHORIZED, "not signed in".to_owned()),

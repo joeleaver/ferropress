@@ -122,6 +122,15 @@ tower-http = { version = "0.6", features = ["fs", "trace"] }
 # store's schema check) runs it from the sync plugin ports as well as from async
 # code (on the blocking pool). Already in the graph through extism and hf-hub.
 ureq = { version = "3.3", default-features = false, features = ["rustls"] }
+# The official Rust MCP SDK: every site serves MCP at `/mcp` (Streamable HTTP) so
+# an agent can do anything a human can in the admin. Server side only; its
+# `schemars` re-export derives the tools' input schemas.
+rmcp = { version = "3.12.1", default-features = false, features = [
+    "server",
+    "macros",
+    "schemars",
+    "transport-streamable-http-server",
+] }
 
 # --- Serialization -----------------------------------------------------------
 serde = { version = "1", features = ["derive"] }

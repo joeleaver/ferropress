@@ -132,7 +132,7 @@ mod redirects;
 const SECRET: &str = "test-admin-signing-secret";
 const TTL_MS: i64 = 60 * 60 * 1000; // 1h
 
-fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+pub(crate) fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     let store: Arc<dyn RhypeStore> =
         Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
@@ -147,7 +147,7 @@ fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     (store, state)
 }
 
-fn one_paragraph(text: &str) -> serde_json::Value {
+pub(crate) fn one_paragraph(text: &str) -> serde_json::Value {
     BlockTree::from_blocks(vec![Block {
         uid: "01J0000000000000000000TEST".to_owned(),
         kind: BlockKind::Paragraph {
@@ -164,7 +164,7 @@ fn one_paragraph(text: &str) -> serde_json::Value {
 }
 
 /// Seed a user with a known password + role. Returns the new id.
-async fn seed_user(
+pub(crate) async fn seed_user(
     store: &Arc<dyn RhypeStore>,
     slug: &str,
     password: &str,
@@ -629,7 +629,7 @@ async fn seed_term(
 }
 
 /// Log a seeded user in and return the ready-to-send `Cookie` header value.
-async fn login_cookie(state: &AppState, slug: &str) -> String {
+pub(crate) async fn login_cookie(state: &AppState, slug: &str) -> String {
     let (status, cookie, body) = do_login(state, slug, "hunter2hunter2").await;
     assert_eq!(status, StatusCode::OK, "login body: {body}");
     session_pair(&cookie.expect("login sets a cookie"))

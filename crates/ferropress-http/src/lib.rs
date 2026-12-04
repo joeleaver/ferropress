@@ -42,6 +42,7 @@ mod error_pages;
 pub mod feed;
 mod fields;
 pub mod island;
+pub mod mcp;
 pub mod media;
 mod public_doc;
 mod route_paths;
@@ -470,12 +471,14 @@ pub fn router(state: AppState) -> Router {
         app = app.nest_service(route_paths::ISLANDS_MOUNT, ServeDir::new(dir));
     }
 
-    // Admin API + SPA, only when configured. The API (login/session-guarded posts)
+    // Admin API + SPA (and MCP), only when configured. The API (login/session-guarded posts)
     // is always available once an `AdminConfig` is present; the SPA shell + wasm
     // bundle are additionally gated on a built bundle dir, so the API is testable
     // without a wasm build.
     if let Some(admin_cfg) = &state.admin {
         app = app.merge(admin::api_routes());
+        // MCP at `/mcp`: the admin's abilities for agents, behind per-user API tokens.
+        app = app.merge(mcp::routes(&state));
         if let Some(dir) = &admin_cfg.bundle_dir {
             app = app
                 // `/admin` is the ONE canonical admin URL (the session cookie is scoped to it
