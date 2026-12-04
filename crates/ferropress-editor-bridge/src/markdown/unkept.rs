@@ -58,7 +58,7 @@ pub(super) fn unrevived(read: &DocNode) -> Option<(String, String)> {
             };
             return revived
                 .is_none()
-                .then(|| (path.join(" > "), describe(node)));
+                .then(|| (path.join(" > "), describe(node, None)));
         }
         for (i, child) in node.content.iter().enumerate() {
             let label = match node.node_type.as_str() {
@@ -83,23 +83,28 @@ pub(super) fn unrevived(read: &DocNode) -> Option<(String, String)> {
 /// Where `read` (the document as read) first differs from `kept` (what the block
 /// tree gives back), and what is there: `None` when the tree keeps all of it.
 pub(super) fn first(read: &DocNode, kept: &DocNode) -> Option<(String, String)> {
-    let (path, node) = differs(read, kept, &mut Vec::new())?;
+    let (path, node, counterpart) = differs(read, kept, &mut Vec::new())?;
     let at = if path.is_empty() {
         "the document".to_owned()
     } else {
         path.join(" > ")
     };
-    Some((at, describe(node)))
+    Some((at, describe(node, counterpart)))
 }
 
-/// The first node of `read` that `kept` doesn't match, with its path. A node whose
-/// children `kept` splits or merges (a list item or quote of several blocks, a
-/// paragraph with an image in it) is the one reported, not the child.
-fn differs<'a>(
+/// A node of `read`, its path, and what `kept` has in its place (`None` when
+/// `kept` has nothing there).
+type Found<'a, 'b> = (Vec<String>, &'a DocNode, Option<&'b DocNode>);
+
+/// The first node of `read` that `kept` doesn't match, with its path and its
+/// counterpart in `kept`. A node whose children `kept` splits or merges (a list
+/// item or quote of several blocks, a paragraph with an image in it) is the one
+/// reported, not the child.
+fn differs<'a, 'b>(
     read: &'a DocNode,
-    kept: &DocNode,
+    kept: &'b DocNode,
     path: &mut Vec<String>,
-) -> Option<(Vec<String>, &'a DocNode)> {
+) -> Option<Found<'a, 'b>> {
     if read == kept {
         return None;
     }
@@ -109,7 +114,7 @@ fn differs<'a>(
         && read.marks == kept.marks;
     // A fenced embed is one thing: its JSON is not looked into.
     if !same_node || sentinel(read).is_some() {
-        return Some((path.clone(), read));
+        return Some((path.clone(), read, Some(kept)));
     }
     for (i, child) in read.content.iter().enumerate() {
         let Some(other) = kept.content.get(i) else {
@@ -147,22 +152,23 @@ fn differs<'a>(
     match (read.node_type.as_str(), read.content.get(i)) {
         ("doc", Some(child)) => {
             path.push(format!("block {}", i + 1));
-            let found = (path.clone(), child);
+            let found = (path.clone(), child, kept.content.get(i));
             path.pop();
             Some(found)
         }
         ("bullet_list" | "ordered_list" | "task_list", Some(child)) => {
             path.push(format!("item {}", i + 1));
-            let found = (path.clone(), child);
+            let found = (path.clone(), child, kept.content.get(i));
             path.pop();
             Some(found)
         }
-        _ => Some((path.clone(), read)),
+        _ => Some((path.clone(), read, Some(kept))),
     }
 }
 
 /// What `node` is, why a block tree can't hold it, and what to do instead.
-fn describe(node: &DocNode) -> String {
+/// `kept` is what the block tree gives back in its place, if anything.
+fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
     if let Some(tag) = sentinel(node) {
         let shape = if tag == SENTINEL_EMBED {
             "{\"provider\": \"…\", \"url\": \"…\"}: two strings"
@@ -213,11 +219,55 @@ fn describe(node: &DocNode) -> String {
             node.node_type.replace('_', " "),
             attr_names(node)
         ),
+        // The tree has a node of this kind here, but not the same one: say what
+        // changed, not that posts have no place for it.
+        _ if let Some(kept) = kept.filter(|k| k.node_type == node.node_type) => format!(
+            "a {} that a post or page body would keep changed ({}): send this block \
+             as block_tree JSON instead, and report the difference as a Ferropress bug",
+            node.node_type.replace('_', " "),
+            changes(node, kept)
+        ),
         other => format!("a `{other}`, which posts and pages have no place for"),
     };
     match excerpt {
         Some(text) => format!("{what}, at “{text}”"),
         None => what,
+    }
+}
+
+/// How `kept` differs from `node`, a node of the same type: its attributes by
+/// name and value, then its text, formatting or contents.
+fn changes(node: &DocNode, kept: &DocNode) -> String {
+    let mut out = Vec::new();
+    let keys: std::collections::BTreeSet<&String> =
+        node.attrs.keys().chain(kept.attrs.keys()).collect();
+    for key in keys {
+        let (was, now) = (node.attrs.get(key), kept.attrs.get(key));
+        if was != now {
+            out.push(format!(
+                "`{key}` {} becomes {}",
+                attr_value(was),
+                attr_value(now)
+            ));
+        }
+    }
+    if node.text != kept.text {
+        out.push("its text".to_owned());
+    }
+    if node.marks != kept.marks {
+        out.push("its formatting".to_owned());
+    }
+    if node.content != kept.content {
+        out.push("its contents".to_owned());
+    }
+    out.join(", ")
+}
+
+/// An attribute's value as JSON, or "unset".
+fn attr_value(value: Option<&JsonAttr>) -> String {
+    match value {
+        None => "unset".to_owned(),
+        Some(v) => serde_json::to_string(v).unwrap_or_else(|_| format!("{v:?}")),
     }
 }
 
