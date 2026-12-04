@@ -21,8 +21,9 @@
 //! The operations:
 //! - [`StoredThemes::create_lineage`]: a theme's first revision with its `ThemeState`.
 //! - [`StoredThemes::write_files`] / [`StoredThemes::discard_draft`]: the draft.
-//! - [`StoredThemes::publish`]: validate the draft through the [`ValidationGate`] seam, then
-//!   commit it as the next revision and clear it.
+//! - [`StoredThemes::publish`]: run the validation gate
+//!   ([`crate::themes::gate::validate`]) on the draft, then commit it as the next revision
+//!   and clear it.
 //! - [`StoredThemes::commit_revision`]: the guarded "make this tree the next live revision"
 //!   step that publish uses, and that reverts and deploys build on.
 //! - Reads: [`StoredThemes::state`], [`StoredThemes::revision`],
@@ -45,7 +46,6 @@ mod blobs;
 mod commit;
 mod draft;
 mod error;
-mod gate;
 mod limits;
 mod publish;
 mod read;
@@ -65,10 +65,7 @@ use ferropress_core::store::RhypeStore;
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
 pub use self::draft::FileChange;
 pub use self::error::{Result, StoredThemeError};
-pub use self::gate::{GateInput, GateOccasion, GateReport, Problem, Severity, ValidationGate};
-pub use self::limits::{
-    MAX_FILES_PER_WRITE, MAX_TEXT_FILE_BYTES, STORED_ASSET_EXTENSIONS, TEXT_ASSET_EXTENSIONS,
-};
+pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::records::{
@@ -79,22 +76,16 @@ pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, TreeReadError};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
-/// The stored-theme service: records in the store, bytes in the blob store, and the
-/// validation gate publish runs.
+/// The stored-theme service: records in the store, bytes in the blob store.
 #[derive(Clone)]
 pub struct StoredThemes {
     store: Arc<dyn RhypeStore>,
     blobs: Arc<dyn BlobStore>,
-    gate: Arc<dyn ValidationGate>,
 }
 
 impl StoredThemes {
-    pub fn new(
-        store: Arc<dyn RhypeStore>,
-        blobs: Arc<dyn BlobStore>,
-        gate: Arc<dyn ValidationGate>,
-    ) -> Self {
-        Self { store, blobs, gate }
+    pub fn new(store: Arc<dyn RhypeStore>, blobs: Arc<dyn BlobStore>) -> Self {
+        Self { store, blobs }
     }
 }
 

@@ -1324,7 +1324,7 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
 dependencies = [
  "rinch",
  "rinch-code-editor-model",
@@ -1334,7 +1334,7 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor-buffer"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
 dependencies = [
  "ropey",
 ]
@@ -1342,7 +1342,7 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor-model"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
 dependencies = [
  "rinch-code-editor-buffer",
  "rinch-code-editor-syntax",
@@ -1353,7 +1353,7 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2#ed96cbbcfe2f63e7730d07f4b8c6bd86d207baf2"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
 dependencies = [
  "rinch-code-editor-buffer",
  "ropey",
@@ -1362,6 +1362,7 @@ dependencies = [
  "tree-sitter-css",
  "tree-sitter-html",
  "tree-sitter-javascript",
+ "tree-sitter-jinja",
  "tree-sitter-json",
  "tree-sitter-toml-ng",
 ]
@@ -1984,6 +1985,16 @@ version = "0.25.0"
 source = "git+https://github.com/joeleaver/tree-sitter-javascript?rev=b859e7b8f8e0ba3be8b54c1e0166116b88322d66#b859e7b8f8e0ba3be8b54c1e0166116b88322d66"
 dependencies = [
  "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-jinja"
+version = "0.13.1"
+source = "git+https://github.com/joeleaver/tree-sitter-jinja?rev=0004c3357e20739b241939b6dbae8547b70c18a4#0004c3357e20739b241939b6dbae8547b70c18a4"
+dependencies = [
+ "cc",
+ "tree-sitter",
  "tree-sitter-language",
 ]
 

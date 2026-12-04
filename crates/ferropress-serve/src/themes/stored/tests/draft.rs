@@ -1,8 +1,9 @@
 //! The one draft per theme: starting it, versioned writes, limits, and discarding it.
 
 use super::super::Result;
-use super::super::{FileChange, MAX_FILES_PER_WRITE, MAX_TEXT_FILE_BYTES, StoredThemeError};
+use super::super::{FileChange, MAX_FILES_PER_WRITE, StoredThemeError};
 use super::*;
+use crate::themes::gate::MAX_TEXT_FILE_BYTES;
 
 fn conflict<T: std::fmt::Debug>(r: Result<T>) -> bool {
     matches!(r, Err(StoredThemeError::Conflict(_)))
@@ -85,7 +86,7 @@ pub(super) async fn a_stale_draft_version_is_refused_everywhere(h: &Harness) {
             .await
     ));
     assert!(conflict(
-        h.themes.publish(&h.admin, THEME, 1, "stale").await
+        h.themes.publish(&h.admin, THEME, 1, "stale", &h.site).await
     ));
     assert!(conflict(h.themes.discard_draft(&h.admin, THEME, 1).await));
     assert_eq!(
@@ -143,7 +144,7 @@ pub(super) async fn writes_past_the_limits_are_refused_and_change_nothing(h: &Ha
         .map(|i| write(&format!("assets/f{i}.css"), "x"))
         .collect();
     assert_eq!(invalid(w(too_many).await), Some(None));
-    let big = vec![b'a'; MAX_TEXT_FILE_BYTES as usize + 1];
+    let big = vec![b'a'; MAX_TEXT_FILE_BYTES + 1];
     assert_eq!(
         invalid(w(vec![bytes("base.html", big)]).await),
         Some(Some("base.html".into()))
@@ -178,15 +179,34 @@ pub(super) async fn writes_past_the_limits_are_refused_and_change_nothing(h: &Ha
     ] {
         assert!(invalid(w(vec![write(path, "x")]).await).is_some(), "{path}");
     }
+    // A write with several bad files names them all, and no one field.
+    let several = vec![
+        bytes("assets/fonts/a.woff2", b"x".to_vec()),
+        write(CSS, "fine {}"),
+        bytes("404.html", vec![0xc3]),
+    ];
+    match w(several).await {
+        Err(StoredThemeError::InvalidInput {
+            field, problems, ..
+        }) => {
+            assert_eq!(field, None);
+            let paths: Vec<_> = problems.iter().filter_map(|p| p.path.as_deref()).collect();
+            assert_eq!(paths, ["assets/fonts/a.woff2", "404.html"]);
+        }
+        other => panic!("expected invalid_input, got {other:?}"),
+    }
     let twice = vec![write(CSS, "a"), write(CSS, "b")];
     assert_eq!(invalid(w(twice).await), Some(Some(CSS.into())));
     let gone = vec![FileChange::Delete {
-        path: "home.html".to_owned(),
+        path: "assets/css/absent.css".to_owned(),
     }];
-    assert_eq!(invalid(w(gone).await), Some(Some("home.html".into())));
+    assert_eq!(
+        invalid(w(gone).await),
+        Some(Some("assets/css/absent.css".into()))
+    );
 
     // The largest text asset still fits, and the template cap is inclusive.
-    let fits = vec![b'a'; MAX_TEXT_FILE_BYTES as usize];
+    let fits = vec![b'a'; MAX_TEXT_FILE_BYTES];
     let ok = h
         .themes
         .write_files(&h.admin, THEME, 1, &[bytes("base.html", fits)])
