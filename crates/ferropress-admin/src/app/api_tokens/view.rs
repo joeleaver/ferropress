@@ -24,10 +24,10 @@ fn full_date(ms: Option<i64>) -> String {
 /// as this mount of the Profile view (see the parent module).
 #[component]
 pub(in super::super) fn tokens_section(
-    secret_shown: Signal<bool>,
+    secret_at_stake: Signal<bool>,
     auth: super::super::AuthCtx,
 ) -> NodeHandle {
-    let panel = TokensPanel::new(secret_shown, auth);
+    let panel = TokensPanel::new(secret_at_stake, auth);
     panel.reload();
     let TokensPanel {
         list,
@@ -59,8 +59,8 @@ pub(in super::super) fn tokens_section(
     let rows = token_rows(__scope, panel);
     rsx! {
         div { class: "panel",
-            h3 { class: "panel__title tok__title",
-                "Your API tokens"
+            div { class: "panel__title tok__title",
+                h3 { class: "tok__heading", "Your API tokens" }
                 span { class: "galley__count",
                     {move || match load.get() {
                         Load::Ready => model::count_label(list.with(Vec::len)),
@@ -78,7 +78,7 @@ pub(in super::super) fn tokens_section(
                     button {
                         class: "btn btn--primary",
                         disabled: {move || busy.get() != Busy::Idle || fresh.with(Option::is_some)},
-                        title: {move || if fresh.with(Option::is_some) { "Close the new token\u{2019}s panel first" } else { "" }},
+                        title: {move || if fresh.with(Option::is_some) { model::CLOSE_FIRST } else { "" }},
                         onclick: move || panel.create(),
                         {move || if busy.get() == Busy::Creating { "Creating\u{2026}" } else { "Create token" }}
                     }
@@ -128,6 +128,7 @@ fn secret_panel(panel: TokensPanel) -> NodeHandle {
                             {move || fresh.with(|f| f.as_ref().map(|f| f.secret.clone()).unwrap_or_default())}
                         }
                         button {
+                            id: model::COPY_BUTTON_ID,
                             class: "btn btn--primary",
                             onclick: move || panel.copy(),
                             "Copy"
@@ -168,7 +169,9 @@ fn token_rows(panel: TokensPanel) -> NodeHandle {
         div { class: "tok__list",
             for row in list.get() {
                 div {
-                    key: row.id,
+                    // Keyed by what the row shows, so a reload that brings back a
+                    // changed row (a newer "Last used") redraws it.
+                    key: model::row_key(row),
                     class: { let id = row.id; move || if confirming.get() == Some(id) { "row tok tok--confirm" } else { "row tok" } },
                     if confirming.get() == Some(row.id) {
                         {revoke_ask(__scope, panel, row.clone())}

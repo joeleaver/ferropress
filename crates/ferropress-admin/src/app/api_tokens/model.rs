@@ -33,11 +33,26 @@ fn sentence(message: &str) -> String {
     out
 }
 
+/// The Copy button's id, so focus can move to it when the one-time panel opens.
+pub(super) const COPY_BUTTON_ID: &str = "api-token-copy";
+
+/// Why Create does nothing while a new token's panel is up.
+pub(super) const CLOSE_FIRST: &str =
+    "Close the new token\u{2019}s panel first. Its token can\u{2019}t be shown again.";
+
 /// Put a just-made token at the top (the list is newest first), replacing a row with
 /// its id should a reload have fetched it already.
 pub(super) fn add_newest(rows: &mut Vec<ApiTokenRow>, row: ApiTokenRow) {
     rows.retain(|r| r.id != row.id);
     rows.insert(0, row);
+}
+
+/// A row's list key: its id and everything it shows, so a changed row is redrawn.
+pub(super) fn row_key(row: &ApiTokenRow) -> String {
+    format!(
+        "{}:{:?}:{:?}:{}",
+        row.id, row.created_at, row.last_used_at, row.name
+    )
 }
 
 /// Token `id`'s name, for messages ("" if it isn't listed).
@@ -121,6 +136,18 @@ mod tests {
         );
         add_newest(&mut rows, row(9, "newer"));
         assert_eq!(rows[0].id, 9);
+    }
+
+    #[test]
+    fn a_rows_key_changes_with_what_it_shows() {
+        let before = row(3, "ci");
+        let used = ApiTokenRow {
+            last_used_at: Some(60_000),
+            ..before.clone()
+        };
+        assert_eq!(row_key(&before), row_key(&before.clone()));
+        assert_ne!(row_key(&before), row_key(&used));
+        assert_ne!(row_key(&before), row_key(&row(4, "ci")));
     }
 
     #[test]

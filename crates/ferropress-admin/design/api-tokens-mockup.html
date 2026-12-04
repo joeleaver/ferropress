@@ -63,6 +63,7 @@ button{font-family:inherit;cursor:pointer}
 
 /* ── tokens.rs → TOKENS_CSS starts here ───────────────────────────────────────── */
 .tok__title{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
+.tok__heading{margin:0;font:inherit;color:inherit}
 .tok__make{display:flex;gap:.8rem;align-items:flex-start}
 .tok__make>:first-child{flex:1;min-width:0}
 .tok__make .btn{flex:none;width:auto;margin-top:.05rem}
@@ -105,7 +106,7 @@ button{font-family:inherit;cursor:pointer}
 
   <!-- 1. The section, just after making a token -->
   <div class="panel">
-    <h3 class="panel__title tok__title">Your API tokens<span class="galley__count">2 tokens</span></h3>
+    <div class="panel__title tok__title"><h3 class="tok__heading">Your API tokens</h3><span class="galley__count">2 tokens</span></div>
     <p class="panel__note">A token lets an AI agent or script use this site through MCP as you, with your role. Give each one its own token, so you can revoke it alone.</p>
     <div class="setrow">
       <div class="setrow__label">New token</div>

@@ -325,7 +325,7 @@ pub fn app() -> NodeHandle {
             (menu.dirty, View::MenuEditor),
             (terms_view.dirty, View::TermEditor),
             (widgets_screen.dirty, View::Widgets),
-            (profile_screen.secret_shown, View::Profile),
+            (profile_screen.secret_at_stake, View::Profile),
         ],
     );
 

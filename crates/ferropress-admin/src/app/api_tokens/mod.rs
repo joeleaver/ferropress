@@ -7,8 +7,9 @@
 //! shows it, then it is dropped. The panel's state is created when the Profile view
 //! mounts ([`tokens_section`]), so its signals belong to that view's scope: leaving
 //! Profile by any path (the nav, a session that ended) disposes them, secret included.
-//! While a secret is shown, `secret_shown` (owned by the Profile screen) makes the nav
-//! and the browser ask before leaving.
+//! While a secret is on screen or on its way (a create in flight), `secret_at_stake`
+//! (owned by the Profile screen) makes the nav and the browser ask before leaving:
+//! leaving then would lose it for good.
 //!
 //! Design: `design/api-tokens-mockup.html`. The markup is in [`view`]; the pure rules
 //! in [`model`].
@@ -19,7 +20,7 @@ mod view;
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{AuthCtx, Load, api, confirm, copy_text};
+use super::{AuthCtx, Load, api, confirm, copy_text, focus_field};
 use crate::api::{ApiTokenRow, Rejection, SaveError};
 
 pub(super) use view::tokens_section;
@@ -69,14 +70,15 @@ struct TokensPanel {
     /// The new token whose secret is on screen, until dismissed.
     fresh: Signal<Option<Fresh>>,
     copied: Signal<Copied>,
-    /// Mirrors `fresh.is_some()` for the Profile screen's leave guards.
-    secret_shown: Signal<bool>,
+    /// Whether leaving now would lose a secret: one is on screen (`fresh`), or a
+    /// create is in flight. Read by the Profile screen's leave guards.
+    secret_at_stake: Signal<bool>,
     auth: AuthCtx,
 }
 
 impl TokensPanel {
-    fn new(secret_shown: Signal<bool>, auth: AuthCtx) -> Self {
-        secret_shown.set(false);
+    fn new(secret_at_stake: Signal<bool>, auth: AuthCtx) -> Self {
+        secret_at_stake.set(false);
         TokensPanel {
             list: Signal::new(Vec::new()),
             load: Signal::new(Load::Loading),
@@ -88,7 +90,7 @@ impl TokensPanel {
             confirming: Signal::new(None),
             fresh: Signal::new(None),
             copied: Signal::new(Copied::Not),
-            secret_shown,
+            secret_at_stake,
             auth,
         }
     }
@@ -150,7 +152,14 @@ impl TokensPanel {
     /// Refused while a new token's secret is still on screen: it must be dismissed
     /// first, so one is never replaced unseen.
     fn create(self) {
-        if self.busy.get() != Busy::Idle || self.fresh.with(Option::is_some) {
+        if self.busy.get() != Busy::Idle {
+            return;
+        }
+        if self.fresh.with(Option::is_some) {
+            self.error.set(Some(Rejection {
+                message: model::CLOSE_FIRST.to_owned(),
+                field: None,
+            }));
             return;
         }
         let name = match model::check_name(&self.name.get()) {
@@ -164,6 +173,8 @@ impl TokensPanel {
         if !self.begin(Busy::Creating) {
             return;
         }
+        // From here until the answer is read, leaving would lose the secret.
+        self.secret_at_stake.set(true);
         spawn_local(async move {
             let result = api::create_token(&name).await;
             if !self.landed(&result) {
@@ -180,10 +191,14 @@ impl TokensPanel {
                         name: row.name.clone(),
                         secret: created.secret,
                     }));
-                    self.secret_shown.set(true);
                     self.list.update(|rows| model::add_newest(rows, row));
+                    // Keyboard and screen-reader users land on the panel's action.
+                    focus_field(model::COPY_BUTTON_ID);
                 }
-                Err(SaveError::Rejected(refusal)) => self.error.set(Some(refusal)),
+                Err(SaveError::Rejected(refusal)) => {
+                    self.secret_at_stake.set(false);
+                    self.error.set(Some(refusal));
+                }
                 Err(SaveError::Unauthorized) => {}
             }
         });
@@ -219,7 +234,7 @@ impl TokensPanel {
     fn forget_secret(self) {
         self.fresh.set(None);
         self.copied.set(Copied::Not);
-        self.secret_shown.set(false);
+        self.secret_at_stake.set(false);
     }
 
     /// Ask, in `id`'s row, whether to revoke it.

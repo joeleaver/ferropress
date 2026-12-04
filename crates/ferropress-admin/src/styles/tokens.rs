@@ -4,6 +4,7 @@
 
 pub(super) const TOKENS_CSS: &str = r#"
 .tok__title{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
+.tok__heading{margin:0;font:inherit;color:inherit}
 .tok__make{display:flex;gap:.8rem;align-items:flex-start}
 .tok__make>:first-child{flex:1;min-width:0}
 .tok__make .btn{flex:none;width:auto;margin-top:.05rem}
