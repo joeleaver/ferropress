@@ -18,7 +18,6 @@
 //! | the checkout                | `/checkout`        |
 //! | the cargo target dir        | `/cargo-target`    |
 //! | the cargo build dir         | `/cargo-build-dir` |
-//!
 //! | the toolchain's `rust-src`  | `/rustc/<commit hash>` |
 //!
 //! The last one matters because the standard library ships precompiled with its
@@ -33,6 +32,12 @@
 //! makes cargo ignore `build.rustflags` and `target.<triple>.rustflags` from config
 //! files; that is deliberate, as a shipped build's flags should not come from one
 //! machine's cargo config (the repo sets none).
+//!
+//! C and C++ code that build scripts compile (aws-lc, through the `cc` crate) does
+//! the same with `__FILE__`, so the same roots go to the C compiler as
+//! `-ffile-prefix-map`, appended to `CFLAGS` and `CXXFLAGS`, which the `cc` crate
+//! adds to every compile (after any `TARGET_CFLAGS` or `CFLAGS_<target>`). GCC and
+//! Clang both apply the most specific matching map given the order below.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -104,12 +109,43 @@ pub fn apply(
     if let Some(rust_src) = rust_src(env, checkout)? {
         roots.push(rust_src);
     }
+    let pairs = remap_pairs(&roots)?;
     let mut flags = caller_rustflags(env)?;
-    flags.extend(remap_flags(&roots)?);
+    flags.extend(
+        pairs
+            .iter()
+            .map(|(from, to)| format!("--remap-path-prefix={from}={to}")),
+    );
     command
         .env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"))
         .env_remove("RUSTFLAGS");
+    let c_flags = c_prefix_maps(&pairs)?;
+    for var in ["CFLAGS", "CXXFLAGS"] {
+        let mut value = env.var_os(var).unwrap_or_default();
+        if !value.is_empty() {
+            value.push(" ");
+        }
+        value.push(&c_flags);
+        command.env(var, value);
+    }
     Ok(())
+}
+
+/// The `-ffile-prefix-map` flags for `pairs`, space-separated as `CFLAGS` is.
+/// The `cc` crate splits `CFLAGS` on whitespace, so a root with whitespace in its
+/// path cannot be passed, and is refused rather than left unmapped.
+fn c_prefix_maps(pairs: &[(String, String)]) -> Result<String> {
+    let mut flags = Vec::new();
+    for (from, to) in pairs {
+        if from.chars().any(char::is_whitespace) {
+            bail!(
+                "cannot remap {from} for the C compiler: CFLAGS cannot carry a path with \
+                 whitespace; build from a path without any"
+            );
+        }
+        flags.push(format!("-ffile-prefix-map={from}={to}"));
+    }
+    Ok(flags.join(" "))
 }
 
 /// The toolchain's `rust-src` dir and the `/rustc/<commit hash>` rustc names it by,
@@ -188,13 +224,13 @@ fn caller_rustflags(env: &CargoEnv) -> Result<Vec<String>> {
     }
 }
 
-/// One `--remap-path-prefix=<from>=<to>` per root, plus one for its canonical form
-/// where that differs (a symlinked `CARGO_HOME`, say), since cargo may hand rustc
-/// either. rustc applies the LAST matching flag, so they are ordered from the
-/// shallowest path to the deepest: a root inside another (a target dir in the
-/// checkout, a `CARGO_HOME` under it) then maps by its own placeholder, whichever
-/// order the roots came in.
-fn remap_flags(roots: &[(PathBuf, String)]) -> Result<Vec<String>> {
+/// One `(from, to)` remapping per root, plus one for its canonical form where that
+/// differs (a symlinked `CARGO_HOME`, say), since cargo may hand the compiler
+/// either. rustc and GCC apply the LAST matching map (Clang the longest), so they
+/// are ordered from the shallowest path to the deepest: a root inside another (a
+/// target dir in the checkout, a `CARGO_HOME` under it) then maps by its own
+/// placeholder, whichever order the roots came in.
+fn remap_pairs(roots: &[(PathBuf, String)]) -> Result<Vec<(String, String)>> {
     let mut pairs: Vec<(PathBuf, &str)> = Vec::new();
     for (path, to) in roots {
         let mut forms = vec![path.clone()];
@@ -220,14 +256,14 @@ fn remap_flags(roots: &[(PathBuf, String)]) -> Result<Vec<String>> {
             let from = from
                 .to_str()
                 .with_context(|| format!("cannot remap {}: not UTF-8", from.display()))?;
-            Ok(format!("--remap-path-prefix={from}={to}"))
+            Ok((from.to_owned(), to.to_owned()))
         })
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CargoEnv, caller_rustflags, remap_flags};
+    use super::{CargoEnv, c_prefix_maps, caller_rustflags, remap_pairs};
     use std::path::PathBuf;
 
     #[test]
@@ -241,14 +277,28 @@ mod tests {
                 "/dup".to_owned(),
             ),
         ];
+        let pair = |f: &str, t: &str| (f.to_owned(), t.to_owned());
         assert_eq!(
-            remap_flags(&roots).unwrap(),
+            remap_pairs(&roots).unwrap(),
             vec![
-                "--remap-path-prefix=/w/checkout=/c",
-                "--remap-path-prefix=/w/checkout/.cargo=/h",
-                "--remap-path-prefix=/w/checkout/crates/target=/t",
+                pair("/w/checkout", "/c"),
+                pair("/w/checkout/.cargo", "/h"),
+                pair("/w/checkout/crates/target", "/t"),
             ]
         );
+    }
+
+    #[test]
+    fn c_flags_map_each_root_and_refuse_whitespace() {
+        let pairs = [
+            ("/a".to_owned(), "/x".to_owned()),
+            ("/a/b".to_owned(), "/y".to_owned()),
+        ];
+        assert_eq!(
+            c_prefix_maps(&pairs).unwrap(),
+            "-ffile-prefix-map=/a=/x -ffile-prefix-map=/a/b=/y"
+        );
+        assert!(c_prefix_maps(&[("/a b".to_owned(), "/x".to_owned())]).is_err());
     }
 
     #[cfg(unix)]
@@ -259,15 +309,17 @@ mod tests {
         std::fs::create_dir(&real).unwrap();
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let flags = remap_flags(&[(link.clone(), "/h".to_owned())]).unwrap();
+        let pairs = remap_pairs(&[(link.clone(), "/h".to_owned())]).unwrap();
         let canonical = real.canonicalize().unwrap();
-        assert!(flags.contains(&format!("--remap-path-prefix={}=/h", link.display())));
-        assert!(flags.contains(&format!("--remap-path-prefix={}=/h", canonical.display())));
+        for from in [link, canonical] {
+            let from = from.to_str().unwrap().to_owned();
+            assert!(pairs.contains(&(from, "/h".to_owned())));
+        }
     }
 
     #[test]
     fn relative_roots_are_refused() {
-        assert!(remap_flags(&[(PathBuf::from("rel"), "/x".to_owned())]).is_err());
+        assert!(remap_pairs(&[(PathBuf::from("rel"), "/x".to_owned())]).is_err());
     }
 
     #[test]

@@ -60,8 +60,17 @@ Where the build runs does not matter either:
   with `--remap-path-prefix`. The standard library's paths are already
   `/rustc/<commit hash>/...`. The flags are passed as `CARGO_ENCODED_RUSTFLAGS`,
   after any rustflags set in `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`; rustflags
-  from a cargo config file do not apply to these builds. `xtask/src/path_remap.rs`
-  has the details.
+  from a cargo config file do not apply to these builds. C code that build scripts
+  compile (aws-lc) gets the same maps as `-ffile-prefix-map` in `CFLAGS` and
+  `CXXFLAGS`. `xtask/src/path_remap.rs` has the details.
+- **One known exception: the server binary and `CARGO_HOME`.** A dependency of the
+  plugin host, `witx` (through extism and wiggle), builds a path from
+  `env!("CARGO_MANIFEST_DIR")`, which no compiler flag remaps. The function is dead
+  code and is dropped at link time, but the linker keeps its exception-handling
+  table, whose offsets depend on the length of that path. So the server binary is
+  byte-identical only between builds whose `CARGO_HOME` is the same path. The
+  release workflow always builds in `rust:1-bookworm`, where it is
+  `/usr/local/cargo`. The wasm bundles and plugins do not depend on it.
 - **The checkout's location.** The admin SPA is built in its own workspace,
   `crates/Cargo.toml`, rooted at `crates/` so that every local crate it compiles
   is inside that workspace (the comment there says why that matters).

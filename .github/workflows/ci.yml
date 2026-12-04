@@ -204,7 +204,8 @@ jobs:
   # `crates/Cargo.toml`, so the --workspace jobs above never touch them. Lint them
   # for wasm32 and the host, and host-test them (the bridge's round-trip fidelity
   # tests are the correctness gate for the seam, and only run here). Then build the
-  # wasm bundle twice, here and in a copy of the checkout at another path, and
+  # wasm bundle twice, here and in a copy of the checkout at another path (with
+  # another CARGO_HOME path and target dir), and
   # fail unless the two are byte-identical: the release archive carries this
   # bundle, and must not depend on where it was built. The wasm-bindgen CLI
   # version MUST match the locked `wasm-bindgen` — one version repo-wide (shared
@@ -232,4 +233,5 @@ jobs:
       - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/Cargo.toml --workspace
       # Builds the bundle (as `build-admin` does), then again from a copy elsewhere.
+      # The second build is a cold one on purpose (see xtask/src/wasm_repro.rs).
       - run: cargo run --manifest-path xtask/Cargo.toml -- admin-repro-check
