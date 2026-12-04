@@ -34,14 +34,27 @@ impl Rgba {
         }
     }
 
-    /// This colour painted over an opaque `below`.
+    /// This colour painted over `below` (source-over). Over an opaque
+    /// `below` the result is opaque.
     pub fn over(self, below: Rgba) -> Rgba {
-        let mix = |top: f64, bottom: f64| top * self.a + bottom * (1.0 - self.a);
+        let a = self.a + below.a * (1.0 - self.a);
+        if a == 0.0 {
+            return Rgba::TRANSPARENT;
+        }
+        let mix = |top: f64, bottom: f64| (top * self.a + bottom * below.a * (1.0 - self.a)) / a;
         Rgba {
             r: mix(self.r, below.r),
             g: mix(self.g, below.g),
             b: mix(self.b, below.b),
-            a: 1.0,
+            a,
+        }
+    }
+
+    /// This colour with its alpha scaled by `opacity`.
+    pub fn faded(self, opacity: f64) -> Rgba {
+        Rgba {
+            a: self.a * opacity,
+            ..self
         }
     }
 
@@ -227,31 +240,35 @@ fn color_mix(args: &str, current: Rgba, inherited: Rgba) -> Result<Rgba, String>
     })
 }
 
-/// `color(from <origin> xyz-d65 <x> <y> <z> [/ <alpha>])`.
+/// `color(from <origin> xyz-d65 <x> <y> <z> [/ <alpha>])`. The origin may
+/// itself be any colour this evaluates, `color-mix(…)` or `color(…)`
+/// included, so the parts are split at the top level only.
 fn relative_xyz(args: &str, current: Rgba, inherited: Rgba) -> Result<Rgba, String> {
     let args = args.split_whitespace().collect::<Vec<_>>().join(" ");
     let args = args.as_str();
     let rest = args
         .strip_prefix("from ")
         .ok_or_else(|| format!("`color({args})` is not a relative colour"))?;
-    let space = rest
-        .find(" xyz-d65 ")
-        .ok_or_else(|| format!("`color({args})`: only `xyz-d65` is evaluated"))?;
-    let origin = eval(&rest[..space], current, inherited)?;
-    let channels = &rest[space + " xyz-d65 ".len()..];
-    let (channels, alpha) = match channels.split_once('/') {
-        Some((c, a)) => (c, Some(a.trim())),
-        None => (channels, None),
+    let (main, alpha) = match split_top_level(rest, '/').as_slice() {
+        [main] => (main.clone(), None),
+        [main, alpha] => (main.clone(), Some(alpha.clone())),
+        _ => return Err(format!("`color({args})`: more than one `/`")),
     };
+    let parts = split_top_level(&main, ' ');
+    let [origin, space, cx, cy, cz] = parts.as_slice() else {
+        return Err(format!(
+            "`color({args})` needs an origin, a space and three channels"
+        ));
+    };
+    if space != "xyz-d65" {
+        return Err(format!("`color({args})`: only `xyz-d65` is evaluated"));
+    }
+    let origin = eval(origin, current, inherited)?;
     let [x, y, z] = origin.xyz();
     let vars = [('x', x), ('y', y), ('z', z)];
-    let parts = split_top_level(channels, ' ');
-    let [cx, cy, cz] = parts.as_slice() else {
-        return Err(format!("`color({args})` needs three channels"));
-    };
     let channel = |c: &str| calc(c, &vars);
     let alpha = match alpha {
-        Some(a) => calc(a, &[])?.clamp(0.0, 1.0),
+        Some(a) => calc(&a, &[])?.clamp(0.0, 1.0),
         None => origin.a,
     };
     Ok(Rgba::from_xyz(
@@ -448,8 +465,41 @@ fn evaluates_relative_xyz_colours() {
     };
     assert!(close(pick("#000"), Rgba::rgb(255, 255, 255)), "dark origin");
     assert!(close(pick("#fff"), fg), "light origin");
+    // A nested origin: its own `xyz-d65` and `/` don't split the outer call.
+    let nested = eval(
+        "color(from color-mix(in srgb, #000 50%, color(from #fff xyz-d65 x y z / 1)) \
+         xyz-d65 x y z / 1)",
+        fg,
+        fg,
+    )
+    .unwrap();
+    let grey = Rgba {
+        r: 0.5,
+        g: 0.5,
+        b: 0.5,
+        a: 1.0,
+    };
+    assert!(close(nested, grey), "{nested:?}");
     // 0 * infinity is NaN, which CSS makes 0.
     assert_eq!(calc("(1 - 1) * infinity", &[]).unwrap(), 0.0);
     assert_eq!(calc("calc(2 * (1 + 2) - -1)", &[]).unwrap(), 7.0);
     assert!(calc("1 / 2", &[]).is_err());
+}
+
+#[test]
+fn composites_over_translucent_colours() {
+    let half_black = Rgba {
+        a: 0.5,
+        ..Rgba::rgb(0, 0, 0)
+    };
+    let white = Rgba::rgb(255, 255, 255);
+    // Opaque over anything is itself; translucent over transparent is itself.
+    assert_eq!(white.over(half_black), white);
+    assert_eq!(half_black.over(Rgba::TRANSPARENT), half_black);
+    // Two halves stack to three quarters, then over white to a quarter grey.
+    let stacked = half_black.over(half_black);
+    assert!((stacked.a - 0.75).abs() < 1e-12);
+    let grey = stacked.over(white);
+    assert!((grey.r - 0.25).abs() < 1e-12 && grey.a == 1.0);
+    assert!((white.faded(0.54).a - 0.54).abs() < 1e-12);
 }

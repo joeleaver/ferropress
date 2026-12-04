@@ -96,6 +96,13 @@ pub const ISLAND_CSS: &str = r#"
   border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 28%, transparent));
   border-radius: var(--fp-radius, 8px); padding: 8px 10px;
 }
+/* Placeholders in the muted colour. Without this rule browsers apply their
+   own, which miss AA on a light page: Chromium's #757575, and Firefox's
+   inherited colour at opacity 0.54, which `opacity: 1` undoes. */
+.fp-input::placeholder, .fp-textarea::placeholder {
+  color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent));
+  opacity: 1;
+}
 .fp-input:focus, .fp-textarea:focus { outline: 2px solid var(--fp-accent, currentColor); outline-offset: 1px; }
 .fp-textarea { min-height: 84px; resize: vertical; }
 .fp-btn {
@@ -103,9 +110,11 @@ pub const ISLAND_CSS: &str = r#"
   /* For a theme that sets --fp-accent but not --fp-on-accent: white on an
      accent darker than luminance 0.17913, black on one at or above it, the
      pick that is at least 4.58:1 for every opaque accent (black and white
-     tie there). The hover fill moves the accent 15% the other way, which
-     only raises that contrast. With no accent both are invalid at
-     computed-value time, so unset, and the fallbacks below apply. */
+     tie there). The hover fill moves the accent 15% the other way, and the
+     hovered label is picked the same way against the hover fill actually
+     painted: the theme's --fp-accent-hover if set, else that moved accent.
+     With neither colour set these are invalid at computed-value time, so
+     unset, and the fallbacks below apply. */
   --fp-btn-auto-label: color(from var(--fp-accent) xyz-d65
     clamp(0, (0.17913 - y) * infinity, 0.950456)
     clamp(0, (0.17913 - y) * infinity, 1)
@@ -114,6 +123,10 @@ pub const ISLAND_CSS: &str = r#"
     clamp(0, (y - 0.17913) * infinity, 0.950456)
     clamp(0, (y - 0.17913) * infinity, 1)
     clamp(0, (y - 0.17913) * infinity, 1.089058) / 1));
+  --fp-btn-auto-hover-label: color(from var(--fp-accent-hover, var(--fp-btn-auto-hover)) xyz-d65
+    clamp(0, (0.17913 - y) * infinity, 0.950456)
+    clamp(0, (0.17913 - y) * infinity, 1)
+    clamp(0, (0.17913 - y) * infinity, 1.089058) / 1);
   background: var(--fp-accent, transparent);
   color: var(--fp-on-accent, var(--fp-btn-auto-label, inherit));
   border: 1px solid var(--fp-accent, currentColor); border-radius: var(--fp-radius, 8px); padding: 8px 16px;
@@ -122,7 +135,7 @@ pub const ISLAND_CSS: &str = r#"
    of the text colour, never a fill the label can't be read on. */
 .fp-btn:hover {
   background: var(--fp-accent-hover, var(--fp-btn-auto-hover, color-mix(in srgb, currentColor 8.5%, transparent)));
-  color: var(--fp-on-accent-hover, var(--fp-on-accent, var(--fp-btn-auto-label, inherit)));
+  color: var(--fp-on-accent-hover, var(--fp-on-accent, var(--fp-btn-auto-hover-label, inherit)));
 }
 .fp-btn[disabled] { opacity: 0.6; cursor: default; }
 .fp-confirm { margin-top: 28px; padding: 14px 16px; border-radius: var(--fp-radius, 8px); background: var(--fp-surface-2, color-mix(in srgb, currentColor 6%, transparent)); border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }

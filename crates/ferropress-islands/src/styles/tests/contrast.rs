@@ -2,8 +2,9 @@
 //! properties, as core's built-in theme doesn't: every element the island
 //! sheet styles keeps its text at WCAG AA contrast (4.5:1) against what is
 //! behind it (the page, or a fill the sheet paints), on a light and a dark
-//! page. And a theme that sets only `--fp-accent` still gets a readable
-//! button label.
+//! page, in each browser engine's default styles. And a theme that sets
+//! only `--fp-accent` (with or without `--fp-accent-hover`) still gets a
+//! readable button label.
 //!
 //! Each checked element is given as its path from the island root, so colour
 //! inheritance and stacked fills are worked out the way a browser does.
@@ -12,6 +13,11 @@
 //! that names an unset property with no fallback is invalid at computed-value
 //! time, as in CSS: `color` then inherits, a fill is transparent, and a custom
 //! property is unset.
+//!
+//! The browsers' own sheets matter where the island sheet leaves a property
+//! to them: input placeholders. Each check runs once per engine in
+//! [`ENGINES`], with that engine's default placeholder rule ahead of the
+//! island sheet.
 
 use std::collections::HashMap;
 
@@ -45,6 +51,13 @@ fn pages() -> [Page; 2] {
     ]
 }
 
+/// The user-agent rules for `::placeholder` that affect its colour, per
+/// engine (Chromium's `html.css`, Firefox's `forms.css`).
+const ENGINES: &[(&str, &str)] = &[
+    ("Chromium", "::placeholder { color: #757575; }"),
+    ("Firefox", "::placeholder { opacity: 0.54; }"),
+];
+
 /// One element: the selectors whose rules apply to it, in cascade order.
 type Element = &'static [&'static str];
 
@@ -60,6 +73,8 @@ const SEARCH_BAR: Element = &[".fp-search-bar"];
 const RESULT: Element = &[".fp-result"];
 const BUTTON: Element = &[".fp-btn"];
 const BUTTON_HOVER: Element = &[".fp-btn", ".fp-btn:hover"];
+const INPUT_PLACEHOLDER: Element = &["::placeholder", ".fp-input::placeholder"];
+const TEXTAREA_PLACEHOLDER: Element = &["::placeholder", ".fp-textarea::placeholder"];
 
 /// Every text-bearing element the islands render (`comments.rs`,
 /// `search.rs`), in each state the sheet styles, as its path from the island
@@ -80,8 +95,10 @@ const TEXT: &[&[Element]] = &[
     &[ISLAND, FORM, ROW, FIELD, &["label", ".fp-field label"]],
     &[ISLAND, FORM, ROW, FIELD, &[".fp-input"]],
     &[ISLAND, FORM, ROW, FIELD, &[".fp-input", ".fp-input:focus"]],
+    &[ISLAND, FORM, ROW, FIELD, &[".fp-input"], INPUT_PLACEHOLDER],
     &[ISLAND, FORM, FIELD, &[".fp-textarea"]],
     &[ISLAND, FORM, FIELD, &[".fp-textarea", ".fp-textarea:focus"]],
+    &[ISLAND, FORM, FIELD, &[".fp-textarea"], TEXTAREA_PLACEHOLDER],
     &[ISLAND, FORM, &[".fp-state", ".fp-state.err"]],
     &[ISLAND, FORM, BUTTON],
     &[ISLAND, FORM, BUTTON_HOVER],
@@ -94,6 +111,12 @@ const TEXT: &[&[Element]] = &[
         ISLAND,
         SEARCH_BAR,
         &[".fp-input", ".fp-search-bar .fp-input", ".fp-input:focus"],
+    ],
+    &[
+        ISLAND,
+        SEARCH_BAR,
+        &[".fp-input", ".fp-search-bar .fp-input"],
+        INPUT_PLACEHOLDER,
     ],
     &[ISLAND, SEARCH_BAR, BUTTON],
     &[ISLAND, SEARCH_BAR, BUTTON_HOVER],
@@ -112,6 +135,8 @@ const MUTED: &[&[Element]] = &[
     &[ISLAND, &[".fp-state"]],
     &[ISLAND, THREAD, COMMENT, HEAD, &[".fp-time"]],
     &[ISLAND, FORM, ROW, FIELD, &["label", ".fp-field label"]],
+    &[ISLAND, FORM, ROW, FIELD, &[".fp-input"], INPUT_PLACEHOLDER],
+    &[ISLAND, FORM, FIELD, &[".fp-textarea"], TEXTAREA_PLACEHOLDER],
     &[ISLAND, &[".fp-results"], RESULT, &[".fp-excerpt"]],
 ];
 
@@ -149,7 +174,10 @@ struct Look {
 }
 
 /// The look of the last element of `path` on `page`, with the theme setting
-/// the custom properties in `theme` on the island's parent.
+/// the custom properties in `theme` on the island's parent. Only that last
+/// element may set `opacity`: it is then painted (fill, then text) as a group
+/// at that opacity. An `opacity` higher up would fade the whole subtree,
+/// which this doesn't model, so it is an error.
 fn look(
     sheet: &[Rule],
     path: &[Element],
@@ -162,7 +190,8 @@ fn look(
         .collect();
     let mut inherited = page.fg;
     let mut backdrop = page.bg;
-    for element in path {
+    let mut shown = page.fg.over(page.bg);
+    for (depth, element) in path.iter().enumerate() {
         let mut declared: Vec<(String, String)> = Vec::new();
         for selector in *element {
             let matched: Vec<_> = sheet
@@ -192,9 +221,16 @@ fn look(
                 .find(|(p, _)| p == name)
                 .map(|(_, v)| v.clone())
         };
-        if last("opacity").is_some() {
-            return Err(format!("`{}` sets opacity", element.join(" + ")));
-        }
+        let opacity = match last("opacity") {
+            None => 1.0,
+            Some(_) if depth + 1 < path.len() => {
+                return Err(format!("`{}` sets opacity", element.join(" + ")));
+            }
+            Some(v) => v
+                .trim()
+                .parse::<f64>()
+                .map_err(|e| format!("opacity `{v}`: {e}"))?,
+        };
         let color = match last("color") {
             Some(v) => substitute(&v, &env)?.unwrap_or_else(|| "inherit".to_owned()),
             None => "inherit".to_owned(),
@@ -205,39 +241,86 @@ fn look(
             Some(v) => substitute(&v, &env)?.unwrap_or_else(|| "transparent".to_owned()),
             None => "transparent".to_owned(),
         };
-        backdrop = eval(&fill, text, inherited)?.over(backdrop);
+        let fill = eval(&fill, text, inherited)?;
+        let below = backdrop;
+        backdrop = fill.faded(opacity).over(below);
+        shown = text.over(fill).faded(opacity).over(below);
         inherited = text;
     }
     Ok(Look {
-        text: inherited.over(backdrop),
+        text: shown,
         backdrop,
     })
 }
 
-/// Every path in `paths` below AA on either page, with `theme` set.
-fn failures(sheet: &[Rule], paths: &[&[Element]], theme: &[(&str, &str)]) -> Vec<String> {
+/// Every path in `paths` below AA on either page in any engine, with `theme`
+/// set. `sheets` holds the island sheet once per engine, as [`sheets`] gives.
+fn failures(
+    sheets: &[(&str, Vec<Rule>)],
+    paths: &[&[Element]],
+    theme: &[(&str, &str)],
+) -> Vec<String> {
     let mut out = Vec::new();
-    for page in pages() {
-        for path in paths {
-            let shown = look(sheet, path, &page, theme).expect("the element evaluates");
-            let ratio = contrast(shown.text, shown.backdrop);
-            if ratio < AA {
-                let element = path.last().expect("a path names its element").join(" + ");
-                out.push(format!("{element} on {}: {ratio:.2}:1", page.name));
+    for (engine, sheet) in sheets {
+        for page in pages() {
+            for path in paths {
+                let shown = look(sheet, path, &page, theme).expect("the element evaluates");
+                let ratio = contrast(shown.text, shown.backdrop);
+                if ratio < AA {
+                    let element = path.last().expect("a path names its element").join(" + ");
+                    out.push(format!(
+                        "{element} on {} in {engine}: {ratio:.2}:1",
+                        page.name
+                    ));
+                }
             }
         }
     }
     out
 }
 
+/// The island sheet alone.
 fn sheet() -> Vec<Rule> {
     rules(ISLAND_CSS).expect("the island sheet reads")
 }
 
+/// The island sheet behind each engine's default rules, as a page gets it.
+fn sheets() -> Vec<(&'static str, Vec<Rule>)> {
+    ENGINES
+        .iter()
+        .map(|(engine, ua)| {
+            let mut sheet = rules(ua).expect("the engine's rules read");
+            sheet.extend(self::sheet());
+            (*engine, sheet)
+        })
+        .collect()
+}
+
 #[test]
 fn every_text_reads_with_no_fp_properties() {
-    let failures = failures(&sheet(), TEXT, &[]);
+    let failures = failures(&sheets(), TEXT, &[]);
     assert!(failures.is_empty(), "text below 4.5:1: {failures:?}");
+}
+
+/// The engines' own placeholder colours miss AA on the built-in theme, so
+/// the placeholder rule is load-bearing: without it, the check above fails.
+#[test]
+fn engine_placeholders_alone_fail() {
+    let island_only = sheet();
+    let island_only: Vec<Rule> = island_only
+        .into_iter()
+        .filter(|(selectors, _)| !selectors.iter().any(|s| s.ends_with("::placeholder")))
+        .collect();
+    let mut found = Vec::new();
+    for (engine, ua) in ENGINES {
+        let mut sheet = rules(ua).expect("the engine's rules read");
+        sheet.extend(island_only.iter().cloned());
+        let page = &pages()[0];
+        let path: &[Element] = &[ISLAND, FORM, FIELD, &[".fp-textarea"], &["::placeholder"]];
+        let shown = look(&sheet, path, page, &[]).unwrap();
+        found.push((*engine, contrast(shown.text, shown.backdrop)));
+    }
+    assert!(found.iter().all(|(_, r)| *r < AA), "{found:?}");
 }
 
 /// Every selector in the sheet is on some checked path, so a new rule, or a
@@ -264,12 +347,17 @@ fn every_rule_is_checked() {
 /// body text beside it: well under its contrast.
 #[test]
 fn muted_text_stays_muted() {
-    let sheet = sheet();
+    for (_, sheet) in sheets() {
+        muted_text_stays_muted_in(&sheet);
+    }
+}
+
+fn muted_text_stays_muted_in(sheet: &[Rule]) {
     for page in pages() {
-        let body = look(&sheet, &[ISLAND, &[".fp-h2"]], &page, &[]).unwrap();
+        let body = look(sheet, &[ISLAND, &[".fp-h2"]], &page, &[]).unwrap();
         let body = contrast(body.text, body.backdrop);
         for path in MUTED {
-            let muted = look(&sheet, path, &page, &[]).unwrap();
+            let muted = look(sheet, path, &page, &[]).unwrap();
             let muted = contrast(muted.text, muted.backdrop);
             assert!(
                 muted < 0.8 * body,
@@ -288,22 +376,54 @@ const BUTTONS: &[&[Element]] = &[&[ISLAND, FORM, BUTTON], &[ISLAND, FORM, BUTTON
 /// the sRGB cube, plus the colours nearest the black/white crossover.
 #[test]
 fn an_accent_alone_keeps_the_button_label_readable() {
-    let sheet = sheet();
+    let sheets = sheets();
+    let mut failed = Vec::new();
+    for accent in &swept_colours() {
+        let found = failures(&sheets, BUTTONS, &[("--fp-accent", accent)]);
+        failed.extend(found.into_iter().map(|f| format!("{accent}: {f}")));
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failures: {:?}",
+        failed.len(),
+        &failed[..failed.len().min(10)]
+    );
+}
+
+/// The sweep: the sRGB cube in steps of 15, plus the colours nearest the
+/// black/white crossover (luminance 0.1791, where both are 4.58:1).
+fn swept_colours() -> Vec<String> {
     let steps: Vec<u8> = (0..=255).step_by(15).collect();
-    let mut accents: Vec<String> = Vec::new();
+    let mut colours: Vec<String> = Vec::new();
     for &r in &steps {
         for &g in &steps {
             for &b in &steps {
-                accents.push(format!("#{r:02x}{g:02x}{b:02x}"));
+                colours.push(format!("#{r:02x}{g:02x}{b:02x}"));
             }
         }
     }
-    // Luminance close to 0.1791 (where black and white tie at 4.58:1).
-    accents.extend(["#3a6eff", "#e60000", "#757575", "#767676", "#2f8f2f"].map(String::from));
+    colours.extend(["#3a6eff", "#e60000", "#757575", "#767676", "#2f8f2f"].map(String::from));
+    colours
+}
+
+/// A theme that sets `--fp-accent` and its own `--fp-accent-hover`, but no
+/// label, gets a hovered label picked against that hover fill: any opaque
+/// hover colour (the sweep), behind accents either side of the crossover.
+/// Picking it against the resting accent fails, for example #767676 with a
+/// #555555 hover: black on #555 is 2.86:1.
+#[test]
+fn a_theme_hover_keeps_the_hovered_label_readable() {
+    let sheets = sheets();
     let mut failed = Vec::new();
-    for accent in &accents {
-        let found = failures(&sheet, BUTTONS, &[("--fp-accent", accent)]);
-        failed.extend(found.into_iter().map(|f| format!("{accent}: {f}")));
+    for accent in ["#767676", "#757575", "#3a6eff", "#f0b45a"] {
+        for hover in &swept_colours() {
+            let theme = [
+                ("--fp-accent", accent),
+                ("--fp-accent-hover", hover.as_str()),
+            ];
+            let found = failures(&sheets, &[BUTTONS[1]], &theme);
+            failed.extend(found.into_iter().map(|f| format!("{accent}/{hover}: {f}")));
+        }
     }
     assert!(
         failed.is_empty(),
