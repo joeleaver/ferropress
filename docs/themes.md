@@ -170,12 +170,20 @@ nothing cached holds an old value.
 
 | Request | Does |
 | --- | --- |
-| `GET /admin/api/appearance/settings` | The active theme's id, label, option form and current values. |
-| `PUT /admin/api/appearance/settings` | Save `{ "values": { "<key>": value, … } }` for the active theme. |
+| `GET /admin/api/appearance/settings` | The active theme's id, label, option form, current values, and `saved`. |
+| `PUT /admin/api/appearance/settings` | Save `{ "values": { "<key>": value, … }, "reset": ["<key>", …] }` for the active theme. Both are optional. |
 | `GET /admin/api/themes/<id>/settings` | The same, for any registered theme. 404 for an unknown id. |
-| `PUT /admin/api/themes/<id>/settings` | Save values for theme `<id>`, active or not. |
+| `PUT /admin/api/themes/<id>/settings` | Save or reset options of theme `<id>`, active or not. |
 
-A refused save is a 400 whose message names every bad key.
+`values` always holds every option: the saved value, or the default when none is saved. `saved`
+lists the keys whose value the owner saved, so a setup script can tell "saved 2" from "defaults
+to 2" and leave an owner's choice alone. `reset` deletes a saved value; the default applies again
+and the key leaves `saved`. A stored value the theme no longer allows counts as not saved, since
+templates see the default.
+
+A refused save is a 400 whose message names every bad key (an undeclared key, a bad value, or a
+key both set and reset). Nothing is written then. The same reads and writes are the MCP tools
+`get_theme_settings` and `update_theme_settings` (see [MCP](mcp.md)).
 
 ## Templates
 
