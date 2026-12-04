@@ -1,7 +1,7 @@
 # Theme editing: admin, HTTP API, MCP and CLI
 
-Companion to [`theme-editing.md`](theme-editing.md), which holds the decisions, the reasons and
-the owner's decisions, and to [`theme-editing-history.md`](theme-editing-history.md), which holds
+Companion to [`theme-editing.md`](theme-editing.md), which holds the decisions and the reasons,
+and to [`theme-editing-history.md`](theme-editing-history.md), which holds
 the revision and lineage model. This file is the surface those decisions produce. Section
 numbers continue across the three files, and "section N" refers to any of them.
 
