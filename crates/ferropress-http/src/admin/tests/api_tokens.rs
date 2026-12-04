@@ -182,7 +182,7 @@ async fn names_are_validated_and_holdings_are_capped() {
         assert_eq!(body["field"], "name");
     }
 
-    for n in 0..service::MAX_TOKENS_PER_USER {
+    for n in 0..ferropress_core::api_tokens::MAX_TOKENS_PER_USER {
         mint(&state, &cookie, &format!("t{n}")).await;
     }
     let (status, _) = req(

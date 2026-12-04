@@ -5,18 +5,14 @@
 
 use ferropress_auth::api_token;
 use ferropress_core::USER_TYPE;
-use ferropress_core::api_tokens::{self, ApiTokenRow};
+use ferropress_core::api_tokens::{self, ApiTokenRow, IssueError};
 use ferropress_core::error::CoreError;
 use ferropress_core::value::{ObjectId, TypeName};
 
 use super::super::session::caller_of;
-use super::super::{AdminError, AuthedUser, OnField};
+use super::super::{AdminError, AuthedUser};
 use super::{ApiTokenDto, CreatedToken};
 use crate::AppState;
-
-/// The most tokens one user may hold at once. Far above real use (one per agent or
-/// machine); it bounds what a compromised session could mint.
-pub const MAX_TOKENS_PER_USER: usize = 50;
 
 /// Your tokens, newest first. Any signed-in user.
 pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<ApiTokenDto>, AdminError> {
@@ -35,28 +31,22 @@ pub async fn create(
     who: &AuthedUser,
     name: &str,
 ) -> Result<CreatedToken, AdminError> {
-    let name = api_tokens::validate_name(name)
-        .map_err(|e| AdminError::BadRequest(validation_message(e)))
-        .on_field("name")?;
-    let held = api_tokens::list_for_user(state.store.as_ref(), who.id)
-        .await?
-        .len();
-    if held >= MAX_TOKENS_PER_USER {
-        return Err(AdminError::Conflict(format!(
-            "you already have {held} tokens (the most is {MAX_TOKENS_PER_USER}); revoke one first"
-        )));
-    }
     let minted = api_token::mint();
     let now = state.clock.now_millis();
-    let row = api_tokens::create(
+    let row = api_tokens::issue(
         state.store.as_ref(),
         who.id,
-        &name,
+        name,
         &minted.digest,
         &minted.hint,
         now,
     )
-    .await?;
+    .await
+    .map_err(|e| match e {
+        IssueError::Name(message) => AdminError::BadRequest(message).on_field("name"),
+        too_many @ IssueError::TooMany { .. } => AdminError::Conflict(too_many.to_string()),
+        IssueError::Store(e) => e.into(),
+    })?;
     Ok(CreatedToken {
         token: ApiTokenDto::from(row),
         secret: minted.secret,
@@ -105,13 +95,5 @@ async fn record_use(state: &AppState, token: &ApiTokenRow) {
     let now = state.clock.now_millis();
     if let Err(e) = api_tokens::record_use(state.store.as_ref(), token, now).await {
         tracing::warn!(error = %e, token = token.id.0, "could not record an API token's use");
-    }
-}
-
-/// A core validation error's message; any other error's display.
-fn validation_message(e: CoreError) -> String {
-    match e {
-        CoreError::Validation(message) => message,
-        other => other.to_string(),
     }
 }

@@ -24,6 +24,11 @@ use crate::query::{Compare, Edge, FilterSpec};
 use crate::store::RhypeStore;
 use crate::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
+/// The most tokens one user may hold. Far above real use (one per agent or machine);
+/// it bounds what a stolen session could mint. Checked before each mint, so two mints
+/// racing at the cap can each pass: a bound against abuse, not an exact quota.
+pub const MAX_TOKENS_PER_USER: usize = 50;
+
 /// The longest token name accepted, in characters.
 pub const MAX_NAME_CHARS: usize = 100;
 
@@ -64,10 +69,46 @@ pub fn validate_name(raw: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+/// Why [`issue`] refused to store a token.
+#[derive(Debug, thiserror::Error)]
+pub enum IssueError {
+    /// The name failed [`validate_name`]; the message says why.
+    #[error("{0}")]
+    Name(String),
+    /// The user already holds [`MAX_TOKENS_PER_USER`] tokens.
+    #[error("you already have {held} tokens (the most is {MAX_TOKENS_PER_USER}); revoke one first")]
+    TooMany { held: usize },
+    /// The store failed.
+    #[error(transparent)]
+    Store(#[from] CoreError),
+}
+
+/// Issue a token to `user`: check the name and the user's holdings, then store it.
+/// The one path every surface mints through (the Profile route, the CLI). `digest`
+/// and `hint` come from `ferropress_auth::api_token::mint`.
+pub async fn issue(
+    store: &dyn RhypeStore,
+    user: ObjectId,
+    raw_name: &str,
+    digest: &str,
+    hint: &str,
+    now: i64,
+) -> std::result::Result<ApiTokenRow, IssueError> {
+    let name = validate_name(raw_name).map_err(|e| match e {
+        CoreError::Validation(message) => IssueError::Name(message),
+        other => IssueError::Store(other),
+    })?;
+    let held = list_for_user(store, user).await?.len();
+    if held >= MAX_TOKENS_PER_USER {
+        return Err(IssueError::TooMany { held });
+    }
+    Ok(create(store, user, &name, digest, hint, now).await?)
+}
+
 /// Store a token for `user`. `name` must already have passed [`validate_name`];
 /// `digest` and `hint` come from `ferropress_auth::api_token::mint`. If linking the
 /// row to its user fails (the user was deleted meanwhile), the row is removed again.
-pub async fn create(
+async fn create(
     store: &dyn RhypeStore,
     user: ObjectId,
     name: &str,
