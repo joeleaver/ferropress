@@ -56,7 +56,7 @@ Where the build runs does not matter either:
   location), absolute ones for registry and git dependencies. Every build `dist`
   runs, the server binary, both wasm bundles and the plugins, therefore remaps
   `CARGO_HOME`, the checkout, and the cargo target and build dirs to fixed
-  placeholders (`/cargo-home`, `/checkout`, `/cargo-target`, `/cargo-build-dir`)
+  placeholders (`/cargo-home`, `/checkout`, and `/cargo-target` for both dirs)
   with `--remap-path-prefix`. The standard library's paths are already
   `/rustc/<commit hash>/...`. The flags are passed as `CARGO_ENCODED_RUSTFLAGS`,
   after any rustflags set in `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`; rustflags

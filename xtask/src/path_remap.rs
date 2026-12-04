@@ -17,8 +17,13 @@
 //! | `CARGO_HOME`                | `/cargo-home`      |
 //! | the checkout                | `/checkout`        |
 //! | the cargo target dir        | `/cargo-target`    |
-//! | the cargo build dir         | `/cargo-build-dir` |
+//! | the cargo build dir         | `/cargo-target`    |
 //! | the toolchain's `rust-src`  | `/rustc/<commit hash>` |
+//!
+//! The target and build dirs share a placeholder because the build dir is where
+//! `OUT_DIR`s are, laid out the same whether it is the target dir (the default,
+//! as in CI) or configured elsewhere (`build.build-dir`): either way a generated
+//! file is `/cargo-target/<profile>/build/<package>/<hash>/out/...`.
 //!
 //! The last one matters because the standard library ships precompiled with its
 //! paths as `/rustc/<commit hash>/library/...`, but when the toolchain has the
@@ -51,10 +56,8 @@ use crate::cargo_meta::Metadata;
 const CARGO_HOME: &str = "/cargo-home";
 /// What the checkout's root maps to.
 const CHECKOUT: &str = "/checkout";
-/// What the cargo target dir maps to.
+/// What the cargo target dir and the cargo build dir (`build.build-dir`) map to.
 const TARGET_DIR: &str = "/cargo-target";
-/// What the cargo build dir (`build.build-dir`) maps to, when it is not the target dir.
-const BUILD_DIR: &str = "/cargo-build-dir";
 
 /// Environment overrides for one cargo invocation, on top of this process's
 /// environment. `admin-repro-check` uses them to build somewhere else; every other
@@ -104,7 +107,7 @@ pub fn apply(
         (meta.target_directory.clone(), TARGET_DIR.to_owned()),
     ];
     if let Some(build_dir) = &meta.build_directory {
-        roots.push((build_dir.clone(), BUILD_DIR.to_owned()));
+        roots.push((build_dir.clone(), TARGET_DIR.to_owned()));
     }
     if let Some(rust_src) = rust_src(env, checkout)? {
         roots.push(rust_src);
@@ -243,7 +246,7 @@ fn remap_pairs(roots: &[(PathBuf, String)]) -> Result<Vec<(String, String)>> {
             if !from.is_absolute() {
                 bail!("cannot remap {}: not an absolute path", from.display());
             }
-            // The first root listed wins a tie (a build dir that is the target dir).
+            // A path listed twice (a build dir that is the target dir) maps once.
             if !pairs.iter().any(|(p, _)| *p == from) {
                 pairs.push((from, to.as_str()));
             }
