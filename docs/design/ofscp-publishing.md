@@ -51,7 +51,9 @@ Spec sections are written **§N**; this doc's own sections are written "section 
   content feed for a server.
 - **Truncation is not reliably machine-readable.** §7.1 says the provider **MUST** signal it, but
   the `truncated` field is only RECOMMENDED and `ws/subscribed.json` does not define it (oracle, Q1).
-  There is no minimum replay window.
+  There is no minimum replay window. **Update 2026-12-03:** the owner approved making `truncated`
+  required whenever the provider will not replay the whole gap (oracle Q101, our S1); the spec PR is
+  in progress. See section 1.2 for how the design uses it.
 
 ### 1.2 The decision
 
@@ -63,8 +65,11 @@ Three cooperating mechanisms, each needed for correctness:
    is in creation order and has no "changed since" query (§7.2), so a poller cannot find an edit
    without re-reading everything.
 2. **Backfill: REST history.** Used at first bind (walk `forward` from the start), and whenever
-   `subscribed` reports truncation. Because truncation may go unsignalled (section 1.1), a reconnect
-   after an outage longer than a configured window (default 1 hour) also triggers a sweep (item 3). Pages are applied in order. A finished forward walk has no
+   `subscribed` reports truncation. Until every provider the blog talks to implements the approved
+   S1 fix (recognisable by the `protocolVersion` in its discovery document, §3.1, once the fixed spec carries a version of its own; until then, by per-provider configuration), truncation may go
+   unsignalled (section 1.1), so a reconnect after an outage longer than a configured window
+   (default 1 hour) also triggers a sweep (item 3). Against a provider on the fixed spec this
+   extra sweep is dropped; the scheduled sweep stays, for reaped tombstones and as a backstop. Pages are applied in order. A finished forward walk has no
    cursor past its last item (§7.2: `nextCursor` is present only when more items exist, and
    `prevCursor` marks a page's *first* item), so the resume point is taken afterwards: read
    `backward` pages from the newest item, applying each (idempotently), until a page reaches an item
@@ -293,8 +298,9 @@ blocks keep their uid, new ones get a fresh UUIDv7.
 - `width`/`height` from OFSCP are hints only (§5.8 *Dimensions*); Ferropress measures images itself.
 - **Copy, don't hotlink.** Attachment URLs are capability URLs that stop working when the message is
   deleted or edited to drop them (§5.8 *Revocation*), and short-lived URLs expire (`expiresAt`). A
-  `403`/`404`/`410` or a passed `expiresAt` before we copied it → re-read the message (no single-message `GET` exists, issue S3, so
-  the worker walks history to find it, or uses a `message.updated` that arrived meanwhile) for a fresh
+  `403`/`404`/`410` or a passed `expiresAt` before we copied it → re-read the message with the single-message `GET …/messages/{messageId}`
+  the owner approved (oracle Q103, our S3; against a provider without it yet, the worker walks
+  history to find the message, or uses a `message.updated` that arrived meanwhile) for a fresh
   URL (§5.8), then retry.
 - Unreferenced media (an edit dropped an attachment) is **not** deleted automatically; the media
   library's usage view shows it as unused.
@@ -423,20 +429,29 @@ upstream `ofscp-client` does; Q6). Upstream drafts, **not filed**:
 **Issue S1 (ofscp spec): make truncation machine-readable.**
 > §7.1 says a provider **MUST** signal truncation but only recommends `"truncated"` in `subscribed`,
 > and `ws/subscribed.json` does not define it. Make the field normative and add it to the schema, so
-> a client can rely on it instead of re-scanning after every long outage. (The oracle is raising
-> this with the owner.)
+> a client can rely on it instead of re-scanning after every long outage.
+
+**Approved by the owner 2026-12-03 (oracle Q101); spec PR in progress. Not to be filed.**
 
 **Issue S2 (ofscp spec): history cannot find edits or deletes; §8.5 says it can.**
 > §7.2 history is in timeline order, so a REST reader sees an edit or delete of an older message
 > only by re-reading the whole channel, and a reaped tombstone vanishes without a signal; §8.5
 > claims REST history backfills edits "so no edit is missed". Either correct §8.5, or add a changes
 > feed (`GET …/messages/changes?since=<cursor>` returning `message.updated`/`message.deleted` in
-> cursor order) so a client without a socket can sync. (The oracle is raising this too.)
+> cursor order) so a client without a socket can sync.
+
+**Owner decision 2026-12-03 (oracle Q102): §8.5's claim is removed; only the WebSocket resume
+replays edits and deletes. No changes feed was added, so REST-only (anonymous) bindings keep relying
+on the full sweep (section 1.2). Not to be filed; a changes feed could be proposed separately
+later.**
 
 **Issue S3 (ofscp spec): a single-message read.**
 > §5.8 tells a client whose attachment URL expired to "re-read the message", but the spec defines no
 > `GET …/messages/{messageId}` (only `PATCH` and `DELETE` there), so a client must walk history to
 > find one message. Add the `GET`, under the §11.3 read rules.
+
+**Approved by the owner 2026-12-03 (oracle Q103): `GET …/messages/{messageId}` and the DM
+equivalent; spec PR in progress. Not to be filed.**
 
 **Issue S4 (ofscp spec): device pairing.**
 > A user signed in on one device cannot enrol another without typing their password into it (§4.2:
@@ -524,7 +539,7 @@ foundation's conventions; the list below is the contract.
 | P6 | **Follow affordance**: theme hook + `rel="alternate"` for bound channels. | Setting exposed through the existing settings tools. |
 | P7 | **OFSCP discussion island**: server-cached reply listing under linked posts. | `syndication_replies_get` (read), per-post toggle via post tools. |
 
-Upstream, in parallel and after the owner approves the drafts: R1–R3 against re-ofscp, S1–S8
+Upstream, in parallel and after the owner approves the drafts: R1–R3 against re-ofscp, S4–S8 (S1–S3 are already approved and in a spec PR)
 against the spec. The protocol types P3 and P5 need already exist in `ofscp-core` at `b9ff8f2`
 (section 5.2), so no phase waits on a types change. Where the transport lives depends on Q6: with an
 upstream `ofscp-client` (R1, R2), P3 and P5 each start with an upstream PR to re-ofscp, made as a
@@ -540,7 +555,7 @@ contributor (never by editing the sibling checkout), and the adapter pins its me
 | Q4 | An article with no title and no leading `# heading`? | Publish with "Untitled — <date>" and flag it; or refuse and mark it `failed`? Recommend **publish and flag**. |
 | Q5 | OFSCP replies as the blog's comments? | **Yes, read-only, phase P7**; keep Ferropress comments separately switchable. |
 | Q6 | Write the OFSCP transport (HTTP calls, WebSocket session, resume) upstream as an `ofscp-client` crate shared with postrinch, or inside Ferropress's adapter? | **Upstream** (R1, R2), contributed by PR before P3/P5: two clients writing the same session and resume logic is duplicated protocol code that would drift. |
-| Q7 | File the spec drafts S1–S8? | **Yes, all eight.** S1, S2 and S7 are gaps this design works around (the oracle is raising S1 and S2 too); S4 removes password handling from servers; S5 makes Q2 moot; S8 would allow cross-provider channels; S3 and S6 are small. |
+| Q7 | File the remaining spec drafts S4–S8 (S1–S3 were approved 2026-12-03)? | **Yes, all five.** S7 is a gap this design works around; S4 removes password handling from servers; S5 makes Q2 moot; S8 would allow cross-provider channels; S6 is small. |
 | Q8 | Re-host remote (`https://`) images in articles? | **Off by default** (render as links, §5.3), switchable per binding. |
 | Q9 | Bind only channels on the author's home provider? | **Yes** (section 6, item 2): elsewhere the host can forge `author`. Any channel there works, including a shared group's; setup warns when others may post articles in it (section 6, item 4). Cross-provider channels wait for S8. |
 
