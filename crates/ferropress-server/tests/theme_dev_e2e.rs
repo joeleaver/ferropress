@@ -7,10 +7,9 @@
 
 mod common;
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::Server;
+use common::{Server, install_example_theme};
 
 const USERNAME: &str = "owner";
 const PASSWORD: &str = "theme-dev-e2e-password";
@@ -18,28 +17,6 @@ const ADMIN_ENV: [(&str, &str); 2] = [
     ("FERROPRESS_BOOTSTRAP_ADMIN_USER", USERNAME),
     ("FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD", PASSWORD),
 ];
-
-/// Copy the bundled example theme into `<work>/themes/minimal` (the default themes dir, relative
-/// to the server's working directory).
-fn install_example_theme(work: &Path) -> std::path::PathBuf {
-    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal");
-    let to = work.join("themes/minimal");
-    copy_dir(&from, &to);
-    to
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).expect("create the theme dir");
-    for entry in std::fs::read_dir(from).expect("read the example theme") {
-        let entry = entry.expect("a dir entry");
-        let target = to.join(entry.file_name());
-        if entry.file_type().expect("a file type").is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            std::fs::copy(entry.path(), &target).expect("copy a theme file");
-        }
-    }
-}
 
 /// Log in and make the example theme the active one.
 fn activate_example_theme(server: &Server) {

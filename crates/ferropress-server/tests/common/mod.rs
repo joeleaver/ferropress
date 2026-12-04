@@ -202,3 +202,25 @@ fn free_addr() -> SocketAddr {
         .and_then(|l| l.local_addr())
         .expect("reserve a loopback port")
 }
+
+/// Copy the bundled example theme into `<work>/themes/minimal` (the default themes dir,
+/// relative to the server's working directory) and return the copy's path.
+pub fn install_example_theme(work: &Path) -> std::path::PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal");
+    let to = work.join("themes/minimal");
+    copy_dir(&from, &to);
+    to
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("create the theme dir");
+    for entry in std::fs::read_dir(from).expect("read the example theme") {
+        let entry = entry.expect("a dir entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("a file type").is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy a theme file");
+        }
+    }
+}
