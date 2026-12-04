@@ -476,3 +476,55 @@ pub(super) async fn a_pending_deploy_also_needs_a_mode(h: &Harness) {
         other => panic!("expected invalid_input, got {other:?}"),
     }
 }
+
+/// An edits_only revert whose only edit conflicts, onto a live revision that already
+/// carries that edit: the merged tree equals live's, but the conflict still goes into the
+/// draft for the person instead of being refused as "nothing to revert".
+pub(super) async fn a_conflicted_revert_equal_to_live_goes_into_the_draft(h: &Harness) {
+    let (theme, b) = conflicting_bases(h).await;
+    let edits_only = || {
+        let mut request = to(2);
+        request.mode = Some(RevertMode::EditsOnly);
+        request
+    };
+    // The first revert conflicts on base.html; keeping r2's version and publishing makes
+    // r5, which is r2's edit on B's files.
+    let Reverted::IntoDraft { draft, .. } = h
+        .themes
+        .revert(&h.admin, theme, edits_only(), &h.site)
+        .await
+        .unwrap()
+    else {
+        panic!("into the draft")
+    };
+    let kept = h
+        .themes
+        .write_files(
+            &h.admin,
+            theme,
+            draft.version,
+            &[write("base.html", &edited(theme, "base.html", 2))],
+        )
+        .await
+        .unwrap();
+    assert!(!kept.has_conflicts());
+    let r5 = h
+        .themes
+        .publish(&h.admin, theme, kept.version, "", &h.site)
+        .await
+        .unwrap()
+        .revision;
+    assert_eq!(r5.base_hash, b);
+    // Reverting to r2 the same way again: the result is r5's tree, still in conflict.
+    let Reverted::IntoDraft { draft, conflicts } = h
+        .themes
+        .revert(&h.admin, theme, edits_only(), &h.site)
+        .await
+        .unwrap()
+    else {
+        panic!("the conflict goes into the draft")
+    };
+    assert_eq!(draft.tree, r5.tree, "the merged tree equals live's");
+    let paths: Vec<&str> = conflicts.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, ["base.html"]);
+}

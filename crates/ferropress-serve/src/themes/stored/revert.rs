@@ -98,7 +98,12 @@ impl StoredThemes {
         let target = self.revision(theme_id, request.to).await?;
         let outcome = self.revert_outcome(&state, &target, request.mode).await?;
         let live = self.revision(theme_id, state.live).await?;
-        if outcome.tree == live.tree && outcome.base == live.base_hash {
+        // A conflicted rebase's tree holds the newest files at the conflicted paths, so it
+        // can equal live's; the conflicts still need the person, in the draft.
+        if outcome.conflicts.is_empty()
+            && outcome.tree == live.tree
+            && outcome.base == live.base_hash
+        {
             return Err(StoredThemeError::invalid(format!(
                 "r{} of {theme_id} has the same files as live r{}: there is nothing to revert",
                 target.number, live.number
@@ -269,8 +274,8 @@ impl StoredThemes {
             to: target.number,
             mode: outcome.mode,
         };
-        // An opened row a write left at version 0 holds nothing yet: the revert may use it.
-        if let Some(open) = self.draft(theme_id).await?.filter(|d| d.version > 0) {
+        // `draft` leaves out an opened row a write left at version 0: edit_draft takes it over.
+        if let Some(open) = self.draft(theme_id).await? {
             let why = if outcome.conflicts.is_empty() {
                 String::new()
             } else {
