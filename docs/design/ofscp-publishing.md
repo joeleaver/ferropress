@@ -93,7 +93,8 @@ Three cooperating mechanisms, each needed for correctness:
      Against a provider without the route the sweep thus does the re-reads' job.
    - **Resume point:** live events arriving meanwhile are applied as usual, but per §7.1 their
      cursors are **not** stored as the resume point until both parts have finished. Then the
-     resume point is the cursor of the last live event applied, if one was; otherwise it is
+     resume point is the cursor of the last live event of the channel processed (applied or
+     ignored as not an article by the pinned author: every event moves the cursor), if one was; otherwise it is
      taken with the `prevCursor` method below. Either is safe once the gap is covered.
    A provider that predates lost-conn/ofscp#60 may truncate without saying so, and discovery does
    not reveal which providers do (section 1.1), so each provider entry carries a
@@ -103,7 +104,7 @@ Three cooperating mechanisms, each needed for correctness:
    cursor past its last item (§7.2: `nextCursor` is present only when more items exist, and
    `prevCursor` marks a page's *first* item), so the resume point is taken afterwards: read
    `backward` pages from the newest item, applying each (idempotently), until a page reaches an item
-   the forward walk already saw, so nothing posted meanwhile is skipped; then store the first
+   the walk before it already saw (the forward walk, or the truncation backfill), so nothing posted meanwhile is skipped; then store the first
    page's `prevCursor`, which marks the newest item; that cursor is valid as `since` because the cursor
    spaces are shared (§7.2). An empty channel has no cursor yet and is read from the start next
    time. (S7 in section 5.2 asks for a simpler way.)
@@ -136,8 +137,9 @@ needs no identity and no secrets, so it is the first phase to ship (section 7).
   (oracle, Q5), so `editedAt` is the ordering token. It is not enough on its own: §2.5 allows
   one-second timestamps, so two edits within a second share an `editedAt`. Ordering therefore comes
   from **serialisation**: the sweep and backfill run inside the binding's single worker (the lease
-  holder, below). Before each REST page is fetched, already-queued live events are applied; then
-  live-event application is paused while the page is fetched and applied, so any edit made after
+  holder, below). Before each REST read (a history page, or a single-message re-read) is fetched,
+  already-queued live events are applied; then live-event application is paused while that read
+  is fetched and applied, so any edit made after
   the read arrives later as an event and is applied after it. Cursors are opaque (§7.2) and cannot
   be compared, so one transient remains: an event for an older same-second edit that arrives while
   the page is being fetched is applied after it and briefly rolls the post back; the newer edit's
