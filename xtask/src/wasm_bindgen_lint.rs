@@ -105,7 +105,7 @@ pub fn disagreements(locks: &BTreeMap<String, Vec<String>>, pins: &[Pin]) -> Vec
     problems
 }
 
-fn git_ls_files(root: &Path, patterns: &[&str]) -> Result<Vec<String>> {
+pub(crate) fn git_ls_files(root: &Path, patterns: &[&str]) -> Result<Vec<String>> {
     let output = Command::new("git")
         .arg("ls-files")
         .args(patterns)

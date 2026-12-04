@@ -10,9 +10,10 @@
 //!         `ferropress-store-remote` (client/wire) and `ferropress-schema-sdl`
 //!         (schema). Any other crate, or any other rhypedb crate on one of
 //!         these, is a violation.
-//!       * No *workspace member* may depend on rinch (rinch is consumed only by
-//!         the EXCLUDED `ferropress-islands` wasm crate, which the workspace
-//!         metadata never sees).
+//!       * rinch crates are chosen on merit, like any upstream, by any crate but
+//!         `ferropress-core`; they must all be one git rev, which every tracked
+//!         `Cargo.lock` is checked for ([`rinch_rev_lint`]), since the workspace and
+//!         the excluded wasm crates lock separately.
 //!       * jkbase must never appear in the graph at all.
 //!   * `wasm-bindgen-version-lint` — fail unless every tracked `Cargo.lock` locks the same
 //!     `wasm-bindgen` and every CI `wasm-bindgen@<version>` CLI pin is that version.
@@ -62,6 +63,7 @@ mod cargo_meta;
 mod nested_workspace_guard;
 mod release;
 mod rhypedb_server;
+mod rinch_rev_lint;
 mod wasm_bindgen_lint;
 mod wasm_build;
 
@@ -191,10 +193,9 @@ fn dep_graph_lint() -> Result<()> {
                     pkg.name
                 ));
             }
-            if is_rinch {
+            if pkg.name == "ferropress-core" && is_rinch {
                 violations.push(format!(
-                    "`{}` depends on rinch (`{d}`): rinch is deferred — no crate may depend on it yet",
-                    pkg.name
+                    "`ferropress-core` depends on rinch (`{d}`): the core must carry no upstream"
                 ));
             }
             if pkg.name == "ferropress-core" && is_rhypedb {
@@ -213,7 +214,7 @@ fn dep_graph_lint() -> Result<()> {
 
     if violations.is_empty() {
         println!("dep-graph lint: OK ({audited} ferropress crates audited)");
-        Ok(())
+        rinch_rev_lint::run(&repo_root()?)
     } else {
         for v in &violations {
             eprintln!("  ✗ {v}");
