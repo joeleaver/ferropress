@@ -184,9 +184,45 @@ async fn every_scanned_route_is_really_routed() {
     }
 }
 
+/// A table with uncovered units, for the sentence's shape now that the real table has
+/// none: two rows of one unit, one of another, and a covered row between them.
+const SOME_NOT_YET: &[super::Entry] = &[
+    super::Entry {
+        method: "GET",
+        path: "/admin/api/a",
+        mcp: Coverage::NotYet("mcp-alpha"),
+    },
+    super::Entry {
+        method: "GET",
+        path: "/admin/api/me",
+        mcp: Coverage::Tools(&["whoami"]),
+    },
+    super::Entry {
+        method: "GET",
+        path: "/admin/api/b",
+        mcp: Coverage::NotYet("mcp-beta"),
+    },
+    super::Entry {
+        method: "PUT",
+        path: "/admin/api/a",
+        mcp: Coverage::NotYet("mcp-alpha"),
+    },
+];
+
 #[test]
 fn the_not_yet_sentence_names_every_uncovered_unit_once_and_nothing_covered() {
-    let sentence = super::not_yet_sentence(ADMIN_PARITY).expect("some units are still to come");
+    let sentence = super::not_yet_sentence(SOME_NOT_YET).expect("the table has uncovered units");
+    assert_eq!(super::not_yet_areas(SOME_NOT_YET), vec!["alpha", "beta"]);
+    let listed = sentence
+        .split_once(": ")
+        .and_then(|(_, list)| list.strip_suffix('.'))
+        .expect("the sentence ends with its list");
+    assert_eq!(
+        listed.split(", ").collect::<Vec<_>>(),
+        vec!["alpha", "beta"]
+    );
+
+    // The real table: its sentence lists exactly its uncovered units, if any.
     let mut units: Vec<&str> = Vec::new();
     for entry in ADMIN_PARITY {
         if let Coverage::NotYet(unit) = entry.mcp
@@ -197,12 +233,10 @@ fn the_not_yet_sentence_names_every_uncovered_unit_once_and_nothing_covered() {
     }
     let areas: Vec<&str> = units.iter().map(|u| u.trim_start_matches("mcp-")).collect();
     assert_eq!(super::not_yet_areas(ADMIN_PARITY), areas);
-    let listed = sentence
-        .split_once(": ")
-        .and_then(|(_, list)| list.strip_suffix('.'))
-        .expect("the sentence ends with its list");
-    assert_eq!(listed.split(", ").collect::<Vec<_>>(), areas);
-    assert!(!areas.contains(&"menus"), "menus are covered: {sentence}");
+    assert_eq!(
+        super::not_yet_sentence(ADMIN_PARITY).is_none(),
+        areas.is_empty()
+    );
 }
 
 #[test]
@@ -215,7 +249,7 @@ fn the_instructions_drop_the_not_yet_sentence_once_everything_is_covered() {
     }];
     assert_eq!(super::not_yet_sentence(&covered), None);
     assert_eq!(crate::mcp::instructions(&covered), crate::mcp::INSTRUCTIONS);
-    let full = crate::mcp::instructions(ADMIN_PARITY);
-    assert!(full.starts_with(crate::mcp::INSTRUCTIONS));
-    assert!(full.ends_with(&super::not_yet_sentence(ADMIN_PARITY).unwrap()));
+    let partial = crate::mcp::instructions(SOME_NOT_YET);
+    assert!(partial.starts_with(crate::mcp::INSTRUCTIONS));
+    assert!(partial.ends_with(&super::not_yet_sentence(SOME_NOT_YET).unwrap()));
 }

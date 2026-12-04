@@ -105,10 +105,12 @@ since you read it.
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
+| Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
-block-tree JSON, the same limit the admin editor has. Refusals come back as tool errors the agent can read:
+block-tree JSON, the same limit the admin editor has. `update_widget` needs the
+widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
 
 ## Menus
@@ -140,9 +142,9 @@ Moderating needs an Editor or Administrator; an approval shows on the post at on
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Not yet covered: widgets (`mcp-widgets`). The server's `initialize` instructions list these
-too, generated from the same table, so an agent knows before it tries; the list shrinks as each
-unit lands and disappears when none is left.
+Every admin route is covered now. Were a new one added without its tools, its entry would
+name the unit that adds them, and the server's `initialize` instructions (generated from the
+same table) would list it as not yet covered, so an agent knows before it tries.
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
 must not be able to manage credentials. No password passes through an agent in either

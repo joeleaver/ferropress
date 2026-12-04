@@ -29,6 +29,7 @@ mod terms;
 mod transport;
 mod updates;
 mod users;
+mod widgets;
 
 /// Seed a user with `role` and mint them a token; return the secret.
 pub(crate) async fn token_for(store: &Arc<dyn RhypeStore>, slug: &str, role: &str) -> String {
