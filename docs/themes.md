@@ -16,6 +16,7 @@ so it always matches what this page describes.
 - [Hooks and islands](#hooks-and-islands)
 - [Assets and `asset_url`](#assets-and-asset_url)
 - [Hot reload while you work](#hot-reload-while-you-work)
+- [Edited themes: serving the live revision](#edited-themes-serving-the-live-revision)
 - [Checking a theme against the contract](#checking-a-theme-against-the-contract)
 
 ## Directory layout
@@ -435,6 +436,32 @@ theme's last good version until you fix it.
 
 Hot reload is off by default. Leave it off in production, so a deploy that is still copying
 files is never picked up half-written.
+
+## Edited themes: serving the live revision
+
+A theme edited in the admin or over MCP has a stored history of revisions, and the site serves
+its **live revision**, not the folder. Every server instance on the same store does: a publish or
+revert on one instance reaches the others through the store's change feed within moments, with
+no restart and no polling. A request is rendered entirely by one revision, even while a publish
+lands. Cached pages hold no theme output, so a publish regenerates nothing.
+
+- **Unedited themes are served from the folder.** While a theme's live revision is exactly its
+  folder's files, the server uses the folder as loaded, reading nothing from the store.
+- **Assets come from the live revision**, under that revision's asset version (`immutable`, like
+  any current asset). A request for another version gets the live file with `no-cache`.
+- **A template that fails at runtime falls back.** If the live revision's templates fail to
+  render a page (an error, or a render over its time, fuel or size budget), that request is
+  rendered with the revision that was live before it. The failure is logged, and each instance
+  reports a count, the last path and the error to the store at most once a minute, for the admin
+  to show. A page the fallback rendered links the fallback's assets, which stay current. A busy
+  render pool is not a template fault and does not fall back.
+- **A live revision that does not load** (corrupt bytes, or a tree this server version refuses)
+  is replaced by the newest earlier revision that does, or failing that the folder, and the
+  error is logged. If its bytes are only not stored yet (another instance writes them just after
+  its commit), the instance keeps serving what it served and tries again over the next minute.
+- **Hot reload and edited themes.** With `--theme-dev`, a change on disk to a theme that has
+  stored revisions shows only once it becomes the live revision (design section 3.8: the reload
+  rebases the live revision onto the new files).
 
 ## Checking a theme against the contract
 
