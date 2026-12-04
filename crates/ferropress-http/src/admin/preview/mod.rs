@@ -17,8 +17,9 @@
 //! gated by [`AuthedUser::require_post_access`], which masks a denial as **404** so a
 //! lower role cannot use the route as an existence oracle for another author's
 //! unpublished drafts. The load, the check and the render are in [`service`], which
-//! the MCP preview tools call too; the routes here add only the response headers. It is served under `/admin` so the `Path=/admin` session
-//! cookie is sent on the new-tab navigation.
+//! the MCP preview tools call too; the routes here add only the response headers. It
+//! is served under `/admin` so the `Path=/admin` session cookie is sent on the new-tab
+//! navigation.
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, header};

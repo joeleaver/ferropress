@@ -107,4 +107,22 @@ async fn preview_follows_the_admins_who_may_see_what_rule() {
     // An editor may preview anyone's.
     let seen = ok(&state, &editor, "preview_post", json!({ "id": id })).await;
     assert!(seen["html"].as_str().unwrap().contains("Private thoughts."));
+
+    // The same rule for pages: another author's draft page is not_found to a
+    // contributor, and visible to an editor.
+    let author = token_for(&store, "ada", "author").await;
+    let page = ok(
+        &state,
+        &author,
+        "create_page",
+        json!({ "title": "Ada's page", "markdown": "Page in progress." }),
+    )
+    .await;
+    let page_id = page["id"].as_u64().unwrap();
+    assert_eq!(
+        refused(&state, &bob, "preview_page", json!({ "id": page_id })).await,
+        "not_found"
+    );
+    let seen = ok(&state, &editor, "preview_page", json!({ "id": page_id })).await;
+    assert!(seen["html"].as_str().unwrap().contains("Page in progress."));
 }
