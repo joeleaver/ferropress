@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::super::blobs::ref_deltas;
-use super::super::limits::{check_text_file, check_tree};
+use super::super::limits::{check_tree, check_written_file};
 use super::super::records::{Revision, Source};
 use super::super::{StoredThemeError, Tree, TreeEntry, sha256_hex};
 use crate::themes::assets::{MAX_ASSET_BYTES, MAX_ASSET_FILES};
@@ -125,23 +125,39 @@ fn the_per_theme_asset_caps_hold() {
 }
 
 #[test]
-fn text_files_are_checked_by_kind() {
-    assert!(check_text_file("theme.toml", b"id = \"x\"").is_ok());
+fn written_files_are_checked_by_kind() {
+    let ok = |path: &str, bytes: &[u8]| check_written_file(path, bytes).is_empty();
+    let checks = |path: &str, bytes: &[u8]| -> Vec<String> {
+        check_written_file(path, bytes)
+            .into_iter()
+            .map(|i| i.check)
+            .collect()
+    };
+    assert!(ok("theme.toml", b"id = \"x\""));
     assert!(
-        check_text_file("assets/js/app.MJS", b"export {}").is_ok(),
+        ok("assets/js/app.MJS", b"export {}"),
         "extensions ignore case"
     );
-    assert!(check_text_file("assets/icons/logo.svg", b"<svg/>").is_ok());
-    assert!(check_text_file("assets/fonts/a.woff2", b"x").is_err());
-    assert!(check_text_file("assets/x.xml", b"<x/>").is_err());
-    assert!(
-        check_text_file("404.html", &[0xc3]).is_err(),
+    assert!(ok("assets/icons/logo.svg", b"<svg/>"));
+    assert_eq!(
+        checks("assets/fonts/a.woff2", b"x"),
+        ["binary-asset"],
+        "a type stored themes hold, but P1 writes text only"
+    );
+    assert_eq!(checks("assets/x.xml", b"<x/>"), ["asset-type"]);
+    assert_eq!(
+        checks("assets/css/a.css", &[0xc3]),
+        ["text-encoding"],
+        "a text asset must be UTF-8"
+    );
+    assert_eq!(
+        checks("404.html", &[0xc3]),
+        ["text-encoding"],
         "truncated UTF-8"
     );
-    assert!(
-        check_text_file("page.html", b"x").is_err(),
-        "not a template slot"
-    );
+    assert_eq!(checks("page.html", b"x"), ["path"], "not a template slot");
+    let issue = &check_written_file("assets/fonts/a.woff2", b"x")[0];
+    assert_eq!(issue.path.as_deref(), Some("assets/fonts/a.woff2"));
 }
 
 #[test]

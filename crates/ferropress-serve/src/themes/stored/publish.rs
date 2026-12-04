@@ -9,16 +9,17 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::blobs::load_tree;
 use super::draft::{gone, stale};
 use super::error::{Result, StoredThemeError};
-use super::gate::{GateInput, GateOccasion, Problem};
 use super::records::Source;
 use super::revisions::{RevisionMeta, StateChange};
 use super::{Revision, StoredThemes};
+use crate::themes::gate::{self, GateInput, GateReport, GateSite};
 
-/// A published revision, with the gate's warnings (which did not block).
+/// A published revision, with the gate's report: it passed, and its warnings (which did not
+/// block) are for the caller to show (section 4.2).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Published {
     pub revision: Revision,
-    pub warnings: Vec<Problem>,
+    pub report: GateReport,
 }
 
 impl StoredThemes {
@@ -33,8 +34,11 @@ impl StoredThemes {
     ///
     /// Refused with `invalid_input` when the draft still holds conflicts, when it would
     /// publish exactly the live tree on the live base (there is nothing to publish; the
-    /// draft is kept, to discard or edit), when a file's stored bytes are missing, or when
-    /// the gate reports an error (its problems are listed).
+    /// draft is kept, to discard or edit), or when a file's stored bytes are missing.
+    ///
+    /// The validation gate ([`gate::validate`]) then runs on the draft against the live
+    /// tree, rendering `site`'s own pages. If it reports an error, the publish is refused
+    /// with [`StoredThemeError::Rejected`], carrying the report, and nothing is written.
     ///
     /// The revision's source is the channel of the editor's credential (`admin` for the
     /// session, `mcp` for a token), or `revert` when the draft holds a revert to resolve
@@ -47,6 +51,7 @@ impl StoredThemes {
         theme_id: &str,
         draft_version: u64,
         message: &str,
+        site: &GateSite,
     ) -> Result<Published> {
         let state = self.writable_state(theme_id).await?;
         let draft = self
@@ -90,23 +95,16 @@ impl StoredThemes {
             )));
         }
 
-        let candidate = load_tree(self.blobs.as_ref(), &draft.tree).await?;
-        let live_files = load_tree(self.blobs.as_ref(), &live.tree).await?;
-        let report = self
-            .gate
-            .validate(GateInput {
-                theme_id,
-                origin: state.origin,
-                live: &live_files,
-                candidate: &candidate,
-                occasion: GateOccasion::Publish,
-            })
-            .await?;
-        if report.has_errors() {
-            return Err(StoredThemeError::InvalidInput {
+        let input = GateInput {
+            theme_id: theme_id.to_owned(),
+            live: load_tree(self.blobs.as_ref(), &live.tree).await?,
+            draft: load_tree(self.blobs.as_ref(), &draft.tree).await?,
+        };
+        let report = gate::validate(input, site).await;
+        if !report.passed() {
+            return Err(StoredThemeError::Rejected {
                 message: format!("the draft of {theme_id} failed validation"),
-                field: None,
-                problems: report.problems,
+                report: Box::new(report),
             });
         }
 
@@ -134,9 +132,6 @@ impl StoredThemes {
                 &BTreeMap::new(),
             )
             .await?;
-        Ok(Published {
-            revision,
-            warnings: report.warnings(),
-        })
+        Ok(Published { revision, report })
     }
 }

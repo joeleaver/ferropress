@@ -10,10 +10,15 @@ use ferropress_core::ports::BlobStore;
 
 pub(super) async fn identical_bytes_are_one_blob_stored_once(h: &Harness) {
     h.start(THEME).await;
-    assert_eq!(h.blobs.puts(), 5);
+    let bodies = h.blobs.puts();
+    assert_eq!(
+        bodies,
+        theme_files(THEME).paths().count() - 1,
+        "the copy shares a blob"
+    );
     // Another theme with the same files but its own manifest stores one new blob.
     h.start("lean").await;
-    assert_eq!(h.blobs.puts(), 6);
+    assert_eq!(h.blobs.puts(), bodies + 1);
     assert_eq!(h.refs(b"body { color: black; }\n").await, Some(2));
     assert_eq!(h.refs(PNG).await, Some(2));
 
@@ -24,18 +29,22 @@ pub(super) async fn identical_bytes_are_one_blob_stored_once(h: &Harness) {
         .write_files(&h.admin, THEME, 0, &[write("single.html", &base)])
         .await
         .unwrap();
-    assert_eq!(h.blobs.puts(), 6);
+    assert_eq!(h.blobs.puts(), bodies + 1);
     let draft = h
         .themes
         .write_files(&h.admin, THEME, draft.version, &[write(CSS, "new {}")])
         .await
         .unwrap();
-    assert_eq!(h.blobs.puts(), 7);
+    assert_eq!(h.blobs.puts(), bodies + 2);
     h.themes
         .write_files(&h.admin, THEME, draft.version, &[write(CSS, "new {}")])
         .await
         .unwrap();
-    assert_eq!(h.blobs.puts(), 7, "storing an existing blob is a no-op");
+    assert_eq!(
+        h.blobs.puts(),
+        bodies + 2,
+        "storing an existing blob is a no-op"
+    );
     assert!(
         h.blobs
             .exists(&blob_key(&sha256_hex(b"new {}")))
@@ -59,7 +68,7 @@ pub(super) async fn reference_counts_follow_drafts_and_revisions(h: &Harness) {
         (Some(2), Some(1))
     );
     h.themes
-        .publish(&h.admin, THEME, draft.version, "m")
+        .publish(&h.admin, THEME, draft.version, "m", &h.site)
         .await
         .unwrap();
     assert_eq!(
@@ -79,7 +88,7 @@ pub(super) async fn reference_counts_follow_drafts_and_revisions(h: &Harness) {
         "r1 + r2; r2 + draft"
     );
     h.themes
-        .publish(&h.admin, THEME, draft.version, "m")
+        .publish(&h.admin, THEME, draft.version, "m", &h.site)
         .await
         .unwrap();
     assert_eq!(
