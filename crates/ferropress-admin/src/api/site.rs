@@ -1,4 +1,4 @@
-//! Site settings and plugin config.
+//! Site settings, plugin config and theme options.
 
 use serde::{Deserialize, Serialize};
 use web_sys::RequestCredentials;
@@ -125,6 +125,54 @@ pub async fn put_plugin_settings(
         return Err(classify(resp).await);
     }
     resp.json::<SettingsDto>()
+        .await
+        .map_err(|e| ApiError::Message(e.to_string()))
+}
+
+/// `GET`/`PUT /admin/api/appearance/settings` response: the active theme's options, as the
+/// same schema-and-values shape as the site settings, with the theme they belong to.
+#[derive(Deserialize)]
+pub struct ThemeSettingsDto {
+    /// The theme's human label.
+    pub label: String,
+    #[serde(flatten)]
+    pub settings: SettingsDto,
+}
+
+/// `GET /admin/api/appearance/settings` — the options the active theme declares, and their
+/// current values (Administrator only).
+pub async fn get_theme_settings() -> Result<ThemeSettingsDto, ApiError> {
+    let resp = Request::get("/admin/api/appearance/settings")
+        .credentials(RequestCredentials::SameOrigin)
+        .send()
+        .await
+        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
+    if !resp.ok() {
+        return Err(classify(resp).await);
+    }
+    resp.json::<ThemeSettingsDto>()
+        .await
+        .map_err(|e| ApiError::Message(e.to_string()))
+}
+
+/// `PUT /admin/api/appearance/settings` — persist the active theme's options; returns the
+/// fresh schema + values. The server refuses an out-of-range or unlisted value, and its
+/// message is surfaced; a 401 routes back to login.
+pub async fn put_theme_settings(
+    values: serde_json::Map<String, serde_json::Value>,
+) -> Result<ThemeSettingsDto, ApiError> {
+    let built = Request::put("/admin/api/appearance/settings")
+        .credentials(RequestCredentials::SameOrigin)
+        .json(&PutSettingsBody { values });
+    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
+    if !resp.ok() {
+        return Err(classify(resp).await);
+    }
+    resp.json::<ThemeSettingsDto>()
         .await
         .map_err(|e| ApiError::Message(e.to_string()))
 }

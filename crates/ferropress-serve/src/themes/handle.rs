@@ -6,9 +6,11 @@ use std::sync::Arc;
 use ferropress_render_form::{Choice, DEFAULT_THEME};
 use ferropress_theme::{ThemeEngine, ThemeError};
 use parking_lot::{Mutex, RwLock};
+use serde_json::{Map, Value as JsonValue};
 
 use super::ThemeRegistry;
 use super::assets::ThemeAsset;
+use super::settings::ThemeSettings;
 
 /// The current live theme: the built [`ThemeEngine`] paired with the `appearance.theme` id it
 /// was built from. The id is kept so the regen loop can rebuild only when the active theme
@@ -28,18 +30,42 @@ struct ThemeState {
     /// The widget areas the CURRENTLY RENDERED theme declares, kept in lockstep like
     /// `locations`.
     widget_areas: Vec<(String, String)>,
+    /// The `theme_settings` values `engine` was built with (the rendered theme's options,
+    /// resolved from the stored values), so a stored-value change rebuilds only when it
+    /// changes what the rendered theme sees.
+    values: Map<String, JsonValue>,
 }
 
 impl ThemeState {
     /// The state for requested id `id`, rendered by `engine`, as declared in `registry`.
-    fn new(registry: &ThemeRegistry, id: &str, engine: ThemeEngine) -> Self {
+    fn new(
+        registry: &ThemeRegistry,
+        id: &str,
+        engine: ThemeEngine,
+        stored: &Map<String, JsonValue>,
+    ) -> Self {
         Self {
             id: id.to_owned(),
             engine: Arc::new(engine),
             locations: registry.locations(id),
             widget_areas: registry.widget_areas(id),
+            values: rendered_values(registry, id, stored),
         }
     }
+}
+
+/// The `theme_settings` values the theme rendered for requested id `id` sees, given the
+/// stored values `stored`.
+fn rendered_values(
+    registry: &ThemeRegistry,
+    id: &str,
+    stored: &Map<String, JsonValue>,
+) -> Map<String, JsonValue> {
+    let rendered = registry.rendered_id(id);
+    registry
+        .settings(rendered)
+        .map(|s| s.resolve(rendered, stored))
+        .unwrap_or_default()
 }
 
 /// A cheaply-cloneable handle to the current live public theme: the current [`ThemeRegistry`]
@@ -52,18 +78,23 @@ impl ThemeState {
 /// Reads clone an inner `Arc` under a short read lock; holding the cloned `Arc` for one render
 /// means a concurrent swap can never tear an in-flight render.
 ///
-/// **Writers.** Two things change the live theme: [`swap_to`](Self::swap_to) (the regen loop,
-/// on an `appearance.theme` change) and [`reload_dir`](Self::reload_dir) (theme development
-/// mode, on an edit under the themes dir). Each runs its read-current → build → publish
-/// sequence under the `writer` mutex, so the two can't interleave (a reload can't publish an
-/// engine for a theme the regen loop just switched away from). The mutex is never taken by a
-/// reader, so a slow MiniJinja compile stalls no request. The admin PUT must still persist the
-/// `Setting` and let the change feed drive `swap_to`, never call it directly.
+/// **Writers.** Two things change the live theme: [`apply`](Self::apply) (the regen loop on a
+/// `Setting` change, and a resync: the active `appearance.theme` and the stored theme options,
+/// together) and [`reload_dir`](Self::reload_dir) (theme development mode, on an edit under the
+/// themes dir). [`swap_to`](Self::swap_to) switches the theme alone. Each runs its read-current
+/// → build → publish sequence under the `writer` mutex, so they can't interleave (a reload
+/// can't publish an engine for a theme the regen loop just switched away from). The mutex is
+/// never taken by a reader, so a slow MiniJinja compile stalls no request. The admin PUT must
+/// still persist the `Setting` and let the change feed drive `apply`, never call it directly.
 #[derive(Clone)]
 pub struct ThemeHandle {
     /// The current registry. Replaced only by [`reload_dir`](Self::reload_dir).
     registry: Arc<RwLock<Arc<ThemeRegistry>>>,
     state: Arc<RwLock<ThemeState>>,
+    /// Every stored theme option (`theme.*` `Setting` rows, full key → value), for every
+    /// theme, so a switch or a reload resolves the new engine's `theme_settings` without a
+    /// store read. Replaced only by [`apply`](Self::apply).
+    stored: Arc<RwLock<Arc<Map<String, JsonValue>>>>,
     /// Serializes the writers (see the type docs). Lock order: `writer`, then `registry`, then
     /// `state`.
     writer: Arc<Mutex<()>>,
@@ -76,17 +107,28 @@ impl ThemeHandle {
     /// unknown id already resolves to the default inside [`ThemeRegistry::build`]). The stored
     /// id is the REQUESTED `id` verbatim.
     pub fn new(registry: ThemeRegistry, id: &str) -> Result<Self, ThemeError> {
-        let engine = match registry.build(id) {
+        Self::with_values(registry, id, Map::new())
+    }
+
+    /// [`new`](Self::new), with the stored theme options (`theme.*` `Setting` rows, see
+    /// [`crate::load_theme_values`]) the engine's `theme_settings` resolve from.
+    pub fn with_values(
+        registry: ThemeRegistry,
+        id: &str,
+        stored: Map<String, JsonValue>,
+    ) -> Result<Self, ThemeError> {
+        let engine = match registry.build_with(id, &stored) {
             Ok(engine) => engine,
             Err(e) => {
                 tracing::error!(theme = %id, error = %e, "building the boot theme; falling back to the default");
-                registry.build(DEFAULT_THEME)?
+                registry.build_with(DEFAULT_THEME, &stored)?
             }
         };
-        let state = ThemeState::new(&registry, id, engine);
+        let state = ThemeState::new(&registry, id, engine, &stored);
         Ok(Self {
             registry: Arc::new(RwLock::new(Arc::new(registry))),
             state: Arc::new(RwLock::new(state)),
+            stored: Arc::new(RwLock::new(Arc::new(stored))),
             writer: Arc::new(Mutex::new(())),
         })
     }
@@ -108,6 +150,64 @@ impl ThemeHandle {
         Arc::clone(&self.registry.read())
     }
 
+    /// The current stored theme options snapshot.
+    fn stored(&self) -> Arc<Map<String, JsonValue>> {
+        Arc::clone(&self.stored.read())
+    }
+
+    /// The id of the theme currently rendered (the requested id, or the built-in default when
+    /// that is not a registered theme), for the admin's Appearance options.
+    pub fn rendered_id(&self) -> String {
+        let id = self.current_id();
+        self.registry().rendered_id(&id).to_owned()
+    }
+
+    /// The options registered theme `id` declares (`None` for an unknown id), for the admin
+    /// API that reads and validates them.
+    pub fn settings_of(&self, id: &str) -> Option<ThemeSettings> {
+        self.registry().settings(id).cloned()
+    }
+
+    /// Replace the stored theme options (`theme.*` `Setting` rows, full key → value), keeping
+    /// the active theme. See [`apply`](Self::apply). Test-only: it reads the active id before
+    /// `apply` takes the writer lock, so a concurrent swap could be undone; production paths
+    /// call `apply` with the id they read from settings.
+    #[cfg(test)]
+    pub(crate) fn set_stored_values(&self, stored: Map<String, JsonValue>) {
+        self.apply(&self.current_id(), stored);
+    }
+
+    /// Make `id` the active theme and `stored` the stored theme options (`theme.*` `Setting`
+    /// rows, full key → value) in one step, as a `Setting` change or a resync needs: the engine
+    /// is rebuilt once, and only if the active id changed or the values the rendered theme's
+    /// `theme_settings` holds did. Keeps the current engine on a build error (never serve a
+    /// broken one); the REQUESTED `id` is stored verbatim, as in [`swap_to`](Self::swap_to).
+    pub fn apply(&self, id: &str, stored: Map<String, JsonValue>) {
+        let _writer = self.writer.lock();
+        let registry = self.registry();
+        let changed = self.current_id() != id
+            || rendered_values(&registry, id, &stored) != self.state.read().values;
+        *self.stored.write() = Arc::new(stored);
+        if changed {
+            self.rebuild(&registry, id);
+        }
+    }
+
+    /// Build `id` from `registry` with the stored values and publish it; keep the current
+    /// engine on an error. The caller holds the `writer` mutex.
+    fn rebuild(&self, registry: &Arc<ThemeRegistry>, id: &str) {
+        let stored = self.stored();
+        match registry.build_with(id, &stored) {
+            Ok(engine) => {
+                *self.state.write() = ThemeState::new(registry, id, engine, &stored);
+                tracing::info!(theme = %id, "rebuilt the live public theme");
+            }
+            Err(e) => {
+                tracing::error!(theme = %id, error = %e, "building the live theme; keeping the current one")
+            }
+        }
+    }
+
     /// Asset `path` of registered theme `id`, with that theme's current asset version — the
     /// asset route's lookup (see [`ThemeRegistry::asset`]).
     pub fn asset(&self, id: &str, path: &str) -> Option<(String, ThemeAsset)> {
@@ -126,16 +226,7 @@ impl ThemeHandle {
         if self.current_id() == id {
             return;
         }
-        let registry = self.registry();
-        match registry.build(id) {
-            Ok(engine) => {
-                *self.state.write() = ThemeState::new(&registry, id, engine);
-                tracing::info!(theme = %id, "swapped live public theme");
-            }
-            Err(e) => {
-                tracing::error!(theme = %id, error = %e, "building the new theme; keeping the current one")
-            }
-        }
+        self.rebuild(&self.registry(), id);
     }
 
     /// Re-scan the themes dir `dir` after an edit ([`ThemeRegistry::reload`], which keeps the
@@ -146,9 +237,10 @@ impl ThemeHandle {
         let _writer = self.writer.lock();
         let registry = Arc::new(self.registry().reload(dir));
         let id = self.current_id();
-        match registry.build(&id) {
+        let stored = self.stored();
+        match registry.build_with(&id, &stored) {
             Ok(engine) => {
-                let state = ThemeState::new(&registry, &id, engine);
+                let state = ThemeState::new(&registry, &id, engine, &stored);
                 // Both locks at once, in the documented order, so no reader sees the new
                 // registry's asset versions beside the old engine's asset URLs.
                 let mut registry_slot = self.registry.write();

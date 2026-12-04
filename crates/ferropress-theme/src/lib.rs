@@ -17,7 +17,7 @@
 //!
 //! [`set_recursion_limit`]: minijinja::Environment::set_recursion_limit
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -123,6 +123,22 @@ impl ThemeEngine {
                     })
             },
         );
+    }
+
+    /// Install a template global `name` holding `value` (serialized once, here). Installing
+    /// the same name again replaces it. Values are autoescaped like any context value.
+    pub fn set_global<T: Serialize>(&mut self, name: &'static str, value: &T) {
+        self.env
+            .add_global(name, minijinja::Value::from_serialize(value));
+    }
+
+    /// The variables template `name` reads without defining them itself, as dotted paths
+    /// (`theme_settings.layout` for `{{ theme_settings.layout }}`); `None` when no template
+    /// is registered under `name`. Static: only attribute access written out in the source
+    /// is seen, not a subscript with a computed key.
+    pub fn referenced_variables(&self, name: &str) -> Option<HashSet<String>> {
+        let template = self.env.get_template(name).ok()?;
+        Some(template.undeclared_variables(true))
     }
 
     /// Whether a template is registered under `name` — lets a caller pick an OPTIONAL

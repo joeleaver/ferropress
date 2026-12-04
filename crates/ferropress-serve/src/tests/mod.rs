@@ -257,6 +257,7 @@ fn setting_change_with_key(kind: ChangeKind, key: &str) -> Change {
 mod cache_race;
 mod external_theme;
 mod external_theme_rows;
+mod external_theme_settings;
 mod feeds;
 mod home_cache;
 mod home_rebuild;

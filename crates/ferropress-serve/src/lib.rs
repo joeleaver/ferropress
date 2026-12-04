@@ -76,7 +76,9 @@ pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects}
 pub use resync::{RegenFeed, ResyncBackoff};
 pub use robots::{ROBOTS_CONTENT_TYPE, compose_robots};
 pub use scheduled::{Fired, Recovery, ScheduledPublisher};
-pub use settings::{SettingsHandle, load_site_settings, load_values, overlay_settings};
+pub use settings::{
+    SettingsHandle, load_site_settings, load_theme_values, load_values, overlay_settings,
+};
 pub use sitemap::{SITEMAP_CONTENT_TYPE, SitemapDoc, serve_sitemap, sitemap_part_path};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
 pub use themes::{ThemeHandle, ThemeRegistry};

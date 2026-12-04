@@ -52,6 +52,7 @@ mod setting_refs;
 mod setting_store;
 pub mod settings;
 pub mod terms;
+pub mod theme_settings;
 pub mod users;
 pub mod widgets;
 
@@ -371,6 +372,16 @@ pub fn api_routes() -> Router<AppState> {
         .route(
             "/admin/api/plugins/{id}/settings",
             get(plugins::get).put(plugins::put),
+        )
+        // Theme options: the active theme's (the Appearance screen), or any registered
+        // theme's by id.
+        .route(
+            "/admin/api/appearance/settings",
+            get(theme_settings::get_active).put(theme_settings::put_active),
+        )
+        .route(
+            "/admin/api/themes/{id}/settings",
+            get(theme_settings::get).put(theme_settings::put),
         )
         // WordPress-style draft preview: render a (possibly unpublished) post through
         // the REAL public theme, uncached, in a new tab. Under `/admin` so the session

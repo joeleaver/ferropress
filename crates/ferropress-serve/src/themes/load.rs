@@ -9,7 +9,9 @@ use std::sync::Arc;
 use ferropress_core::entity::is_valid_plugin_id;
 
 use super::assets::ThemeAssets;
+use super::settings::{ThemeSettings, undeclared_references};
 use super::{ThemeManifest, ThemeSources, default_locations, register_engine};
+use crate::templates::BASE_TEMPLATE;
 use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
 
 /// Load + VALIDATE one on-disk theme from its dir + `theme.toml` path. Returns `(id, sources)`
@@ -51,6 +53,7 @@ pub(super) fn load_theme(
         _ => default_locations(),
     };
     let widget_areas = widget_areas(manifest.widget_areas)?;
+    let settings = ThemeSettings::from_manifest(manifest.settings)?;
     let sources = ThemeSources {
         label,
         base: read("base.html")?,
@@ -61,6 +64,7 @@ pub(super) fn load_theme(
         locations,
         widget_areas,
         assets: Arc::new(ThemeAssets::load_dir(dir).map_err(|e| format!("loading assets: {e}"))?),
+        settings,
     };
 
     // registered ⇒ renderable: compile all four templates AND smoke-render each in EVERY
@@ -72,7 +76,10 @@ pub(super) fn load_theme(
     // engine + contexts are throwaway; only the validated sources are kept.)
     // `asset_url` is live here, so a template referencing an asset the theme does not ship
     // fails this smoke render and the theme is rejected at load, naming the missing path.
-    let engine = register_engine(&id, &sources).map_err(|e| format!("compiling templates: {e}"))?;
+    // `theme_settings` holds the declared defaults, the values a fresh site renders with.
+    let engine = register_engine(&id, &sources, &sources.settings.defaults())
+        .map_err(|e| format!("compiling templates: {e}"))?;
+    reject_undeclared_settings(&engine, &sources.settings)?;
     let empty = serde_json::json!([]);
     let one_post = serde_json::json!([{
         "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
@@ -358,4 +365,32 @@ fn sample_widgets() -> serde_json::Value {
              "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"meta\"><li><a href=\"/admin\">Log in</a></li></ul>"}
         ]
     })
+}
+
+/// Reject a theme whose templates read a `theme_settings.<key>` its `[settings]` does not
+/// declare: undeclared, it would render as nothing on every page, silently. Static, so only
+/// `theme_settings.<key>` written out in a template is seen.
+fn reject_undeclared_settings(
+    engine: &ferropress_theme::ThemeEngine,
+    declared: &ThemeSettings,
+) -> Result<(), String> {
+    for name in [
+        BASE_TEMPLATE,
+        SINGLE_TEMPLATE,
+        HOME_TEMPLATE,
+        PAGE_WIDE_TEMPLATE,
+        NOT_FOUND_TEMPLATE,
+    ] {
+        let Some(variables) = engine.referenced_variables(name) else {
+            continue;
+        };
+        let missing = undeclared_references(&variables, declared);
+        if !missing.is_empty() {
+            return Err(format!(
+                "{name} reads theme_settings.{} but theme.toml's [settings] does not declare it",
+                missing.join(", theme_settings.")
+            ));
+        }
+    }
+    Ok(())
 }

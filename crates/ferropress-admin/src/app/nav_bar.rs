@@ -124,6 +124,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Redirects => ctx.redirects.open(),
         NavTarget::Plugins => ctx.plugins.open(),
         NavTarget::Settings => ctx.settings.open_site(),
+        NavTarget::Appearance => ctx.settings.open_appearance(),
     }
 }
 

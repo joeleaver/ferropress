@@ -69,6 +69,9 @@ mod role_scoping;
 /// Site settings (GET/PUT /admin/api/settings — ManageSettings).
 mod settings;
 
+/// Theme options (GET/PUT /admin/api/appearance/settings and /admin/api/themes/{id}/settings).
+mod theme_settings;
+
 /// Draft preview (GET /admin/preview/{id}) — WordPress-style new-tab preview.
 mod preview;
 

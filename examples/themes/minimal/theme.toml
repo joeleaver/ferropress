@@ -9,3 +9,13 @@ footer = "Footer Navigation"
 
 [widget_areas]
 sidebar = "Sidebar"
+
+# The theme's own options, edited under Admin → Appearance. Templates read each one as
+# `theme_settings.<key>`.
+[settings.home_full_posts]
+type = "integer"
+label = "Posts shown in full"
+help = "How many of the newest posts the first page of a listing shows in full. The rest show their excerpt."
+default = 2
+min = 0
+max = 10
