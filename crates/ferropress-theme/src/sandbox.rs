@@ -40,7 +40,7 @@ impl Default for SandboxLimits {
             recursion_limit: 64,
             fuel: DEFAULT_FUEL,
             render_timeout: Duration::from_millis(250),
-            max_output_bytes: 8 * 1024 * 1024,
+            max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
         }
     }
 }
@@ -51,6 +51,9 @@ impl Default for SandboxLimits {
 /// all of it takes about 55 ms in a release build (150 ms in a debug one), so fuel normally
 /// stops a runaway loop before the 250 ms clock does.
 pub const DEFAULT_FUEL: u64 = 1_000_000;
+
+/// The default [`SandboxLimits::max_output_bytes`]: 8 MiB, far above any real page.
+pub const DEFAULT_MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 /// One allow-listed name and how to install the builtin bound to it under that name.
 pub type Binding = (&'static str, fn(&mut Environment<'static>, &'static str));

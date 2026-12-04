@@ -2,18 +2,132 @@
 //! manifest + templates, then compile and smoke-render every production shape so the
 //! registry's `registered ⇒ renderable` invariant holds (a broken theme is rejected at load,
 //! never on a live page).
+//!
+//! The registry needs only "loads or not, and why" ([`load_theme`]). The theme-editing
+//! validation gate needs more: which stage failed, the file and line where the template engine
+//! or the TOML parser gives one, and how large each smoke render came out. [`load_theme_detailed`]
+//! gives that; [`load_theme`] is the same load with the error flattened to its message, so
+//! there is one loader, not two.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::Arc;
 
 use ferropress_core::entity::is_valid_plugin_id;
+use ferropress_theme::{ThemeEngine, ThemeError};
 
 use super::assets::{ASSETS_DIR, ThemeAssets};
 use super::files::{MANIFEST, ThemeFiles};
+use super::samples::{
+    archive_and_is_home_pairing_is_valid, not_found_sample_context, smoke_shapes,
+};
 use super::settings::{ThemeSettings, undeclared_references};
 use super::{ThemeManifest, ThemeSources, default_locations, register_engine};
-use crate::templates::BASE_TEMPLATE;
-use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
+use crate::templates::{
+    BASE_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE,
+};
+
+/// The stage of loading a theme tree that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LoadStage {
+    /// A text file is not UTF-8, or the `assets/` files break the asset rules or caps.
+    Files,
+    /// `theme.toml` is missing, does not parse, or declares something invalid (the id, a
+    /// widget area key, an option).
+    Manifest,
+    /// One of the four required templates is missing.
+    Templates,
+    /// A template does not compile.
+    Compile,
+    /// A template reads a `theme_settings.<key>` the manifest does not declare.
+    UndeclaredSettings,
+    /// A template failed to render in one of the sample page shapes.
+    SmokeRender,
+}
+
+/// Why a theme tree did not load, and where.
+#[derive(Debug, Clone)]
+pub(crate) struct LoadError {
+    pub(crate) stage: LoadStage,
+    /// The file the error is in, when known (`theme.toml`, `base.html`, `assets/…`).
+    pub(crate) path: Option<String>,
+    /// The 1-based line in `path`, when the template engine or the TOML parser gives one.
+    pub(crate) line: Option<usize>,
+    /// The whole message, as the registry logs it.
+    pub(crate) message: String,
+    /// Whether a smoke render was refused by the render budget (fuel, time, output size, or
+    /// room in the render queue) rather than failing on its own terms.
+    pub(crate) budget: bool,
+}
+
+impl LoadError {
+    fn new(stage: LoadStage, path: Option<&str>, message: String) -> Self {
+        Self {
+            stage,
+            path: path.map(str::to_owned),
+            line: None,
+            message,
+            budget: false,
+        }
+    }
+
+    fn at_line(mut self, line: Option<usize>) -> Self {
+        self.line = line;
+        self
+    }
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// A theme tree that loaded: its id, its validated sources, and the size of each smoke render.
+pub(crate) struct Loaded {
+    pub(crate) id: String,
+    pub(crate) sources: ThemeSources,
+    /// `(shape label, template, rendered bytes)` for every smoke render, the optional
+    /// `404.html` included.
+    pub(crate) smoke_outputs: Vec<(&'static str, &'static str, usize)>,
+}
+
+/// The 1-based line of byte `offset` in `text` (an offset past the end counts as the last
+/// line).
+pub(crate) fn line_at(text: &str, offset: usize) -> usize {
+    let end = offset.min(text.len());
+    let end = (0..=end)
+        .rev()
+        .find(|&i| text.is_char_boundary(i))
+        .unwrap_or(0);
+    text[..end].matches('\n').count() + 1
+}
+
+/// The 1-based line of the first occurrence of the dotted name `name` in `text` (a whole
+/// name: `theme_settings.accent` does not match inside `theme_settings.accent_color`), if any.
+pub(crate) fn first_line_of_name(text: &str, name: &str) -> Option<usize> {
+    let continues_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.match_indices(name)
+        .find(|&(at, _)| {
+            !text[at + name.len()..].starts_with(continues_name)
+                && !text[..at].ends_with(continues_name)
+        })
+        .map(|(at, _)| line_at(text, at))
+}
+
+/// The file and line a template-engine error points at, if it names them. A budget refusal or a
+/// worker fault names the template being rendered, with no line.
+pub(crate) fn engine_location(error: &ThemeError) -> (Option<String>, Option<usize>) {
+    match error {
+        ThemeError::Template(e) => (e.name().map(str::to_owned), e.line()),
+        ThemeError::OutputTooLarge { template, .. }
+        | ThemeError::OutOfFuel { template, .. }
+        | ThemeError::Timeout { template, .. }
+        | ThemeError::WorkerPanicked { template }
+        | ThemeError::Overloaded { template, .. } => (Some(template.clone()), None),
+        ThemeError::Worker(_) => (None, None),
+    }
+}
 
 /// Load + VALIDATE one theme tree. Returns `(id, sources)` only if `theme.toml` is present
 /// and parses with a valid id, all four canonical templates are present and UTF-8, its
@@ -26,6 +140,13 @@ use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SI
 /// revision ([`ThemeFiles::new`]) load through this one function, so the same bytes give the
 /// same theme, down to its asset version.
 pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), String> {
+    load_theme_detailed(files)
+        .map(|loaded| (loaded.id, loaded.sources))
+        .map_err(|e| e.message)
+}
+
+/// [`load_theme`], with the failure's stage, file and line, and the smoke renders' sizes.
+pub(crate) fn load_theme_detailed(files: ThemeFiles) -> Result<Loaded, LoadError> {
     let mut texts = BTreeMap::new();
     let mut asset_files = BTreeMap::new();
     for (path, bytes) in files.into_map() {
@@ -37,23 +158,40 @@ pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), St
                 asset_files.insert(rel.to_owned(), bytes);
             }
             None => {
-                let text = String::from_utf8(bytes)
-                    .map_err(|e| format!("{path} is not valid UTF-8: {e}"))?;
+                let text = String::from_utf8(bytes).map_err(|e| {
+                    LoadError::new(
+                        LoadStage::Files,
+                        Some(&path),
+                        format!("{path} is not valid UTF-8: {e}"),
+                    )
+                })?;
                 texts.insert(path, text);
             }
         }
     }
-    let text = texts
-        .remove(MANIFEST)
-        .ok_or_else(|| format!("the theme has no {MANIFEST}"))?;
-    let manifest: ThemeManifest =
-        toml::from_str(&text).map_err(|e| format!("parsing {MANIFEST}: {e}"))?;
+    let text = texts.remove(MANIFEST).ok_or_else(|| {
+        LoadError::new(
+            LoadStage::Manifest,
+            Some(MANIFEST),
+            format!("the theme has no {MANIFEST}"),
+        )
+    })?;
+    let manifest: ThemeManifest = toml::from_str(&text).map_err(|e| {
+        LoadError::new(
+            LoadStage::Manifest,
+            Some(MANIFEST),
+            format!("parsing {MANIFEST}: {e}"),
+        )
+        .at_line(e.span().map(|span| line_at(&text, span.start)))
+    })?;
+    let manifest_error =
+        |message: String| LoadError::new(LoadStage::Manifest, Some(MANIFEST), message);
 
     let id = manifest.id.trim().to_owned();
     if !is_valid_plugin_id(&id) {
-        return Err(format!(
+        return Err(manifest_error(format!(
             "invalid theme id {id:?} (expected a non-empty, dot-free ASCII id)"
-        ));
+        )));
     }
     let label = manifest
         .name
@@ -61,11 +199,6 @@ pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), St
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| id.clone());
 
-    let mut take = |file: &str| -> Result<String, String> {
-        texts
-            .remove(file)
-            .ok_or_else(|| format!("the theme has no {file}"))
-    };
     // A `[menus]` table declares this theme's nav locations (key → human label); absent/empty
     // falls back to the default single `primary`. Sorted by key for the stable order the admin
     // assign UI lists them in.
@@ -73,171 +206,107 @@ pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), St
         Some(map) if !map.is_empty() => map.into_iter().collect(),
         _ => default_locations(),
     };
-    let widget_areas = widget_areas(manifest.widget_areas)?;
-    let settings = ThemeSettings::from_manifest(manifest.settings)?;
+    let widget_areas = widget_areas(manifest.widget_areas).map_err(manifest_error)?;
+    let settings = ThemeSettings::from_manifest(manifest.settings).map_err(manifest_error)?;
+    let mut take = |file: &'static str| -> Result<String, LoadError> {
+        texts.remove(file).ok_or_else(|| {
+            LoadError::new(
+                LoadStage::Templates,
+                Some(file),
+                format!("the theme has no {file}"),
+            )
+        })
+    };
+    let base = take(BASE_TEMPLATE)?;
+    let single = take(SINGLE_TEMPLATE)?;
+    let home = take(HOME_TEMPLATE)?;
+    let page_wide = take(PAGE_WIDE_TEMPLATE)?;
+    let assets = ThemeAssets::from_files(asset_files).map_err(|e| {
+        LoadError::new(
+            LoadStage::Files,
+            Some(ASSETS_DIR),
+            format!("loading assets: {e}"),
+        )
+    })?;
     let sources = ThemeSources {
         label,
-        base: take(BASE_TEMPLATE)?,
-        single: take(SINGLE_TEMPLATE)?,
-        home: take(HOME_TEMPLATE)?,
-        page_wide: take(PAGE_WIDE_TEMPLATE)?,
+        base,
+        single,
+        home,
+        page_wide,
         not_found: texts.remove(NOT_FOUND_TEMPLATE),
         locations,
         widget_areas,
-        assets: Arc::new(
-            ThemeAssets::from_files(asset_files).map_err(|e| format!("loading assets: {e}"))?,
-        ),
+        assets: Arc::new(assets),
         settings,
     };
 
     // registered ⇒ renderable: compile all four templates AND smoke-render each in EVERY
-    // production shape a real request can hit, so a syntax error OR a render-time-only fault (a
-    // bad `{% extends %}`, or an `{% include %}` of an unregistered partial — resolved lazily at
-    // render, not by `add_template`) is caught HERE, never at a later boot's `ThemeHandle::new`
-    // or on a live page. single/page-wide are only ever framed with `is_home = false` (the front
-    // page is the sole `is_home = true`); the home galley runs both populated and empty. (The
-    // engine + contexts are throwaway; only the validated sources are kept.)
+    // production shape a real request can hit ([`smoke_shapes`]), so a syntax error OR a
+    // render-time-only fault (a bad `{% extends %}`, or an `{% include %}` of an unregistered
+    // partial — resolved lazily at render, not by `add_template`) is caught HERE, never at a
+    // later boot's `ThemeHandle::new` or on a live page. (The engine + contexts are
+    // throwaway; only the validated sources are kept.)
     // `asset_url` is live here, so a template referencing an asset the theme does not ship
     // fails this smoke render and the theme is rejected at load, naming the missing path.
     // `theme_settings` holds the declared defaults, the values a fresh site renders with.
-    let engine = register_engine(&id, &sources, &sources.settings.defaults())
-        .map_err(|e| format!("compiling templates: {e}"))?;
-    reject_undeclared_settings(&engine, &sources.settings)?;
-    let empty = serde_json::json!([]);
-    let one_post = serde_json::json!([{
-        "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
-        "body": "<p>Sample <strong>body</strong>.</p>",
-        "dateline": "January 1, 2026", "author": "A. Writer",
-        "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000"
-    }]);
-    let single_ctx = sample_context(false, empty.clone());
-    // A multi-page home galley (`pager: Some`) — the home twin of the archive-paged shape
-    // below; `home_empty` deliberately stays pager-less (an empty galley never paginates).
-    let mut home_full = sample_context(true, one_post.clone());
-    if let Some(obj) = home_full.as_object_mut() {
-        obj.insert(
-            "pager".to_owned(),
-            serde_json::json!({
-                "older": "/page/2",
-                "newer": null,
-                "page": 1,
-                "total_pages": 2
-            }),
+    let engine = register_engine(&id, &sources, &sources.settings.defaults()).map_err(|e| {
+        let (path, line) = engine_location(&e);
+        let mut error = LoadError::new(
+            LoadStage::Compile,
+            path.as_deref(),
+            format!("compiling templates: {e}"),
         );
-    }
-    let home_empty = sample_context(true, empty.clone());
-    // A term-archive listing (`archive: Some`) is a DISTINCT branch of the same HOME_TEMPLATE
-    // (the eyebrow swaps for the heading) — exercised here so a theme whose archive markup is
-    // structurally broken (bad `{% if %}`/`{% endif %}` nesting) is caught at load, not on a
-    // live category/tag page. This shape's `total` (3) fits on one page, so `pager` is
-    // deliberately left unset here — the PAGINATED archive shape below is what exercises
-    // `pager: Some`.
-    // F10 (review finding C13): `compose_archive` NEVER produces `is_home: true` — an archive
-    // is never the front page (see `HomeCtx`'s own doc comment) — so every archive probe shape
-    // below is built with `is_home = false` from the start (not `sample_context(true, ..)`
-    // patched afterward), so it propagates correctly into the sample nav's OWN `aria_current`
-    // too, not just the top-level field. Before this fix, all three archive shapes carried a
-    // (archive: Some, is_home: true) combination production can never emit, while the converse
-    // (archive: Some, is_home: false) it ALWAYS emits was never probed at all — any
-    // render-time-only fault gated on `is_home` being false inside the archive branch was
-    // invisible to this "registered ⇒ renderable" smoke test.
-    let mut home_archive = sample_context(false, one_post.clone());
-    if let Some(obj) = home_archive.as_object_mut() {
-        obj.insert(
-            "page_title".to_owned(),
-            serde_json::json!("Fiction — Sample Site"),
-        );
-        obj.insert(
-            "archive".to_owned(),
-            serde_json::json!({
-                "name": "Fiction",
-                "description": "Stories that could have happened, but didn't.",
-                "total": 3
-            }),
-        );
-    }
-    // A term archive that SPANS MULTIPLE PAGES (`pager: Some`) — until now NO probe shape ever
-    // set `pager` at all, so the whole `{% if pager %}` block (the older/newer links + the D3
-    // endless-scroll hooks `data-fp-pager`/`data-fp-next`, which share this exact markup on
-    // both home and an archive) was never exercised at theme load; a theme with a broken pager
-    // block would pass registration and only blow up on a live paginated request. Page 1 shape:
-    // an "older" link, no "newer" (mirrors `build_pager`'s real output for page 1 of N>1).
-    let mut home_archive_paged = sample_context(false, one_post); // F10, see home_archive above
-    if let Some(obj) = home_archive_paged.as_object_mut() {
-        obj.insert(
-            "page_title".to_owned(),
-            serde_json::json!("Fiction — Sample Site"),
-        );
-        obj.insert(
-            "archive".to_owned(),
-            serde_json::json!({
-                "name": "Fiction",
-                "description": "Stories that could have happened, but didn't.",
-                "total": 30
-            }),
-        );
-        obj.insert(
-            "pager".to_owned(),
-            serde_json::json!({
-                "older": "/category/fiction/page/2",
-                "newer": null,
-                "page": 1,
-                "total_pages": 3
-            }),
-        );
-    }
-    // An EMPTY term archive — `archive: Some` but zero rows and no pager (a category/tag with
-    // zero, or only unpublished, posts). Exercises the archive-specific empty-state copy (the
-    // twin of `home_empty`'s site-wide empty state), which is a DIFFERENT branch than the
-    // plain `is_home` empty shape above (`{% if archive %}...{% else %}...{% endif %}` inside
-    // the empty-state paragraph itself).
-    let mut archive_empty = sample_context(false, empty); // F10, see home_archive above
-    if let Some(obj) = archive_empty.as_object_mut() {
-        obj.insert(
-            "page_title".to_owned(),
-            serde_json::json!("Fiction — Sample Site"),
-        );
-        obj.insert(
-            "archive".to_owned(),
-            serde_json::json!({
-                "name": "Fiction",
-                "description": null,
-                "total": 0
-            }),
-        );
-    }
-    for (template, ctx) in [
-        (SINGLE_TEMPLATE, &single_ctx),
-        (PAGE_WIDE_TEMPLATE, &single_ctx),
-        (HOME_TEMPLATE, &home_full),
-        (HOME_TEMPLATE, &home_empty),
-        (HOME_TEMPLATE, &home_archive),
-        (HOME_TEMPLATE, &home_archive_paged),
-        (HOME_TEMPLATE, &archive_empty),
-    ] {
-        // F10 (review finding C13): every probe context here must match a shape production can
+        error.line = line;
+        error
+    })?;
+    reject_undeclared_settings(&engine, &sources)?;
+    let mut smoke_outputs = Vec::new();
+    for shape in smoke_shapes() {
+        // F10 (review finding C13): every probe context must match a shape production can
         // actually emit — `archive: Some` and `is_home: true` never coexist (`compose_archive`
-        // always sets `is_home: false`; see `HomeCtx`'s own doc comment). A `debug_assert` keeps
-        // this self-checking against a future probe shape that forgets it, rather than relying
-        // on a human re-reading this list every time it grows.
+        // always sets `is_home: false`; see `HomeCtx`'s own doc comment). A `debug_assert`
+        // keeps this self-checking against a future probe shape that forgets it.
         debug_assert!(
-            archive_and_is_home_pairing_is_valid(ctx),
+            archive_and_is_home_pairing_is_valid(&shape.ctx),
             "a boot-probe context must never pair archive: Some with is_home: true — production \
              can never emit that combination"
         );
-        engine
-            .render(template, ctx)
-            .map_err(|e| format!("rendering {template}: {e}"))?;
+        let html = smoke_render(&engine, shape.template, &shape.ctx)?;
+        smoke_outputs.push((shape.label, shape.template, html.len()));
     }
     // The optional `404.html`, when shipped, is held to the same `registered ⇒ renderable` bar
     // with the shape `render_not_found` produces, so a broken one rejects the theme at load
     // rather than turning every miss into core's fallback page.
     if engine.has_template(NOT_FOUND_TEMPLATE) {
-        engine
-            .render(NOT_FOUND_TEMPLATE, &not_found_sample_context())
-            .map_err(|e| format!("rendering {NOT_FOUND_TEMPLATE}: {e}"))?;
+        let html = smoke_render(&engine, NOT_FOUND_TEMPLATE, &not_found_sample_context())?;
+        smoke_outputs.push(("not found", NOT_FOUND_TEMPLATE, html.len()));
     }
-    Ok((id, sources))
+    Ok(Loaded {
+        id,
+        sources,
+        smoke_outputs,
+    })
+}
+
+/// Render `template` with `ctx` for the boot probe, mapping a failure to a [`LoadError`] that
+/// points at the template the engine blames (an error inside `base.html` while rendering
+/// `single.html` names `base.html`), or at `template` when it names none.
+fn smoke_render(
+    engine: &ThemeEngine,
+    template: &'static str,
+    ctx: &serde_json::Value,
+) -> Result<String, LoadError> {
+    engine.render(template, ctx).map_err(|e| {
+        let (path, line) = engine_location(&e);
+        LoadError {
+            stage: LoadStage::SmokeRender,
+            path: Some(path.unwrap_or_else(|| template.to_owned())),
+            line,
+            budget: e.is_budget(),
+            message: format!("rendering {template}: {e}"),
+        }
+    })
 }
 
 /// Validate a manifest's `[widget_areas]` table into `(key, label)` pairs in key order. A key
@@ -267,141 +336,34 @@ fn widget_areas(table: Option<BTreeMap<String, String>>) -> Result<Vec<(String, 
         .collect()
 }
 
-/// The probe context for `404.html`: the shared chrome fields of [`sample_context`] with the
-/// not-found fields `render_not_found` sets (`title`, the requested `path`, `noindex`). Shared
-/// with the external-theme contract check so both validate the same shape.
-pub(crate) fn not_found_sample_context() -> serde_json::Value {
-    let mut ctx = sample_context(false, serde_json::json!([]));
-    if let Some(obj) = ctx.as_object_mut() {
-        obj.insert(
-            "page_title".to_owned(),
-            serde_json::json!("Page not found — Sample Site"),
-        );
-        obj.insert("title".to_owned(), serde_json::json!("Page not found"));
-        obj.insert("path".to_owned(), serde_json::json!("/no-such-page"));
-        obj.insert("canonical".to_owned(), serde_json::Value::Null);
-        obj.insert("page_description".to_owned(), serde_json::Value::Null);
-        if let Some(site) = obj.get_mut("site").and_then(|s| s.as_object_mut()) {
-            site.insert("noindex".to_owned(), serde_json::json!(true));
-        }
-    }
-    ctx
-}
-
-/// Whether `ctx` pairs `archive`/`is_home` a way production can actually emit (F10 / review
-/// finding C13): `compose_archive` always sets `is_home: false` — an archive is never the
-/// front page — so `archive: Some` alongside `is_home: true` is a combination no real render
-/// ever produces. `false` for that ONE illegal pairing; `true` for every other combination
-/// (including a context with no `archive` key at all, treated as `None`). A free function (not
-/// inlined into the probe loop) so it is independently unit-testable — see
-/// [`super::tests::archive_and_is_home_pairing_rejects_only_the_impossible_combination`].
-pub(super) fn archive_and_is_home_pairing_is_valid(ctx: &serde_json::Value) -> bool {
-    let has_archive = ctx.get("archive").is_some_and(|a| !a.is_null());
-    let is_home = ctx.get("is_home") == Some(&serde_json::json!(true));
-    !(has_archive && is_home)
-}
-
-/// A representative render context covering the full shared contract (see `content.rs`), used to
-/// smoke-render a candidate theme at load. `is_home` + `posts` are varied by the caller so every
-/// branch a real request hits is exercised; all other fields are present so a well-formed theme
-/// renders cleanly (MiniJinja is lenient on undefined, so the check flags structural errors — bad
-/// `extends`/`include`/block/syntax — not missing optional data).
-pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_json::Value {
-    // A representative nav map covering every shape the theme's `nav.*` loops must render: a
-    // current top-level link, an external new-tab link, and an unresolvable PARENT (href:null)
-    // that survives as a label-only entry keeping a resolvable child — plus a footer location.
-    // So a theme whose masthead/footer loops are structurally broken (bad macro/extends/include)
-    // is caught at load, not on a live page (the `registered ⇒ renderable` invariant now covers nav).
-    let menus = serde_json::json!({
-        "primary": [
-            {"label": "Home", "href": "/", "new_tab": false, "aria_current": is_home, "children": []},
-            {"label": "Guides", "href": null, "new_tab": false, "aria_current": false, "children": [
-                {"label": "Getting Started", "href": "/guides/start", "new_tab": false, "aria_current": false, "children": []}
-            ]},
-            {"label": "External", "href": "https://example.com", "new_tab": true, "aria_current": false, "children": []}
-        ],
-        "footer": [
-            {"label": "Colophon", "href": "/colophon", "new_tab": false, "aria_current": false, "children": []}
-        ]
-    });
-    serde_json::json!({
-        "page_title": "Sample",
-        "page_description": "A sample page.",
-        "canonical": "https://example.com/sample",
-        "site": {"title": "Sample Site", "tagline": "A tagline", "url": "https://example.com", "logo": null, "noindex": false},
-        "is_home": is_home,
-        "preview_status": null,
-        "nav": menus,
-        "features": {"search": true},
-        "title": "Sample Post",
-        "dateline": "January 1, 2026",
-        "kicker": "Notes",
-        "author": "A. Writer",
-        "author_initials": "AW",
-        "featured_image": null,
-        "terms": sample_terms(),
-        "meta": {
-            "title": "Sample Post", "description": "A sample page.", "type": "article",
-            "site_name": "Sample Site", "url": "https://example.com/sample",
-            "image": "https://example.com/media/00000000-0000-4000-8000-000000000000",
-            "twitter_card": "summary_large_image"
-        },
-        "body": "<p>Sample <strong>body</strong>.</p>",
-        "total": posts.as_array().map_or(0, Vec::len),
-        "posts": posts,
-        "widgets": sample_widgets()
-    })
-}
-
-/// Representative term chips: one from a hierarchical (category-like) taxonomy and one from a
-/// flat (tag-like) one, so a theme that shows the two kinds apart renders both branches.
-fn sample_terms() -> serde_json::Value {
-    serde_json::json!([
-        {"name": "Fiction", "href": "/category/fiction", "taxonomy": "category", "hierarchical": true},
-        {"name": "Space Opera", "href": "/tag/space-opera", "taxonomy": "tag", "hierarchical": false}
-    ])
-}
-
-/// A representative `widgets` map: a sidebar with a titled and an untitled widget, and a footer
-/// area, so a theme's `{% for w in widgets.<area> %}` loops are smoke-rendered at load.
-fn sample_widgets() -> serde_json::Value {
-    serde_json::json!({
-        "sidebar": [
-            {"id": 1, "kind": "recent_posts", "title": "Recent Posts",
-             "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"recent_posts\"><li><a href=\"/sample-post\">Sample Post</a></li></ul>"},
-            {"id": 2, "kind": "text", "title": "",
-             "html": "<div class=\"fp-widget-text\" data-fp-widget=\"text\"><p>Hello.</p></div>"}
-        ],
-        "footer": [
-            {"id": 3, "kind": "meta", "title": "Meta",
-             "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"meta\"><li><a href=\"/admin\">Log in</a></li></ul>"}
-        ]
-    })
-}
-
 /// Reject a theme whose templates read a `theme_settings.<key>` its `[settings]` does not
 /// declare: undeclared, it would render as nothing on every page, silently. Static, so only
 /// `theme_settings.<key>` written out in a template is seen.
 fn reject_undeclared_settings(
-    engine: &ferropress_theme::ThemeEngine,
-    declared: &ThemeSettings,
-) -> Result<(), String> {
-    for name in [
-        BASE_TEMPLATE,
-        SINGLE_TEMPLATE,
-        HOME_TEMPLATE,
-        PAGE_WIDE_TEMPLATE,
-        NOT_FOUND_TEMPLATE,
+    engine: &ThemeEngine,
+    sources: &ThemeSources,
+) -> Result<(), LoadError> {
+    for (name, source) in [
+        (BASE_TEMPLATE, Some(&sources.base)),
+        (SINGLE_TEMPLATE, Some(&sources.single)),
+        (HOME_TEMPLATE, Some(&sources.home)),
+        (PAGE_WIDE_TEMPLATE, Some(&sources.page_wide)),
+        (NOT_FOUND_TEMPLATE, sources.not_found.as_ref()),
     ] {
-        let Some(variables) = engine.referenced_variables(name) else {
+        let (Some(variables), Some(source)) = (engine.referenced_variables(name), source) else {
             continue;
         };
-        let missing = undeclared_references(&variables, declared);
-        if !missing.is_empty() {
-            return Err(format!(
-                "{name} reads theme_settings.{} but theme.toml's [settings] does not declare it",
-                missing.join(", theme_settings.")
-            ));
+        let missing = undeclared_references(&variables, &sources.settings);
+        if let Some(first) = missing.first() {
+            return Err(LoadError::new(
+                LoadStage::UndeclaredSettings,
+                Some(name),
+                format!(
+                    "{name} reads theme_settings.{} but theme.toml's [settings] does not declare it",
+                    missing.join(", theme_settings.")
+                ),
+            )
+            .at_line(first_line_of_name(source, &format!("theme_settings.{first}"))));
         }
     }
     Ok(())

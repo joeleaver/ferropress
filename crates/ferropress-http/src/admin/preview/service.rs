@@ -68,6 +68,6 @@ pub async fn render(
         // We already hold the object, so `render_preview` never reports it missing; a
         // `NotFound` here would be a render-layer surprise, so surface it as 404.
         Resolved::NotFound => Err(AdminError::NotFound),
-        Resolved::Error(e) => Err(AdminError::Internal(e)),
+        Resolved::Error(e) => Err(AdminError::Internal(e.into_core())),
     }
 }

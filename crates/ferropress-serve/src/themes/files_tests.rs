@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::files::ThemeFiles;
-use super::load::{not_found_sample_context, sample_context};
+use super::samples::{not_found_sample_context, sample_context};
 use super::*;
 
 /// A complete theme tree with id `id`: a manifest with a menu and a widget area, the four

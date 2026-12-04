@@ -7,7 +7,7 @@ use std::time::Duration;
 use ferropress_theme::{DEFAULT_FUEL, SandboxLimits, ThemeEngine};
 use serde_json::{Value, json};
 
-use super::load::sample_context;
+use super::samples::sample_context;
 use super::*;
 
 /// The `reading.posts_per_page` ceiling the settings form clamps to.
