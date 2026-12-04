@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · conflicts after a deploy (mockup)</title>
+<!--
+  Screen 5, conflicts after a deploy (theme-editing-surface.md 6.1; theme-editing.md 3.4 step 4).
+  The deploy of 4 December changed site.css and post-card.html, which live edits also changed.
+  Nothing live changes: r36 keeps serving. Someone brings the pending rebase into the draft, picks
+  Keep ours, Take theirs or Edit per conflicted file, checks the files the new files take back to
+  an older version, then validates and publishes. That publish sits on the new files and clears
+  the pending rebase.
+  P1 shows the two sides as diffs against the base, one under the other on narrow screens. The
+  three-pane view (base, theirs, live) is P2.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+</head>
+<body data-states="normal:Resolving,start:Not in draft yet,ready:Ready to publish,none:Nothing waiting,error:Error">
+
+<header class="adminnav"><div class="adminnav__bar">
+  <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
+  <nav class="adminnav__entries" aria-label="Admin">
+    <a class="adminnav__item" href="#">Posts</a><a class="adminnav__item" href="#">Pages</a>
+    <a class="adminnav__item is-active" href="themes.html" aria-current="page">Appearance</a><a class="adminnav__item" href="#">Settings</a>
+  </nav>
+</div></header>
+<header class="masthead"><div class="masthead__bar">
+  <span class="masthead__here"><a href="themes.html">Theme editor</a> / <b>Big and Bold</b> / Deploy of 4 December</span>
+  <span class="masthead__spacer"></span>
+  <a class="btn btn--quiet" href="editor.html?state=deploy">Edit</a>
+  <a class="btn btn--quiet" href="history.html?state=deploy">History</a>
+</div></header>
+
+<main class="wrap">
+  <div class="galley__head" data-state="normal start ready error">
+    <div>
+      <h1 class="galley__title">The deploy of 4 December is waiting</h1>
+      <p class="galley__sub">New files, tree <code>91d2…</code>, arrived 13:05. Two of them conflict with live edits. Revision 36 keeps serving until you publish.</p>
+    </div>
+  </div>
+
+  <ol class="steps" aria-label="Progress" data-state="normal">
+    <li class="is-done">Bring into the draft</li><li class="is-now">Resolve conflicts · 1 of 2</li><li>Check older versions</li><li>Validate and publish</li>
+  </ol>
+  <ol class="steps" aria-label="Progress" data-state="start" hidden>
+    <li class="is-now">Bring into the draft</li><li>Resolve conflicts</li><li>Check older versions</li><li>Validate and publish</li>
+  </ol>
+  <ol class="steps" aria-label="Progress" data-state="ready" hidden>
+    <li class="is-done">Bring into the draft</li><li class="is-done">Resolve conflicts</li><li class="is-done">Check older versions</li><li class="is-now">Validate and publish</li>
+  </ol>
+
+  <!-- Not yet in the draft: one action, rebase_theme. -->
+  <div class="panel" data-state="start" hidden>
+    <h2 class="panel__title">Bring the new files into the draft</h2>
+    <p>The new files are merged with Big and Bold's live edits, file by file. Files only one side changed are taken from that side. You'll then choose for each file both sides changed.</p>
+    <p class="small muted">Jane's open draft (3 files) comes along: its own changes are merged onto the result, and any file it also touches joins the list.</p>
+    <dl class="kv" style="margin-bottom:1rem">
+      <dt>Conflicts</dt><dd>assets/css/site.css, partials/post-card.html</dd>
+      <dt>Older version</dt><dd>partials/footer.html</dd>
+      <dt>Merge cleanly</dt><dd>3 files from the new files</dd>
+    </dl>
+    <button class="btn btn--primary" type="button" data-go="normal">Bring into the draft</button>
+  </div>
+
+  <!-- Resolving -->
+  <section data-state="normal ready">
+    <h2 class="panel__title">Both sides changed these</h2>
+    <div class="flist">
+      <div class="fitem fitem--done">
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>assets/css/site.css</span>
+          <span class="fitem__what"><span class="fitem__done">Kept ours</span> · the live edits from r33 and r36 stay; the new files' change to <code>.card</code> padding is dropped</span>
+          <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button">Change</button></div>
+        </div>
+      </div>
+
+      <div class="fitem" data-state="normal">
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>partials/post-card.html</span>
+          <span class="fitem__what">Live: r36 changed line 2. New files: changed lines 2 and 9.</span>
+          <div class="fitem__acts">
+            <div class="choice" role="group" aria-label="Resolve partials/post-card.html">
+              <button type="button" aria-pressed="false">Keep ours</button>
+              <button type="button" aria-pressed="false">Take theirs</button>
+              <a href="editor.html?state=deploy" style="display:inline-flex;align-items:center;padding:.38rem .8rem;font-size:.84rem;font-weight:600;text-decoration:none;color:var(--ink-2)">Edit</a>
+            </div>
+          </div>
+        </div>
+        <div class="fitem__body">
+          <div class="sides">
+            <div>
+              <h4>Ours: live edits</h4><p>files of 2 December → live r36</p>
+              <div class="diff"><div class="diff__body">
+                <div class="dl dl--hunk"><span>@@ -1,3 +1,3 @@</span></div>
+                <div class="dl dl--del"><b>2</b><b></b><i>−</i><span>&lt;article class="card"&gt;</span></div>
+                <div class="dl dl--add"><b></b><b>2</b><i>+</i><span>&lt;article class="card{% if post.featured %} card--featured{% endif %}"&gt;</span></div>
+                <div class="dl"><b>3</b><b>3</b><i></i><span>  {% if post.image %}</span></div>
+              </div></div>
+            </div>
+            <div>
+              <h4>Theirs: new files</h4><p>files of 2 December → files of 4 December</p>
+              <div class="diff"><div class="diff__body">
+                <div class="dl dl--hunk"><span>@@ -1,3 +1,3 @@</span></div>
+                <div class="dl dl--del"><b>2</b><b></b><i>−</i><span>&lt;article class="card"&gt;</span></div>
+                <div class="dl dl--add"><b></b><b>2</b><i>+</i><span>&lt;article class="card" data-fp-post="{{ post.id }}"&gt;</span></div>
+                <div class="dl dl--hunk"><span>@@ -8,3 +8,4 @@</span></div>
+                <div class="dl dl--add"><b></b><b>9</b><i>+</i><span>    &lt;span class="card__kicker"&gt;{{ post.kicker }}&lt;/span&gt;</span></div>
+              </div></div>
+            </div>
+          </div>
+          <p class="small muted" style="margin:0">Both changed line 2, so neither side is complete on its own. <b>Edit</b> opens the draft with the new files' version, so you can add the live change back by hand. <span class="phase">P2</span> three panes side by side. <span class="phase">P3</span> a proposed merge with conflict markers.</p>
+        </div>
+      </div>
+      <div class="fitem fitem--done" data-state="ready" hidden>
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>partials/post-card.html</span>
+          <span class="fitem__what"><span class="fitem__done">Edited</span> · jane combined both sides in the draft (lines 2 and 9)</span>
+          <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button">Change</button></div>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="panel__title" style="margin-top:2rem">The new files take these back to an older version</h2>
+    <p class="small muted" style="margin-top:-.4rem">Usually a revert in git, or an older image that booted late. The files can't say which, so check.</p>
+    <div class="flist">
+      <div class="fitem">
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--o">O</b>partials/footer.html</span>
+          <span class="fitem__what">Back to the version in the files of 28 November (the 2 December files changed it).</span>
+          <div class="fitem__acts">
+            <div class="choice" role="group" aria-label="Check partials/footer.html">
+              <button type="button" aria-pressed="false" data-state="normal">Take the older version</button>
+              <button type="button" aria-pressed="false" data-state="normal">Keep live</button>
+              <button type="button" aria-pressed="true" data-state="ready" hidden>Take the older version</button>
+              <button type="button" aria-pressed="false" data-state="ready" hidden>Keep live</button>
+            </div>
+            <button class="btn btn--quiet btn--sm" type="button">Show diff</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <details class="panel" style="margin-top:1.5rem;padding:.8rem 1.1rem">
+      <summary><b>Merge cleanly</b> <span class="muted small">· 3 files taken from the new files, nothing to do</span></summary>
+      <div style="margin-top:.6rem;display:grid;gap:.2rem">
+        <div class="fileline"><b class="fs fs--m">M</b>base.html</div>
+        <div class="fileline"><b class="fs fs--m">M</b>404.html</div>
+        <div class="fileline"><b class="fs fs--a">A</b>assets/js/share.js</div>
+      </div>
+    </details>
+
+    <div class="banner" data-state="normal" style="margin-top:1.5rem">
+      <div class="banner__body"><strong>1 conflict and 1 older version left.</strong><p>Publishing waits until each has a choice.</p></div>
+      <button class="btn btn--ghost btn--sm" type="button">Validate</button>
+      <button class="btn btn--primary btn--sm" type="button" disabled>Publish</button>
+    </div>
+    <div class="banner banner--ok" data-state="ready" hidden style="margin-top:1.5rem">
+      <div class="banner__body"><strong>Every file has a choice. Validated 14:52: no errors.</strong><p>Publishing makes revision 37 on the 4 December files, and the deploy stops waiting.</p></div>
+      <button class="btn btn--ghost btn--sm" type="button">Validate again</button>
+      <a class="btn btn--primary btn--sm" href="editor.html?state=publish">Publish…</a>
+    </div>
+  </section>
+
+  <div class="empty" data-state="none" hidden>
+    <h3>No deploy is waiting</h3>
+    <p>Big and Bold's live revision sits on the newest files (deployed 4 December). When a deploy changes a file that was also edited here, it waits on this page instead of going live.</p>
+    <a class="btn btn--ghost" href="history.html">See the history</a>
+  </div>
+
+  <div data-state="error" hidden>
+    <div class="errorbox" role="alert">
+      <strong>The new files couldn't be brought into the draft.</strong>
+      <p>Someone changed the draft at 14:49 (laptop agent, fpat_k3J9…), so this merge was made against an older draft. Bring the new files in again: it merges onto the draft as it is now.</p>
+      <button class="btn btn--ghost btn--sm" type="button">Bring into the draft again</button>
+    </div>
+  </div>
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>
