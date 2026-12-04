@@ -17,6 +17,7 @@ pub(crate) use crate::admin::tests::{boot, seed_taxonomy, seed_user};
 use crate::{AppState, router};
 
 mod appearance;
+mod comments;
 mod content;
 mod media_and_settings;
 mod posts;
