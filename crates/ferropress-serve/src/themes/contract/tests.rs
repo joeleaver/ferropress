@@ -24,13 +24,21 @@ fn minimal() -> ThemeUnderCheck {
 /// `from`), loaded through the registry: a theme that still loads and passes the boot probe,
 /// but breaks one contract rule.
 fn minimal_with(file: &str, from: &str, to: &str) -> ThemeUnderCheck {
+    minimal_with_edits(file, &[(from, to)])
+}
+
+/// [`minimal_with`], with several `(from, to)` replacements applied in order.
+fn minimal_with_edits(file: &str, edits: &[(&str, &str)]) -> ThemeUnderCheck {
     let tmp = tempfile::tempdir().expect("tempdir");
     let dest = tmp.path().join("minimal");
     copy_dir(&example_theme_dir(), &dest);
     let path = dest.join(file);
-    let source = std::fs::read_to_string(&path).unwrap();
-    assert!(source.contains(from), "{file} must contain {from:?}");
-    std::fs::write(&path, source.replace(from, to)).unwrap();
+    let mut source = std::fs::read_to_string(&path).unwrap();
+    for (from, to) in edits {
+        assert!(source.contains(from), "{file} must contain {from:?}");
+        source = source.replace(from, to);
+    }
+    std::fs::write(&path, source).unwrap();
     let registry = ThemeRegistry::load_dir(tmp.path());
     ThemeUnderCheck::from_registry(&registry, "minimal")
         .expect("the edited example theme must still load, so the contract check is what fails")
@@ -338,6 +346,18 @@ fn a_theme_broken_many_ways_reports_each_break_apart() {
             assert!(!a.same_place(b), "{a} and {b} share a comparison key");
         }
     }
+}
+
+/// An archive listing missing both pager hooks reports each hook on its own.
+#[test]
+fn an_archive_missing_both_pager_hooks_reports_each() {
+    let theme = minimal_with_edits(
+        "home.html",
+        &[(" data-fp-pager>", ">"), (" data-fp-next>", ">")],
+    );
+    let report = check_only(&theme, &[Check::ArchiveIdentity]);
+    let subjects: Vec<&str> = report.findings.iter().map(|f| f.subject.as_str()).collect();
+    assert_eq!(subjects, ["archive data-fp-pager", "archive data-fp-next"]);
 }
 
 #[test]
