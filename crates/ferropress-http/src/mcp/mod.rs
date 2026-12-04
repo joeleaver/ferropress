@@ -37,6 +37,7 @@ use crate::AppState;
 use crate::admin::{AdminError, api_tokens};
 use crate::route_paths::MCP_ENDPOINT;
 
+mod appearance;
 mod content;
 mod edit;
 mod media;
@@ -156,7 +157,8 @@ impl FerropressMcp {
             tool_router: Self::posts_router()
                 + Self::pages_router()
                 + Self::media_router()
-                + Self::site_router(),
+                + Self::site_router()
+                + Self::appearance_router(),
         }
     }
 }

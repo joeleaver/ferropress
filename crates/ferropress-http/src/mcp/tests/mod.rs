@@ -16,6 +16,7 @@ use ferropress_core::value::now_millis;
 pub(crate) use crate::admin::tests::{boot, seed_taxonomy, seed_user};
 use crate::{AppState, router};
 
+mod appearance;
 mod content;
 mod media_and_settings;
 mod posts;
