@@ -38,6 +38,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 mod budget;
+mod pool;
 pub mod sandbox;
 
 pub use sandbox::{DEFAULT_FUEL, SandboxLimits};
@@ -60,21 +61,27 @@ pub enum ThemeError {
     /// waiting; the worker thread was told to stop.
     #[error("rendering {template:?} did not finish within its {} ms time budget", limit.as_millis())]
     Timeout { template: String, limit: Duration },
-    /// The render's worker thread could not be started.
-    #[error("could not start a theme render worker: {0}")]
+    /// The render pool's threads could not be started.
+    #[error("could not start the theme render pool: {0}")]
     Worker(#[source] std::io::Error),
-    /// The render's worker thread panicked.
-    #[error("the render worker for {template:?} panicked")]
+    /// The render panicked (the pool thread survives it).
+    #[error("rendering {template:?} panicked")]
     WorkerPanicked { template: String },
+    /// The render pool's queue was full, so the render was refused without being queued.
+    #[error("rendering {template:?} was refused: the render queue is full ({capacity} waiting)")]
+    Overloaded { template: String, capacity: usize },
 }
 
 impl ThemeError {
-    /// Whether the render was refused for exceeding a sandbox budget (fuel, time or output
-    /// size) rather than failing on its own terms.
+    /// Whether the render was refused for exceeding a sandbox budget (fuel, time, output size,
+    /// or room in the render queue) rather than failing on its own terms.
     pub fn is_budget(&self) -> bool {
         matches!(
             self,
-            Self::OutOfFuel { .. } | Self::Timeout { .. } | Self::OutputTooLarge { .. }
+            Self::OutOfFuel { .. }
+                | Self::Timeout { .. }
+                | Self::OutputTooLarge { .. }
+                | Self::Overloaded { .. }
         )
     }
 }
@@ -163,8 +170,10 @@ impl ThemeEngine {
         self.env.get_template(name).is_ok()
     }
 
-    /// Render the named template with a serializable context, within the sandbox budget:
-    /// on a worker thread, with the fuel, time and output limits of [`SandboxLimits`].
+    /// Render the named template with a serializable context, within the sandbox budget, and
+    /// block the calling thread until it is done. For callers off the async request path (the
+    /// load-time smoke renders, the contract checks); request handlers use
+    /// [`render_async`](Self::render_async).
     ///
     /// The caller shapes the context (site settings, page fields, and the
     /// already-rendered block body from `ferropress-render`); the template frames
@@ -172,17 +181,42 @@ impl ThemeEngine {
     /// filter — everything else auto-escapes UNCONDITIONALLY (every template
     /// name, not just ones ending in `.html`; see [`sandbox`]).
     ///
-    /// Blocks the calling thread for at most [`SandboxLimits::render_timeout`] (plus the
+    /// The render runs on the render pool with the fuel, time and output limits of
+    /// [`SandboxLimits`]; this blocks for at most [`SandboxLimits::render_timeout`] (plus the
     /// context's serialization, which is the host's own data).
     pub fn render<C: Serialize>(&self, template: &str, ctx: &C) -> Result<String> {
-        // An unknown template fails here, on the caller, without starting a worker.
+        // An unknown template fails here, on the caller, without using the pool.
         self.env.get_template(template)?;
         let ctx = minijinja::Value::from_serialize(ctx);
-        budget::render_within_budget(&self.env, template, ctx, &self.limits)
+        budget::render_blocking(&self.env, template, ctx, &self.limits)
+    }
+
+    /// [`render`](Self::render) for async callers: the context is serialized now, the render
+    /// runs on the render pool, and the returned future awaits it until the deadline without
+    /// ever blocking a runtime thread. The future owns everything it needs (it borrows neither
+    /// the engine nor the context), and dropping it abandons the render.
+    ///
+    /// Must be awaited inside a Tokio runtime with its timer enabled.
+    pub fn render_async<C: Serialize>(
+        &self,
+        template: &str,
+        ctx: &C,
+    ) -> impl std::future::Future<Output = Result<String>> + Send + 'static {
+        let checked = self
+            .env
+            .get_template(template)
+            .map(|_| ())
+            .map_err(ThemeError::from);
+        let ctx = minijinja::Value::from_serialize(ctx);
+        let rendering =
+            checked.map(|()| budget::render_async(&self.env, template, ctx, &self.limits));
+        async move { rendering?.await }
     }
 }
 
 #[cfg(test)]
 mod budget_tests;
+#[cfg(test)]
+mod pool_tests;
 #[cfg(test)]
 mod tests;
