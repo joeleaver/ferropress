@@ -56,6 +56,20 @@ async fn an_administrator_creates_promotes_and_deletes_a_user_with_reassignment(
     let list = ok(&state, &admin, "list_users", json!({})).await;
     assert!(!list.to_string().contains("\"pw\""), "{list}");
 
+    // Nor does any other user tool take a password: it is refused, not ignored.
+    let (_, body) = rpc(
+        &state,
+        Some(&admin),
+        "tools/call",
+        json!({ "name": "update_user", "arguments": { "id": ed, "password": "secret-secret" } }),
+    )
+    .await;
+    assert!(
+        body.get("error").is_some() || body["result"]["isError"] == true,
+        "a password argument must be refused: {body}"
+    );
+    assert_eq!(listed(&state, &admin, "ed").await["password_set"], false);
+
     let changed = ok(
         &state,
         &admin,
@@ -185,8 +199,8 @@ async fn the_admin_guards_hold_over_mcp() {
         "invalid_input"
     );
 
-    // The last Administrator can't be demoted by another (now non-admin) caller
-    // either: a second Administrator demoting Jane works once, then not back.
+    // A demoted Administrator loses the Users tools at once: Kim demotes Jane, and
+    // Jane's token can no longer demote Kim back.
     let other = token_for(&store, "kim", "administrator").await;
     let kim = listed(&state, &admin, "kim").await["id"].as_u64().unwrap();
     ok(

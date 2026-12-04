@@ -28,13 +28,15 @@ use super::reply::{caller, reply};
 
 /// `update_profile` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct UpdateProfile {
     /// Your new display name: the byline shown on your posts and pages.
     pub display_name: String,
 }
 
-/// `create_user` arguments. Unknown fields are refused, so an agent that tries
-/// to pass a `password` is told no rather than having it silently dropped.
+/// `create_user` arguments. Every tool here refuses unknown fields, so an agent
+/// that tries to pass a `password` is told no rather than having it silently
+/// dropped (and then reporting a password set that wasn't).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateUser {
@@ -52,6 +54,7 @@ pub(super) struct CreateUser {
 
 /// `update_user` arguments: each field present is changed, an absent one is left.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct UpdateUserArgs {
     /// The user's id, from list_users.
     pub id: u64,
@@ -68,6 +71,7 @@ pub(super) struct UpdateUserArgs {
 
 /// `delete_user` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct DeleteUser {
     /// The user's id, from list_users.
     pub id: u64,
