@@ -18,9 +18,11 @@ use crate::admin::{AdminError, AuthedUser, reconcile_to_one};
 
 /// Reconcile the menu's item tree to the FULL desired forest in the body
 /// (`PUT /admin/api/menus/{id}/items`), returning the reconciled menu. See the
-/// [`menus`](crate::admin::menus) module docs for the reconcile contract. When the body
-/// carries a `rev` and the menu has changed since that revision, nothing is written and
-/// the save is a [`AdminError::Conflict`] on the `rev` field.
+/// [`menus`](crate::admin::menus) module docs for the reconcile contract. The body must
+/// carry the `rev` the forest was edited from (a 400 on the `rev` field otherwise): a
+/// whole-tree replace without it would silently delete whatever was added since the
+/// caller read the menu. When the menu has changed since that revision, nothing is
+/// written and the save is a [`AdminError::Conflict`] on the `rev` field.
 pub async fn save_items(
     state: &AppState,
     who: &AuthedUser,
@@ -28,6 +30,15 @@ pub async fn save_items(
     body: &SaveItemsRequest,
 ) -> Result<MenuDetail, AdminError> {
     who.require(Capability::ManageMenus)?;
+
+    let Some(expected) = body.rev else {
+        return Err(AdminError::BadRequest(
+            "send the menu's `rev` (from reading the menu) with its items, so a change made \
+             since you read it isn't overwritten"
+                .to_owned(),
+        )
+        .on_field("rev"));
+    };
 
     // Validate the whole forest in memory BEFORE any lock/write (all-or-nothing intent).
     validate_forest(&body.items)?;
@@ -44,15 +55,13 @@ pub async fn save_items(
 
     // The optimistic-concurrency check, under the same lock every tree change takes, so
     // nothing can change the menu between this comparison and the writes below.
-    if let Some(expected) = body.rev {
-        let current = menu_rev(&menu);
-        if expected != current {
-            return Err(AdminError::Conflict(format!(
-                "the menu changed since you read it (you sent rev {expected}, it is now at rev \
-                 {current}); read it again and reapply your change"
-            ))
-            .on_field("rev"));
-        }
+    let current = menu_rev(&menu);
+    if expected != current {
+        return Err(AdminError::Conflict(format!(
+            "the menu changed since you read it (you sent rev {expected}, it is now at rev \
+             {current}); read it again and reapply your change"
+        ))
+        .on_field("rev"));
     }
 
     reconcile_locked(state, &menu, &body.items).await

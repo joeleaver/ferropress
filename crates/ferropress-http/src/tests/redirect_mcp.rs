@@ -56,3 +56,26 @@ async fn a_redirect_written_over_mcp_serves_changes_and_stops() {
     .await;
     until_answers(&site, "/old-post", (StatusCode::NOT_FOUND, None)).await;
 }
+
+/// Issue #82 over MCP, live: a source with spaces, written escaped, answers the request a
+/// browser sends for it.
+#[tokio::test]
+async fn a_source_with_spaces_written_over_mcp_is_served() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let token = token_for(&site.store, "root", "administrator").await;
+    let made = ok(
+        &site.state,
+        &token,
+        "create_redirect",
+        json!({ "from_path": "/my%20old%20page", "to_path": "/new" }),
+    )
+    .await;
+    assert_eq!(made["from_path"], "/my%20old%20page");
+    until_answers(
+        &site,
+        "/my%20old%20page",
+        (StatusCode::MOVED_PERMANENTLY, Some("/new")),
+    )
+    .await;
+}

@@ -6,7 +6,7 @@ use web_sys::RequestCredentials;
 use gloo_net::http::Request;
 
 use super::encode_query;
-use super::{ApiError, NETWORK_ERROR, classify};
+use super::{ApiError, ErrorBody, NETWORK_ERROR, classify, rejection_from};
 
 // ── nav menus ────────────────────────────────────────────────────────────────────
 //
@@ -90,6 +90,10 @@ pub struct MenuDetail {
     /// WordPress's "Automatically add new top-level pages to this menu" flag.
     #[serde(default)]
     pub auto_add_pages: bool,
+    /// The menu's revision: the editor keeps the one it loaded (or last saved) and
+    /// sends it back with [`save_menu_items`], so a save over a change made since is
+    /// refused instead of silently dropping that change.
+    pub rev: i64,
     #[serde(default)]
     pub items: Vec<MenuItemNode>,
 }
@@ -154,17 +158,63 @@ pub struct LinkCandidates {
 
 #[derive(Serialize)]
 struct MenuNameBody<'a> {
-    name: &'a str,
+    /// Always present on a create; on an update, only when the name changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     slug: Option<&'a str>,
-    /// Present only on an update that toggles it (create always sends `None`).
+    /// Present only on an update that changes it (create always sends `None`).
     #[serde(skip_serializing_if = "Option::is_none")]
     auto_add_pages: Option<bool>,
 }
 
+/// What an editor save changes about a menu itself (`PUT /admin/api/menus/{id}`): each
+/// field is `Some` only when the person changed it, so a save never writes back the
+/// name, slug or auto-add flag it loaded over a change made elsewhere since (the
+/// server leaves an absent field as it is).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct MenuChanges {
+    pub name: Option<String>,
+    pub slug: Option<String>,
+    pub auto_add_pages: Option<bool>,
+}
+
+impl MenuChanges {
+    /// Whether there is nothing to send.
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none() && self.slug.is_none() && self.auto_add_pages.is_none()
+    }
+}
+
 #[derive(Serialize)]
 struct SaveItemsBody<'a> {
+    /// The [`MenuDetail::rev`] the forest was edited from.
+    rev: i64,
     items: &'a [MenuItemNode],
+}
+
+/// Why [`save_menu_items`] failed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SaveItemsError {
+    /// 401 — the session is no longer valid; the caller should re-authenticate.
+    Unauthorized,
+    /// 409 on `rev` — the menu changed since the editor read it. Nothing was written.
+    Stale,
+    /// Anything else, with the server's message (or a fallback).
+    Message(String),
+}
+
+/// Classify a failed items save from its HTTP `status` and parsed error body.
+fn items_failure(status: u16, body: Option<ErrorBody>) -> SaveItemsError {
+    if status == 401 {
+        return SaveItemsError::Unauthorized;
+    }
+    let rejection = rejection_from(status, body);
+    if status == 409 && rejection.field.as_deref() == Some("rev") {
+        SaveItemsError::Stale
+    } else {
+        SaveItemsError::Message(rejection.message)
+    }
 }
 
 #[derive(Serialize)]
@@ -207,7 +257,7 @@ pub async fn create_menu(name: &str, slug: Option<&str>) -> Result<MenuRef, ApiE
     let built = Request::post("/admin/api/menus")
         .credentials(RequestCredentials::SameOrigin)
         .json(&MenuNameBody {
-            name,
+            name: Some(name),
             slug,
             auto_add_pages: None,
         });
@@ -224,21 +274,13 @@ pub async fn create_menu(name: &str, slug: Option<&str>) -> Result<MenuRef, ApiE
         .map_err(|e| ApiError::Message(e.to_string()))
 }
 
-/// `PUT /admin/api/menus/{id}` — rename / re-slug a menu, and (when `auto_add_pages` is
-/// `Some`) set its "automatically add new top-level pages" flag.
-pub async fn update_menu(
-    id: u64,
-    name: &str,
-    slug: Option<&str>,
-    auto_add_pages: Option<bool>,
-) -> Result<MenuRef, ApiError> {
+/// `PUT /admin/api/menus/{id}` — rename / re-slug a menu and set its "automatically add
+/// new top-level pages" flag, sending only what `changes` changes. Answers the menu's
+/// identity as it now stands.
+pub async fn update_menu(id: u64, changes: &MenuChanges) -> Result<MenuRef, ApiError> {
     let built = Request::put(&format!("/admin/api/menus/{id}"))
         .credentials(RequestCredentials::SameOrigin)
-        .json(&MenuNameBody {
-            name,
-            slug,
-            auto_add_pages,
-        });
+        .json(&update_body(changes));
     let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
     let resp = req
         .send()
@@ -265,23 +307,39 @@ pub async fn delete_menu(id: u64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `PUT /admin/api/menus/{id}/items` — reconcile the whole item forest; returns the
-/// reconciled [`MenuDetail`] (authoritative: every new item carries its real id).
-pub async fn save_menu_items(id: u64, items: &[MenuItemNode]) -> Result<MenuDetail, ApiError> {
+/// The `PUT /admin/api/menus/{id}` body for `changes`.
+fn update_body(changes: &MenuChanges) -> MenuNameBody<'_> {
+    MenuNameBody {
+        name: changes.name.as_deref(),
+        slug: changes.slug.as_deref(),
+        auto_add_pages: changes.auto_add_pages,
+    }
+}
+
+/// `PUT /admin/api/menus/{id}/items` — reconcile the whole item forest, edited from the
+/// menu at revision `rev`; returns the reconciled [`MenuDetail`] (authoritative: every
+/// new item carries its real id, and `rev` is the new revision). A menu that changed
+/// since `rev` is [`SaveItemsError::Stale`], with nothing written.
+pub async fn save_menu_items(
+    id: u64,
+    rev: i64,
+    items: &[MenuItemNode],
+) -> Result<MenuDetail, SaveItemsError> {
     let built = Request::put(&format!("/admin/api/menus/{id}/items"))
         .credentials(RequestCredentials::SameOrigin)
-        .json(&SaveItemsBody { items });
-    let req = built.map_err(|e| ApiError::Message(e.to_string()))?;
+        .json(&SaveItemsBody { rev, items });
+    let req = built.map_err(|e| SaveItemsError::Message(e.to_string()))?;
     let resp = req
         .send()
         .await
-        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
+        .map_err(|_| SaveItemsError::Message(NETWORK_ERROR.to_owned()))?;
     if !resp.ok() {
-        return Err(classify(resp).await);
+        let status = resp.status();
+        return Err(items_failure(status, resp.json::<ErrorBody>().await.ok()));
     }
     resp.json::<MenuDetail>()
         .await
-        .map_err(|e| ApiError::Message(e.to_string()))
+        .map_err(|e| SaveItemsError::Message(e.to_string()))
 }
 
 /// `GET /admin/api/menus/locations` — theme locations + their current menu bindings.
@@ -334,4 +392,81 @@ pub async fn list_link_candidates(q: Option<&str>) -> Result<LinkCandidates, Api
     resp.json::<LinkCandidates>()
         .await
         .map_err(|e| ApiError::Message(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn error_body(json: &str) -> Option<ErrorBody> {
+        Some(serde_json::from_str(json).expect("a valid error body"))
+    }
+
+    #[test]
+    fn an_items_save_sends_the_rev_it_was_edited_from() {
+        let items = [MenuItemNode {
+            id: Some(3),
+            client_id: "3".to_owned(),
+            parent_client_id: None,
+            label: "Home".to_owned(),
+            target: LinkTarget::Custom {
+                url: "/".to_owned(),
+            },
+            new_tab: false,
+            resolved: None,
+        }];
+        let body = serde_json::to_value(SaveItemsBody {
+            rev: 7,
+            items: &items,
+        })
+        .unwrap();
+        assert_eq!(body["rev"], 7);
+        assert_eq!(body["items"][0]["id"], 3);
+    }
+
+    #[test]
+    fn a_menu_detail_carries_its_rev() {
+        let detail: MenuDetail = serde_json::from_str(r#"{"id":1,"rev":4,"items":[]}"#).unwrap();
+        assert_eq!(detail.rev, 4);
+    }
+
+    #[test]
+    fn a_409_on_rev_is_stale_and_other_failures_keep_their_message() {
+        assert_eq!(
+            items_failure(409, error_body(r#"{"error":"changed","field":"rev"}"#)),
+            SaveItemsError::Stale
+        );
+        // A 409 about something else, or a 400 naming `rev`, is not the stale case.
+        assert_eq!(
+            items_failure(409, error_body(r#"{"error":"taken","field":"slug"}"#)),
+            SaveItemsError::Message("taken".to_owned())
+        );
+        assert_eq!(
+            items_failure(400, error_body(r#"{"error":"send rev","field":"rev"}"#)),
+            SaveItemsError::Message("send rev".to_owned())
+        );
+        assert_eq!(items_failure(401, None), SaveItemsError::Unauthorized);
+    }
+
+    #[test]
+    fn an_update_sends_only_what_changed() {
+        let changes = MenuChanges {
+            auto_add_pages: Some(true),
+            ..MenuChanges::default()
+        };
+        assert_eq!(
+            serde_json::to_value(update_body(&changes)).unwrap(),
+            serde_json::json!({ "auto_add_pages": true })
+        );
+        let changes = MenuChanges {
+            name: Some("Main".to_owned()),
+            slug: Some("main".to_owned()),
+            auto_add_pages: None,
+        };
+        assert_eq!(
+            serde_json::to_value(update_body(&changes)).unwrap(),
+            serde_json::json!({ "name": "Main", "slug": "main" })
+        );
+        assert!(MenuChanges::default().is_empty());
+    }
 }

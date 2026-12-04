@@ -91,6 +91,9 @@ mod menus;
 /// Nav menus: the auto-add-new-pages hook (Increment 4, F3).
 mod menu_auto_add;
 
+/// Nav menus: the whole-tree save's required `rev` (missing → 400, stale → 409, nothing written).
+mod menu_rev;
+
 /// Taxonomy terms: CRUD + hierarchy, write gates, listing (counts, `q`, limit), stale-rev guard.
 mod terms;
 
@@ -121,6 +124,9 @@ mod widget_config;
 /// Redirect origins: content can't take an administrator's redirect's path, and still
 /// retires an automatic one.
 mod redirect_origin;
+/// Redirect paths: the one escaped form they are written in, through every write and read,
+/// and rows stored before it.
+mod redirect_paths;
 /// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
 /// automatic moved-page rows.
 mod redirects;

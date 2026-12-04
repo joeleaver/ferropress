@@ -29,7 +29,7 @@ async fn menu_crud_and_whole_tree_reconcile_roundtrip() {
         "PUT",
         &format!("/admin/api/menus/{menu_id}/items"),
         &cookie,
-        Some(serde_json::json!({ "items": [
+        Some(serde_json::json!({ "rev": 0, "items": [
             { "client_id": "c-sub", "parent_client_id": "c-reads", "label": "Sub",
               "target": { "kind": "custom", "url": "/reads/sub" }, "new_tab": true },
             { "client_id": "c-home", "label": "Home", "target": { "kind": "custom", "url": "/" } },
@@ -70,6 +70,8 @@ async fn menu_crud_and_whole_tree_reconcile_roundtrip() {
     );
     assert_eq!(sub["new_tab"], true);
     let reads_id = reads["id"].as_u64().unwrap();
+    let rev = body["rev"].as_i64().unwrap();
+    assert_eq!(rev, 1, "the first save moved the menu to rev 1");
 
     // Re-PUT dropping Sub, keeping the two top-level ids stable (update-in-place).
     let home_id = items.iter().find(|i| i["label"] == "Home").unwrap()["id"]
@@ -80,7 +82,7 @@ async fn menu_crud_and_whole_tree_reconcile_roundtrip() {
         "PUT",
         &format!("/admin/api/menus/{menu_id}/items"),
         &cookie,
-        Some(serde_json::json!({ "items": [
+        Some(serde_json::json!({ "rev": rev, "items": [
             { "id": home_id, "client_id": "h", "label": "Home", "target": { "kind": "custom", "url": "/" } },
             { "id": reads_id, "client_id": "r", "label": "Reads", "target": { "kind": "custom", "url": "/reads" } }
         ]})),
@@ -161,14 +163,14 @@ async fn menu_endpoints_guard_capability_and_reject_bad_input() {
 
     // A javascript: custom URL is rejected (400) and nothing is written.
     let (s, _b) = send(&state, "PUT", &format!("/admin/api/menus/{menu_id}/items"), &admin_cookie,
-        Some(serde_json::json!({ "items": [
+        Some(serde_json::json!({ "rev": 0, "items": [
             { "client_id": "x", "label": "X", "target": { "kind": "custom", "url": "javascript:alert(1)" } }
         ]}))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
     // An item id not belonging to this menu is rejected.
     let (s, _b) = send(&state, "PUT", &format!("/admin/api/menus/{menu_id}/items"), &admin_cookie,
-        Some(serde_json::json!({ "items": [
+        Some(serde_json::json!({ "rev": 0, "items": [
             { "id": 999999, "client_id": "z", "label": "Z", "target": { "kind": "custom", "url": "/z" } }
         ]}))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -360,7 +362,7 @@ async fn menu_item_resolved_sidecar_names_and_links_targets() {
         "PUT",
         &format!("/admin/api/menus/{menu_id}/items"),
         &cookie,
-        Some(serde_json::json!({ "items": [
+        Some(serde_json::json!({ "rev": 0, "items": [
             { "client_id": "p", "label": "", "target": { "kind": "post", "id": post_id.0 } },
             { "client_id": "g", "label": "", "target": { "kind": "page", "id": page_id } },
             { "client_id": "c", "label": "Elsewhere", "target": { "kind": "custom", "url": "/x" } },

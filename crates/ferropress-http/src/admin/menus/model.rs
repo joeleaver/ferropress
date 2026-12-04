@@ -114,10 +114,12 @@ pub struct UpdateMenuRequest {
 #[derive(Deserialize)]
 pub struct SaveItemsRequest {
     pub items: Vec<MenuItemNode>,
-    /// The [`MenuDetail::rev`] the forest was edited from. When present and the menu's
-    /// current revision differs, the save is refused with a 409 (nothing written), so a
-    /// change made in between (another editor's save, an auto-added page) isn't silently
-    /// dropped by this whole-tree replace. Absent: no check.
+    /// The [`MenuDetail::rev`] the forest was edited from. Required: absent, the save is
+    /// refused with a 400 on `rev`; when the menu's current revision differs, with a 409
+    /// (nothing written either way), so a change made in between (another editor's save,
+    /// an agent's added item, an auto-added page) isn't silently dropped by this
+    /// whole-tree replace. An `Option` on the wire only so a missing `rev` gets that
+    /// field-attributed 400 rather than a generic body-parse error.
     #[serde(default)]
     pub rev: Option<i64>,
 }
