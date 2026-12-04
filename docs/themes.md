@@ -183,7 +183,8 @@ fits on one page):
 ```
 
 The body is the same sanitized HTML as `body` in `single.html`. Core renders it once, when the
-listing page is built, and rebuilds every listing that shows a post when the post changes, so
+listing page is built, and rebuilds every listing that shows a post when the post changes (or when the settings of a
+plugin whose block it uses change), so
 rendering it costs nothing extra per request. Write it with `| safe`; escaped, it would show as
 markup text, and the contract checker fails a theme that does that.
 

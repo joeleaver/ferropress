@@ -1,5 +1,5 @@
 //! The external-theme contract for a listing row's full body (`posts[].body`): showing it is
-//! the theme's choice, but a theme that shows it must write it unescaped (`| safe`; core hands
+//! the theme's choice, but a theme that shows it as markup must write it unescaped (`| safe`; core hands
 //! it over already sanitized), or the reader sees markup as text. Structural only, like the
 //! rest of the checker: a distinctive probe body, nothing about the theme's own markup.
 
@@ -7,6 +7,9 @@ use super::external_theme::{contract_probe_base_ctx, external_theme_engines, pro
 
 const PROBE_TEXT: &str = "Contract-Probe-Body-b9q4m1";
 const PROBE_TAG: &str = r#"<em class="contract-probe-b9q4m1">"#;
+/// The start of [`PROBE_TAG`] as MiniJinja's HTML escaping writes it. Only escaped markup fails
+/// the check: a theme may still use the body as text (`striptags`, a teaser) or not at all.
+const PROBE_TAG_ESCAPED: &str = "&lt;em class=";
 
 /// A listing whose FIRST row carries the probe body: the row a theme that expands any rows
 /// expands. `archive` makes it a term archive's listing.
@@ -35,13 +38,11 @@ fn an_external_theme_that_shows_a_listing_body_writes_it_unescaped() {
                     &listing_with_probe_body(archive),
                 )
                 .unwrap_or_else(|e| panic!("{id}: home.html must render rows with bodies: {e}"));
-            if html.contains(PROBE_TEXT) {
-                assert!(
-                    html.contains(PROBE_TAG),
-                    "{id}: home.html shows a row's `post.body` escaped; write it with `| safe` \
-                     (core sanitizes it). archive = {archive}; was:\n{html}"
-                );
-            }
+            assert!(
+                !html.contains(PROBE_TAG_ESCAPED),
+                "{id}: home.html shows a row's `post.body` escaped; write it with `| safe` \
+                 (core sanitizes it). archive = {archive}; was:\n{html}"
+            );
         }
     }
 }
