@@ -74,7 +74,9 @@ jobs:
       # `wasm-bindgen@<version>` CLI pin below, must agree (bump them together).
       - run: cargo run --manifest-path xtask/Cargo.toml -- wasm-bindgen-version-lint
       # xtask is outside the workspace, so the --workspace jobs never format-check,
-      # lint or test it (its release packaging and tag guard included).
+      # lint or test it (its release packaging and tag guard included). Its tests
+      # include building a tiny crate twice the way `dist-repro-check` builds the
+      # archive, and proving that a leaked path fails the comparison.
       - run: cargo fmt --manifest-path xtask/Cargo.toml -- --check
       - run: cargo clippy --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path xtask/Cargo.toml
@@ -202,9 +204,16 @@ jobs:
   # (ferropress-editor-bridge) and its form renderer (ferropress-form-view) are
   # EXCLUDED from the host workspace: they are the admin wasm workspace,
   # `crates/Cargo.toml`, so the --workspace jobs above never touch them. Lint them
-  # for wasm32 and the host, and host-test them (the bridge's round-trip fidelity
-  # tests are the correctness gate for the seam, and only run here). The wasm
-  # bundle itself is built in `dist-repro` below.
+  # for wasm32 and the host, host-test them (the bridge's round-trip fidelity
+  # tests are the correctness gate for the seam, and only run here), then build the
+  # wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen` —
+  # one version repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all
+  # lockfiles and pins together.
+  #
+  # The release archive's reproducibility (`xtask dist-repro-check`, two cold
+  # release builds) is not checked here: it runs where a release is built
+  # (release.yml's `build`) and nightly on `main` (repro.yml). The xtask unit tests
+  # in `lints` cover its comparison and remapping on a tiny crate.
   admin-wasm:
     runs-on: ubuntu-latest
     steps:
@@ -223,36 +232,7 @@ jobs:
       - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/Cargo.toml --workspace
-
-  # The release archive must not depend on where it was built. `dist-repro-check`
-  # runs `dist` (the server binary, the islands and admin bundles, the reference
-  # plugins), then again in a copy of the checkout at another path, with another
-  # CARGO_HOME path and its own target dir, and fails unless the two archives are
-  # byte-identical. The second build is a cold one on purpose (see
-  # xtask/src/dist_repro.rs), so this is the slowest job; it runs beside the others.
-  # The wasm-bindgen CLI version MUST match the locked `wasm-bindgen` — one version
-  # repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all lockfiles and
-  # pins together.
-  dist-repro:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            crates
-            crates/ferropress-islands
-            plugins/callout
-            plugins/comment-mod
-            plugins/audit-log
-            plugins/wiki
-            plugins/backlink-index
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
-      - run: cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check
+      - run: cargo run --manifest-path xtask/Cargo.toml -- build-admin
