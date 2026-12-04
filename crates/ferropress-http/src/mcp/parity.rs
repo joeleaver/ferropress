@@ -106,23 +106,31 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/templates",
         Tools(&["list_page_templates"]),
     ),
-    e("GET", "/admin/api/menus", NotYet("mcp-menus")),
-    e("POST", "/admin/api/menus", NotYet("mcp-menus")),
-    e("GET", "/admin/api/menus/locations", NotYet("mcp-menus")),
+    e("GET", "/admin/api/menus", Tools(&["list_menus"])),
+    e("POST", "/admin/api/menus", Tools(&["create_menu"])),
+    e(
+        "GET",
+        "/admin/api/menus/locations",
+        Tools(&["list_menu_locations"]),
+    ),
     e(
         "PUT",
         "/admin/api/menus/locations/{location}",
-        NotYet("mcp-menus"),
+        Tools(&["assign_menu_location"]),
     ),
     e(
         "GET",
         "/admin/api/menus/link-candidates",
-        NotYet("mcp-menus"),
+        Tools(&["list_menu_link_candidates"]),
     ),
-    e("GET", "/admin/api/menus/{id}", NotYet("mcp-menus")),
-    e("PUT", "/admin/api/menus/{id}", NotYet("mcp-menus")),
-    e("DELETE", "/admin/api/menus/{id}", NotYet("mcp-menus")),
-    e("PUT", "/admin/api/menus/{id}/items", NotYet("mcp-menus")),
+    e("GET", "/admin/api/menus/{id}", Tools(&["get_menu"])),
+    e("PUT", "/admin/api/menus/{id}", Tools(&["update_menu"])),
+    e("DELETE", "/admin/api/menus/{id}", Tools(&["delete_menu"])),
+    e(
+        "PUT",
+        "/admin/api/menus/{id}/items",
+        Tools(&["replace_menu_items", "add_menu_item"]),
+    ),
     e("GET", "/admin/api/redirects", Tools(&["list_redirects"])),
     e("POST", "/admin/api/redirects", Tools(&["create_redirect"])),
     e(
@@ -208,6 +216,34 @@ pub const ADMIN_PARITY: &[Entry] = &[
         Tools(&["update_theme_settings"]),
     ),
 ];
+
+/// The admin areas MCP doesn't cover yet: each [`Coverage::NotYet`] unit's name without
+/// its `mcp-` prefix, once each, in table order.
+pub fn not_yet_areas(table: &[Entry]) -> Vec<&'static str> {
+    let mut areas: Vec<&'static str> = Vec::new();
+    for entry in table {
+        if let NotYet(unit) = entry.mcp {
+            let area = unit.strip_prefix("mcp-").unwrap_or(unit);
+            if !areas.contains(&area) {
+                areas.push(area);
+            }
+        }
+    }
+    areas
+}
+
+/// The sentence the server's instructions carry so an agent knows up front what it
+/// can't do here yet, built from `table`'s [`Coverage::NotYet`] rows so it can't go
+/// stale. `None` once every admin area is covered.
+pub fn not_yet_sentence(table: &[Entry]) -> Option<String> {
+    let areas = not_yet_areas(table);
+    (!areas.is_empty()).then(|| {
+        format!(
+            "Not available over MCP yet (a person must do these in the admin): {}.",
+            areas.join(", ")
+        )
+    })
+}
 
 #[cfg(test)]
 mod tests;
