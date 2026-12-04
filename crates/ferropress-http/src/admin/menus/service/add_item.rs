@@ -27,9 +27,9 @@ use crate::fields::str_field;
 const NEW_CLIENT_ID: &str = "new";
 
 /// Add one item to menu `id` (see [`AddItemRequest`] for where it goes), answering the new
-/// item's id and the menu after the change. The target must exist (a page or post of any
-/// status — it shows in the public nav once published — or a live term); a missing one
-/// is refused rather than added as a dead item.
+/// item's id and the menu after the change. The target must exist (a page or post in any
+/// status but trashed — it shows in the public nav once published — or a term); a
+/// missing or trashed one is refused rather than added as a dead item.
 pub async fn add_item(
     state: &AppState,
     who: &AuthedUser,
