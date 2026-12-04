@@ -112,13 +112,37 @@ async fn an_agent_manages_the_sidebar_and_the_site_shows_it() {
         .await,
         "conflict"
     );
+    let board = ok(&site.state, &token, "list_widgets", json!({})).await;
+    let kept = board["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == a)
+        .unwrap();
+    assert_eq!(
+        (&kept["config"]["content"], &kept["rev"]),
+        (&json!("alpha-body"), &json!(1)),
+        "a refused update writes nothing"
+    );
 
-    // Park one in `_inactive`: kept, but off the site.
+    // An id listed twice is refused.
+    assert_eq!(
+        refused(
+            &site.state,
+            &token,
+            "reorder_widgets",
+            json!({ "areas": { "sidebar": [a], "_inactive": [a, b] } }),
+        )
+        .await,
+        "invalid_input"
+    );
+
+    // Park one in `_inactive`, listing both areas: kept, but off the site.
     ok(
         &site.state,
         &token,
         "reorder_widgets",
-        json!({ "areas": { "_inactive": [b] } }),
+        json!({ "areas": { "sidebar": [a], "_inactive": [b] } }),
     )
     .await;
     front_until(&site, "the parked widget gone", |body| {

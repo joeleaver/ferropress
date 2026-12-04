@@ -48,7 +48,8 @@ pub(super) struct UpdateWidget {
     #[serde(default)]
     pub title: Option<String>,
     /// Settings to change, `key -> value`, per the kind's `schema`. Keys you leave out
-    /// keep their current values. Left out entirely: settings unchanged.
+    /// keep their current values. Left out entirely: settings unchanged. To return a
+    /// setting to its default, send the field's `default` from the schema.
     #[serde(default)]
     pub config: Option<Map<String, Value>>,
 }
@@ -65,7 +66,7 @@ pub(super) struct ReorderWidgets {
 #[tool_router(router = widgets_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "List the site's widgets and what can go where. Answers `areas` (each `key`, `label`; `declared: true` means the active theme shows it on the site, `system: true` is the \"_inactive\" parking area that is never shown, any other is a stranded area no theme shows), `widgets` (each `id`, `area`, `widget_order` within the area, `kind`, `title`, `config`, and `rev` for update_widget), `kinds` (each `id`, `label`, `description` and the `schema` of its config fields), and `refs` (the menus and media config values can point at).",
+        description = "List the site's widgets and what can go where. Answers `areas` (each `key`, `label`; `declared: true` means the active theme shows it on the site, `system: true` is the \"_inactive\" parking area that is never shown, any other is a stranded area no theme shows), `widgets` (each `id`, `area`, `widget_order` within the area, `kind`, `title`, `config`, and `rev` for update_widget), `kinds` (each `id`, `label`, `description` and the `schema` of its config fields), and `refs`: `entity_options` lists, per entity (e.g. \"menu\"), the objects a config field of type entity-ref can name (use the option's id as the value), and `media` describes the media items image fields now point at, keyed by media id (upload images with upload_media; a media field's value is the media id).",
         annotations(read_only_hint = true)
     )]
     async fn list_widgets(

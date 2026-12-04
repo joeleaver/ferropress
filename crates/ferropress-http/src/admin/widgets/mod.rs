@@ -11,10 +11,11 @@
 //!
 //! The write contract is deliberately SPLIT (the T7 design ruling), not a
 //! whole-area reconcile PUT like menus' whole-tree save:
-//!   * per-widget lifecycle — [`service::create`] / [`service::update`] / [`service::delete`] — each acts on
-//!     exactly one widget; [`service::update`] carries a terms-style `expected_rev`
-//!     (mirrors the terms module's optimistic-concurrency token) and touches `title`+
-//!     `config` ONLY, never `area`/`widget_order`.
+//!   * per-widget lifecycle — [`service::create`] / [`service::update`] /
+//!     [`service::delete`] — each acts on exactly one widget; [`service::update`]
+//!     carries a terms-style `expected_rev` (mirrors the terms module's
+//!     optimistic-concurrency token) and touches `title`+`config` ONLY, never
+//!     `area`/`widget_order`.
 //!   * ONE whole-board ordering endpoint — [`service::reorder`] — reassigns `area` +
 //!     `widget_order` for LISTED EXISTING ids only; it can never create or
 //!     delete a widget.
