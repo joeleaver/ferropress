@@ -30,6 +30,7 @@ use ferropress_render::CustomBlockRenderer;
 use ferropress_theme::{DEFAULT_MAX_OUTPUT_BYTES, ThemeEngine};
 use serde_json::{Map, Value as JsonValue};
 
+use super::assets::ASSETS_DIR;
 use super::contract::{self, Check, CheckResult, Status, ThemeUnderCheck};
 use super::files::{MANIFEST, ThemeFiles};
 use super::load::{LoadError, LoadStage, Loaded, line_at, load_theme_detailed};
@@ -132,6 +133,26 @@ struct OfflineResult {
     css_warnings: Vec<Issue>,
 }
 
+/// Whether step 1's `known` issue already explains the loader's file-stage refusal `loaded`:
+/// an error on the same file, or — when the loader refused the asset set as a whole (it names
+/// `assets`) — any step 1 error on the assets, since step 1 checks each rule the asset set
+/// enforces (paths, per-file size, count, total size).
+fn covers(known: &Issue, loaded: &Issue) -> bool {
+    if known.severity != Severity::Error {
+        return false;
+    }
+    if loaded.path.as_deref() == Some(ASSETS_DIR) {
+        known.check.starts_with("asset-")
+            || known
+                .path
+                .as_deref()
+                .and_then(|p| p.strip_prefix(ASSETS_DIR))
+                .is_some_and(|rest| rest.starts_with('/'))
+    } else {
+        known.path.is_some() && known.path == loaded.path
+    }
+}
+
 fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> OfflineResult {
     let GateInput {
         theme_id,
@@ -151,14 +172,9 @@ fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> Off
             let issue = load_issue(&error);
             let failed_issue = if failed == Step::Limits {
                 // Step 1 scans for most of what the loader's file stage refuses; when it has
-                // already flagged the same file, that issue says why. Otherwise keep the
-                // loader's, so the author sees every reason in one run.
-                let already_said = limits.iter().any(|known| {
-                    known.severity == Severity::Error
-                        && known.path.is_some()
-                        && known.path == issue.path
-                });
-                if !already_said {
+                // already said why, don't say it twice. Otherwise keep the loader's issue, so
+                // the author sees every reason in one run.
+                if !limits.iter().any(|known| covers(known, &issue)) {
                     limits.push(issue);
                 }
                 None

@@ -513,6 +513,31 @@ async fn the_gate_changes_nothing_shared() {
     assert_eq!(site.counting.writes.load(Ordering::SeqCst), 0);
 }
 
+/// A file problem both step 1 and the loader see is reported once: an oversized asset (the
+/// loader refuses the whole asset set) and a template that isn't UTF-8 (the same file).
+#[tokio::test]
+async fn a_file_problem_is_reported_once() {
+    let site = seeded_site().await;
+    let big = crate::themes::assets::MAX_ASSET_BYTES as usize + 1;
+    let mut draft = example_tree();
+    draft.insert("assets/huge.png".to_owned(), vec![0; big]);
+    let report = run(&site, "minimal", example_tree(), draft).await;
+    let limits = report.step(Step::Limits);
+    assert_eq!(limits.status, StepStatus::Fail);
+    assert_eq!(limits.issues.len(), 1, "{:#?}", limits.issues);
+    assert_eq!(limits.issues[0].check, "asset-size");
+    assert_eq!(report.step(Step::Manifest).status, StepStatus::Skipped);
+
+    let mut draft = example_tree();
+    draft.insert("single.html".to_owned(), b"<p>ok</p>\n<p>\xff</p>".to_vec());
+    let report = run(&site, "minimal", example_tree(), draft).await;
+    let limits = report.step(Step::Limits);
+    assert_eq!(limits.issues.len(), 1, "{:#?}", limits.issues);
+    assert_eq!(limits.issues[0].check, "text-encoding");
+    assert_eq!(limits.issues[0].path.as_deref(), Some("single.html"));
+    assert_eq!(limits.issues[0].line, Some(2));
+}
+
 /// A draft may not rename its theme; the error points at the `id` line.
 #[tokio::test]
 async fn a_changed_theme_id_is_refused_at_its_line() {
