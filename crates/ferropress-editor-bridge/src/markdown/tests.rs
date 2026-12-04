@@ -460,3 +460,16 @@ fn blocks_read_back_after_the_last_one_are_reported() {
         "{got:?}"
     );
 }
+
+/// Floats serde_json can't read back exactly without `float_roundtrip`.
+#[test]
+fn plugin_data_floats_round_trip_exactly() {
+    round_trip(vec![block(
+        BlockKind::Custom {
+            plugin: "chart".to_owned(),
+            name: "points".to_owned(),
+            data: json!([1.5e-300, 1.0715660391465826e-75, 0.1, 1e300, 5e-324]),
+        },
+        Vec::new(),
+    )]);
+}

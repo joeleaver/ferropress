@@ -234,6 +234,8 @@ mod tests {
             "[1,]",
             "\"open",
             "tru",
+            "\"\\ud800\"",
+            "\"\\q\"",
         ] {
             assert_eq!(canonical(bad), None, "{bad}");
         }

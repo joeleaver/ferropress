@@ -36,7 +36,10 @@ markdown = ["rinch-editor-core/markdown"]
 [dependencies]
 ferropress-core = { workspace = true }
 rinch-editor-core = { workspace = true }
-serde_json = { workspace = true }
+# `float_roundtrip`: a float in an embed's or plugin block's JSON reads back as the
+# value its digits name, so the fence the bridge writes reads back as the same
+# block (without it serde_json may land one step off, e.g. on `1.5e-300`).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 # Block uids for content built on the save path (the editor's DocNode carries none).
 # On wasm the `js` feature routes getrandom to the browser crypto API; on the host

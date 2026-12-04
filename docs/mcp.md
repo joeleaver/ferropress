@@ -55,7 +55,7 @@ paragraph or quote. Embeds and plugin blocks appear as fenced JSON, `` ```fp:emb
 `` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
 fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
 "data": …}` (any spacing or key order; any other key is refused, since the block has no place for
-it).
+it, and so is a number spelled other than as a read writes it, `1e2` for `100.0`).
 
 Every read returns the body twice: as Markdown and as Ferropress's block-tree JSON. When the
 Markdown can't say everything exactly (leading spaces, an empty paragraph, a mark the editor
