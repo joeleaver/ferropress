@@ -1,0 +1,274 @@
+//! The sample render contexts a theme is smoke-rendered with: the boot probe of the loader
+//! ([`super::load`]), the theme-editing validation gate's smoke renders (step 4), and the
+//! contract checks' not-found probe all read them from here, so every caller validates the
+//! same shapes.
+
+use crate::templates::{HOME_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
+
+/// One production page shape a theme is smoke-rendered in: the template, a short stable label
+/// naming the shape (for an error message or a gate report), and its context.
+pub(crate) struct SmokeShape {
+    pub(crate) template: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) ctx: serde_json::Value,
+}
+
+/// Every production shape a real request can hit, in the order the loader renders them:
+/// single and page-wide (only ever framed with `is_home = false`; the front page is the sole
+/// `is_home = true`), the home galley populated and empty, and the term-archive branches
+/// (populated, paginated, empty). The optional `404.html` has its own context,
+/// [`not_found_sample_context`].
+pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
+    let empty = serde_json::json!([]);
+    let one_post = serde_json::json!([{
+        "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
+        "body": "<p>Sample <strong>body</strong>.</p>",
+        "dateline": "January 1, 2026", "author": "A. Writer",
+        "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000"
+    }]);
+    let single_ctx = sample_context(false, empty.clone());
+    // A multi-page home galley (`pager: Some`) — the home twin of the archive-paged shape
+    // below; `home_empty` deliberately stays pager-less (an empty galley never paginates).
+    let mut home_full = sample_context(true, one_post.clone());
+    if let Some(obj) = home_full.as_object_mut() {
+        obj.insert(
+            "pager".to_owned(),
+            serde_json::json!({
+                "older": "/page/2",
+                "newer": null,
+                "page": 1,
+                "total_pages": 2
+            }),
+        );
+    }
+    let home_empty = sample_context(true, empty.clone());
+    // A term-archive listing (`archive: Some`) is a DISTINCT branch of the same HOME_TEMPLATE
+    // (the eyebrow swaps for the heading) — exercised here so a theme whose archive markup is
+    // structurally broken (bad `{% if %}`/`{% endif %}` nesting) is caught at load, not on a
+    // live category/tag page. This shape's `total` (3) fits on one page, so `pager` is
+    // deliberately left unset here — the PAGINATED archive shape below is what exercises
+    // `pager: Some`.
+    // F10 (review finding C13): `compose_archive` NEVER produces `is_home: true` — an archive
+    // is never the front page (see `HomeCtx`'s own doc comment) — so every archive probe shape
+    // below is built with `is_home = false` from the start (not `sample_context(true, ..)`
+    // patched afterward), so it propagates correctly into the sample nav's OWN `aria_current`
+    // too, not just the top-level field. Before this fix, all three archive shapes carried a
+    // (archive: Some, is_home: true) combination production can never emit, while the converse
+    // (archive: Some, is_home: false) it ALWAYS emits was never probed at all — any
+    // render-time-only fault gated on `is_home` being false inside the archive branch was
+    // invisible to this "registered ⇒ renderable" smoke test.
+    let mut home_archive = sample_context(false, one_post.clone());
+    if let Some(obj) = home_archive.as_object_mut() {
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("Fiction — Sample Site"),
+        );
+        obj.insert(
+            "archive".to_owned(),
+            serde_json::json!({
+                "name": "Fiction",
+                "description": "Stories that could have happened, but didn't.",
+                "total": 3
+            }),
+        );
+    }
+    // A term archive that SPANS MULTIPLE PAGES (`pager: Some`) — until now NO probe shape ever
+    // set `pager` at all, so the whole `{% if pager %}` block (the older/newer links + the D3
+    // endless-scroll hooks `data-fp-pager`/`data-fp-next`, which share this exact markup on
+    // both home and an archive) was never exercised at theme load; a theme with a broken pager
+    // block would pass registration and only blow up on a live paginated request. Page 1 shape:
+    // an "older" link, no "newer" (mirrors `build_pager`'s real output for page 1 of N>1).
+    let mut home_archive_paged = sample_context(false, one_post); // F10, see home_archive above
+    if let Some(obj) = home_archive_paged.as_object_mut() {
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("Fiction — Sample Site"),
+        );
+        obj.insert(
+            "archive".to_owned(),
+            serde_json::json!({
+                "name": "Fiction",
+                "description": "Stories that could have happened, but didn't.",
+                "total": 30
+            }),
+        );
+        obj.insert(
+            "pager".to_owned(),
+            serde_json::json!({
+                "older": "/category/fiction/page/2",
+                "newer": null,
+                "page": 1,
+                "total_pages": 3
+            }),
+        );
+    }
+    // An EMPTY term archive — `archive: Some` but zero rows and no pager (a category/tag with
+    // zero, or only unpublished, posts). Exercises the archive-specific empty-state copy (the
+    // twin of `home_empty`'s site-wide empty state), which is a DIFFERENT branch than the
+    // plain `is_home` empty shape above (`{% if archive %}...{% else %}...{% endif %}` inside
+    // the empty-state paragraph itself).
+    let mut archive_empty = sample_context(false, empty); // F10, see home_archive above
+    if let Some(obj) = archive_empty.as_object_mut() {
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("Fiction — Sample Site"),
+        );
+        obj.insert(
+            "archive".to_owned(),
+            serde_json::json!({
+                "name": "Fiction",
+                "description": null,
+                "total": 0
+            }),
+        );
+    }
+    vec![
+        SmokeShape {
+            template: SINGLE_TEMPLATE,
+            label: "single",
+            ctx: single_ctx.clone(),
+        },
+        SmokeShape {
+            template: PAGE_WIDE_TEMPLATE,
+            label: "page-wide",
+            ctx: single_ctx,
+        },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "home",
+            ctx: home_full,
+        },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "home, empty",
+            ctx: home_empty,
+        },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "archive",
+            ctx: home_archive,
+        },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "archive, paged",
+            ctx: home_archive_paged,
+        },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "archive, empty",
+            ctx: archive_empty,
+        },
+    ]
+}
+
+/// The probe context for `404.html`: the shared chrome fields of [`sample_context`] with the
+/// not-found fields `render_not_found` sets (`title`, the requested `path`, `noindex`). Shared
+/// with the external-theme contract check so both validate the same shape.
+pub(crate) fn not_found_sample_context() -> serde_json::Value {
+    let mut ctx = sample_context(false, serde_json::json!([]));
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("Page not found — Sample Site"),
+        );
+        obj.insert("title".to_owned(), serde_json::json!("Page not found"));
+        obj.insert("path".to_owned(), serde_json::json!("/no-such-page"));
+        obj.insert("canonical".to_owned(), serde_json::Value::Null);
+        obj.insert("page_description".to_owned(), serde_json::Value::Null);
+        if let Some(site) = obj.get_mut("site").and_then(|s| s.as_object_mut()) {
+            site.insert("noindex".to_owned(), serde_json::json!(true));
+        }
+    }
+    ctx
+}
+
+/// Whether `ctx` pairs `archive`/`is_home` a way production can actually emit (F10 / review
+/// finding C13): `compose_archive` always sets `is_home: false` — an archive is never the
+/// front page — so `archive: Some` alongside `is_home: true` is a combination no real render
+/// ever produces. `false` for that ONE illegal pairing; `true` for every other combination
+/// (including a context with no `archive` key at all, treated as `None`). A free function (not
+/// inlined into the probe loop) so it is independently unit-testable — see
+/// [`super::tests::archive_and_is_home_pairing_rejects_only_the_impossible_combination`].
+pub(crate) fn archive_and_is_home_pairing_is_valid(ctx: &serde_json::Value) -> bool {
+    let has_archive = ctx.get("archive").is_some_and(|a| !a.is_null());
+    let is_home = ctx.get("is_home") == Some(&serde_json::json!(true));
+    !(has_archive && is_home)
+}
+
+/// A representative render context covering the full shared contract (see `content.rs`), used to
+/// smoke-render a candidate theme at load. `is_home` + `posts` are varied by the caller so every
+/// branch a real request hits is exercised; all other fields are present so a well-formed theme
+/// renders cleanly (MiniJinja is lenient on undefined, so the check flags structural errors — bad
+/// `extends`/`include`/block/syntax — not missing optional data).
+pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_json::Value {
+    // A representative nav map covering every shape the theme's `nav.*` loops must render: a
+    // current top-level link, an external new-tab link, and an unresolvable PARENT (href:null)
+    // that survives as a label-only entry keeping a resolvable child — plus a footer location.
+    // So a theme whose masthead/footer loops are structurally broken (bad macro/extends/include)
+    // is caught at load, not on a live page (the `registered ⇒ renderable` invariant now covers nav).
+    let menus = serde_json::json!({
+        "primary": [
+            {"label": "Home", "href": "/", "new_tab": false, "aria_current": is_home, "children": []},
+            {"label": "Guides", "href": null, "new_tab": false, "aria_current": false, "children": [
+                {"label": "Getting Started", "href": "/guides/start", "new_tab": false, "aria_current": false, "children": []}
+            ]},
+            {"label": "External", "href": "https://example.com", "new_tab": true, "aria_current": false, "children": []}
+        ],
+        "footer": [
+            {"label": "Colophon", "href": "/colophon", "new_tab": false, "aria_current": false, "children": []}
+        ]
+    });
+    serde_json::json!({
+        "page_title": "Sample",
+        "page_description": "A sample page.",
+        "canonical": "https://example.com/sample",
+        "site": {"title": "Sample Site", "tagline": "A tagline", "url": "https://example.com", "logo": null, "noindex": false},
+        "is_home": is_home,
+        "preview_status": null,
+        "nav": menus,
+        "features": {"search": true},
+        "title": "Sample Post",
+        "dateline": "January 1, 2026",
+        "kicker": "Notes",
+        "author": "A. Writer",
+        "author_initials": "AW",
+        "featured_image": null,
+        "terms": sample_terms(),
+        "meta": {
+            "title": "Sample Post", "description": "A sample page.", "type": "article",
+            "site_name": "Sample Site", "url": "https://example.com/sample",
+            "image": "https://example.com/media/00000000-0000-4000-8000-000000000000",
+            "twitter_card": "summary_large_image"
+        },
+        "body": "<p>Sample <strong>body</strong>.</p>",
+        "total": posts.as_array().map_or(0, Vec::len),
+        "posts": posts,
+        "widgets": sample_widgets()
+    })
+}
+
+/// Representative term chips: one from a hierarchical (category-like) taxonomy and one from a
+/// flat (tag-like) one, so a theme that shows the two kinds apart renders both branches.
+fn sample_terms() -> serde_json::Value {
+    serde_json::json!([
+        {"name": "Fiction", "href": "/category/fiction", "taxonomy": "category", "hierarchical": true},
+        {"name": "Space Opera", "href": "/tag/space-opera", "taxonomy": "tag", "hierarchical": false}
+    ])
+}
+
+/// A representative `widgets` map: a sidebar with a titled and an untitled widget, and a footer
+/// area, so a theme's `{% for w in widgets.<area> %}` loops are smoke-rendered at load.
+fn sample_widgets() -> serde_json::Value {
+    serde_json::json!({
+        "sidebar": [
+            {"id": 1, "kind": "recent_posts", "title": "Recent Posts",
+             "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"recent_posts\"><li><a href=\"/sample-post\">Sample Post</a></li></ul>"},
+            {"id": 2, "kind": "text", "title": "",
+             "html": "<div class=\"fp-widget-text\" data-fp-widget=\"text\"><p>Hello.</p></div>"}
+        ],
+        "footer": [
+            {"id": 3, "kind": "meta", "title": "Meta",
+             "html": "<ul class=\"fp-widget-list\" data-fp-widget=\"meta\"><li><a href=\"/admin\">Log in</a></li></ul>"}
+        ]
+    })
+}
