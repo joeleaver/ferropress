@@ -8,9 +8,11 @@ use crate::value::ObjectId;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Redirect {
     pub id: Option<ObjectId>,
-    /// The old path, unique + indexed for lookup (e.g. `"/old-post"`).
+    /// The old path, unique + indexed for lookup (e.g. `"/old-post"`), in the escaped form
+    /// (see [`crate::redirects`]).
     pub from_path: String,
-    /// The destination path or URL.
+    /// The destination: a local path in the escaped form, with any `?query#fragment`, or an
+    /// `http(s)` URL.
     pub to_path: String,
     /// HTTP status (301 permanent / 302 temporary).
     pub status_code: u32,
@@ -18,4 +20,7 @@ pub struct Redirect {
     /// API; `false` when it was recorded because content moved. A stored row without
     /// the field reads as `false`.
     pub manual: bool,
+    /// `true` when both paths are in the escaped form; a row from before that form lacks it
+    /// and holds the decoded paths (see [`crate::redirects::StoredPaths`]).
+    pub escaped_paths: bool,
 }
