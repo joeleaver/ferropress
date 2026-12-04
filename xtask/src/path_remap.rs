@@ -60,7 +60,7 @@ const CHECKOUT: &str = "/checkout";
 const TARGET_DIR: &str = "/cargo-target";
 
 /// Environment overrides for one cargo invocation, on top of this process's
-/// environment. `admin-repro-check` uses them to build somewhere else; every other
+/// environment. `dist-repro-check` uses them to build somewhere else; every other
 /// build passes none.
 #[derive(Default, Clone)]
 pub struct CargoEnv {

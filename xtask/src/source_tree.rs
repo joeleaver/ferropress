@@ -1,6 +1,6 @@
 //! Copying the checkout's source tree to another path, for the checks that build or
-//! resolve it from somewhere else: the admin reproducibility check
-//! ([`crate::wasm_repro`]) and the nested-workspace guard test.
+//! resolve it from somewhere else: the release reproducibility check
+//! ([`crate::dist_repro`]) and the nested-workspace guard test.
 
 use std::path::Path;
 use std::process::Command;

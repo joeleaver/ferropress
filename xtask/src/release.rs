@@ -136,46 +136,73 @@ pub fn dist(args: &[String]) -> Result<()> {
         _ => bail!("usage: dist [--out DIR]"),
     };
     let root = repo_root()?;
-    let meta = workspace_metadata()?;
-    let version = server_version(&meta)?;
-    let target_dir = meta.target_directory.clone();
+    let out = match out {
+        Some(out) => out,
+        None => workspace_metadata()?.target_directory.join("dist"),
+    };
+    let archive = build_dist(&root, &CargoEnv::default(), &archive_epoch(&root)?, &out)?;
+    println!("dist: OK -> {}", archive.display());
+    print!("{}", std::fs::read_to_string(out.join("SHA256SUMS"))?);
+    Ok(())
+}
 
-    wasm_build::build_islands()?;
-    wasm_build::build_admin()?;
-    wasm_build::build_plugins()?;
+/// Build everything the archive holds from the checkout at `root`, with `env`'s
+/// overrides on every cargo invocation, and package it into `out` with file times
+/// `epoch`. Returns the archive's path. `dist` builds the repo with no overrides;
+/// [`crate::dist_repro`] also builds a copy of it elsewhere.
+pub fn build_dist(root: &Path, env: &CargoEnv, epoch: &str, out: &Path) -> Result<PathBuf> {
+    let meta = cargo_meta::read_with(&root.join("Cargo.toml"), env)?;
+    let version = server_version(&meta)?;
+
+    let islands = wasm_build::build_bundle(root, &wasm_build::ISLANDS, env)?;
+    let admin = wasm_build::build_bundle(root, &wasm_build::ADMIN, env)?;
+    let plugins = wasm_build::build_plugins_in(root, env)?;
 
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut command = Command::new(&cargo);
-    path_remap::apply(&mut command, &CargoEnv::default(), &root, &meta)?;
+    path_remap::apply(&mut command, env, root, &meta)?;
     let status = command
         .args(["build", "--release", "--locked", "-p", SERVER_PACKAGE])
-        .current_dir(&root)
+        .current_dir(root)
         .status()
         .context("failed to run `cargo build` for the server")?;
     if !status.success() {
         bail!("{SERVER_PACKAGE} release build failed");
     }
 
-    let out = out.unwrap_or_else(|| target_dir.join("dist"));
-    let server = target_dir.join("release").join(SERVER_PACKAGE);
-    package(&root, &version, &server, &out)
+    let built = Built {
+        server: meta.target_directory.join("release").join(SERVER_PACKAGE),
+        bundles: [
+            ("islands", islands, &wasm_build::ISLANDS),
+            ("admin", admin, &wasm_build::ADMIN),
+        ],
+        plugins,
+    };
+    package(root, &version, &built, epoch, out)
 }
 
-/// Stage the archive dir, pack it reproducibly, and write its checksums.
-fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> {
+/// Where the builds put what the archive holds.
+struct Built {
+    /// The release server binary.
+    server: PathBuf,
+    /// Each wasm-bindgen bundle: its dir in the archive, its `dist/`, and the bundle.
+    bundles: [(&'static str, PathBuf, &'static wasm_build::Bundle); 2],
+    /// `plugins/dist/`, one dir per reference plugin.
+    plugins: PathBuf,
+}
+
+/// Stage the archive dir, pack it reproducibly, and write its checksums. Returns
+/// the archive's path.
+fn package(root: &Path, version: &str, built: &Built, epoch: &str, out: &Path) -> Result<PathBuf> {
     let name = format!("ferropress-{version}-{TARGET}");
     clear_output_dir(out)?;
     let stage = out.join(".stage");
     let top = stage.join(&name);
     std::fs::create_dir_all(&top).with_context(|| format!("creating {}", top.display()))?;
 
-    copy_file(server, &top.join(SERVER_PACKAGE))?;
-    let bundles = [
-        ("islands", wasm_build::islands_dist()?, "ferropress_islands"),
-        ("admin", wasm_build::admin_dist()?, "ferropress_admin"),
-    ];
-    for (dir, src, stem) in &bundles {
-        for file in [format!("{stem}.js"), format!("{stem}_bg.wasm")] {
+    copy_file(&built.server, &top.join(SERVER_PACKAGE))?;
+    for (dir, src, bundle) in &built.bundles {
+        for file in bundle.files() {
             if !src.join(&file).is_file() {
                 bail!(
                     "{} has no {file}: the {dir} bundle was not built",
@@ -185,12 +212,11 @@ fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> 
         }
         copy_tree(src, &top.join(dir))?;
     }
-    let plugins = wasm_build::plugins_dist()?;
-    copy_tree(&plugins, &top.join("plugins"))?;
+    copy_tree(&built.plugins, &top.join("plugins"))?;
     if std::fs::read_dir(top.join("plugins"))?.next().is_none() {
         bail!(
             "{} is empty: no reference plugin was built",
-            plugins.display()
+            built.plugins.display()
         );
     }
     for license in LICENSE_FILES {
@@ -203,18 +229,14 @@ fn package(root: &Path, version: &str, server: &Path, out: &Path) -> Result<()> 
     .context("writing the archive README")?;
 
     let archive = format!("{name}.tar.gz");
-    let epoch = archive_epoch(root)?;
-    pack(&stage, &name, &out.join(format!("{name}.tar")), &epoch)?;
+    pack(&stage, &name, &out.join(format!("{name}.tar")), epoch)?;
     std::fs::remove_dir_all(&stage).context("removing the staging dir")?;
 
     let sum = sha256sum(out, &[&archive])?;
     std::fs::write(out.join(format!("{archive}.sha256")), &sum)?;
     // Every asset of the release; today that is the one archive.
     std::fs::write(out.join("SHA256SUMS"), &sum)?;
-
-    println!("dist: OK -> {}", out.join(&archive).display());
-    print!("{sum}");
-    Ok(())
+    Ok(out.join(archive))
 }
 
 /// Whether `name` is a file `dist` writes into its output dir (an archive, its
@@ -257,7 +279,7 @@ fn clear_output_dir(out: &Path) -> Result<()> {
 
 /// The archive's file mtime: `SOURCE_DATE_EPOCH` when set, else the commit time
 /// of `HEAD`.
-fn archive_epoch(root: &Path) -> Result<String> {
+pub fn archive_epoch(root: &Path) -> Result<String> {
     if let Ok(epoch) = std::env::var("SOURCE_DATE_EPOCH") {
         return Ok(epoch);
     }

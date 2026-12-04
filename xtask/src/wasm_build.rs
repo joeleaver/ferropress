@@ -29,7 +29,7 @@ pub struct Bundle {
     out_name: &'static str,
 }
 
-const ISLANDS: Bundle = Bundle {
+pub const ISLANDS: Bundle = Bundle {
     crate_dir: "crates/ferropress-islands",
     out_name: "ferropress_islands",
 };
@@ -39,22 +39,18 @@ pub const ADMIN: Bundle = Bundle {
     out_name: "ferropress_admin",
 };
 
-/// The islands bundle's output dir (served at `/_fp/islands`).
-pub fn islands_dist() -> Result<PathBuf> {
-    Ok(repo_root()?.join(ISLANDS.crate_dir).join("dist"))
+impl Bundle {
+    /// The files wasm-bindgen emits into the bundle's `dist/`.
+    pub fn files(&self) -> [String; 2] {
+        [
+            format!("{}.js", self.out_name),
+            format!("{}_bg.wasm", self.out_name),
+        ]
+    }
 }
 
-/// The admin bundle's output dir (served at `/_fp/admin`).
-pub fn admin_dist() -> Result<PathBuf> {
-    Ok(repo_root()?.join(ADMIN.crate_dir).join("dist"))
-}
-
-/// The reference plugins' output dir (loaded via `--plugins-dir`).
-pub fn plugins_dist() -> Result<PathBuf> {
-    Ok(repo_root()?.join("plugins/dist"))
-}
-
-/// Build the public-site wasm islands bundle into `crates/ferropress-islands/dist/`.
+/// Build the public-site wasm islands bundle into `crates/ferropress-islands/dist/`
+/// (served at `/_fp/islands`).
 pub fn build_islands() -> Result<()> {
     build_bundle(&repo_root()?, &ISLANDS, &CargoEnv::default()).map(drop)
 }
@@ -66,11 +62,17 @@ pub fn build_admin() -> Result<()> {
     build_bundle(&repo_root()?, &ADMIN, &CargoEnv::default()).map(drop)
 }
 
+/// Build the reference plugins into `plugins/dist/` (loaded via `--plugins-dir`).
+pub fn build_plugins() -> Result<()> {
+    build_plugins_in(&repo_root()?, &CargoEnv::default()).map(drop)
+}
+
 /// Compile `bundle`'s `cdylib` in the checkout at `root` for
 /// `wasm32-unknown-unknown` (release, `--locked`), then run `wasm-bindgen --target
 /// web` to emit the JS + `_bg.wasm` into its `dist/`, which is returned. `root` is
 /// the repo root, except for the reproducibility check, which also builds a copy of
-/// the checkout made elsewhere, with `env` moving `CARGO_HOME` and the target dir.
+/// the checkout made elsewhere, with `env` moving `CARGO_HOME` and the target dir
+/// (see [`crate::dist_repro`]).
 ///
 /// The `wasm-bindgen` CLI must match the crate's locked `wasm-bindgen` exactly; a
 /// mismatch produces a clear error from the tool. The repo-wide version is
@@ -103,21 +105,22 @@ pub fn build_bundle(root: &Path, bundle: &Bundle, env: &CargoEnv) -> Result<Path
     Ok(dist)
 }
 
-/// Build every reference plugin under `plugins/` to `wasm32-unknown-unknown`
-/// (release) and assemble its loadable bundle — `plugin.toml` + the produced wasm
-/// — into `plugins/dist/<name>/`, which the server loads via `--plugins-dir`.
+/// Build every reference plugin under `root`'s `plugins/` to
+/// `wasm32-unknown-unknown` (release) with `env`'s overrides, and assemble its
+/// loadable bundle — `plugin.toml` + the produced wasm — into
+/// `plugins/dist/<name>/`, which the server loads via `--plugins-dir`. Returns that
+/// `plugins/dist/`.
 ///
 /// A plugin dir qualifies if it has BOTH a `Cargo.toml` and a `plugin.toml`
 /// (the `dist` dir itself is skipped). Extism loads raw wasm, so there is no
 /// wasm-bindgen step. Plugins are built in name order, so output is stable.
-pub fn build_plugins() -> Result<()> {
-    let root = repo_root()?;
+pub fn build_plugins_in(root: &Path, env: &CargoEnv) -> Result<PathBuf> {
     let plugins_dir = root.join("plugins");
-    let dist = plugins_dist()?;
+    let dist = plugins_dir.join("dist");
 
     if !plugins_dir.is_dir() {
         println!("build-plugins: no plugins/ dir; nothing to build");
-        return Ok(());
+        return Ok(dist);
     }
 
     let mut dirs = Vec::new();
@@ -143,10 +146,10 @@ pub fn build_plugins() -> Result<()> {
 
         // 1. Compile to wasm32 (release).
         let wasm = cargo_build_wasm(
-            &root,
+            root,
             &dir.join("Cargo.toml"),
             &format!("plugin {name}"),
-            &CargoEnv::default(),
+            env,
         )?;
 
         // 2. Assemble plugins/dist/<name>/{plugin.toml, <wasm>}.
@@ -166,7 +169,7 @@ pub fn build_plugins() -> Result<()> {
         dirs.len(),
         dist.display()
     );
-    Ok(())
+    Ok(dist)
 }
 
 /// `cargo build --release --locked --target wasm32-unknown-unknown` for one

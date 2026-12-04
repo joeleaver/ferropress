@@ -1,15 +1,18 @@
-//! `admin-repro-check`: the admin SPA bundle must be byte-identical for one commit
-//! wherever it is built, as the release archive that carries it must be.
+//! `dist-repro-check`: the release archive must be byte-identical for one commit
+//! wherever it is built.
 //!
-//! It builds the bundle in this checkout, as `build-admin` and `dist` do, then
-//! again in a copy of the checkout at another path (of another length), and fails
-//! unless the two `dist/` dirs hold the same files with the same bytes. The second
-//! build also differs in everything else that has leaked a path into the output:
+//! It runs `dist` in this checkout, then again in a copy of the checkout at another
+//! path (of another length), and fails unless the two archives are byte-identical.
+//! That covers everything the archive holds: the server binary, the islands and
+//! admin bundles, and the reference plugins. When they differ, it unpacks both and
+//! names each file that differs. The second build also differs in everything else
+//! that has leaked a path into the output:
 //!
 //! * its `CARGO_HOME` is another path: a symlink to the real one, so nothing is
 //!   downloaded again, but the registry and git sources rustc compiles sit under a
 //!   path that differs. Their paths reach every panic location; [`path_remap`]
-//!   keeps them out.
+//!   keeps them out. So must any path a dependency bakes in itself, with
+//!   `env!("CARGO_MANIFEST_DIR")` say, which no flag remaps.
 //! * its target and build dirs are its own, fresh ones, so build-script output
 //!   (`OUT_DIR`) sits elsewhere too, and nothing compiled by the first build is
 //!   reused. Sharing them would not save the compile (the remapping flags name the
@@ -20,31 +23,41 @@
 //! * it runs no `RUSTC_WRAPPER`: a compiler cache that normalizes paths could hand
 //!   it the first build's output, and the check would compare a file with itself.
 //!
+//! Both builds take the archive's file times from this checkout's `HEAD` (or
+//! `SOURCE_DATE_EPOCH`), as the copy is not a git repository.
+//!
 //! The other path the check guards against: cargo hashes a local path package into
 //! the `-C metadata` of everything that links it, by its path RELATIVE to the
 //! workspace root when the package sits inside that root, and by its ABSOLUTE path
 //! when it does not. The hash reaches symbol names, and through them the wasm's
-//! function order. So a path dependency outside the admin workspace's root
-//! (`crates/Cargo.toml`) makes the bundle depend on the checkout's location.
+//! function order. So a path dependency outside its workspace's root (the admin
+//! workspace's is `crates/Cargo.toml`) makes the output depend on the checkout's
+//! location.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
 use crate::path_remap::{self, CargoEnv};
-use crate::{repo_root, source_tree, wasm_build};
+use crate::{release, repo_root, source_tree};
 
-/// Build the admin bundle here and in a copy elsewhere; fail if they differ.
-pub fn admin_repro_check() -> Result<()> {
+/// Run `dist` here and in a copy elsewhere; fail if the archives differ.
+pub fn dist_repro_check() -> Result<()> {
     let root = repo_root()?;
-    let bundle = &wasm_build::ADMIN;
-    let here = wasm_build::build_bundle(&root, bundle, &CargoEnv::default())?;
-
+    let epoch = release::archive_epoch(&root)?;
     let tmp = tempfile::Builder::new()
-        .prefix("ferropress-admin-repro-")
+        .prefix("ferropress-dist-repro-")
         .tempdir()
         .context("creating a temp dir for the second checkout")?;
+    let here = release::build_dist(
+        &root,
+        &CargoEnv::default(),
+        &epoch,
+        &tmp.path().join("dist-here"),
+    )?;
+
     let mut copy = tmp.path().join("second-checkout");
     // Another length as well as another path, so a path that ends up inside the
     // output also shifts what follows it.
@@ -53,29 +66,62 @@ pub fn admin_repro_check() -> Result<()> {
     }
     source_tree::copy_checkout(&root, &copy)?;
     let elsewhere = elsewhere(tmp.path())?;
-    let there = wasm_build::build_bundle(&copy, bundle, &elsewhere)?;
+    let there = release::build_dist(&copy, &elsewhere, &epoch, &tmp.path().join("dist-there"))?;
 
-    let differences = compare(&read_dir_files(&here)?, &read_dir_files(&there)?);
-    if !differences.is_empty() {
+    let (a, b) = (read(&here)?, read(&there)?);
+    if a != b {
+        let differences = compare(
+            &unpacked_files(&here, &tmp.path().join("unpacked-here"))?,
+            &unpacked_files(&there, &tmp.path().join("unpacked-there"))?,
+        );
         bail!(
-            "the {} bundle depends on where it is built: built at {} and at {} (with \
-             another CARGO_HOME and target dir), it differs in:\n  {}\n\
+            "the release archive depends on where it is built: built at {} and at {} \
+             (with another CARGO_HOME and target dir), it differs in:\n  {}\n\
              Look for a build input that carries an absolute path: a local path \
-             dependency outside its workspace's root (see crates/Cargo.toml), or a \
-             path that xtask/src/path_remap.rs does not remap.",
-            bundle.crate_dir,
+             dependency outside its workspace's root (see crates/Cargo.toml), a path \
+             that xtask/src/path_remap.rs does not remap, or a dependency that bakes \
+             one in itself (`env!(\"CARGO_MANIFEST_DIR\")`).",
             root.display(),
             copy.display(),
-            differences.join("\n  ")
+            if differences.is_empty() {
+                "the archive only (its files are identical)".to_owned()
+            } else {
+                differences.join("\n  ")
+            }
         );
     }
     println!(
-        "admin-repro-check: OK, {} is byte-identical built at {} and at {}",
-        bundle.crate_dir,
+        "dist-repro-check: OK, the release archive is byte-identical built at {} and at {}",
         root.display(),
         copy.display()
     );
+    print!(
+        "{}",
+        std::fs::read_to_string(here.with_file_name("SHA256SUMS"))?
+    );
     Ok(())
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).with_context(|| format!("reading {}", path.display()))
+}
+
+/// Unpack `archive` into `dir` and read every file in it.
+fn unpacked_files(archive: &Path, dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let status = Command::new("tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dir)
+        .status()
+        .context("failed to run `tar`")?;
+    if !status.success() {
+        bail!("unpacking {} failed", archive.display());
+    }
+    let mut files = BTreeMap::new();
+    read_tree(dir, dir, &mut files)?;
+    Ok(files)
 }
 
 /// The environment of the second build: another `CARGO_HOME` path, its own target
@@ -112,23 +158,22 @@ fn symlink_dir(target: &Path, link: &Path) -> Result<()> {
         .with_context(|| format!("linking {} to {}", link.display(), target.display()))
 }
 
-/// The regular files directly in `dir` (a wasm-bindgen `dist/` is flat), by name.
-fn read_dir_files(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
-    let mut files = BTreeMap::new();
+/// Every regular file under `dir`, by its path relative to `base`.
+fn read_tree(base: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
     for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !entry.file_type()?.is_file() {
-            bail!(
-                "{} holds {name}, which is not a regular file",
-                dir.display()
-            );
+        let path: PathBuf = entry.path();
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            read_tree(base, &path, files)?;
+        } else if kind.is_file() {
+            let name = path.strip_prefix(base)?.to_string_lossy().into_owned();
+            files.insert(name, read(&path)?);
+        } else {
+            bail!("{} is not a regular file or dir", path.display());
         }
-        let bytes = std::fs::read(entry.path())
-            .with_context(|| format!("reading {}", entry.path().display()))?;
-        files.insert(name, bytes);
     }
-    Ok(files)
+    Ok(())
 }
 
 /// One line per file that is missing from either side or differs in its bytes.
@@ -140,6 +185,11 @@ fn compare(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec<u8>>) -> Vec<
     for name in names {
         match (a.get(name), b.get(name)) {
             (Some(x), Some(y)) if x == y => {}
+            (Some(x), Some(y)) if x.len() == y.len() => differences.push(format!(
+                "{name}: {} of its {} bytes differ",
+                x.iter().zip(y).filter(|(a, b)| a != b).count(),
+                x.len()
+            )),
             (Some(x), Some(y)) => differences.push(format!(
                 "{name}: {} bytes here, {} bytes in the copy",
                 x.len(),
@@ -183,11 +233,11 @@ mod tests {
                 "new: only in the copy".to_string(),
             ]
         );
-        // Same length, other bytes: still a difference.
-        let flipped = files(&[("a.js", b"sj")]);
+        // Same length, other bytes: still a difference, with how many differ.
+        let flipped = files(&[("a.js", b"sjx")]);
         assert_eq!(
-            compare(&files(&[("a.js", b"js")]), &flipped),
-            vec!["a.js: 2 bytes here, 2 bytes in the copy".to_string()]
+            compare(&files(&[("a.js", b"jsx")]), &flipped),
+            vec!["a.js: 2 of its 3 bytes differ".to_string()]
         );
     }
 }
