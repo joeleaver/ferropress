@@ -41,7 +41,7 @@ async fn get_post_reads_back_markdown_and_the_block_tree() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state) = boot(dir.path());
     let token = token_for(&store, "ann", "author").await;
-    let markdown = "Some _emphasis_ and `code`.\n\n> A quote.\n";
+    let markdown = "Some *emphasis* and `code`.\n\n> A quote.";
     let id = ok(
         &state,
         &token,
@@ -95,7 +95,7 @@ async fn update_post_changes_only_what_it_is_given() {
     assert_eq!(post["title"], "After");
     assert_eq!(post["slug"], "kept-slug");
     assert_eq!(post["status"], "draft");
-    assert_eq!(post["content"]["markdown"], "Body stays.\n");
+    assert_eq!(post["content"]["markdown"], "Body stays.");
 
     ok(
         &state,
@@ -106,7 +106,7 @@ async fn update_post_changes_only_what_it_is_given() {
     .await;
     let post = ok(&state, &token, "get_post", json!({ "id": id })).await;
     assert_eq!(post["title"], "After");
-    assert_eq!(post["content"]["markdown"], "New body.\n");
+    assert_eq!(post["content"]["markdown"], "New body.");
 }
 
 #[tokio::test]
@@ -118,14 +118,35 @@ async fn bad_input_is_a_tool_error_naming_the_field() {
         &state,
         &token,
         "create_post",
-        json!({ "title": "T", "markdown": "| a | b |\n|---|---|\n| 1 | 2 |\n" }),
+        json!({ "title": "T", "markdown": "Fine.\n\n<div>raw</div>\n" }),
     )
     .await;
     assert!(is_error);
     assert_eq!(answer["error"], "invalid_input");
     assert_eq!(answer["field"], "markdown");
     assert!(
-        answer["message"].as_str().unwrap().contains("line"),
+        answer["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("line 3: HTML block"),
+        "{answer}"
+    );
+
+    // Valid Markdown a post can't hold is refused too, naming the block.
+    let (is_error, answer) = call(
+        &state,
+        &token,
+        "create_post",
+        json!({ "title": "T", "markdown": "| a | b |\n|---|---|\n| 1 | 2 |\n" }),
+    )
+    .await;
+    assert!(is_error);
+    assert_eq!(answer["field"], "markdown");
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("block 1: a table"),
         "{answer}"
     );
 

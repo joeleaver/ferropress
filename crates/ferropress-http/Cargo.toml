@@ -41,8 +41,10 @@ time = { workspace = true }
 uuid = { workspace = true }
 # MCP at `/mcp`: the tools call the same admin services the HTTP API does.
 rmcp = { workspace = true }
-# MCP content is Markdown in and out, converted to and from the stored block tree.
-ferropress-markdown = { workspace = true }
+# MCP content is Markdown in and out, in the admin editor's own dialect: the bridge
+# the editor uses (BlockTree ⇄ rinch DocNode) plus rinch-editor-core's Markdown I/O.
+# This brings `rinch-editor-core` (pure Rust, no GUI or DOM) into the server.
+ferropress-editor-bridge = { workspace = true, features = ["markdown"] }
 # MCP media upload takes the file as base64 (JSON has no bytes).
 base64 = { workspace = true }
 # Request/response + error logging (causes logged, never leaked to the client).

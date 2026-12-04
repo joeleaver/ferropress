@@ -286,9 +286,16 @@ attachments*); attachments in §5.8.
 
 ### 3.2 Markdown → block tree
 
-A new crate **`ferropress-markdown`** (pulldown-cmark, CommonMark with the GFM table, strikethrough
-and autolink extensions that §5.3 permits) converts Markdown into `BlockTree`. It is generic: the
-MCP "create post from Markdown" tool and imports reuse it.
+> **Update (2026-12-03):** the separate `ferropress-markdown` crate this section planned was
+> built for MCP and then dropped. MCP now reads and writes Markdown through
+> `ferropress-editor-bridge`'s `markdown` feature (rinch-editor-core's Markdown I/O, the admin
+> editor's own dialect), which is **strict**: it refuses raw HTML, tables and the rest rather than
+> keep them as text. OFSCP ingestion must follow §5.3 (raw HTML as literal text, attachments,
+> remote images) below, so this unit decides whether that is a lenient mode on the same reader or
+> its own pass; the mentions of `ferropress-markdown` in this document mean that converter.
+
+A Markdown converter (CommonMark with the GFM table, strikethrough and autolink extensions that
+§5.3 permits) converts Markdown into `BlockTree`. It is generic: the MCP tools and imports share it.
 
 - **Raw HTML** (blocks and inline) becomes **literal text**: §5.3 says renderers **MUST NOT**
   interpret it.

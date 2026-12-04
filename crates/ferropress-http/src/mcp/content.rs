@@ -1,7 +1,9 @@
 //! Content in and out of MCP: Markdown for agents, with Ferropress's block-tree JSON
 //! alongside for what Markdown can't express. The conversion is
-//! [`ferropress_markdown`]; the stored form is always the block tree, exactly as the
-//! admin editor writes it.
+//! [`ferropress_editor_bridge::markdown`]: the block tree goes through the same seam
+//! as the admin editor (block tree ⇄ editor document) and rinch-editor-core's
+//! Markdown I/O, so there is one dialect for the editor and for agents. The stored
+//! form is always the block tree, exactly as the admin editor writes it.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
@@ -15,15 +17,19 @@ use crate::admin::AdminError;
 /// tool's arguments.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub(super) struct ContentInput {
-    /// The body as Markdown (CommonMark plus ~~strikethrough~~). Headings, paragraphs,
-    /// emphasis, links, inline and fenced code, quotes, nested lists, and images that
-    /// are uploaded Media (`![alt](/media/<uuid>)`, alone in their paragraph).
-    /// Anything Markdown can't map (tables, HTML, footnotes) is refused with the line.
+    /// The body as Markdown: CommonMark plus ~~strikethrough~~, `<u>underline</u>`,
+    /// and `\` at the end of a line for a line break. Headings, paragraphs, emphasis,
+    /// links, inline and fenced code, one-paragraph quotes, nested lists, images that
+    /// are uploaded Media (`![alt](/media/<uuid>)`, alone in their paragraph), and
+    /// embeds and plugin blocks as the fenced JSON a read gives (```` ```fp:embed ````,
+    /// ```` ```fp:custom ````). What a post can't hold is refused, never dropped:
+    /// HTML, footnotes and unsafe links with their line; tables, rules, task lists,
+    /// and other formatting with the block they are in.
     #[serde(default)]
     pub markdown: Option<String>,
     /// The body as Ferropress block-tree JSON (`{"schema_version":1,"blocks":[…]}`),
-    /// for content Markdown can't say (embeds, plugin blocks). Read one back from any
-    /// get_* tool to see the shape.
+    /// for what Markdown can't say exactly (a read's `markdown_omits` names it). Read
+    /// one back from any get_* tool to see the shape.
     #[serde(default)]
     pub block_tree: Option<Value>,
 }
@@ -51,7 +57,7 @@ impl ContentInput {
                     ))
                     .on_field("markdown"));
                 }
-                let tree = ferropress_markdown::markdown_to_tree(&md)
+                let tree = ferropress_editor_bridge::markdown::markdown_to_block_tree(&md)
                     .map_err(|e| AdminError::BadRequest(e.to_string()).on_field("markdown"))?;
                 (
                     tree.to_json_value().map_err(AdminError::Internal)?,
@@ -81,11 +87,11 @@ impl ContentInput {
 pub(super) fn body_out(block_tree: Value) -> Value {
     match BlockTree::from_json_value(block_tree.clone()) {
         Ok(tree) => {
-            let rendered = ferropress_markdown::tree_to_markdown(&tree);
+            let rendered = ferropress_editor_bridge::markdown::block_tree_to_markdown(&tree);
             json!({
                 "markdown": rendered.markdown,
-                "markdown_complete": rendered.lossless,
-                "markdown_omits": rendered.dropped,
+                "markdown_complete": rendered.complete,
+                "markdown_omits": rendered.omits,
                 "block_tree": block_tree,
             })
         }

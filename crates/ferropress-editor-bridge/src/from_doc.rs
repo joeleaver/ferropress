@@ -153,6 +153,14 @@ pub(crate) fn list_block(ordered: bool, list: &DocNode) -> Block {
         if item.node_type != "list_item" && item.node_type != "task_item" {
             continue;
         }
+        // An empty item (Markdown's bare marker) is an empty paragraph, as
+        // `to_doc` writes one.
+        if item.content.is_empty() {
+            children.push(new_block(
+                BlockKind::Paragraph { runs: Vec::new() },
+                Vec::new(),
+            ));
+        }
         for block_child in &item.content {
             children.extend(blocks_from_node(block_child));
         }

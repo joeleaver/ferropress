@@ -1,0 +1,210 @@
+//! What a document read from Markdown holds that a block tree can't: found by
+//! comparing the document with what the tree gives back, and named for the agent.
+
+use rinch_editor_core::serialize::{DocNode, JsonAttr};
+
+/// `doc` with what doesn't change its meaning taken out: a numbered list's
+/// `start` of 1, which the reader writes and the bridge leaves to its default.
+pub(super) fn normal(mut doc: DocNode) -> DocNode {
+    if doc.node_type == "ordered_list" && doc.attrs.get("start") == Some(&JsonAttr::Int(1)) {
+        doc.attrs.remove("start");
+    }
+    doc.content = doc.content.into_iter().map(normal).collect();
+    doc
+}
+
+/// Where `read` (the document as read) first differs from `kept` (what the block
+/// tree gives back), and what is there: `None` when the tree keeps all of it.
+pub(super) fn first(read: &DocNode, kept: &DocNode) -> Option<(String, String)> {
+    let (path, node) = differs(read, kept, &mut Vec::new())?;
+    let at = if path.is_empty() {
+        "the document".to_owned()
+    } else {
+        path.join(" > ")
+    };
+    Some((at, describe(node)))
+}
+
+/// The first node of `read` that `kept` doesn't match, with its path. A node whose
+/// children `kept` splits or merges (a list item or quote of several blocks, a
+/// paragraph with an image in it) is the one reported, not the child.
+fn differs<'a>(
+    read: &'a DocNode,
+    kept: &DocNode,
+    path: &mut Vec<String>,
+) -> Option<(Vec<String>, &'a DocNode)> {
+    if read == kept {
+        return None;
+    }
+    let same_node = read.node_type == kept.node_type
+        && read.attrs == kept.attrs
+        && read.text == kept.text
+        && read.marks == kept.marks;
+    if !same_node {
+        return Some((path.clone(), read));
+    }
+    for (i, child) in read.content.iter().enumerate() {
+        let Some(other) = kept.content.get(i) else {
+            break;
+        };
+        if child == other {
+            continue;
+        }
+        // A changed child of the same type is looked into, unless the container
+        // itself was reshaped (a paragraph split around an image: its first piece
+        // matches in type but the rest went elsewhere).
+        if child.node_type != other.node_type || read.content.len() != kept.content.len() {
+            break;
+        }
+        let label = match read.node_type.as_str() {
+            "doc" => Some(format!("block {}", i + 1)),
+            "bullet_list" | "ordered_list" | "task_list" => Some(format!("item {}", i + 1)),
+            _ => None,
+        };
+        let pushed = label.map(|l| path.push(l)).is_some();
+        let found = differs(child, other, path);
+        if pushed {
+            path.pop();
+        }
+        return found;
+    }
+    // The children differ in number or kind: name the first one that has no match,
+    // or the container when it is the container that can't hold them.
+    let i = read
+        .content
+        .iter()
+        .zip(&kept.content)
+        .position(|(a, b)| a != b)
+        .unwrap_or(kept.content.len().min(read.content.len()));
+    match (read.node_type.as_str(), read.content.get(i)) {
+        ("doc", Some(child)) => {
+            path.push(format!("block {}", i + 1));
+            let found = (path.clone(), child);
+            path.pop();
+            Some(found)
+        }
+        ("bullet_list" | "ordered_list" | "task_list", Some(child)) => {
+            path.push(format!("item {}", i + 1));
+            let found = (path.clone(), child);
+            path.pop();
+            Some(found)
+        }
+        _ => Some((path.clone(), read)),
+    }
+}
+
+/// What `node` is, why a block tree can't hold it, and what to do instead.
+fn describe(node: &DocNode) -> String {
+    let excerpt = excerpt(node);
+    let what = match node.node_type.as_str() {
+        "table" | "table_row" | "table_cell" | "table_header_cell" => {
+            "a table (posts and pages have no tables)".to_owned()
+        }
+        "horizontal_rule" => "a horizontal rule (posts and pages have none)".to_owned(),
+        "task_list" | "task_item" => {
+            "a task list (`- [ ]`): posts and pages have plain lists only".to_owned()
+        }
+        "list_item" => "a list item of more than one block: an item is one paragraph, \
+                        heading, quote, code block or image, followed by at most one \
+                        nested list"
+            .to_owned(),
+        "blockquote" => "a quote of more than one paragraph, or holding other blocks: a \
+                         quote is one paragraph (use a line break, `\\` at the end of a \
+                         line, inside it)"
+            .to_owned(),
+        "ordered_list" if node.attrs.contains_key("start") => {
+            "a numbered list that doesn't start at 1 (lists are numbered from 1)".to_owned()
+        }
+        "paragraph" | "heading" if has_image(node) => {
+            "an image inside text: an image is a block of its own, alone in its \
+             paragraph (`![alt](/media/<id>)`)"
+                .to_owned()
+        }
+        "image" => "an image that isn't an uploaded Media file: upload it with \
+                    upload_media and use the url it returns (`/media/<id>`)"
+            .to_owned(),
+        "text" | "paragraph" | "heading" if foreign_mark(node).is_some() => {
+            match foreign_mark(node) {
+                Some(Foreign::Mark(mark)) => format!(
+                    "`{mark}` formatting: posts and pages keep bold, italic, underline, \
+                     strikethrough, code and links only"
+                ),
+                _ => "a link title: links keep their URL only".to_owned(),
+            }
+        }
+        "paragraph" | "heading" | "code_block" if !node.attrs.is_empty() => format!(
+            "a {} with attributes posts and pages don't keep ({})",
+            node.node_type.replace('_', " "),
+            attr_names(node)
+        ),
+        other => format!("a `{other}`, which posts and pages have no place for"),
+    };
+    match excerpt {
+        Some(text) => format!("{what}, at “{text}”"),
+        None => what,
+    }
+}
+
+/// A mark in `node` or under it that a block tree doesn't keep.
+enum Foreign<'a> {
+    /// A mark it has no name for (`highlight`, `text_color`, …).
+    Mark(&'a str),
+    /// A link with more than its `href` (a title).
+    LinkAttrs,
+}
+
+fn foreign_mark(node: &DocNode) -> Option<Foreign<'_>> {
+    for mark in &node.marks {
+        if mark.mark_type == "link" {
+            if mark.attrs.keys().any(|k| k != "href") {
+                return Some(Foreign::LinkAttrs);
+            }
+        } else if crate::to_doc::simple_mark(&mark.mark_type).is_none() {
+            return Some(Foreign::Mark(&mark.mark_type));
+        }
+    }
+    node.content.iter().find_map(foreign_mark)
+}
+
+fn has_image(node: &DocNode) -> bool {
+    node.content.iter().any(|n| n.node_type == "image")
+}
+
+fn attr_names(node: &DocNode) -> String {
+    node.attrs
+        .iter()
+        .map(|(k, v)| match v {
+            JsonAttr::Str(s) => format!("{k} {s}"),
+            _ => k.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The first few words of `node`'s text, to find it by.
+fn excerpt(node: &DocNode) -> Option<String> {
+    let mut text = String::new();
+    collect(node, &mut text);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    let mut cut: String = text.chars().take(40).collect();
+    if cut.len() < text.len() {
+        cut.push('…');
+    }
+    Some(cut)
+}
+
+fn collect(node: &DocNode, out: &mut String) {
+    if out.len() > 200 {
+        return;
+    }
+    if let Some(text) = &node.text {
+        out.push_str(text);
+        out.push(' ');
+    }
+    for child in &node.content {
+        collect(child, out);
+    }
+}

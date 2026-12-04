@@ -120,7 +120,7 @@ async fn pages_nest_publish_and_serve_at_their_path() {
 
     let page = ok(&state, &token, "get_page", json!({ "id": child_id })).await;
     assert_eq!(page["parent"], parent["id"]);
-    assert_eq!(page["content"]["markdown"], "The _team_.\n");
+    assert_eq!(page["content"]["markdown"], "The *team*.");
 
     let moved = ok(
         &state,

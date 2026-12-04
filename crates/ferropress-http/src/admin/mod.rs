@@ -11,8 +11,9 @@
 //! current role; see `session`) and yields the caller; handlers then gate on a
 //! [`Capability`].
 //!
-//! The API speaks Ferropress's OWN `BlockTree` JSON — it has NO rinch dependency.
-//! The `BlockTree ⇄ rinch DocNode` conversion lives client-side in the wasm SPA.
+//! The API speaks Ferropress's OWN `BlockTree` JSON. The `BlockTree ⇄ rinch DocNode`
+//! conversion the editor needs lives client-side in the wasm SPA. (This crate uses
+//! the same conversion, `ferropress-editor-bridge`, only for MCP's Markdown.)
 
 use std::sync::Arc;
 

@@ -3,8 +3,8 @@
 //!
 //! This module is deliberately **render-agnostic**: it knows nothing about rinch
 //! or HTML. The single `ControlKind -> edit-UI` dispatch lives in the excluded
-//! `ferropress-form-view` crate (it emits rinch nodes, which the dep-graph lint
-//! bans from any workspace member). Keeping the schema here — rinch-free and
+//! `ferropress-form-view` crate (it emits rinch nodes, and is built for wasm with
+//! the admin). Keeping the schema here — rinch-free and
 //! serde-serializable — is what lets the SERVER produce a schema, ship it over
 //! the wire, and validate a submission against it, while the wasm admin renders
 //! the very same type. Mirrors how `ferropress-core::block` holds the block DATA

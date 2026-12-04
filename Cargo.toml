@@ -9,18 +9,18 @@
 # by git, pinned to an exact rev so every rhypedb-* crate resolves to the same
 # tree (they share version 0.1.0 in one repo — mixing revs is unsupported).
 #
-# rinch is consumed ONLY by the excluded wasm32 cdylibs — `crates/ferropress-islands`
-# (public-site islands) and `crates/ferropress-admin` (the admin SPA), plus the
-# excluded host+wasm `crates/ferropress-editor-bridge` (BlockTree ⇄ rinch DocNode
-# conversion, which pins `rinch-editor-core` by git rev). None of them are in
-# [workspace.dependencies]; they live outside the workspace with their own
-# Cargo.lock and never enter the host workspace graph. `ferropress-render-form`
-# remains a rinch-free compiling placeholder until its form-renderer slice lands.
-#
+# rinch crates are chosen on merit, like any other upstream: pinned by exact git
+# rev, and the SAME rev everywhere — here and in the excluded wasm32 cdylibs
+# (`crates/ferropress-islands`, `crates/ferropress-admin`,
+# `crates/ferropress-form-view`), which live outside the workspace with their own
+# Cargo.lock. Today the server uses `rinch-editor-core` (the editor's document model
+# and Markdown I/O) through `crates/ferropress-editor-bridge`, for MCP's Markdown.
+
 # Dependency-graph invariant (enforced by xtask + CI): rhypedb appears ONLY on
 # ferropress-store-embedded (engine/subscribe), ferropress-store-remote
 # (client/wire) and ferropress-schema-sdl (schema only), each limited to those
-# crates. ferropress-core carries no rhypedb, no rinch, no jkbase.
+# crates; every tracked Cargo.lock locks rinch at one rev.
+# ferropress-core carries no rhypedb, no rinch, no jkbase.
 
 [workspace]
 resolver = "2"
@@ -35,20 +35,15 @@ members = ["crates/*"]
 #   * crates/ferropress-admin — the admin SPA: a wasm32-only `cdylib` depending on
 #     rinch-web (browser/web_sys only), same posture as ferropress-islands. Built
 #     for wasm via `cargo xtask build-admin`; served at `/_fp/admin`.
-#   * crates/ferropress-editor-bridge — the BlockTree ⇄ rinch `DocNode` converter
-#     used by the admin SPA. Excluded because it git-deps `rinch-editor-core` (which
-#     the dep-graph lint bans from any workspace member); it is wasm-clean AND
-#     host-buildable, so its round-trip unit tests run on the host.
 #   * plugins/ — reference WASM plugins (Extism PDK, wasm32 `cdylib`s). Built via
 #     `cargo xtask build-plugins`; loaded at runtime by ferropress-plugin-host.
 exclude = [
     "xtask",
     "crates/ferropress-islands",
     "crates/ferropress-admin",
-    "crates/ferropress-editor-bridge",
     #   * crates/ferropress-form-view — the FormSchema → rinch edit-UI renderer used
-    #     by the admin SPA. Excluded because it deps the `rinch` facade (banned from
-    #     workspace members); a wasm-consumed library path-dep'd by ferropress-admin.
+    #     by the admin SPA. Excluded because it deps the `rinch` facade, built for
+    #     wasm with the admin; a wasm-consumed library path-dep'd by ferropress-admin.
     "crates/ferropress-form-view",
     "plugins",
 ]
@@ -87,10 +82,19 @@ ferropress-cert-acme       = { path = "crates/ferropress-cert-acme" }
 ferropress-plugin-host     = { path = "crates/ferropress-plugin-host" }
 ferropress-serve           = { path = "crates/ferropress-serve" }
 ferropress-http            = { path = "crates/ferropress-http" }
-ferropress-markdown        = { path = "crates/ferropress-markdown" }
-# NB: ferropress-islands, ferropress-admin, and ferropress-editor-bridge are NOT
-# listed here — they are excluded from the workspace (see [workspace].exclude) and
-# declare their deps directly, pinning rinch by git rev.
+ferropress-editor-bridge   = { path = "crates/ferropress-editor-bridge" }
+# NB: ferropress-islands, ferropress-admin and ferropress-form-view are NOT listed
+# here — they are excluded from the workspace (see [workspace].exclude) and declare
+# their deps directly, pinning rinch by git rev.
+
+# --- rinch (UPSTREAM, git, pinned rev) ---------------------------------------
+# One rev for every rinch crate, everywhere (`xtask dep-graph` checks the
+# lockfiles). It MUST equal the admin SPA's (`crates/ferropress-admin/Cargo.toml`): the admin path-deps the
+# bridge, so a different rev here would give it two `DocNode` types and fail its
+# build. `serde`: the DocNode wire shape. `markdown`: Markdown I/O, which only the
+# server turns on (through the bridge's `markdown` feature); the admin bundle does
+# not carry pulldown-cmark.
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["serde"] }
 
 # --- rhypedb (UPSTREAM, git, pinned rev) -------------------------------------
 # ALL rhypedb-* deps MUST share this exact pinned rev (the crates share one repo
@@ -157,11 +161,6 @@ ammonia = "4"
 # Percent-decoding of redirect paths (ferropress-core's `redirects`): a request path
 # arrives encoded (`/caf%C3%A9`) while paths are stored decoded, as slugs are.
 percent-encoding = "2"
-# CommonMark parser behind `ferropress-markdown` (Markdown <-> BlockTree, the
-# authoring format MCP agents read and write). No default features: neither its
-# `html` renderer nor its `getopts` CLI is used; Ferropress renders HTML through
-# `ferropress-render` only.
-pulldown-cmark = { version = "0.13", default-features = false }
 
 # --- Media -------------------------------------------------------------------
 # Header-only image sniffing: validates an upload really is a known image and
@@ -218,8 +217,8 @@ tempfile = "3"
 # Read-only XML parser used ONLY in tests to assert the syndication feeds are
 # well-formed (and to navigate elements) — never a runtime dep.
 roxmltree = "0.20"
-# A counting global allocator, used ONLY in tests to assert that the Markdown
-# conversion allocates linearly in its input (a byte count, not a wall clock).
+# A counting global allocator, used ONLY in tests to bound what the Markdown
+# conversion allocates (a byte count, not a wall clock).
 cap = { version = "0.1.2", features = ["stats"] }
 
 # Password hashing is deliberately expensive (argon2id at the crate's default cost). Unoptimized,

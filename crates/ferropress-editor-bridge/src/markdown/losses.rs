@@ -1,0 +1,241 @@
+//! What a tree's Markdown doesn't carry: the tree compared, block by block, with
+//! the tree its Markdown reads back as, and each difference named.
+
+use ferropress_core::block::{Block, BlockKind, BlockTree, InlineRun};
+
+use crate::to_doc::simple_mark;
+
+/// One entry per block of `tree` that `read` (what its Markdown reads back as)
+/// doesn't match, up to uids and the spelling of marks.
+pub(super) fn between(tree: &BlockTree, read: &BlockTree) -> Vec<String> {
+    let mut out = Vec::new();
+    blocks(&tree.blocks, &read.blocks, "block", "", &mut out);
+    out
+}
+
+/// How far ahead [`blocks`] looks for where two lists line up again.
+const REALIGN: usize = 8;
+
+/// Compare two block lists in order. Blocks are paired by what they are (kind and
+/// words, [`alike`]), so a block that left no trace in the Markdown (an empty
+/// paragraph) or one that read back as more than one is skipped on its own side,
+/// and the blocks after it still line up; a pair that is alike but not the same is
+/// a block the Markdown changed.
+fn blocks(want: &[Block], got: &[Block], noun: &str, prefix: &str, out: &mut Vec<String>) {
+    let (mut i, mut j) = (0, 0);
+    while i < want.len() {
+        let at = format!("{prefix}{noun} {}", i + 1);
+        let Some(other) = got.get(j) else {
+            out.push(format!("{at}: {}", describe(&want[i], None)));
+            i += 1;
+            continue;
+        };
+        if same(&want[i], other) {
+            (i, j) = (i + 1, j + 1);
+            continue;
+        }
+        if !alike(&want[i], other) {
+            // Blocks of `want` with nothing in the Markdown: up to the next one
+            // that is alike what was read here.
+            if let Some(k) =
+                (1..=REALIGN).find(|k| want.get(i + k).is_some_and(|w| alike(w, other)))
+            {
+                for (n, gone) in want[i..i + k].iter().enumerate() {
+                    out.push(format!(
+                        "{prefix}{noun} {}: {}",
+                        i + n + 1,
+                        describe(gone, None)
+                    ));
+                }
+                i += k;
+                continue;
+            }
+            // Blocks read that `want` doesn't have: this block read back as more
+            // than one.
+            if let Some(k) =
+                (1..=REALIGN).find(|k| got.get(j + k).is_some_and(|g| alike(&want[i], g)))
+            {
+                out.push(format!("{at}: {}", describe(&want[i], None)));
+                (i, j) = (i + 1, j + k + 1);
+                continue;
+            }
+        }
+        if let (BlockKind::List { .. }, BlockKind::List { .. }) = (&want[i].kind, &other.kind)
+            && want[i].kind == other.kind
+            && !want[i].children.is_empty()
+        {
+            // Look inside: name the item, not the whole list.
+            blocks(
+                &want[i].children,
+                &other.children,
+                "item",
+                &format!("{at} > "),
+                out,
+            );
+        } else {
+            out.push(format!("{at}: {}", describe(&want[i], Some(other))));
+        }
+        (i, j) = (i + 1, j + 1);
+    }
+}
+
+/// Whether `b` is plausibly what `a` read back as: the same kind of block (a list
+/// the same kind of list) and, for text, the same words.
+fn alike(a: &Block, b: &Block) -> bool {
+    if kind_name(&a.kind) != kind_name(&b.kind) {
+        return false;
+    }
+    match (&a.kind, &b.kind) {
+        (BlockKind::List { ordered: x }, BlockKind::List { ordered: y }) => x == y,
+        _ => match (runs_of(&a.kind), runs_of(&b.kind)) {
+            (Some(x), Some(y)) => words(x) == words(y),
+            _ => true,
+        },
+    }
+}
+
+/// The words of some runs, whatever their marks and spacing.
+fn words(runs: &[InlineRun]) -> Vec<&str> {
+    runs.iter()
+        .flat_map(|r| r.text.split_whitespace())
+        .collect()
+}
+
+/// What about `want` the Markdown doesn't carry (`got` is what it read back as).
+fn describe(want: &Block, got: Option<&Block>) -> String {
+    let what = if !want.children.is_empty() && !matches!(want.kind, BlockKind::List { .. }) {
+        format!(
+            "{} block(s) under a {} (only lists hold blocks)",
+            want.children.len(),
+            kind_name(&want.kind)
+        )
+    } else if let Some(mark) = foreign_mark(&want.kind) {
+        format!("the `{mark}` formatting (the text is kept)")
+    } else {
+        match (&want.kind, got.map(|b| &b.kind)) {
+            (BlockKind::Heading { level, .. }, _) if !(1..=6).contains(level) => {
+                format!("heading level {level} (Markdown has levels 1 to 6)")
+            }
+            (BlockKind::Image { media, .. }, _) if !ferropress_core::is_media_token(media) => {
+                format!("an image without a valid media reference (`{media}`)")
+            }
+            (BlockKind::List { .. }, _) if want.children.is_empty() => "an empty list".to_owned(),
+            (BlockKind::Paragraph { runs }, _) if runs.iter().all(|r| r.text.is_empty()) => {
+                "an empty paragraph".to_owned()
+            }
+            (
+                BlockKind::Paragraph { .. } | BlockKind::Heading { .. } | BlockKind::Quote { .. },
+                Some(other),
+            ) if kind_name(&want.kind) == kind_name(other) => {
+                "text Markdown can't keep exactly as it is (spaces at the start or end of a \
+                 line, for example)"
+                    .to_owned()
+            }
+            _ => "it reads back from Markdown as something else".to_owned(),
+        }
+    };
+    format!("{what}; edit it through the block JSON")
+}
+
+/// A mark on the block's text that a post can't keep through Markdown.
+fn foreign_mark(kind: &BlockKind) -> Option<&str> {
+    runs_of(kind)?
+        .iter()
+        .flat_map(|r| &r.marks)
+        .map(String::as_str)
+        .find(|m| simple_mark(m).is_none())
+}
+
+fn runs_of(kind: &BlockKind) -> Option<&[InlineRun]> {
+    match kind {
+        BlockKind::Paragraph { runs }
+        | BlockKind::Heading { runs, .. }
+        | BlockKind::Quote { runs } => Some(runs),
+        _ => None,
+    }
+}
+
+fn kind_name(kind: &BlockKind) -> &'static str {
+    match kind {
+        BlockKind::Paragraph { .. } => "paragraph",
+        BlockKind::Heading { .. } => "heading",
+        BlockKind::Image { .. } => "image",
+        BlockKind::Quote { .. } => "quote",
+        BlockKind::List { .. } => "list",
+        BlockKind::Code { .. } => "code block",
+        BlockKind::Embed { .. } => "embed",
+        BlockKind::Custom { .. } => "custom block",
+    }
+}
+
+/// Whether two blocks hold the same content: uids aside, runs compared as text
+/// under marks ([`normal_runs`]), a code block's empty language as none.
+fn same(a: &Block, b: &Block) -> bool {
+    let kinds = match (&a.kind, &b.kind) {
+        (BlockKind::Paragraph { runs: x }, BlockKind::Paragraph { runs: y })
+        | (BlockKind::Quote { runs: x }, BlockKind::Quote { runs: y }) => {
+            normal_runs(x) == normal_runs(y)
+        }
+        (BlockKind::Heading { level: l, runs: x }, BlockKind::Heading { level: m, runs: y }) => {
+            l == m && normal_runs(x) == normal_runs(y)
+        }
+        (
+            BlockKind::Code {
+                language: l,
+                source: x,
+            },
+            BlockKind::Code {
+                language: m,
+                source: y,
+            },
+        ) => {
+            x == y
+                && l.as_deref().filter(|l| !l.is_empty()) == m.as_deref().filter(|m| !m.is_empty())
+        }
+        (x, y) => x == y,
+    };
+    kinds
+        && a.children.len() == b.children.len()
+        && a.children.iter().zip(&b.children).all(|(x, y)| same(x, y))
+}
+
+/// Runs as what they show: each line break a run of its own with no marks (a mark
+/// on a line break shows nothing), marks spelled one way and in one order, empty
+/// runs gone, and neighbours with the same marks and link joined.
+fn normal_runs(runs: &[InlineRun]) -> Vec<(String, Vec<String>, Option<String>)> {
+    let mut out: Vec<(String, Vec<String>, Option<String>)> = Vec::new();
+    for run in runs {
+        let mut marks: Vec<String> = run
+            .marks
+            .iter()
+            .map(|m| simple_mark(m).map_or_else(|| m.clone(), str::to_owned))
+            .collect();
+        marks.sort();
+        marks.dedup();
+        for (i, piece) in run.text.split('\n').enumerate() {
+            if i > 0 {
+                push_run(&mut out, "\n", Vec::new(), None);
+            }
+            if !piece.is_empty() {
+                push_run(&mut out, piece, marks.clone(), run.href.clone());
+            }
+        }
+    }
+    out
+}
+
+fn push_run(
+    out: &mut Vec<(String, Vec<String>, Option<String>)>,
+    text: &str,
+    marks: Vec<String>,
+    href: Option<String>,
+) {
+    if let Some(last) = out.last_mut()
+        && last.1 == marks
+        && last.2 == href
+    {
+        last.0.push_str(text);
+    } else {
+        out.push((text.to_owned(), marks, href));
+    }
+}

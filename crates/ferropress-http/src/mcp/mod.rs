@@ -58,10 +58,13 @@ const INSTRUCTIONS: &str = "\
 This is a Ferropress site. You act as the user whose API token you hold, with that \
 user's role: an action they couldn't take in the admin fails here the same way.
 
-Content (posts and pages) is read and written as Markdown, or as Ferropress's block-tree \
-JSON when Markdown can't say something (an embed, a plugin block). Every read returns \
-both, and says when the Markdown left something out. Images in content are Media: \
-upload with upload_media, then reference the returned url.
+Content (posts and pages) is read and written as Markdown, in the admin editor's own \
+dialect, or as Ferropress's block-tree JSON when Markdown can't say something exactly. \
+Every read returns both, and says when the Markdown left something out \
+(markdown_omits). Embeds and plugin blocks appear in the Markdown as fenced JSON \
+(```fp:embed / ```fp:custom); keep them as they are. Markdown a post can't hold is \
+refused with where it is, never dropped. Images in content are Media: upload with \
+upload_media, then reference the returned url.
 
 Posts and pages move between statuses: draft, pending (submitted for review), \
 published, scheduled (published with a future date), private, trashed. \

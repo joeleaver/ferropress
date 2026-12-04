@@ -45,11 +45,24 @@ allows, because it goes through the same code the admin does.
 
 ## Content
 
-Posts and pages are read and written as **Markdown** (CommonMark with strikethrough). Every read
-returns the body twice: as Markdown and as Ferropress's block-tree JSON, with
-`markdown_complete: false` and a list of what was left out when Markdown can't say everything (an
-embed, a plugin block). To edit such a body without losing those parts, write `block_tree`
-instead of `markdown`.
+Posts and pages are read and written as **Markdown**, in the admin editor's own dialect: the body
+goes through the same conversion the editor uses (`ferropress-editor-bridge`, block tree ⇄ editor
+document) and rinch-editor-core's Markdown reader and writer. That is CommonMark with
+`~~strikethrough~~`, `<u>underline</u>`, and `\` at the end of a line for a line break inside a
+paragraph or quote. Embeds and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
+`` ```fp:custom ``; leave such a fence as it is and the block is kept.
+
+Every read returns the body twice: as Markdown and as Ferropress's block-tree JSON. When the
+Markdown can't say everything exactly (leading spaces, an empty paragraph, a mark the editor
+doesn't know), `markdown_complete` is false and `markdown_omits` names each block, as
+`block 3 > item 2: …`. To edit such a body without losing those parts, write `block_tree` instead
+of `markdown`.
+
+Markdown that a post can't hold is refused, never dropped: raw HTML, footnotes and unsafe links
+name their line (`line 3: HTML block is not supported: …`); tables, horizontal rules, task lists,
+highlight or colour, a list item or quote of several paragraphs, or an image inside text name
+their block (`block 2: a table (posts and pages have no tables), at “…”`). So does a link whose
+target would be copied onto too many lines or formatting changes inside it (past 8 MiB of copies).
 
 Images in a body are uploaded media: call `upload_media`, then put the returned URL in the
 Markdown as `![alt text](/media/<uuid>)`, alone in its paragraph.
