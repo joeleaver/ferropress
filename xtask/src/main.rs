@@ -21,6 +21,9 @@
 //!     the server serves at `/_fp/islands`). See [`wasm_build`].
 //!   * `build-admin` — the same, for the excluded `ferropress-admin` admin-SPA
 //!     `cdylib` → `crates/ferropress-admin/dist/` (served at `/_fp/admin`).
+//!   * `admin-repro-check` — build the admin bundle here and in a copy of the
+//!     checkout at another path, and fail unless the two are byte-identical. See
+//!     [`wasm_repro`].
 //!   * `build-plugins` — build the reference plugins into `plugins/dist/<name>/`.
 //!   * `dist [--out DIR]` — build all of the above plus the release server binary
 //!     and pack the release archive + checksums (default `target/dist/`). See
@@ -46,6 +49,7 @@
 //! cargo run --manifest-path xtask/Cargo.toml -- dep-graph
 //! cargo run --manifest-path xtask/Cargo.toml -- build-islands
 //! cargo run --manifest-path xtask/Cargo.toml -- build-admin
+//! cargo run --manifest-path xtask/Cargo.toml -- admin-repro-check
 //! cargo run --manifest-path xtask/Cargo.toml -- build-plugins
 //! cargo run --manifest-path xtask/Cargo.toml -- dist
 //! cargo run --manifest-path xtask/Cargo.toml -- theme-contract-check
@@ -62,10 +66,10 @@ mod cargo_meta;
 mod nested_workspace_guard;
 mod release;
 mod rhypedb_server;
-#[cfg(test)]
 mod source_tree;
 mod wasm_bindgen_lint;
 mod wasm_build;
+mod wasm_repro;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -118,6 +122,7 @@ fn main() -> Result<()> {
         Some("dep-graph") | Some("dep-graph-lint") | None => dep_graph_lint(),
         Some("build-islands") => wasm_build::build_islands(),
         Some("build-admin") => wasm_build::build_admin(),
+        Some("admin-repro-check") => wasm_repro::admin_repro_check(),
         Some("build-plugins") => wasm_build::build_plugins(),
         Some("dist") => release::dist(&args.collect::<Vec<_>>()),
         Some("release-version-check") => release::version_check(args.next()),
@@ -127,7 +132,7 @@ fn main() -> Result<()> {
         Some("rhypedb-server") => rhypedb_server::install(),
         Some(other) => bail!(
             "unknown xtask subcommand {other:?} (expected `dep-graph`, `build-islands`, \
-             `build-admin`, `build-plugins`, `dist`, `release-version-check`, \
+             `build-admin`, `admin-repro-check`, `build-plugins`, `dist`, `release-version-check`, \
              `theme-contract-check`, `no-consumer-names-lint`, `wasm-bindgen-version-lint` or \
              `rhypedb-server`)"
         ),

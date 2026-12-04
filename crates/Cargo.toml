@@ -19,7 +19,8 @@
 # was its own workspace root, `ferropress_admin_bg.wasm` depended on where the
 # checkout lived, and two builds of one commit from two paths differed. With the
 # root here, every local package the admin build compiles is inside it and hashes
-# by its relative path, so the bundle is byte-identical wherever it is built.
+# by its relative path, so the bundle is byte-identical wherever it is built
+# (`xtask admin-repro-check` proves it; CI runs it).
 #
 # Every crate dir under `crates/` must therefore be one of:
 #   * a member below;

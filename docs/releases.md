@@ -44,6 +44,20 @@ ferropress-<version>-x86_64-linux/
 
 `xtask/src/release.rs` builds this layout, and `.github/scripts/verify-release-archive.sh` checks it.
 
+## Reproducible builds
+
+The archive for one commit is byte-identical wherever it is built, on the same
+toolchain and wasm-bindgen CLI: its file times come from the commit (or
+`SOURCE_DATE_EPOCH`), and its file modes and ordering are fixed. Where the
+checkout lives does not matter either. The admin SPA is built in its own
+workspace, `crates/Cargo.toml`, rooted at `crates/` so that every local crate it
+compiles is inside that workspace (the comment there says why that matters).
+
+CI checks the admin bundle on every pull request into `main`:
+`cargo run --manifest-path xtask/Cargo.toml -- admin-repro-check` builds it in the
+checkout and again in a copy at another path, and fails unless the two are
+byte-identical.
+
 ## Runtime requirements
 
 The binary is built in a `rust:1-bookworm` container (glibc 2.36), but the newest

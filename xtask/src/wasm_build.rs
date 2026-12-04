@@ -1,7 +1,9 @@
 //! The wasm builds: the public-site islands bundle, the admin SPA bundle and the
-//! reference plugins. Each one compiles an EXCLUDED crate (own manifest, own
-//! `Cargo.lock`, own `target/`) for `wasm32-unknown-unknown` in release mode and
-//! assembles its output into a `dist/` dir that the server is pointed at.
+//! reference plugins. Each one compiles a crate EXCLUDED from the host workspace
+//! (built in its own workspace, with that workspace's `Cargo.lock` and `target/`:
+//! the crate itself for the islands and each plugin, `crates/Cargo.toml` for the
+//! admin) for `wasm32-unknown-unknown` in release mode and assembles its output
+//! into a `dist/` dir that the server is pointed at.
 //!
 //! Every `dist/` is emptied before it is written, so it holds exactly this
 //! build's output: a file left over from an earlier build (a renamed bundle, a
@@ -16,9 +18,9 @@ use crate::{cargo_meta, repo_root};
 
 /// One wasm-bindgen bundle: an excluded `cdylib` crate and the name its JS and
 /// `_bg.wasm` are emitted under.
-struct Bundle {
+pub struct Bundle {
     /// The crate's dir, relative to the repo root (`crates/ferropress-islands`).
-    crate_dir: &'static str,
+    pub crate_dir: &'static str,
     /// The cargo package / wasm-bindgen `--out-name` (`ferropress_islands`).
     out_name: &'static str,
 }
@@ -28,7 +30,7 @@ const ISLANDS: Bundle = Bundle {
     out_name: "ferropress_islands",
 };
 
-const ADMIN: Bundle = Bundle {
+pub const ADMIN: Bundle = Bundle {
     crate_dir: "crates/ferropress-admin",
     out_name: "ferropress_admin",
 };
@@ -50,26 +52,27 @@ pub fn plugins_dist() -> Result<PathBuf> {
 
 /// Build the public-site wasm islands bundle into `crates/ferropress-islands/dist/`.
 pub fn build_islands() -> Result<()> {
-    build_bundle(&ISLANDS)
+    build_bundle(&repo_root()?, &ISLANDS).map(drop)
 }
 
 /// Build the admin SPA wasm bundle into `crates/ferropress-admin/dist/`. The
 /// server serves it at `/_fp/admin` and the shell boots `ferropress_admin.js` /
 /// `ferropress_admin_bg.wasm`.
 pub fn build_admin() -> Result<()> {
-    build_bundle(&ADMIN)
+    build_bundle(&repo_root()?, &ADMIN).map(drop)
 }
 
-/// Compile `bundle`'s `cdylib` for `wasm32-unknown-unknown` (release, `--locked`),
-/// then run `wasm-bindgen --target web` to emit the JS + `_bg.wasm` into its
-/// `dist/`.
+/// Compile `bundle`'s `cdylib` in the checkout at `root` for
+/// `wasm32-unknown-unknown` (release, `--locked`), then run `wasm-bindgen --target
+/// web` to emit the JS + `_bg.wasm` into its `dist/`, which is returned. `root` is
+/// the repo root, except for the reproducibility check, which also builds a copy of
+/// the checkout made elsewhere.
 ///
 /// The `wasm-bindgen` CLI must match the crate's locked `wasm-bindgen` exactly; a
 /// mismatch produces a clear error from the tool. The repo-wide version is
 /// enforced by `xtask wasm-bindgen-version-lint`; install the matching CLI with
 /// `cargo install wasm-bindgen-cli --version <that version>`.
-fn build_bundle(bundle: &Bundle) -> Result<()> {
-    let root = repo_root()?;
+pub fn build_bundle(root: &Path, bundle: &Bundle) -> Result<PathBuf> {
     let crate_dir = root.join(bundle.crate_dir);
     let wasm = cargo_build_wasm(&crate_dir.join("Cargo.toml"), bundle.crate_dir)?;
     let dist = crate_dir.join("dist");
@@ -93,7 +96,7 @@ fn build_bundle(bundle: &Bundle) -> Result<()> {
     }
 
     println!("build {}: OK -> {}", bundle.crate_dir, dist.display());
-    Ok(())
+    Ok(dist)
 }
 
 /// Build every reference plugin under `plugins/` to `wasm32-unknown-unknown`
@@ -161,7 +164,7 @@ pub fn build_plugins() -> Result<()> {
 /// each of these crates commits its `Cargo.lock`, and a build that would change
 /// it is a drift to fix, not to paper over.
 ///
-/// Each excluded crate is its own workspace with its OWN target dir, unless
+/// Each excluded crate builds into its workspace's OWN target dir, unless
 /// `CARGO_TARGET_DIR` (or `build.target-dir`) points them all at one; cargo
 /// metadata says which.
 fn cargo_build_wasm(manifest: &Path, what: &str) -> Result<PathBuf> {
