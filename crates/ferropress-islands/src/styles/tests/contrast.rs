@@ -1,190 +1,32 @@
-//! The islands stay readable on a theme that sets none of the `--fp-*`
-//! properties, as core's built-in theme doesn't: every fill the island sheet
-//! paints (a button in each of its states, an input, the confirmation box)
-//! keeps its text at WCAG AA contrast (4.5:1) on light and dark pages.
+//! The islands' text stays readable on a theme that sets none of the `--fp-*`
+//! properties, as core's built-in theme doesn't: every element the island
+//! sheet styles keeps its text at WCAG AA contrast (4.5:1) against what is
+//! behind it (the page, or a fill the sheet paints), on a light and a dark
+//! page, in each browser engine's default styles. And a theme that sets
+//! only `--fp-accent` (with or without `--fp-accent-hover`) still gets a
+//! readable button label.
 //!
-//! The island sheet's colours are `var(--fp-*, fallback)`, `currentColor`,
-//! `inherit`, `transparent`, hex and `color-mix(in srgb, …)`, so this module
-//! evaluates exactly those, with every `--fp-*` unset.
+//! Each checked element is given as its path from the island root, so colour
+//! inheritance and stacked fills are worked out the way a browser does.
+//! Colour values are evaluated by `colour.rs`; custom properties (the
+//! theme's `--fp-*` and the sheet's own) are substituted here, and a value
+//! that names an unset property with no fallback is invalid at computed-value
+//! time, as in CSS: `color` then inherits, a fill is transparent, and a custom
+//! property is unset.
+//!
+//! The browsers' own sheets matter where the island sheet leaves a property
+//! to them: input placeholders. Each check runs once per engine in
+//! [`ENGINES`], with that engine's default placeholder rule ahead of the
+//! island sheet.
 
-use super::reader::{declarations, rules, split_top_level};
+use std::collections::HashMap;
+
+use super::colour::{Rgba, call_args, contrast, eval};
+use super::reader::{Rule, declarations, rules};
 use crate::styles::ISLAND_CSS;
 
-/// An sRGB colour, channels and alpha in `0.0..=1.0`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Rgba {
-    r: f64,
-    g: f64,
-    b: f64,
-    a: f64,
-}
-
-impl Rgba {
-    const TRANSPARENT: Rgba = Rgba {
-        r: 0.0,
-        g: 0.0,
-        b: 0.0,
-        a: 0.0,
-    };
-
-    fn rgb(r: u8, g: u8, b: u8) -> Rgba {
-        Rgba {
-            r: f64::from(r) / 255.0,
-            g: f64::from(g) / 255.0,
-            b: f64::from(b) / 255.0,
-            a: 1.0,
-        }
-    }
-
-    /// This colour painted over an opaque `below`.
-    fn over(self, below: Rgba) -> Rgba {
-        let mix = |top: f64, bottom: f64| top * self.a + bottom * (1.0 - self.a);
-        Rgba {
-            r: mix(self.r, below.r),
-            g: mix(self.g, below.g),
-            b: mix(self.b, below.b),
-            a: 1.0,
-        }
-    }
-
-    /// WCAG relative luminance of an opaque colour.
-    fn luminance(self) -> f64 {
-        let lin = |c: f64| {
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
-    }
-}
-
-/// WCAG contrast ratio of two opaque colours.
-fn contrast(a: Rgba, b: Rgba) -> f64 {
-    let (la, lb) = (a.luminance(), b.luminance());
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
-}
-
-/// `value` with every `var(--x, fallback)` replaced by its fallback: no
-/// custom property is set. A `var()` with no fallback is an error.
-fn unset_vars(value: &str) -> Result<String, String> {
-    let mut value = value.to_owned();
-    while let Some(start) = value.find("var(") {
-        let (args, end) = call_args(&value, start + "var(".len())?;
-        let fallback = args
-            .split_once(',')
-            .map(|(_, f)| f.trim().to_owned())
-            .ok_or_else(|| format!("`var({args})` has no fallback"))?;
-        value.replace_range(start..end, &fallback);
-    }
-    Ok(value)
-}
-
-/// The text between `open` (just after a `(`) and its matching `)`, and the
-/// index just past that `)`.
-fn call_args(text: &str, open: usize) -> Result<(String, usize), String> {
-    let mut depth = 1usize;
-    for (i, ch) in text[open..].char_indices() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Ok((text[open..open + i].to_owned(), open + i + 1));
-                }
-            }
-            _ => {}
-        }
-    }
-    Err(format!("unclosed call in `{text}`"))
-}
-
-/// A colour value with no custom properties left in it, on an element whose
-/// `color` is `current` and whose parent's is `inherited`.
-fn eval(value: &str, current: Rgba, inherited: Rgba) -> Result<Rgba, String> {
-    let value = value.trim();
-    let lower = value.to_ascii_lowercase();
-    match lower.as_str() {
-        "inherit" => return Ok(inherited),
-        "currentcolor" => return Ok(current),
-        "transparent" => return Ok(Rgba::TRANSPARENT),
-        _ => {}
-    }
-    if let Some(hex) = lower.strip_prefix('#') {
-        let digits: Vec<u8> = match hex.len() {
-            3 => hex
-                .chars()
-                .map(|c| u8::from_str_radix(&format!("{c}{c}"), 16))
-                .collect::<Result<_, _>>(),
-            6 => (0..3)
-                .map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16))
-                .collect::<Result<_, _>>(),
-            _ => return Err(format!("hex colour `{value}`")),
-        }
-        .map_err(|e| format!("hex colour `{value}`: {e}"))?;
-        return Ok(Rgba::rgb(digits[0], digits[1], digits[2]));
-    }
-    if lower.starts_with("color-mix(") {
-        let (args, end) = call_args(value, "color-mix(".len())?;
-        if end != value.len() {
-            return Err(format!("trailing text after `{value}`"));
-        }
-        return color_mix(&args, current, inherited);
-    }
-    Err(format!("colour value this test can't evaluate: `{value}`"))
-}
-
-/// `color-mix(in srgb, A [p%], B [q%])`, interpolated premultiplied as CSS
-/// Color 5 says.
-fn color_mix(args: &str, current: Rgba, inherited: Rgba) -> Result<Rgba, String> {
-    let parts = split_top_level(args, ',');
-    let [space, a, b] = parts.as_slice() else {
-        return Err(format!("color-mix arguments `{args}`"));
-    };
-    if space != "in srgb" {
-        return Err(format!("color-mix space `{space}`"));
-    }
-    let side = |part: &str| -> Result<(Rgba, Option<f64>), String> {
-        let part = part.trim();
-        match part.rsplit_once(' ') {
-            Some((colour, pct)) if pct.ends_with('%') => {
-                let p: f64 = pct
-                    .trim_end_matches('%')
-                    .parse()
-                    .map_err(|e| format!("percentage `{pct}`: {e}"))?;
-                Ok((eval(colour, current, inherited)?, Some(p / 100.0)))
-            }
-            _ => Ok((eval(part, current, inherited)?, None)),
-        }
-    };
-    let ((c1, p1), (c2, p2)) = (side(a)?, side(b)?);
-    let (p1, p2) = match (p1, p2) {
-        (None, None) => (0.5, 0.5),
-        (Some(p), None) => (p, 1.0 - p),
-        (None, Some(q)) => (1.0 - q, q),
-        (Some(p), Some(q)) => (p, q),
-    };
-    let sum = p1 + p2;
-    if sum <= 0.0 {
-        return Err(format!("color-mix percentages sum to zero: `{args}`"));
-    }
-    let (w1, w2) = (p1 / sum, p2 / sum);
-    let alpha = c1.a * w1 + c2.a * w2;
-    let channel = |x1: f64, x2: f64| {
-        if alpha == 0.0 {
-            0.0
-        } else {
-            (x1 * c1.a * w1 + x2 * c2.a * w2) / alpha
-        }
-    };
-    Ok(Rgba {
-        r: channel(c1.r, c2.r),
-        g: channel(c1.g, c2.g),
-        b: channel(c1.b, c2.b),
-        a: alpha * sum.min(1.0),
-    })
-}
+/// WCAG AA for normal-size text. Every island text is normal size.
+const AA: f64 = 4.5;
 
 /// A page: its text colour (which the island inherits) and its background.
 struct Page {
@@ -209,108 +51,417 @@ fn pages() -> [Page; 2] {
     ]
 }
 
-/// The island element states that paint a fill, each as the selectors whose
-/// rules apply to it, in cascade order.
-const FILLED_STATES: &[&[&str]] = &[
-    &[".fp-btn"],
-    &[".fp-btn", ".fp-btn:hover"],
-    &[".fp-input"],
-    &[".fp-input", ".fp-input:focus"],
-    &[".fp-textarea"],
-    &[".fp-textarea", ".fp-textarea:focus"],
-    &[".fp-confirm"],
+/// The user-agent rules for `::placeholder` that affect its colour, per
+/// engine (Chromium's `html.css`, Firefox's `forms.css`).
+const ENGINES: &[(&str, &str)] = &[
+    ("Chromium", "::placeholder { color: #757575; }"),
+    ("Firefox", "::placeholder { opacity: 0.54; }"),
 ];
 
-/// The text colour and fill an element in `state` shows on `page`, both
-/// composited over the page, with no `--fp-*` set: its rules' declarations
-/// (later rules win), `color` evaluated first, since `currentColor` in the
-/// fill is the element's own colour.
-fn look(state: &[&str], page: &Page) -> Result<(Rgba, Rgba), String> {
-    let all = rules(ISLAND_CSS)?;
-    let mut color = "inherit".to_owned();
-    let mut fill = "transparent".to_owned();
-    for selector in state {
-        for (selectors, body) in &all {
-            if !selectors.iter().any(|s| s == selector) {
-                continue;
+/// One element: the selectors whose rules apply to it, in cascade order.
+type Element = &'static [&'static str];
+
+const ISLAND: Element = &[".fp-island"];
+const THREAD: Element = &[".fp-thread"];
+const COMMENT: Element = &[".fp-comment"];
+const REPLY: Element = &[".fp-comment", ".fp-reply"];
+const HEAD: Element = &[".fp-comment-head"];
+const FORM: Element = &[".fp-form"];
+const ROW: Element = &[".fp-row"];
+const FIELD: Element = &[".fp-field"];
+const SEARCH_BAR: Element = &[".fp-search-bar"];
+const RESULT: Element = &[".fp-result"];
+const BUTTON: Element = &[".fp-btn"];
+const BUTTON_HOVER: Element = &[".fp-btn", ".fp-btn:hover"];
+const INPUT_PLACEHOLDER: Element = &["::placeholder", ".fp-input::placeholder"];
+const TEXTAREA_PLACEHOLDER: Element = &["::placeholder", ".fp-textarea::placeholder"];
+
+/// Every text-bearing element the islands render (`comments.rs`,
+/// `search.rs`), in each state the sheet styles, as its path from the island
+/// root. `every_rule_is_checked` keeps this list complete.
+const TEXT: &[&[Element]] = &[
+    &[ISLAND, &[".fp-h2"]],
+    &[ISLAND, &[".fp-h2"], &[".fp-count"]],
+    &[ISLAND, &[".fp-state"]],
+    &[ISLAND, &[".fp-state", ".fp-state.err"]],
+    &[ISLAND, THREAD, COMMENT, HEAD, &[".fp-author"]],
+    &[ISLAND, THREAD, COMMENT, HEAD, &[".fp-time"]],
+    &[ISLAND, THREAD, COMMENT, &[".fp-body"]],
+    &[ISLAND, THREAD, COMMENT, REPLY, HEAD, &[".fp-time"]],
+    &[ISLAND, THREAD, COMMENT, REPLY, &[".fp-body"]],
+    &[ISLAND, &[".fp-confirm"]],
+    &[ISLAND, &[".fp-confirm"], &[".fp-confirm strong"]],
+    &[ISLAND, FORM, &[".fp-form-title"]],
+    &[ISLAND, FORM, ROW, FIELD, &["label", ".fp-field label"]],
+    &[ISLAND, FORM, ROW, FIELD, &[".fp-input"]],
+    &[ISLAND, FORM, ROW, FIELD, &[".fp-input", ".fp-input:focus"]],
+    &[ISLAND, FORM, ROW, FIELD, &[".fp-input"], INPUT_PLACEHOLDER],
+    &[ISLAND, FORM, FIELD, &[".fp-textarea"]],
+    &[ISLAND, FORM, FIELD, &[".fp-textarea", ".fp-textarea:focus"]],
+    &[ISLAND, FORM, FIELD, &[".fp-textarea"], TEXTAREA_PLACEHOLDER],
+    &[ISLAND, FORM, &[".fp-state", ".fp-state.err"]],
+    &[ISLAND, FORM, BUTTON],
+    &[ISLAND, FORM, BUTTON_HOVER],
+    &[
+        ISLAND,
+        SEARCH_BAR,
+        &[".fp-input", ".fp-search-bar .fp-input"],
+    ],
+    &[
+        ISLAND,
+        SEARCH_BAR,
+        &[".fp-input", ".fp-search-bar .fp-input", ".fp-input:focus"],
+    ],
+    &[
+        ISLAND,
+        SEARCH_BAR,
+        &[".fp-input", ".fp-search-bar .fp-input"],
+        INPUT_PLACEHOLDER,
+    ],
+    &[ISLAND, SEARCH_BAR, BUTTON],
+    &[ISLAND, SEARCH_BAR, BUTTON_HOVER],
+    &[ISLAND, &[".fp-results"], RESULT, &["a", ".fp-result a"]],
+    &[ISLAND, &[".fp-results"], RESULT, &[".fp-excerpt"]],
+];
+
+/// Selectors no path above covers, and why. A disabled button is an inactive
+/// control, which WCAG 1.4.3 exempts; its `opacity` is the only thing its
+/// rule changes.
+const EXEMPT: &[&str] = &[".fp-btn[disabled]"];
+
+/// The muted-text elements: they must read, and still read as muted.
+const MUTED: &[&[Element]] = &[
+    &[ISLAND, &[".fp-h2"], &[".fp-count"]],
+    &[ISLAND, &[".fp-state"]],
+    &[ISLAND, THREAD, COMMENT, HEAD, &[".fp-time"]],
+    &[ISLAND, FORM, ROW, FIELD, &["label", ".fp-field label"]],
+    &[ISLAND, FORM, ROW, FIELD, &[".fp-input"], INPUT_PLACEHOLDER],
+    &[ISLAND, FORM, FIELD, &[".fp-textarea"], TEXTAREA_PLACEHOLDER],
+    &[ISLAND, &[".fp-results"], RESULT, &[".fp-excerpt"]],
+];
+
+/// The custom properties in effect: name to value, already substituted.
+type Env = HashMap<String, String>;
+
+/// `value` with every `var()` substituted from `env`, or `None` if it is
+/// invalid at computed-value time (an unset property with no fallback).
+fn substitute(value: &str, env: &Env) -> Result<Option<String>, String> {
+    let mut value = value.to_owned();
+    while let Some(start) = value.find("var(") {
+        let (args, end) = call_args(&value, start + "var(".len())?;
+        let (name, fallback) = match args.split_once(',') {
+            Some((n, f)) => (n.trim(), Some(f.trim())),
+            None => (args.trim(), None),
+        };
+        let replacement = match (env.get(name), fallback) {
+            (Some(set), _) => set.clone(),
+            (None, Some(fallback)) => match substitute(fallback, env)? {
+                Some(f) => f,
+                None => return Ok(None),
+            },
+            (None, None) => return Ok(None),
+        };
+        value.replace_range(start..end, &replacement);
+    }
+    Ok(Some(value))
+}
+
+/// What an element shows: its text colour and what is behind the text, both
+/// opaque.
+struct Look {
+    text: Rgba,
+    backdrop: Rgba,
+}
+
+/// The look of the last element of `path` on `page`, with the theme setting
+/// the custom properties in `theme` on the island's parent. Only that last
+/// element may set `opacity`: it is then painted (fill, then text) as a group
+/// at that opacity. An `opacity` higher up would fade the whole subtree,
+/// which this doesn't model, so it is an error.
+fn look(
+    sheet: &[Rule],
+    path: &[Element],
+    page: &Page,
+    theme: &[(&str, &str)],
+) -> Result<Look, String> {
+    let mut env: Env = theme
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    let mut inherited = page.fg;
+    let mut backdrop = page.bg;
+    let mut shown = page.fg.over(page.bg);
+    for (depth, element) in path.iter().enumerate() {
+        let mut declared: Vec<(String, String)> = Vec::new();
+        for selector in *element {
+            let matched: Vec<_> = sheet
+                .iter()
+                .filter(|(selectors, _)| selectors.iter().any(|s| s == selector))
+                .collect();
+            if matched.is_empty() && selector.starts_with(".fp-") {
+                return Err(format!("no rule has the selector `{selector}`"));
             }
-            for (property, value) in declarations(body) {
-                match property.as_str() {
-                    "color" => color = value,
-                    "background" | "background-color" => fill = value,
-                    _ => {}
+            for (_, body) in matched {
+                declared.extend(declarations(body));
+            }
+        }
+        // Custom properties first: `color` and fills read them.
+        for (property, value) in &declared {
+            if property.starts_with("--") {
+                match substitute(value, &env)? {
+                    Some(v) => env.insert(property.clone(), v),
+                    None => env.remove(property),
+                };
+            }
+        }
+        let last = |name: &str| {
+            declared
+                .iter()
+                .rev()
+                .find(|(p, _)| p == name)
+                .map(|(_, v)| v.clone())
+        };
+        let opacity = match last("opacity") {
+            None => 1.0,
+            Some(_) if depth + 1 < path.len() => {
+                return Err(format!("`{}` sets opacity", element.join(" + ")));
+            }
+            Some(v) => v
+                .trim()
+                .parse::<f64>()
+                .map_err(|e| format!("opacity `{v}`: {e}"))?,
+        };
+        let color = match last("color") {
+            Some(v) => substitute(&v, &env)?.unwrap_or_else(|| "inherit".to_owned()),
+            None => "inherit".to_owned(),
+        };
+        // In `color`, `currentColor` is the inherited colour.
+        let text = eval(&color, inherited, inherited)?;
+        let fill = match last("background").or_else(|| last("background-color")) {
+            Some(v) => substitute(&v, &env)?.unwrap_or_else(|| "transparent".to_owned()),
+            None => "transparent".to_owned(),
+        };
+        let fill = eval(&fill, text, inherited)?;
+        let below = backdrop;
+        backdrop = fill.faded(opacity).over(below);
+        shown = text.over(fill).faded(opacity).over(below);
+        inherited = text;
+    }
+    Ok(Look {
+        text: shown,
+        backdrop,
+    })
+}
+
+/// Every path in `paths` below AA on either page in any engine, with `theme`
+/// set. `sheets` holds the island sheet once per engine, as [`sheets`] gives.
+fn failures(
+    sheets: &[(&str, Vec<Rule>)],
+    paths: &[&[Element]],
+    theme: &[(&str, &str)],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (engine, sheet) in sheets {
+        for page in pages() {
+            for path in paths {
+                let shown = look(sheet, path, &page, theme).expect("the element evaluates");
+                let ratio = contrast(shown.text, shown.backdrop);
+                if ratio < AA {
+                    let element = path.last().expect("a path names its element").join(" + ");
+                    out.push(format!(
+                        "{element} on {} in {engine}: {ratio:.2}:1",
+                        page.name
+                    ));
                 }
             }
         }
     }
-    let text = eval(&unset_vars(&color)?, page.fg, page.fg)?;
-    let fill = eval(&unset_vars(&fill)?, text, page.fg)?;
-    Ok((text.over(page.bg), fill.over(page.bg)))
+    out
 }
 
-#[test]
-fn every_fill_keeps_its_text_readable_with_no_fp_properties() {
-    let mut failures = Vec::new();
-    for page in pages() {
-        for state in FILLED_STATES {
-            let (text, fill) = look(state, &page).expect("the state evaluates");
-            let ratio = contrast(text, fill);
-            if ratio < 4.5 {
-                failures.push(format!(
-                    "{} on {}: {ratio:.2}:1",
-                    state.join(" + "),
-                    page.name
-                ));
-            }
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "text below 4.5:1 on its fill: {failures:?}"
-    );
+/// The island sheet alone.
+fn sheet() -> Vec<Rule> {
+    rules(ISLAND_CSS).expect("the island sheet reads")
 }
 
-/// Every rule that paints a fill is one of the states checked above, so a new
-/// filled state can't go unchecked.
-#[test]
-fn every_filled_rule_is_checked() {
-    let checked: Vec<&str> = FILLED_STATES
+/// The island sheet behind each engine's default rules, as a page gets it.
+fn sheets() -> Vec<(&'static str, Vec<Rule>)> {
+    ENGINES
         .iter()
-        .flat_map(|s| s.iter().copied())
-        .collect();
-    let unchecked: Vec<String> = rules(ISLAND_CSS)
-        .expect("the island sheet reads")
-        .into_iter()
-        .filter(|(_, body)| {
-            declarations(body)
-                .iter()
-                .any(|(p, _)| p == "background" || p == "background-color")
+        .map(|(engine, ua)| {
+            let mut sheet = rules(ua).expect("the engine's rules read");
+            sheet.extend(self::sheet());
+            (*engine, sheet)
         })
+        .collect()
+}
+
+#[test]
+fn every_text_reads_with_no_fp_properties() {
+    let failures = failures(&sheets(), TEXT, &[]);
+    assert!(failures.is_empty(), "text below 4.5:1: {failures:?}");
+}
+
+/// The engines' own placeholder colours miss AA on the built-in theme, so
+/// the placeholder rule is load-bearing: without it, the check above fails.
+#[test]
+fn engine_placeholders_alone_fail() {
+    let island_only = sheet();
+    let island_only: Vec<Rule> = island_only
+        .into_iter()
+        .filter(|(selectors, _)| !selectors.iter().any(|s| s.ends_with("::placeholder")))
+        .collect();
+    let mut found = Vec::new();
+    for (engine, ua) in ENGINES {
+        let mut sheet = rules(ua).expect("the engine's rules read");
+        sheet.extend(island_only.iter().cloned());
+        let page = &pages()[0];
+        let path: &[Element] = &[ISLAND, FORM, FIELD, &[".fp-textarea"], &["::placeholder"]];
+        let shown = look(&sheet, path, page, &[]).unwrap();
+        found.push((*engine, contrast(shown.text, shown.backdrop)));
+    }
+    assert!(found.iter().all(|(_, r)| *r < AA), "{found:?}");
+}
+
+/// Every selector in the sheet is on some checked path, so a new rule, or a
+/// new colour on an old one, can't go unchecked.
+#[test]
+fn every_rule_is_checked() {
+    let checked: Vec<&str> = TEXT
+        .iter()
+        .flat_map(|path| path.iter().flat_map(|element| element.iter().copied()))
+        .chain(EXEMPT.iter().copied())
+        .collect();
+    let unchecked: Vec<String> = sheet()
+        .into_iter()
         .flat_map(|(selectors, _)| selectors)
         .filter(|s| !checked.contains(&s.as_str()))
         .collect();
     assert!(
         unchecked.is_empty(),
-        "fills with no contrast check: {unchecked:?}"
+        "rules with no contrast check: {unchecked:?}"
     );
 }
 
-/// The evaluator itself, against values worked by hand.
+/// Muted text reads at AA (above), and is still visibly lighter than the
+/// body text beside it: well under its contrast.
 #[test]
-fn evaluates_the_sheets_colour_syntax() {
-    let fg = Rgba::rgb(0, 0, 0);
-    let mixed = eval("color-mix(in srgb, currentColor 85%, transparent)", fg, fg).unwrap();
-    assert_eq!(mixed, Rgba { a: 0.85, ..fg });
-    let nested = eval(
-        &unset_vars("var(--fp-x, color-mix(in srgb, var(--fp-y, color-mix(in srgb, currentColor 10%, transparent)) 85%, transparent))").unwrap(),
-        fg,
-        fg,
-    )
-    .unwrap();
-    assert!((nested.a - 0.085).abs() < 1e-9, "{nested:?}");
-    assert_eq!(eval("#fff", fg, fg).unwrap(), Rgba::rgb(255, 255, 255));
-    assert!(unset_vars("var(--fp-x)").is_err());
-    let white = Rgba::rgb(255, 255, 255);
-    assert!((contrast(fg, white) - 21.0).abs() < 1e-9);
-    assert_eq!(Rgba { a: 0.5, ..fg }.over(white).r, 0.5);
+fn muted_text_stays_muted() {
+    for (_, sheet) in sheets() {
+        muted_text_stays_muted_in(&sheet);
+    }
+}
+
+fn muted_text_stays_muted_in(sheet: &[Rule]) {
+    for page in pages() {
+        let body = look(sheet, &[ISLAND, &[".fp-h2"]], &page, &[]).unwrap();
+        let body = contrast(body.text, body.backdrop);
+        for path in MUTED {
+            let muted = look(sheet, path, &page, &[]).unwrap();
+            let muted = contrast(muted.text, muted.backdrop);
+            assert!(
+                muted < 0.8 * body,
+                "{path:?} on {}: {muted:.2}:1 against body {body:.2}:1",
+                page.name
+            );
+        }
+    }
+}
+
+/// The button paths, at rest and hovered.
+const BUTTONS: &[&[Element]] = &[&[ISLAND, FORM, BUTTON], &[ISLAND, FORM, BUTTON_HOVER]];
+
+/// A theme that sets `--fp-accent` and not `--fp-on-accent` gets a label that
+/// reads on the fill, at rest and hovered, for any opaque accent: a sweep of
+/// the sRGB cube, plus the colours nearest the black/white crossover.
+#[test]
+fn an_accent_alone_keeps_the_button_label_readable() {
+    let sheets = sheets();
+    let mut failed = Vec::new();
+    for accent in &swept_colours() {
+        let found = failures(&sheets, BUTTONS, &[("--fp-accent", accent)]);
+        failed.extend(found.into_iter().map(|f| format!("{accent}: {f}")));
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failures: {:?}",
+        failed.len(),
+        &failed[..failed.len().min(10)]
+    );
+}
+
+/// The sweep: the sRGB cube in steps of 15, plus the colours nearest the
+/// black/white crossover (luminance 0.1791, where both are 4.58:1).
+fn swept_colours() -> Vec<String> {
+    let steps: Vec<u8> = (0..=255).step_by(15).collect();
+    let mut colours: Vec<String> = Vec::new();
+    for &r in &steps {
+        for &g in &steps {
+            for &b in &steps {
+                colours.push(format!("#{r:02x}{g:02x}{b:02x}"));
+            }
+        }
+    }
+    colours.extend(["#3a6eff", "#e60000", "#757575", "#767676", "#2f8f2f"].map(String::from));
+    colours
+}
+
+/// A theme that sets `--fp-accent` and its own `--fp-accent-hover`, but no
+/// label, gets a hovered label picked against that hover fill: any opaque
+/// hover colour (the sweep), behind accents either side of the crossover.
+/// Picking it against the resting accent fails, for example #767676 with a
+/// #555555 hover: black on #555 is 2.86:1.
+#[test]
+fn a_theme_hover_keeps_the_hovered_label_readable() {
+    let sheets = sheets();
+    let mut failed = Vec::new();
+    for accent in ["#767676", "#757575", "#3a6eff", "#f0b45a"] {
+        for hover in &swept_colours() {
+            let theme = [
+                ("--fp-accent", accent),
+                ("--fp-accent-hover", hover.as_str()),
+            ];
+            let found = failures(&sheets, &[BUTTONS[1]], &theme);
+            failed.extend(found.into_iter().map(|f| format!("{accent}/{hover}: {f}")));
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} failures: {:?}",
+        failed.len(),
+        &failed[..failed.len().min(10)]
+    );
+}
+
+/// A theme's own `--fp-on-accent` (and hover pair) wins over the automatic
+/// label.
+#[test]
+fn a_set_on_accent_wins() {
+    let sheet = sheet();
+    let page = &pages()[1];
+    let theme = [("--fp-accent", "#f0b45a"), ("--fp-on-accent", "#10182f")];
+    for path in BUTTONS {
+        let shown = look(&sheet, path, page, &theme).unwrap();
+        assert_eq!(shown.text, Rgba::rgb(0x10, 0x18, 0x2f), "{path:?}");
+    }
+    let theme = [
+        ("--fp-accent", "#f0b45a"),
+        ("--fp-accent-hover", "#ffffff"),
+        ("--fp-on-accent-hover", "#000000"),
+    ];
+    let hovered = look(&sheet, BUTTONS[1], page, &theme).unwrap();
+    assert_eq!(hovered.text, Rgba::rgb(0, 0, 0));
+    assert_eq!(hovered.backdrop, Rgba::rgb(255, 255, 255));
+}
+
+/// Substitution: set, fallback, and invalid at computed-value time.
+#[test]
+fn substitutes_custom_properties() {
+    let env: Env = [("--a".to_owned(), "#fff".to_owned())].into();
+    let sub = |v: &str| substitute(v, &env).unwrap();
+    assert_eq!(sub("var(--a, #000)").as_deref(), Some("#fff"));
+    assert_eq!(sub("var(--b, var(--a))").as_deref(), Some("#fff"));
+    assert_eq!(sub("var(--b, var(--c, red))").as_deref(), Some("red"));
+    assert_eq!(sub("color-mix(in srgb, var(--b) 50%, red)"), None);
+    assert_eq!(sub("var(--b, var(--c))"), None);
 }

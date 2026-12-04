@@ -38,12 +38,22 @@ The islands take their look from your theme:
   mount into. The island sets its own size (`0.95rem`) and line height (`1.55`).
 - Muted text (dates, counts, labels), borders and the confirmation box's tint
   are mixed from that inherited text colour, so they read on light and dark
-  themes alike.
+  themes alike. Error messages are a red mixed a quarter of the way toward the
+  text colour: darker on a light page, lighter on a dark one.
+- With no `--fp-*` set, every island text meets WCAG AA (4.5:1) on core's
+  built-in theme and on a dark theme of comparable contrast. Muted text keeps
+  AA as long as your body text is about 9:1 or better against a light page
+  (7:1 against a dark one); if yours is lower, set `--fp-muted` (and
+  `--fp-danger`) yourself. The check is
+  `crates/ferropress-islands/src/styles/tests/contrast.rs`.
 - Links (comment authors, search results) are left to your theme's own `a`
   rules.
 - The heading is an `h2`, so your `h2` rules apply, with the island's size and
   margin on top (class `fp-h2`).
-- Inputs have a transparent background and inherit your text colour. The submit
+- Inputs have a transparent background and inherit your text colour. Their
+  placeholder text is the muted colour at full opacity; the browsers' own
+  placeholder styles (Chromium's `#757575`, Firefox's text colour at 54%
+  opacity) miss AA on a light page, so the islands replace them. The submit
   and search buttons are outlined in the text colour, and on hover take a light
   tint of it, so the label stays readable.
 
@@ -55,19 +65,43 @@ it, or on `:root`. Every one is optional.
 | Property             | Used for                                    | Default                               |
 |----------------------|---------------------------------------------|---------------------------------------|
 | `--fp-fg`            | the island's text colour                    | the inherited colour                  |
-| `--fp-muted`         | dates, counts, labels, status lines         | text colour at 62%                    |
+| `--fp-muted`         | dates, counts, labels, status lines, input placeholders | text colour at 75%                    |
 | `--fp-border`        | input borders, reply rail, form divider     | text colour at 20% (inputs 28%)       |
 | `--fp-surface`       | input and textarea background               | `transparent`                         |
 | `--fp-surface-2`     | the "awaiting moderation" box background    | text colour at 6%                     |
 | `--fp-accent`        | button fill and border, input focus ring    | none: outlined button, text-coloured focus ring |
-| `--fp-on-accent`     | button text                                 | the inherited colour                  |
-| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` at 85%; with no accent, the text colour at 8.5% |
-| `--fp-on-accent-hover` | button text on hover                      | `--fp-on-accent`                      |
-| `--fp-danger`        | error messages                              | `#d1453b`                             |
+| `--fp-on-accent`     | button text                                 | with an accent, black or white, whichever reads on it; with none, the inherited colour |
+| `--fp-accent-hover`  | button fill on hover                        | `--fp-accent` moved 15% away from its label (toward white for a black label, black for a white one); with no accent, the text colour at 8.5% |
+| `--fp-on-accent-hover` | button text on hover                      | `--fp-on-accent`; with neither, black or white, whichever reads on the hover fill |
+| `--fp-danger`        | error messages                              | `#d1453b` mixed 75% with the text colour |
 | `--fp-radius`        | input, button and box corner radius         | `8px`                                 |
 
-Set `--fp-on-accent` whenever you set `--fp-accent`, so the button text keeps its
-contrast on the fill. For example, a dark theme with an amber accent:
+### The button label when you set only `--fp-accent`
+
+You may set `--fp-accent` alone. The button label is then chosen by contrast:
+white on an accent whose luminance is below 0.17913, black on one at or above
+it. That is where black and white tie, at 4.58:1, so the label meets WCAG AA
+(4.5:1) on any opaque accent. The hover fill moves the accent 15% further
+from the label's colour, which only raises the contrast. The hovered label is
+picked the same way against the hover fill actually painted, so if you also
+set `--fp-accent-hover` (and no label), the label reads on that colour too,
+even when it sits on the other side of the crossover from your accent. The
+pick uses CSS relative colour syntax (`color(from var(--fp-accent) xyz-d65 …)`,
+in every current browser); a browser without it keeps the label in the
+inherited colour, as before.
+
+The islands pick rather than ask you to pair the two because a missing pair
+fails silently: a dark accent under a theme's dark text is unreadable, and
+nothing warns the theme author. `crates/ferropress-islands/src/styles/tests/contrast.rs`
+checks the pick against a sweep of the whole sRGB cube, at rest and hovered,
+on a light and a dark page, and the hovered pick against the same sweep as a
+theme-set `--fp-accent-hover`. A translucent accent is blended with the page, so
+the guarantee holds only for an opaque one.
+
+Set `--fp-on-accent` yourself when you want a brand colour instead of black or
+white; it always wins, and you then own its contrast (set `--fp-accent-hover`
+too if your label is not on the side the hover moves away from). For example, a
+dark theme with an amber accent:
 
 ```css
 #fp-comments, #fp-search, [data-fp-island] {

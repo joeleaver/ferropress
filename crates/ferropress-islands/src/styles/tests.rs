@@ -13,6 +13,7 @@
 //! mounts). Its CSS is a private constant of rinch-web, so these tests can't
 //! read it; the browser check in the PR reads it from the page instead.
 
+mod colour;
 mod contrast;
 mod reader;
 
