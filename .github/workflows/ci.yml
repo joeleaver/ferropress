@@ -191,6 +191,9 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.126
       - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      # The islands' host tests: what their stylesheets inject into a page
+      # (src/styles/tests.rs). Pure CSS checks, so they run on the host.
+      - run: cargo test --manifest-path crates/ferropress-islands/Cargo.toml
       - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path plugins/audit-log/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
