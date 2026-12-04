@@ -112,7 +112,8 @@ impl StoredThemes {
             }
             let (tree, conflicts) = if written {
                 let start = self.draft_start(theme_id, &row).await?;
-                merge_draft(&start, &row, &upstream)
+                let held = conflicts_from_json(row.conflicts.as_ref())?;
+                merge_draft(&start, &row, &held, &upstream)
             } else {
                 (upstream.tree.clone(), upstream.conflicts.clone())
             };
@@ -322,12 +323,38 @@ impl StoredThemes {
 
 /// Merge the draft's own changes (from `start`, the tree it sits on) onto the upstream tree.
 /// The conflicts are the draft's against upstream, then upstream's own (each showing the
-/// draft's version as ours), one per path. Conflicts the draft still held from an earlier
-/// rebase are not carried over: where one still stands against this upstream, the merge
-/// finds it again with this upstream's version; where it no longer does, the draft keeps
-/// what `start` had and there is nothing to ask.
-fn merge_draft(start: &Tree, draft: &Draft, upstream: &Upstream) -> (Tree, Vec<FileConflict>) {
-    let merge = three_way(start, &draft.tree, &upstream.tree);
+/// draft's version as ours), one per path.
+///
+/// A conflict the draft still `held` from an earlier rebase is an open question, not an
+/// accepted change: at its path `start` holds that rebase's upstream version (its theirs),
+/// which the draft's version (its ours) was never weighed against. So where the draft still
+/// holds its ours there and `start` its theirs, the draft's change is measured from the
+/// conflict's base instead. The merge then raises it again with this upstream's version as
+/// theirs while upstream still differs from both, and drops it, keeping the draft's version,
+/// once upstream equals the draft's version or is back to the base. Held conflicts are not
+/// otherwise carried over: upstream's own are found again from this upstream.
+fn merge_draft(
+    start: &Tree,
+    draft: &Draft,
+    held: &[FileConflict],
+    upstream: &Upstream,
+) -> (Tree, Vec<FileConflict>) {
+    let mut start = start.clone();
+    let open = held.iter().filter(|c| {
+        same(draft.tree.get(&c.path), c.ours.as_ref())
+            && same(start.get(&c.path), c.theirs.as_ref())
+    });
+    let measured_from: Vec<(String, Option<_>)> =
+        open.map(|c| (c.path.clone(), c.base.clone())).collect();
+    for (path, base) in measured_from {
+        match base {
+            Some(entry) => start.insert(path, entry),
+            None => {
+                start.remove(&path);
+            }
+        }
+    }
+    let merge = three_way(&start, &draft.tree, &upstream.tree);
     let mut conflicts: BTreeMap<String, FileConflict> = merge
         .conflicts
         .into_iter()

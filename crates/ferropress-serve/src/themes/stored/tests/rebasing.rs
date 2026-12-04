@@ -430,16 +430,18 @@ pub(super) async fn a_conflict_the_files_no_longer_raise_is_dropped(h: &Harness)
     assert_eq!(second.draft.tree, live.tree, "the draft is live again");
 }
 
-pub(super) async fn a_hold_the_gate_alone_caused_publishes_once_the_gate_passes(h: &Harness) {
-    let v1 = v1();
-    h.boot(&v1, None).await;
-    h.publish_edit("404.html", &edit("404.html", 1)).await;
-    // New files whose home page fails to render while a theme option has one value.
-    let home = format!(
+/// The fixture's `home.html` with an addition that fails to render while the theme option
+/// `home_full_posts` is 7 (see [`gate_failing`]).
+fn gate_sensitive_home() -> String {
+    format!(
         "{}{{% if theme_settings.home_full_posts == 7 %}}{{{{ no_such_function() }}}}{{% endif %}}\n",
         super::folders::original("home.html")
-    );
-    let v2 = changed(&v1, &[("home.html", Some(&home))]);
+    )
+}
+
+/// Boot `files` on a site whose `home_full_posts` option is 7, so that the validation gate
+/// alone holds a merge that changes `home.html` to [`gate_sensitive_home`].
+async fn gate_failing(h: &Harness, files: &ThemeFiles) {
     let mut site = h.site.clone();
     site.theme_values.insert(
         format!("theme.{THEME}.home_full_posts"),
@@ -447,13 +449,21 @@ pub(super) async fn a_hold_the_gate_alone_caused_publishes_once_the_gate_passes(
     );
     let held = h
         .themes
-        .check_base(&super::folders::folder(&v2), None, &site)
+        .check_base(&super::folders::folder(files), None, &site)
         .await
         .unwrap();
     let BootAction::Rebased(RebaseOutcome::Held(held)) = &held.action else {
         panic!("expected the gate to hold it, got {held:?}");
     };
-    assert!(!held.rejected.is_empty());
+    assert!(held.conflicts().is_empty() && !held.rejected.is_empty());
+}
+
+pub(super) async fn a_hold_the_gate_alone_caused_publishes_once_the_gate_passes(h: &Harness) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    h.publish_edit("404.html", &edit("404.html", 1)).await;
+    let v2 = changed(&v1, &[("home.html", Some(&gate_sensitive_home()))]);
+    gate_failing(h, &v2).await;
     // The option changes; the next boot's gate passes and the merge goes live.
     let report = h.boot(&v2, None).await;
     let BootAction::Rebased(RebaseOutcome::Published { revision, .. }) = &report.action else {
@@ -461,4 +471,102 @@ pub(super) async fn a_hold_the_gate_alone_caused_publishes_once_the_gate_passes(
     };
     assert_eq!(revision.base_hash, hash(&v2));
     assert_eq!(h.state(THEME).await.pending_rebase, None);
+}
+
+/// Boot v1, publish a live edit of `404.html` (so that new files are merged and gated), edit
+/// `home.html` in the draft, and hold v2, which changes `home.html` too, on the gate alone;
+/// rebase the draft onto it. Returns v2 and the draft's tree as edited.
+async fn draft_conflicting_with_a_pending_deploy(h: &Harness) -> (ThemeFiles, Tree) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    h.publish_edit("404.html", &edit("404.html", 1)).await;
+    let draft = h.draft_write("home.html", &edit("home.html", 2)).await;
+    let v2 = changed(&v1, &[("home.html", Some(&gate_sensitive_home()))]);
+    gate_failing(h, &v2).await;
+    let first = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert_eq!(paths(&first.conflicts), ["home.html"]);
+    assert_eq!(
+        first.conflicts[0].theirs.as_ref(),
+        Tree::of_files(&v2).get("home.html")
+    );
+    (v2, draft.tree)
+}
+
+pub(super) async fn an_unresolved_conflict_stands_when_its_files_go_live(h: &Harness) {
+    let (v2, edited) = draft_conflicting_with_a_pending_deploy(h).await;
+    // The gate passes now: v2 goes live with its home.html, which the draft never accepted.
+    let report = h.boot(&v2, None).await;
+    assert!(
+        matches!(
+            report.action,
+            BootAction::Rebased(RebaseOutcome::Published { .. })
+        ),
+        "{report:?}"
+    );
+    let second = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert_eq!(
+        paths(&second.conflicts),
+        ["home.html"],
+        "the draft's home.html must not silently override the files' version now live"
+    );
+    assert_eq!(
+        second.conflicts[0].theirs.as_ref(),
+        Tree::of_files(&v2).get("home.html")
+    );
+    assert_eq!(
+        second.draft.tree.get("home.html"),
+        edited.get("home.html"),
+        "the draft keeps its version until the conflict is resolved"
+    );
+    let refused = h
+        .themes
+        .publish(&h.admin, THEME, second.draft.version, "m", &h.site)
+        .await;
+    assert!(
+        matches!(&refused, Err(StoredThemeError::InvalidInput { message, .. }) if message.contains("conflicts")),
+        "{refused:?}"
+    );
+}
+
+pub(super) async fn a_conflict_whose_files_go_back_keeps_the_drafts_edit(h: &Harness) {
+    let v1 = v1();
+    let (_, edited) = draft_conflicting_with_a_pending_deploy(h).await;
+    // A later deploy leaves home.html as the draft found it and goes live on its own.
+    let v3 = changed(&v1, &[("single.html", Some(&edit("single.html", 3)))]);
+    let report = h.boot(&v3, None).await;
+    assert!(
+        matches!(
+            report.action,
+            BootAction::Rebased(RebaseOutcome::Published { .. })
+        ),
+        "{report:?}"
+    );
+    let second = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert!(
+        second.conflicts.is_empty(),
+        "the files no longer change home.html: {:?}",
+        second.conflicts
+    );
+    let expected = changed(
+        &v3,
+        &[
+            ("home.html", Some(&edit("home.html", 2))),
+            ("404.html", Some(&edit("404.html", 1))),
+        ],
+    );
+    assert_eq!(second.draft.tree, Tree::of_files(&expected));
+    assert_eq!(second.draft.tree.get("home.html"), edited.get("home.html"));
+    h.publish_draft().await;
 }
