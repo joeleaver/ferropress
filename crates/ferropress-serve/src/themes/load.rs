@@ -76,6 +76,7 @@ pub(super) fn load_theme(
     let empty = serde_json::json!([]);
     let one_post = serde_json::json!([{
         "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
+        "body": "<p>Sample <strong>body</strong>.</p>",
         "dateline": "January 1, 2026", "author": "A. Writer",
         "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000"
     }]);
@@ -327,6 +328,7 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
             "twitter_card": "summary_large_image"
         },
         "body": "<p>Sample <strong>body</strong>.</p>",
+        "total": posts.as_array().map_or(0, Vec::len),
         "posts": posts,
         "widgets": sample_widgets()
     })

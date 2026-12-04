@@ -143,6 +143,7 @@ can't drift.
 | `posts[].title` | string | home | The post title. |
 | `posts[].url` | string | home | The post's URL. |
 | `posts[].excerpt` | string | home | Its excerpt (may be empty). |
+| `posts[].body` | HTML | home | Its full rendered body, sanitized; write it with `\| safe`. For showing some rows in full (see [Full posts in a listing](#full-posts-in-a-listing)). |
 | `posts[].dateline` | string or null | home | Its formatted publish date. |
 | `posts[].author` | string or null | home | Its author's display name. |
 | `posts[].featured_image` | string or null | home | URL of its featured image. |
@@ -156,12 +157,35 @@ can't drift.
 | `pager.newer` | string or null | home | URL of the previous page of newer posts. |
 | `pager.page` | number | home | This page's number, from 1. |
 | `pager.total_pages` | number | home | How many pages the list has. |
+| `total` | number | home | How many posts this listing holds across all its pages: every published post on the front page, the term's posts on an archive (the same as `archive.total`). |
 | `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`); null on the front page. |
 | `archive.name` | string | home | The term's name. |
 | `archive.description` | string or null | home | The term's description. |
 | `archive.total` | number | home | How many posts the term has, across all pages. |
 | `path` | string | 404 | The requested path that was not found. |
 <!-- context-reference:end -->
+
+### Full posts in a listing
+
+Every listing row carries both `post.excerpt` and `post.body`, so a theme can show the newest
+posts in full and the rest as excerpts, the way many blogs do. `loop.index` counts from 1 on
+each page, so test `pager` too if only the first page should expand (it is null when the list
+fits on one page):
+
+```jinja
+{% for post in posts %}
+  {% if (not pager or pager.page == 1) and loop.index <= 2 %}
+    <article>{{ post.body | safe }}</article>
+  {% else %}
+    <p>{{ post.excerpt }}</p>
+  {% endif %}
+{% endfor %}
+```
+
+The body is the same sanitized HTML as `body` in `single.html`. Core renders it once, when the
+listing page is built, and rebuilds every listing that shows a post when the post changes, so
+rendering it costs nothing extra per request. Write it with `| safe`; escaped, it would show as
+markup text, and the contract checker fails a theme that does that.
 
 ## Hooks and islands
 

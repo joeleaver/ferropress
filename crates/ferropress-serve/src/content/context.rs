@@ -115,6 +115,9 @@ pub(super) struct HomeCtx<'a> {
     /// conditionalizes its `<nav>` pager on this field.
     pub(super) pager: Option<PagerCtx>,
     pub(super) posts: Vec<PostSummary>,
+    /// How many posts this listing holds across all its pages: every published post on the
+    /// front page, the term's rolled-up posts on an archive (the same as `archive.total`).
+    pub(super) total: usize,
 }
 
 /// The share-card fields every page exposes to its theme as `meta.*` — what the built-in theme
@@ -194,6 +197,9 @@ pub(super) struct PostSummary {
     pub(super) title: String,
     pub(super) url: String,
     pub(super) excerpt: String,
+    /// The post's full rendered body, sanitized like [`SingleCtx::body`] (a theme emits it
+    /// with `| safe`), for a theme that expands some rows in full.
+    pub(super) body: String,
     pub(super) dateline: Option<String>,
     pub(super) author: Option<String>,
     /// This row's term chips — the galley twin of [`SingleCtx::terms`].

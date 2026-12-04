@@ -29,6 +29,7 @@ pub(crate) async fn build_page(
 /// branch) builds it, on a miss.
 pub(crate) async fn build_archive(
     store: &Arc<dyn RhypeStore>,
+    custom: &dyn CustomBlockRenderer,
     taxonomies: &TaxonomySet,
     settings: &SiteSettings,
     term_id: u64,
@@ -42,7 +43,7 @@ pub(crate) async fn build_archive(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(&published, &links);
+    let rows = to_cached_home_posts(&published, &links, custom);
 
     Ok(Some(CachedTermArchive {
         term_id,
@@ -170,7 +171,7 @@ pub(crate) async fn build_front(
             Err(e) => return Err(e),
         }
     }
-    match build_galley(store, settings, page).await? {
+    match build_galley(store, custom, settings, page).await? {
         Some((rows, total)) => Ok(Some(CachedFront::Galley { rows, total, page })),
         None => Ok(None),
     }
@@ -191,6 +192,7 @@ pub(crate) async fn build_front(
 /// resolved with ONE batched link read (no N+1).
 pub(super) async fn build_galley(
     store: &Arc<dyn RhypeStore>,
+    custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
     page: usize,
 ) -> Result<Option<(Vec<CachedHomePost>, usize)>, CoreError> {
@@ -201,28 +203,63 @@ pub(super) async fn build_galley(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(&published, &links);
+    let rows = to_cached_home_posts(&published, &links, custom);
     Ok(Some((rows, total)))
 }
 
 /// Project published posts + their batched [`RowLinks`] into [`CachedHomePost`] rows — the ONE
 /// row-shaping rule [`build_galley`] and [`build_archive`] share, so a home row and an archive
 /// row can never independently drift on which fields they carry. A row's excerpt is the
-/// author's excerpt, else the auto-summary of its body ([`excerpt_or_summary`]).
-pub(super) fn to_cached_home_posts(posts: &[Object], links: &RowLinks) -> Vec<CachedHomePost> {
+/// author's excerpt, else the auto-summary of its body ([`excerpt_or_summary`]); its `body` is
+/// the published render through [`render_body`], the same path the permalink and the feed bake.
+///
+/// A row whose block tree is missing or does not parse gets an empty summary and body (logged)
+/// rather than failing the listing: one bad row must not take down every page it appears on.
+/// Its own permalink still fails loudly ([`cached_page_from_object`]).
+pub(super) fn to_cached_home_posts(
+    posts: &[Object],
+    links: &RowLinks,
+    custom: &dyn CustomBlockRenderer,
+) -> Vec<CachedHomePost> {
     posts
         .iter()
         .enumerate()
-        .map(|(i, obj)| CachedHomePost {
-            title: str_field(obj, "title"),
-            url: format!("/{}", str_field(obj, "slug")),
-            excerpt: excerpt_or_summary(str_field(obj, "excerpt"), || object_summary(obj)),
-            published_at: obj.get("published_at").and_then(Value::as_datetime),
-            author_id: links.authors[i].first().map(|id| id.0),
-            term_ids: links.terms[i].iter().map(|id| id.0).collect(),
-            featured_image: links.featured[i].clone(),
+        .map(|(i, obj)| {
+            let tree = listing_tree(obj);
+            CachedHomePost {
+                title: str_field(obj, "title"),
+                url: format!("/{}", str_field(obj, "slug")),
+                excerpt: excerpt_or_summary(str_field(obj, "excerpt"), || {
+                    tree.as_ref().map(tree_summary).unwrap_or_default()
+                }),
+                body: tree
+                    .as_ref()
+                    .map(|tree| render_body(tree, RenderMode::Publish, custom))
+                    .unwrap_or_default(),
+                published_at: obj.get("published_at").and_then(Value::as_datetime),
+                author_id: links.authors[i].first().map(|id| id.0),
+                term_ids: links.terms[i].iter().map(|id| id.0).collect(),
+                featured_image: links.featured[i].clone(),
+            }
         })
         .collect()
+}
+
+/// A listing row's block tree, or `None` (logged when present but unparseable).
+fn listing_tree(obj: &Object) -> Option<BlockTree> {
+    match obj.get("block_tree") {
+        Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
+            Ok(tree) => Some(tree),
+            Err(e) => {
+                tracing::warn!(
+                    error = %e, object_id = obj.id.0,
+                    "could not parse a listed post's block tree; showing no summary or body",
+                );
+                None
+            }
+        },
+        _ => None,
+    }
 }
 
 /// One `offset..offset+limit` PAGE of the most-recent PUBLISHED posts (newest first) with each
