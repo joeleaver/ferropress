@@ -110,10 +110,10 @@ pub enum RebaseOutcome {
     /// A rebase onto N was already pending; nothing changed.
     AlreadyPending,
     /// N (an unedited theme) or the merge (an edited one) went live as this `deploy`
-    /// revision; `report` is the gate's, for a merge.
+    /// revision; `report` is the gate's, for a merge (both boxed: they are large).
     Published {
-        revision: Revision,
-        report: Option<GateReport>,
+        revision: Box<Revision>,
+        report: Option<Box<GateReport>>,
     },
     /// The rebase waits for a person (step 4).
     Held(PendingRebase),
@@ -184,7 +184,7 @@ impl StoredThemes {
                 let report = gate::validate(input, site).await;
                 if report.passed() {
                     let tree = rebase.merge.tree.clone();
-                    self.publish_deploy(&state, onto, tree, true, &bytes, Some(report))
+                    self.publish_deploy(&state, onto, tree, true, &bytes, Some(Box::new(report)))
                         .await?
                 } else {
                     let rejected = RebaseProblem::errors_of(&report);
@@ -312,7 +312,7 @@ impl StoredThemes {
         tree: Tree,
         merged: bool,
         bytes: &BTreeMap<String, Vec<u8>>,
-        report: Option<GateReport>,
+        report: Option<Box<GateReport>>,
     ) -> Result<Option<RebaseOutcome>> {
         let message = if merged {
             "Merged the live edits onto newly deployed files"
@@ -333,7 +333,10 @@ impl StoredThemes {
             .commit_revision(state, tree, meta, change, None, bytes)
             .await
         {
-            Ok(revision) => Ok(Some(RebaseOutcome::Published { revision, report })),
+            Ok(revision) => Ok(Some(RebaseOutcome::Published {
+                revision: Box::new(revision),
+                report,
+            })),
             Err(StoredThemeError::Conflict(_)) => Ok(None),
             Err(e) => Err(e),
         }
