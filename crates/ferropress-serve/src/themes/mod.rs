@@ -30,8 +30,9 @@
 //! mode on (`--theme-dev`, see [`watch`]) a fresh one is scanned after every edit under the
 //! themes dir ([`ThemeRegistry::reload`]) and swapped into the live [`ThemeHandle`], keeping
 //! the last good version of any theme whose edit no longer loads. A theme is fully described
-//! by its in-memory [`ThemeSources`] (templates, manifest data and asset bytes), so a later
-//! store-backed theme source only has to produce the same value.
+//! by its in-memory [`ThemeSources`] (templates, manifest data and asset bytes), built by one
+//! loader from a [`ThemeFiles`] tree: a folder is read into a tree first, and an in-memory
+//! tree (a stored revision) is registered with [`ThemeRegistry::insert_files`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,7 @@ use serde::Deserialize;
 use serde_json::Map;
 
 use self::assets::ThemeAssets;
+use self::files::{MANIFEST, ThemeFiles};
 use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
@@ -58,7 +60,9 @@ pub(crate) use self::load::sample_context;
 /// contract checker: `Err` with the reason the registry would log when it skips the theme.
 #[cfg(test)]
 pub(crate) fn check_theme_folder(folder: &Path) -> Result<(), String> {
-    load_theme(folder, &folder.join("theme.toml")).map(|_| ())
+    ThemeFiles::read_dir(folder)
+        .and_then(load_theme)
+        .map(|_| ())
 }
 
 /// A theme's human label + its four template sources + the nav locations it declares. A
@@ -225,11 +229,10 @@ impl ThemeRegistry {
         subdirs.sort();
 
         for sub in subdirs {
-            let manifest_path = sub.join("theme.toml");
-            if !manifest_path.exists() {
+            if !sub.join(MANIFEST).exists() {
                 continue;
             }
-            let (id, sources) = match load_theme(&sub, &manifest_path) {
+            let (id, sources) = match ThemeFiles::read_dir(&sub).and_then(load_theme) {
                 Ok(loaded) => loaded,
                 Err(e) => match previous.and_then(|p| p.last_good(&sub)) {
                     Some(last_good) => {
@@ -253,6 +256,25 @@ impl ThemeRegistry {
             registry.themes.insert(id, sources);
         }
         registry
+    }
+
+    /// Load the in-memory theme tree `files` (a stored revision's tree, say) through the same
+    /// validating loader as a folder, and register it. Returns the id it registered under.
+    ///
+    /// Refused, leaving the registry unchanged, when the tree does not load (the loader's
+    /// error) or its id is already registered: the same "first wins" rule as a folder scan, so
+    /// the built-in can never be shadowed and a tree never silently replaces another theme.
+    ///
+    /// A [`reload`](Self::reload) rebuilds the registry from the themes dir alone, so it does
+    /// not carry an inserted tree over: whoever inserts trees inserts them again into the
+    /// reloaded registry.
+    pub fn insert_files(&mut self, files: ThemeFiles) -> Result<String, String> {
+        let (id, sources) = load_theme(files)?;
+        if self.themes.contains_key(&id) {
+            return Err(format!("theme id {id:?} is already registered"));
+        }
+        self.themes.insert(id.clone(), sources);
+        Ok(id)
     }
 
     /// The id + sources the theme folder `dir` registered in this registry, if it did.
@@ -431,6 +453,7 @@ fn register_engine_within(
 
 pub mod assets;
 pub mod contract;
+pub mod files;
 mod handle;
 mod load;
 pub mod settings;
@@ -441,6 +464,8 @@ pub use self::handle::ThemeHandle;
 mod asset_tests;
 #[cfg(test)]
 mod budget_tests;
+#[cfg(test)]
+mod files_tests;
 #[cfg(test)]
 mod reload_tests;
 #[cfg(test)]

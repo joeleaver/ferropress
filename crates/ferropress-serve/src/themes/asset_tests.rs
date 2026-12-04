@@ -11,6 +11,12 @@ use super::load::sample_context;
 use super::tests::write_theme;
 use super::*;
 
+/// The asset set the loader builds from folder `theme`: its `assets/` walk, through
+/// [`ThemeAssets::from_files`].
+fn load_dir(theme: &Path) -> Result<ThemeAssets, String> {
+    ThemeAssets::from_files(super::assets::read_assets_dir(theme)?)
+}
+
 /// Write `bytes` to `<theme>/assets/<rel>`, creating parent dirs.
 fn write_asset(theme: &Path, rel: &str, bytes: &[u8]) {
     let path = theme.join("assets").join(rel);
@@ -48,7 +54,7 @@ fn the_loader_admits_visible_files_recursively_with_types_and_etags() {
     write_asset(&theme, "css/.site.css.swp", b"x");
     write_asset(&theme, ".git/config", b"x");
 
-    let assets = ThemeAssets::load_dir(&theme).expect("assets load");
+    let assets = load_dir(&theme).expect("assets load");
     let paths: Vec<&str> = assets.paths().collect();
     assert_eq!(
         paths,
@@ -88,7 +94,7 @@ fn the_loader_admits_visible_files_recursively_with_types_and_etags() {
 #[test]
 fn a_theme_without_an_assets_folder_has_none() {
     let tmp = tempfile::tempdir().unwrap();
-    let assets = ThemeAssets::load_dir(tmp.path()).expect("loads");
+    let assets = load_dir(tmp.path()).expect("loads");
     assert_eq!(assets.paths().count(), 0);
 }
 
@@ -114,7 +120,7 @@ fn symlinks_are_followed_only_inside_assets() {
     std::fs::write(assets_dir.join(".secret"), b"hidden").unwrap();
     std::os::unix::fs::symlink(".secret", assets_dir.join("peek.txt")).unwrap();
 
-    let assets = ThemeAssets::load_dir(&theme).expect("assets load");
+    let assets = load_dir(&theme).expect("assets load");
     let paths: Vec<&str> = assets.paths().collect();
     assert_eq!(
         paths,
@@ -139,7 +145,7 @@ fn an_assets_folder_that_is_a_symlink_serves_nothing() {
         std::fs::write(theme.path().join("parts/header.html"), b"<h1>").unwrap();
         std::os::unix::fs::symlink(&target, theme.path().join("assets")).unwrap();
 
-        let assets = ThemeAssets::load_dir(theme.path()).expect("loads");
+        let assets = load_dir(theme.path()).expect("loads");
         assert_eq!(assets.paths().count(), 0, "assets -> {}", target.display());
     }
 }
