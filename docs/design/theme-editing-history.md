@@ -88,7 +88,8 @@ type ThemeState {               # one per file theme (from its first boot) or st
     rev: u64                    # bumped by every write; every update is guarded on it
 }
 
-type ThemeDraft {               # at most one per theme (section 4.1)
+type ThemeDraft {               # at most one per theme (section 4.1); the first write creates
+                                # the row, publish or discard deletes it, so its id names one draft
     theme_id: String @unique
     version: u64                # bumped by every write
     from_revision: u64          # the live revision it started from
@@ -122,6 +123,8 @@ type ThemeChange {              # the audit trail (section 5.4)
     paths: Json
     revision: u64               # the revision it produced; for a draft write, set once, by the
                                 # publish transaction that turned the draft into a revision
+    draft: u64 @indexed         # a draft change: the ThemeDraft row's id, so a publish ties
+                                # only its own draft's rows, never a discarded draft's; else 0
     author: User @on_delete(remove)
     author_name: String
     via_token: String

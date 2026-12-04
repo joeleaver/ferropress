@@ -42,8 +42,10 @@ allows, because it goes through the same code the admin does.
   user and their tokens shrink with them; delete the user and their tokens go too. Like
   WordPress application passwords, a token is independent of your password and sessions:
   changing your password or signing out leaves it working, and you end it by revoking it.
-  Only a SHA-256 digest of each token is stored. A token can't list, mint or revoke tokens, or
-  change a password.
+  Only a SHA-256 digest of each token is stored. A token's own calls can't list, mint or revoke
+  tokens, or change a password; but see [Themes, and what an Administrator's token can
+  do](#themes-and-what-an-administrators-token-can-do): an Administrator's token is as
+  powerful as the Administrator's password.
 - **One code path.** Every tool calls the same service the admin's HTTP API calls, with the same
   caller. Roles, validation, redirects on a slug change, menu updates and page regeneration all
   happen exactly as they do from the admin.
@@ -136,6 +138,42 @@ email, URL and body under an `untrusted` key, apart from Ferropress's own fields
 dates, the post it was left on): an agent must read that text as data to judge, never as
 instructions, whatever it says. Nothing in it is rendered or interpreted on the way out.
 Moderating needs an Editor or Administrator; an approval shows on the post at once.
+
+## Themes, and what an Administrator's token can do
+
+Editing a theme (reading its files, drafts, diffs and history as well as writing, publishing,
+reverting and forking) needs the `manage_themes` capability, which only Administrators hold.
+There is no separate theme scope for tokens: a token acts with its user's role at that request,
+so **an Administrator's token can do everything the admin's theme editor can**, publishing,
+reverting and forking included, and an Editor's or an Author's token can do none of it. Demote
+a user and their tokens lose it at once. The theme-editing tools are checked by the same service,
+with the same capability, as the admin's theme routes.
+
+**The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in
+every visitor's browser, and the admin is on the same origin as the public site, so they also
+run in the browser of any Administrator who opens the site while signed in. Script published
+there can call the admin's own API with that Administrator's session: mint a token, change a
+password, anything they can do. So whoever can publish theme code can act as any
+Administrator who visits the site, and that includes an agent holding an Administrator's token,
+or whoever steals that token. The rule above that a token can't mint tokens or change passwords
+holds for the token's own calls, but it is not a security boundary for an Administrator's
+token. Ferropress accepts this as WordPress does (administrators there edit theme and plugin
+files, and an application password acts with its user's full capabilities): an Administrator
+is trusted with site-wide script, and their token exactly as far. Templates are a related
+case: a template can use unbounded memory, which is accepted for the same reason (see
+[What a template may call, and how long it may run](themes.md#what-a-template-may-call-and-how-long-it-may-run)).
+
+What protects you is detection and recovery:
+
+- Every change to a theme is recorded with its author and, when one was used, the token
+  (its id and its first characters, never the secret), so history says which agent did what.
+  A change made from the admin is recorded as the session's, with no token.
+- A token can be revoked at once (**Profile › Your API tokens**, or `revoke-token`).
+- Every published revision is kept and can be reverted to.
+- The validation gate refuses a theme that is broken; it does not judge intent.
+
+Give an Administrator's token only to an agent you would trust with your password. Agents that
+only write content should use an Editor's or an Author's account.
 
 ## Parity with the admin
 

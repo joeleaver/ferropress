@@ -5,6 +5,7 @@
 
 use ferropress_auth::api_token;
 use ferropress_core::USER_TYPE;
+use ferropress_core::actor::{Credential, TokenRef};
 use ferropress_core::api_tokens::{self, ApiTokenRow, IssueError};
 use ferropress_core::error::CoreError;
 use ferropress_core::value::{ObjectId, TypeName};
@@ -84,7 +85,13 @@ pub async fn authenticate(state: &AppState, secret: &str) -> Result<AuthedUser, 
         Err(CoreError::NotFound { .. }) => return Err(AdminError::Unauthorized),
         Err(other) => return Err(AdminError::Internal(other)),
     };
-    let caller = caller_of(&user)?;
+    let caller = caller_of(
+        &user,
+        Credential::Token(TokenRef {
+            id: token.id,
+            hint: token.hint.clone(),
+        }),
+    )?;
     record_use(state, &token).await;
     Ok(caller)
 }

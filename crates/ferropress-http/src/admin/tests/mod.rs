@@ -56,6 +56,9 @@ mod profile;
 
 // API tokens: mint / list / revoke, and bearer authentication.
 mod api_tokens;
+/// Theme editing's gate (`ManageThemes`, by session or token alike) and the audit trail
+/// naming each change's author and token.
+mod theme_access;
 
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;

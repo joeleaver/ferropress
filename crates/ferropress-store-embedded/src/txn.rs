@@ -21,8 +21,8 @@ use rhypedb_engine::object::Value as DbValue;
 
 use ferropress_core::error::{CoreError, Result as CoreResult};
 use ferropress_core::txn::{
-    Conflict, Guard, GuardValue, GuardedField, Transaction, TxnCommitted, TxnOp, check_guard,
-    txn_error,
+    Conflict, Guard, GuardValue, GuardedField, RowRef, Transaction, TxnCommitted, TxnOp,
+    check_guard, txn_error,
 };
 use ferropress_core::value::ObjectId;
 use ferropress_schema_sdl::FieldKind;
@@ -81,7 +81,7 @@ type BoxedGuard<'g> = Box<dyn Fn(&GuardView<'_>) -> bool + 'g>;
 
 /// Validate, stage and commit `txn` (blocking: run it on a blocking thread).
 pub(crate) fn commit(db: &Arc<Database>, txn: Transaction) -> CoreResult<TxnCommitted> {
-    txn.check_size()?;
+    txn.validate()?;
     for op in txn.ops() {
         if let TxnOp::Update {
             type_name,
@@ -111,11 +111,37 @@ pub(crate) fn commit(db: &Arc<Database>, txn: Transaction) -> CoreResult<TxnComm
         })
         .collect();
 
+    // The id each create will give its row, by operation index, for the links
+    // that name it (`validate` has checked each names an earlier create).
+    let mut created: Vec<Option<u64>> = vec![None; txn.len()];
+    let id_of = |created: &[Option<u64>], r: &RowRef| match *r {
+        RowRef::Existing(ObjectId(id)) => id,
+        RowRef::Created { op } => created[op].expect("validated: an earlier create"),
+    };
+
     let mut tx = db.write_txn();
-    for (op, guard) in txn.ops().iter().zip(&guards) {
+    for (at, (op, guard)) in txn.ops().iter().zip(&guards).enumerate() {
         match (op, guard) {
             (TxnOp::Create { type_name, fields }, _) => {
-                tx.create(type_name.as_str(), convert::to_db_fields(fields.clone()));
+                created[at] =
+                    Some(tx.create(type_name.as_str(), convert::to_db_fields(fields.clone())));
+            }
+            (
+                TxnOp::Link {
+                    type_name,
+                    from,
+                    field,
+                    to,
+                },
+                _,
+            ) => {
+                tx.link(
+                    type_name.as_str(),
+                    id_of(&created, from),
+                    field,
+                    id_of(&created, to),
+                    None,
+                );
             }
             (
                 TxnOp::Update {

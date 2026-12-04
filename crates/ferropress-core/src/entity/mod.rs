@@ -65,3 +65,4 @@ pub const REVISION_TYPE: &str = "Revision";
 pub const REDIRECT_TYPE: &str = "Redirect";
 pub const WIDGET_TYPE: &str = "Widget";
 pub const API_TOKEN_TYPE: &str = "ApiToken";
+pub const THEME_CHANGE_TYPE: &str = "ThemeChange";

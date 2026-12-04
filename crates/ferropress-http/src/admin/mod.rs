@@ -27,10 +27,12 @@ use axum::routing::{get, post, put};
 use serde::Serialize;
 
 use ferropress_auth::SigningKey;
+use ferropress_core::actor::{Actor, Credential};
 use ferropress_core::error::CoreError;
 use ferropress_core::query::Edge;
 use ferropress_core::role::{Capability, Role};
 use ferropress_core::store::RhypeStore;
+use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::value::{FieldMap, ObjectId};
 
 use crate::AppState;
@@ -79,9 +81,9 @@ pub struct AdminConfig {
     pub session_ttl_ms: i64,
 }
 
-/// The authenticated caller, extracted from the session cookie. Its presence in a
-/// handler signature is the auth gate: no valid session → the request is rejected
-/// with 401 before the handler body runs.
+/// The authenticated caller, extracted from the session cookie (or, on the MCP
+/// endpoint, from an API token). Its presence in a handler signature is the auth gate:
+/// no valid credential → the request is rejected with 401 before the handler body runs.
 #[derive(Debug, Clone)]
 pub struct AuthedUser {
     pub id: ObjectId,
@@ -90,9 +92,35 @@ pub struct AuthedUser {
     /// The login name (`User.slug`).
     pub username: String,
     pub display_name: String,
+    /// How this request authenticated. Never used to allow or refuse anything (a token
+    /// acts with its user's role); recorded in theme history and the audit trail.
+    pub credential: Credential,
 }
 
 impl AuthedUser {
+    /// This caller as history records them: the user, the name shown (the display
+    /// name, or the login name when that is empty) and the credential.
+    pub fn actor(&self) -> Actor {
+        let name = if self.display_name.trim().is_empty() {
+            self.username.clone()
+        } else {
+            self.display_name.clone()
+        };
+        Actor {
+            user: self.id,
+            name,
+            credential: self.credential.clone(),
+        }
+    }
+
+    /// Authorize theme editing: a [`ThemeEditor`] if this caller's role holds
+    /// [`Capability::ManageThemes`] (Administrators, by session or token alike), else
+    /// 403. Every theme-editing route and MCP tool goes through this, and the theme
+    /// services take the `ThemeEditor` it returns.
+    pub fn theme_editor(&self) -> Result<ThemeEditor, AdminError> {
+        ThemeEditor::authorize(self.actor(), self.role).map_err(|_| AdminError::Forbidden)
+    }
+
     /// Authorize an action: `Ok` iff this user's role grants `cap`, else 403.
     pub(crate) fn require(&self, cap: Capability) -> Result<(), AdminError> {
         if self.role.has(cap) {
