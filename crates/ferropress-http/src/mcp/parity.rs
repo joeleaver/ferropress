@@ -157,6 +157,26 @@ pub const ADMIN_PARITY: &[Entry] = &[
     ),
     e("PUT", "/admin/api/widgets/{id}", NotYet("mcp-widgets")),
     e("DELETE", "/admin/api/widgets/{id}", NotYet("mcp-widgets")),
+    e(
+        "GET",
+        "/admin/api/appearance/settings",
+        NotYet("mcp-appearance"),
+    ),
+    e(
+        "PUT",
+        "/admin/api/appearance/settings",
+        NotYet("mcp-appearance"),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/settings",
+        NotYet("mcp-appearance"),
+    ),
+    e(
+        "PUT",
+        "/admin/api/themes/{id}/settings",
+        NotYet("mcp-appearance"),
+    ),
 ];
 
 #[cfg(test)]

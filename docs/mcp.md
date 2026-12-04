@@ -96,9 +96,10 @@ The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
 Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), widgets
-(`mcp-widgets`), comment moderation (`mcp-comments`), users and your profile (`mcp-users`),
-redirects (`mcp-redirects`), plugin settings (`mcp-plugins`) and draft previews (`mcp-preview`).
-The theme is chosen in the site settings, which MCP already covers.
+(`mcp-widgets`), a theme's own settings (`mcp-appearance`), comment moderation
+(`mcp-comments`), users and your profile (`mcp-users`), redirects (`mcp-redirects`), plugin
+settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
+site settings, which MCP already covers.
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
 must not be able to manage credentials.
