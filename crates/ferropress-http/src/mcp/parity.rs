@@ -198,22 +198,22 @@ pub const ADMIN_PARITY: &[Entry] = &[
     e(
         "GET",
         "/admin/api/appearance/settings",
-        NotYet("mcp-appearance"),
+        Tools(&["get_theme_settings"]),
     ),
     e(
         "PUT",
         "/admin/api/appearance/settings",
-        NotYet("mcp-appearance"),
+        Tools(&["update_theme_settings"]),
     ),
     e(
         "GET",
         "/admin/api/themes/{id}/settings",
-        NotYet("mcp-appearance"),
+        Tools(&["get_theme_settings"]),
     ),
     e(
         "PUT",
         "/admin/api/themes/{id}/settings",
-        NotYet("mcp-appearance"),
+        Tools(&["update_theme_settings"]),
     ),
 ];
 
