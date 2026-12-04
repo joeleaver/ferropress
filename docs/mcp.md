@@ -54,7 +54,8 @@ Posts and pages are read and written as **Markdown**, in the admin editor's own 
 goes through the same conversion the editor uses (`ferropress-editor-bridge`, block tree ⇄ editor
 document) and rinch-editor-core's Markdown reader and writer. That is CommonMark with
 `~~strikethrough~~`, `<u>underline</u>`, and `\` at the end of a line for a line break inside a
-paragraph or quote. Embeds and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
+paragraph or quote. Fenced code, with a language or without one, is a code block. Embeds
+and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
 `` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
 fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
 "data": …}` (any spacing or key order; any other key is refused, since the block has no place for
@@ -91,14 +92,17 @@ since you read it.
 
 | Area | Tools |
 |---|---|
-| You | `whoami` |
+| You | `whoami`, `update_profile` (your display name) |
 | Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash) |
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
+| Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
+| Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
+| Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
@@ -106,6 +110,24 @@ since you read it.
 block-tree JSON, the same limit the admin editor has. `update_widget` needs the
 widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
+
+## Menus
+
+A menu is a named tree of links; which menu a theme location (`primary`, the header in the
+built-in theme) shows is a separate assignment. To put a page in the header, call
+`add_menu_item` with `"location": "primary"` and `"target": {"kind": "page", "id": …}`: the
+label defaults to the page's title, and the item goes last unless `parent_item_id`,
+`after_item_id` or `before_item_id` place it. Targets are a page, post or term by id
+(`list_menu_link_candidates` lists the published ones) or `{"kind": "custom", "url": …}`.
+A page or post target shows in the public menu while it is published.
+
+`replace_menu_items` rewrites a menu's whole tree (to reorder, nest, relabel or remove): send
+back `get_menu`'s items with your changes and its `rev`. If the menu changed since that read (a
+save from the admin, or a page added by the menu's `auto_add_pages` setting), the save is refused
+with a `conflict` on `rev` and nothing is written. `add_menu_item` needs no `rev`: it reads and
+writes the tree under the same lock every menu change takes.
+
+## Comments
 
 Comments are written by anonymous visitors. The comment tools put a visitor's author name,
 email, URL and body under an `untrusted` key, apart from Ferropress's own fields (id, status,
@@ -118,13 +140,19 @@ Moderating needs an Editor or Administrator; an approval shows on the post at on
 The rule is that anything you can do in the admin, an agent can do over MCP.
 `crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
 thing, or the unit of work that will add them; a test fails when an admin route has no entry.
-Not yet covered: menus (`mcp-menus`), a theme's own settings (`mcp-appearance`), users and
-your profile (`mcp-users`), plugin
-settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
-site settings, which MCP already covers.
+Not yet covered: plugin settings (`mcp-plugins`) and draft previews
+(`mcp-preview`). The server's `initialize` instructions list these too, generated from the same
+table, so an agent knows before it tries; the list shrinks as each unit lands and disappears when
+none is left.
 
 Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
-must not be able to manage credentials.
+must not be able to manage credentials. No password passes through an agent in either
+direction, so `create_user` takes none: the new account has no password, can't sign in, and
+shows "no password yet" on the admin's Users screen until an Administrator sets one there
+(**Set password**) or with `ferropress-server set-password`. The Users tools keep the admin's
+guards: nobody changes their own role or deletes their own account, the last Administrator
+can't be demoted or deleted, and a user who authors content is deleted only by giving it to
+someone else (`reassign_to`).
 
 ## Notes
 

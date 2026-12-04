@@ -1,6 +1,7 @@
 //! Theme options, driven through the real `ferropress-server` binary: an admin writes one of
 //! the active theme's declared options through the API, and the next page shows the new
-//! value with no restart (the regen loop reloads the values and rebuilds the theme engine).
+//! value with no restart (the regen loop reloads the values and rebuilds the theme engine);
+//! resetting it brings the default back the same way.
 
 mod common;
 
@@ -55,6 +56,17 @@ fn an_option_written_through_the_api_shows_on_the_next_page() {
     );
     assert_eq!(status, 200, "writing the option");
     wait_for(&server, "OPTION=[5]");
+
+    // Resetting deletes the saved value (a `Setting` delete, not a write): the change feed
+    // carries it too, and the default shows again.
+    let status = server.send_json(
+        "PUT",
+        "/admin/api/appearance/settings",
+        &cookie,
+        &serde_json::json!({ "reset": ["home_full_posts"] }),
+    );
+    assert_eq!(status, 200, "resetting the option");
+    wait_for(&server, "OPTION=[2]");
 }
 
 /// Poll the home page until it contains `needle` (the change feed applies asynchronously).

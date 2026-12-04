@@ -16,14 +16,17 @@ use ferropress_core::value::now_millis;
 pub(crate) use crate::admin::tests::{boot, seed_taxonomy, seed_user};
 use crate::{AppState, router};
 
+mod appearance;
 mod comments;
 mod content;
 mod media_and_settings;
+mod menus;
 mod posts;
 mod redirects;
 mod terms;
 mod transport;
 mod updates;
+mod users;
 mod widgets;
 
 /// Seed a user with `role` and mint them a token; return the secret.

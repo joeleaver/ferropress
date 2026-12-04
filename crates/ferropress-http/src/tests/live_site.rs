@@ -233,7 +233,7 @@ impl LiveSite {
 
 /// Undo the HTML escaping the theme applies to text and attribute values (MiniJinja's set:
 /// `&`, `<`, `>`, `"`, `'`, `/`), so a test compares the values a browser would see.
-pub(super) fn unescape_html(s: &str) -> String {
+pub(crate) fn unescape_html(s: &str) -> String {
     s.replace("&#x2f;", "/")
         .replace("&#x27;", "'")
         .replace("&quot;", "\"")

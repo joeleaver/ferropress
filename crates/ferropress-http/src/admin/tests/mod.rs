@@ -73,7 +73,7 @@ mod role_scoping;
 mod settings;
 
 /// Theme options (GET/PUT /admin/api/appearance/settings and /admin/api/themes/{id}/settings).
-mod theme_settings;
+pub(crate) mod theme_settings;
 
 /// Draft preview (GET /admin/preview/{id}) — WordPress-style new-tab preview.
 mod preview;
@@ -322,7 +322,7 @@ async fn page_items_in_menu(
 }
 
 /// POST /admin/api/login and return (status, set-cookie value, body json).
-async fn do_login(
+pub(crate) async fn do_login(
     state: &AppState,
     username: &str,
     password: &str,
@@ -400,7 +400,7 @@ async fn do_get(state: &AppState, cookie: &str, id: u64) -> (StatusCode, serde_j
 // Shared: an administrator session cookie (plugins, pages, menus, taxonomies, media)
 // ---------------------------------------------------------------------------
 
-async fn admin_cookie(state: &AppState, store: &Arc<dyn RhypeStore>) -> String {
+pub(crate) async fn admin_cookie(state: &AppState, store: &Arc<dyn RhypeStore>) -> String {
     seed_user(store, "jane", "hunter2hunter2", "administrator").await;
     let (_, cookie, _) = do_login(state, "jane", "hunter2hunter2").await;
     session_pair(&cookie.unwrap())
@@ -528,7 +528,7 @@ async fn all_redirects(store: &Arc<dyn RhypeStore>) -> Vec<(String, String)> {
 // ---------------------------------------------------------------------------
 
 /// Issue an authed admin request with an optional JSON body; return (status, json).
-async fn send(
+pub(crate) async fn send(
     state: &AppState,
     method: &str,
     uri: &str,
@@ -582,7 +582,7 @@ pub(crate) async fn seed_taxonomy(
 /// fixtures without exercising `create`'s own guards. `meta` starts empty (rev 0
 /// — a genuinely never-touched term, matching what a migrate-tool-seeded row
 /// looks like before its first admin edit).
-async fn seed_term(
+pub(crate) async fn seed_term(
     store: &Arc<dyn RhypeStore>,
     taxonomy_id: ObjectId,
     slug: &str,
