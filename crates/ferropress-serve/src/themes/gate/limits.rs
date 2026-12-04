@@ -1,6 +1,7 @@
 //! Step 1: the limits of `docs/design/theme-editing.md` section 4.5 that hold file by file and
-//! across the tree. [`check_file`] is public so a draft write can refuse a bad file at once,
-//! before any gate run; [`check_tree`] is the gate's step.
+//! across the tree. [`check_file`] and [`check_asset_totals`] are public so a draft write can
+//! refuse a bad file or an oversized tree at once, before any gate run; [`check_tree`] is the
+//! gate's step. These are the only copy of the section 4.5 limits.
 
 use super::report::Issue;
 use crate::themes::assets::{ASSETS_DIR, MAX_ASSET_BYTES, MAX_ASSET_FILES, MAX_THEME_ASSET_BYTES};
@@ -121,6 +122,15 @@ pub(super) fn check_tree(files: &ThemeFiles) -> Vec<Issue> {
             asset_bytes += bytes.len() as u64;
         }
     }
+    issues.extend(check_asset_totals(asset_count, asset_bytes));
+    issues
+}
+
+/// The per-theme asset limits: at most [`MAX_ASSET_FILES`] assets, totalling at most
+/// [`MAX_THEME_ASSET_BYTES`]. Public so a draft write can refuse a tree past them from its
+/// recorded sizes, without loading the bytes. Empty when the tree is within both.
+pub fn check_asset_totals(asset_count: usize, asset_bytes: u64) -> Vec<Issue> {
+    let mut issues = Vec::new();
     if asset_count > MAX_ASSET_FILES {
         issues.push(Issue::error(
             "asset-count",
