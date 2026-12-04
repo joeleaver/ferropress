@@ -201,4 +201,38 @@ fn a_node_kept_changed_says_what_changed() {
     assert_eq!(at, "block 1");
     assert!(what.starts_with("a text that"), "{what}");
     assert!(what.contains("(its text)"), "{what}");
+
+    // Only the attributes the tree doesn't keep are named as not kept: a code
+    // block's `language` is kept, so a code block that differs otherwise is
+    // described by what changed.
+    let rust = [("language", JsonAttr::Str("rust".to_owned()))];
+    let read = node(
+        "doc",
+        &[],
+        vec![node(
+            "code_block",
+            &[rust[0].clone(), ("wrap", JsonAttr::Bool(true))],
+            vec![text("x")],
+        )],
+    );
+    let kept = node("doc", &[], vec![node("code_block", &rust, vec![text("x")])]);
+    let (_, what) = super::unkept::first(&read, &kept).expect("they differ");
+    assert!(
+        what.starts_with("a code block with attributes posts and pages don't keep (wrap)"),
+        "{what}"
+    );
+    let read = node("doc", &[], vec![node("code_block", &rust, vec![text("x")])]);
+    let kept = node("doc", &[], vec![node("code_block", &rust, Vec::new())]);
+    let (_, what) = super::unkept::first(&read, &kept).expect("they differ");
+    assert!(
+        what.starts_with("a code block that a post or page body would keep changed (its contents)"),
+        "{what}"
+    );
+}
+
+/// An indented code block is code with no language, written back as a fence.
+#[test]
+fn an_indented_code_block_is_code_with_no_language() {
+    let out = code_round_trip("    let x = 1;\n      y\n", None, "let x = 1;\n  y");
+    assert_eq!(out, "```\nlet x = 1;\n  y\n```");
 }

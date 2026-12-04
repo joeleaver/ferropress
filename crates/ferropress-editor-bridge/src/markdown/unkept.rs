@@ -178,6 +178,9 @@ fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
         return format!("a ```{tag} fence whose JSON isn't {shape}, and nothing else");
     }
     let excerpt = excerpt(node);
+    // What the tree has in this node's place, when it is a node of the same kind.
+    let same = kept.filter(|k| k.node_type == node.node_type);
+    let dropped = dropped_attrs(node, same);
     let what = match node.node_type.as_str() {
         "table" | "table_row" | "table_cell" | "table_header_cell" => {
             "a table (posts and pages have no tables)".to_owned()
@@ -214,20 +217,22 @@ fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
                 _ => "a link title: links keep their URL only".to_owned(),
             }
         }
-        "paragraph" | "heading" | "code_block" if !node.attrs.is_empty() => format!(
-            "a {} with attributes posts and pages don't keep ({})",
+        "paragraph" | "heading" | "code_block" if !dropped.is_empty() => format!(
+            "a {} with attributes posts and pages don't keep ({dropped})",
             node.node_type.replace('_', " "),
-            attr_names(node)
         ),
         // The tree has a node of this kind here, but not the same one: say what
         // changed, not that posts have no place for it.
-        _ if let Some(kept) = kept.filter(|k| k.node_type == node.node_type) => format!(
-            "a {} that a post or page body would keep changed ({}): send this block \
-             as block_tree JSON instead, and report the difference as a Ferropress bug",
-            node.node_type.replace('_', " "),
-            changes(node, kept)
-        ),
-        other => format!("a `{other}`, which posts and pages have no place for"),
+        other => match same {
+            Some(kept) => format!(
+                "a {} that a post or page body would keep changed ({}): send this \
+                 block as block_tree JSON instead, and report the difference as a \
+                 Ferropress bug",
+                other.replace('_', " "),
+                changes(node, kept)
+            ),
+            None => format!("a `{other}`, which posts and pages have no place for"),
+        },
     };
     match excerpt {
         Some(text) => format!("{what}, at “{text}”"),
@@ -296,9 +301,12 @@ fn has_image(node: &DocNode) -> bool {
     node.content.iter().any(|n| n.node_type == "image")
 }
 
-fn attr_names(node: &DocNode) -> String {
+/// The attributes of `node` that `same`, the tree's node of the same kind in its
+/// place, doesn't have at all (all of them when there is no such node).
+fn dropped_attrs(node: &DocNode, same: Option<&DocNode>) -> String {
     node.attrs
         .iter()
+        .filter(|(k, _)| same.is_none_or(|s| !s.attrs.contains_key(*k)))
         .map(|(k, v)| match v {
             JsonAttr::Str(s) => format!("{k} {s}"),
             _ => k.clone(),
