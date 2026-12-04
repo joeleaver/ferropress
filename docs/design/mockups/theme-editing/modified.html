@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · modified against files (mockup)</title>
+<!--
+  Screen 4, modified against base (theme-editing-surface.md 6.1; theme-editing.md 3.5, 4.1 Reset).
+  Only the files that differ from the theme's files (its base), each with a diff and "Reset to
+  files". Reset never publishes: it puts the base's version into the draft, and the publish that
+  follows is the revision (history 11.5). Compares the live revision by default, or the draft.
+  Store-owned themes have no base, so this screen exists only for file themes.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+</head>
+<body data-states="normal:Normal,afterreset:After a reset,draft:Against the draft,none:Same as files,loading:Loading,error:Error">
+
+<header class="adminnav"><div class="adminnav__bar">
+  <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
+  <nav class="adminnav__entries" aria-label="Admin">
+    <a class="adminnav__item" href="#">Posts</a><a class="adminnav__item" href="#">Pages</a>
+    <a class="adminnav__item is-active" href="themes.html" aria-current="page">Appearance</a><a class="adminnav__item" href="#">Settings</a>
+  </nav>
+</div></header>
+<header class="masthead"><div class="masthead__bar">
+  <span class="masthead__here"><a href="themes.html">Theme editor</a> / <b>Big and Bold</b> / Modified against files</span>
+  <span class="masthead__spacer"></span>
+  <a class="btn btn--quiet" href="editor.html">Edit</a>
+  <a class="btn btn--quiet" href="history.html">History</a>
+  <a class="btn btn--quiet" href="export.html">Export</a>
+</div></header>
+
+<main class="wrap">
+  <div class="galley__head">
+    <div>
+      <h1 class="galley__title" data-state="normal afterreset loading error">5 files differ from the files</h1>
+      <h1 class="galley__title" data-state="draft" hidden>6 files differ from the files</h1>
+      <h1 class="galley__title" data-state="none" hidden>Same as its files</h1>
+      <p class="galley__sub">Big and Bold's files: <code>themes/big-and-bold</code> as deployed 2 December, tree <code>c07a…</code></p>
+    </div>
+    <div class="galley__actions">
+      <div class="choice" role="group" aria-label="Compare">
+        <button type="button" aria-pressed="true" data-state="normal afterreset none loading error">Live, r36</button>
+        <button type="button" aria-pressed="false" data-state="normal afterreset none loading error">Draft</button>
+        <button type="button" aria-pressed="false" data-state="draft" hidden>Live, r36</button>
+        <button type="button" aria-pressed="true" data-state="draft" hidden>Draft</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="banner banner--info" data-state="normal afterreset draft">
+    <div class="banner__body">
+      <strong>Reset puts the files' version into the draft.</strong>
+      <p>Nothing changes on the site until the draft is published. Your edits stay in history and can be reverted to.</p>
+    </div>
+    <button class="btn btn--ghost btn--sm" type="button">Reset all to files</button>
+  </div>
+  <div class="banner banner--warn" data-state="afterreset" hidden role="status">
+    <div class="banner__body">
+      <strong>post.html is reset to the files in the draft.</strong>
+      <p>Publish the draft to make it live.</p>
+    </div>
+    <button class="btn btn--quiet btn--sm" type="button">Undo</button>
+    <a class="btn btn--primary btn--sm" href="editor.html?state=publish">Open the draft</a>
+  </div>
+
+  <div class="flist" data-state="normal afterreset draft">
+    <div class="fitem">
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--m">M</b>assets/css/site.css</span>
+        <span class="fitem__what">Changed by r33 and r36 · <span class="delta"><span class="add">+9</span> <span class="del">−4</span></span></span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button" aria-expanded="true">Hide diff</button><button class="btn btn--ghost btn--sm" type="button">Reset to files</button></div>
+      </div>
+      <div class="fitem__body">
+        <div class="diff" style="margin-top:0"><div class="diff__body">
+          <div class="dl dl--hunk"><span>@@ -140,7 +140,10 @@ .post blockquote</span></div>
+          <div class="dl"><b>140</b><b>140</b><i></i><span>.post blockquote {</span></div>
+          <div class="dl dl--del"><b>141</b><b></b><i>−</i><span>  font-size: 1.25rem;</span></div>
+          <div class="dl dl--add"><b></b><b>141</b><i>+</i><span>  font-size: clamp(1.4rem, 3vw, 2.1rem);</span></div>
+          <div class="dl dl--add"><b></b><b>142</b><i>+</i><span>  line-height: 1.2;</span></div>
+          <div class="dl dl--add"><b></b><b>143</b><i>+</i><span>  letter-spacing: -.01em;</span></div>
+          <div class="dl"><b>142</b><b>144</b><i></i><span>  border-left: 6px solid var(--accent);</span></div>
+          <div class="dl dl--hunk"><span>@@ -301,6 +304,9 @@ @media (max-width: 40rem)</span></div>
+          <div class="dl dl--del"><b>302</b><b></b><i>−</i><span>    padding: 1.5rem;</span></div>
+          <div class="dl dl--add"><b></b><b>305</b><i>+</i><span>    padding: 1rem .9rem;</span></div>
+          <div class="dl dl--add"><b></b><b>306</b><i>+</i><span>    gap: .6rem;</span></div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="fitem">
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--m">M</b>partials/post-card.html</span>
+        <span class="fitem__what">Changed by r31 and r36 · <span class="delta"><span class="add">+4</span> <span class="del">−1</span></span></span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button" aria-expanded="false">Show diff</button><button class="btn btn--ghost btn--sm" type="button">Reset to files</button></div>
+      </div>
+    </div>
+
+    <div class="fitem" data-state="normal draft">
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--m">M</b>post.html</span>
+        <span class="fitem__what">Changed by r35 · <span class="delta"><span class="add">+4</span> <span class="del">−0</span></span></span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button" aria-expanded="false">Show diff</button><button class="btn btn--ghost btn--sm" type="button">Reset to files</button></div>
+      </div>
+    </div>
+    <div class="fitem fitem--done" data-state="afterreset" hidden>
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--m">M</b>post.html</span>
+        <span class="fitem__what"><span class="fitem__done">Reset in the draft</span> · live still has r35's version until you publish</span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button">Undo</button></div>
+      </div>
+    </div>
+
+    <div class="fitem">
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--a">A</b>assets/css/print.css</span>
+        <span class="fitem__what">Added by r32; the files don't have it · <span class="delta"><span class="add">+38</span></span></span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button">Show file</button><button class="btn btn--ghost btn--sm" type="button" title="The files don't have it, so resetting removes it from the draft">Reset: remove</button></div>
+      </div>
+    </div>
+
+    <div class="fitem">
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--d">D</b>partials/old-sidebar.html</span>
+        <span class="fitem__what">Deleted by r32; the files still have it</span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button">Show file</button><button class="btn btn--ghost btn--sm" type="button">Reset: restore</button></div>
+      </div>
+    </div>
+
+    <div class="fitem" data-state="draft" hidden>
+      <div class="fitem__row">
+        <span class="fileline"><b class="fs fs--m">M</b>index.html</span>
+        <span class="fitem__what"><span class="stamp stamp--draft">Draft only</span> changed in jane's draft, not live · <span class="delta"><span class="add">+1</span> <span class="del">−1</span></span></span>
+        <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button">Show diff</button><button class="btn btn--ghost btn--sm" type="button">Reset to files</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="empty" data-state="none" hidden>
+    <h3>Nothing differs</h3>
+    <p>Big and Bold's live revision is exactly its files. Edits made here, or over MCP, will show up in this list until they're exported to git and deployed.</p>
+    <a class="btn btn--ghost" href="editor.html">Edit the theme</a>
+  </div>
+
+  <div data-state="loading" hidden aria-busy="true">
+    <p class="sr-only" role="status">Comparing with the files</p>
+    <div class="fitem"><div class="fitem__row"><span class="skel" style="width:16rem"></span><span class="skel" style="width:8rem"></span></div></div>
+    <div class="fitem"><div class="fitem__row"><span class="skel" style="width:14rem"></span><span class="skel" style="width:10rem"></span></div></div>
+    <div class="fitem"><div class="fitem__row"><span class="skel" style="width:12rem"></span><span class="skel" style="width:7rem"></span></div></div>
+  </div>
+  <div data-state="error" hidden>
+    <div class="errorbox" role="alert">
+      <strong>The comparison didn't load.</strong>
+      <p>The files' snapshot for tree <code>c07a…</code> is missing <code>partials/post-card.html</code> in the store. A server running these files repairs it at boot; until then this list can't be shown. The live site is unaffected.</p>
+      <button class="btn btn--ghost btn--sm" type="button">Try again</button>
+    </div>
+  </div>
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>

@@ -151,7 +151,7 @@ pub async fn update(
     }
 
     // Relation work FIRST, the scalar update LAST — the posts.rs save discipline:
-    // the parent re-link is eventless (rhypedb link/unlink emit nothing), so the
+    // the parent re-link is eventless (link/unlink put nothing on the store feed), so the
     // scalar Update below doubles as the settling event, fired only AFTER the link
     // work committed. A re-link fault here leaves the term entirely UNTOUCHED
     // (old parent, old slug) instead of the reverse order's unvalidated

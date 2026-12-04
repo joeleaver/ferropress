@@ -11,6 +11,12 @@ workspace = true
 [dependencies]
 ferropress-core = { workspace = true }
 ferropress-render = { workspace = true }
-minijinja = { workspace = true }
+minijinja = { workspace = true, features = ["fuel"] }
 serde = { workspace = true }
 thiserror = { workspace = true }
+# The render pool hands results to async callers (`oneshot`) and bounds their wait (`time`).
+tokio = { workspace = true }
+
+[dev-dependencies]
+# `#[tokio::test]` for the async render path.
+tokio = { workspace = true }

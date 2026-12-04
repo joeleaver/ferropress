@@ -1,13 +1,13 @@
-//! The change feed: create/update/delete events, type and kind filters, and
-//! `exclude_origin` never dropping an untagged write.
+//! The change feed: create/update/delete events, type and kind filters,
+//! `exclude_origin` never dropping an untagged write, and no events for links.
 
 use std::time::Duration;
 
 use ferropress_core::plugin_caps::PLUGIN_ORIGIN;
-use ferropress_core::query::{ChangeKind, FeedEvent, SubscribeFilter};
+use ferropress_core::query::{ChangeKind, Edge, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{ObjectId, TypeName};
-use ferropress_core::{POST_TYPE, TAXONOMY_TYPE};
+use ferropress_core::value::{FieldMap, ObjectId, TypeName};
+use ferropress_core::{POST_TYPE, TAXONOMY_TYPE, TERM_TYPE};
 
 use crate::{assert_quiet, fields, next_event, s};
 
@@ -83,6 +83,64 @@ pub async fn create_update_delete_events(store: &dyn RhypeStore) {
 
     store.delete(&post(), id).await.expect("delete");
     expect_change(&mut feed, ChangeKind::Delete, id).await;
+}
+
+/// A link or unlink puts no event on the feed, on either side of the
+/// relation: rhypedb publishes one (rhypedb#66), and the port's feed carries
+/// object writes only (`RhypeStore::subscribe`). So the next event after a
+/// link and an unlink is the object update that follows them.
+pub async fn links_put_no_event_on_the_feed(store: &dyn RhypeStore) {
+    let id = store
+        .create(&post(), fields([("slug", s("linked"))]))
+        .await
+        .expect("create post");
+    let term = store
+        .create(&TypeName::from(TERM_TYPE), fields([("slug", s("t"))]))
+        .await
+        .expect("create term");
+    let mut feed = store
+        .subscribe(SubscribeFilter {
+            type_name: None,
+            object_id: None,
+            kinds: Vec::new(),
+            exclude_origin: None,
+        })
+        .await
+        .expect("subscribe");
+    let terms = Edge {
+        type_name: post(),
+        id,
+        field: "terms".to_owned(),
+    };
+    store
+        .link(&terms, term, FieldMap::new())
+        .await
+        .expect("link");
+    store.unlink(&terms, term).await.expect("unlink");
+    store
+        .update(&post(), id, fields([("title", s("Settled"))]))
+        .await
+        .expect("update");
+    match next_event(&mut feed).await {
+        FeedEvent::Change(c) => {
+            assert_eq!(
+                (c.kind, c.type_name.as_str(), c.object_id),
+                (ChangeKind::Update, POST_TYPE, id)
+            );
+            let title = c
+                .fields
+                .as_ref()
+                .and_then(|f| f.get("title"))
+                .and_then(|t| t.as_str());
+            assert_eq!(
+                title,
+                Some("Settled"),
+                "the first event is the update, not the link"
+            );
+        }
+        other => panic!("expected the update, got {other:?}"),
+    }
+    assert_quiet(&mut feed, Duration::from_millis(300)).await;
 }
 
 /// A kind filter delivers only the listed kinds.

@@ -12,4 +12,5 @@ pub mod ports;
 pub mod publish;
 pub mod redirects;
 pub mod seed;
+pub mod txn;
 pub mod vector;

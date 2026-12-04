@@ -35,7 +35,7 @@ struct NotFoundCtx<'a> {
 /// Render the not-found page for `path` with the active theme, falling back to core's
 /// [`status_page`] when the theme has no `404.html` or its render fails (the failure is logged).
 /// Infallible by design: the caller always has a 404 body to send.
-pub fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) -> String {
+pub async fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) -> String {
     if !theme.has_template(NOT_FOUND_TEMPLATE) {
         return not_found_fallback(chrome.settings);
     }
@@ -56,7 +56,7 @@ pub fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) ->
         title: NOT_FOUND_TITLE,
         path,
     };
-    match theme.render(NOT_FOUND_TEMPLATE, &ctx) {
+    match theme.render_async(NOT_FOUND_TEMPLATE, &ctx).await {
         Ok(html) => html,
         Err(e) => {
             tracing::error!(%path, error = %e, "theme 404.html failed to render; serving the core fallback");
@@ -170,8 +170,8 @@ mod tests {
         assert!(!html.contains("<b>Site"), "{html}");
     }
 
-    #[test]
-    fn a_themed_404_escapes_the_requested_path() {
+    #[tokio::test]
+    async fn a_themed_404_escapes_the_requested_path() {
         let theme = default_theme().expect("default theme");
         let html = render_not_found(
             &theme,
@@ -185,7 +185,8 @@ mod tests {
                 features: crate::Features::default(),
             },
             "/<script>alert(1)</script>",
-        );
+        )
+        .await;
         assert!(
             html.contains("<code>&#x2f;&lt;script&gt;alert(1)&lt;&#x2f;script&gt;</code>"),
             "{html}"

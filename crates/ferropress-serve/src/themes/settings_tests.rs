@@ -287,12 +287,10 @@ fn a_theme_reading_an_undeclared_option_is_rejected_at_load() {
         "a bad declaration rejects the theme"
     );
 
-    let err = super::load::load_theme(
-        &tmp.path().join("typo"),
-        &tmp.path().join("typo/theme.toml"),
-    )
-    .err()
-    .expect("the typo theme fails to load");
+    let err = super::files::ThemeFiles::read_dir(&tmp.path().join("typo"))
+        .and_then(super::load::load_theme)
+        .err()
+        .expect("the typo theme fails to load");
     assert!(
         err.contains("home.html reads theme_settings.cuont") && err.contains("[settings]"),
         "{err}"

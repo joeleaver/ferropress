@@ -37,7 +37,7 @@ themes/
         └── img/mark.svg
 ```
 
-The built-in theme (`default`) is always available, whatever the themes dir holds. The site
+The built-in theme (id `letterpress`) is always available, whatever the themes dir holds. The site
 owner picks the active theme in the **Appearance** section of the admin's **Settings**.
 Switching takes effect at once, with no restart.
 
@@ -205,6 +205,37 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two values are
 already HTML and must be written with `| safe`: `body` (the rendered post) and a widget's
 `html`. Both are sanitized by core before your template sees them.
+
+### What a template may call, and how long it may run
+
+Templates run in a sandbox. Besides `asset_url` and the theme's own macros, they can call
+only this allow-list of MiniJinja builtins (the exact list is in `ferropress_theme::sandbox`):
+
+- **Functions:** `range`, `dict`, `namespace`.
+- **Filters:** all of MiniJinja's builtin filters except `indent`, `format` and `pprint`.
+- **Tests:** all of MiniJinja's builtin tests.
+
+Anything else (`debug()`, `| indent`, `| format`, …) fails the render as an unknown function
+or filter. The load-time sample renders catch it in any branch they reach.
+
+Every render also has a budget: about a million template instructions (MiniJinja's fuel), 250 ms
+of wall-clock time, and 8 MiB of output. The built-in theme's largest page uses under a tenth of
+the instructions. A page that goes over is not served: the visitor gets a plain error page, and
+the server log names the page, the template and the limit it hit.
+
+Renders run on their own pool of threads, apart from the threads that answer requests, so a
+slow render never holds up requests that don't render a page (assets, the API, health checks).
+The pool is shared by every page, though: a template that runs to its budget on a busy page can
+keep every render thread busy, and other pages then time out too. The 250 ms count from when a render is
+queued; under a flood of renders the server refuses new ones at once rather than queue them
+without bound, and those visitors get the same plain error page.
+
+There is no memory limit on a render. One expression can build an arbitrarily large value
+(`"x" * n`, or a string doubled in a loop): fuel counts steps, not how big a value gets, and
+MiniJinja has no way to cap it. A theme that does this can exhaust the server's memory. That is
+accepted because only Administrators (and their API tokens), who are already trusted with
+site-wide script, can install or edit a theme. The load-time sample renders usually catch such a
+template, but not one that only blows up on real content they don't render.
 
 ## Context reference
 
@@ -410,8 +441,10 @@ files is never picked up half-written.
 Ferropress ships a checker for the structural contract above: that every theme folder loads
 (including that templates read only declared [theme options](#theme-options)), the pager and
 archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
-mounted when `features.search` is false, that every page shape renders, and that every literal
-`asset_url` reference resolves. It asserts nothing about your copy, class names or styling.
+mounted when `features.search` is false, that a listing row's body shown as markup is not
+escaped, that every page shape renders, and that every literal `asset_url` reference resolves.
+It asserts nothing about your copy, class names or styling. Each failure names the check (such
+as `pager-hooks`), the template, and what in it failed (such as `page 1 data-fp-next`).
 
 Point it at the folder that **contains** your theme folders (the themes dir, not the theme
 itself), from a Ferropress checkout:

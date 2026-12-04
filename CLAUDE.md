@@ -45,9 +45,10 @@ project's name, its assertions on that project's own copy/wording, or any other 
 content. (Enforced: `xtask -- no-consumer-names-lint`, wired into CI, fails the build if a tracked
 file mentions a banned consumer-project name.)
 
-What core DOES ship is a **generic, env-driven external-theme contract checker** —
-`crates/ferropress-serve/src/tests.rs`'s `external_theme_engines()` and its `external_theme_*`
-tests — structural checks only (every theme folder loads, so its templates read only the
+What core DOES ship is a **generic, env-driven external-theme contract checker** — the runtime
+module `ferropress_serve::themes::contract` (which the theme-editing validation gate also calls),
+run on theme dirs by the `external_theme_*` tests in `crates/ferropress-serve/src/tests/` —
+structural checks only (every theme folder loads, so its templates read only the
 `theme_settings` options its `[settings]` declares; the `data-fp-*` hook attributes; that `terms`/`archive` context
 fields, and a widget in every widget area the theme declares, reach the render somewhere via
 injected probe values; no search island is mounted when `features.search` is false), asserting

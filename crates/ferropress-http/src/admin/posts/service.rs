@@ -224,8 +224,8 @@ pub async fn save(
     }
     publish_date::ensure_schedulable(state, &publish)?;
 
-    // Relation work FIRST, the scalar update LAST. rhypedb link/unlink emit NO
-    // ChangeEvent, so the one Post Update below is the SETTLING event the regen
+    // Relation work FIRST, the scalar update LAST. link/unlink put NO
+    // ChangeEvent on the store feed, so the one Post Update below is the SETTLING event the regen
     // loop rebuilds the page envelope from — ordered after the links, it can never
     // observe (and bake) a pre-reconcile membership/featured state. This is the
     // menus `touch_menu` discipline with the save's own scalar write as the touch.

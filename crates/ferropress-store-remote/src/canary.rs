@@ -1,11 +1,13 @@
 //! The change feed's end-to-end canary: proof that THE subscription delivers.
 //!
-//! rhypedb subscriptions carry no keepalive or heartbeat at the pinned rev
-//! (rhypedb#71), and rhypedb-client exposes neither TCP keepalive nor the
-//! socket. A subscription whose flow a NAT or load balancer dropped for being
-//! idle (an AWS NLB after 350s, Cloud NAT), or whose peer vanished, then just
-//! goes quiet: no error, no EOF. Checking the server on another connection
-//! cannot see that, since the other connection's flow is fine.
+//! A subscription whose flow a NAT or load balancer dropped for being idle
+//! (an AWS NLB after 350s, Cloud NAT), or whose peer vanished, just goes
+//! quiet: no error, no EOF. Checking the server on another connection cannot
+//! see that, since the other connection's flow is fine. rhypedb-client now
+//! offers TCP keepalive and a protocol heartbeat on subscriptions
+//! (rhypedb#71), but both show only that the connection is up, not that this
+//! subscription still delivers committed writes, so the adapter asks for
+//! neither (`conn::client_config`) and keeps the one check that proves it.
 //!
 //! So every [`RemoteOptions::canary_interval`] the canary rewrites the feed's
 //! heartbeat row ([`crate::heartbeat`]) over the request pool and requires the
