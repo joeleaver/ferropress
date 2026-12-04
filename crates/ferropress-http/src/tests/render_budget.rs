@@ -38,13 +38,28 @@ fn themes_dir(root: &Path) -> PathBuf {
     themes
 }
 
-/// A `MakeWriter` collecting every formatted log line.
+/// The log lines emitted on one thread, while a [`capture_logs`] guard is held there.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
-impl io::Write for Captured {
+impl Captured {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).expect("utf-8 log")
+    }
+}
+
+thread_local! {
+    static CAPTURE: std::cell::RefCell<Option<Captured>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Writes a log line into this thread's [`CAPTURE`], or drops it when none is set.
+struct ThreadWriter(Option<Captured>);
+
+impl io::Write for ThreadWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
+        if let Some(captured) = &self.0 {
+            captured.0.lock().unwrap().extend_from_slice(bytes);
+        }
         Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -52,17 +67,38 @@ impl io::Write for Captured {
     }
 }
 
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Captured;
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
+/// Capture the log lines emitted on this thread until the guard drops.
+///
+/// The subscriber is process-wide, installed once, and routes each line by thread. A
+/// thread-scoped subscriber (`tracing::subscriber::set_default`) would miss events here:
+/// while it is the only dispatcher registered, tracing-core computes a callsite's interest from
+/// the global (no-op) dispatcher alone, so another test thread reaching the same `error!`
+/// first caches it as never enabled, for every thread.
+fn capture_logs() -> (Captured, impl Drop) {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(|| ThreadWriter(CAPTURE.with(|c| c.borrow().clone())))
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber)
+            .expect("no other global subscriber in this test binary");
+    });
+    let captured = Captured::default();
+    CAPTURE.with(|c| *c.borrow_mut() = Some(captured.clone()));
+    struct Release;
+    impl Drop for Release {
+        fn drop(&mut self) {
+            CAPTURE.with(|c| *c.borrow_mut() = None);
+        }
     }
+    (captured, Release)
 }
 
-#[tokio::test]
-async fn a_page_over_the_render_budget_is_a_plain_500_and_a_logged_budget_error() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let registry = ferropress_serve::ThemeRegistry::load_dir(&themes_dir(tmp.path()));
+/// A site under `root` on the `runaway` theme, with a published post at each of `slugs`
+/// (every one titled "Hello World", so every one of them runs past the budget).
+async fn runaway_site(root: &Path, slugs: &[String]) -> AppState {
+    let registry = ferropress_serve::ThemeRegistry::load_dir(&themes_dir(root));
     assert!(
         registry.choices().iter().any(|c| c.value == "runaway"),
         "the runaway theme passes its boot smoke renders and loads"
@@ -72,17 +108,21 @@ async fn a_page_over_the_render_budget_is_a_plain_500_and_a_logged_budget_error(
         Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
     let state = AppState::new(
         Arc::clone(&store),
-        Arc::new(LocalFsBlobStore::new(tmp.path().join("blobs"))),
+        Arc::new(LocalFsBlobStore::new(root.join("blobs"))),
         theme,
     );
-    seed_post(&store, PUBLISHED_SLUG, Status::Published).await;
+    for slug in slugs {
+        seed_post(&store, slug, Status::Published).await;
+    }
+    state
+}
 
-    let logs = Captured::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(logs.clone())
-        .with_ansi(false)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+#[tokio::test]
+async fn a_page_over_the_render_budget_is_a_plain_500_and_a_logged_budget_error() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let state = runaway_site(tmp.path(), &[PUBLISHED_SLUG.to_owned()]).await;
+
+    let (logs, _capturing) = capture_logs();
 
     let started = std::time::Instant::now();
     let (status, body) = get(&state, &format!("/{PUBLISHED_SLUG}")).await;
@@ -99,7 +139,7 @@ async fn a_page_over_the_render_budget_is_a_plain_500_and_a_logged_budget_error(
         "the request was refused promptly, not run on ({waited:?})"
     );
 
-    let logged = String::from_utf8(logs.0.lock().unwrap().clone()).expect("utf-8 log");
+    let logged = logs.text();
     let line = logged
         .lines()
         .find(|l| l.contains("page render failed"))
@@ -120,4 +160,66 @@ async fn a_page_over_the_render_budget_is_a_plain_500_and_a_logged_budget_error(
     // The same theme still serves its other pages.
     let (status, body) = get(&state, "/").await;
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// A burst of requests for pages that each run to the end of their render budget leaves the
+/// server answering other requests at once: renders run on the theme's render pool, so none
+/// of them holds one of the runtime's two workers while it runs. A prober asks for `/healthz`
+/// over and over through the burst; the longest it ever goes without an answer is the
+/// longest the server stalled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_burst_of_slow_renders_does_not_stall_other_requests() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    const BURST: usize = 24;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // Distinct pages, so no render is shared between requests.
+    let slugs: Vec<String> = (0..BURST).map(|i| format!("slow-{i}")).collect();
+    let state = runaway_site(tmp.path(), &slugs).await;
+
+    let burst_over = Arc::new(AtomicBool::new(false));
+    // Spawned, so it runs on the runtime's workers alongside the burst, not on the test's own
+    // thread.
+    let prober = {
+        let (state, burst_over) = (state.clone(), Arc::clone(&burst_over));
+        tokio::spawn(async move {
+            let (mut longest, mut answers) = (Duration::ZERO, 0_u32);
+            let mut last = Instant::now();
+            while !burst_over.load(Ordering::Relaxed) {
+                let (status, body) = get(&state, "/healthz").await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                answers += 1;
+                tokio::time::sleep(Duration::from_millis(2)).await;
+                // From one answer to the next: the request, the pause, and any time the
+                // prober waited for a free worker.
+                longest = longest.max(last.elapsed());
+                last = Instant::now();
+            }
+            (longest, answers)
+        })
+    };
+
+    let started = Instant::now();
+    let slow: Vec<_> = slugs
+        .iter()
+        .map(|slug| {
+            let (state, path) = (state.clone(), format!("/{slug}"));
+            tokio::spawn(async move { get(&state, &path).await })
+        })
+        .collect();
+    for request in slow {
+        let (status, body) = request.await.expect("slow task");
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    }
+    let burst = started.elapsed();
+    burst_over.store(true, Ordering::Relaxed);
+    let (longest, answers) = prober.await.expect("prober");
+
+    // Each slow render runs ~150 ms or more before its budget stops it; a server whose workers
+    // ran them would leave the prober waiting at least that long.
+    assert!(
+        longest < Duration::from_millis(100),
+        "/healthz went {longest:?} unanswered during the {burst:?} burst ({answers} answers)"
+    );
 }
