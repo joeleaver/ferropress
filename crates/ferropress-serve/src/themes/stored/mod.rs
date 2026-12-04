@@ -28,6 +28,9 @@
 //! - Reads: [`StoredThemes::state`], [`StoredThemes::revision`],
 //!   [`StoredThemes::list_revisions`], [`StoredThemes::draft`],
 //!   [`StoredThemes::read_file`], [`StoredThemes::files_at`].
+//! - Serving ([`serving`]): [`StoredThemes::states`], [`StoredThemes::revision_files`] and
+//!   [`StoredThemes::record_runtime_failures`], what every instance's live-theme loader
+//!   reads and writes (`crate::themes::live`).
 //!
 //! **Who.** A person's change (a draft write or discard, a publish) takes a
 //! [`ThemeEditor`](ferropress_core::theme_editor::ThemeEditor), which exists only for a
@@ -48,6 +51,7 @@ mod publish;
 mod read;
 mod records;
 mod revisions;
+mod serving;
 mod tree;
 
 #[cfg(test)]
@@ -72,6 +76,7 @@ pub use self::records::{
     Revision, STATE_TYPE, Source, ThemeState, revision_key,
 };
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
+pub use self::serving::{RuntimeFailures, TreeReadError};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store, and the
@@ -94,7 +99,7 @@ impl StoredThemes {
 }
 
 /// Now, as epoch milliseconds (UTC), the store's `DateTime`.
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     let nanos = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
     i64::try_from(nanos / 1_000_000).expect("the current time fits in i64 milliseconds")
 }
