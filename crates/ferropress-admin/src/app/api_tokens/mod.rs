@@ -232,6 +232,13 @@ impl TokensPanel {
     }
 
     fn forget_secret(self) {
+        // "Close the panel first" no longer applies once it is closed.
+        if self
+            .error
+            .with(|e| e.as_ref().is_some_and(|r| r.message == model::CLOSE_FIRST))
+        {
+            self.error.set(None);
+        }
         self.fresh.set(None);
         self.copied.set(Copied::Not);
         self.secret_at_stake.set(false);
