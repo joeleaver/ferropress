@@ -38,19 +38,31 @@
 //! a hard break cannot carry (the first or last character of a text stretch, so
 //! at the edges of a block, a link text or a span; and anywhere in a heading).
 //! Other line breaks are written as hard breaks (`\` at the end of the line).
+//!
+//! # Cost
+//!
+//! Writing is linear in the runs' size: no step does work that scales with
+//! anything but what it writes. A segment borrows its link target from its run
+//! rather than copying it (a code run split at each of its line breaks made one
+//! copy per line), neighbouring runs with equal targets share one borrow, so
+//! comparing segments' links is a pointer check, and the flanking rules are
+//! settled with a worklist rather than repeated passes over every delimiter.
+
+use std::collections::HashSet;
 
 use ferropress_core::InlineRun;
 
 use crate::marks::Mark;
 
 /// A stretch of inline content ready to write: canonical marks (without code),
-/// whether it is a code span, and its link.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Seg {
+/// whether it is a code span, and its link (borrowed from a run; see
+/// [`segments`]).
+#[derive(Debug, Clone)]
+pub(super) struct Seg<'r> {
     text: String,
     marks: Vec<Mark>,
     code: bool,
-    href: Option<String>,
+    href: Option<&'r str>,
 }
 
 /// One token of written inline Markdown.
@@ -63,24 +75,55 @@ pub(super) enum Tok {
 }
 
 /// An open span while writing runs.
-#[derive(Clone, PartialEq)]
-enum Span {
-    Link(String),
+#[derive(Clone, Copy)]
+enum Span<'r> {
+    Link(&'r str),
     Mark(Mark),
+}
+
+impl PartialEq for Span<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Span::Link(a), Span::Link(b)) => same_target(Some(a), Some(b)),
+            (Span::Mark(a), Span::Mark(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+/// Whether two link targets are equal. Targets [`segments`] gave out are shared
+/// whenever neighbours are equal, so the pointer check settles nearly every call;
+/// the byte comparison runs only where the link changes.
+fn same_target(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => std::ptr::eq(a, b) || a == b,
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// Normalize runs for writing: marks read through their aliases (any other mark
 /// is dropped and reported), line breaks lifted out of code spans (reported),
 /// empty runs dropped and equal neighbours merged. `at` locates the content in
 /// the messages added to `dropped`.
-pub(super) fn segments(runs: &[InlineRun], at: &str, dropped: &mut Vec<String>) -> Vec<Seg> {
+///
+/// A segment's target borrows its run's; a run whose target equals the previous
+/// segment's borrows that one instead, so equal neighbours share one pointer.
+pub(super) fn segments<'r>(
+    runs: &'r [InlineRun],
+    at: &str,
+    dropped: &mut Vec<String>,
+) -> Vec<Seg<'r>> {
+    // In first-seen order, without a rescan per note: a tree can name thousands
+    // of distinct unknown marks.
     let mut notes: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     let mut note = |message: String| {
-        if !notes.contains(&message) {
+        if seen.insert(message.clone()) {
             notes.push(message);
         }
     };
-    let mut out: Vec<Seg> = Vec::new();
+    let mut out: Vec<Seg<'r>> = Vec::new();
     for run in runs {
         let mut marks = Vec::new();
         let mut code = false;
@@ -101,20 +144,25 @@ pub(super) fn segments(runs: &[InlineRun], at: &str, dropped: &mut Vec<String>) 
                 "{at}: a NUL character (CommonMark reads it as U+FFFD)"
             ));
         }
-        let href = run.href.clone();
+        let href = match (out.last().and_then(|last| last.href), run.href.as_deref()) {
+            (Some(previous), Some(own)) if previous == own => Some(previous),
+            (_, own) => own,
+        };
         let mut push = |text: &str, code: bool| {
             if text.is_empty() {
                 return;
             }
             match out.last_mut() {
-                Some(last) if last.code == code && last.marks == marks && last.href == href => {
+                Some(last)
+                    if last.code == code && last.marks == marks && same_target(last.href, href) =>
+                {
                     last.text.push_str(text);
                 }
                 _ => out.push(Seg {
                     text: text.to_owned(),
                     marks: marks.clone(),
                     code,
-                    href: href.clone(),
+                    href,
                 }),
             }
         };
@@ -192,8 +240,8 @@ pub(super) fn tokens(segs: &[Seg], marks_first: bool) -> Vec<Tok> {
     let mut stack: Vec<Span> = Vec::new();
     for (k, seg) in segs.iter().enumerate() {
         let mut want: Vec<Span> = seg.marks.iter().map(|&m| Span::Mark(m)).collect();
-        if let Some(href) = &seg.href {
-            let link = Span::Link(href.clone());
+        if let Some(href) = seg.href {
+            let link = Span::Link(href);
             if marks_first && k == 0 {
                 want.push(link);
             } else {
@@ -236,7 +284,7 @@ fn open(span: &Span) -> Tok {
 
 fn close(span: Span) -> Tok {
     match span {
-        Span::Link(href) => Tok::Raw(format!("]({})", link_destination(&href))),
+        Span::Link(href) => Tok::Raw(format!("]({})", link_destination(href))),
         Span::Mark(mark) => Tok::Close(mark),
     }
 }
@@ -350,8 +398,12 @@ pub(super) fn write(toks: &[Tok], heading: bool) -> String {
 /// whatever is outside (CommonMark's rule for `*`; pulldown-cmark's for `~~`),
 /// which keeps `un**believ**able` readable. Writing a character as a reference
 /// turns it into punctuation, which can make a neighbouring delimiter's inner
-/// character punctuation in turn, so the marking repeats until nothing changes
-/// (it only ever adds marks, so it ends).
+/// character punctuation in turn, so marking a text token rechecks the delimiters
+/// on either side of it (the only ones whose rules read it). Marks are only ever
+/// added, and the rules only fire more as marks are added, so the result does not
+/// depend on the order the delimiters are checked in. Each text token gains at
+/// most two marks, so the work is linear; a pass over every delimiter per change
+/// would not be.
 fn flanking_references(toks: &[Tok]) -> (Vec<bool>, Vec<bool>) {
     let n = toks.len();
     let mut first = vec![false; n];
@@ -372,44 +424,47 @@ fn flanking_references(toks: &[Tok]) -> (Vec<bool>, Vec<bool>) {
         };
         Some((*c, marked))
     };
-    loop {
-        let mut changed = false;
-        for (i, tok) in toks.iter().enumerate() {
-            let (mark, opens) = match tok {
-                Tok::Open(mark) => (*mark, true),
-                Tok::Close(mark) => (*mark, false),
-                Tok::Text(_) | Tok::Raw(_) => continue,
-            };
-            // Inner: the text after an opener / before a closer.
-            let inner_at = if opens { Some(i + 1) } else { i.checked_sub(1) };
-            let outer_at = if opens { i.checked_sub(1) } else { Some(i + 1) };
-            let inner = inner_at.and_then(|k| end(k, opens, &first, &last));
-            if let (Some(k), Some((c, false))) = (inner_at, inner)
-                && c.is_whitespace()
-            {
-                let flags = if opens { &mut first } else { &mut last };
-                flags[k] = true;
-                changed = true;
-            }
-            let inner = inner_at.and_then(|k| end(k, opens, &first, &last));
-            let intraword = matches!(mark, Mark::Bold | Mark::Strike)
-                && matches!(inner, Some((c, false)) if c.is_alphanumeric());
-            if intraword {
-                continue;
-            }
-            let outer = outer_at.and_then(|k| end(k, !opens, &first, &last));
-            if let (Some(k), Some((c, false))) = (outer_at, outer)
-                && !safe_outside(c)
-            {
-                let flags = if opens { &mut last } else { &mut first };
-                flags[k] = true;
-                changed = true;
-            }
+    // Delimiters still to check, the first on top.
+    let mut pending: Vec<usize> = (0..n).rev().collect();
+    let recheck_around = |k: usize, pending: &mut Vec<usize>| {
+        pending.push(k + 1);
+        if let Some(before) = k.checked_sub(1) {
+            pending.push(before);
         }
-        if !changed {
-            return (first, last);
+    };
+    while let Some(i) = pending.pop() {
+        let (mark, opens) = match toks.get(i) {
+            Some(Tok::Open(mark)) => (*mark, true),
+            Some(Tok::Close(mark)) => (*mark, false),
+            Some(Tok::Text(_) | Tok::Raw(_)) | None => continue,
+        };
+        // Inner: the text after an opener / before a closer.
+        let inner_at = if opens { Some(i + 1) } else { i.checked_sub(1) };
+        let outer_at = if opens { i.checked_sub(1) } else { Some(i + 1) };
+        let inner = inner_at.and_then(|k| end(k, opens, &first, &last));
+        if let (Some(k), Some((c, false))) = (inner_at, inner)
+            && c.is_whitespace()
+        {
+            let flags = if opens { &mut first } else { &mut last };
+            flags[k] = true;
+            recheck_around(k, &mut pending);
+        }
+        let inner = inner_at.and_then(|k| end(k, opens, &first, &last));
+        let intraword = matches!(mark, Mark::Bold | Mark::Strike)
+            && matches!(inner, Some((c, false)) if c.is_alphanumeric());
+        if intraword {
+            continue;
+        }
+        let outer = outer_at.and_then(|k| end(k, !opens, &first, &last));
+        if let (Some(k), Some((c, false))) = (outer_at, outer)
+            && !safe_outside(c)
+        {
+            let flags = if opens { &mut last } else { &mut first };
+            flags[k] = true;
+            recheck_around(k, &mut pending);
         }
     }
+    (first, last)
 }
 
 /// Write one text token (see the module docs for the rules).

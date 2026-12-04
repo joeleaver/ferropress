@@ -51,7 +51,11 @@
 //! items holding more than the shapes above, images that are not alone in their
 //! paragraph, images whose URL is not `/media/<uuid>` (upload the image as media
 //! first), images inside headings, blockquotes, links or emphasis, link and image
-//! titles, and ordered lists not starting at 1. Extensions that are not enabled
+//! titles, ordered lists not starting at 1, lists nested more than
+//! [`MAX_LIST_DEPTH`] levels, and links whose targets the tree would repeat too
+//! often (a run keeps its link's target, so a link whose text changes formatting
+//! many times stores its target many times; past eight bytes of targets per input
+//! byte, and at least 8 MiB, the parse fails). Extensions that are not enabled
 //! (math, definition lists, metadata blocks, heading attributes,
 //! sub/superscript, wikilinks) are plain text, as in CommonMark.
 //!
@@ -60,7 +64,8 @@
 //! [`tree_to_markdown`] leaves out, and reports in [`Rendered::dropped`]:
 //! `Embed` and `Custom` blocks; the `"underline"` mark and any mark outside the
 //! vocabulary above (the text is kept); top-level empty paragraphs; empty lists;
-//! images without a valid media token; children of any block other than `List`
+//! lists nested more than [`MAX_LIST_DEPTH`] levels; images without a valid media
+//! token; children of any block other than `List`
 //! (the renderer ignores them too). It also reports, while still writing the
 //! content: headings inside lists (written as plain items), heading levels outside
 //! 1–6 (clamped, as the renderer does), code languages containing whitespace (only
@@ -89,6 +94,15 @@
 //! of an emphasis span, control characters, characters next to an emphasis
 //! delimiter that would stop it from opening or closing) are written as numeric
 //! character references such as `&#32;`.
+//!
+//! # Cost
+//!
+//! Both directions take time and memory linear in their input: the Markdown, or
+//! the tree. Their input can come from anyone holding an API token, so no step
+//! does work that scales with anything but the part of the input it handles. In
+//! particular a link's target is copied once per run that keeps it, never per
+//! text event or line break, and the read-back check behind
+//! [`Rendered::lossless`] is one more parse of the written Markdown.
 
 mod emit;
 mod error;

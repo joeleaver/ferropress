@@ -10,11 +10,18 @@
 //! item of its own (`-` on a line by itself, the list indented below). Two lists
 //! of the same kind written back to back would merge into one, so the second uses
 //! the other marker (`*` for `-`, `)` for `.`).
+//!
+//! Lists nest at most [`MAX_LIST_DEPTH`] levels, as the parser allows; a deeper
+//! list is dropped (reported). Each level indents every line under it, so
+//! without the bound a 2 MiB tree of nested lists (JSON allows some sixty
+//! levels) wrote hundreds of megabytes of indentation.
 
 mod inline;
 mod verify;
 
 use ferropress_core::{Block, BlockKind, BlockTree, InlineRun, is_media_token, media_url};
+
+use crate::parse::MAX_LIST_DEPTH;
 
 use inline::Tok;
 
@@ -37,6 +44,7 @@ pub struct Rendered {
 pub fn tree_to_markdown(tree: &BlockTree) -> Rendered {
     let mut writer = Writer {
         dropped: Vec::new(),
+        list_depth: 0,
     };
     let mut chunks: Vec<String> = Vec::new();
     // The previous chunk, when it was a list: (ordered, used the other marker).
@@ -75,6 +83,8 @@ pub fn tree_to_markdown(tree: &BlockTree) -> Rendered {
 
 struct Writer {
     dropped: Vec<String>,
+    /// How many lists enclose the block being written.
+    list_depth: usize,
 }
 
 impl Writer {
@@ -229,6 +239,27 @@ impl Writer {
             self.drop(format!("{at}: an empty list"));
             return None;
         }
+        if self.list_depth >= MAX_LIST_DEPTH {
+            self.drop(format!(
+                "{at}: a list nested more than {MAX_LIST_DEPTH} levels deep (Markdown lists \
+                 nest at most {MAX_LIST_DEPTH} levels)"
+            ));
+            return None;
+        }
+        self.list_depth += 1;
+        let written = self.list_items(block, ordered, other_marker, at);
+        self.list_depth -= 1;
+        written
+    }
+
+    /// The items of a list whose depth [`Self::list`] has already counted.
+    fn list_items(
+        &mut self,
+        block: &Block,
+        ordered: bool,
+        other_marker: bool,
+        at: &str,
+    ) -> Option<String> {
         // Each item: its leading block, and its nested list.
         let mut items: Vec<(Option<String>, Option<String>)> = Vec::new();
         for (k, child) in block.children.iter().enumerate() {

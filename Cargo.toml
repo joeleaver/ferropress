@@ -218,6 +218,9 @@ tempfile = "3"
 # Read-only XML parser used ONLY in tests to assert the syndication feeds are
 # well-formed (and to navigate elements) — never a runtime dep.
 roxmltree = "0.20"
+# A counting global allocator, used ONLY in tests to assert that the Markdown
+# conversion allocates linearly in its input (a byte count, not a wall clock).
+cap = { version = "0.1.2", features = ["stats"] }
 
 # Password hashing is deliberately expensive (argon2id at the crate's default cost). Unoptimized,
 # one hash takes seconds, so every login in the dev server and in a test paid that. Optimizing just

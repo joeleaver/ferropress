@@ -20,7 +20,7 @@ use pulldown_cmark::{
 };
 
 use crate::MarkdownError;
-use inline::{Piece, Stop};
+use inline::{Inline, Piece, Stop};
 
 /// Parse CommonMark Markdown into a [`BlockTree`] with fresh block uids.
 ///
@@ -35,6 +35,7 @@ pub fn markdown_to_tree(md: &str) -> Result<BlockTree, MarkdownError> {
         source: md,
         events: Parser::new_ext(md, options).into_offset_iter().peekable(),
         list_depth: 0,
+        link_target_budget: inline::link_target_limit(md.len()),
     };
     let mut blocks = Vec::new();
     while let Some((event, range)) = cursor.next() {
@@ -67,6 +68,9 @@ struct Cursor<'a> {
     events: Peekable<OffsetIter<'a>>,
     /// How many lists enclose the current position.
     list_depth: usize,
+    /// How many more bytes of link targets the tree may hold (see
+    /// [`inline::link_target_limit`]).
+    link_target_budget: usize,
 }
 
 impl<'a> Cursor<'a> {
@@ -131,15 +135,15 @@ impl<'a> Cursor<'a> {
     ) -> Result<Vec<Block>, MarkdownError> {
         match tag {
             Tag::Paragraph => {
-                let pieces = self.inline(Stop::At(TagEnd::Paragraph))?;
-                Ok(vec![self.paragraph(pieces, &range)?])
+                let content = self.inline(Stop::At(TagEnd::Paragraph))?;
+                Ok(vec![self.paragraph(content, &range)?])
             }
             Tag::Heading { level, .. } => {
                 if ctx != Ctx::Top {
                     return Err(self.error(&range, nested_heading_message(ctx)));
                 }
-                let pieces = self.inline(Stop::At(TagEnd::Heading(level)))?;
-                let runs = self.runs_only(pieces, "a heading")?;
+                let content = self.inline(Stop::At(TagEnd::Heading(level)))?;
+                let runs = self.runs_only(content, "a heading")?;
                 Ok(vec![new_block(
                     BlockKind::Heading {
                         level: heading_level(level),
@@ -192,20 +196,21 @@ impl<'a> Cursor<'a> {
     /// A paragraph's inline content as a block: a `Paragraph`, or an `Image` when
     /// the paragraph is exactly one image. (A blockquote's paragraphs take
     /// [`Cursor::runs_only`] instead.)
-    fn paragraph(&self, pieces: Vec<Piece>, range: &Range<usize>) -> Result<Block, MarkdownError> {
-        let image_count = pieces
+    fn paragraph(&mut self, content: Inline, range: &Range<usize>) -> Result<Block, MarkdownError> {
+        let image_count = content
+            .pieces
             .iter()
             .filter(|p| matches!(p, Piece::Image { .. }))
             .count();
         if image_count == 0 {
             return Ok(new_block(
                 BlockKind::Paragraph {
-                    runs: inline::merge(pieces),
+                    runs: self.runs(content)?,
                 },
                 Vec::new(),
             ));
         }
-        if let [Piece::Image { media, alt, .. }] = pieces.as_slice() {
+        if let [Piece::Image { media, alt, .. }] = content.pieces.as_slice() {
             return Ok(new_block(
                 BlockKind::Image {
                     media: media.clone(),
@@ -223,9 +228,11 @@ impl<'a> Cursor<'a> {
 
     /// The runs of inline content that must not hold an image (`place` names the
     /// container for the message).
-    fn runs_only(&self, pieces: Vec<Piece>, place: &str) -> Result<Vec<InlineRun>, MarkdownError> {
-        if let Some(Piece::Image { range, .. }) =
-            pieces.iter().find(|p| matches!(p, Piece::Image { .. }))
+    fn runs_only(&mut self, content: Inline, place: &str) -> Result<Vec<InlineRun>, MarkdownError> {
+        if let Some(Piece::Image { range, .. }) = content
+            .pieces
+            .iter()
+            .find(|p| matches!(p, Piece::Image { .. }))
         {
             return Err(self.error(
                 range,
@@ -235,7 +242,7 @@ impl<'a> Cursor<'a> {
                 ),
             ));
         }
-        Ok(inline::merge(pieces))
+        self.runs(content)
     }
 
     /// A blockquote (its start already consumed): one `Quote` per paragraph, or a
@@ -246,8 +253,8 @@ impl<'a> Cursor<'a> {
             match event {
                 Event::End(TagEnd::BlockQuote(_)) => break,
                 Event::Start(Tag::Paragraph) => {
-                    let pieces = self.inline(Stop::At(TagEnd::Paragraph))?;
-                    let runs = self.runs_only(pieces, "a blockquote")?;
+                    let content = self.inline(Stop::At(TagEnd::Paragraph))?;
+                    let runs = self.runs_only(content, "a blockquote")?;
                     quotes.push(new_block(BlockKind::Quote { runs }, Vec::new()));
                 }
                 Event::Start(tag) => {
@@ -330,8 +337,8 @@ impl<'a> Cursor<'a> {
                 // A tight item's text comes without a paragraph around it.
                 _ => {
                     let start = self.peek().map_or(item_range.clone(), |(_, r)| r.clone());
-                    let pieces = self.inline(Stop::BeforeBlock)?;
-                    blocks.push(self.paragraph(pieces, &start)?);
+                    let content = self.inline(Stop::BeforeBlock)?;
+                    blocks.push(self.paragraph(content, &start)?);
                 }
             }
         }

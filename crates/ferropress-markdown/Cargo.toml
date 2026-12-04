@@ -17,3 +17,5 @@ uuid = { workspace = true }
 [dev-dependencies]
 # Custom-block payloads in test trees.
 serde_json = { workspace = true }
+# Counts the bytes a conversion allocates, for the linear-cost tests.
+cap = { workspace = true }
