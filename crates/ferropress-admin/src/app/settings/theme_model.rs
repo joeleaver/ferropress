@@ -153,13 +153,10 @@ pub(super) fn reset_text(edited: bool) -> &'static str {
     }
 }
 
-/// The Reset button's accessible name: the option, its default, and the edit it drops.
+/// The Reset button's accessible name: its visible text first (so a voice-control user
+/// can say what they see; WCAG 2.5.3), then the option and its default.
 pub(super) fn reset_name(label: &str, default: &str, edited: bool) -> String {
-    if edited {
-        format!("Reset {label} to its default, {default}, and discard your unsaved edit")
-    } else {
-        format!("Reset {label} to its default, {default}")
-    }
+    format!("{}: {label}, default {default}", reset_text(edited))
 }
 
 /// What the screen announces once a reset has landed.
@@ -332,12 +329,12 @@ mod tests {
         assert_eq!(reset_text(false), "Reset to default");
         assert_eq!(
             reset_name("Layout", "Narrow", false),
-            "Reset Layout to its default, Narrow"
+            "Reset to default: Layout, default Narrow"
         );
         assert_eq!(reset_text(true), "Reset to default and discard edit");
         assert_eq!(
             reset_name("Layout", "Narrow", true),
-            "Reset Layout to its default, Narrow, and discard your unsaved edit"
+            "Reset to default and discard edit: Layout, default Narrow"
         );
         assert_eq!(
             reset_done("Layout", "Narrow"),

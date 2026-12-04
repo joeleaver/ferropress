@@ -70,6 +70,10 @@ pub(super) struct SettingsScreen {
     saved: Signal<Vec<String>>,
     /// The polite live region's text: what a reset just did.
     announce: Signal<String>,
+    /// Bumped by every load. A Save or Reset remembers it and drops its answer if a
+    /// load happened meanwhile (the owner left, maybe came back): the answer belongs to
+    /// a form that is gone, and the fresh load is already the server's state.
+    opened: Signal<u64>,
 }
 
 impl SettingsScreen {
@@ -95,6 +99,7 @@ impl SettingsScreen {
             baseline: Signal::new(Map::new()),
             saved: Signal::new(Vec::new()),
             announce: Signal::new(String::new()),
+            opened: Signal::new(0),
         }
     }
 
@@ -144,8 +149,10 @@ impl SettingsScreen {
             baseline,
             saved,
             announce,
+            opened,
             ..
         } = self;
+        opened.update(|n| *n += 1);
         load.set(Load::Loading);
         announce.set(String::new());
         spawn_local(async move {
@@ -193,6 +200,7 @@ impl SettingsScreen {
             baseline,
             saved,
             announce,
+            opened,
             ..
         } = self;
         let target = target.get();
@@ -203,24 +211,35 @@ impl SettingsScreen {
             return;
         };
         let snapshot = form.snapshot();
+        let form_load = opened.get();
         notice.set(String::new());
         announce.set(String::new());
         saving.set(true);
         spawn_local(async move {
+            // `theme_saved` is the theme's `saved` list (None for the site and plugins).
             let result = match &target {
-                SettingsTarget::Site => api::put_settings(snapshot).await,
-                SettingsTarget::Plugin { id, .. } => api::put_plugin_settings(id, snapshot).await,
+                SettingsTarget::Site => api::put_settings(snapshot).await.map(|dto| (dto, None)),
+                SettingsTarget::Plugin { id, .. } => api::put_plugin_settings(id, snapshot)
+                    .await
+                    .map(|dto| (dto, None)),
                 SettingsTarget::Theme { .. } => {
                     let edits = theme_model::edits(&baseline.get(), &snapshot);
-                    api::put_theme_settings(edits, Vec::new()).await.map(|dto| {
-                        saved.set(dto.saved);
-                        dto.settings
-                    })
+                    api::put_theme_settings(edits, Vec::new())
+                        .await
+                        .map(|dto| (dto.settings, Some(dto.saved)))
                 }
             };
             saving.set(false);
+            // A load since the click means this form is gone: don't write its answer
+            // into whatever form is showing now (a 401 still routes to login).
+            if opened.get() != form_load && !matches!(result, Err(api::ApiError::Unauthorized)) {
+                return;
+            }
             match result {
-                Ok(dto) => {
+                Ok((dto, theme_saved)) => {
+                    if let Some(list) = theme_saved {
+                        saved.set(list);
+                    }
                     // Re-seed from the server's normalized values so the form shows the
                     // authoritative result (a clamped number, a dropped unknown key). Refs
                     // are re-seeded too (a newly-referenced media resolves its thumbnail);
@@ -242,7 +261,8 @@ impl SettingsScreen {
     /// theme's default: send `reset: [key]` alone, then take the server's fresh values and
     /// `saved` list, keeping every other unsaved edit ([`theme_model::after_reset`]).
     /// Announces the result and moves focus to the option's line, since the button that
-    /// had it is gone. Shares the `saving` flag with Save, so the two never overlap.
+    /// had it is gone (or, on an error, was disabled). Shares the `saving` flag with Save,
+    /// whose own guard returns while it is set, so the two never overlap.
     fn reset(self, key: String, label: String, default: String) {
         let SettingsScreen {
             values,
@@ -254,20 +274,22 @@ impl SettingsScreen {
             baseline,
             saved,
             announce,
+            opened,
             ..
         } = self;
         if saving.get() || !matches!(target.get(), SettingsTarget::Theme { .. }) {
             return;
         }
+        let form_load = opened.get();
         notice.set(String::new());
         announce.set(String::new());
         saving.set(true);
         spawn_local(async move {
             let result = api::put_theme_settings(Map::new(), vec![key.clone()]).await;
             saving.set(false);
-            // The owner may have left the screen while the request ran: the answer
-            // belongs to the Appearance form only.
-            if !matches!(target.get(), SettingsTarget::Theme { .. }) {
+            // The owner may have left the screen (and maybe come back) while the request
+            // ran: the answer belongs to the form it was pressed in, which a load replaced.
+            if opened.get() != form_load && !matches!(result, Err(api::ApiError::Unauthorized)) {
                 return;
             }
             match result {
@@ -287,7 +309,12 @@ impl SettingsScreen {
                     focus_field(&theme_line::line_id(&key));
                 }
                 Err(api::ApiError::Unauthorized) => auth.session_expired(),
-                Err(api::ApiError::Message(e)) => notice.set(e),
+                Err(api::ApiError::Message(e)) => {
+                    // The notice is an alert; focus goes back to the option's line, as
+                    // the button was disabled (and so dropped focus) while it ran.
+                    notice.set(e);
+                    focus_field(&theme_line::line_id(&key));
+                }
             }
         });
     }
@@ -357,7 +384,7 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                     }
                 }
                 if !notice.get().is_empty() {
-                    div { class: "galley__state err", {move || notice.get()} }
+                    div { class: "galley__state err", role: "alert", {move || notice.get()} }
                 }
                 if matches!(settings_load.get(), Load::Loading) {
                     div { class: "galley__state", "Opening the forms drawer\u{2026}" }
