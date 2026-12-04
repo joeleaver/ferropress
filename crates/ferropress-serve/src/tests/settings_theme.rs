@@ -285,3 +285,74 @@ async fn deleting_the_theme_setting_reverts_to_the_default_theme() {
         .expect("a theme Setting delete must apply cleanly");
     assert_eq!(theme.current_id(), ferropress_render_form::DEFAULT_THEME);
 }
+
+/// A change to one of the active theme's own options (`theme.<id>.<key>`) reaches its
+/// templates live: the regen loop reloads the stored values and rebuilds the engine with the
+/// new `theme_settings` global. Like a theme swap, it evicts no cached page (envelopes hold
+/// only theme-agnostic body HTML; the chrome is composed per request).
+#[tokio::test]
+async fn a_theme_option_change_reaches_the_templates_live_and_evicts_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, _) = boot(tmp.path());
+    let themes = tmp.path().join("themes");
+    write_test_theme(&themes, "aurora", "AURORA-MARK");
+    let d = themes.join("aurora");
+    std::fs::write(
+        d.join("theme.toml"),
+        "id = \"aurora\"\nname = \"aurora theme\"\n\n[settings.count]\ntype = \"integer\"\n\
+         label = \"Count\"\ndefault = 2\nmin = 0\nmax = 10\n",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("home.html"),
+        "{% extends \"base.html\" %}{% block main %}COUNT={{ theme_settings.count }}{% endblock %}",
+    )
+    .unwrap();
+
+    let key = cache_key("/hello");
+    blobs
+        .put(&key, b"cached-envelope".to_vec())
+        .await
+        .expect("warming the cache must succeed");
+
+    let theme = themed_handle(&themes);
+    let engine = ServeEngine::new(
+        Arc::clone(&store),
+        Arc::clone(&blobs),
+        Arc::new(NoCustomBlocks),
+    )
+    .with_settings(SettingsHandle::new(SiteSettings::defaults()))
+    .with_theme(theme.clone());
+
+    seed_setting(&store, "appearance.theme", "\"aurora\"").await;
+    engine
+        .apply_change(&setting_change_with_key(
+            ChangeKind::Update,
+            "appearance.theme",
+        ))
+        .await
+        .expect("the theme switch must apply");
+    let render = |theme: &crate::ThemeHandle| {
+        theme
+            .current()
+            .render("home.html", &minimal_home_ctx())
+            .expect("home renders")
+    };
+    assert!(render(&theme).contains("COUNT=2"), "the declared default");
+
+    seed_setting(&store, "theme.aurora.count", "7").await;
+    engine
+        .apply_change(&setting_change_with_key(
+            ChangeKind::Update,
+            "theme.aurora.count",
+        ))
+        .await
+        .expect("a theme option change must apply cleanly");
+
+    let home = render(&theme);
+    assert!(home.contains("COUNT=7"), "the stored value, live: {home}");
+    assert!(
+        blobs.exists(&key).await.unwrap(),
+        "a theme option change must evict no cached page",
+    );
+}

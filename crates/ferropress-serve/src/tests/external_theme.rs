@@ -17,7 +17,7 @@ use crate::{Chrome, WidgetBoard};
 /// The bundled example theme's themes dir (`examples/themes`, one folder: `minimal`) — the
 /// complete theme `docs/themes.md` walks through. Every contract check below always runs on it,
 /// so the documented example can never drift out of the contract.
-fn example_themes_dir() -> std::path::PathBuf {
+pub(super) fn example_themes_dir() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes")
 }
 

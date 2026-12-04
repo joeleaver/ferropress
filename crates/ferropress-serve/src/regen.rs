@@ -168,6 +168,10 @@ impl ServeEngine {
                 // below (a co-edited title is never dropped by a theme change).
                 if let Some(theme) = &self.theme {
                     theme.swap_to(&next.theme);
+                    // A theme option (`theme.<id>.<key>`) composes live too: the handle
+                    // rebuilds its engine when the rendered theme's `theme_settings` change.
+                    // No cached page holds theme output, so nothing is evicted.
+                    theme.set_stored_values(settings::load_theme_values(&self.store).await?);
                 }
                 if let Some(handle) = &self.settings {
                     handle.set(next);

@@ -42,7 +42,7 @@ pub use redirect::Redirect;
 pub use revision::{Revision, RevisionKind};
 pub use setting::{
     Setting, is_valid_plugin_id, plugin_id_from_setting_key, plugin_setting_key,
-    plugin_setting_prefix,
+    plugin_setting_prefix, theme_setting_key, theme_setting_prefix,
 };
 pub use taxonomy::{Taxonomy, Term};
 pub use user::User;
