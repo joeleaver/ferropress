@@ -415,6 +415,7 @@ pub(super) async fn a_draft_holding_a_revert_publishes_a_revert(h: &Harness) {
 
 pub(super) async fn a_chosen_older_base_becomes_the_newest(h: &Harness) {
     h.start(THEME).await;
+    h.record_base(THEME, "base-1").await;
     h.patch_state(
         THEME,
         FieldMap::from([

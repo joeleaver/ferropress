@@ -15,6 +15,7 @@ so it always matches what this page describes.
 - [Context reference](#context-reference)
 - [Hooks and islands](#hooks-and-islands)
 - [Assets and `asset_url`](#assets-and-asset_url)
+- [Deploying new theme files](#deploying-new-theme-files)
 - [Hot reload while you work](#hot-reload-while-you-work)
 - [Edited themes: serving the live revision](#edited-themes-serving-the-live-revision)
 - [Checking a theme against the contract](#checking-a-theme-against-the-contract)
@@ -422,6 +423,35 @@ assets keep working: `url(../img/mark.svg)` in `css/site.css` resolves to the sa
 
 Assets are read into memory when the theme loads. Editing a file on disk changes nothing until
 the server restarts, or until hot reload picks it up.
+
+## Deploying new theme files
+
+The site keeps a history of each theme folder's files. Each version of a folder's files is a
+**base**, named by a hash of its files. The first boot of a theme records its first revision and
+its first base. Each boot after that checks every folder against what the site has recorded:
+
+- **New files** are recorded as a new base. The newest base is the one that booted last, unless
+  you stamp your builds (below).
+- **The newest files, and nobody edited the theme in the admin**: the files become the next
+  revision at once, as a deploy always has.
+- **The newest files, and the theme was edited in the admin**: the server merges file by file.
+  A file only the deploy changed takes the new version; a file only the admin edit changed keeps
+  the edit; a file both changed the same way is fine. If nothing clashes, the merge is checked
+  like any admin publish and goes live. A file both changed differently, a file that goes back
+  to a version an earlier deploy had (a revert, or an old image booting late), or a merge that
+  fails the checks **waits for a person**. The previous revision keeps serving meanwhile, and
+  the server logs a warning naming the files.
+- **Older files** (an old image restarting during a rolling deploy) change nothing. Someone can
+  still choose them from the admin of a server that has them, and they go live when that choice
+  is published.
+
+If your deploys can boot out of order, pass the build time of the theme files with
+`--themes-built-at` (or `FERROPRESS_THEMES_BUILT_AT`), in RFC 3339 (`2026-12-04T15:00:00Z`).
+When two bases both carry a stamp, the stamps decide which is newer, so an older build never
+replaces a newer one, and a revert in git ships without waiting for a person.
+
+A folder whose id is a theme created in the admin (not from files) is skipped with a warning:
+the stored theme wins.
 
 ## Hot reload while you work
 
