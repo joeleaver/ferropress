@@ -319,8 +319,14 @@ pub struct ServerConfig {
     /// Theme development mode: watch the themes directory and reload a theme as soon as one of
     /// its templates, its manifest or an asset changes, with no restart. An edit that no longer
     /// loads is logged and the theme's last good version keeps serving. Off by default, so a
-    /// production site's themes never change underneath it.
-    #[arg(long, env = "FERROPRESS_THEME_DEV")]
+    /// production site's themes never change underneath it. The environment variable takes
+    /// the usual on/off spellings (`1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`).
+    #[arg(
+        long,
+        env = "FERROPRESS_THEME_DEV",
+        action = clap::ArgAction::SetTrue,
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
     pub theme_dev: bool,
 
     /// Directory holding the built wasm admin bundle (the `dist/` output of
@@ -492,5 +498,7 @@ mod tests {
         };
         assert!(!theme_dev(&[]));
         assert!(theme_dev(&["--theme-dev"]));
+        // `FERROPRESS_THEME_DEV=1`/`=0` is covered end to end in `tests/theme_dev_e2e.rs`
+        // (the env var is set on a child process there, not raced in this one).
     }
 }

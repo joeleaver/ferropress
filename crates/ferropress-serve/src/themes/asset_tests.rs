@@ -94,7 +94,7 @@ fn a_theme_without_an_assets_folder_has_none() {
 
 #[cfg(unix)]
 #[test]
-fn symlinks_are_followed_only_inside_the_theme() {
+fn symlinks_are_followed_only_inside_assets() {
     let tmp = tempfile::tempdir().unwrap();
     let theme = tmp.path().join("t");
     write_asset(&theme, "css/site.css", b"body{}");
@@ -108,14 +108,35 @@ fn symlinks_are_followed_only_inside_the_theme() {
     std::os::unix::fs::symlink("css", assets_dir.join("styles")).unwrap();
     std::os::unix::fs::symlink("nowhere", assets_dir.join("dangling.css")).unwrap();
     std::os::unix::fs::symlink("..", assets_dir.join("css/loop")).unwrap();
+    // Inside the theme but outside `assets/`: the whole theme folder.
+    std::os::unix::fs::symlink("..", assets_dir.join("all")).unwrap();
+    // A visible name for a hidden file.
+    std::fs::write(assets_dir.join(".secret"), b"hidden").unwrap();
+    std::os::unix::fs::symlink(".secret", assets_dir.join("peek.txt")).unwrap();
 
     let assets = ThemeAssets::load_dir(&theme).expect("assets load");
     let paths: Vec<&str> = assets.paths().collect();
     assert_eq!(
         paths,
-        ["css/site.css", "manifest.toml", "styles/site.css"],
-        "in-theme symlinks are followed; escaping, dangling and looping ones are refused"
+        ["css/site.css", "styles/site.css"],
+        "symlinks to visible files inside assets/ are followed; ones that escape the theme, \
+         reach its manifest or templates, name a hidden file, dangle or loop are refused"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_assets_folder_that_points_outside_the_theme_serves_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("site.css"), b"body{}").unwrap();
+    let theme = tmp.path().join("t");
+    std::fs::create_dir_all(&theme).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, theme.join("assets")).unwrap();
+
+    let assets = ThemeAssets::load_dir(&theme).expect("loads");
+    assert_eq!(assets.paths().count(), 0);
 }
 
 #[test]

@@ -36,7 +36,12 @@ impl ThemeWatcher {
     /// settled burst of changes under it. Fails if the OS watch can't be set up (for example,
     /// `dir` does not exist).
     pub fn start(handle: ThemeHandle, dir: &Path) -> notify::Result<Self> {
-        let dir = dir.to_path_buf();
+        // One absolute, canonical form for the watch, the hidden-path filter and the re-scan.
+        // The OS reports event paths absolute (notify absolutizes a relative watch), so a
+        // relative `dir` (the server's default `./themes`) would never prefix them; the filter
+        // would then judge the whole absolute path, and a hidden ancestor folder (a checkout
+        // under `~/.local`, a `.tmp…` dir) would make every event look hidden.
+        let dir = dir.canonicalize().map_err(notify::Error::io)?;
         let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
         let mut watcher = notify::recommended_watcher(move |event| {
             // The receiver is gone only once the reload thread has exited; nothing to do then.
@@ -84,13 +89,16 @@ fn is_relevant(event: &notify::Result<notify::Event>, dir: &Path) -> bool {
             true
         }
         Ok(event) => {
+            // An `Access` event is a read, or (inotify's `IN_CLOSE_WRITE`) the close after a
+            // write; the write itself already arrived as a `Modify`, so neither is needed.
             !matches!(event.kind, EventKind::Access(_))
                 && event.paths.iter().any(|p| !is_hidden(p, dir))
         }
     }
 }
 
-/// Whether `path` lies under a hidden component (one starting with `.`) below `dir`.
+/// Whether `path` lies under a hidden component (one starting with `.`) below `dir`. Both are
+/// absolute and canonical (see [`ThemeWatcher::start`]); a path outside `dir` is judged whole.
 fn is_hidden(path: &Path, dir: &Path) -> bool {
     let rel: PathBuf = path.strip_prefix(dir).unwrap_or(path).to_path_buf();
     rel.components()

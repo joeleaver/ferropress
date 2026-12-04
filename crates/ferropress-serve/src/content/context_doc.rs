@@ -131,9 +131,24 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
     .expect("serializes")
 }
 
-/// Every key path in `value`: `a`, `a.b`, and `a[].b` for the fields of a list's items.
-fn paths(value: &serde_json::Value) -> BTreeSet<String> {
-    fn walk(value: &serde_json::Value, prefix: &str, out: &mut BTreeSet<String>) {
+/// Every key path in `value` (`a`, `a.b`, and `a[].b` for the fields of a list's items), with
+/// the JSON kind of the value found there (`null` included: a probe leaves some options unset).
+fn paths(value: &serde_json::Value) -> BTreeMap<String, BTreeSet<&'static str>> {
+    fn kind(value: &serde_json::Value) -> &'static str {
+        match value {
+            serde_json::Value::Null => "null",
+            serde_json::Value::Bool(_) => "bool",
+            serde_json::Value::Number(_) => "number",
+            serde_json::Value::String(_) => "string",
+            serde_json::Value::Array(_) => "list",
+            serde_json::Value::Object(_) => "object",
+        }
+    }
+    fn walk(
+        value: &serde_json::Value,
+        prefix: &str,
+        out: &mut BTreeMap<String, BTreeSet<&'static str>>,
+    ) {
         match value {
             serde_json::Value::Object(map) => {
                 for (key, child) in map {
@@ -142,7 +157,7 @@ fn paths(value: &serde_json::Value) -> BTreeSet<String> {
                     } else {
                         format!("{prefix}.{key}")
                     };
-                    out.insert(path.clone());
+                    out.entry(path.clone()).or_default().insert(kind(child));
                     walk(child, &path, out);
                 }
             }
@@ -154,14 +169,36 @@ fn paths(value: &serde_json::Value) -> BTreeSet<String> {
             _ => {}
         }
     }
-    let mut out = BTreeSet::new();
+    let mut out = BTreeMap::new();
     walk(value, "", &mut out);
     out
 }
 
-/// The documented variables for `template` (`single`, `home` or `404`): every row of the
-/// reference table whose "Templates" cell names it or says `all`.
-fn documented(doc: &str, template: &str) -> BTreeSet<String> {
+/// The JSON kinds a documented type admits: its base type (`HTML` is a string), plus `null`
+/// when it says "or null".
+fn admitted_kinds(doc_type: &str) -> BTreeSet<&'static str> {
+    let (base, nullable) = match doc_type.strip_suffix(" or null") {
+        Some(base) => (base, true),
+        None => (doc_type, false),
+    };
+    let base = match base {
+        "string" | "HTML" => "string",
+        "bool" => "bool",
+        "number" => "number",
+        "list" => "list",
+        "object" => "object",
+        other => panic!("docs/themes.md: unknown type {other:?} in the context reference"),
+    };
+    let mut kinds = BTreeSet::from([base]);
+    if nullable {
+        kinds.insert("null");
+    }
+    kinds
+}
+
+/// The documented variables for `template` (`single`, `home` or `404`), with their documented
+/// type: every row of the reference table whose "Templates" cell names it or says `all`.
+fn documented(doc: &str, template: &str) -> BTreeMap<String, String> {
     let start = doc
         .find(START)
         .expect("docs/themes.md has the context-reference start marker");
@@ -174,12 +211,13 @@ fn documented(doc: &str, template: &str) -> BTreeSet<String> {
             let cells: Vec<&str> = line.split('|').map(str::trim).collect();
             // `| `path` | type | templates | meaning |` → ["", path, type, templates, meaning, ""]
             let var = cells.get(1)?.strip_prefix('`')?.strip_suffix('`')?;
+            let doc_type = cells.get(2)?;
             let templates = cells.get(3)?;
             templates
                 .split(',')
                 .map(str::trim)
                 .any(|t| t == "all" || t == template)
-                .then(|| var.to_owned())
+                .then(|| (var.to_owned(), (*doc_type).to_owned()))
         })
         .collect()
 }
@@ -195,13 +233,21 @@ fn the_context_reference_matches_the_real_contexts() {
     ] {
         let real = paths(&ctx);
         let docs = documented(&doc, template);
-        let undocumented: Vec<_> = real.difference(&docs).collect();
-        let stale: Vec<_> = docs.difference(&real).collect();
+        let undocumented: Vec<_> = real.keys().filter(|p| !docs.contains_key(*p)).collect();
+        let stale: Vec<_> = docs.keys().filter(|p| !real.contains_key(*p)).collect();
         assert!(
             undocumented.is_empty() && stale.is_empty(),
             "docs/themes.md's context reference is out of date for `{template}`:\n  \
              in the context but not documented: {undocumented:?}\n  \
              documented but not in the context: {stale:?}"
         );
+        for (path, kinds) in &real {
+            let admitted = admitted_kinds(&docs[path]);
+            assert!(
+                kinds.is_subset(&admitted),
+                "docs/themes.md documents `{path}` as {:?}, but `{template}` gives it {kinds:?}",
+                docs[path]
+            );
+        }
     }
 }

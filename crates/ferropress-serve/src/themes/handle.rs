@@ -157,6 +157,10 @@ impl ThemeHandle {
                 *state_slot = state;
                 tracing::info!(theme = %id, dir = %dir.display(), "reloaded themes");
             }
+            // Unreachable in practice: every registered theme already compiled and rendered at
+            // load, and an unknown id builds the default. Should it happen, the whole reload is
+            // dropped rather than publishing the new registry beside the old engine, whose
+            // asset URLs would then carry versions the registry no longer serves as current.
             Err(e) => {
                 tracing::error!(theme = %id, error = %e, "rebuilding the active theme after an edit; keeping the current one")
             }

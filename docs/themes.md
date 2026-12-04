@@ -113,9 +113,9 @@ can't drift.
 | `nav.<location>[].children` | list | all | Sub-items, with the same fields. |
 | `widgets` | object | all | The widgets placed in the theme's widget areas. |
 | `widgets.<area>` | list | all | The widgets in that area, in order. Absent when the area has nothing to show. |
-| `widgets.<area>[].id` | string | all | The widget's stable id. |
+| `widgets.<area>[].id` | number | all | The widget's stable id. |
 | `widgets.<area>[].kind` | string | all | The widget type (`text`, `custom_html`, `newsletter`, `recent_posts`, `recent_comments`, `categories`, `tag_cloud`, `nav_menu`, `pages`, `search`, `meta`, `image`), for styling. |
-| `widgets.<area>[].title` | string or null | all | The widget's heading. |
+| `widgets.<area>[].title` | string | all | The widget's heading; empty when it has none. |
 | `widgets.<area>[].html` | HTML | all | The widget's body, sanitized; write it with `\| safe`. |
 | `features` | object | all | Optional capabilities this server can provide. |
 | `features.search` | bool | all | Search has a backend. When `false`, mount no search island. |
@@ -224,9 +224,10 @@ assets keep working: `url(../img/mark.svg)` in `css/site.css` resolves to the sa
   the missing path. The contract checker also scans for literal `asset_url('…')` references in
   branches the load-time render may not reach.
 - **What is served.** Every file under `assets/`, at any depth, except hidden files and folders
-  (any name starting with `.`). A symlink is followed only if it points inside the theme's
-  folder; one that points outside, dangles or loops is skipped with a warning. Nothing else of
-  the theme (its templates, its manifest) is ever served.
+  (any name starting with `.`). A symlink is followed only if it points at a visible file or
+  folder inside `assets/`; one that points elsewhere (outside the theme, at its templates or
+  manifest, or at a hidden file), dangles or loops is skipped with a warning. Nothing outside
+  `assets/` is ever served.
 - **Limits.** 16 MiB per file, 64 MiB and 4096 files per theme. A theme over a limit doesn't
   load.
 - **Inactive themes.** The assets of every registered theme are served, active or not, so a

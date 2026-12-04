@@ -13,8 +13,9 @@
 //!
 //! **What is admitted.** Regular files under `assets/`, recursively, whose every path
 //! component is a visible name (no leading `.`) of valid UTF-8. A symlink is followed only
-//! when its target resolves inside the theme's own folder; one that escapes is refused and
-//! logged. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
+//! when its target resolves inside the theme's own `assets/` folder, to a path that is itself
+//! visible; one that points anywhere else (outside the theme, or at the theme's templates,
+//! manifest or a hidden file) is refused and logged. So nothing but `assets/` is ever served. Size caps ([`MAX_ASSET_BYTES`], [`MAX_THEME_ASSET_BYTES`], [`MAX_ASSET_FILES`])
 //! reject the whole theme, like any other load error, so a mistake can't balloon memory.
 
 use std::collections::BTreeMap;
@@ -138,11 +139,21 @@ impl ThemeAssets {
             Err(e) => return Err(format!("reading {}: {e}", root.display())),
             Ok(_) => {}
         }
-        let theme_root = theme_dir
-            .canonicalize()
-            .map_err(|e| format!("resolving {}: {e}", theme_dir.display()))?;
+        let resolve = |path: &Path| {
+            path.canonicalize()
+                .map_err(|e| format!("resolving {}: {e}", path.display()))
+        };
+        let assets_root = resolve(&root)?;
+        if !assets_root.starts_with(resolve(theme_dir)?) {
+            tracing::warn!(
+                path = %root.display(),
+                target = %assets_root.display(),
+                "refusing a theme assets folder that points outside the theme"
+            );
+            return Ok(Self::empty());
+        }
         let mut walk = Walk {
-            theme_root,
+            assets_root,
             files: BTreeMap::new(),
             total: 0,
             ancestors: Vec::new(),
@@ -221,9 +232,10 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// The recursive `assets/` walk: what has been admitted so far, and the directories being
-/// walked right now (so an in-theme directory symlink back up the tree can't loop).
+/// walked right now (so a directory symlink back up the tree can't loop).
 struct Walk {
-    theme_root: PathBuf,
+    /// The canonical `assets/` folder: every admitted file resolves inside it.
+    assets_root: PathBuf,
     files: BTreeMap<String, Vec<u8>>,
     total: u64,
     ancestors: Vec<PathBuf>,
@@ -232,7 +244,7 @@ struct Walk {
 impl Walk {
     /// Admit every visible file under `dir`, whose path relative to `assets/` is `prefix`.
     fn dir(&mut self, dir: &Path, prefix: &str) -> Result<(), String> {
-        let canonical = self.inside_theme(dir)?;
+        let canonical = self.admitted_target(dir)?;
         let Some(canonical) = canonical else {
             return Ok(());
         };
@@ -269,7 +281,7 @@ impl Walk {
                 tracing::debug!(path = %path.display(), "skipping a hidden theme asset");
                 continue;
             }
-            // `metadata` follows a symlink; `inside_theme` below checks where it lands.
+            // `metadata` follows a symlink; `admitted_target` below checks where it lands.
             let meta = match std::fs::metadata(&path) {
                 Ok(meta) => meta,
                 Err(e) if entry.file_type().is_ok_and(|t| t.is_symlink()) => {
@@ -281,7 +293,7 @@ impl Walk {
             if meta.is_dir() {
                 self.dir(&path, &rel)?;
             } else if meta.is_file() {
-                if self.inside_theme(&path)?.is_none() {
+                if self.admitted_target(&path)?.is_none() {
                     continue;
                 }
                 self.file(&path, rel, meta.len())?;
@@ -314,19 +326,23 @@ impl Walk {
         Ok(())
     }
 
-    /// `path`'s canonical form when it lies inside the theme folder; `None` (logged) when a
-    /// symlink takes it outside.
-    fn inside_theme(&self, path: &Path) -> Result<Option<PathBuf>, String> {
+    /// `path`'s canonical form when it resolves to a visible path inside `assets/`; `None`
+    /// (logged) when a symlink takes it anywhere else.
+    fn admitted_target(&self, path: &Path) -> Result<Option<PathBuf>, String> {
         let canonical = path
             .canonicalize()
             .map_err(|e| format!("resolving {}: {e}", path.display()))?;
-        if canonical.starts_with(&self.theme_root) {
+        let visible = canonical.strip_prefix(&self.assets_root).is_ok_and(|rel| {
+            rel.components()
+                .all(|c| !c.as_os_str().to_string_lossy().starts_with('.'))
+        });
+        if visible {
             Ok(Some(canonical))
         } else {
             tracing::warn!(
                 path = %path.display(),
                 target = %canonical.display(),
-                "refusing a theme asset symlink that points outside the theme"
+                "refusing a theme asset symlink that points outside assets/ or at a hidden file"
             );
             Ok(None)
         }

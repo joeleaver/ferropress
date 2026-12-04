@@ -93,8 +93,9 @@ fn external_themes() -> Vec<ExternalTheme> {
 /// The asset paths a template names with a LITERAL `asset_url("...")` / `asset_url('...')`
 /// call, in order. A dynamic argument (`asset_url(name)`) is not a literal and is skipped.
 fn literal_asset_refs(source: &str) -> Vec<String> {
+    let source = strip_template_comments(source);
     let mut refs = Vec::new();
-    let mut rest = source;
+    let mut rest = source.as_str();
     while let Some(at) = rest.find("asset_url(") {
         rest = &rest[at + "asset_url(".len()..];
         let arg = rest.trim_start();
@@ -108,6 +109,22 @@ fn literal_asset_refs(source: &str) -> Vec<String> {
     refs
 }
 
+/// `source` without its `{# … #}` comments, which never render (an unclosed one runs to the
+/// end, as MiniJinja would reject it anyway).
+fn strip_template_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("{#") {
+        out.push_str(&rest[..start]);
+        rest = match rest[start + 2..].find("#}") {
+            Some(end) => &rest[start + 2 + end + 2..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
 #[test]
 fn literal_asset_refs_finds_quoted_literals_only() {
     assert_eq!(
@@ -115,6 +132,13 @@ fn literal_asset_refs_finds_quoted_literals_only() {
             r#"<link href="{{ asset_url('css/a.css') }}"><img src="{{ asset_url( "img/b.png" ) }}">{{ asset_url(name) }}"#
         ),
         ["css/a.css", "img/b.png"]
+    );
+    assert_eq!(
+        literal_asset_refs(
+            "{# old: {{ asset_url('css/gone.css') }} #}{{ asset_url('css/a.css') }}{#- x -#}"
+        ),
+        ["css/a.css"],
+        "commented-out references never render, so they are not checked"
     );
 }
 
