@@ -65,6 +65,30 @@ pub fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) ->
     }
 }
 
+/// A fully populated not-found context, serialized, for the context reference check
+/// (`context_doc`): every field set, so every key path shows.
+#[cfg(test)]
+pub(super) fn doc_probe(
+    site: SiteCtx<'_>,
+    nav: BTreeMap<String, Vec<MenuItemCtx>>,
+    widgets: &BTreeMap<String, Vec<crate::widgets::WidgetCtx>>,
+) -> serde_json::Value {
+    serde_json::to_value(NotFoundCtx {
+        page_title: "Page not found — Site".to_owned(),
+        page_description: Some("d"),
+        canonical: Some("/x"),
+        site,
+        is_home: false,
+        preview_status: Some("Draft"),
+        nav,
+        features: Features { search: true },
+        widgets,
+        title: NOT_FOUND_TITLE,
+        path: "/missing",
+    })
+    .expect("serializes")
+}
+
 /// Core's not-found document, for a theme without a renderable `404.html`.
 fn not_found_fallback(settings: &SiteSettings) -> String {
     status_page(

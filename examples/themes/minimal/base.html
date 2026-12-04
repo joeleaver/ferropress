@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ page_title }}</title>
+{% if page_description %}<meta name="description" content="{{ page_description }}">{% endif %}
+{% if site.noindex %}<meta name="robots" content="noindex, nofollow">{% endif %}
+{% if canonical %}<link rel="canonical" href="{{ canonical }}">{% endif %}
+{% if meta %}<meta property="og:title" content="{{ meta.title }}">
+<meta property="og:type" content="{{ meta.type }}">
+{% if meta.image %}<meta property="og:image" content="{{ meta.image }}">{% endif %}{% endif %}
+<link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml">
+<link rel="icon" href="{{ asset_url('img/mark.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ asset_url('css/site.css') }}">
+</head>
+<body>
+{%- macro menu(items) -%}
+<ul>{% for item in items %}<li>{% if item.href %}<a href="{{ item.href }}"{% if item.aria_current %} aria-current="page"{% endif %}{% if item.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.label }}</a>{% else %}<span>{{ item.label }}</span>{% endif %}{% if item.children %}{{ menu(item.children) }}{% endif %}</li>{% endfor %}</ul>
+{%- endmacro -%}
+{% if preview_status %}<p class="preview" role="status">Preview: {{ preview_status }}</p>{% endif %}
+<header class="site-head">
+  <a class="brand" href="/">
+    {% if site.logo %}<img src="{{ site.logo }}" alt="{{ site.title }}">{% else %}<img class="brand__mark" src="{{ asset_url('img/mark.svg') }}" alt="" width="28" height="28"><span>{{ site.title }}</span>{% endif %}
+  </a>
+  {% if site.tagline %}<p class="tagline">{{ site.tagline }}</p>{% endif %}
+  <nav aria-label="Primary">{% if nav.primary %}{{ menu(nav.primary) }}{% else %}<a href="/"{% if is_home %} aria-current="page"{% endif %}>Home</a>{% endif %}</nav>
+  {% if features.search %}<div id="fp-search"></div>{% endif %}
+</header>
+<div class="layout">
+  <main id="main">{% block main %}{% endblock %}</main>
+  {% block sidebar %}{% if widgets.sidebar %}<aside class="sidebar" aria-label="Sidebar">{% for w in widgets.sidebar %}<section class="widget widget--{{ w.kind }}">{% if w.title %}<h2>{{ w.title }}</h2>{% endif %}{{ w.html | safe }}</section>{% endfor %}</aside>{% endif %}{% endblock %}
+</div>
+<footer class="site-foot">
+  {% if nav.footer %}<nav aria-label="Footer">{{ menu(nav.footer) }}</nav>{% endif %}
+  <p>&copy; {{ site.title }}</p>
+</footer>
+<script type="module">
+import init from '/_fp/islands/ferropress_islands.js';
+init({ module_or_path: '/_fp/islands/ferropress_islands_bg.wasm' });
+</script>
+</body>
+</html>

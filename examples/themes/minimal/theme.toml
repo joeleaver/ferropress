@@ -1,0 +1,11 @@
+# The example theme from docs/themes.md: every template, an external stylesheet and an
+# image, nav locations and a widget area. Copy this folder to start a theme of your own.
+id = "minimal"
+name = "Minimal (example theme)"
+
+[menus]
+primary = "Primary Navigation"
+footer = "Footer Navigation"
+
+[widget_areas]
+sidebar = "Sidebar"

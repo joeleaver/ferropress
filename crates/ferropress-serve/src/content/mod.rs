@@ -59,6 +59,8 @@ mod build;
 mod chrome;
 mod compose;
 mod context;
+#[cfg(test)]
+mod context_doc;
 mod envelope;
 mod lookup;
 mod not_found;

@@ -33,6 +33,12 @@ binary, the browser bundles and the reference plugins, so you don't compile
 anything. [docs/releases.md](docs/releases.md) covers the archive's layout, how
 to verify a download, a Dockerfile and how a release is cut.
 
+## Themes
+
+A theme is a folder of templates, a `theme.toml` and its static assets, with no build
+step. [docs/themes.md](docs/themes.md) covers the layout, every template variable, assets
+and hot reload, and points to a complete example theme.
+
 ## License
 
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option.
