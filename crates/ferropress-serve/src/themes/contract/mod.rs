@@ -112,8 +112,13 @@ pub struct Finding {
     /// and independent of the theme's output, so a base and a draft can be compared by
     /// `(check, template, subject)`.
     pub subject: String,
-    /// What is wrong, for a person; may quote the rendered output.
+    /// What is wrong, for a person.
     pub message: String,
+    /// The rendered output that shows the problem, when a render showed it (not for a render
+    /// error or a static scan). Kept apart from `message` so a caller can show, trim or drop
+    /// a whole page as it sees fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rendered: Option<String>,
 }
 
 impl Finding {
@@ -132,7 +137,11 @@ impl fmt::Display for Finding {
             f,
             "[{}] {} ({}): {}",
             self.check, self.template, self.subject, self.message
-        )
+        )?;
+        if let Some(rendered) = &self.rendered {
+            write!(f, "; was:\n{rendered}")?;
+        }
+        Ok(())
     }
 }
 

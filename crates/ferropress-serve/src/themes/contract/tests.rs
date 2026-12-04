@@ -90,9 +90,11 @@ fn a_hook_on_the_last_page_fails() {
         r#"<span data-fp-next></span>{% if pager.older %}<a href="{{ pager.older }}">"#,
     );
     let findings = failing(&theme, Check::PagerHooks);
+    let subjects: Vec<&str> = findings.iter().map(|f| f.subject.as_str()).collect();
+    assert_eq!(subjects, ["last page data-fp-next"]);
     assert!(
-        findings.iter().any(|f| f.subject == "last page"),
-        "{findings:?}"
+        findings[0].rendered.is_some(),
+        "the finding carries the page"
     );
 }
 
@@ -101,10 +103,15 @@ fn a_literal_asset_url_to_a_missing_file_fails_naming_the_file() {
     let theme = minimal_with(
         "base.html",
         "</head>",
-        "{% if false %}<link href=\"{{ asset_url('css/gone.css') }}\">{% endif %}</head>",
+        "{% if false %}<link href=\"{{ asset_url('css/gone.css') }}\">\
+         <script src=\"{{ asset_url('css/gone.css') }}\"></script>{% endif %}</head>",
     );
     let findings = failing(&theme, Check::AssetUrlsResolve);
-    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(
+        findings.len(),
+        1,
+        "named twice, reported once: {findings:?}"
+    );
     assert_eq!(findings[0].template, "base.html");
     assert_eq!(findings[0].subject, "asset css/gone.css");
 }
@@ -143,7 +150,7 @@ fn an_archive_name_never_shown_fails() {
     );
     let findings = failing(&theme, Check::ArchiveIdentity);
     assert!(
-        findings.iter().any(|f| f.subject == "archive"),
+        findings.iter().any(|f| f.subject == "archive name"),
         "{findings:?}"
     );
 }
@@ -211,7 +218,8 @@ fn a_shape_that_fails_to_render_fails_naming_the_template() {
     let findings = failing(&theme, Check::CanonicalShapesRender);
     assert_eq!(findings.len(), 1, "{findings:?}");
     assert_eq!(findings[0].template, "page-wide.html");
-    assert_eq!(findings[0].subject, "page-wide");
+    assert_eq!(findings[0].subject, "page-wide: render");
+    assert!(findings[0].rendered.is_none());
 }
 
 #[test]
@@ -228,6 +236,7 @@ fn finding(check: Check, subject: &str) -> Finding {
         template: "home.html".to_owned(),
         subject: subject.to_owned(),
         message: format!("message for {subject}"),
+        rendered: None,
     }
 }
 
@@ -276,6 +285,59 @@ fn a_new_finding_fails_even_when_its_check_already_failed_elsewhere() {
     assert_eq!(pager.status, Status::Fail);
     let statuses: Vec<Status> = pager.findings.iter().map(|f| f.status).collect();
     assert_eq!(statuses, [Status::Warn, Status::Fail]);
+}
+
+/// Two different breaks in one render never share a comparison key, so a base with one of them
+/// cannot turn the other, new one into a warning.
+#[test]
+fn different_breaks_of_one_page_are_compared_apart() {
+    let base = report(vec![finding(Check::PagerHooks, "last page data-fp-pager")]);
+    let draft = report(vec![
+        finding(Check::PagerHooks, "last page data-fp-pager"),
+        finding(Check::PagerHooks, "last page data-fp-next"),
+    ]);
+    assert_eq!(
+        status_of(&draft.results(Some(&base)), Check::PagerHooks),
+        Status::Fail
+    );
+
+    // A base whose archive failed to render does not excuse a draft that renders it but drops
+    // the archive name.
+    let base = report(vec![finding(Check::ArchiveIdentity, "archive: render")]);
+    let draft = report(vec![finding(Check::ArchiveIdentity, "archive name")]);
+    assert_eq!(
+        status_of(&draft.results(Some(&base)), Check::ArchiveIdentity),
+        Status::Fail
+    );
+}
+
+/// Every finding a real theme can produce has its own subject: the same check, template and
+/// subject never appear twice in one report.
+#[test]
+fn a_theme_broken_many_ways_reports_each_break_apart() {
+    let theme = minimal_with(
+        "home.html",
+        r#"<nav class="pager" aria-label="Pagination" data-fp-pager>"#,
+        r#"<nav class="pager" aria-label="Pagination"><span data-fp-next></span>"#,
+    );
+    let report = check(&theme);
+    let pager: Vec<&str> = report
+        .findings_of(Check::PagerHooks)
+        .map(|f| f.subject.as_str())
+        .collect();
+    assert_eq!(
+        pager,
+        [
+            "page 1 data-fp-pager",
+            "last page data-fp-pager",
+            "last page data-fp-next"
+        ]
+    );
+    for (i, a) in report.findings.iter().enumerate() {
+        for b in &report.findings[i + 1..] {
+            assert!(!a.same_place(b), "{a} and {b} share a comparison key");
+        }
+    }
 }
 
 #[test]

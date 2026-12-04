@@ -5,13 +5,15 @@
 
 use super::{Check, Finding, ThemeUnderCheck};
 
-/// One finding per literal `asset_url(…)` reference, in any template, to a file the theme does
-/// not ship.
+/// One finding per template and asset path it names with a literal `asset_url(…)` that the
+/// theme does not ship.
 pub(super) fn asset_urls_resolve(theme: &ThemeUnderCheck) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (template, source) in &theme.templates {
+        // One finding per missing path per template, however often the template names it.
+        let mut seen = std::collections::BTreeSet::new();
         for path in literal_asset_refs(source) {
-            if !theme.asset_paths.contains(&path) {
+            if !theme.asset_paths.contains(&path) && seen.insert(path.clone()) {
                 findings.push(Finding {
                     check: Check::AssetUrlsResolve,
                     template: template.clone(),
@@ -21,6 +23,7 @@ pub(super) fn asset_urls_resolve(theme: &ThemeUnderCheck) -> Vec<Finding> {
                         theme.asset_paths
                     ),
                     subject: format!("asset {path}"),
+                    rendered: None,
                 });
             }
         }

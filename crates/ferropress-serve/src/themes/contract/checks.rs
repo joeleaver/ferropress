@@ -32,21 +32,30 @@ impl<'a> Findings<'a> {
         }
     }
 
-    fn push(&mut self, template: &str, subject: &str, message: String) {
+    /// Record a finding; `rendered` is the output that showed it, when there is one.
+    fn push(&mut self, template: &str, subject: &str, message: String, rendered: Option<&str>) {
         self.found.push(Finding {
             check: self.check,
             template: template.to_owned(),
             subject: subject.to_owned(),
             message,
+            rendered: rendered.map(str::to_owned),
         });
     }
 
-    /// Render `template` with `ctx`; a render error is recorded as a finding and gives `None`.
+    /// Render `template` with `ctx`; a render error is recorded as a finding whose subject is
+    /// `"<subject>: render"` (distinct from what the caller then checks in the output) and
+    /// gives `None`.
     fn render(&mut self, template: &str, subject: &str, ctx: &Value) -> Option<String> {
         match self.theme.engine.render(template, ctx) {
             Ok(html) => Some(html),
             Err(e) => {
-                self.push(template, subject, format!("must render ({subject}): {e}"));
+                self.push(
+                    template,
+                    &format!("{subject}: render"),
+                    format!("must render ({subject}): {e}"),
+                    None,
+                );
                 None
             }
         }
@@ -97,6 +106,7 @@ pub(super) fn widget_areas_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
                     "the declared `{area}` widget area must render its widgets' title and \
                      unescaped body on a single or home page"
                 ),
+                None,
             );
         }
     }
@@ -119,7 +129,8 @@ pub(super) fn pager_hooks(theme: &ThemeUnderCheck) -> Vec<Finding> {
                 f.push(
                     HOME_TEMPLATE,
                     &format!("page 1 {}", hook.trim_end_matches('>')),
-                    format!("page 1 must carry {hook:?}; was:\n{html}"),
+                    format!("page 1 must carry {hook:?}"),
+                    Some(&html),
                 );
             }
         }
@@ -131,18 +142,19 @@ pub(super) fn pager_hooks(theme: &ThemeUnderCheck) -> Vec<Finding> {
         if !html.contains(PAGER_HOOK) {
             f.push(
                 HOME_TEMPLATE,
-                "last page",
-                format!("the last page must carry {PAGER_HOOK:?}; was:\n{html}"),
+                "last page data-fp-pager",
+                format!("the last page must carry {PAGER_HOOK:?}"),
+                Some(&html),
             );
         }
         if html.contains(NEXT_HOOK) {
             f.push(
                 HOME_TEMPLATE,
-                "last page",
-                format!(
-                    "the LAST page has no older link, so nothing on it may carry a real \
-                     data-fp-next attribute; was:\n{html}"
-                ),
+                "last page data-fp-next",
+                "the LAST page has no older link, so nothing on it may carry a real \
+                 data-fp-next attribute"
+                    .to_owned(),
+                Some(&html),
             );
         }
     }
@@ -165,10 +177,10 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
         f.push(
             HOME_TEMPLATE,
             "non-archive",
-            format!(
-                "the archive probe name appears although no archive was given (the theme must \
-                 not print it unprompted); was:\n{html}"
-            ),
+            "the archive probe name appears although no archive was given (the theme must not \
+             print it unprompted)"
+                .to_owned(),
+            Some(&html),
         );
     }
 
@@ -180,22 +192,20 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
         if !html.contains(PROBE_NAME) {
             f.push(
                 HOME_TEMPLATE,
-                "archive",
-                format!(
-                    "the injected archive.name must surface SOMEWHERE when archive is set; \
-                     was:\n{html}"
-                ),
+                "archive name",
+                "the injected archive.name must surface SOMEWHERE when archive is set".to_owned(),
+                Some(&html),
             );
         }
-        if !(html.contains(PAGER_HOOK) && html.contains(NEXT_HOOK)) {
-            f.push(
-                HOME_TEMPLATE,
-                "archive pager",
-                format!(
-                    "the archive shape's pager hooks ({PAGER_HOOK:?}, {NEXT_HOOK:?}) must \
-                     survive alongside the archive; was:\n{html}"
-                ),
-            );
+        for hook in [PAGER_HOOK, NEXT_HOOK] {
+            if !html.contains(hook) {
+                f.push(
+                    HOME_TEMPLATE,
+                    &format!("archive {}", hook.trim_end_matches('>')),
+                    format!("the archive shape's pager must keep {hook:?} alongside the archive"),
+                    Some(&html),
+                );
+            }
         }
     }
 
@@ -225,7 +235,8 @@ pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
         f.push(
             SINGLE_TEMPLATE,
             "single",
-            format!("must surface the chip's injected name AND href somewhere; was:\n{html}"),
+            "must surface the chip's injected name AND href somewhere".to_owned(),
+            Some(&html),
         );
     }
 
@@ -238,10 +249,8 @@ pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
         f.push(
             HOME_TEMPLATE,
             "listing row",
-            format!(
-                "a listing row's chip must surface its injected name AND href somewhere; \
-                 was:\n{html}"
-            ),
+            "a listing row's chip must surface its injected name AND href somewhere".to_owned(),
+            Some(&html),
         );
     }
     f.into_vec()
@@ -331,14 +340,17 @@ pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Fin
             continue;
         };
         // Either attribute quoting counts as a mount.
-        let html = html.replace('\'', "\"");
-        if html.contains(r#"id="fp-search""#) || html.contains(r#"data-fp-island="search""#) {
+        let normalized = html.replace('\'', "\"");
+        if normalized.contains(r#"id="fp-search""#)
+            || normalized.contains(r#"data-fp-island="search""#)
+        {
             f.push(
                 template,
                 subject,
                 "mounts search although `features.search` is false; wrap the mount in \
                  `{% if features.search %}`"
                     .to_owned(),
+                Some(&html),
             );
         }
     }
@@ -359,10 +371,9 @@ pub(super) fn listing_body_unescaped(theme: &ThemeUnderCheck) -> Vec<Finding> {
             f.push(
                 HOME_TEMPLATE,
                 subject,
-                format!(
-                    "shows a row's `post.body` escaped; write it with `| safe` (core sanitizes \
-                     it); was:\n{html}"
-                ),
+                "shows a row's `post.body` escaped; write it with `| safe` (core sanitizes it)"
+                    .to_owned(),
+                Some(&html),
             );
         }
     }
