@@ -462,6 +462,30 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
   grid-column: 2; margin: .45rem 0 0; font-size: .82rem; line-height: 1.4;
   color: var(--steel); max-width: 34rem;
 }
+/* A theme option's provenance line (design/appearance-reset-mockup.html): the theme's
+   default or the owner's saved value, an unsaved edit in ochre, and Reset. */
+.setstate {
+  grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .8rem;
+  margin: .1rem 0 0; font-size: .8rem; line-height: 1.4; color: var(--steel);
+}
+.setstate:focus { outline: none; }
+.setstate:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; border-radius: 2px; }
+.setstate__mark {
+  display: inline-block; width: .5rem; height: .5rem; border-radius: 50%;
+  border: 1.5px solid var(--steel-2); margin-right: .35rem;
+}
+.setstate--saved { color: var(--ink-2); }
+.setstate--saved .setstate__mark { background: var(--ink-2); border-color: var(--ink-2); }
+.setstate__edit { color: var(--ochre); font-weight: 600; }
+.setstate__default b { font-weight: 600; color: var(--ink-2); }
+.setstate__reset {
+  background: none; border: 0; padding: .1rem 0; font: inherit; font-weight: 600;
+  color: var(--minium-deep); text-decoration: underline; text-underline-offset: .18em;
+  text-decoration-thickness: 1px; cursor: pointer;
+}
+.setstate__reset:hover { color: var(--minium); }
+.setstate__reset:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; border-radius: 2px; }
+.setstate__reset:disabled { color: var(--steel-2); cursor: default; text-decoration: none; }
 
 .fp-admin .is-hidden { display: none !important; }
 
@@ -520,7 +544,7 @@ button.masthead__user.is-active { color: #fff; border-bottom-color: var(--minium
   .sheet [data-pm-editor] h1 { font-size: 1.7rem; }
   .setrow { grid-template-columns: 1fr; gap: .3rem; }
   .setrow__label { padding-top: 0; }
-  .setrow__help { grid-column: 1; }
+  .setrow__help, .setstate { grid-column: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fp-admin *, .toast { transition: none !important; }

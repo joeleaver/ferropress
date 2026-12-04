@@ -2,15 +2,24 @@
 //! config, or the active theme's options (the Appearance screen). All three are
 //! the same schema-driven form; only the endpoint differs, chosen by
 //! [`SettingsTarget`].
+//!
+//! The theme's options also show, under each field, whether it holds the owner's saved
+//! value or the theme's default, with a Reset for a saved one ([`theme_line`], its words
+//! and rules in [`theme_model`]). A theme Save sends only the edited options, so one the
+//! owner never touched keeps following the theme's default.
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
+use serde_json::{Map, Value};
 use wasm_bindgen_futures::spawn_local;
 
-use ferropress_form_view::{FormValues, OnFormChange, OnPickMedia, SchemaForm};
+use ferropress_form_view::{FieldAside, FormValues, OnFormChange, OnPickMedia, SchemaForm};
 use ferropress_render_form::{FormSchema, SettingRefs};
 
-use super::{AuthCtx, Load, View, api};
+use super::{AuthCtx, Load, View, api, focus_field};
+
+mod theme_line;
+mod theme_model;
 
 /// What the shared settings form is editing: the first-party site settings, or a
 /// specific plugin's config. The `Settings` view + its load/save switch on this, so
@@ -54,6 +63,13 @@ pub(super) struct SettingsScreen {
     toast: Signal<bool>,
     view: Signal<View>,
     auth: AuthCtx,
+    /// Theme options only: the values the server last sent (what an unsaved edit is
+    /// measured against, and what a theme Save diffs to send only the edits).
+    baseline: Signal<Map<String, Value>>,
+    /// Theme options only: the keys the server lists as saved by the owner.
+    saved: Signal<Vec<String>>,
+    /// The polite live region's text: what a reset just did.
+    announce: Signal<String>,
 }
 
 impl SettingsScreen {
@@ -76,6 +92,9 @@ impl SettingsScreen {
             toast,
             view,
             auth,
+            baseline: Signal::new(Map::new()),
+            saved: Signal::new(Vec::new()),
+            announce: Signal::new(String::new()),
         }
     }
 
@@ -122,15 +141,20 @@ impl SettingsScreen {
             refs,
             auth,
             target: current,
+            baseline,
+            saved,
+            announce,
             ..
         } = self;
         load.set(Load::Loading);
+        announce.set(String::new());
         spawn_local(async move {
             let result = match &target {
                 SettingsTarget::Site => api::get_settings().await,
                 SettingsTarget::Plugin { id, .. } => api::get_plugin_settings(id).await,
                 SettingsTarget::Theme { .. } => api::get_theme_settings().await.map(|dto| {
                     current.set(SettingsTarget::Theme { label: dto.label });
+                    saved.set(dto.saved);
                     dto.settings
                 }),
             };
@@ -138,6 +162,7 @@ impl SettingsScreen {
                 Ok(dto) => {
                     // Set refs + schema BEFORE flipping to Ready so the form mounts with
                     // its picker options in place (the mount reads all three).
+                    baseline.set(dto.values.clone());
                     refs.set(dto.refs);
                     schema.set(Some(dto.schema));
                     values.set(Some(FormValues::new(dto.values)));
@@ -152,8 +177,10 @@ impl SettingsScreen {
     /// Persist the form to the current target: snapshot the live
     /// `FormValues`, PUT it to the site or plugin endpoint, and on success
     /// stamp the save toast and re-seed the form from the server's validated
-    /// and normalized (e.g. clamped) values. A 401 routes back to login; a
-    /// validation error (400) surfaces its message.
+    /// and normalized (e.g. clamped) values. A theme Save sends only the options
+    /// edited since the last read ([`theme_model::edits`]), so untouched options stay
+    /// at the theme's default rather than being saved as it. A 401 routes back to
+    /// login; a validation error (400) surfaces its message.
     fn save(self) {
         let SettingsScreen {
             values,
@@ -163,6 +190,9 @@ impl SettingsScreen {
             notice,
             toast,
             auth,
+            baseline,
+            saved,
+            announce,
             ..
         } = self;
         let target = target.get();
@@ -174,14 +204,19 @@ impl SettingsScreen {
         };
         let snapshot = form.snapshot();
         notice.set(String::new());
+        announce.set(String::new());
         saving.set(true);
         spawn_local(async move {
             let result = match &target {
                 SettingsTarget::Site => api::put_settings(snapshot).await,
                 SettingsTarget::Plugin { id, .. } => api::put_plugin_settings(id, snapshot).await,
-                SettingsTarget::Theme { .. } => api::put_theme_settings(snapshot)
-                    .await
-                    .map(|dto| dto.settings),
+                SettingsTarget::Theme { .. } => {
+                    let edits = theme_model::edits(&baseline.get(), &snapshot);
+                    api::put_theme_settings(edits, Vec::new()).await.map(|dto| {
+                        saved.set(dto.saved);
+                        dto.settings
+                    })
+                }
             };
             saving.set(false);
             match result {
@@ -190,11 +225,66 @@ impl SettingsScreen {
                     // authoritative result (a clamped number, a dropped unknown key). Refs
                     // are re-seeded too (a newly-referenced media resolves its thumbnail);
                     // set refs before values so the re-mount has them.
+                    baseline.set(dto.values.clone());
                     refs.set(dto.refs);
                     values.set(Some(FormValues::new(dto.values)));
                     toast.set(true);
                     TimeoutFuture::new(1600).await;
                     toast.set(false);
+                }
+                Err(api::ApiError::Unauthorized) => auth.session_expired(),
+                Err(api::ApiError::Message(e)) => notice.set(e),
+            }
+        });
+    }
+
+    /// Reset theme option `key` (labelled `label`, default shown as `default`) to the
+    /// theme's default: send `reset: [key]` alone, then take the server's fresh values and
+    /// `saved` list, keeping every other unsaved edit ([`theme_model::after_reset`]).
+    /// Announces the result and moves focus to the option's line, since the button that
+    /// had it is gone. Shares the `saving` flag with Save, so the two never overlap.
+    fn reset(self, key: String, label: String, default: String) {
+        let SettingsScreen {
+            values,
+            refs,
+            saving,
+            target,
+            notice,
+            auth,
+            baseline,
+            saved,
+            announce,
+            ..
+        } = self;
+        if saving.get() || !matches!(target.get(), SettingsTarget::Theme { .. }) {
+            return;
+        }
+        notice.set(String::new());
+        announce.set(String::new());
+        saving.set(true);
+        spawn_local(async move {
+            let result = api::put_theme_settings(Map::new(), vec![key.clone()]).await;
+            saving.set(false);
+            // The owner may have left the screen while the request ran: the answer
+            // belongs to the Appearance form only.
+            if !matches!(target.get(), SettingsTarget::Theme { .. }) {
+                return;
+            }
+            match result {
+                Ok(dto) => {
+                    let current = values.get().map(|f| f.snapshot()).unwrap_or_default();
+                    let merged = theme_model::after_reset(
+                        dto.settings.values.clone(),
+                        &baseline.get(),
+                        &current,
+                        &key,
+                    );
+                    baseline.set(dto.settings.values);
+                    saved.set(dto.saved);
+                    refs.set(dto.settings.refs);
+                    values.set(Some(FormValues::new(merged)));
+                    announce.set(theme_model::reset_done(&label, &default));
+                    focus_field(&theme_line::line_id(&key));
                 }
                 Err(api::ApiError::Unauthorized) => auth.session_expired(),
                 Err(api::ApiError::Message(e)) => notice.set(e),
@@ -217,6 +307,7 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
         on_pick_media,
         notice,
         view,
+        announce,
         ..
     } = screen;
     rsx! {
@@ -293,8 +384,20 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                         // beforeunload wiring); this only keeps the call site
                         // compiling against the new required prop.
                         notify: OnFormChange::default(),
+                        // The theme's options get their saved-or-default line and Reset;
+                        // the site and plugin forms get nothing under their fields.
+                        aside: if matches!(settings_target.get(), SettingsTarget::Theme { .. }) {
+                            theme_line::theme_aside(screen)
+                        } else {
+                            FieldAside::default()
+                        },
                     },
                     _ => span {},
+                }
+                // What a reset just did, for assistive tech (the line it changed is
+                // visible already).
+                div { class: "sr-only", role: "status", aria-live: "polite",
+                    {move || announce.get()}
                 }
             }
         }
