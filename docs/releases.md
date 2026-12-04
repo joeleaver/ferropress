@@ -110,12 +110,23 @@ update that broke reproducibility shows within a day.
   a `cc`, `gcc` and so on early on `PATH` that are the cache's own binary)
   rewrites source paths for the C compiler again: with kache's, aws-lc's
   `__FILE__` becomes `/kache/cc-root/...`. Every build `dist` runs therefore sets
-  `CC`, `CXX` and the host linker to the first `cc` and `c++` on `PATH` that are
-  not a cache, as the release container (which has none) runs. `PATH` itself is
+  the host's C and C++ compilers (`CC_<host>` and `CXX_<host>`, in the `cc`
+  crate's form with underscores, such as `CC_x86_64_unknown_linux_gnu`) and the
+  host linker (`CARGO_TARGET_<HOST>_LINKER`) to the first `cc` and `c++` on `PATH`
+  that are not a cache, as the release container (which has none) runs. They name
+  the host only, so C code compiled for wasm32 is never handed the host's
+  compiler. `PATH` itself is
   not changed. A shim is recognized by name once symlinks are resolved, or as a
   hard link to or a copy of a cache binary that is on `PATH`; a copy of a cache
   whose own binary is nowhere on `PATH` is not (`xtask/src/compiler_cache.rs`).
-  A `CC`, `CXX` or linker you set is used as it is. A rustc wrapper
+  A host compiler you set in any variable the `cc` crate reads for the host
+  (`CC_<host>` with hyphens or underscores, `HOST_CC`, `CC`, and the same for
+  `CXX`), and a linker you set in `CARGO_TARGET_<HOST>_LINKER`, are used as they
+  are. A `target.<host>.linker` in a cargo config file is overridden: the
+  variable `dist` sets takes precedence over config files, just as the rustflags
+  it sets replace `build.rustflags`. A release is built in a container with no
+  cargo config, and `toolchain.txt` names the C compiler's linker; to link a
+  `dist` build with another linker, set the variable. A rustc wrapper
   (`RUSTC_WRAPPER`) is kept: it does not change rustc's output, which the check
   below proves by building its second copy without one.
 - **The checkout's location.** The admin SPA is built in its own workspace,
@@ -142,7 +153,8 @@ container a release is built in, and none of them writes its own path into what
 it builds; a dependency that baked one in would not be caught.
 
 With `--out DIR` it writes the first build's archive and checksums to `DIR`, and
-removes them again if the check fails. The release workflow publishes that
+removes them again if the check fails in any way, a build error as much as a
+mismatch. The release workflow publishes that
 archive, so the bytes released are the bytes proven reproducible.
 
 It runs in two places, as it takes two cold release builds (too slow to gate

@@ -95,7 +95,7 @@ fn first_line(
 pub fn record(env: &CargoEnv, checkout: &Path) -> Result<String> {
     let rustc = rustc(env, checkout)?;
     let cargo = output(env.cargo(checkout).arg("-V"))?;
-    let compilers = compiler_cache::compilers(env)?;
+    let compilers = compiler_cache::compilers(env, &rustc.host)?;
     let cc = first_line(&compilers.cc, &["--version"], env)?;
     let cxx = first_line(&compilers.cxx, &["--version"], env)?;
     // The linker the C compiler runs (`ld`, unless it names another).

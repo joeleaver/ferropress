@@ -72,6 +72,27 @@ pub fn dist_repro_check(args: &[String]) -> Result<()> {
         [flag, dir] if flag == "--out" => Some(PathBuf::from(dir)),
         _ => bail!("usage: dist-repro-check [--out DIR]"),
     };
+    cleared_on_failure(out.as_deref(), || prove(out.as_deref()))
+}
+
+/// Run `check`; if it fails in any way (a build error as much as a mismatch), clear
+/// `out` of what `dist` wrote there, so an archive the check did not prove is never
+/// left to publish.
+fn cleared_on_failure(out: Option<&Path>, check: impl FnOnce() -> Result<()>) -> Result<()> {
+    let result = check();
+    if let (Err(error), Some(out)) = (&result, out)
+        && let Err(clearing) = release::clear_output_dir(out)
+    {
+        bail!(
+            "{error:#}\nand clearing {} of its unproven output failed too: {clearing:#}",
+            out.display()
+        );
+    }
+    result
+}
+
+/// Build the archive twice and compare, writing the first build's to `out` if given.
+fn prove(out: Option<&Path>) -> Result<()> {
     let root = repo_root()?;
     let epoch = release::archive_epoch(&root)?;
     let tmp = tempfile::Builder::new()
@@ -80,7 +101,9 @@ pub fn dist_repro_check(args: &[String]) -> Result<()> {
         .context("creating a temp dir for the second checkout")?;
     // Set up the second build first, so a problem with it shows before a long build.
     let second = Elsewhere::prepare(&root, tmp.path())?;
-    let here_out = out.clone().unwrap_or_else(|| tmp.path().join("dist-here"));
+    let here_out = out
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| tmp.path().join("dist-here"));
     let here = release::build_dist(&root, &CargoEnv::default(), &epoch, &here_out)?;
     let there = release::build_dist(
         &second.checkout,
@@ -94,10 +117,6 @@ pub fn dist_repro_check(args: &[String]) -> Result<()> {
             &unpacked_files(&here, &tmp.path().join("unpacked-here"))?,
             &unpacked_files(&there, &tmp.path().join("unpacked-there"))?,
         );
-        // An archive the check did not prove must not be left to publish.
-        if let Some(out) = &out {
-            release::clear_output_dir(out)?;
-        }
         bail!(
             "the release archive depends on where it is built: built at {} and at {} \
              (with another CARGO_HOME, toolchain path, HOME and target dir), it differs \
@@ -120,7 +139,7 @@ pub fn dist_repro_check(args: &[String]) -> Result<()> {
         root.display(),
         second.checkout.display()
     );
-    if let Some(out) = &out {
+    if let Some(out) = out {
         println!(
             "dist-repro-check: the first build's archive is in {}",
             out.display()

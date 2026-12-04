@@ -1,4 +1,4 @@
-use super::{Elsewhere, compare};
+use super::{Elsewhere, cleared_on_failure, compare};
 use crate::cargo_env::CargoEnv;
 use crate::{cargo_meta, path_remap, toolchain};
 use std::collections::BTreeMap;
@@ -137,4 +137,44 @@ fn a_leaked_path_fails_the_check_and_a_remapped_one_does_not() {
         here["clean"].windows(remapped.len()).any(|w| w == remapped),
         "the generated file's path is remapped"
     );
+}
+
+#[test]
+fn any_failure_clears_the_unproven_archive_and_a_pass_keeps_it() {
+    let out = tempfile::tempdir().unwrap();
+    let archive = out
+        .path()
+        .join("ferropress-0.0.0-x86_64-unknown-linux-gnu.tar.gz");
+    let write_archive = || {
+        std::fs::write(&archive, b"first build").unwrap();
+        std::fs::write(out.path().join("SHA256SUMS"), b"sums").unwrap();
+    };
+
+    // The second build failing outright, after the first wrote its archive.
+    let failed = cleared_on_failure(Some(out.path()), || {
+        write_archive();
+        anyhow::bail!("the second build failed")
+    });
+    assert!(format!("{:#}", failed.unwrap_err()).contains("the second build failed"));
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+
+    cleared_on_failure(Some(out.path()), || {
+        write_archive();
+        Ok(())
+    })
+    .unwrap();
+    assert!(archive.is_file());
+}
+
+#[test]
+fn a_failure_to_clear_is_reported_with_the_failure() {
+    let out = tempfile::tempdir().unwrap();
+    std::fs::write(out.path().join("someone's notes"), b"not dist's").unwrap();
+    let error = cleared_on_failure(Some(out.path()), || anyhow::bail!("mismatch")).unwrap_err();
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("mismatch") && message.contains("clearing"),
+        "{message}"
+    );
+    assert!(out.path().join("someone's notes").is_file());
 }
