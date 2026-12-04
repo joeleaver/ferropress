@@ -119,13 +119,20 @@ async fn a_lineage_none_of_whose_revisions_load_serves_the_folder() {
 }
 
 /// A state row this binary cannot read (an origin a newer binary introduced) neither stops
-/// boot nor the regen loop: the theme keeps being served as it was.
+/// boot nor the regen loop. An instance serving the theme keeps serving its published
+/// revision, through a single refresh and a refresh of every theme alike; an instance that
+/// boots with nothing served for it serves its folder.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_unreadable_state_row_stops_nothing() {
     let h = started().await;
     let image = Image::new();
     let a = Instance::start(&h, &image.path()).await;
-    let home = a.html(&h, "/").await;
+    let folder_home = a.html(&h, "/").await;
+    publish(&h, &[(CSS, "body { color: red; }\n")], "Red").await;
+    a.wait_serving(2, Some(2)).await;
+    let published = a.html(&h, "/").await;
+    assert_ne!(published, folder_home);
+
     let alien = ferropress_core::value::FieldMap::from([(
         "origin".to_owned(),
         ferropress_core::value::Value::String("alien".to_owned()),
@@ -135,8 +142,14 @@ async fn an_unreadable_state_row_stops_nothing() {
         .refresh(THEME)
         .await
         .expect("an unreadable row is not an error");
+    assert_eq!(a.html(&h, "/").await, published);
     a.live.refresh_all().await.expect("nor for every theme");
-    assert_eq!(a.html(&h, "/").await, home);
+    assert_eq!(
+        a.html(&h, "/").await,
+        published,
+        "still the published revision"
+    );
+    assert_eq!(a.status().map(|s| (s.live, s.served)), Some((2, Some(2))));
 
     let b = Instance::start(&h, &image.path()).await;
     assert_eq!(
@@ -144,5 +157,5 @@ async fn an_unreadable_state_row_stops_nothing() {
         None,
         "the unreadable lineage is skipped at boot"
     );
-    assert_eq!(b.html(&h, "/").await, home, "its folder is served");
+    assert_eq!(b.html(&h, "/").await, folder_home, "its folder is served");
 }

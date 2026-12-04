@@ -73,7 +73,7 @@ pub use self::records::{
     Revision, STATE_TYPE, Source, ThemeState, revision_key,
 };
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
-pub use self::serving::{RuntimeFailures, TreeReadError};
+pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store.

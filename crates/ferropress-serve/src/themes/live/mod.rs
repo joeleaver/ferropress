@@ -136,10 +136,16 @@ impl LiveThemes {
     /// already serves are not loaded again.
     pub async fn refresh_all(&self) -> CoreResult<()> {
         let _loading = self.loading.lock().await;
-        let states = self.stored.states().await.map_err(store_error)?;
+        let scan = self.stored.states().await.map_err(store_error)?;
         let mut served = BTreeMap::new();
+        // A theme whose row this binary cannot read keeps what it serves, as `refresh` does.
+        for theme_id in &scan.unreadable {
+            if let Some(current) = self.handle.served_theme(theme_id) {
+                served.insert(theme_id.clone(), current);
+            }
+        }
         let mut waiting = Vec::new();
-        for state in &states {
+        for state in &scan.states {
             match self.load_one(state, false).await? {
                 Some(theme) => {
                     served.insert(state.theme_id.clone(), theme);

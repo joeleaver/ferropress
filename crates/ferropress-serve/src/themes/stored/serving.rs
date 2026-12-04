@@ -116,24 +116,36 @@ impl RuntimeFailures {
     }
 }
 
+/// Every `ThemeState` row, as [`StoredThemes::states`] reads them.
+#[derive(Debug, Default)]
+pub struct StateScan {
+    /// The rows this binary can read.
+    pub states: Vec<ThemeState>,
+    /// The theme ids of the rows it cannot read (`""` when even the id is unreadable).
+    pub unreadable: Vec<String>,
+}
+
 impl StoredThemes {
-    /// Every theme's lineage head that this binary can read, deleted store-owned themes
-    /// included. A row it cannot read (one a newer binary wrote mid-deploy, say) is logged
-    /// and skipped, so one theme can never stop the others being served.
-    pub async fn states(&self) -> Result<Vec<ThemeState>> {
-        Ok(self
-            .store
-            .scan(&type_name(STATE_TYPE))
-            .await?
-            .iter()
-            .filter_map(|row| match ThemeState::from_row(row) {
-                Ok(state) => Some(state),
+    /// Every theme's lineage head, deleted store-owned themes included. A row this binary
+    /// cannot read (one a newer binary wrote mid-deploy, say) is logged and listed apart by
+    /// its theme id, so one theme can never stop the others being served, and a caller can
+    /// keep serving what it serves for that theme.
+    pub async fn states(&self) -> Result<StateScan> {
+        let mut scan = StateScan::default();
+        for row in self.store.scan(&type_name(STATE_TYPE)).await? {
+            match ThemeState::from_row(&row) {
+                Ok(state) => scan.states.push(state),
                 Err(e) => {
-                    tracing::error!(id = row.id.0, error = %e, "skipping a theme state this server cannot read");
-                    None
+                    let theme_id = match row.get("theme_id") {
+                        Some(Value::String(id)) if !id.is_empty() => id.clone(),
+                        _ => String::new(),
+                    };
+                    tracing::error!(id = row.id.0, theme = %theme_id, error = %e, "cannot read a theme state; keeping what is served for it");
+                    scan.unreadable.push(theme_id);
                 }
-            })
-            .collect())
+            }
+        }
+        Ok(scan)
     }
 
     /// Revision `number` of the theme and every file of its tree, as the loader's file map.
