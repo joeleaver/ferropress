@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 # rinch-free by design: this crate holds only the serde schema DATA + the
 # untrusted-input validation. The one ControlKind→rinch dispatch lives in the
-# EXCLUDED `ferropress-form-view` crate (rinch is banned from workspace members).
+# EXCLUDED `ferropress-form-view` crate, built for wasm with the admin.
 # ferropress-core supplies `is_safe_href` for URL-format validation.
 ferropress-core = { workspace = true }
 serde = { workspace = true }

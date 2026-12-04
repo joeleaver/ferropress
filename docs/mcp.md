@@ -1,0 +1,112 @@
+# MCP: agents on your site
+
+Every Ferropress site serves the [Model Context Protocol](https://modelcontextprotocol.io) at
+**`/mcp`**. An AI agent connected there can do what you can do in the admin, as you: write and
+publish posts, build pages, upload images, change settings. It can never do more than your role
+allows, because it goes through the same code the admin does.
+
+## Connect a client
+
+1. **Get a token.** Name it after the agent or machine that will use it. It looks like `fpat_…`
+   and is shown only once. From a shell on the server:
+
+   ```bash
+   ferropress-server create-token --username you --name "laptop agent"
+   ```
+
+   `list-tokens --username you` and `revoke-token --username you --id <id>` manage them. Signed in
+   to the admin, `POST /admin/api/profile/tokens` with `{"name": "laptop agent"}` mints one for
+   you, and `GET` / `DELETE /admin/api/profile/tokens/{id}` list and revoke yours. (A page for
+   this in the admin's profile is coming.)
+
+2. **Point the client at the site** with the token as a bearer header. For Claude Code:
+
+   ```bash
+   claude mcp add --transport http my-blog https://blog.example.com/mcp --header "Authorization: Bearer fpat_…"
+   ```
+
+   Any client that speaks Streamable HTTP works the same way: the URL is `https://<your site>/mcp`,
+   and every request carries `Authorization: Bearer <token>`.
+
+## How it works
+
+- **Transport.** Streamable HTTP, stateless: each POST carries one JSON-RPC message and gets its
+  answer as JSON. Nothing is kept between requests.
+- **Auth.** A request without a valid token is refused with `401` and a
+  `WWW-Authenticate: Bearer` challenge before any MCP message is read. The admin's session cookie
+  is not accepted at `/mcp`, so a web page can't use your browser session to drive it.
+- **Tokens.** A token acts as its owner, with the role the owner has *at that request*: demote a
+  user and their tokens shrink with them; delete the user and their tokens go too. Like
+  WordPress application passwords, a token is independent of your password and sessions:
+  changing your password or signing out leaves it working, and you end it by revoking it.
+  Only a SHA-256 digest of each token is stored. A token can't list, mint or revoke tokens, or
+  change a password.
+- **One code path.** Every tool calls the same service the admin's HTTP API calls, with the same
+  caller. Roles, validation, redirects on a slug change, menu updates and page regeneration all
+  happen exactly as they do from the admin.
+
+## Content
+
+Posts and pages are read and written as **Markdown**, in the admin editor's own dialect: the body
+goes through the same conversion the editor uses (`ferropress-editor-bridge`, block tree ⇄ editor
+document) and rinch-editor-core's Markdown reader and writer. That is CommonMark with
+`~~strikethrough~~`, `<u>underline</u>`, and `\` at the end of a line for a line break inside a
+paragraph or quote. Embeds and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
+`` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
+fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
+"data": …}` (any spacing or key order; any other key is refused, since the block has no place for
+it, and so is a number spelled other than as a read writes it, `1e2` for `100.0`).
+
+Every read returns the body twice: as Markdown and as Ferropress's block-tree JSON. When the
+Markdown can't say everything exactly (leading spaces, an empty paragraph, a mark the editor
+doesn't know), `markdown_complete` is false and `markdown_omits` names each block, as
+`block 3 > item 2: …`. To edit such a body without losing those parts, write `block_tree` instead
+of `markdown`.
+
+Markdown that a post can't hold is refused, never dropped: raw HTML, footnotes and unsafe links
+name their line (`line 3: HTML block is not supported: …`); tables, horizontal rules, task lists,
+highlight or colour, a list item or quote of several paragraphs, or an image inside text name
+their block (`block 2: a table (posts and pages have no tables), at “…”`). So does a link whose
+target would be copied onto too many lines or formatting changes inside it (past 8 MiB of copies).
+
+Images in a body are uploaded media: call `upload_media`, then put the returned URL in the
+Markdown as `![alt text](/media/<uuid>)`, alone in its paragraph.
+
+Publish dates are wall-clock times in the site's time zone, `YYYY-MM-DDTHH:MM:SS` (`whoami`
+tells you the zone). Publishing with a future date schedules the item.
+
+## Tools
+
+| Area | Tools |
+|---|---|
+| You | `whoami` |
+| Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash) |
+| Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
+| Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
+| Settings | `get_settings`, `update_settings` |
+
+`update_*` changes only the fields you give; giving two that contradict each other (a
+`featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
+block-tree JSON, the same limit the admin editor has. Refusals come back as tool errors the agent can read:
+`{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
+
+## Parity with the admin
+
+The rule is that anything you can do in the admin, an agent can do over MCP.
+`crates/ferropress-http/src/mcp/parity.rs` lists every admin route and the tools that do the same
+thing, or the unit of work that will add them; a test fails when an admin route has no entry.
+Not yet covered: categories and tags (`mcp-terms`), menus (`mcp-menus`), widgets
+(`mcp-widgets`), a theme's own settings (`mcp-appearance`), comment moderation
+(`mcp-comments`), users and your profile (`mcp-users`), redirects (`mcp-redirects`), plugin
+settings (`mcp-plugins`) and draft previews (`mcp-preview`). The theme itself is chosen in the
+site settings, which MCP already covers.
+
+Signing in and out, and managing passwords and tokens, stay out of MCP on purpose: a credential
+must not be able to manage credentials.
+
+## Notes
+
+- The path `/mcp` is reserved: a post or page can't take the slug `mcp`. A post that had it
+  before this release is still stored, but the MCP endpoint answers that URL; give it a new slug.
+- There is no standard yet for a site to advertise its MCP endpoint, so Ferropress doesn't guess
+  at one; it is always `/mcp`.

@@ -64,19 +64,7 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
         ),
 
         BlockKind::List { ordered } => {
-            let mut items: Vec<DocNode> = block
-                .children
-                .iter()
-                .map(|child| branch("list_item", BTreeMap::new(), vec![block_to_doc(child)]))
-                .collect();
-            if items.is_empty() {
-                // `list_item+` requires at least one item.
-                items.push(branch(
-                    "list_item",
-                    BTreeMap::new(),
-                    vec![branch("paragraph", BTreeMap::new(), Vec::new())],
-                ));
-            }
+            let items = list_items(&block.children);
             let ty = if *ordered {
                 "ordered_list"
             } else {
@@ -128,14 +116,58 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
     }
 }
 
-pub(crate) fn runs_to_inline(runs: &[InlineRun]) -> Vec<DocNode> {
-    runs.iter().filter_map(run_to_text).collect()
+/// A list's children as `list_item`s. A Ferropress list holds one block per item,
+/// and a nested list is a `List` child: it nests under the item before it when that
+/// item holds a single non-list block with content (`list_item > paragraph,
+/// bullet_list`, which [`crate::from_doc`] reads back as those same two children), and
+/// otherwise takes an item of its own. (Under an empty paragraph it would not: Markdown
+/// reads a bare marker with a list below it as an item holding only the list.)
+fn list_items(children: &[Block]) -> Vec<DocNode> {
+    let mut items: Vec<DocNode> = Vec::new();
+    for child in children {
+        let node = block_to_doc(child);
+        if matches!(child.kind, BlockKind::List { .. })
+            && let Some(previous) = items.last_mut()
+            && let [only] = previous.content.as_slice()
+            && !matches!(only.node_type.as_str(), "bullet_list" | "ordered_list")
+            && !(only.node_type == "paragraph" && only.content.is_empty())
+        {
+            previous.content.push(node);
+            continue;
+        }
+        items.push(branch("list_item", BTreeMap::new(), vec![node]));
+    }
+    if items.is_empty() {
+        // `list_item+` requires at least one item.
+        items.push(branch(
+            "list_item",
+            BTreeMap::new(),
+            vec![branch("paragraph", BTreeMap::new(), Vec::new())],
+        ));
+    }
+    items
 }
 
-/// One inline run → a `text` node carrying its marks, or `None` for an empty run (an
-/// empty text node is invalid in the editor model).
-pub(crate) fn run_to_text(run: &InlineRun) -> Option<DocNode> {
-    if run.text.is_empty() {
+/// Inline runs as the editor's inline content. A newline in a run is a line break
+/// (`hard_break`), which is what [`crate::from_doc`] reads a `hard_break` back as.
+pub(crate) fn runs_to_inline(runs: &[InlineRun]) -> Vec<DocNode> {
+    let mut out = Vec::new();
+    for run in runs {
+        for (i, piece) in run.text.split('\n').enumerate() {
+            if i > 0 {
+                out.push(branch("hard_break", BTreeMap::new(), Vec::new()));
+            }
+            out.extend(run_to_text(run, piece));
+        }
+    }
+    out
+}
+
+/// `text` (a piece of `run` with no newline) as a `text` node carrying the run's
+/// marks, or `None` when it's empty (an empty text node is invalid in the editor
+/// model).
+fn run_to_text(run: &InlineRun, text: &str) -> Option<DocNode> {
+    if text.is_empty() {
         return None;
     }
     let mut marks = Vec::new();
@@ -153,7 +185,7 @@ pub(crate) fn run_to_text(run: &InlineRun) -> Option<DocNode> {
             attrs: attrs1("href", JsonAttr::Str(href.clone())),
         });
     }
-    Some(text_node(run.text.clone(), marks))
+    Some(text_node(text.to_owned(), marks))
 }
 
 /// A Ferropress mark string → the editor's canonical mark-type name, for the marks

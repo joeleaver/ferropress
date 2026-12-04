@@ -11,8 +11,9 @@
 //! current role; see `session`) and yields the caller; handlers then gate on a
 //! [`Capability`].
 //!
-//! The API speaks Ferropress's OWN `BlockTree` JSON — it has NO rinch dependency.
-//! The `BlockTree ⇄ rinch DocNode` conversion lives client-side in the wasm SPA.
+//! The API speaks Ferropress's OWN `BlockTree` JSON. The `BlockTree ⇄ rinch DocNode`
+//! conversion the editor needs lives client-side in the wasm SPA. (This crate uses
+//! the same conversion, `ferropress-editor-bridge`, only for MCP's Markdown.)
 
 use std::sync::Arc;
 
@@ -34,6 +35,7 @@ use ferropress_core::value::{FieldMap, ObjectId};
 
 use crate::AppState;
 
+pub mod api_tokens;
 pub mod auth;
 pub mod comments;
 mod content_ops;
@@ -57,7 +59,7 @@ pub mod users;
 pub mod widgets;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Admin-side configuration carried on [`AppState`]. Its presence is what *enables*
 /// the admin routes; when `None`, none of `/admin*` is mounted (a public-only
@@ -249,7 +251,7 @@ impl IntoResponse for AdminError {
 impl AdminError {
     /// The HTTP status and client-safe message (an internal cause is logged here and
     /// never serialized).
-    fn status_and_message(self) -> (StatusCode, String) {
+    pub(crate) fn status_and_message(self) -> (StatusCode, String) {
         match self {
             AdminError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             AdminError::Unauthorized => (StatusCode::UNAUTHORIZED, "not signed in".to_owned()),
@@ -302,6 +304,15 @@ pub fn api_routes() -> Router<AppState> {
         // Your own profile (any role): display name, and password (needs the current one).
         .route("/admin/api/profile", put(profile::update))
         .route("/admin/api/profile/password", put(profile::change_password))
+        // Your API tokens (bearer credentials for MCP clients): any role, own tokens only.
+        .route(
+            "/admin/api/profile/tokens",
+            get(api_tokens::list).post(api_tokens::create),
+        )
+        .route(
+            "/admin/api/profile/tokens/{id}",
+            axum::routing::delete(api_tokens::revoke),
+        )
         // Users (WP's Users screen): all `ManageUsers` (Administrator).
         .route("/admin/api/users", get(users::list).post(users::create))
         .route(

@@ -23,11 +23,18 @@ struct ErrorBody {
     error: &'static str,
 }
 
-/// Whether `path` is in a machine-API namespace (`/api/…` or `/admin/api[/…]`), whose errors
+/// Whether `path` is in a machine-API namespace (`/api/…`, `/admin/api[/…]` or
+/// `/mcp[/…]`), whose errors
 /// must stay JSON. The bare `/api` is deliberately NOT included: it is not an API endpoint and
 /// stays an ordinary public path.
 pub(crate) fn is_api_path(path: &str) -> bool {
-    path.starts_with("/api/") || path == "/admin/api" || path.starts_with("/admin/api/")
+    path.starts_with("/api/")
+        || path == "/admin/api"
+        || path.starts_with("/admin/api/")
+        || path == crate::route_paths::MCP_ENDPOINT
+        || path
+            .strip_prefix(crate::route_paths::MCP_ENDPOINT)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// The JSON 404 for an unknown path under an API namespace.

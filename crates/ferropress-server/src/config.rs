@@ -188,6 +188,15 @@ pub enum Command {
     /// Set an existing user's password, then exit. Also signs that user out
     /// everywhere: every admin session issued before the change stops working.
     SetPassword(SetPasswordArgs),
+    /// Mint an API token for a user, print it once, then exit. A token is a bearer
+    /// credential for MCP clients (`Authorization: Bearer fpat_…` on `/mcp`) that
+    /// acts as the user, with the user's role. Users can also mint their own in the
+    /// admin, under Profile → API tokens.
+    CreateToken(CreateTokenArgs),
+    /// List a user's API tokens (name, hint, created, last used), then exit.
+    ListTokens(UserTokensArgs),
+    /// Revoke one of a user's API tokens by id, then exit.
+    RevokeToken(RevokeTokenArgs),
 }
 
 /// Arguments for `create-user`: seed a user with a password + role.
@@ -234,6 +243,50 @@ pub struct SetPasswordArgs {
     /// plaintext).
     #[arg(long)]
     pub password: String,
+}
+
+/// Arguments for `create-token`.
+#[derive(Debug, Args)]
+pub struct CreateTokenArgs {
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
+
+    /// Login username (the unique `slug`) of the user the token acts as.
+    #[arg(long)]
+    pub username: String,
+
+    /// A name to tell the token apart in lists, e.g. "laptop agent".
+    #[arg(long)]
+    pub name: String,
+}
+
+/// Arguments for `list-tokens`.
+#[derive(Debug, Args)]
+pub struct UserTokensArgs {
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
+
+    /// Login username (the unique `slug`) of the token owner.
+    #[arg(long)]
+    pub username: String,
+}
+
+/// Arguments for `revoke-token`.
+#[derive(Debug, Args)]
+pub struct RevokeTokenArgs {
+    /// Which store backs the content (and where it is).
+    #[command(flatten)]
+    pub store: StoreArgs,
+
+    /// Login username (the unique `slug`) of the token owner.
+    #[arg(long)]
+    pub username: String,
+
+    /// The token's id, as `list-tokens` prints it.
+    #[arg(long)]
+    pub id: u64,
 }
 
 /// Arguments for `post`: create a published post from the command line.

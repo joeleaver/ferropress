@@ -15,6 +15,7 @@
 //!
 //! This crate knows nothing about HTTP, cookies, the store, rhypedb, or rinch.
 
+pub mod api_token;
 pub mod password;
 pub mod token;
 

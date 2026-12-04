@@ -39,6 +39,14 @@ time = { workspace = true }
 # New-post creation stamps an immutable `uuid` (v7) on the post; matches the
 # CLI/composition-root use of `Uuid::now_v7`.
 uuid = { workspace = true }
+# MCP at `/mcp`: the tools call the same admin services the HTTP API does.
+rmcp = { workspace = true }
+# MCP content is Markdown in and out, in the admin editor's own dialect: the bridge
+# the editor uses (BlockTree ⇄ rinch DocNode) plus rinch-editor-core's Markdown I/O.
+# This brings `rinch-editor-core` (pure Rust, no GUI or DOM) into the server.
+ferropress-editor-bridge = { workspace = true, features = ["markdown"] }
+# MCP media upload takes the file as base64 (JSON has no bytes).
+base64 = { workspace = true }
 # Request/response + error logging (causes logged, never leaked to the client).
 tracing = { workspace = true }
 
@@ -60,9 +68,6 @@ ferropress-plugin-host = { workspace = true }
 # no socket; tempfile gives each test run an isolated store/blob dir.
 tower = { workspace = true }
 tempfile = { workspace = true }
-# The media-upload e2e test decodes a tiny inline PNG fixture (base64) to build a
-# real multipart body; base64 is already a workspace dep (ferropress-auth).
-base64 = { workspace = true }
 # The session tests hand-sign a legacy-shaped token (no session generation) to
 # prove such cookies are refused; ferropress-auth only mints the current shape.
 hmac = { workspace = true }

@@ -63,8 +63,8 @@ jobs:
       # ferropress-store-embedded touches rhypedb-engine/-subscribe; only
       # ferropress-store-remote touches rhypedb-client/-wire; only
       # ferropress-store-embedded + ferropress-schema-sdl touch rhypedb-schema;
-      # all rhypedb-* deps share one git rev; no rinch dep in any workspace member
-      # (rinch is used only by the EXCLUDED ferropress-islands wasm crate).
+      # all rhypedb-* deps share one git rev; every tracked Cargo.lock (workspace
+      # and the excluded wasm crates) locks rinch at one rev.
       - run: cargo run --manifest-path xtask/Cargo.toml -- dep-graph-lint
       # Self-enforcing guard: ferropress core is a published, general-purpose CMS — a
       # private consumer project's name (or assertions specific to it) must never leak in.
@@ -198,12 +198,10 @@ jobs:
       - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-islands
 
-  # The admin SPA (ferropress-admin) + its BlockTree⇄DocNode bridge
-  # (ferropress-editor-bridge) are EXCLUDED from the workspace, so the --workspace
-  # jobs above never touch them. Lint the SPA for wasm32, lint + host-test the
-  # bridge (its round-trip fidelity tests are the correctness gate for the seam,
-  # and only run here since the crate is out of the workspace), then build the
-  # wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen`
+  # The admin SPA (ferropress-admin) is EXCLUDED from the workspace, so the
+  # --workspace jobs above never touch it. (Its BlockTree⇄DocNode bridge,
+  # ferropress-editor-bridge, is a workspace member: the jobs above lint and test
+  # it.) Lint the SPA for wasm32, host-test it, then build the wasm bundle. The wasm-bindgen CLI version MUST match the locked `wasm-bindgen`
   # — one version repo-wide (shared with the islands), enforced by
   # `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
   admin-wasm:
@@ -220,12 +218,9 @@ jobs:
           workspaces: |
             .
             crates/ferropress-admin
-            crates/ferropress-editor-bridge
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: wasm-bindgen@0.2.126
-      - run: cargo clippy --manifest-path crates/ferropress-editor-bridge/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path crates/ferropress-editor-bridge/Cargo.toml
       - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
       - run: cargo clippy --manifest-path crates/ferropress-admin/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path crates/ferropress-admin/Cargo.toml

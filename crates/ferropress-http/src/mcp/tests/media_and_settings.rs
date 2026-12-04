@@ -1,0 +1,188 @@
+//! Media, page and settings tools end to end.
+
+use super::*;
+
+/// A valid 1×1 PNG, base64.
+const TINY_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+P+/HgAFhAJ/wlseKgAAAABJRU5ErkJggg==";
+
+#[tokio::test]
+async fn media_uploads_lists_takes_alt_text_and_deletes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let token = token_for(&store, "ann", "author").await;
+
+    let up = ok(
+        &state,
+        &token,
+        "upload_media",
+        json!({ "filename": "Dot.png", "data_base64": TINY_PNG, "alt": "a dot" }),
+    )
+    .await;
+    assert_eq!(up["mime_type"], "image/png");
+    assert_eq!(
+        (up["width"].as_u64(), up["height"].as_u64()),
+        (Some(1), Some(1))
+    );
+    let id = up["id"].as_u64().unwrap();
+    let url = up["url"].as_str().unwrap().to_owned();
+    let (status, _) = public_get(&state, &url).await;
+    assert_eq!(status, StatusCode::OK, "the original is served at {url}");
+
+    let page = ok(&state, &token, "list_media", json!({})).await;
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["items"][0]["id"], id);
+
+    let after = ok(
+        &state,
+        &token,
+        "set_media_alt",
+        json!({ "id": id, "alt": "a single pixel" }),
+    )
+    .await;
+    assert_eq!(after["alt"], "a single pixel");
+
+    let deleted = ok(&state, &token, "delete_media", json!({ "id": id })).await;
+    assert_eq!(deleted["deleted"], id);
+    assert_eq!(
+        refused(&state, &token, "get_media", json!({ "id": id })).await,
+        "not_found"
+    );
+}
+
+#[tokio::test]
+async fn media_refuses_bad_data_and_low_roles() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let author = token_for(&store, "ann", "author").await;
+    let (is_error, answer) = call(
+        &state,
+        &author,
+        "upload_media",
+        json!({ "filename": "x.png", "data_base64": "not base64!" }),
+    )
+    .await;
+    assert!(is_error);
+    assert_eq!(answer["field"], "data_base64");
+    assert_eq!(
+        refused(
+            &state,
+            &author,
+            "upload_media",
+            json!({ "filename": "x.txt", "data_base64": "aGVsbG8=" })
+        )
+        .await,
+        "invalid_input",
+        "not an image"
+    );
+
+    let contributor = token_for(&store, "cal", "contributor").await;
+    assert_eq!(
+        refused(
+            &state,
+            &contributor,
+            "upload_media",
+            json!({ "filename": "x.png", "data_base64": TINY_PNG })
+        )
+        .await,
+        "forbidden"
+    );
+}
+
+#[tokio::test]
+async fn pages_nest_publish_and_serve_at_their_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let token = token_for(&store, "eve", "editor").await;
+
+    let parent = ok(
+        &state,
+        &token,
+        "create_page",
+        json!({ "title": "About", "status": "published", "markdown": "About us." }),
+    )
+    .await;
+    assert_eq!(parent["path"], "about");
+    let child = ok(
+        &state,
+        &token,
+        "create_page",
+        json!({ "title": "Team", "parent": parent["id"], "markdown": "The *team*." }),
+    )
+    .await;
+    assert_eq!(child["path"], "about/team");
+    let child_id = child["id"].as_u64().unwrap();
+
+    let published = ok(&state, &token, "publish_page", json!({ "id": child_id })).await;
+    assert_eq!(published["status"], "published");
+    let (status, html) = public_get(&state, "/about/team").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("<em>team</em>"), "{html}");
+
+    let page = ok(&state, &token, "get_page", json!({ "id": child_id })).await;
+    assert_eq!(page["parent"], parent["id"]);
+    assert_eq!(page["content"]["markdown"], "The *team*.");
+
+    let moved = ok(
+        &state,
+        &token,
+        "update_page",
+        json!({ "id": child_id, "top_level": true }),
+    )
+    .await;
+    assert_eq!(moved["path"], "team");
+
+    let listed = ok(&state, &token, "list_pages", json!({})).await;
+    assert_eq!(listed["pages"].as_array().unwrap().len(), 2);
+    let templates = ok(&state, &token, "list_page_templates", json!({})).await;
+    assert!(templates["templates"].is_array());
+
+    // `mcp` is reserved: a page there would be shadowed by the endpoint.
+    assert_eq!(
+        refused(
+            &state,
+            &token,
+            "create_page",
+            json!({ "title": "MCP", "slug": "mcp" })
+        )
+        .await,
+        "invalid_input"
+    );
+}
+
+#[tokio::test]
+async fn settings_are_an_administrators() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "root", "administrator").await;
+    let editor = token_for(&store, "eve", "editor").await;
+
+    let settings = ok(&state, &admin, "get_settings", json!({})).await;
+    assert!(settings["values"].is_object());
+    assert!(settings["schema"].is_object() || settings["schema"].is_array());
+
+    let saved = ok(
+        &state,
+        &admin,
+        "update_settings",
+        json!({ "values": { "site.title": "Agent Weekly" } }),
+    )
+    .await;
+    assert_eq!(saved["values"]["site.title"], "Agent Weekly");
+    let reread = ok(&state, &admin, "get_settings", json!({})).await;
+    assert_eq!(reread["values"]["site.title"], "Agent Weekly");
+
+    assert_eq!(
+        refused(&state, &editor, "get_settings", json!({})).await,
+        "forbidden"
+    );
+    assert_eq!(
+        refused(
+            &state,
+            &editor,
+            "update_settings",
+            json!({ "values": { "site.title": "Hijacked" } })
+        )
+        .await,
+        "forbidden"
+    );
+}
