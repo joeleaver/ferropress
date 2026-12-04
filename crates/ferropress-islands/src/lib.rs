@@ -17,12 +17,14 @@
 //! `/_fp/islands`; the page chrome emits the placeholder elements + the ESM
 //! `<script>` that calls [`start`]. See the crate `Cargo.toml` for why this lives
 //! outside the host workspace. The islands use raw HTML elements + a single
-//! injected stylesheet (driven by rinch theme vars) rather than the heavyweight
-//! rinch component library, so they blend into any host theme.
+//! injected stylesheet rather than the rinch component library, take their look
+//! from the host theme, and inject nothing that restyles the host page (see
+//! [`styles`] and `docs/islands.md`).
 
 mod api;
 mod comments;
 mod search;
+mod styles;
 
 use rinch_core::element::ThemeProviderProps;
 use wasm_bindgen::prelude::*;
@@ -33,9 +35,9 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(start)]
 pub fn start() {
     console_error_panic_hook::set_once();
-    api::inject_island_styles();
+    styles::inject_island_styles();
 
-    let theme = ThemeProviderProps::default();
+    let theme = styles::island_theme();
     rinch_web::mount_selector("#fp-search", theme.clone(), search::search_island);
     mount_search_widgets(&theme);
     rinch_web::mount_selector("#fp-comments", theme, comments::comments_island);
@@ -51,7 +53,10 @@ fn mount_search_widgets(theme: &ThemeProviderProps) {
         return;
     };
     for i in 0..hosts.length() {
-        if let Some(host) = hosts.item(i).and_then(|n| n.dyn_into::<web_sys::Element>().ok()) {
+        if let Some(host) = hosts
+            .item(i)
+            .and_then(|n| n.dyn_into::<web_sys::Element>().ok())
+        {
             rinch_web::mount_into(&host, theme.clone(), search::search_island);
         }
     }

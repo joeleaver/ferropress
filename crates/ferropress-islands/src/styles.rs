@@ -1,0 +1,125 @@
+//! How the islands are styled, and what they leave alone.
+//!
+//! An island is a guest in a page its theme styled, so two rules hold:
+//!
+//! * **Nothing an island injects matches the host page.** The islands' own
+//!   sheet ([`ISLAND_CSS`]) styles only their `.fp-*` markup. rinch's theme
+//!   sheet, which every rinch mount injects into `<head>`, is configured by
+//!   [`island_theme`] to carry no base styles and no component sheet; see
+//!   that function for what it still carries.
+//! * **The host theme drives the islands' look.** The islands inherit the
+//!   page's font and text colour, and derive their muted text, borders and
+//!   tints from that colour. A theme sets the `--fp-*` custom properties
+//!   listed in `docs/islands.md` to restyle them; rinch's `--rinch-*`
+//!   palette (a fixed light or dark scheme that knows nothing of the host) is
+//!   not used.
+
+use rinch_core::element::{BaseStyles, ComponentStyles, ThemeProviderProps};
+
+/// The rinch theme every island mounts with.
+///
+/// With it, the `<style data-rinch-theme>` sheet each mount injects carries
+/// exactly:
+///
+/// * a `:root` block declaring only the `--rinch-*` custom properties, which
+///   no island rule reads;
+/// * a `color-scheme` rule on elements with a `rinch-*` class
+///   (`[class^="rinch-"], [class*=" rinch-"]`);
+/// * rinch's window-chrome rules (`.rinch-context-menu*`,
+///   `.rinch-borderlesswindow*`, `.rinch-app-menu*`), which rinch keeps even
+///   with the component sheet off, and which match only that chrome's markup.
+///
+/// [`BaseStyles::Off`] leaves out the base styles (the `box-sizing` reset;
+/// the `html`, `body`, heading, link, code and form-control rules; the focus
+/// rules; the reduced-motion rule) and the `color-scheme` on `:root`, all of
+/// which would restyle the host page. [`ComponentStyles::Off`] leaves out the
+/// component sheet (about 1,300 `.rinch-*` rules): the islands are raw
+/// elements with their own classes.
+pub fn island_theme() -> ThemeProviderProps {
+    ThemeProviderProps {
+        base_styles: BaseStyles::Off,
+        component_styles: ComponentStyles::Off,
+        ..Default::default()
+    }
+}
+
+/// Inject the island stylesheet into `<head>` exactly once per page (guarded
+/// by element id).
+pub fn inject_island_styles() {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    if doc.get_element_by_id(STYLE_ID).is_some() {
+        return;
+    }
+    let Ok(style) = doc.create_element("style") else {
+        return;
+    };
+    let _ = style.set_attribute("id", STYLE_ID);
+    style.set_text_content(Some(ISLAND_CSS));
+    if let Some(head) = doc.head() {
+        let _ = head.append_child(&style);
+    }
+}
+
+const STYLE_ID: &str = "fp-islands-style";
+
+/// The islands' stylesheet. Ported from the HTML-first mockup
+/// (`design/mockup.html`). Every rule is scoped to an `.fp-*` class, and every
+/// colour is a theme's `--fp-*` property or, by default, derived from the
+/// text colour the island inherits, so it reads on light and dark themes
+/// alike. Links are left to the host theme's own `a` rules.
+pub const ISLAND_CSS: &str = r#"
+.fp-island {
+  color: var(--fp-fg, currentColor);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+.fp-h2 { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 16px; }
+.fp-count { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); font-weight: 400; font-size: 0.85rem; margin-left: 6px; }
+.fp-state { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); padding: 8px 0; }
+.fp-state.err { color: var(--fp-danger, #d1453b); }
+.fp-thread { display: grid; gap: 16px; }
+.fp-comment { display: grid; gap: 4px; }
+.fp-reply { margin-left: 6px; padding-left: 16px; border-left: 2px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
+.fp-comment-head { display: flex; align-items: baseline; gap: 8px; }
+.fp-author { font-weight: 600; }
+.fp-time { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); font-size: 0.8rem; }
+.fp-body { margin: 0; white-space: pre-wrap; }
+.fp-form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); display: grid; gap: 10px; }
+.fp-form-title { font-weight: 600; }
+.fp-row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+.fp-field { display: grid; gap: 4px; }
+.fp-field label { font-size: 0.8rem; color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); }
+.fp-input, .fp-textarea {
+  font: inherit; color: inherit; background: var(--fp-surface, transparent);
+  border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 28%, transparent));
+  border-radius: var(--fp-radius, 8px); padding: 8px 10px;
+}
+.fp-input:focus, .fp-textarea:focus { outline: 2px solid var(--fp-accent, currentColor); outline-offset: 1px; }
+.fp-textarea { min-height: 84px; resize: vertical; }
+.fp-btn {
+  justify-self: start; font: inherit; font-weight: 550; cursor: pointer;
+  background: var(--fp-accent, transparent); color: var(--fp-on-accent, inherit);
+  border: 1px solid var(--fp-accent, currentColor); border-radius: var(--fp-radius, 8px); padding: 8px 16px;
+}
+/* Hover: the accent at 85%, or, on a theme that sets no accent (the label
+   then stays the text colour), a light tint of the text colour, never a fill
+   the label can't be read on. */
+.fp-btn:hover {
+  background: var(--fp-accent-hover, color-mix(in srgb, var(--fp-accent, color-mix(in srgb, currentColor 10%, transparent)) 85%, transparent));
+  color: var(--fp-on-accent-hover, var(--fp-on-accent, inherit));
+}
+.fp-btn[disabled] { opacity: 0.6; cursor: default; }
+.fp-confirm { margin-top: 28px; padding: 14px 16px; border-radius: var(--fp-radius, 8px); background: var(--fp-surface-2, color-mix(in srgb, currentColor 6%, transparent)); border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
+.fp-confirm strong { display: block; }
+.fp-search-bar { display: flex; gap: 8px; }
+.fp-search-bar .fp-input { flex: 1; }
+.fp-results { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+.fp-result { display: grid; gap: 2px; }
+.fp-result a { font-weight: 600; }
+.fp-excerpt { color: var(--fp-muted, color-mix(in srgb, currentColor 62%, transparent)); font-size: 0.9rem; }
+"#;
+
+#[cfg(test)]
+mod tests;
