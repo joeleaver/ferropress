@@ -124,7 +124,7 @@ fn user_list(screen: UsersScreen) -> NodeHandle {
                         onclick: { let row = user.clone(); move || screen.start_edit(row.clone()) },
                         span {
                             span { class: "row__title", {user.display_name.clone()} }
-                            span { class: "row__slug", {format!("{} \u{00B7} {}", user.username, user.email)} }
+                            span { class: "row__slug", {users_model::account_line(&user)} }
                         }
                         span { class: "row__time", {users_model::content_summary(&user)} }
                         span { class: "row__time", {api::role_label(&user.role)} }
@@ -278,6 +278,11 @@ fn user_editor(screen: UsersScreen) -> NodeHandle {
                     }
                 } else {
                     div {
+                        if editing.with(|e| e.as_ref().is_some_and(|u| !u.password_set)) {
+                            p { class: "panel__note",
+                                "They have no password yet, so they can\u{2019}t sign in until you set one."
+                            }
+                        }
                         {password_field(__scope, screen, "New password".to_owned(), "Setting it signs them out everywhere.".to_owned())}
                         button {
                             class: "btn",

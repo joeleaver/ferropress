@@ -86,6 +86,17 @@ pub(super) fn person_label(user: &UserRow) -> String {
     }
 }
 
+/// The row's second line: username and email, and a warning when the account
+/// has no password yet (it can't sign in).
+pub(super) fn account_line(user: &UserRow) -> String {
+    let line = format!("{} \u{00B7} {}", user.username, user.email);
+    if user.password_set {
+        line
+    } else {
+        format!("{line} \u{00B7} no password yet")
+    }
+}
+
 /// "2 posts and 1 page" — what deleting `user` would hand on.
 pub(super) fn content_summary(user: &UserRow) -> String {
     let plural = |n: usize, one: &str| {
@@ -149,6 +160,7 @@ mod tests {
             display_name: display.to_owned(),
             email: format!("{username}@x.test"),
             role: role.to_owned(),
+            password_set: true,
             posts: 0,
             pages: 0,
         }
@@ -202,6 +214,19 @@ mod tests {
         assert_eq!(opts[0].value, "1");
         assert_eq!(opts[0].label, "Jane (jane)");
         assert_eq!(person_label(&users[1]), "ann");
+    }
+
+    #[test]
+    fn the_account_line_warns_when_there_is_no_password() {
+        let mut u = row(1, "ann", "Ann", "editor");
+        u.email = "ann@example.test".to_owned();
+        u.password_set = true;
+        assert_eq!(account_line(&u), "ann \u{00B7} ann@example.test");
+        u.password_set = false;
+        assert_eq!(
+            account_line(&u),
+            "ann \u{00B7} ann@example.test \u{00B7} no password yet"
+        );
     }
 
     #[test]

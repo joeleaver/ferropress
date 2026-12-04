@@ -322,7 +322,7 @@ async fn page_items_in_menu(
 }
 
 /// POST /admin/api/login and return (status, set-cookie value, body json).
-async fn do_login(
+pub(crate) async fn do_login(
     state: &AppState,
     username: &str,
     password: &str,
