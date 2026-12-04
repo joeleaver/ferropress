@@ -585,15 +585,18 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     // claims the render saw every change the regen loop had applied by then.
     let render = state.cache.begin_render();
     let chrome = state.chrome();
-    match ferropress_serve::serve_path(
-        &state.store,
-        &render,
-        &state.theme.current(),
-        state.custom.as_ref(),
-        &chrome.chrome(),
-        &path,
-    )
-    .await
+    // The live theme for this request, its fallback revision included: a page the live
+    // revision's templates fail to render is rendered with the fallback (theme editing).
+    let theme = state.theme.serving();
+    match theme
+        .serve_path(
+            &state.store,
+            &render,
+            state.custom.as_ref(),
+            &chrome.chrome(),
+            &path,
+        )
+        .await
     {
         Resolved::Found(html) => (StatusCode::OK, Html(html)).into_response(),
         Resolved::NotFound => error_pages::page_not_found(&state, &path).await,

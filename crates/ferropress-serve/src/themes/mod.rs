@@ -98,6 +98,10 @@ struct ThemeSources {
     /// The options the theme declares (`[settings]`), which templates read as
     /// `theme_settings.<key>`.
     settings: ThemeSettings,
+    /// The tree hash of the files these sources were loaded from (section 2.1 of the
+    /// theme-editing design), so a stored live revision whose tree equals a theme's folder is
+    /// served from the folder already loaded. `None` for the built-in, which has no files.
+    tree_hash: Option<String>,
 }
 
 impl ThemeSources {
@@ -170,6 +174,7 @@ fn builtin_sources() -> ThemeSources {
         assets: Arc::new(ThemeAssets::empty()),
         // The built-in has no options.
         settings: ThemeSettings::default(),
+        tree_hash: None,
     }
 }
 
@@ -184,6 +189,10 @@ pub struct ThemeRegistry {
     /// theme folder -> the id it registered under, for every disk theme. A reload keys "the
     /// last good version" by folder, since a broken edit may leave no readable id.
     origins: BTreeMap<PathBuf, String>,
+    /// id -> the fallback revision's sources, for a theme served from a stored live revision
+    /// that has one (theme-editing design, section 4.4; see [`live`]). Empty for a registry
+    /// straight from the themes dir.
+    fallbacks: BTreeMap<String, ThemeSources>,
 }
 
 impl ThemeRegistry {
@@ -195,6 +204,7 @@ impl ThemeRegistry {
         Self {
             themes,
             origins: BTreeMap::new(),
+            fallbacks: BTreeMap::new(),
         }
     }
 
@@ -456,6 +466,7 @@ pub mod contract;
 pub mod files;
 pub mod gate;
 mod handle;
+pub mod live;
 mod load;
 mod samples;
 pub mod settings;

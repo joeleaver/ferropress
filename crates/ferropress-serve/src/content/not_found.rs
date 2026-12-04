@@ -102,7 +102,7 @@ pub(super) fn doc_probe(
 }
 
 /// Core's not-found document, for a theme without a renderable `404.html`.
-fn not_found_fallback(settings: &SiteSettings) -> String {
+pub(crate) fn not_found_fallback(settings: &SiteSettings) -> String {
     status_page(
         settings.title_or_default(),
         NOT_FOUND_TITLE,

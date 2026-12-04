@@ -142,17 +142,28 @@ pub(super) async fn read_entry(
     path: &str,
     entry: &TreeEntry,
 ) -> Result<Vec<u8>> {
+    fetch_entry(blobs, path, entry).await?.ok_or_else(|| {
+        StoredThemeError::invalid_path(
+            path,
+            format!(
+                "the stored bytes of {path} (blob {}) are missing; write the file again",
+                entry.sha256
+            ),
+        )
+    })
+}
+
+/// The bytes of `path` in a tree, checked against its entry, or `None` when the blob store
+/// does not hold them (yet: a writer stores the bytes only after its commit, section 11.8).
+/// Bytes that do not match their hash are a store fault.
+pub(super) async fn fetch_entry(
+    blobs: &dyn BlobStore,
+    path: &str,
+    entry: &TreeEntry,
+) -> Result<Option<Vec<u8>>> {
     let bytes = match blobs.get(&blob_key(&entry.sha256)).await {
         Ok(bytes) => bytes,
-        Err(CoreError::NotFound { .. }) => {
-            return Err(StoredThemeError::invalid_path(
-                path,
-                format!(
-                    "the stored bytes of {path} (blob {}) are missing; write the file again",
-                    entry.sha256
-                ),
-            ));
-        }
+        Err(CoreError::NotFound { .. }) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
     if bytes.len() as u64 != entry.size || sha256_hex(&bytes) != entry.sha256 {
@@ -161,7 +172,7 @@ pub(super) async fn read_entry(
             entry.sha256
         )));
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
 /// Every file of `tree`, read from its blobs, as the loader's file map.

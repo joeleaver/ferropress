@@ -362,6 +362,7 @@ type ThemeState {
     newest_built_at: DateTime
     pending_rebase: Json
     runtime_failures: Json
+    failures_rev: u64
     deleted_at: DateTime
     rev: u64
 }

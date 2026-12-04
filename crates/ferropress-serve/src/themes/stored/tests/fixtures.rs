@@ -67,6 +67,7 @@ impl Harness {
         let blobs = Arc::new(CountingBlobs {
             inner: LocalFsBlobStore::new(dir.path().join("blobs")),
             puts: AtomicUsize::new(0),
+            gets: AtomicUsize::new(0),
         });
         let site = gate_site(&store).await;
         let interposer = Arc::new(super::interpose::Interposer::new(store.clone()));
@@ -238,16 +239,21 @@ pub(crate) fn write(path: &str, text: &str) -> super::super::FileChange {
     }
 }
 
-/// A local blob store that counts `put`s, so a test can see a stored blob is not written
-/// again.
+/// A local blob store that counts `put`s and `get`s, so a test can see a stored blob is not
+/// written again, or that serving a theme read no blob.
 pub(crate) struct CountingBlobs {
     pub inner: LocalFsBlobStore,
     pub puts: AtomicUsize,
+    pub gets: AtomicUsize,
 }
 
 impl CountingBlobs {
     pub(crate) fn puts(&self) -> usize {
         self.puts.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn gets(&self) -> usize {
+        self.gets.load(Ordering::SeqCst)
     }
 }
 
@@ -258,6 +264,7 @@ impl BlobStore for CountingBlobs {
         self.inner.put(key, bytes).await
     }
     async fn get(&self, key: &BlobKey) -> CoreResult<Vec<u8>> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
         self.inner.get(key).await
     }
     async fn delete(&self, key: &BlobKey) -> CoreResult<()> {

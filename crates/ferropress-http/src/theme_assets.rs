@@ -6,7 +6,10 @@
 //! `..`, a hidden file or an escaping symlink has no entry to find, and answers 404.
 //!
 //! `version` is the theme's asset version, a hash over all its assets. A request for the
-//! CURRENT version is immutable and cached for a year. A request for any other version (a page
+//! CURRENT version is immutable and cached for a year. For a theme served from a stored live
+//! revision, the bytes are that revision's (loaded from the blob store), and while it holds a
+//! fallback revision, the fallback's version is current too: a page the fallback rendered
+//! links its own assets (theme-editing design, section 4.4). A request for any other version (a page
 //! a browser cached before the theme changed) still gets the current file rather than a broken
 //! page, but with `no-cache`, so the stale URL is never cached as if it were that version.
 //! Every response carries a strong `ETag`, and `If-None-Match` answers 304.
@@ -29,11 +32,12 @@ pub(crate) async fn serve(
     Path((id, version, path)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let Some((current, asset)) = state.theme.asset(&id, &path) else {
+    let Some(served) = state.theme.asset_for(&id, &version, &path) else {
         let url = ferropress_serve::themes::assets::asset_url(&id, &version, &path);
         return crate::error_pages::page_not_found(&state, &url).await;
     };
-    let cache_control = if version == current {
+    let asset = served.asset;
+    let cache_control = if served.current {
         IMMUTABLE
     } else {
         REVALIDATE
