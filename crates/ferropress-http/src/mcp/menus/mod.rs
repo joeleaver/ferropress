@@ -42,7 +42,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Get one menu: name, slug, auto_add_pages, its revision `rev`, and its items as a flat list in display order. Each item has its `id`, a `client_id` (its id as a string) and `parent_client_id` (its parent item's client_id; absent at the top level), a `label`, a `target` ({\"kind\":\"page\"|\"post\"|\"term\",\"id\":…} or {\"kind\":\"custom\",\"url\":…}) and `resolved` (the target's title, and its `href` when it shows on the public site; no href means a draft or deleted target the public menu skips).",
+        description = "Get one menu: name, slug, auto_add_pages, its revision `rev`, and its items as a flat list: items with the same parent are in their menu order (items of different parents may interleave; group them by parent_client_id to see the tree). Each item has its `id`, a `client_id` (its id as a string) and `parent_client_id` (its parent item's client_id; absent at the top level), a `label`, a `target` ({\"kind\":\"page\"|\"post\"|\"term\",\"id\":…} or {\"kind\":\"custom\",\"url\":…}) and `resolved` (the target's title, and its `href` when it shows on the public site; no href means a draft or deleted target the public menu skips).",
         annotations(read_only_hint = true)
     )]
     async fn get_menu(
@@ -96,7 +96,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Add one link to a menu, chosen by `menu_id` or by theme `location` (e.g. \"primary\", the site header). The target is a page, post or term by id, or a custom URL; the label defaults to the target's title. It goes last at the top level unless you nest it (`parent_item_id`) or place it next to an item (`after_item_id` / `before_item_id`; item ids come from get_menu). The public site shows the change at once. Answers the new `item_id` and the whole menu."
+        description = "Add one link to a menu, chosen by `menu_id` or by theme `location` (e.g. \"primary\", the site header). The target is a page, post or term by id, or a custom URL; the label defaults to the target's title. It goes last at the top level unless you nest it (`parent_item_id`) or place it next to an item (`after_item_id` / `before_item_id`; item ids come from get_menu). The public site picks the change up within moments. Answers the new `item_id` and the whole menu."
     )]
     async fn add_menu_item(
         &self,
@@ -166,19 +166,14 @@ impl FerropressMcp {
     }
 }
 
-/// Apply a partial menu edit: the service's update takes the whole name, so an absent
-/// one is read back first (with the same access check).
+/// A partial menu edit: absent fields are kept by the service itself.
 async fn update(
     state: &AppState,
     who: &AuthedUser,
     args: UpdateMenu,
 ) -> Result<crate::admin::menus::MenuRef, AdminError> {
-    let name = match args.name {
-        Some(name) => name,
-        None => service::get_one(state, who, args.id).await?.name,
-    };
     let request = UpdateMenuRequest {
-        name,
+        name: args.name,
         slug: args.slug,
         auto_add_pages: args.auto_add_pages,
     };
@@ -208,7 +203,7 @@ async fn add_item(
 async fn menu_at(state: &AppState, who: &AuthedUser, location: &str) -> Result<u64, AdminError> {
     let key = location.trim();
     let rows = service::locations(state, who).await?;
-    let Some(row) = rows.iter().find(|r| r.location == key) else {
+    let Some(row) = rows.iter().find(|r| r.declared && r.location == key) else {
         let keys: Vec<&str> = rows
             .iter()
             .filter(|r| r.declared)

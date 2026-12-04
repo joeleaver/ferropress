@@ -8,9 +8,11 @@
 use std::collections::HashSet;
 
 use ferropress_core::LinkTarget;
+use ferropress_core::error::CoreError;
 use ferropress_core::role::Capability;
+use ferropress_core::status::Status;
 use ferropress_core::value::{ObjectId, TypeName};
-use ferropress_core::{MENU_TYPE, PAGE_TYPE, POST_TYPE};
+use ferropress_core::{MENU_TYPE, PAGE_TYPE, POST_TYPE, TERM_TYPE};
 
 use super::super::display::load_menu_detail;
 use super::super::forest::validate_forest;
@@ -132,8 +134,9 @@ fn placement(
     }
 }
 
-/// The new item's label: the one given, or the target's own title. Also the check that
-/// the target exists.
+/// The new item's label: the one given, or the target's own title (a term's name). Also
+/// the check that the target exists in the store (not a cached snapshot, which lags a
+/// just-created term) and isn't in the trash, where it could never show.
 async fn item_label(state: &AppState, body: &AddItemRequest) -> Result<String, AdminError> {
     let given = body
         .label
@@ -141,42 +144,35 @@ async fn item_label(state: &AppState, body: &AddItemRequest) -> Result<String, A
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .map(str::to_owned);
-    let missing = |what: &str, id: u64| {
-        AdminError::BadRequest(format!("there is no {what} with id {id}")).on_field("target")
-    };
-    let title = match &body.target {
-        LinkTarget::Page { id } => content_title(state, PAGE_TYPE, *id)
-            .await?
-            .ok_or_else(|| missing("page", *id))?,
-        LinkTarget::Post { id } => content_title(state, POST_TYPE, *id)
-            .await?
-            .ok_or_else(|| missing("post", *id))?,
-        LinkTarget::Term { id } => match state.taxonomies.current().term(*id) {
-            Some(entry) => entry.name.clone(),
-            None => return Err(missing("term", *id)),
-        },
+    let (what, type_name, title_field, id) = match &body.target {
+        LinkTarget::Page { id } => ("page", PAGE_TYPE, "title", *id),
+        LinkTarget::Post { id } => ("post", POST_TYPE, "title", *id),
+        LinkTarget::Term { id } => ("term", TERM_TYPE, "name", *id),
         LinkTarget::Custom { .. } => {
             return given.ok_or_else(|| {
                 AdminError::BadRequest("a custom link needs a label".to_owned()).on_field("label")
             });
         }
     };
-    Ok(given.unwrap_or(title))
-}
-
-/// A page's or post's title, or `None` when there is no such object.
-async fn content_title(
-    state: &AppState,
-    type_name: &str,
-    id: u64,
-) -> Result<Option<String>, AdminError> {
-    match state
+    let target = match state
         .store
         .get(&TypeName::from(type_name), ObjectId(id))
         .await
     {
-        Ok(obj) => Ok(Some(str_field(&obj, "title").unwrap_or_default())),
-        Err(ferropress_core::error::CoreError::NotFound { .. }) => Ok(None),
-        Err(e) => Err(e.into()),
+        Ok(obj) => obj,
+        Err(CoreError::NotFound { .. }) => {
+            return Err(
+                AdminError::BadRequest(format!("there is no {what} with id {id}"))
+                    .on_field("target"),
+            );
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if str_field(&target, "status").as_deref() == Some(Status::Trashed.as_str()) {
+        return Err(AdminError::BadRequest(format!(
+            "{what} {id} is in the trash; restore it before linking to it"
+        ))
+        .on_field("target"));
     }
+    Ok(given.unwrap_or_else(|| str_field(&target, title_field).unwrap_or_default()))
 }

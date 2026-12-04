@@ -371,6 +371,51 @@ async fn menus_are_created_renamed_auto_add_and_deleted() {
     );
 }
 
+/// A term is checked against the store, not the taxonomy snapshot the regen loop reloads
+/// later: this state has no regen loop, so its snapshot never sees the seeded term. A
+/// trashed page is refused, since it could never show.
+#[tokio::test]
+async fn add_menu_item_links_a_fresh_term_and_refuses_a_trashed_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let token = token_for(&store, "eve", "editor").await;
+    let taxonomy = seed_taxonomy(&store, "category", true, true).await;
+    let term = crate::admin::tests::seed_term(&store, taxonomy, "news", "News", None).await;
+    assert!(state.taxonomies.current().term(term.0).is_none());
+    let menu_id = ok(&state, &token, "create_menu", json!({ "name": "Main" })).await["id"]
+        .as_u64()
+        .unwrap();
+
+    let added = ok(
+        &state,
+        &token,
+        "add_menu_item",
+        json!({ "menu_id": menu_id, "target": { "kind": "term", "id": term.0 } }),
+    )
+    .await;
+    assert_eq!(
+        shape(&added["menu"]),
+        vec![top("News")],
+        "label from the term's name"
+    );
+
+    let page = ok(&state, &token, "create_page", json!({ "title": "Gone" })).await;
+    ok(&state, &token, "delete_page", json!({ "id": page["id"] })).await;
+    let (is_error, answer) = call(
+        &state,
+        &token,
+        "add_menu_item",
+        json!({ "menu_id": menu_id, "target": { "kind": "page", "id": page["id"] } }),
+    )
+    .await;
+    assert!(is_error);
+    assert_eq!(answer["field"], "target");
+    assert!(
+        answer["message"].as_str().unwrap().contains("trash"),
+        "{answer}"
+    );
+}
+
 #[tokio::test]
 async fn link_candidates_offer_published_targets_only() {
     let dir = tempfile::tempdir().unwrap();

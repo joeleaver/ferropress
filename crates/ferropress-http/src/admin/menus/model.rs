@@ -33,8 +33,10 @@ pub struct MenuDetail {
     /// WordPress's "Automatically add new top-level pages to this menu" flag (stored in
     /// `Menu.meta.auto_add_pages`). Echoed so the editor reflects the persisted state.
     pub auto_add_pages: bool,
-    /// The menu's revision (`Menu.meta._rev`): it changes on every change to the item
-    /// tree (a save, an auto-added page) and every location (re)binding. A client that
+    /// The menu's revision (`Menu.meta._rev`): it moves when a change to the item tree
+    /// completes (a save, an added or auto-added item) and on every location (re)binding;
+    /// a save that fails partway leaves it unmoved until the (idempotent) save is
+    /// resubmitted and completes. A client that
     /// sends it back with a whole-tree save ([`SaveItemsRequest::rev`]) has the save
     /// refused if the menu changed since it read it, instead of overwriting that change.
     pub rev: i64,
@@ -98,7 +100,9 @@ pub struct CreateMenuRequest {
 /// `PUT /menus/{id}` body.
 #[derive(Deserialize)]
 pub struct UpdateMenuRequest {
-    pub name: String,
+    /// The new name (absent = keep the current one).
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub slug: Option<String>,
     /// When present, sets `Menu.meta.auto_add_pages` (absent = leave it unchanged).
