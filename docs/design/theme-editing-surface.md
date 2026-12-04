@@ -96,7 +96,8 @@ as issues and PRs. What it offers, read at `4547462`:
   TOML, YAML and Markdown. A theme needs `lang-html` (templates), `lang-css`, `lang-javascript`
   (`js`, `mjs`), `lang-json` (`json`, `map`) and `lang-toml` (`theme.toml`). There is no Jinja or
   MiniJinja grammar, so `{{ … }}` and `{% … %}` show as plain HTML text, and no XML grammar for
-  SVG.
+  SVG. (Since then, rinch-ce#14 has added `lang-jinja`, which the admin uses for templates: see
+  the table below.)
 - **wasm:** it already runs in the browser on rinch-web (`examples/code-editor-web`). Grammars are
   C, so the admin's wasm build needs a clang with the `wasm32` target, locally and in CI, and must
   copy rinch-ce's `[patch.crates-io]` block for the forked grammars (HTML, JavaScript, JSON and

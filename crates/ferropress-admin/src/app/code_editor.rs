@@ -69,7 +69,7 @@ pub(super) fn language_for(path: &str) -> Option<&'static str> {
 /// The spike's sample files: one per grammar a theme uses.
 const SAMPLES: &[(&str, &str)] = &[
     (
-        "templates/single.html",
+        "single.html",
         r#"{% extends "base.html" %}
 {% block content %}
 <article class="post" data-fp-post="{{ post.id }}">
@@ -81,7 +81,7 @@ const SAMPLES: &[(&str, &str)] = &[
 "#,
     ),
     (
-        "static/style.css",
+        "assets/style.css",
         r#":root {
   --ink: #17191c;
   --paper: #eeefea;
@@ -98,7 +98,7 @@ const SAMPLES: &[(&str, &str)] = &[
 "#,
     ),
     (
-        "static/menu.js",
+        "assets/menu.js",
         r#"// Open and close the small-screen menu.
 const toggle = document.querySelector("[data-menu-toggle]");
 toggle?.addEventListener("click", () => {
@@ -108,7 +108,7 @@ toggle?.addEventListener("click", () => {
 "#,
     ),
     (
-        "static/manifest.json",
+        "assets/manifest.json",
         r#"{
   "name": "Minimal",
   "icons": [{ "src": "/icon.png", "sizes": "192x192" }],
@@ -206,17 +206,17 @@ mod tests {
     #[test]
     fn theme_files_map_to_their_grammar() {
         for (path, want) in [
-            ("templates/base.html", Some("jinja")),
-            ("templates/partials/nav.htm", Some("jinja")),
-            ("templates/feed.J2", Some("jinja")),
-            ("templates/feed.jinja2", Some("jinja")),
-            ("static/style.css", Some("css")),
-            ("static/app.js", Some("javascript")),
-            ("static/module.mjs", Some("javascript")),
-            ("static/data.json", Some("json")),
-            ("static/app.js.map", Some("json")),
+            ("base.html", Some("jinja")),
+            ("partials/nav.htm", Some("jinja")),
+            ("feed.J2", Some("jinja")),
+            ("feed.jinja2", Some("jinja")),
+            ("assets/style.css", Some("css")),
+            ("assets/app.js", Some("javascript")),
+            ("assets/module.mjs", Some("javascript")),
+            ("assets/data.json", Some("json")),
+            ("assets/app.js.map", Some("json")),
             ("theme.toml", Some("toml")),
-            ("static/logo.svg", None),
+            ("assets/logo.svg", None),
             ("LICENSE", None),
             ("static.d/README", None),
         ] {
@@ -229,6 +229,7 @@ mod tests {
     /// text with no error anywhere.
     #[test]
     fn every_named_grammar_is_compiled_in() {
+        // `html` is named by no extension, but Jinja injects it into templates.
         for name in ["jinja", "html", "css", "javascript", "json", "toml"] {
             assert!(
                 languages::by_name(name).is_some(),
