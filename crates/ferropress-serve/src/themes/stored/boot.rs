@@ -130,7 +130,7 @@ fn manifest_id(dir: &Path) -> Option<String> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum BootAction {
     /// The theme's first boot: its lineage starts with this `deploy` revision 1.
-    Created(Revision),
+    Created(Box<Revision>),
     /// The folder is the newest base; the deploy's rebase did this.
     Rebased(RebaseOutcome),
     /// The folder is not the newest base: nothing shared changed (beyond recording it and
@@ -224,7 +224,9 @@ impl StoredThemes {
         for _ in 0..MAX_ATTEMPTS {
             let Some(state) = self.state(&folder.theme_id).await? else {
                 match self.first_boot(folder, &tree, built_at).await {
-                    Ok(revision) => return Ok(report(true, 0, BootAction::Created(revision))),
+                    Ok(revision) => {
+                        return Ok(report(true, 0, BootAction::Created(Box::new(revision))));
+                    }
                     // Another instance created it first: re-read and check its base.
                     Err(StoredThemeError::Conflict(_)) => continue,
                     Err(e) => return Err(e),

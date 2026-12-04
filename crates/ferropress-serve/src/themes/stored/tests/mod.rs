@@ -5,14 +5,17 @@
 mod audit;
 mod bases;
 mod blobs;
+mod deploy;
 mod diff;
 mod draft;
 mod fixtures;
+mod folders;
 mod interleave;
 mod interpose;
 mod lineage;
 mod publish;
 mod race;
+mod rebasing;
 mod revert;
 mod units;
 
@@ -45,6 +48,24 @@ macro_rules! scenarios {
 }
 
 scenarios!(
+    deploy::first_boot_records_r1_and_its_base,
+    deploy::instances_racing_on_a_first_boot_and_a_new_base_do_the_work_once,
+    deploy::an_unedited_theme_follows_its_files,
+    deploy::a_clean_edited_theme_merges_through_the_gate,
+    deploy::a_conflict_waits_and_live_keeps_serving,
+    deploy::a_file_going_back_to_an_older_version_waits,
+    deploy::the_build_stamp_orders_bases,
+    deploy::stamped_bases_bring_older_versions_back_without_waiting,
+    deploy::an_older_image_restarting_changes_nothing,
+    deploy::missing_snapshot_bytes_are_repaired_at_boot,
+    deploy::an_exported_change_comes_home_and_dissolves,
+    deploy::a_folder_shadowing_a_store_owned_theme_is_skipped,
+    rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
+    rebasing::the_drafts_own_changes_join_the_rebase,
+    rebasing::writing_a_conflicted_file_resolves_it,
+    rebasing::choosing_these_files_changes_nothing_shared_until_publish,
+    rebasing::a_gate_failure_holds_a_clean_merge_with_its_errors,
+    rebasing::status_reports_what_this_instance_has,
     lineage::a_lineage_starts_at_r1_with_every_file_added,
     lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
     lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,
