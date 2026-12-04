@@ -16,12 +16,17 @@
 //!
 //! Next to it go `<archive>.sha256` and `SHA256SUMS` (both `sha256sum` format).
 //! The layout is documented for users in `docs/releases.md`; keep them in step.
+//!
+//! The archive is byte-identical for one commit wherever it is built: every compile
+//! remaps machine-specific paths ([`path_remap`]), and the packing fixes file
+//! times, modes and order.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::path_remap::{self, CargoEnv};
 use crate::wasm_build;
 use crate::{cargo_meta, repo_root};
 
@@ -37,16 +42,20 @@ const ARCHIVE_README: &str = include_str!("../assets/archive-README.md");
 /// Files copied verbatim from the repo root into the archive.
 const LICENSE_FILES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
 
-/// The workspace's `ferropress-server` version and its cargo target dir.
-fn workspace_metadata() -> Result<(String, PathBuf)> {
-    let meta = cargo_meta::read(&repo_root()?.join("Cargo.toml"))?;
-    let version = meta
+/// The host workspace's metadata.
+fn workspace_metadata() -> Result<cargo_meta::Metadata> {
+    cargo_meta::read(&repo_root()?.join("Cargo.toml"))
+}
+
+/// The workspace's `ferropress-server` version.
+fn server_version(meta: &cargo_meta::Metadata) -> Result<String> {
+    Ok(meta
         .packages
-        .into_iter()
+        .iter()
         .find(|p| p.name == SERVER_PACKAGE)
         .with_context(|| format!("no `{SERVER_PACKAGE}` package in the workspace"))?
-        .version;
-    Ok((version, meta.target_directory))
+        .version
+        .clone())
 }
 
 /// Whether `v` is a SemVer 2.0 version: `MAJOR.MINOR.PATCH`, numeric parts
@@ -100,7 +109,7 @@ fn version_from_tag(tag: &str, crate_version: &str) -> Result<String> {
 /// `prerelease=` (a SemVer pre-release such as `0.2.0-rc.1`) to `GITHUB_OUTPUT`.
 pub fn version_check(tag: Option<String>) -> Result<()> {
     let tag = tag.context("usage: release-version-check <tag>, e.g. v0.1.0")?;
-    let (crate_version, _) = workspace_metadata()?;
+    let crate_version = server_version(&workspace_metadata()?)?;
     let version = version_from_tag(&tag, &crate_version)?;
     let prerelease = version.split('+').next().unwrap_or("").contains('-');
     if let Some(out) = std::env::var_os("GITHUB_OUTPUT") {
@@ -127,14 +136,18 @@ pub fn dist(args: &[String]) -> Result<()> {
         _ => bail!("usage: dist [--out DIR]"),
     };
     let root = repo_root()?;
-    let (version, target_dir) = workspace_metadata()?;
+    let meta = workspace_metadata()?;
+    let version = server_version(&meta)?;
+    let target_dir = meta.target_directory.clone();
 
     wasm_build::build_islands()?;
     wasm_build::build_admin()?;
     wasm_build::build_plugins()?;
 
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let status = Command::new(&cargo)
+    let mut command = Command::new(&cargo);
+    path_remap::apply(&mut command, &CargoEnv::default(), &root, &meta)?;
+    let status = command
         .args(["build", "--release", "--locked", "-p", SERVER_PACKAGE])
         .current_dir(&root)
         .status()

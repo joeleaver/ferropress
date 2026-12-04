@@ -64,6 +64,7 @@
 mod cargo_meta;
 #[cfg(test)]
 mod nested_workspace_guard;
+mod path_remap;
 mod release;
 mod rhypedb_server;
 mod source_tree;

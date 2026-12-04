@@ -48,15 +48,28 @@ ferropress-<version>-x86_64-linux/
 
 The archive for one commit is byte-identical wherever it is built, on the same
 toolchain and wasm-bindgen CLI: its file times come from the commit (or
-`SOURCE_DATE_EPOCH`), and its file modes and ordering are fixed. Where the
-checkout lives does not matter either. The admin SPA is built in its own
-workspace, `crates/Cargo.toml`, rooted at `crates/` so that every local crate it
-compiles is inside that workspace (the comment there says why that matters).
+`SOURCE_DATE_EPOCH`), and its file modes and ordering are fixed.
+
+Where the build runs does not matter either:
+
+- **Machine paths.** rustc writes source paths into its output (every panic
+  location), absolute ones for registry and git dependencies. Every build `dist`
+  runs, the server binary, both wasm bundles and the plugins, therefore remaps
+  `CARGO_HOME`, the checkout, and the cargo target and build dirs to fixed
+  placeholders (`/cargo-home`, `/checkout`, `/cargo-target`, `/cargo-build-dir`)
+  with `--remap-path-prefix`. The standard library's paths are already
+  `/rustc/<commit hash>/...`. The flags are passed as `CARGO_ENCODED_RUSTFLAGS`,
+  after any rustflags set in `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS`; rustflags
+  from a cargo config file do not apply to these builds. `xtask/src/path_remap.rs`
+  has the details.
+- **The checkout's location.** The admin SPA is built in its own workspace,
+  `crates/Cargo.toml`, rooted at `crates/` so that every local crate it compiles
+  is inside that workspace (the comment there says why that matters).
 
 CI checks the admin bundle on every pull request into `main`:
 `cargo run --manifest-path xtask/Cargo.toml -- admin-repro-check` builds it in the
-checkout and again in a copy at another path, and fails unless the two are
-byte-identical.
+checkout and again in a copy at another path, with another `CARGO_HOME` path, its
+own target dir and no rustc wrapper, and fails unless the two are byte-identical.
 
 ## Runtime requirements
 

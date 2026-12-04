@@ -9,10 +9,16 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+use crate::path_remap::CargoEnv;
+
 #[derive(Deserialize)]
 pub struct Metadata {
     pub packages: Vec<Package>,
     pub target_directory: PathBuf,
+    /// Where cargo keeps intermediate build output (`build.build-dir`). Cargo
+    /// reports it since 1.91; it is the target dir unless configured elsewhere.
+    #[serde(default)]
+    pub build_directory: Option<PathBuf>,
     /// The workspace cargo resolved for the manifest (itself, for a standalone crate). Read by the
     /// nested-checkout guard test only.
     #[cfg(test)]
@@ -31,8 +37,16 @@ pub struct Package {
 /// Run `cargo metadata --format-version 1 --no-deps` on `manifest`. Offline and
 /// fast: it reads the declared packages without resolving dependencies.
 pub fn read(manifest: &Path) -> Result<Metadata> {
+    read_with(manifest, &CargoEnv::default())
+}
+
+/// [`read`], with `env`'s overrides on top of this process's environment (they can
+/// move the target and build dirs).
+pub fn read_with(manifest: &Path, env: &CargoEnv) -> Result<Metadata> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let output = Command::new(cargo)
+    let mut command = Command::new(cargo);
+    env.apply(&mut command);
+    let output = command
         .args([
             "metadata",
             "--format-version",

@@ -1,30 +1,45 @@
 //! `admin-repro-check`: the admin SPA bundle must be byte-identical for one commit
-//! wherever the checkout lives, as the release archive that carries it must be.
+//! wherever it is built, as the release archive that carries it must be.
 //!
-//! It builds the bundle in this checkout, then in a copy of the checkout at another
-//! path (of another length), and fails unless the two `dist/` dirs hold the same
-//! files with the same bytes. Each build uses its checkout's own target dir unless
-//! `CARGO_TARGET_DIR` (or `build.target-dir`) names a shared one.
+//! It builds the bundle in this checkout, as `build-admin` and `dist` do, then
+//! again in a copy of the checkout at another path (of another length), and fails
+//! unless the two `dist/` dirs hold the same files with the same bytes. The second
+//! build also differs in everything else that has leaked a path into the output:
 //!
-//! What it guards against: cargo hashes a local path package into the `-C metadata`
-//! of everything that links it, by its path RELATIVE to the workspace root when the
-//! package sits inside that root, and by its ABSOLUTE path when it does not. The
-//! hash reaches symbol names, and through them the wasm's function order. So a path
-//! dependency outside the admin workspace's root (`crates/Cargo.toml`) makes the
-//! bundle depend on the checkout's location.
+//! * its `CARGO_HOME` is another path: a symlink to the real one, so nothing is
+//!   downloaded again, but the registry and git sources rustc compiles sit under a
+//!   path that differs. Their paths reach every panic location; [`path_remap`]
+//!   keeps them out.
+//! * its target and build dirs are its own, fresh ones, so build-script output
+//!   (`OUT_DIR`) sits elsewhere too, and nothing compiled by the first build is
+//!   reused. Sharing them would not save the compile (the remapping flags name the
+//!   two checkouts' and `CARGO_HOME`s' paths, so every crate's rustflags differ),
+//!   but it WOULD share the host-side units, which get no rustflags under
+//!   `--target`: build scripts and their output would come from the first build,
+//!   and any path one of them wrote would match by construction.
+//! * it runs no `RUSTC_WRAPPER`: a compiler cache that normalizes paths could hand
+//!   it the first build's output, and the check would compare a file with itself.
+//!
+//! The other path the check guards against: cargo hashes a local path package into
+//! the `-C metadata` of everything that links it, by its path RELATIVE to the
+//! workspace root when the package sits inside that root, and by its ABSOLUTE path
+//! when it does not. The hash reaches symbol names, and through them the wasm's
+//! function order. So a path dependency outside the admin workspace's root
+//! (`crates/Cargo.toml`) makes the bundle depend on the checkout's location.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
+use crate::path_remap::{self, CargoEnv};
 use crate::{repo_root, source_tree, wasm_build};
 
 /// Build the admin bundle here and in a copy elsewhere; fail if they differ.
 pub fn admin_repro_check() -> Result<()> {
     let root = repo_root()?;
     let bundle = &wasm_build::ADMIN;
-    let here = wasm_build::build_bundle(&root, bundle)?;
+    let here = wasm_build::build_bundle(&root, bundle, &CargoEnv::default())?;
 
     let tmp = tempfile::Builder::new()
         .prefix("ferropress-admin-repro-")
@@ -37,15 +52,17 @@ pub fn admin_repro_check() -> Result<()> {
         copy.as_mut_os_string().push("-x");
     }
     source_tree::copy_checkout(&root, &copy)?;
-    let there = wasm_build::build_bundle(&copy, bundle)?;
+    let elsewhere = elsewhere(tmp.path())?;
+    let there = wasm_build::build_bundle(&copy, bundle, &elsewhere)?;
 
     let differences = compare(&read_dir_files(&here)?, &read_dir_files(&there)?);
     if !differences.is_empty() {
         bail!(
-            "the {} bundle depends on where the checkout is: built at {} and at {}, \
-             it differs in:\n  {}\n\
-             Look for a build input that carries an absolute path, such as a local path \
-             dependency outside its workspace's root (see crates/Cargo.toml).",
+            "the {} bundle depends on where it is built: built at {} and at {} (with \
+             another CARGO_HOME and target dir), it differs in:\n  {}\n\
+             Look for a build input that carries an absolute path: a local path \
+             dependency outside its workspace's root (see crates/Cargo.toml), or a \
+             path that xtask/src/path_remap.rs does not remap.",
             bundle.crate_dir,
             root.display(),
             copy.display(),
@@ -59,6 +76,40 @@ pub fn admin_repro_check() -> Result<()> {
         copy.display()
     );
     Ok(())
+}
+
+/// The environment of the second build: another `CARGO_HOME` path, its own target
+/// and build dirs, and no rustc wrapper, all under `tmp`.
+fn elsewhere(tmp: &Path) -> Result<CargoEnv> {
+    let real_home = path_remap::cargo_home(&CargoEnv::default())?;
+    let real_home = real_home
+        .canonicalize()
+        .with_context(|| format!("resolving CARGO_HOME {}", real_home.display()))?;
+    let home = tmp.join("cargo-home-elsewhere");
+    symlink_dir(&real_home, &home)?;
+    let target = tmp.join("target");
+    let mut env = CargoEnv::default();
+    env.set("CARGO_HOME", &home);
+    env.set("CARGO_TARGET_DIR", &target);
+    env.set("CARGO_BUILD_BUILD_DIR", &target);
+    // Empty means none, overriding `build.rustc-wrapper` in a cargo config too.
+    // `RUSTC_WORKSPACE_WRAPPER` is left as the caller has it: cargo hashes it into
+    // the workspace members' `-C metadata` (even when set but empty), so changing
+    // it for one build would change their symbols, and it caches nothing.
+    env.set("RUSTC_WRAPPER", "");
+    Ok(env)
+}
+
+#[cfg(unix)]
+fn symlink_dir(target: &Path, link: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(target, link)
+        .with_context(|| format!("linking {} to {}", link.display(), target.display()))
+}
+
+#[cfg(windows)]
+fn symlink_dir(target: &Path, link: &Path) -> Result<()> {
+    std::os::windows::fs::symlink_dir(target, link)
+        .with_context(|| format!("linking {} to {}", link.display(), target.display()))
 }
 
 /// The regular files directly in `dir` (a wasm-bindgen `dist/` is flat), by name.
