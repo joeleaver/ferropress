@@ -21,6 +21,7 @@ mod commands;
 mod config;
 mod store_select;
 mod theme_bases;
+mod theme_cli;
 mod tokens;
 
 use std::sync::Arc;
@@ -69,6 +70,7 @@ async fn main() -> Result<()> {
         Command::CreateToken(args) => tokens::create_token_cmd(args).await,
         Command::ListTokens(args) => tokens::list_tokens_cmd(args).await,
         Command::RevokeToken(args) => tokens::revoke_token_cmd(args).await,
+        Command::Theme(args) => theme_cli::run(args).await,
     }
 }
 

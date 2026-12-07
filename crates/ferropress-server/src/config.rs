@@ -197,6 +197,10 @@ pub enum Command {
     ListTokens(UserTokensArgs),
     /// Revoke one of a user's API tokens by id, then exit.
     RevokeToken(RevokeTokenArgs),
+    /// Read the stored themes (status, history) and export a theme's live changes as a
+    /// patch or into a folder, then exit. Never edits or reverts a theme: the admin and MCP
+    /// do that.
+    Theme(crate::theme_cli::ThemeArgs),
 }
 
 /// Arguments for `create-user`: seed a user with a password + role.
