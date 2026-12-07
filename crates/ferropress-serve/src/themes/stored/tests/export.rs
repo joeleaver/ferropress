@@ -339,6 +339,39 @@ fn a_folder_where_a_file_goes_is_refused_before_anything_is_written() {
 }
 
 #[test]
+fn an_empty_folder_where_a_file_goes_is_cleared() {
+    for empty in ["assets/z.css", "assets/z.css/sub"] {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("theme");
+        materialize(&folder, &v1());
+        std::fs::create_dir_all(folder.join(empty)).unwrap();
+        let mut live = v1().into_map();
+        live.insert("assets/a.css".to_owned(), b"a".to_vec());
+        live.insert("assets/z.css".to_owned(), b"z".to_vec());
+        let live = ThemeFiles::new(live).unwrap();
+        let file = |path: &str, body: &[u8]| super::super::ExportedFile {
+            path: path.to_owned(),
+            status: FileStatus::Added,
+            content: Some(body.to_vec()),
+            in_patch: true,
+        };
+        let export = ThemeExport {
+            theme_id: THEME.to_owned(),
+            from: At::Live,
+            revision: Some(2),
+            tree_hash: hash(&live),
+            base_hash: hash(&v1()),
+            files: vec![file("assets/a.css", b"a"), file("assets/z.css", b"z")],
+            patch: String::new(),
+        };
+        export
+            .write_into(&folder)
+            .unwrap_or_else(|e| panic!("{empty}: {e}"));
+        assert_eq!(folder_hash(&folder).unwrap(), hash(&live), "{empty}");
+    }
+}
+
+#[test]
 fn a_folder_the_export_empties_can_become_a_file() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("theme");

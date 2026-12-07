@@ -156,7 +156,11 @@ impl ThemeExport {
         }
         for file in &self.files {
             let Some(bytes) = &file.content else { continue };
-            write_file(&dir.join(&file.path), bytes)?;
+            let path = dir.join(&file.path);
+            if path.is_dir() {
+                clear_empty_tree(&path)?;
+            }
+            write_file(&path, bytes)?;
             done.written.push(file.path.clone());
         }
         let after = folder_hash(dir)?;
@@ -191,9 +195,11 @@ fn refuse_symlinks(dir: &Path, rel: &str) -> Result<(), FolderExportError> {
     Ok(())
 }
 
-/// Whether a folder stands at `dir/rel` that the export's deletions do not empty: one holding
-/// anything (a hidden file, a link, a folder) but files the export deletes, which would make
-/// writing the file at `rel` fail part-way.
+/// Whether a folder stands at `dir/rel` that the write pass cannot clear: one holding anything
+/// but folders and files the export deletes (a hidden file, a link, a file it keeps), which
+/// would make writing the file at `rel` fail part-way. A folder holding only those is
+/// cleared before the file is written ([`clear_empty_tree`]); empty folders are no part of a
+/// tree, so removing them changes no hash.
 fn folder_in_the_way(
     dir: &Path,
     rel: &str,
@@ -223,6 +229,22 @@ fn folder_in_the_way(
         }
     }
     Ok(false)
+}
+
+/// Remove the folder `path` and the folders under it, which hold no file by now (the
+/// deletions ran and [`folder_in_the_way`] admitted nothing else).
+fn clear_empty_tree(path: &Path) -> Result<(), FolderExportError> {
+    for entry in std::fs::read_dir(path).map_err(|e| io(path, e))? {
+        let entry = entry.map_err(|e| io(path, e))?;
+        if entry
+            .file_type()
+            .map_err(|e| io(&entry.path(), e))?
+            .is_dir()
+        {
+            clear_empty_tree(&entry.path())?;
+        }
+    }
+    std::fs::remove_dir(path).map_err(|e| io(path, e))
 }
 
 /// Write `bytes` to `path` through a hidden temporary file beside it, renamed into place, so
