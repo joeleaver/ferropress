@@ -1,6 +1,6 @@
 //! The code editor's colours in the theme screens, light and dark, from the
 //! mockups' tokens (`docs/design/mockups/theme-editing/theme-editing.css`,
-//! `--code-*` and `--syn-*`), and the signal that follows the system's colour
+//! `--code-*` and `--syn-*`; the find widget's from `find-replace.html`), and the signal that follows the system's colour
 //! scheme so the editor switches with the page.
 //!
 //! The page's own colours follow `prefers-color-scheme` in CSS; rinch-ce's token
@@ -13,7 +13,8 @@ use rinch_code_editor_model::{Style, Theme};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
-/// The colours for one scheme, as `#rrggbb`.
+/// The colours for one scheme, as `#rrggbb` (`#rrggbbaa` for the translucent
+/// match highlights, drawn over the selection).
 struct Palette {
     background: &'static str,
     foreground: &'static str,
@@ -31,6 +32,22 @@ struct Palette {
     number: &'static str,
     comment: &'static str,
     punct: &'static str,
+    /// The find widget: every match, the current one and its outline, ochre
+    /// as in the mockup, outlined in minium.
+    find_match: &'static str,
+    find_current: &'static str,
+    find_outline: &'static str,
+    /// The widget itself, a raised sheet of paper (`--paper-raise`, `--ink-2`,
+    /// `--rule-strong`), its fields on the code background.
+    widget: &'static str,
+    widget_text: &'static str,
+    widget_rule: &'static str,
+    field: &'static str,
+    /// A toggle that is on (`--blue-wash`, outlined in `--blue`), and the
+    /// invalid-regex colour (`--minium`).
+    toggle_on: &'static str,
+    toggle_on_rule: &'static str,
+    error: &'static str,
 }
 
 const LIGHT: Palette = Palette {
@@ -50,6 +67,16 @@ const LIGHT: Palette = Palette {
     number: "#9A2E11",
     comment: "#8C9088",
     punct: "#6B6F76",
+    find_match: "#D4A84E59",
+    find_current: "#D4A84EB3",
+    find_outline: "#C23A18",
+    widget: "#F5F6F1",
+    widget_text: "#383B40",
+    widget_rule: "#C6C7C0",
+    field: "#F8F8F4",
+    toggle_on: "#E3EAF1",
+    toggle_on_rule: "#2F5E8C",
+    error: "#C23A18",
 };
 
 const DARK: Palette = Palette {
@@ -69,10 +96,20 @@ const DARK: Palette = Palette {
     number: "#F08A68",
     comment: "#6A7078",
     punct: "#8E939A",
+    find_match: "#D4A84E40",
+    find_current: "#D4A84E80",
+    find_outline: "#D9502A",
+    widget: "#1E2125",
+    widget_text: "#C9CCD0",
+    widget_rule: "#3A3F45",
+    field: "#131518",
+    toggle_on: "#1B2633",
+    toggle_on_rule: "#7FAAD6",
+    error: "#D9502A",
 };
 
 fn hex(s: &str) -> Rgba {
-    Rgba::from_hex(s).unwrap_or_else(|| panic!("palette colour {s} is not #rrggbb"))
+    Rgba::from_hex(s).unwrap_or_else(|| panic!("palette colour {s} is not #rrggbb[aa]"))
 }
 
 /// The token rules: each highlight scope a theme's grammars name (Jinja with
@@ -124,6 +161,16 @@ fn editor_theme(p: &Palette) -> EditorTheme {
             caret: hex(p.caret),
             overflow_background: hex(p.jinja),
             overflow_foreground: hex(p.background),
+            find_match: hex(p.find_match),
+            find_match_current: hex(p.find_current),
+            find_match_border: hex(p.find_outline),
+            widget_background: hex(p.widget),
+            widget_foreground: hex(p.widget_text),
+            widget_border: hex(p.widget_rule),
+            input_background: hex(p.field),
+            toggle_active: hex(p.toggle_on),
+            toggle_active_border: hex(p.toggle_on_rule),
+            error: hex(p.error),
         },
     }
 }
@@ -173,6 +220,19 @@ mod tests {
                 Some(hex(p.keyword))
             );
             assert_eq!(theme.chrome.background, hex(p.background));
+        }
+    }
+
+    /// Find's match rectangles are drawn over the selection and under the
+    /// text: an opaque one would hide a selected match, so both are translucent,
+    /// the current match the stronger of the two.
+    #[test]
+    fn find_highlights_are_translucent_and_the_current_one_stronger() {
+        for dark in [false, true] {
+            let chrome = theme_for(dark).chrome;
+            let (all, current) = (chrome.find_match.a, chrome.find_match_current.a);
+            assert!(all < 0xFF && current < 0xFF, "dark={dark}");
+            assert!(current > all, "dark={dark}");
         }
     }
 }
