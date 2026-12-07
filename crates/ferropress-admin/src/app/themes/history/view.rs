@@ -14,7 +14,7 @@ use super::compare::compare_panel;
 use super::revert::revert_dialog;
 use super::viewer::viewer_panel;
 use crate::api;
-use crate::api::themes::{At, Rev};
+use crate::api::themes::{At, Rev, preview_page_path};
 
 /// The source filters: label and wire value.
 const SOURCES: [(&str, Option<&str>); 6] = [
@@ -275,6 +275,7 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
     let n = rev.number;
     let live = state.live();
     let is_live = n == live;
+    let preview = preview_page_path(&state.ctx.theme_id(), Some(n));
     let (src_label, src_class) = timeline::source_tag(&rev.source);
     let note: Option<NodeHandle> =
         timeline::source_note(&rev).map(|note| rsx! { span { " " small { {note} } } });
@@ -344,6 +345,12 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
                 button { class: "btn btn--quiet", r#type: "button",
                     onclick: move || state.open_viewer(n, None),
                     "View files"
+                }
+                a { class: "btn btn--quiet",
+                    href: preview,
+                    target: "_blank", rel: "noopener",
+                    title: "Opens the site with this revision in a new tab",
+                    "Preview"
                 }
                 if !is_live && live > 0 {
                     button { class: "btn btn--quiet", r#type: "button",

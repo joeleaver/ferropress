@@ -139,6 +139,8 @@ pub(crate) mod themes_api;
 mod themes_api_conflicts;
 /// Theme editing's export download: the patch, its headers, and its refusals.
 mod themes_api_export;
+/// The theme preview: its page, tokens, frame sandbox and refusals.
+mod themes_preview;
 
 // ---------------------------------------------------------------------------
 // Harness
