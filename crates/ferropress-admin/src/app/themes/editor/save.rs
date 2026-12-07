@@ -417,11 +417,8 @@ impl EditorState {
                 return;
             }
             match result {
-                Ok(file) if file.is_text() => {
-                    self.write_now(vec![FileWrite::text(path, file.content)], |_| {});
-                }
                 Ok(file) => {
-                    self.write_now(vec![FileWrite::base64(path, file.content)], |_| {});
+                    self.write_now(vec![file.write_back(path)], |_| {});
                 }
                 Err(e) => {
                     if let Some(message) = self.ctx.failed(&e) {

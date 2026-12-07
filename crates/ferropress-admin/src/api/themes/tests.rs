@@ -116,6 +116,25 @@ fn draft_writes_send_text_bytes_or_delete_never_two() {
 }
 
 #[test]
+fn a_file_read_writes_back_as_it_was_read() {
+    let read = |encoding: &str, content: &str| FileContent {
+        path: "x".into(),
+        sha256: String::new(),
+        size: 0,
+        encoding: encoding.into(),
+        content: content.into(),
+    };
+    assert_eq!(
+        read("utf8", "<p>").write_back("base.html"),
+        FileWrite::text("base.html", "<p>")
+    );
+    assert_eq!(
+        read("base64", "iVBORw==").write_back("assets/img/a.png"),
+        FileWrite::base64("assets/img/a.png", "iVBORw==")
+    );
+}
+
+#[test]
 fn a_revert_sends_a_mode_only_when_one_is_chosen() {
     let plain = RevertTo {
         to: 3,

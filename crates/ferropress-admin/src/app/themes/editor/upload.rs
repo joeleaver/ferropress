@@ -6,6 +6,7 @@
 //!
 //! Design: `docs/design/mockups/theme-editing/assets.html`.
 
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rinch::prelude::*;
@@ -26,14 +27,24 @@ pub(super) struct Picked {
     encoded: String,
 }
 
+thread_local! {
+    /// The font face loaded for the specimen on screen, so the next one
+    /// replaces it rather than piling up in the page.
+    static PREVIEW_FACE: RefCell<Option<web_sys::FontFace>> = const { RefCell::new(None) };
+}
+
 /// Load font `bytes` into the page under a family of its own, for its
-/// specimen. None when the browser can't read it as a font.
+/// specimen, in place of the last one loaded. None when the browser can't
+/// read it as a font.
 fn load_font(bytes: &[u8]) -> Option<String> {
     static NEXT: AtomicU32 = AtomicU32::new(1);
     let family = format!("fp-font-preview-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let face = web_sys::FontFace::new_with_u8_array(&family, bytes).ok()?;
-    let document = web_sys::window()?.document()?;
-    document.fonts().add(&face).ok()?;
+    let fonts = web_sys::window()?.document()?.fonts();
+    fonts.add(&face).ok()?;
+    if let Some(old) = PREVIEW_FACE.with(|f| f.replace(Some(face))) {
+        fonts.delete(&old);
+    }
     Some(family)
 }
 

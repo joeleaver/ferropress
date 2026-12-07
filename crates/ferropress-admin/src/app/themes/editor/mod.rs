@@ -293,16 +293,22 @@ impl EditorState {
                     self.reload_tab(&path, file.content, replace);
                 }
             }
-            // The shown image or font may have changed too (a discard, say).
+            // The shown image or font may have changed too (a discard, say),
+            // or be gone: a discarded upload no longer shows.
             let shown = self.asset.with(|a| a.as_ref().map(|a| a.path.clone()));
-            if let Some(path) = shown
-                && let Ok(file) = api::read_file(&id, &path, at).await
-                && self.ctx.current(generation)
-                && self
+            if let Some(path) = shown {
+                let read = api::read_file(&id, &path, at).await;
+                let still_shown = self
                     .asset
-                    .with(|a| a.as_ref().is_some_and(|a| a.path == path))
-            {
-                self.show_asset(path, file);
+                    .with(|a| a.as_ref().is_some_and(|a| a.path == path));
+                if !self.ctx.current(generation) || !still_shown {
+                    return;
+                }
+                match read {
+                    Ok(file) => self.show_asset(path, file),
+                    Err(e) if e.status == Some(404) => self.asset.set(None),
+                    Err(_) => {}
+                }
             }
         });
     }

@@ -38,11 +38,13 @@ pub(super) enum Kind {
     Other,
 }
 
-/// The lower-case extension of the file `path` names, if it has one.
+/// The lower-case extension of the file `path` names, if it has one: what
+/// follows its name's last dot, as the server's gate reads it (so `.png` is a
+/// PNG there and here).
 fn extension(path: &str) -> Option<String> {
     let name = path.rsplit('/').next()?;
-    let (stem, ext) = name.rsplit_once('.')?;
-    (!stem.is_empty()).then(|| ext.to_ascii_lowercase())
+    let (_, ext) = name.rsplit_once('.')?;
+    Some(ext.to_ascii_lowercase())
 }
 
 /// What `path` is, by its extension.
@@ -232,7 +234,7 @@ mod tests {
         assert_eq!(kind_of("assets/img/Hero.JPG"), Kind::Image);
         assert_eq!(kind_of("assets/fonts/a.woff2"), Kind::Font);
         assert_eq!(kind_of("assets/img/a.svg"), Kind::Other);
-        assert_eq!(kind_of("assets/img/.png"), Kind::Other);
+        assert_eq!(kind_of("assets/img/.png"), Kind::Image);
         assert_eq!(kind_of("assets/img/png"), Kind::Other);
         assert_eq!(mime_of("a/b.jpeg"), "image/jpeg");
         assert_eq!(mime_of("a/b.ttf"), "font/ttf");

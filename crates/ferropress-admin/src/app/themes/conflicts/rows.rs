@@ -65,15 +65,14 @@ fn decided_row(state: ConflictsState, c: Conflict) -> NodeHandle {
 fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
     let busy = state.busy;
     let open = c.choice == Choice::Open;
-    let can_write = |side: &Side| *side != Side::Binary;
-    let (ours_ok, theirs_ok) = (open || can_write(&c.live), open || can_write(&c.theirs));
+    let (ours_ok, theirs_ok) = (open || c.live.writable(), open || c.theirs.writable());
     let (p1, p2) = (c.path.clone(), c.path.clone());
     let (ours_pressed, theirs_pressed) = (
         (c.choice == Choice::Ours).to_string(),
         (c.choice == Choice::Theirs).to_string(),
     );
     let what = model::sides_text(c.ours_patch.as_deref(), c.theirs_patch.as_deref());
-    let rebuilt = c.theirs_patch.is_some() || matches!(c.theirs, Side::Binary);
+    let rebuilt = c.theirs_patch.is_some() || matches!(c.theirs, Side::Binary(_));
     rsx! {
         div { class: "fitem",
             div { class: "fitem__row",
@@ -155,8 +154,8 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
     );
     let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path.clone());
     let (p5, p6) = (path.clone(), path.clone());
-    let take_ok = choice != OlderChoice::KeepLive || older != Side::Binary;
-    let keep_ok = live != Side::Binary;
+    let take_ok = choice != OlderChoice::KeepLive || older.writable();
+    let keep_ok = live.writable();
     let what = match choice {
         OlderChoice::KeepLive => "Live\u{2019}s version stays in the draft.",
         _ => "Back to the version an earlier deploy had (the files live sits on changed it).",

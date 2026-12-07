@@ -199,13 +199,14 @@ impl ConflictsState {
     }
 }
 
-/// The write that puts `side` at `path` in the draft; `None` for a file that
-/// isn't text.
+/// The write that puts `side` at `path` in the draft (an image or a font as
+/// base64); `None` for a version whose bytes weren't read.
 fn write_of(path: &str, side: &Side) -> Option<FileWrite> {
     match side {
         Side::Text(text) => Some(FileWrite::text(path, text.clone())),
         Side::Absent => Some(FileWrite::delete(path)),
-        Side::Binary => None,
+        Side::Binary(Some(encoded)) => Some(FileWrite::base64(path, encoded.clone())),
+        Side::Binary(None) => None,
     }
 }
 
@@ -215,4 +216,31 @@ async fn write_one(id: String, version: u64, write: FileWrite) -> Result<(), The
         files: vec![write],
     };
     api::write_files(&id, &body).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_side_is_written_as_it_was_read() {
+        assert_eq!(
+            write_of("a.css", &Side::Text("b{}".into())),
+            Some(FileWrite::text("a.css", "b{}"))
+        );
+        assert_eq!(
+            write_of("a.css", &Side::Absent),
+            Some(FileWrite::delete("a.css"))
+        );
+        let read = Side::Binary(Some("iVBORw==".into()));
+        assert!(read.writable());
+        assert_eq!(
+            write_of("assets/img/a.png", &read),
+            Some(FileWrite::base64("assets/img/a.png", "iVBORw=="))
+        );
+        // Live's old base, known only from a diff: nothing to write.
+        let rebuilt = Side::Binary(None);
+        assert!(!rebuilt.writable());
+        assert_eq!(write_of("assets/img/a.png", &rebuilt), None);
+    }
 }

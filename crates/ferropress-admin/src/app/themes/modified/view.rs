@@ -146,12 +146,10 @@ fn banners(state: ModifiedState) -> NodeHandle {
                         strong { {move || done.with(|d| d.as_ref().map(|d| done_text(&d.paths)).unwrap_or_default())} }
                         p { "Publish the draft to make it live." }
                     }
-                    if done.with(|d| d.as_ref().is_some_and(|d| d.undo.is_some())) {
-                        button { class: "btn btn--quiet btn--sm", r#type: "button",
-                            disabled: {move || busy.get()},
-                            onclick: move || state.undo(),
-                            "Undo"
-                        }
+                    button { class: "btn btn--quiet btn--sm", r#type: "button",
+                        disabled: {move || busy.get()},
+                        onclick: move || state.undo(),
+                        "Undo"
                     }
                     button { class: "btn btn--primary btn--sm", r#type: "button",
                         onclick: move || state.open_draft(),
@@ -192,7 +190,7 @@ fn file_row(state: ModifiedState, row: Row) -> NodeHandle {
 /// A path reset in the draft while live still has its version.
 #[component]
 fn reset_row(state: ModifiedState, row: Row) -> NodeHandle {
-    let ModifiedState { done, busy, .. } = state;
+    let ModifiedState { busy, .. } = state;
     let since = match row.by.last() {
         Some(n) => format!(" \u{00B7} live still has r{n}\u{2019}s version until you publish"),
         None => " \u{00B7} live keeps its version until you publish".to_owned(),
@@ -202,13 +200,11 @@ fn reset_row(state: ModifiedState, row: Row) -> NodeHandle {
             div { class: "fitem__row",
                 span { class: "fileline", {change_letter(__scope, row.file.status.clone())} {row.file.path.clone()} }
                 span { class: "fitem__what", span { class: "fitem__done", "Reset in the draft" } {since} }
-                if done.with(|d| d.as_ref().is_some_and(|d| d.undo.is_some())) {
-                    div { class: "fitem__acts",
-                        button { class: "btn btn--quiet btn--sm", r#type: "button",
-                            disabled: {move || busy.get()},
-                            onclick: move || state.undo(),
-                            "Undo"
-                        }
+                div { class: "fitem__acts",
+                    button { class: "btn btn--quiet btn--sm", r#type: "button",
+                        disabled: {move || busy.get()},
+                        onclick: move || state.undo(),
+                        "Undo"
                     }
                 }
             }
@@ -247,6 +243,8 @@ fn open_row(state: ModifiedState, row: Row) -> NodeHandle {
     };
     let (toggle_path, reset_path) = (path.clone(), path.clone());
     let patch = file.patch.clone();
+    let binary = file.binary.clone();
+    let has_delta = patch.is_some() || binary.is_some();
     rsx! {
         div { class: "fitem",
             div { class: "fitem__row",
@@ -257,9 +255,9 @@ fn open_row(state: ModifiedState, row: Row) -> NodeHandle {
                         " "
                     }
                     {what}
-                    if patch.is_some() {
+                    if has_delta {
                         " \u{00B7} "
-                        {delta(__scope, patch.clone(), None)}
+                        {delta(__scope, patch.clone(), binary.clone())}
                     }
                 }
                 div { class: "fitem__acts",

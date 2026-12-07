@@ -285,7 +285,7 @@ impl ConflictsState {
 async fn side(id: &str, path: &str, at: At) -> Result<Side, ThemeError> {
     match api::read_file(id, path, at).await {
         Ok(file) if file.is_text() => Ok(Side::Text(file.content)),
-        Ok(_) => Ok(Side::Binary),
+        Ok(file) => Ok(Side::Binary(Some(file.content))),
         Err(e) if e.status == Some(404) => Ok(Side::Absent),
         Err(e) => Err(e),
     }

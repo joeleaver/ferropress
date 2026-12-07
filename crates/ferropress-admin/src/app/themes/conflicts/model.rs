@@ -11,8 +11,10 @@ pub(super) enum Side {
     Text(String),
     /// The side doesn't have the file.
     Absent,
-    /// Not text: no diff or write here.
-    Binary,
+    /// An image or a font: no diff here. Its bytes as base64 when they were
+    /// read, so choosing it writes them back; `None` for a version only known
+    /// to exist (live's old base, rebuilt from a diff), which can't be written.
+    Binary(Option<String>),
 }
 
 impl Side {
@@ -22,8 +24,13 @@ impl Side {
         match self {
             Side::Text(t) => Some(t),
             Side::Absent => Some(""),
-            Side::Binary => None,
+            Side::Binary(_) => None,
         }
+    }
+
+    /// Whether choosing this side can be written to the draft.
+    pub(super) fn writable(&self) -> bool {
+        !matches!(self, Side::Binary(None))
     }
 }
 
@@ -39,7 +46,7 @@ pub(super) fn old_base(live: &Side, change: Option<&FileDiff>) -> Option<Side> {
         return Some(Side::Absent);
     }
     let (Some(text), Some(p)) = (live.text_or_empty(), change.patch.as_deref()) else {
-        return Some(Side::Binary);
+        return Some(Side::Binary(None));
     };
     patch::reverse_apply(text, p).map(Side::Text)
 }

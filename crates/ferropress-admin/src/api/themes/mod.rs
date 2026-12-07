@@ -196,6 +196,16 @@ impl FileContent {
     pub fn is_text(&self) -> bool {
         self.encoding == "utf8"
     }
+
+    /// The draft write that puts this content back at `path` byte for byte: text as text, an
+    /// image or a font as the base64 it was read as.
+    pub fn write_back(self, path: impl Into<String>) -> FileWrite {
+        if self.is_text() {
+            FileWrite::text(path, self.content)
+        } else {
+            FileWrite::base64(path, self.content)
+        }
+    }
 }
 
 /// One problem the validation gate (or a draft write's quick check) found.
