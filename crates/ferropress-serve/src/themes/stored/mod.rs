@@ -34,6 +34,9 @@
 //!   and a deploy's three-way rebase ([`rebase`], [`merge`]), published when clean (Q1) or
 //!   left pending ([`StoredThemes::pending_rebase`]); and the computed
 //!   [`StoredThemes::status`].
+//! - [`StoredThemes::conflict_sides`]: each conflicted file's base, ours and theirs, with
+//!   their bytes, from the draft's open conflicts and the waiting deploy's
+//!   ([`conflict_sides`]).
 //! - [`StoredThemes::export`]: a tree's changes against its file base, as a git-style
 //!   patch and as files, which [`ThemeExport::write_into`] writes into a theme folder whose
 //!   tree hash ([`folder_hash`]) is the export's base ([`export`], [`export_folder`]).
@@ -57,6 +60,7 @@ mod bases;
 mod blobs;
 mod boot;
 mod commit;
+mod conflict_sides;
 mod diff;
 mod draft;
 mod draft_rebase;
@@ -87,6 +91,7 @@ use ferropress_core::store::RhypeStore;
 
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
 pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
+pub use self::conflict_sides::{ConflictOrigin, ConflictSides};
 pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};
 pub use self::draft::FileChange;
 pub use self::draft_rebase::{DraftRebased, RebaseTarget};

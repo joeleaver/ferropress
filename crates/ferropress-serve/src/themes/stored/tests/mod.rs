@@ -5,6 +5,7 @@
 mod audit;
 mod bases;
 mod blobs;
+mod conflict_sides;
 mod deploy;
 mod diff;
 mod draft;
@@ -62,6 +63,8 @@ scenarios!(
     deploy::missing_snapshot_bytes_are_repaired_at_boot,
     deploy::an_exported_change_comes_home_and_dissolves,
     deploy::a_folder_shadowing_a_store_owned_theme_is_skipped,
+    conflict_sides::every_side_of_a_conflict_comes_with_its_bytes,
+    conflict_sides::a_side_that_lacks_the_file_is_absent,
     rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
     rebasing::the_drafts_own_changes_join_the_rebase,
     rebasing::writing_a_conflicted_file_resolves_it,

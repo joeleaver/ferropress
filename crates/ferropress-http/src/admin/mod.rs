@@ -521,6 +521,10 @@ pub fn api_routes() -> Router<AppState> {
         )
         .route("/admin/api/themes/{id}/diff", get(themes::routes::diff))
         .route(
+            "/admin/api/themes/{id}/conflicts",
+            get(themes::routes::conflicts),
+        )
+        .route(
             "/admin/api/themes/{id}/revert",
             post(themes::routes::revert),
         )

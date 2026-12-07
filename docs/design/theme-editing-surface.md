@@ -149,6 +149,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
 | `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | `resolve_theme_conflicts` |
+| `GET /admin/api/themes/{id}/conflicts` | Each conflicted file's base, ours and theirs, with content (P2, for the three-pane view): the draft's open conflicts, then a waiting deploy's that the draft does not hold open | `get_theme_conflicts` |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
 | `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
@@ -187,6 +188,13 @@ The export route answers the patch itself (`text/x-diff`, as an attachment named
 publish as `invalid_input` (400), not `conflict`: the draft is current, its content is what is
 wrong.
 
+As built (P2, three-pane conflicts): section 6.1's three panes need the base each conflict
+started from, which no P1 route read (the P1 admin rebuilt it by running live's patch
+backwards). `GET .../conflicts` answers all three sides from the bytes the rebase recorded,
+and its `ours` is the draft's version for a conflict open in the draft, so a draft's own edit
+to a conflicted file shows as ours rather than live's. A deploy's conflict stays listed after
+it is resolved, while the deploy waits, so a person changing their choice still sees the base.
+
 ### 7.2 MCP tools
 
 Every tool needs `ManageThemes`, checked by the service from the token's user's current role;
@@ -205,6 +213,7 @@ forked_from}`.
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
 | `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
+| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version, `"deploy"`'s is live's (P2) |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; a revision number previews that revision) | `{status, html, problems}` (P2) |
 | `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |

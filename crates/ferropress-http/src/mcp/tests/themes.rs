@@ -36,6 +36,7 @@ fn every_tool() -> Vec<(&'static str, Value)> {
         ),
         ("revert_theme", json!({"theme": t, "to": 1})),
         ("rebase_theme", json!({"theme": t})),
+        ("get_theme_conflicts", json!({"theme": t})),
         ("export_theme_changes", json!({"theme": t})),
     ]
 }

@@ -13,9 +13,9 @@ use serde::Deserialize;
 
 use super::service;
 use super::wire::{
-    DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList, PublishDraft, PublishedRev,
-    RebaseDraft, RebaseDto, ResetFiles, ResolveConflicts, ResolvedDto, RevertDto, RevertTo,
-    RevisionDetail, RevisionPage, ThemeSummary, Validation, WriteFiles,
+    ConflictFilesDto, DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList,
+    PublishDraft, PublishedRev, RebaseDraft, RebaseDto, ResetFiles, ResolveConflicts, ResolvedDto,
+    RevertDto, RevertTo, RevisionDetail, RevisionPage, ThemeSummary, Validation, WriteFiles,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
@@ -223,6 +223,15 @@ pub async fn diff(
     let from = required(q.from, "from")?;
     let to = required(q.to, "to")?;
     Ok(Json(service::diff(&state, &who, &id, &from, &to).await?))
+}
+
+/// `GET /admin/api/themes/{id}/conflicts`: each conflicted file's base, ours and theirs.
+pub async fn conflicts(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<ConflictFilesDto>, AdminError> {
+    Ok(Json(service::conflicts(&state, &who, &id).await?))
 }
 
 /// `POST /admin/api/themes/{id}/revert`.

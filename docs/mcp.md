@@ -108,7 +108,7 @@ since you read it.
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
-| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `export_theme_changes`: edit a theme's templates, stylesheets and scripts in a draft, check it with the validation gate, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, and export the live edits as a patch for the theme's git repo (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
+| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`: edit a theme's templates, stylesheets and scripts in a draft, check it with the validation gate, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, and export the live edits as a patch for the theme's git repo (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -160,8 +160,9 @@ page, message}`), and the live theme keeps serving. `list_theme_revisions`, `get
 and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number),
 and `revert_theme` publishes an earlier revision again as a new one. When a deploy brings new files
 for a theme the site has edited, `rebase_theme` merges them into the draft and lists the
-conflicts; `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each (writing the file
-also resolves it). `export_theme_changes` answers the live edits as a git-style patch, with the
+conflicts; `get_theme_conflicts` answers each conflicted file's three versions (the base both
+sides started from, ours and theirs) to merge by hand, and `resolve_theme_conflicts` keeps `ours`
+or takes `theirs` for each (writing the file also resolves it). `export_theme_changes` answers the live edits as a git-style patch, with the
 changed files and the base hash it applies to, so they can be committed to the theme's own repo;
 the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
 

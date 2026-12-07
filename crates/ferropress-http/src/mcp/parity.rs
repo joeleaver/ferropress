@@ -275,6 +275,11 @@ pub const ADMIN_PARITY: &[Entry] = &[
     ),
     e("GET", "/admin/api/themes/{id}/diff", Tools(&["diff_theme"])),
     e(
+        "GET",
+        "/admin/api/themes/{id}/conflicts",
+        Tools(&["get_theme_conflicts"]),
+    ),
+    e(
         "POST",
         "/admin/api/themes/{id}/revert",
         Tools(&["revert_theme"]),
