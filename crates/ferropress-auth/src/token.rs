@@ -34,6 +34,18 @@ impl SigningKey {
     pub fn derive_from_secret(secret: &str) -> Self {
         Self(Sha256::digest(secret.as_bytes()).into())
     }
+
+    /// The key for one kind of token other than the session token, derived from this one:
+    /// `HMAC-SHA256(self, "ferropress token purpose: " + purpose)`. Each kind signs under
+    /// its own key, so a token minted for one purpose can never verify as another (a
+    /// preview token is no session cookie, whatever its payload holds), while the server
+    /// keeps one secret. Session tokens use the key itself, so existing cookies stay valid.
+    pub fn for_purpose(&self, purpose: &str) -> Self {
+        let mut mac = HmacSha256::new_from_slice(&self.0).expect("HMAC accepts a 32-byte key");
+        mac.update(b"ferropress token purpose: ");
+        mac.update(purpose.as_bytes());
+        Self(mac.finalize().into_bytes().into())
+    }
 }
 
 // Never print key material.
@@ -93,8 +105,28 @@ pub enum TokenError {
 /// Mint a signed token for `claims`.
 pub fn mint(claims: &SessionClaims, key: &SigningKey) -> String {
     // `to_vec` on a plain struct of scalars/enum can't fail; encode defensively.
-    let payload = serde_json::to_vec(claims).unwrap_or_default();
-    let payload_b64 = URL_SAFE_NO_PAD.encode(&payload);
+    seal(&serde_json::to_vec(claims).unwrap_or_default(), key)
+}
+
+/// Verify a token against `key` and check it hasn't expired at `now_ms`. On
+/// success returns the decoded claims; otherwise a [`TokenError`]. The MAC is
+/// verified in constant time BEFORE the payload is trusted/parsed.
+pub fn verify(token: &str, key: &SigningKey, now_ms: i64) -> Result<SessionClaims, TokenError> {
+    let payload = open(token, key)?;
+    let claims: SessionClaims =
+        serde_json::from_slice(&payload).map_err(|_| TokenError::Payload)?;
+
+    if now_ms >= claims.exp {
+        return Err(TokenError::Expired);
+    }
+    Ok(claims)
+}
+
+/// `base64url(payload) "." base64url(hmac_sha256(key, base64url(payload)))`: the token
+/// format every signed token of this crate shares (each kind under its own key; see
+/// [`SigningKey::for_purpose`]).
+pub(crate) fn seal(payload: &[u8], key: &SigningKey) -> String {
+    let payload_b64 = URL_SAFE_NO_PAD.encode(payload);
 
     let mut mac = HmacSha256::new_from_slice(&key.0).expect("HMAC accepts a 32-byte key");
     mac.update(payload_b64.as_bytes());
@@ -104,10 +136,9 @@ pub fn mint(claims: &SessionClaims, key: &SigningKey) -> String {
     format!("{payload_b64}.{sig_b64}")
 }
 
-/// Verify a token against `key` and check it hasn't expired at `now_ms`. On
-/// success returns the decoded claims; otherwise a [`TokenError`]. The MAC is
-/// verified in constant time BEFORE the payload is trusted/parsed.
-pub fn verify(token: &str, key: &SigningKey, now_ms: i64) -> Result<SessionClaims, TokenError> {
+/// The payload bytes of a [`seal`]ed token, once its MAC has been verified against `key` in
+/// constant time. Nothing about the payload is trusted before that check.
+pub(crate) fn open(token: &str, key: &SigningKey) -> Result<Vec<u8>, TokenError> {
     let (payload_b64, sig_b64) = token.split_once('.').ok_or(TokenError::Malformed)?;
 
     let sig = URL_SAFE_NO_PAD
@@ -121,16 +152,9 @@ pub fn verify(token: &str, key: &SigningKey, now_ms: i64) -> Result<SessionClaim
         .map_err(|_| TokenError::BadSignature)?;
 
     // Signature is good — now the payload is trusted enough to decode.
-    let payload = URL_SAFE_NO_PAD
+    URL_SAFE_NO_PAD
         .decode(payload_b64)
-        .map_err(|_| TokenError::Malformed)?;
-    let claims: SessionClaims =
-        serde_json::from_slice(&payload).map_err(|_| TokenError::Payload)?;
-
-    if now_ms >= claims.exp {
-        return Err(TokenError::Expired);
-    }
-    Ok(claims)
+        .map_err(|_| TokenError::Malformed)
 }
 
 #[cfg(test)]
