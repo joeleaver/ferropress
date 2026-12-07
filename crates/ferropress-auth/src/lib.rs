@@ -12,11 +12,14 @@
 //!   generation (revocation) and take the current role. The token is carried in
 //!   an HttpOnly cookie that `ferropress-http` sets/reads from raw headers (no
 //!   cookie crate).
+//! * [`preview_token`] — the theme preview frame's credential: one user, one theme,
+//!   its draft or one revision, for 15 minutes, signed under a key of its own.
 //!
 //! This crate knows nothing about HTTP, cookies, the store, rhypedb, or rinch.
 
 pub mod api_token;
 pub mod password;
+pub mod preview_token;
 pub mod token;
 
 pub use password::{hash_password, verify_dummy, verify_password};

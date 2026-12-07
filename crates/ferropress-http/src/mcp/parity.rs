@@ -294,6 +294,11 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/themes/{id}/export",
         Tools(&["export_theme_changes"]),
     ),
+    e(
+        "GET",
+        "/admin/theme-preview/{id}",
+        Tools(&["preview_theme"]),
+    ),
 ];
 
 /// The admin areas MCP doesn't cover yet: each [`Coverage::NotYet`] unit's name without

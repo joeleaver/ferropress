@@ -117,7 +117,7 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
             div { class: "fitem__body",
                 {panes}
                 p { class: "small muted", style: "margin:0",
-                    "Until a side is chosen the draft keeps ours. "
+                    {format!("Until a side is chosen the draft keeps {holds} version. ")}
                     b { "Edit" }
                     " opens the draft, so you can combine both sides by hand: writing the file resolves it."
                 }

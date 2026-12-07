@@ -32,7 +32,7 @@ pub(super) use view::conflicts_view;
 /// The side a person gave a conflicted file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
-    /// Still to choose (the draft holds live's version meanwhile).
+    /// Still to choose (the draft keeps ours, its own version, meanwhile).
     Open,
     Ours,
     Theirs,

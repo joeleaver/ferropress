@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview · Big and Bold · draft (mockup)</title>
+<!--
+  The theme preview page (theme-editing.md 4.3; theme-editing-surface.md 6.1, 6.2). Opened in a
+  new tab from the editor's Preview (the draft) or a history row's Preview (?rev=N). The bar says
+  what is shown; the frame is a sandboxed proof of the public URL, bordered dashed in ochre like
+  every "not yet live" mark in the admin. The page is served HTML, not the SPA: its CSS is
+  crates/ferropress-http/src/admin/themes/preview_page/style.rs, and the rules here are the
+  same (change both together). Light and dark follow prefers-color-scheme.
+  States: ?state=revision shows revision 32; ?state=gone shows the frame after a publish.
+-->
+<style>
+:root {
+  --paper: #EEEFEA; --paper-sink: #E5E6E0; --ink: #17191C; --ink-2: #383B40; --steel: #6B6F76;
+  --rule-strong: #C6C7C0; --minium: #C23A18; --minium-hi: #D6431E; --minium-deep: #9A2E11;
+  --ochre: #8A6412; --proof: #B8892A; --green: #2E6A4E;
+  --chrome: #17191C; --chrome-2: #111316; --chrome-text: #E7E8E2; --chrome-dim: #A9ADB2;
+  --chrome-field: #24272B; --chrome-rule: #3A3D42; --on-accent: #FCF6F2;
+  --ff-display: "Zilla Slab", "Roboto Slab", Rockwell, Georgia, serif;
+  --ff-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ff-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #17191C; --paper-sink: #111316; --ink: #EEEFEA; --ink-2: #C9CCD0; --steel: #8E939A;
+    --rule-strong: #3A3F45; --minium: #D9502A; --minium-hi: #E66540; --minium-deep: #F08A68;
+    --ochre: #D4A84E; --proof: #D4A84E; --green: #6BB592;
+    --chrome: #0D0E10; --chrome-2: #08090A; --chrome-field: #1B1D21; --chrome-rule: #33363B;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; display: flex; flex-direction: column; background: var(--paper); color: var(--ink-2);
+  font: 15px/1.5 var(--ff-ui); -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; }
+.pv-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem;
+  padding: .55rem 1.25rem; background: var(--chrome-2); color: var(--chrome-text);
+  border-bottom: 1px solid #000;
+}
+.pv-what { display: flex; align-items: baseline; gap: .6rem; min-width: 0; }
+.stamp {
+  display: inline-block; padding: .05rem .4rem; border: 1px dashed var(--proof); border-radius: 3px;
+  font-size: .72rem; font-weight: 600; letter-spacing: .06em; color: var(--proof);
+}
+.pv-theme { font-family: var(--ff-display); font-weight: 700; font-size: 1.15rem; color: #F3F4EE; }
+.pv-state { font-family: var(--ff-display); font-weight: 500; font-size: 1.15rem; color: var(--chrome-dim); }
+.pv-state b { font-weight: 700; color: #F3F4EE; font-variant-numeric: lining-nums tabular-nums; }
+.pv-addr { display: flex; flex: 1 1 22rem; max-width: 36rem; }
+.pv-addr label {
+  display: flex; flex: 1; align-items: center; min-width: 0;
+  background: var(--chrome-field); border: 1px solid var(--chrome-rule); border-right: 0;
+  border-radius: 3px 0 0 3px; padding-left: .6rem;
+}
+.pv-addr label:focus-within { outline: 2px solid var(--minium); outline-offset: 1px; }
+.pv-origin { font: .85rem var(--ff-mono); color: var(--chrome-dim); white-space: nowrap; }
+.pv-addr input {
+  flex: 1; min-width: 0; padding: .4rem .5rem .4rem .1rem; border: 0; background: transparent;
+  color: var(--chrome-text); font: .85rem var(--ff-mono); outline: none;
+}
+.btn {
+  display: inline-flex; align-items: center; padding: .4rem .85rem; border: 1px solid transparent;
+  border-radius: 3px; font: 600 .85rem var(--ff-ui); cursor: pointer; text-decoration: none;
+}
+.btn--primary { background: var(--minium); color: var(--on-accent); }
+.btn--primary:hover { background: var(--minium-hi); }
+.pv-addr .btn { border-radius: 0 3px 3px 0; }
+.btn--ghost { color: var(--chrome-text); border-color: var(--chrome-rule); }
+.btn--ghost:hover { background: var(--chrome-field); }
+.pv-note { flex: 1 1 16rem; margin: 0; font-size: .8rem; color: var(--chrome-dim); }
+.pv-proof { flex: 1; display: flex; padding: .6rem; min-height: 0; }
+.pv-proof iframe {
+  flex: 1; width: 100%; min-height: 24rem; border: 1px dashed var(--proof); border-radius: 3px;
+  background: #fff;
+}
+.pv-msg { max-width: 36rem; margin: 3rem auto; padding: 0 1.25rem; }
+.pv-msg h1 { margin: 0 0 .6rem; font: 700 1.6rem/1.2 var(--ff-display); color: var(--ink); }
+.pv-msg a { color: var(--minium-deep); }
+@media (max-width: 40rem) {
+  .pv-bar { padding: .55rem .75rem; }
+  .pv-proof { padding: .35rem; }
+}
+</style>
+</head>
+<body>
+<header class="pv-bar">
+  <div class="pv-what">
+    <span class="stamp">Preview</span>
+    <span class="pv-theme">Big and Bold</span>
+    <span class="pv-state" data-draft>draft</span>
+    <span class="pv-state" data-rev hidden>revision <b>32</b></span>
+  </div>
+  <form class="pv-addr" method="get" action="#" role="search" aria-label="Preview another page">
+    <label><span class="pv-origin" aria-hidden="true">/</span>
+      <input name="path" value="hello-world" placeholder="front page" aria-label="Path on this site" autocomplete="off" spellcheck="false">
+    </label>
+    <button class="btn btn--primary" type="submit">Show</button>
+  </form>
+  <p class="pv-note">Search and comments are not live in preview, and links lead to the public site. The preview lasts 15 minutes; reload this page for a fresh one.</p>
+  <a class="btn btn--ghost" href="editor.html" data-draft>Back to the editor</a>
+  <a class="btn btn--ghost" href="history.html" data-rev hidden>Back to history</a>
+</header>
+<main class="pv-proof">
+  <iframe title="Preview of /hello-world with Big and Bold, draft" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" srcdoc="&lt;!doctype html&gt;&lt;html&gt;&lt;head&gt;&lt;style&gt;body{margin:0;font:17px/1.6 Georgia,serif;color:#222;background:#fbfaf7}header{padding:1.2rem 2rem;border-bottom:4px solid #222;display:flex;gap:.6rem;align-items:center;font:700 1.3rem system-ui}main{max-width:40rem;margin:2rem auto;padding:0 1rem}h1{font-size:2.2rem;line-height:1.1;margin:.2rem 0}small{color:#777}&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&lt;header&gt;&amp;#9679; Big and Bold&lt;/header&gt;&lt;main&gt;&lt;small&gt;4 December&lt;/small&gt;&lt;h1&gt;Hello, world&lt;/h1&gt;&lt;p&gt;The draft&#x27;s templates and stylesheet, rendered on the site&#x27;s real posts and pages.&lt;/p&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;"></iframe>
+</main>
+<script>
+const state = new URLSearchParams(location.search).get('state');
+if (state === 'revision') {
+  document.querySelectorAll('[data-draft]').forEach(e => e.hidden = true);
+  document.querySelectorAll('[data-rev]').forEach(e => e.hidden = false);
+}
+if (state === 'gone') {
+  document.querySelector('iframe').srcdoc = '<!doctype html><body style="font:15px/1.5 system-ui;max-width:36rem;margin:3rem auto;padding:0 1.25rem"><h1 style="font:700 1.6rem Georgia,serif">This preview has ended</h1><p>Theme big-and-bold has no draft now: it was published or discarded. Open the preview again from the editor to see what is live.</p></body>';
+}
+</script>
+</body>
+</html>

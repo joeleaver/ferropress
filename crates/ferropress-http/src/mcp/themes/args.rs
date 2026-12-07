@@ -45,6 +45,20 @@ pub(super) struct ReadFile {
     pub from: Option<String>,
 }
 
+/// `preview_theme` arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Preview {
+    /// The theme's id, as list_themes gives it.
+    pub theme: String,
+    /// The public URL path to render, e.g. "/" (the front page) or "/hello-world".
+    pub path: String,
+    /// What to render it with: "draft" (the default), "live", or a revision number ("3"
+    /// or "r3").
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
 /// `write_theme_files` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

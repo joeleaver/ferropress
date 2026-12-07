@@ -162,6 +162,17 @@ pub struct Validation {
     pub pages_rendered: Vec<String>,
 }
 
+/// One previewed page (`preview_theme`): the status a visitor would get (200, 404 with the
+/// theme's not-found page, or 500), the document when one rendered (`None` on a 500), and
+/// the problems found on it: a render failure at its file and line, an output warning, the
+/// tree's stylesheet warnings, or the load error of a tree that does not load.
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewDto {
+    pub status: u16,
+    pub html: Option<String>,
+    pub problems: Vec<Issue>,
+}
+
 /// One revision (`Rev`).
 #[derive(Debug, Clone, Serialize)]
 pub struct Rev {

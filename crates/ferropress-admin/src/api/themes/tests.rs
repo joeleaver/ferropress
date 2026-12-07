@@ -20,6 +20,18 @@ fn a_theme_id_and_file_path_stay_inside_their_segments() {
 }
 
 #[test]
+fn the_preview_page_names_the_draft_or_a_revision() {
+    assert_eq!(
+        preview_page_path("big bold", None),
+        "/admin/theme-preview/big%20bold"
+    );
+    assert_eq!(
+        preview_page_path("minimal", Some(4)),
+        "/admin/theme-preview/minimal?rev=4"
+    );
+}
+
+#[test]
 fn states_spell_as_the_routes_take_them() {
     assert_eq!(At::Base.query(), "base");
     assert_eq!(At::Live.query(), "live");
