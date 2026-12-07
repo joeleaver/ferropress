@@ -4,6 +4,9 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+use parking_lot::RwLock;
 
 use super::StoredThemes;
 use super::boot::FolderScan;
@@ -93,6 +96,28 @@ impl LocalThemes {
             LocalFolder::Loaded { base_hash, .. } => Some(base_hash),
             LocalFolder::Failed { .. } => None,
         }
+    }
+}
+
+/// The [`LocalThemes`] of this instance's latest folder scan, shared between the base check,
+/// which scans the themes dir at boot and after each theme-development reload and
+/// [`replace`](Self::replace)s it, and every status reader, which takes the
+/// [`current`](Self::current) scan instead of scanning the folders again. Clones share one
+/// value. Empty until the first scan.
+#[derive(Debug, Clone, Default)]
+pub struct LocalThemesHandle {
+    current: Arc<RwLock<Arc<LocalThemes>>>,
+}
+
+impl LocalThemesHandle {
+    /// The latest scan's folders.
+    pub fn current(&self) -> Arc<LocalThemes> {
+        Arc::clone(&self.current.read())
+    }
+
+    /// Keep `local`, a new scan's folders, in place of the last.
+    pub fn replace(&self, local: LocalThemes) {
+        *self.current.write() = Arc::new(local);
     }
 }
 

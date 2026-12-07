@@ -17,6 +17,7 @@ mod lineage;
 mod publish;
 mod race;
 mod rebasing;
+mod resolutions;
 mod revert;
 mod units;
 
@@ -73,6 +74,9 @@ scenarios!(
     rebasing::a_hold_the_gate_alone_caused_publishes_once_the_gate_passes,
     rebasing::an_unresolved_conflict_stands_when_its_files_go_live,
     rebasing::a_conflict_whose_files_go_back_keeps_the_drafts_edit,
+    resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
+    resolutions::a_choice_lasts_while_the_file_holds_it,
+    resolutions::writing_a_chosen_file_ends_the_choice,
     lineage::a_lineage_starts_at_r1_with_every_file_added,
     lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
     lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,

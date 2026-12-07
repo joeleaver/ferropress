@@ -72,6 +72,9 @@ type ThemeRevision {            # immutable once written
     deploy: Json                # source deploy: { base_hash, first_boot_at, merged: bool }; else null
     forked_from_theme: String @indexed   # r1 of a fork: the source theme id; else ""
     forked_from: Json           # r1 of a fork: { theme_id, number, tree_hash, ferropress_version }
+    resolutions: Json           # the conflict resolutions in force: [{ path, choice: keep_ours |
+                                # take_theirs, base, sha256 }], each kept while the tree still
+                                # holds the version chosen (section 3.4, step 3); else null
 }
 
 type ThemeState {               # one per file theme (from its first boot) or store-owned theme
@@ -102,6 +105,8 @@ type ThemeDraft {               # at most one per theme (section 4.1); the first
     revert: Json                # null, or { to, mode } when the draft holds a revert to resolve
     tree: Json
     conflicts: Json             # paths still to resolve, each with base, ours and theirs
+    resolutions: Json           # the conflicts resolved here, as on ThemeRevision; publish
+                                # records the ones the tree still holds
 }
 
 type ThemeBase {                # a file base this site has seen

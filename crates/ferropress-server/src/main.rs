@@ -338,7 +338,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         plugins: plugins.clone(),
         themes_dir: cfg.themes_dir.clone(),
         built_at: cfg.themes_built_at,
+        local: app_state.local_themes.clone(),
     };
+    // A theme whose check failed was logged and keeps its live revision: boot goes on.
     base_check.run(app_state.chrome()).await?;
     if cfg.theme_dev {
         theme_bases::watch_reloads(base_check, app_state.clone(), themes_reloaded);

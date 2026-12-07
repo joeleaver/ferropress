@@ -348,6 +348,7 @@ type ThemeRevision {
     deploy: Json
     forked_from_theme: String @indexed
     forked_from: Json
+    resolutions: Json
 
     author: User @on_delete(remove)
 }
@@ -377,6 +378,7 @@ type ThemeDraft {
     revert: Json
     tree: Json
     conflicts: Json
+    resolutions: Json
 }
 
 type ThemeBase {

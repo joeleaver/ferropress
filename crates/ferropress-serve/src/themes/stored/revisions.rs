@@ -18,6 +18,7 @@ use super::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, Origin, REVISION_TYPE, RevertMode, Revision, STATE_TYPE, Source,
     ThemeBase, ThemeState, opt_json, opt_time, s,
 };
+use super::resolutions::{ConflictResolution, in_force};
 use super::tree::{Changes, Tree};
 use super::{StoredThemes, now_ms};
 use crate::themes::files::ThemeFiles;
@@ -131,6 +132,7 @@ impl RevisionMeta {
             deploy: self.deploy,
             forked_from_theme: self.forked_from_theme,
             forked_from: self.forked_from,
+            resolutions: Vec::new(),
         }
     }
 }
@@ -301,13 +303,16 @@ impl StoredThemes {
         let parent = self.revision(&state.theme_id, state.live).await?;
         let number = state.head + 1;
         let meta = &meta;
-        let revision = meta.clone().into_revision(
+        let mut revision = meta.clone().into_revision(
             &state.theme_id,
             number,
             state.live,
             tree.clone(),
             tree.changes_from(&parent.tree),
         );
+        revision.resolutions = self
+            .resolutions_for(state, &tree, &parent, meta, consume_draft)
+            .await?;
         let deltas = ref_deltas(consume_draft.map(|d| &d.tree), Some(&tree));
         let chosen_base = match &change.newest_base {
             Some(hash) => match self.base(hash).await? {
@@ -399,6 +404,35 @@ impl StoredThemes {
         .await?;
         write_missing(self.blobs.as_ref(), &revision.tree.blobs(), bytes).await?;
         Ok(revision)
+    }
+}
+
+impl StoredThemes {
+    /// The conflict resolutions in force in a new revision of `tree` (`super::resolutions`):
+    /// those of the revision it replaces (`parent`), of the revision a revert goes back to,
+    /// and of the draft it publishes, later ones winning, each kept only while `tree` still
+    /// holds the version chosen.
+    async fn resolutions_for(
+        &self,
+        state: &ThemeState,
+        tree: &Tree,
+        parent: &Revision,
+        meta: &RevisionMeta,
+        draft: Option<&Draft>,
+    ) -> Result<Vec<ConflictResolution>> {
+        let reverted_to = match meta.reverted_to {
+            0 => None,
+            n => Some(self.revision(&state.theme_id, n).await?),
+        };
+        let none: &[ConflictResolution] = &[];
+        Ok(in_force(
+            tree,
+            &[
+                &parent.resolutions,
+                reverted_to.as_ref().map_or(none, |r| &r.resolutions),
+                draft.map_or(none, |d| &d.resolutions),
+            ],
+        ))
     }
 }
 

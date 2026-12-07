@@ -228,6 +228,7 @@ impl StoredThemes {
             revert: None,
             tree: live.tree,
             conflicts: None,
+            resolutions: Vec::new(),
         })
     }
 
