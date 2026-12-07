@@ -79,7 +79,7 @@ fn side_facts(side: &Side) -> String {
     match side {
         Side::Absent => "No file".to_owned(),
         Side::Text(text) => format!("{} \u{00B7} text", size_text(text.len() as u64)),
-        Side::Binary { size, sha256 } => match short_sha(sha256) {
+        Side::Binary { size, sha256, .. } => match short_sha(sha256) {
             Some(sha) => format!("{} \u{00B7} {sha}", size_text(*size)),
             None => size_text(*size),
         },

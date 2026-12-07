@@ -54,7 +54,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Read one file of a theme as of `from` (default \"live\"; or \"draft\", \"base\", a revision number for the file as it was then). Answers `path`, `sha256`, `size`, `encoding` (\"utf8\": `content` is the text; \"base64\": anything else) and `content`.",
+        description = "Read one file of a theme as of `from` (default \"live\"; or \"draft\", \"base\", a revision number for the file as it was then). Answers `path`, `sha256`, `size`, `encoding` (\"utf8\": `content` is the text; \"base64\": an image or a font, or any file that isn't UTF-8) and `content`.",
         annotations(read_only_hint = true)
     )]
     async fn read_theme_file(
@@ -67,7 +67,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Write and delete files in a theme's draft (the public site doesn't change until publish_theme). Pass the draft's current `draft_version` (0 starts a draft from live); a stale one is a conflict: read list_themes again. Each file is `{path, content}`, `{path, content_base64}` or `{path, delete: true}`; writing a conflicted path resolves it. Answers the new `draft_version` and a `quick_check` ({errors, warnings}: does the draft load, its templates compile, its sample pages render). The full gate runs on validate_theme and publish_theme."
+        description = "Write and delete files in a theme's draft (the public site doesn't change until publish_theme). Pass the draft's current `draft_version` (0 starts a draft from live); a stale one is a conflict: read list_themes again. Each file is `{path, content}` (text), `{path, content_base64}` (how an image or a font is written: png jpg jpeg gif webp avif ico woff woff2 ttf otf under `assets/`, up to 16 MiB each, its bytes the format its extension names) or `{path, delete: true}`; writing a conflicted path resolves it. One call's request may be at most 32 MiB, so send large images and fonts in separate calls. Answers the new `draft_version` and a `quick_check` ({errors, warnings}: does the draft load, its templates compile, its sample pages render). The full gate runs on validate_theme and publish_theme."
     )]
     async fn write_theme_files(
         &self,

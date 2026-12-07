@@ -107,21 +107,19 @@ fn preview(patch: &str) -> String {
         .join("\n")
 }
 
-/// The note under the download button: the patch's size, and what it leaves
-/// out.
+/// The note under the download button: the patch's size, and how many of its
+/// files are images or fonts (carried as git binary patches, which `git apply`
+/// writes like the rest).
 fn size_note(patch: Option<&str>, binaries: usize) -> String {
     let size = patch.map_or_else(
         || "Reading the patch\u{2026}".to_owned(),
         |p| size_text(p.len() as u64),
     );
-    let binary = match binaries {
-        0 => "text files only.".to_owned(),
-        n => format!(
-            "{} not text: listed in it, not included. The CLI below writes those too.",
-            count_files(n)
-        ),
-    };
-    format!("{size} \u{00B7} {binary}")
+    match binaries {
+        0 => size,
+        1 => format!("{size} \u{00B7} includes 1 binary file, which git apply writes too."),
+        n => format!("{size} \u{00B7} includes {n} binary files, which git apply writes too."),
+    }
 }
 
 /// The screen.
@@ -226,7 +224,7 @@ fn export_body(state: ExportState) -> NodeHandle {
                 div { class: "fileline",
                     {change_letter(__scope, f.status.clone())}
                     {f.path.clone()}
-                    {delta(__scope, f.patch.clone())}
+                    {delta(__scope, f.patch.clone(), f.binary.clone())}
                 }
             }
         })
@@ -309,14 +307,15 @@ mod tests {
     }
 
     #[test]
-    fn the_size_note_says_what_the_patch_leaves_out() {
-        assert_eq!(
-            size_note(Some(&"x".repeat(4200)), 0),
-            "4.1 KB \u{00B7} text files only."
-        );
+    fn the_size_note_says_how_many_files_are_binary_patches() {
+        assert_eq!(size_note(Some(&"x".repeat(4200)), 0), "4.1 KB");
         assert_eq!(
             size_note(None, 1),
-            "Reading the patch\u{2026} \u{00B7} 1 file not text: listed in it, not included. The CLI below writes those too."
+            "Reading the patch\u{2026} \u{00B7} includes 1 binary file, which git apply writes too."
+        );
+        assert_eq!(
+            size_note(Some("x"), 2),
+            "1 B \u{00B7} includes 2 binary files, which git apply writes too."
         );
     }
 }

@@ -19,6 +19,19 @@ pub(crate) fn size_text(bytes: u64) -> String {
     }
 }
 
+/// A binary file's change in a file list's delta column: "binary, 184.0 KB →
+/// 96.0 KB", "binary, new 96.0 KB", "binary, was 184.0 KB".
+pub(crate) fn binary_sizes(binary: Option<&BinaryDiff>) -> String {
+    match binary.map(|b| (b.old_size, b.new_size)) {
+        Some((Some(old), Some(new))) => {
+            format!("binary, {} \u{2192} {}", size_text(old), size_text(new))
+        }
+        Some((None, Some(new))) => format!("binary, new {}", size_text(new)),
+        Some((Some(old), None)) => format!("binary, was {}", size_text(old)),
+        Some((None, None)) | None => "binary".to_owned(),
+    }
+}
+
 /// A hash as the screens write it: "sha256:3f9a0c…e41b" (`None` for one too
 /// short to shorten).
 pub(crate) fn short_sha(sha: &str) -> Option<String> {
@@ -148,6 +161,28 @@ pub(crate) fn side_by_side_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_binary_change_in_a_file_list_reads_as_its_sizes() {
+        let sizes = |old, new| BinaryDiff {
+            old_size: old,
+            new_size: new,
+            ..BinaryDiff::default()
+        };
+        assert_eq!(
+            binary_sizes(Some(&sizes(Some(188_416), Some(98_304)))),
+            "binary, 184.0 KB \u{2192} 96.0 KB"
+        );
+        assert_eq!(
+            binary_sizes(Some(&sizes(None, Some(10)))),
+            "binary, new 10 B"
+        );
+        assert_eq!(
+            binary_sizes(Some(&sizes(Some(10), None))),
+            "binary, was 10 B"
+        );
+        assert_eq!(binary_sizes(None), "binary");
+    }
 
     #[test]
     fn sizes_and_binary_notes_read_as_the_mockup_writes_them() {

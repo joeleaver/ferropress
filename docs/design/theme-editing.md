@@ -538,6 +538,7 @@ store error). For a theme with stored revisions:
 | Text files | UTF-8; templates and `theme.toml` at most 1 MiB each | Generous for templates; refuses accidents |
 | Asset size | 16 MiB a file, 64 MiB and 4096 files a theme | The existing loader limits, unchanged |
 | Asset types (stored files) | `css js mjs map json txt svg png jpg jpeg gif webp avif ico woff woff2 ttf otf` | An `.html` or `.xml` asset would be a page on the site's own origin; no theme needs one (Q6) |
+| Binary contents (stored files) | an image or a font starts with its format's signature (PNG, JPEG, GIF, WebP, AVIF's `ftyp` brand, ICO, WOFF, WOFF2, sfnt for `ttf`/`otf`); checked on write | A file named `.png` that is something else would be served as an image and silently not work |
 | One write call | at most 200 files, and the transport's own request cap (admin: the media upload limit; MCP: its request limit) | Bounded work per request |
 | Drafts | one per theme | Section 4.1 |
 

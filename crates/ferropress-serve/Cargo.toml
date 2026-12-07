@@ -62,6 +62,10 @@ percent-encoding = { workspace = true }
 sha2 = { workspace = true }
 # The unified diff of a text file between two theme trees (`themes::stored::diff`).
 similar = { workspace = true }
+# An image or font in the export patch is a git binary patch: git blob ids (SHA-1) and
+# zlib-deflated literal hunks (`themes::stored::binary_patch`).
+sha1 = { workspace = true }
+flate2 = { workspace = true }
 # The stored-theme service's `ValidationGate` seam is an async trait object.
 async-trait = { workspace = true }
 

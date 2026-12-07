@@ -93,12 +93,13 @@ fn the_export_name_matches_the_routes_attachment_name() {
 }
 
 #[test]
-fn draft_writes_send_content_or_delete_never_both() {
+fn draft_writes_send_text_bytes_or_delete_never_two() {
     let body = WriteFiles {
         draft_version: 0,
         files: vec![
             FileWrite::text("base.html", "<p>"),
             FileWrite::delete("old.html"),
+            FileWrite::base64("assets/img/a.png", "iVBORw=="),
         ],
     };
     assert_eq!(
@@ -107,9 +108,29 @@ fn draft_writes_send_content_or_delete_never_both() {
             "draft_version": 0,
             "files": [
                 {"path": "base.html", "content": "<p>"},
-                {"path": "old.html", "delete": true}
+                {"path": "old.html", "delete": true},
+                {"path": "assets/img/a.png", "content_base64": "iVBORw=="}
             ]
         })
+    );
+}
+
+#[test]
+fn a_file_read_writes_back_as_it_was_read() {
+    let read = |encoding: &str, content: &str| FileContent {
+        path: "x".into(),
+        sha256: String::new(),
+        size: 0,
+        encoding: encoding.into(),
+        content: content.into(),
+    };
+    assert_eq!(
+        read("utf8", "<p>").write_back("base.html"),
+        FileWrite::text("base.html", "<p>")
+    );
+    assert_eq!(
+        read("base64", "iVBORw==").write_back("assets/img/a.png"),
+        FileWrite::base64("assets/img/a.png", "iVBORw==")
     );
 }
 

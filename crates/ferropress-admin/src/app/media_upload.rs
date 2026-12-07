@@ -4,7 +4,9 @@
 //! The media screen's "Upload images", the picker's Upload tab and the editor's
 //! paste/drop path all end in [`upload`], so there is one way an image enters the
 //! library. The server sniffs the bytes for the image type, so a file's own media
-//! type (which a drop may not carry) does not matter here.
+//! type (which a drop may not carry) does not matter here. The theme editor's
+//! image and font upload uses the same picker ([`open_file_picker`]) and
+//! [`file_bytes`].
 
 use rinch::prelude::*;
 
@@ -85,13 +87,25 @@ pub(super) fn blob_of(bytes: &[u8], mime: &str) -> Option<web_sys::Blob> {
 }
 
 /// Open the OS image picker and hand the chosen files to `on_pick` (one file unless
-/// `multiple`).
+/// `multiple`). Call it from a click handler ([`open_file_picker`]).
+pub(super) fn open_image_picker(multiple: bool, on_pick: impl FnOnce(Vec<ImageFile>) + 'static) {
+    open_file_picker("image/*", multiple, move |files| {
+        on_pick(files.into_iter().map(ImageFile::Picked).collect());
+    });
+}
+
+/// Open the OS file picker offering `accept` (an `<input accept>` list) and hand
+/// the chosen files to `on_pick` (one file unless `multiple`).
 ///
 /// The `<input type=file>` is created and `.click()`ed SYNCHRONOUSLY, so call this
 /// from a trusted click handler: a browser opens a file dialog only within a user
 /// gesture. The change handler is a one-shot `Closure::once_into_js`, freed when it
 /// runs; a dialog the user cancels never fires it.
-pub(super) fn open_image_picker(multiple: bool, on_pick: impl FnOnce(Vec<ImageFile>) + 'static) {
+pub(super) fn open_file_picker(
+    accept: &str,
+    multiple: bool,
+    on_pick: impl FnOnce(Vec<web_sys::File>) + 'static,
+) {
     use wasm_bindgen::JsCast;
 
     let Some(document) = web_sys::window().and_then(|w| w.document()) else {
@@ -106,22 +120,27 @@ pub(super) fn open_image_picker(multiple: bool, on_pick: impl FnOnce(Vec<ImageFi
     };
     input.set_type("file");
     input.set_multiple(multiple);
-    let _ = input.set_attribute("accept", "image/*");
+    let _ = input.set_attribute("accept", accept);
     let picker = input.clone();
     let on_change = wasm_bindgen::closure::Closure::once_into_js(move || {
         let Some(list) = picker.files() else {
             return;
         };
-        let files: Vec<ImageFile> = (0..list.length())
-            .filter_map(|i| list.get(i))
-            .map(ImageFile::Picked)
-            .collect();
+        let files: Vec<web_sys::File> = (0..list.length()).filter_map(|i| list.get(i)).collect();
         if !files.is_empty() {
             on_pick(files);
         }
     });
     input.set_onchange(Some(on_change.unchecked_ref()));
     input.click();
+}
+
+/// The bytes of a picked `file`.
+pub(super) async fn file_bytes(file: &web_sys::File) -> Result<Vec<u8>, String> {
+    let buffer = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
+        .await
+        .map_err(|_| format!("Your browser couldn\u{2019}t read {}.", file.name()))?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
 /// A byte count the way a person reads it: "812 B", "41 KB", "1.2 MB".

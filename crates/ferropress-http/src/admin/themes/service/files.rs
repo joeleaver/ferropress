@@ -4,6 +4,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
+use ferropress_serve::themes::gate::is_binary_asset;
 use ferropress_serve::themes::stored::{At, FileAt, Side, Tree};
 
 use super::super::wire::{FileContent, FileEntry, FileList};
@@ -99,8 +100,8 @@ fn kind_of(path: &str) -> &'static str {
     }
 }
 
-/// One file of theme `theme_id` as of `from` (default `live`; `read_theme_file`): UTF-8
-/// text as is, anything else base64.
+/// One file of theme `theme_id` as of `from` (default `live`; `read_theme_file`): a text
+/// file as is (`utf8`), an image or a font, or any bytes that are not UTF-8, as `base64`.
 pub async fn read_file(
     state: &AppState,
     who: &AuthedUser,
@@ -119,18 +120,28 @@ pub async fn read_file(
     Ok(content_of(file))
 }
 
-/// A stored file as the wire carries it: UTF-8 text as is, anything else base64.
+/// A stored file as the wire carries it: UTF-8 text as is; an image, a font or
+/// bytes that are not UTF-8 as base64 (see [`encode`]).
 pub(super) fn content_of(file: FileAt) -> FileContent {
-    let (encoding, content) = match String::from_utf8(file.bytes) {
-        Ok(text) => ("utf8", text),
-        Err(e) => ("base64", STANDARD.encode(e.into_bytes())),
-    };
+    let (encoding, content) = encode(&file.path, file.bytes);
     FileContent {
         path: file.path,
         sha256: file.sha256,
         size: file.size,
         encoding,
         content,
+    }
+}
+
+/// A file's bytes as JSON carries them: `("utf8", text)` for a text file, `("base64", …)`
+/// for an image or a font (whatever its bytes) and for bytes that are not UTF-8.
+fn encode(path: &str, bytes: Vec<u8>) -> (&'static str, String) {
+    if is_binary_asset(path) {
+        return ("base64", STANDARD.encode(bytes));
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => ("utf8", text),
+        Err(e) => ("base64", STANDARD.encode(e.into_bytes())),
     }
 }
 
@@ -175,6 +186,24 @@ mod tests {
                 ("home.html".to_owned(), "template", "conflict"),
                 ("theme.toml".to_owned(), "manifest", "unchanged"),
             ]
+        );
+    }
+
+    #[test]
+    fn images_and_fonts_are_base64_and_text_is_utf8() {
+        assert_eq!(
+            encode("assets/css/a.css", b"a{}".to_vec()),
+            ("utf8", "a{}".to_owned())
+        );
+        assert_eq!(
+            encode("assets/img/dot.gif", b"GIF89a".to_vec()),
+            ("base64", "R0lGODlh".to_owned()),
+            "an image is base64 even when its bytes happen to be UTF-8"
+        );
+        assert_eq!(encode("assets/fonts/a.WOFF2", b"wOF2".to_vec()).0, "base64");
+        assert_eq!(
+            encode("assets/x.txt", vec![0xff]),
+            ("base64", "/w==".to_owned())
         );
     }
 }

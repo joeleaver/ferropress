@@ -1,11 +1,13 @@
 //! The files as of one revision, read-only: its tree beside a read-only
 //! `CodeEditor`. "Copy to draft" puts the open file's content at that revision
-//! into the draft (starting one if there is none).
+//! (an image's or a font's bytes too) into the draft, starting one if there is
+//! none.
 
 use rinch::prelude::*;
 use rinch_code_editor::{CodeEditor, EditorDocument, EditorHandle};
 use wasm_bindgen_futures::spawn_local;
 
+use super::super::diff_view::size_text;
 use super::super::files::language_for;
 use super::super::timeline;
 use super::HistoryState;
@@ -24,6 +26,9 @@ pub(in super::super) struct Viewer {
     text: Option<String>,
     /// Why the open file shows no text (not text, or it didn't load).
     note: Option<String>,
+    /// The write that puts the open file, as of the revision, into the draft
+    /// (an image or a font as base64), once read.
+    copy: Option<FileWrite>,
 }
 
 impl HistoryState {
@@ -53,6 +58,7 @@ impl HistoryState {
                         path: None,
                         text: None,
                         note: None,
+                        copy: None,
                     }));
                     if let Some(first) = first {
                         self.view_file(first);
@@ -77,6 +83,7 @@ impl HistoryState {
                 v.path = Some(path.clone());
                 v.text = None;
                 v.note = None;
+                v.copy = None;
             }
         });
         let id = self.id();
@@ -91,17 +98,25 @@ impl HistoryState {
             {
                 return;
             }
-            let (text, note) = match result {
-                Ok(file) if file.is_text() => (Some(file.content), None),
+            let (text, note, copy) = match result {
+                Ok(file) if file.is_text() => {
+                    let copy = FileWrite::text(path.clone(), file.content.clone());
+                    (Some(file.content), None, Some(copy))
+                }
                 Ok(file) => (
                     None,
                     Some(format!(
-                        "{path} isn\u{2019}t a text file ({} bytes).",
-                        file.size
+                        "{path} isn\u{2019}t a text file ({}). Copy to draft puts it in the draft as it was.",
+                        size_text(file.size)
                     )),
+                    Some(file.write_back(path.clone())),
                 ),
                 Err(e) => match self.ctx.failed(&e) {
-                    Some(message) => (None, Some(format!("{path} didn\u{2019}t open: {message}"))),
+                    Some(message) => (
+                        None,
+                        Some(format!("{path} didn\u{2019}t open: {message}")),
+                        None,
+                    ),
                     None => return,
                 },
             };
@@ -114,6 +129,7 @@ impl HistoryState {
                 if let Some(v) = v {
                     v.text = text;
                     v.note = note;
+                    v.copy = copy;
                 }
             });
         });
@@ -121,9 +137,9 @@ impl HistoryState {
 
     /// Put the open file's content at the viewed revision into the draft.
     fn copy_to_draft(self) {
-        let Some((n, path, text)) = self.viewer.with(|v| {
+        let Some((n, path, write)) = self.viewer.with(|v| {
             let v = v.as_ref()?;
-            Some((v.rev.number, v.path.clone()?, v.text.clone()?))
+            Some((v.rev.number, v.path.clone()?, v.copy.clone()?))
         }) else {
             return;
         };
@@ -141,7 +157,7 @@ impl HistoryState {
             };
             let body = WriteFiles {
                 draft_version: summary.draft.as_ref().map_or(0, |d| d.version),
-                files: vec![FileWrite::text(path.clone(), text)],
+                files: vec![write],
             };
             let result = themes_api::write_files(&id, &body).await;
             if !self.ctx.current(generation) {
@@ -194,7 +210,7 @@ pub(super) fn viewer_panel(state: HistoryState) -> NodeHandle {
                         span { class: "ed__spacer" }
                         button { class: "btn btn--ghost btn--sm", r#type: "button",
                             title: "Puts this file\u{2019}s content at this revision into the draft",
-                            disabled: {move || viewer.with(|v| v.as_ref().is_none_or(|v| v.text.is_none()))},
+                            disabled: {move || viewer.with(|v| v.as_ref().is_none_or(|v| v.copy.is_none()))},
                             onclick: move || state.copy_to_draft(),
                             "Copy to draft"
                         }

@@ -250,7 +250,7 @@ async fn edit_validate_publish_then_read_the_history_diff_and_revert() {
     assert_eq!(written["quick_check"]["errors"], json!([]), "{written}");
 
     // The draft's files, each marked against its base; the base64-written one reads back as
-    // text (P1 stores text files only).
+    // text (a stylesheet is text however it arrived).
     let (_, files) = site
         .call("GET", &format!("{t}/files?from=draft"), None)
         .await;

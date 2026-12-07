@@ -95,7 +95,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Compare two states of a theme: `from` and `to` are each \"live\", \"draft\", \"base\" (the file base of the other side) or a revision number. Answers `files`, each changed path with its `status` (\"added\"/\"modified\"/\"deleted\") and a git-style unified `patch`, or for a non-text file `binary` {old_size, new_size, old_sha256, new_sha256}. \"base\" → \"live\" shows the site's live edits to a file theme.",
+        description = "Compare two states of a theme: `from` and `to` are each \"live\", \"draft\", \"base\" (the file base of the other side) or a revision number. Answers `files`, each changed path with its `status` (\"added\"/\"modified\"/\"deleted\") and a git-style unified `patch`, or for a binary file (an image or a font) `binary` {old_size, new_size, old_sha256, new_sha256}. \"base\" → \"live\" shows the site's live edits to a file theme.",
         annotations(read_only_hint = true)
     )]
     async fn diff_theme(
@@ -141,7 +141,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; binary files are named in its header only) and `files` ({path, status, encoding \"utf8\"/\"base64\", content}; a deleted file has no content). Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image or a font is in it as a git binary patch) and `files` ({path, status, encoding \"utf8\" for text or \"base64\" for an image or a font, content}; a deleted file has no content). Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(

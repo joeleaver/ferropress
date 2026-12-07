@@ -12,9 +12,14 @@
 //! to: for a file theme, its recorded base (which is that folder's tree hash, section 2.1);
 //! for a store-owned theme, which has no base, the hash of the empty tree, so the export
 //! applies to an empty or absent folder and brings the whole theme into git.
+//!
+//! **Binary files.** An image or a font (or any file that is not UTF-8 text) is in the patch
+//! as a git binary patch (`binary_patch`), so one `git apply` brings every change home, and
+//! is in [`ThemeExport::files`] with its bytes, which a folder export writes as they are.
 
 use super::StoredThemes;
-use super::diff::{FileDiffBody, FileStatus, file_diff_body};
+use super::binary_patch::binary_patch;
+use super::diff::{FileStatus, as_text, is_binary, unified_patch};
 use super::error::{Result, StoredThemeError};
 use super::read::At;
 use super::tree::Tree;
@@ -26,10 +31,10 @@ pub struct ExportedFile {
     pub status: FileStatus,
     /// The file's bytes in the exported tree; `None` for a deleted file.
     pub content: Option<Vec<u8>>,
-    /// Whether the file is UTF-8 text on every side present, so the patch carries it.
-    /// A binary file is listed in the patch's header but has no hunks: take it from
-    /// [`content`](Self::content) or a folder export.
-    pub in_patch: bool,
+    /// Whether the file is binary (an image or a font, or not UTF-8 text on some side), so
+    /// the patch carries it as a git binary patch rather than text hunks, and a transport
+    /// that sends [`content`](Self::content) as JSON sends it base64.
+    pub binary: bool,
 }
 
 impl ExportedFile {
@@ -57,8 +62,8 @@ pub struct ThemeExport {
     pub base_hash: String,
     /// Every changed path, in path order.
     pub files: Vec<ExportedFile>,
-    /// The git-style patch: a header naming the theme, the tree and the base (and any
-    /// binary file it leaves out), then one `diff --git` section per text file, with paths
+    /// The git-style patch: a header naming the theme, the tree and the base, then one
+    /// `diff --git` section per changed file (text hunks, or a git binary patch), with paths
     /// relative to the theme folder, so `git apply` takes it in the folder and `git apply
     /// --directory=themes/<id>` from the repo root.
     pub patch: String,
@@ -91,19 +96,18 @@ impl StoredThemes {
             };
             let old_bytes = self.bytes_of(&path, old).await?;
             let new_bytes = self.bytes_of(&path, new).await?;
-            let body = file_diff_body(&path, old, new, old_bytes.as_deref(), new_bytes.as_deref());
-            let in_patch = match body {
-                FileDiffBody::Patch(section) => {
-                    sections.push(section);
-                    true
-                }
-                FileDiffBody::Binary { .. } => false,
-            };
+            let (o, n) = (old_bytes.as_deref(), new_bytes.as_deref());
+            let binary = is_binary(&path, o, n);
+            sections.push(if binary {
+                binary_patch(&path, o, n)
+            } else {
+                unified_patch(&path, as_text(o), as_text(n))
+            });
             files.push(ExportedFile {
                 path,
                 status,
                 content: new_bytes,
-                in_patch,
+                binary,
             });
         }
         let mut export = ThemeExport {
@@ -168,13 +172,6 @@ fn header(export: &ThemeExport) -> String {
          base: {}\n",
         export.theme_id, export.tree_hash, export.base_hash
     );
-    let binary: Vec<&ExportedFile> = export.files.iter().filter(|f| !f.in_patch).collect();
-    if !binary.is_empty() {
-        out.push_str("binary files, not in this patch (export them as files):\n");
-        for file in binary {
-            out.push_str(&format!("  {} ({})\n", file.path, file.status.as_str()));
-        }
-    }
     if export.files.is_empty() {
         out.push_str("no changes: the tree equals its base\n");
     }

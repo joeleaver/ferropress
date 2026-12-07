@@ -66,8 +66,6 @@ fn decided_row(state: ConflictsState, c: Conflict) -> NodeHandle {
 fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
     let busy = state.busy;
     let open = c.choice == Choice::Open;
-    // A reopened conflict's side is written back, and a non-text one can't be.
-    let (ours_ok, theirs_ok) = (open || !c.ours.is_binary(), open || !c.theirs.is_binary());
     let (p1, p2) = (c.path.clone(), c.path.clone());
     let (ours_pressed, theirs_pressed) = (
         (c.choice == Choice::Ours).to_string(),
@@ -89,7 +87,7 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
                 div { class: "fitem__acts",
                     div { class: "choice", role: "group", aria-label: format!("Resolve {}", c.path),
                         button { r#type: "button", aria-pressed: ours_pressed,
-                            disabled: {move || busy.get() || !ours_ok},
+                            disabled: {move || busy.get()},
                             onclick: move || {
                                 if open {
                                     state.resolve(p1.clone(), Keep::Ours);
@@ -100,7 +98,7 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
                             "Keep ours"
                         }
                         button { r#type: "button", aria-pressed: theirs_pressed,
-                            disabled: {move || busy.get() || !theirs_ok},
+                            disabled: {move || busy.get()},
                             onclick: move || {
                                 if open {
                                     state.resolve(p2.clone(), Keep::Theirs);
@@ -132,10 +130,9 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
     let ConflictsState { busy, open, .. } = state;
     let Older {
         path,
-        live,
-        older,
         patch,
         choice,
+        ..
     } = o;
     let (take_pressed, keep_pressed) = (
         (choice == OlderChoice::TakeOlder).to_string(),
@@ -143,8 +140,6 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
     );
     let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path.clone());
     let (p5, p6) = (path.clone(), path.clone());
-    let take_ok = choice != OlderChoice::KeepLive || !older.is_binary();
-    let keep_ok = !live.is_binary();
     let what = match choice {
         OlderChoice::KeepLive => "Live\u{2019}s version stays in the draft.",
         _ => "Back to the version an earlier deploy had (the files live sits on changed it).",
@@ -158,12 +153,12 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
                 div { class: "fitem__acts",
                     div { class: "choice", role: "group", aria-label: format!("Check {path}"),
                         button { r#type: "button", aria-pressed: take_pressed,
-                            disabled: {move || busy.get() || !take_ok},
+                            disabled: {move || busy.get()},
                             onclick: move || state.check_older(p1.clone(), OlderChoice::TakeOlder),
                             "Take the older version"
                         }
                         button { r#type: "button", aria-pressed: keep_pressed,
-                            disabled: {move || busy.get() || !keep_ok},
+                            disabled: {move || busy.get()},
                             onclick: move || state.check_older(p2.clone(), OlderChoice::KeepLive),
                             "Keep live"
                         }

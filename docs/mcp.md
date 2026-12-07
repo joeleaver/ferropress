@@ -108,7 +108,7 @@ since you read it.
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
-| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`: edit a theme's templates, stylesheets and scripts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, and export the live edits as a patch for the theme's git repo (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
+| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, and export the live edits as a patch for the theme's git repo (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -153,7 +153,11 @@ with the same capability, as the admin's theme routes.
 **Editing a theme.** `list_themes` shows each theme's kind (the built-in can't be edited), its
 live revision and its draft. Changes go into a draft first: `write_theme_files` takes the draft's
 `draft_version` (0 starts one) and answers the next one with a quick check; a stale version is a
-`conflict`, so two agents (or an agent and a person) can't overwrite each other. `validate_theme`
+`conflict`, so two agents (or an agent and a person) can't overwrite each other. Text goes in
+`content`; an image or a font (`png jpg jpeg gif webp avif ico woff woff2 ttf otf` under
+`assets/`, up to 16 MiB each) goes in `content_base64`, and must be the format its extension
+names. `read_theme_file` answers it with `encoding: "base64"`, and `diff_theme` shows it as its
+old and new size and hash. `validate_theme`
 runs the full gate, `preview_theme` renders one page of the site with the draft, live or a
 revision (`{status, html, problems}`, nothing published or cached; its asset URLs carry a
 15-minute preview token, so they load without a session), and `publish_theme` runs it again and makes the draft the live revision; a
@@ -172,7 +176,9 @@ state, a deploy waiting for its rebase included, it rebases onto the live revisi
 waiting deploy; `onto_live: true` asks for that whatever the state. Its answer's
 `onto_disk_base` says which it did (`null` for the live revision), and the files go live only
 when the draft is published. `export_theme_changes` answers the live edits as a git-style patch, with the
-changed files and the base hash it applies to, so they can be committed to the theme's own repo;
+changed files (images and fonts base64) and the base hash it applies to, so they can be committed
+to the theme's own repo (an image or a font is in the patch as a git binary patch, so one `git
+apply` brings everything);
 the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
 
 **The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in

@@ -1,7 +1,7 @@
 //! The one draft per theme: starting it, versioned writes, limits, and discarding it.
 
 use super::super::Result;
-use super::super::{FileChange, MAX_FILES_PER_WRITE, StoredThemeError};
+use super::super::{At, FileChange, MAX_FILES_PER_WRITE, StoredThemeError, sha256_hex};
 use super::*;
 use crate::themes::gate::MAX_TEXT_FILE_BYTES;
 
@@ -162,12 +162,26 @@ pub(super) async fn writes_past_the_limits_are_refused_and_change_nothing(h: &Ha
             "{path}"
         );
     }
-    let binary = invalid(w(vec![bytes("assets/img/new.png", PNG.to_vec())]).await);
+    // An image or a font must be what its extension says, and within the asset size.
+    let mislabelled = invalid(w(vec![bytes("assets/img/new.png", b"GIF89a....".to_vec())]).await);
+    assert_eq!(mislabelled, Some(Some("assets/img/new.png".into())));
+    let mut huge_png = PNG.to_vec();
+    huge_png.resize(16 * 1024 * 1024 + 1, 0);
     assert_eq!(
-        binary,
-        Some(Some("assets/img/new.png".into())),
-        "binary writes are P2"
+        invalid(w(vec![bytes("assets/img/huge.png", huge_png)]).await),
+        Some(Some("assets/img/huge.png".into()))
     );
+    for path in [
+        "assets/app.exe",
+        "assets/img/photo.bmp",
+        "assets/fonts/a.eot",
+    ] {
+        assert_eq!(
+            invalid(w(vec![bytes(path, PNG.to_vec())]).await),
+            Some(Some(path.into())),
+            "{path} is not a type a stored theme holds"
+        );
+    }
     let not_utf8 = invalid(w(vec![bytes("assets/x.svg", vec![0xff, 0xfe])]).await);
     assert_eq!(not_utf8, Some(Some("assets/x.svg".into())));
     for path in [
@@ -229,7 +243,7 @@ pub(super) async fn a_draft_keeps_binary_files_it_does_not_touch(h: &Harness) {
         .unwrap();
     let r1 = h.themes.revision(THEME, 1).await.unwrap();
     assert_eq!(draft.tree.get(LOGO), r1.tree.get(LOGO));
-    // Deleting a binary file is a text-only operation, so P1 allows it.
+    // Deleting one is a write like any other.
     let deleted = h
         .themes
         .write_files(
@@ -243,6 +257,78 @@ pub(super) async fn a_draft_keeps_binary_files_it_does_not_touch(h: &Harness) {
         .await
         .unwrap();
     assert!(deleted.tree.get(LOGO).is_none());
+}
+
+pub(super) async fn images_and_fonts_are_stored_as_blobs_and_published(h: &Harness) {
+    h.start(THEME).await;
+    // A JPEG whose bytes are valid UTF-8 after its signature, and a font.
+    let photo: Vec<u8> = [0xff, 0xd8, 0xff, 0xe0]
+        .iter()
+        .copied()
+        .chain(*b"JFIF photo")
+        .collect();
+    let font: Vec<u8> = b"wOF2\0\x01"
+        .iter()
+        .copied()
+        .chain((0..=255u8).cycle().take(4096))
+        .collect();
+    let bodies = h.blobs.puts();
+    let changes = [
+        FileChange::Write {
+            path: "assets/img/photo.jpg".to_owned(),
+            content: photo.clone(),
+        },
+        FileChange::Write {
+            path: "assets/img/copy-of-photo.JPEG".to_owned(),
+            content: photo.clone(),
+        },
+        FileChange::Write {
+            path: "assets/fonts/body.woff2".to_owned(),
+            content: font.clone(),
+        },
+    ];
+    let draft = h
+        .themes
+        .write_files(&h.admin, THEME, 0, &changes)
+        .await
+        .expect("images and fonts are written");
+    assert_eq!(h.blobs.puts(), bodies + 2, "one blob per distinct content");
+    assert_eq!(
+        h.refs(&photo).await,
+        Some(1),
+        "the draft names the photo's one blob, at both paths"
+    );
+    let entry = draft.tree.get("assets/fonts/body.woff2").unwrap();
+    assert_eq!(
+        (entry.size, entry.sha256.as_str()),
+        (font.len() as u64, sha256_hex(&font).as_str())
+    );
+
+    let revision = h
+        .themes
+        .publish(
+            &h.admin,
+            THEME,
+            draft.version,
+            "Add a photo and a font",
+            &h.site,
+        )
+        .await
+        .expect("the gate passes images and fonts")
+        .revision;
+    let live = h.themes.files_at(THEME, At::Live).await.unwrap();
+    assert_eq!(live.get("assets/img/photo.jpg"), Some(photo.as_slice()));
+    assert_eq!(live.get("assets/fonts/body.woff2"), Some(font.as_slice()));
+    let read = h
+        .themes
+        .read_file(
+            THEME,
+            At::Revision(revision.number),
+            "assets/fonts/body.woff2",
+        )
+        .await
+        .unwrap();
+    assert_eq!(read.bytes, font, "byte for byte");
 }
 
 pub(super) async fn discarding_a_draft_drops_its_references(h: &Harness) {

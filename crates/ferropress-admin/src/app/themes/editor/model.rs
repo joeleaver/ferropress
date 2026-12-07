@@ -169,18 +169,7 @@ pub(super) fn check_new_path(path: &str, existing: &[FileEntry]) -> Result<Strin
     if path.is_empty() {
         return Err("Type the file\u{2019}s path, such as partials/footer.html.");
     }
-    if path.starts_with('/') || path.contains('\\') {
-        return Err("Use a path inside the theme, with / between folders.");
-    }
-    if path
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return Err("A path can\u{2019}t have empty parts, . or ...");
-    }
-    if path.ends_with('/') {
-        return Err("Add the file\u{2019}s name after the folder.");
-    }
+    check_path_shape(path)?;
     if existing
         .iter()
         .any(|f| f.path == path && f.status != "deleted")
@@ -188,6 +177,24 @@ pub(super) fn check_new_path(path: &str, existing: &[FileEntry]) -> Result<Strin
         return Err("The theme already has a file there.");
     }
     Ok(path.to_owned())
+}
+
+/// Whether `path` (not empty) is shaped like a path inside a theme: relative,
+/// `/` between folders, no empty, `.` or `..` parts, and a file name at the end.
+pub(super) fn check_path_shape(path: &str) -> Result<(), &'static str> {
+    if path.starts_with('/') || path.contains('\\') {
+        return Err("Use a path inside the theme, with / between folders.");
+    }
+    if path.ends_with('/') {
+        return Err("Add the file\u{2019}s name after the folder.");
+    }
+    if path
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err("A path can\u{2019}t have empty parts, . or ...");
+    }
+    Ok(())
 }
 
 /// The bar's "· 3 files changed".
@@ -359,6 +366,10 @@ mod tests {
         ] {
             assert!(check_new_path(bad, &existing).is_err(), "{bad:?}");
         }
+        assert_eq!(
+            check_new_path("dir/", &existing),
+            Err("Add the file\u{2019}s name after the folder.")
+        );
     }
 
     #[test]

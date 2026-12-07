@@ -1,10 +1,12 @@
 //! The editor's dialogs: publish (a message, the files that change against
-//! live, the revision it makes), discard the draft, and add a file.
+//! live, the revision it makes), discard the draft, and add a file. Upload's
+//! is with the rest of images and fonts, in [`super::upload`].
 
 use rinch::prelude::*;
 
 use super::super::files::count_files;
 use super::super::shared::{change_letter, delta, plate};
+use super::upload::upload_dialog;
 use super::{Dialog, EditorState};
 
 /// Whichever dialog is open, over the editor.
@@ -18,6 +20,7 @@ pub(super) fn editor_dialogs(state: EditorState) -> NodeHandle {
                 Dialog::Publish => div { class: "scrim", {publish_dialog(__scope, state)} },
                 Dialog::Discard => div { class: "scrim", {discard_dialog(__scope, state)} },
                 Dialog::NewFile => div { class: "scrim", {new_file_dialog(__scope, state)} },
+                Dialog::Upload => div { class: "scrim", {upload_dialog(__scope, state)} },
             }
         }
     }
@@ -25,7 +28,7 @@ pub(super) fn editor_dialogs(state: EditorState) -> NodeHandle {
 
 /// The refused action's message inside a dialog.
 #[component]
-fn dialog_error(message: Signal<String>) -> NodeHandle {
+pub(super) fn dialog_error(message: Signal<String>) -> NodeHandle {
     rsx! {
         div {
             if !message.get().is_empty() {
@@ -103,7 +106,7 @@ fn publish_dialog(state: EditorState) -> NodeHandle {
                     div { key: file.path.clone(), class: "fileline",
                         {change_letter(__scope, file.status.clone())}
                         span { {file.path.clone()} }
-                        {delta(__scope, file.patch.clone())}
+                        {delta(__scope, file.patch.clone(), file.binary.clone())}
                     }
                 }
                 div { class: "result", style: "margin-top:1rem",

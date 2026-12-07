@@ -8,11 +8,12 @@ use rinch_code_editor::EditorTheme;
 
 use super::super::settings::SettingsScreen;
 use super::super::{AuthCtx, View, confirm, is_admin};
+use super::diff_view::binary_sizes;
 use super::files;
 use super::patch;
 use super::route::ThemeRoute;
 use crate::api::UserDto;
-use crate::api::themes::{self as api, ThemeError, ThemeErrorKind, ThemeSummary};
+use crate::api::themes::{self as api, BinaryDiff, ThemeError, ThemeErrorKind, ThemeSummary};
 
 /// The state every theme screen reads. All signals, so it is `Copy`.
 #[derive(Clone, Copy)]
@@ -251,9 +252,10 @@ pub(super) fn change_letter(status: String) -> NodeHandle {
     rsx! { b { class: class, {letter} } }
 }
 
-/// A patch's `+N −M`, or "binary" for a file with no patch.
+/// A patch's `+N −M`, or for a file with no patch its sizes ("binary,
+/// 184.0 KB → 96.0 KB").
 #[component]
-pub(super) fn delta(patch_text: Option<String>) -> NodeHandle {
+pub(super) fn delta(patch_text: Option<String>, binary: Option<BinaryDiff>) -> NodeHandle {
     match patch_text {
         Some(p) => {
             let (add, del) = patch::delta_text(&p);
@@ -265,7 +267,10 @@ pub(super) fn delta(patch_text: Option<String>) -> NodeHandle {
                 }
             }
         }
-        None => rsx! { span { class: "delta muted", "binary" } },
+        None => {
+            let sizes = binary_sizes(binary.as_ref());
+            rsx! { span { class: "delta muted", {sizes} } }
+        }
     }
 }
 

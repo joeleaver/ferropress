@@ -45,7 +45,10 @@ mod report;
 #[cfg(test)]
 mod tests;
 
-pub use self::limits::{MAX_TEXT_FILE_BYTES, STORED_ASSET_TYPES, check_asset_totals, check_file};
+pub use self::limits::{
+    BINARY_ASSET_TYPES, MAX_TEXT_FILE_BYTES, STORED_ASSET_TYPES, TEXT_ASSET_TYPES, asset_extension,
+    check_asset_totals, check_file, is_binary_asset,
+};
 pub use self::quick::quick_check;
 pub use self::report::{GateReport, Issue, SampledPage, Severity, Step, StepReport, StepStatus};
 

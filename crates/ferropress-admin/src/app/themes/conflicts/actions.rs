@@ -74,9 +74,7 @@ impl ConflictsState {
         } else {
             ours
         };
-        let Some(write) = write_of(&path, &side) else {
-            return;
-        };
+        let write = write_of(&path, &side);
         self.remember(path.clone(), choice);
         self.act(path, move |id, version| write_one(id, version, write));
     }
@@ -108,9 +106,7 @@ impl ConflictsState {
                 return;
             }
         };
-        let Some(write) = write_of(&path, &side) else {
-            return;
-        };
+        let write = write_of(&path, &side);
         self.act(path, move |id, version| write_one(id, version, write));
     }
 
@@ -199,13 +195,13 @@ impl ConflictsState {
     }
 }
 
-/// The write that puts `side` at `path` in the draft; `None` for a file that
-/// isn't text.
-fn write_of(path: &str, side: &Side) -> Option<FileWrite> {
+/// The write that puts `side` at `path` in the draft (an image or a font as
+/// base64).
+fn write_of(path: &str, side: &Side) -> FileWrite {
     match side {
-        Side::Text(text) => Some(FileWrite::text(path, text.clone())),
-        Side::Absent => Some(FileWrite::delete(path)),
-        Side::Binary { .. } => None,
+        Side::Text(text) => FileWrite::text(path, text.clone()),
+        Side::Absent => FileWrite::delete(path),
+        Side::Binary { base64, .. } => FileWrite::base64(path, base64.clone()),
     }
 }
 
@@ -215,4 +211,27 @@ async fn write_one(id: String, version: u64, write: FileWrite) -> Result<(), The
         files: vec![write],
     };
     api::write_files(&id, &body).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_side_is_written_as_it_was_read() {
+        assert_eq!(
+            write_of("a.css", &Side::Text("b{}".into())),
+            FileWrite::text("a.css", "b{}")
+        );
+        assert_eq!(write_of("a.css", &Side::Absent), FileWrite::delete("a.css"));
+        let image = Side::Binary {
+            size: 4,
+            sha256: "s".into(),
+            base64: "iVBORw==".into(),
+        };
+        assert_eq!(
+            write_of("assets/img/a.png", &image),
+            FileWrite::base64("assets/img/a.png", "iVBORw==")
+        );
+    }
 }

@@ -118,6 +118,7 @@ fn compared_file(
         binary,
     } = file;
     let line_patch = patch.clone();
+    let binary_sizes_of = binary.clone();
     let body = rsx! {
         div { class: "diff",
             if side_by_side.get() {
@@ -133,7 +134,7 @@ fn compared_file(
                 summary { class: "fileline",
                     {change_letter(__scope, status)}
                     {path}
-                    {delta(__scope, line_patch)}
+                    {delta(__scope, line_patch, binary_sizes_of.clone())}
                 }
                 {body}
             }
@@ -144,7 +145,7 @@ fn compared_file(
                 summary { class: "fileline",
                     {change_letter(__scope, status)}
                     {path}
-                    {delta(__scope, line_patch)}
+                    {delta(__scope, line_patch, binary_sizes_of.clone())}
                 }
                 {body}
             }

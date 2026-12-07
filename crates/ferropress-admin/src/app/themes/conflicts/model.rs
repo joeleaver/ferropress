@@ -10,10 +10,13 @@ pub(super) enum Side {
     Text(String),
     /// The side doesn't have the file.
     Absent,
-    /// Not text: no line view or write here, only its size and hash.
+    /// Not text (an image, a font, or bytes that aren't UTF-8): no line view
+    /// here, only its size and hash; its bytes as base64, so choosing it writes
+    /// them back.
     Binary {
         size: u64,
         sha256: String,
+        base64: String,
     },
 }
 
@@ -27,6 +30,7 @@ impl Side {
             Some(f) => Side::Binary {
                 size: f.size,
                 sha256: f.sha256,
+                base64: f.content,
             },
         }
     }
@@ -39,10 +43,6 @@ impl Side {
             Side::Absent => Some(""),
             Side::Binary { .. } => None,
         }
-    }
-
-    pub(super) fn is_binary(&self) -> bool {
-        matches!(self, Side::Binary { .. })
     }
 }
 
@@ -172,6 +172,7 @@ mod tests {
         let image = Side::Binary {
             size: 3,
             sha256: "ab".into(),
+            base64: "AAEC".into(),
         };
         assert_eq!(
             sides_text("Ours", &text(base), &Side::Absent, &image),
@@ -198,7 +199,8 @@ mod tests {
             Side::of(Some(file("base64"))),
             Side::Binary {
                 size: 4,
-                sha256: "s".into()
+                sha256: "s".into(),
+                base64: "text".into(),
             }
         );
     }

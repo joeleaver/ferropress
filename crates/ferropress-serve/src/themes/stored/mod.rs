@@ -57,6 +57,7 @@
 //! drafts and history to a person check `ManageThemes` themselves.
 
 mod bases;
+mod binary_patch;
 mod blobs;
 mod boot;
 mod commit;
@@ -78,6 +79,7 @@ mod resolutions;
 mod revert;
 mod revisions;
 mod serving;
+mod signature;
 mod status;
 mod tree;
 
@@ -98,7 +100,7 @@ pub use self::draft_rebase::{DraftRebased, RebaseTarget};
 pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
-pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
+pub use self::limits::MAX_FILES_PER_WRITE;
 pub use self::merge::{FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};

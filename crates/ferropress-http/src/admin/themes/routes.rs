@@ -20,11 +20,12 @@ use super::wire::{
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
 
-/// The most a draft write's body may be: the stored service's own limits (a file at most
-/// 1 MiB, a theme at most 200 files and 20 MiB) refuse anything larger with a precise
-/// `problems` list, so the transport must let a whole theme's worth through, base64's
-/// four-thirds included, rather than answer a bare 413 first. (Text heavy with JSON escapes can
-/// still exceed it below the stored limits; such a write is refused with 413.)
+/// The most a draft write's body may be. The stored service's own limits (a text file at most
+/// 1 MiB, an image or a font at most 16 MiB, 200 files a write) refuse a file past them with a
+/// precise `problems` list, so this lets the largest single asset through, base64's
+/// four-thirds and the JSON around it included, rather than answer a bare 413 first. A write
+/// carrying more than that (several large assets at once) is refused with 413 and must be
+/// split; the admin uploads one file a write, and the MCP tool says so.
 pub const MAX_DRAFT_WRITE_BYTES: usize = 32 << 20;
 
 /// `GET /admin/api/themes`.

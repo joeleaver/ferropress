@@ -135,6 +135,8 @@ mod redirect_paths;
 mod redirects;
 /// Theme editing: who may, and edit → validate → publish → history → diff → revert.
 pub(crate) mod themes_api;
+/// Binary theme assets: upload, publish and serve an image and a font; the refusals.
+mod themes_api_assets;
 /// Theme editing's three-way read of each conflicted file.
 mod themes_api_conflict_sides;
 /// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.
