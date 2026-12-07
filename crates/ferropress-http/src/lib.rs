@@ -22,6 +22,7 @@ use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeader;
 
 use ferropress_core::error::CoreError;
 #[cfg(doc)]
@@ -40,6 +41,7 @@ mod route_paths;
 pub mod seo;
 mod state;
 mod theme_assets;
+pub mod theme_preview;
 
 pub use admin::AdminConfig;
 pub use state::AppState;
@@ -131,7 +133,17 @@ pub fn router(state: AppState) -> Router {
     );
 
     if let Some(dir) = &state.islands_dir {
-        app = app.nest_service(route_paths::ISLANDS_MOUNT, ServeDir::new(dir));
+        // The islands load as module scripts, which a sandboxed theme preview (an opaque
+        // origin) can only fetch with CORS; they are public files, so any origin may read
+        // them (theme-editing design, section 4.3).
+        app = app.nest_service(
+            route_paths::ISLANDS_MOUNT,
+            SetResponseHeader::overriding(
+                ServeDir::new(dir),
+                axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                axum::http::HeaderValue::from_static("*"),
+            ),
+        );
     }
 
     // Admin API + SPA (and MCP), only when configured. The API (login/session-guarded posts)
@@ -142,6 +154,9 @@ pub fn router(state: AppState) -> Router {
         app = app.merge(admin::api_routes());
         // MCP at `/mcp`: the admin's abilities for agents, behind per-user API tokens.
         app = app.merge(mcp::routes(&state));
+        // The sandboxed theme preview frame: authenticated by its token, signed with the
+        // admin's key (see [`theme_preview`]).
+        app = app.merge(theme_preview::routes());
         if let Some(dir) = &admin_cfg.bundle_dir {
             app = app
                 // `/admin` is the ONE canonical admin URL (the session cookie is scoped to it

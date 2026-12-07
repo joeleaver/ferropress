@@ -91,7 +91,7 @@ pub struct Issue {
 }
 
 impl Issue {
-    pub(crate) fn error(check: &str, message: impl Into<String>) -> Self {
+    pub fn error(check: &str, message: impl Into<String>) -> Self {
         Self {
             severity: Severity::Error,
             check: check.to_owned(),
@@ -102,7 +102,7 @@ impl Issue {
         }
     }
 
-    pub(super) fn warning(check: &str, message: impl Into<String>) -> Self {
+    pub fn warning(check: &str, message: impl Into<String>) -> Self {
         Self {
             severity: Severity::Warning,
             ..Self::error(check, message)
@@ -115,7 +115,7 @@ impl Issue {
         self
     }
 
-    pub(super) fn on_page(mut self, page: impl Into<String>) -> Self {
+    pub(crate) fn on_page(mut self, page: impl Into<String>) -> Self {
         self.page = Some(page.into());
         self
     }

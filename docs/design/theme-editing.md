@@ -494,6 +494,23 @@ Neither limit bounds memory; section 5.1 says why that is accepted.
   warnings for that page. An agent cannot use a browser session, and it reads HTML better than it
   reads a screenshot.
 
+As built (P2): the token has the session token's format, signed under a key derived from the
+server's key for this purpose alone, so a preview token is never a session and a session token
+never a preview (`ferropress-auth::preview_token`). It carries the user, their session
+generation, the theme and the target; every frame request checks that the user still exists,
+has not logged out since, and still holds `ManageThemes`, so logging out or a demotion ends the
+preview at once. The loaded tree is cached per tree hash (a draft save is a new hash), the
+token's asset prefix and the site's option values, a few at a time
+(`ferropress-http::theme_preview`). The frame also carries `frame-ancestors 'self'`,
+`nosniff` and `X-Robots-Tag: noindex, nofollow`, and the preview page frames it with a
+`sandbox` attribute matching the CSP, so either alone confines it. The page itself is served
+HTML, not the SPA, so it can set that attribute and its own `frame-ancestors 'none'`; the
+editor's Preview and each history row's Preview open it in a new tab. A tree that does not load,
+or a page that fails to render, shows its problems in the frame (500). `preview_theme` also
+accepts `from: "live"` (the live revision as of the call) and refuses `base`, and it mints a
+token for the caller so the asset URLs in its HTML load; its `problems` are the render failure,
+the output-size warning, the stylesheet reference warnings or the load error.
+
 ### 4.4 When a live theme fails at runtime
 
 Validation renders sample and real pages, but a rare page can still hit a render error (a field

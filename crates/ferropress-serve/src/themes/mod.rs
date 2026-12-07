@@ -468,6 +468,7 @@ pub mod gate;
 mod handle;
 pub mod live;
 mod load;
+pub mod preview;
 pub mod recheck;
 mod samples;
 pub mod settings;
