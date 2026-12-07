@@ -66,7 +66,22 @@ async fn rebase_theme_onto_live_after_a_reverted_deploy_stays_on_the_live_revisi
     let dir = tempfile::tempdir().unwrap();
     let site = Site::boot(dir.path()).await;
     let admin = token_for(&site.store, "ada", "administrator").await;
-    revert_deploy(&site).await;
+    let reverted = revert_deploy(&site).await;
+
+    // Both targets at once is refused, naming the field.
+    let (is_error, both) = call(
+        &site.state,
+        &admin,
+        "rebase_theme",
+        json!({"theme": THEME, "onto_live": true, "onto_disk_base": reverted.v1_base}),
+    )
+    .await;
+    assert!(is_error, "{both}");
+    assert_eq!(
+        (both["error"].as_str(), both["field"].as_str()),
+        (Some("invalid_input"), Some("onto_live")),
+        "{both}"
+    );
 
     let rebased = ok(
         &site.state,
