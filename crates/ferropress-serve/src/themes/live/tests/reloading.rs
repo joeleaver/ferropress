@@ -110,6 +110,9 @@ async fn an_edited_theme_serves_the_merge_of_a_reloaded_edit() {
             .contains("Reloaded from disk."),
         "the folder is the base: the published revision keeps serving"
     );
+    assert_eq!(a.status().map(|st| st.served), Some(Some(edit.number)));
+    let version = css_version(&a.html(&h, "/").await);
+    assert_eq!(css_at(&a, &version), (edited_css.as_bytes().to_vec(), true));
 
     let merged = check_base_after_reload(&h, &image).await;
     let status = a.wait_serving(merged, Some(merged)).await;
