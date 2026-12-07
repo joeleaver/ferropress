@@ -133,6 +133,10 @@ mod redirect_paths;
 /// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
 /// automatic moved-page rows.
 mod redirects;
+/// Theme editing: who may, and edit → validate → publish → history → diff → revert.
+mod themes_api;
+/// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.
+mod themes_api_conflicts;
 
 // ---------------------------------------------------------------------------
 // Harness

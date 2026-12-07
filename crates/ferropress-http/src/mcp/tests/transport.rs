@@ -106,14 +106,16 @@ async fn initialize_names_the_site_and_explains_itself() {
     assert!(result["capabilities"]["tools"].is_object(), "{result}");
     let instructions = result["instructions"].as_str().unwrap();
     assert!(instructions.contains("Markdown"));
-    // What MCP can't do yet would be said up front, from the parity table; every admin
-    // area is covered, so the instructions carry no such sentence.
+    // What MCP can't do yet is said up front, from the parity table: theme editing, until
+    // unit te-mcp adds its tools (and drops this sentence).
     assert_eq!(
         instructions,
         crate::mcp::instructions(crate::mcp::parity::ADMIN_PARITY)
     );
     assert!(
-        !instructions.contains("Not available over MCP yet"),
+        instructions.ends_with(
+            "Not available over MCP yet (a person must do these in the admin): theme-editing."
+        ),
         "{instructions}"
     );
     assert!(instructions.contains("add_menu_item"), "{instructions}");

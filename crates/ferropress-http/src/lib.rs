@@ -217,6 +217,11 @@ pub struct AppState {
     /// disarms) an entry's schedule after storing it. `None` (e.g. tests that never
     /// schedule) refuses a save that would schedule, since nothing would fire it.
     pub publisher: Option<Arc<ScheduledPublisher>>,
+    /// What this instance's themes dir holds, for theme editing's `this_server` and a
+    /// rebase onto this instance's files. Every clone of the state shares this one handle;
+    /// the composition root gives a clone to whatever rescans the folders (boot, and every
+    /// theme-development reload). Empty until the first scan.
+    pub local_themes: admin::themes::LocalThemesHandle,
 }
 
 impl AppState {
@@ -250,6 +255,7 @@ impl AppState {
             redirect_lock: Arc::new(tokio::sync::Mutex::new(())),
             clock: Clock::system(),
             publisher: None,
+            local_themes: admin::themes::LocalThemesHandle::default(),
         }
     }
 

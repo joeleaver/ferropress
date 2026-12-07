@@ -336,6 +336,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         plugins: plugins.clone(),
         themes_dir: cfg.themes_dir.clone(),
         built_at: cfg.themes_built_at,
+        local: app_state.local_themes.clone(),
     };
     base_check.run(app_state.chrome()).await?;
     if cfg.theme_dev {

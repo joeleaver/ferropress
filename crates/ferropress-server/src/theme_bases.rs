@@ -10,6 +10,9 @@
 //! It runs once at boot, and in theme development mode again after every reload of the themes
 //! dir ([`watch_reloads`]), so a change on disk is a new base and the rebase runs on it.
 //!
+//! Each scan also replaces what the admin's theme editing says this server's own files are
+//! ([`LocalThemesHandle`]).
+//!
 //! It never fails over a theme: a theme whose check fails is logged and keeps its live
 //! revision.
 
@@ -22,10 +25,11 @@ use tokio::sync::Notify;
 use ferropress_core::ports::BlobStore;
 use ferropress_core::store::RhypeStore;
 use ferropress_http::AppState;
+use ferropress_http::admin::themes::LocalThemesHandle;
 use ferropress_plugin_host::PluginHost;
 use ferropress_serve::ChromeSnapshot;
 use ferropress_serve::themes::gate::GateSite;
-use ferropress_serve::themes::stored::{StoredThemes, scan_folders};
+use ferropress_serve::themes::stored::{LocalThemes, StoredThemes, scan_folders};
 
 /// What the base check renders and stores with.
 pub(crate) struct BaseCheck {
@@ -36,6 +40,9 @@ pub(crate) struct BaseCheck {
     pub themes_dir: PathBuf,
     /// This deployment's `--themes-built-at`, in epoch milliseconds.
     pub built_at: Option<i64>,
+    /// What the admin's theme editing says this server's own files are: replaced with every
+    /// scan, so it is never older than the folders the last check saw.
+    pub local: LocalThemesHandle,
 }
 
 impl BaseCheck {
@@ -54,6 +61,7 @@ impl BaseCheck {
         };
         let themes = StoredThemes::new(self.store.clone(), self.blobs.clone());
         let scan = scan_folders(&self.themes_dir);
+        self.local.set(LocalThemes::from_scan(&scan));
         // Each result is logged by `check_bases`; a failed folder was logged by the registry.
         themes.check_bases(&scan, self.built_at, &site).await;
         Ok(())
