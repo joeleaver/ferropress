@@ -89,18 +89,58 @@ impl StoredThemes {
                 problems,
             });
         }
-        let audit = audit_changes(changes);
-        let (bytes, audit, seen) = (&bytes, &audit, &seen);
+        let edit = |_: &ThemeState, draft: &mut Draft| {
+            apply(&mut draft.tree, changes)?;
+            check_tree(&draft.tree)?;
+            // Writing or deleting a conflicted file resolves it with the content written
+            // (section 3.4, step 4: "keep ours, take theirs, or edit").
+            let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
+            conflicts.retain(|c| !seen.contains(c.path.as_str()));
+            draft.conflicts = conflicts_to_json(&conflicts);
+            Ok(audit_changes(changes))
+        };
+        self.edit_draft(
+            editor,
+            theme_id,
+            draft_version,
+            "write the draft",
+            &bytes,
+            edit,
+        )
+        .await
+    }
+
+    /// Change the theme's draft as `editor`, in one transaction guarded on its version:
+    /// the shared core of every draft write ([`write_files`](Self::write_files), a reset,
+    /// a revert brought into the draft).
+    ///
+    /// `edit` changes the draft as read (its tree, and any other field it owns) and returns
+    /// the `ThemeChange` rows (action and paths) the change records; it may run more than
+    /// once, on a fresh read each time, and refuses by returning an error.
+    /// `draft_version` 0 starts a draft from the live revision, `edit` being tried on it
+    /// first so a change that cannot apply opens no row; any other version must be the
+    /// draft's current one. `bytes` holds, by SHA-256, the new blobs it brings, stored after the commit.
+    pub(super) async fn edit_draft<F>(
+        &self,
+        editor: &ThemeEditor,
+        theme_id: &str,
+        draft_version: u64,
+        what: &str,
+        bytes: &BTreeMap<String, Vec<u8>>,
+        edit: F,
+    ) -> Result<Draft>
+    where
+        F: Fn(&ThemeState, &mut Draft) -> Result<Vec<(ThemeAction, Vec<String>)>>,
+    {
         let actor = editor.actor();
-        let draft = retrying("write the draft", move || async move {
+        let edit = &edit;
+        let draft = retrying(what, move || async move {
             let state = self.writable_state(theme_id).await?;
             let row = self.draft_row(theme_id).await?;
             let mut next = match (draft_version, row) {
                 (0, None) => {
-                    // Refuse a write that cannot apply before opening a row for it.
-                    let mut tree = self.revision(theme_id, state.live).await?.tree;
-                    apply(&mut tree, changes)?;
-                    check_tree(&tree)?;
+                    // Refuse a change that cannot apply before opening a row for it.
+                    edit(&state, &mut self.fresh_draft(&state).await?)?;
                     return self.open_draft(&state).await;
                 }
                 (0, Some(d)) if d.version == 0 && d.from_revision != state.live => {
@@ -122,13 +162,8 @@ impl StoredThemes {
                 (_, Some(d)) => d,
             };
             let old_tree = next.tree.clone();
-            apply(&mut next.tree, changes)?;
-            check_tree(&next.tree)?;
-            // Writing or deleting a conflicted file resolves it with the content written
-            // (section 3.4, step 4: "keep ours, take theirs, or edit").
-            let mut conflicts = conflicts_from_json(next.conflicts.as_ref())?;
-            conflicts.retain(|c| !seen.contains(c.path.as_str()));
-            next.conflicts = conflicts_to_json(&conflicts);
+            let old_from_revision = next.from_revision;
+            let audit = edit(&state, &mut next)?;
             let old_version = next.version;
             next.version += 1;
             let mut plan = Plan::new();
@@ -140,11 +175,11 @@ impl StoredThemes {
                 next.id,
                 next.fields(),
                 Guard::field_eq("version", GuardValue::U64(old_version))
-                    .and_eq("from_revision", GuardValue::U64(next.from_revision)),
+                    .and_eq("from_revision", GuardValue::U64(old_from_revision)),
             );
             let at = now_ms();
             plan.audit(|tx| {
-                for (action, paths) in audit {
+                for (action, paths) in &audit {
                     let change = ThemeChange {
                         theme_id: theme_id.to_owned(),
                         action: *action,
@@ -179,12 +214,10 @@ impl StoredThemes {
         Ok(draft)
     }
 
-    /// Open the theme's draft row, at version 0 with the live tree, in a transaction of
-    /// its own (see [`Draft`]): the first write then names the row in its audit record.
-    /// Whoever opens it, the caller re-reads and writes to it.
-    pub(super) async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
+    /// The draft a first write starts: version 0, on the live revision's tree and base.
+    async fn fresh_draft(&self, state: &ThemeState) -> Result<Draft> {
         let live = self.revision(&state.theme_id, state.live).await?;
-        let opened = Draft {
+        Ok(Draft {
             id: ObjectId(0),
             theme_id: state.theme_id.clone(),
             version: 0,
@@ -195,7 +228,14 @@ impl StoredThemes {
             revert: None,
             tree: live.tree,
             conflicts: None,
-        };
+        })
+    }
+
+    /// Open the theme's draft row, at version 0 with the live tree, in a transaction of
+    /// its own (see [`Draft`]): the first write then names the row in its audit record.
+    /// Whoever opens it, the caller re-reads and writes to it.
+    pub(super) async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
+        let opened = self.fresh_draft(state).await?;
         let mut plan = Plan::new();
         plan.create(Role::Draft, DRAFT_TYPE, opened.fields());
         let deltas = ref_deltas(None, Some(&opened.tree));

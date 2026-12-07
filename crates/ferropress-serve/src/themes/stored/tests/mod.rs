@@ -3,8 +3,10 @@
 //! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
 
 mod audit;
+mod bases;
 mod blobs;
 mod deploy;
+mod diff;
 mod draft;
 mod fixtures;
 mod folders;
@@ -14,6 +16,7 @@ mod lineage;
 mod publish;
 mod race;
 mod rebasing;
+mod revert;
 mod units;
 
 pub(in crate::themes) use fixtures::*;
@@ -107,4 +110,23 @@ scenarios!(
     interleave::a_discard_whose_draft_moved_before_commit_is_refused,
     interleave::a_reference_count_that_moved_before_commit_is_recounted,
     interleave::taking_over_an_opened_row_that_was_brought_up_to_date_rereads_it,
+    revert::revert_to_r32_from_r36_publishes_r37,
+    revert::a_revert_with_a_message_keeps_it,
+    revert::reverting_to_what_is_live_is_refused,
+    revert::a_revert_goes_through_the_gate,
+    revert::a_revert_leaves_an_open_draft_alone,
+    revert::a_revert_across_bases_refuses_without_a_mode,
+    revert::a_pending_deploy_also_needs_a_mode,
+    revert::a_conflicted_revert_equal_to_live_goes_into_the_draft,
+    revert::edits_only_keeps_the_deploys_files,
+    revert::edits_only_conflicts_go_into_the_draft,
+    revert::exact_brings_back_the_older_files_and_makes_their_base_newest,
+    revert::an_exact_revert_waits_as_older_on_the_newer_image,
+    revert::an_exact_revert_into_the_draft_publishes_onto_its_base,
+    diff::a_diff_lists_added_removed_and_changed_files,
+    diff::a_diff_reaches_the_draft_and_the_base,
+    diff::a_file_reads_as_of_any_revision,
+    diff::reset_puts_the_bases_files_into_the_draft,
+    diff::reset_refuses_what_it_cannot_do,
+    diff::a_store_owned_theme_has_no_base_to_reset_to,
 );

@@ -54,6 +54,7 @@ mod bases;
 mod blobs;
 mod boot;
 mod commit;
+mod diff;
 mod draft;
 mod draft_rebase;
 mod error;
@@ -63,6 +64,8 @@ mod publish;
 mod read;
 mod rebase;
 mod records;
+mod reset;
+mod revert;
 mod revisions;
 mod serving;
 mod status;
@@ -78,6 +81,7 @@ use ferropress_core::store::RhypeStore;
 
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
 pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
+pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};
 pub use self::draft::FileChange;
 pub use self::draft_rebase::{DraftRebased, RebaseTarget, Resolution};
 pub use self::error::{Result, StoredThemeError};
@@ -90,6 +94,7 @@ pub use self::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
     RevertMode, Revision, STATE_TYPE, Source, ThemeBase, ThemeState, revision_key,
 };
+pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
 pub use self::status::{LineageStatus, LocalFiles, LocalThemes, ThemeStatus};
