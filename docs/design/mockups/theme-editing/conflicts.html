@@ -11,8 +11,12 @@
   Keep ours, Take theirs or Edit per conflicted file, checks the files the new files take back to
   an older version, then validates and publishes. That publish sits on the new files and clears
   the pending rebase.
-  P1 shows the two sides as diffs against the base, one under the other on narrow screens. The
-  three-pane view (base, theirs, live) is P2.
+  P2: each conflicted file shows three panes, base, ours (live edits) and theirs (the new files),
+  aligned on the base so a row holds the same place in all three. Lines all three share are set
+  plain and long runs of them fold; a side's own change takes its colour; a row both changed is
+  the conflict, ruled in minium. A non-text file shows each side's size and hash instead. The
+  panes keep their width on narrow screens and scroll sideways rather than stack, so rows stay
+  aligned.
 -->
 <link rel="stylesheet" href="theme-editing.css">
 </head>
@@ -78,7 +82,7 @@
       <div class="fitem" data-state="normal">
         <div class="fitem__row">
           <span class="fileline"><b class="fs fs--c">C</b>partials/post-card.html</span>
-          <span class="fitem__what">Live: r36 changed line 2. New files: changed lines 2 and 9.</span>
+          <span class="fitem__what">Live changed line 11. New files: changed line 11 and added line 18.</span>
           <div class="fitem__acts">
             <div class="choice" role="group" aria-label="Resolve partials/post-card.html">
               <button type="button" aria-pressed="false">Keep ours</button>
@@ -88,30 +92,64 @@
           </div>
         </div>
         <div class="fitem__body">
-          <div class="sides">
-            <div>
-              <h4>Ours: live edits</h4><p>files of 2 December → live r36</p>
-              <div class="diff"><div class="diff__body">
-                <div class="dl dl--hunk"><span>@@ -1,3 +1,3 @@</span></div>
-                <div class="dl dl--del"><b>2</b><b></b><i>−</i><span>&lt;article class="card"&gt;</span></div>
-                <div class="dl dl--add"><b></b><b>2</b><i>+</i><span>&lt;article class="card{% if post.featured %} card--featured{% endif %}"&gt;</span></div>
-                <div class="dl"><b>3</b><b>3</b><i></i><span>  {% if post.image %}</span></div>
-              </div></div>
-            </div>
-            <div>
-              <h4>Theirs: new files</h4><p>files of 2 December → files of 4 December</p>
-              <div class="diff"><div class="diff__body">
-                <div class="dl dl--hunk"><span>@@ -1,3 +1,3 @@</span></div>
-                <div class="dl dl--del"><b>2</b><b></b><i>−</i><span>&lt;article class="card"&gt;</span></div>
-                <div class="dl dl--add"><b></b><b>2</b><i>+</i><span>&lt;article class="card" data-fp-post="{{ post.id }}"&gt;</span></div>
-                <div class="dl dl--hunk"><span>@@ -8,3 +8,4 @@</span></div>
-                <div class="dl dl--add"><b></b><b>9</b><i>+</i><span>    &lt;span class="card__kicker"&gt;{{ post.kicker }}&lt;/span&gt;</span></div>
-              </div></div>
+          <div class="tri" role="group" aria-label="partials/post-card.html: base, ours and theirs">
+            <div class="tri__inner">
+              <div class="tri__head">
+                <div><h4>Base</h4><p>the files live sits on · 2 December</p></div>
+                <div class="is-ours"><h4>Ours: live edits</h4><p>live, r36</p></div>
+                <div class="is-theirs"><h4>Theirs: new files</h4><p>the files of 4 December</p></div>
+              </div>
+              <div class="tri__body">
+                <div class="t3fold">7 unchanged lines <button type="button">Show</button></div>
+                <div class="t3"><b>8</b><span>{% import "partials/macros.html" as m %}</span><b>8</b><span>{% import "partials/macros.html" as m %}</span><b>8</b><span>{% import "partials/macros.html" as m %}</span></div>
+                <div class="t3"><b>9</b><span></span><b>9</b><span></span><b>9</b><span></span></div>
+                <div class="t3"><b>10</b><span>{# A post in a list #}</span><b>10</b><span>{# A post in a list #}</span><b>10</b><span>{# A post in a list #}</span></div>
+                <div class="t3 t3--conflict"><b>11</b><span>&lt;article class="card"&gt;</span><b class="is-ours">11</b><span class="is-ours">&lt;article class="card{% if post.featured %} card--featured{% endif %}"&gt;</span><b class="is-theirs">11</b><span class="is-theirs">&lt;article class="card" data-fp-post="{{ post.id }}"&gt;</span></div>
+                <div class="t3"><b>12</b><span>  {% if post.image %}</span><b>12</b><span>  {% if post.image %}</span><b>12</b><span>  {% if post.image %}</span></div>
+                <div class="t3"><b>13</b><span>    &lt;img class="card__img" src="{{ post.image }}" alt=""&gt;</span><b>13</b><span>    &lt;img class="card__img" src="{{ post.image }}" alt=""&gt;</span><b>13</b><span>    &lt;img class="card__img" src="{{ post.image }}" alt=""&gt;</span></div>
+                <div class="t3"><b>14</b><span>  {% endif %}</span><b>14</b><span>  {% endif %}</span><b>14</b><span>  {% endif %}</span></div>
+                <div class="t3"><b>15</b><span>  &lt;div class="card__body"&gt;</span><b>15</b><span>  &lt;div class="card__body"&gt;</span><b>15</b><span>  &lt;div class="card__body"&gt;</span></div>
+                <div class="t3"><b>16</b><span>    &lt;h2 class="card__title"&gt;&lt;a href="{{ post.url }}"&gt;{{ post.title }}&lt;/a&gt;&lt;/h2&gt;</span><b>16</b><span>    &lt;h2 class="card__title"&gt;&lt;a href="{{ post.url }}"&gt;{{ post.title }}&lt;/a&gt;&lt;/h2&gt;</span><b>16</b><span>    &lt;h2 class="card__title"&gt;&lt;a href="{{ post.url }}"&gt;{{ post.title }}&lt;/a&gt;&lt;/h2&gt;</span></div>
+                <div class="t3"><b>17</b><span>    &lt;p class="card__meta"&gt;{{ post.date | date }}&lt;/p&gt;</span><b>17</b><span>    &lt;p class="card__meta"&gt;{{ post.date | date }}&lt;/p&gt;</span><b>17</b><span>    &lt;p class="card__meta"&gt;{{ post.date | date }}&lt;/p&gt;</span></div>
+                <div class="t3"><b class="is-gap"></b><span class="is-gap"></span><b class="is-gap"></b><span class="is-gap"></span><b class="is-theirs">18</b><span class="is-theirs">    &lt;span class="card__kicker"&gt;{{ post.kicker }}&lt;/span&gt;</span></div>
+                <div class="t3"><b>18</b><span>    &lt;p class="card__excerpt"&gt;{{ post.excerpt }}&lt;/p&gt;</span><b>18</b><span>    &lt;p class="card__excerpt"&gt;{{ post.excerpt }}&lt;/p&gt;</span><b>19</b><span>    &lt;p class="card__excerpt"&gt;{{ post.excerpt }}&lt;/p&gt;</span></div>
+                <div class="t3"><b>19</b><span>  &lt;/div&gt;</span><b>19</b><span>  &lt;/div&gt;</span><b>20</b><span>  &lt;/div&gt;</span></div>
+                <div class="t3"><b>20</b><span>&lt;/article&gt;</span><b>20</b><span>&lt;/article&gt;</span><b>21</b><span>&lt;/article&gt;</span></div>
+              </div>
             </div>
           </div>
-          <p class="small muted" style="margin:0">Both changed line 2, so neither side is complete on its own. <b>Edit</b> opens the draft with the new files' version, so you can add the live change back by hand. <span class="phase">P2</span> three panes side by side. <span class="phase">P3</span> a proposed merge with conflict markers.</p>
+          <p class="trikey"><span><i class="k-ours"></i>only live changed it</span><span><i class="k-theirs"></i>only the new files changed it</span><span><i class="k-both"></i>both changed it: the conflict</span><span><i class="k-gap"></i>no line on that side</span></p>
+          <p class="small muted" style="margin:0">Until a side is chosen the draft holds live's version. <b>Edit</b> opens the draft, so you can combine both sides by hand: writing the file resolves it. <span class="phase">P3</span> a proposed merge with conflict markers.</p>
         </div>
       </div>
+      <div class="fitem" data-state="normal">
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>assets/img/mark.png</span>
+          <span class="fitem__what">Live and the new files each replaced this image.</span>
+          <div class="fitem__acts">
+            <div class="choice" role="group" aria-label="Resolve assets/img/mark.png">
+              <button type="button" aria-pressed="false">Keep ours</button>
+              <button type="button" aria-pressed="false">Take theirs</button>
+              <button type="button">Edit</button>
+            </div>
+          </div>
+        </div>
+        <div class="fitem__body">
+          <div class="tri">
+            <div class="tri__head" style="min-width:0">
+              <div><h4>Base</h4><p>the files live sits on · 2 December</p></div>
+              <div class="is-ours"><h4>Ours: live edits</h4><p>live, r36</p></div>
+              <div class="is-theirs"><h4>Theirs: new files</h4><p>the files of 4 December</p></div>
+            </div>
+            <div class="tri__binary">
+              <div>4.1 KB · sha256:9c41d2…07ab</div>
+              <div>6.8 KB · sha256:e1f0a7…5c3e</div>
+              <div>5.2 KB · sha256:40bb19…d812</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div class="fitem fitem--done" data-state="ready" hidden>
         <div class="fitem__row">
           <span class="fileline"><b class="fs fs--c">C</b>partials/post-card.html</span>
@@ -151,7 +189,7 @@
     </details>
 
     <div class="banner" data-state="normal" style="margin-top:1.5rem">
-      <div class="banner__body"><strong>1 conflict and 1 older version left.</strong><p>Publishing waits until each has a choice.</p></div>
+      <div class="banner__body"><strong>2 conflicts and 1 older version left.</strong><p>Publishing waits until each has a choice.</p></div>
       <button class="btn btn--ghost btn--sm" type="button">Validate</button>
       <button class="btn btn--primary btn--sm" type="button" disabled>Publish</button>
     </div>

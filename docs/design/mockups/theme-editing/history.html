@@ -16,7 +16,7 @@
 -->
 <link rel="stylesheet" href="theme-editing.css">
 </head>
-<body data-states="normal:Timeline,compare:Compare r32↔r36,view:View r32,revertsimple:Revert to r35,revert:Revert to r32 (keep files),revertexact:Revert to r32 (exactly),revertdeploy:Revert while a deploy waits,revertfail:Revert refused,reverted:After revert,deploy:Deploy waiting,filtered:Filter empty,loading:Loading,error:Error">
+<body data-states="normal:Timeline,compare:Compare r32↔r36,comparesbs:Compare side by side,view:View r32,revertsimple:Revert to r35,revert:Revert to r32 (keep files),revertexact:Revert to r32 (exactly),revertdeploy:Revert while a deploy waits,revertfail:Revert refused,reverted:After revert,deploy:Deploy waiting,filtered:Filter empty,loading:Loading,error:Error">
 
 <header class="adminnav"><div class="adminnav__bar">
   <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
@@ -35,7 +35,7 @@
 
 <main class="wrap">
   <!-- ── HEADER: the theme and its number ─────────────────────────── -->
-  <div class="hhead" data-state="normal compare view revert revertexact revertfail revertsimple revertdeploy deploy filtered error">
+  <div class="hhead" data-state="normal compare comparesbs view revert revertexact revertfail revertsimple revertdeploy deploy filtered error">
     <span class="plate plate--xl plate--live" aria-label="Revision 36"><i>r</i>36</span>
     <div>
       <h1 class="hhead__theme">Big and Bold</h1>
@@ -62,7 +62,7 @@
   </div>
 
   <!-- Lineage, P3 with forks: ancestry up, forks down. A file theme's line starts at its folder. -->
-  <details class="panel" data-state="normal compare deploy filtered reverted" style="padding:.7rem 1.1rem">
+  <details class="panel" data-state="normal compare comparesbs deploy filtered reverted" style="padding:.7rem 1.1rem">
     <summary><b>Lineage</b> <span class="muted small">· from themes/big-and-bold, 1 fork</span> <span class="phase">P3</span></summary>
     <p class="small" style="margin:.6rem 0 .2rem">
       <span class="tag tag--file">themes/big-and-bold</span> first boot 3 Oct → <b>Big and Bold</b> <a href="#">r1</a> … <a href="#">r36</a>
@@ -71,19 +71,33 @@
   </details>
 
   <!-- ── COMPARE ───────────────────────────────────────────────────── -->
-  <div data-state="compare" hidden>
+  <div data-state="compare comparesbs" hidden>
     <div class="comparebar" role="region" aria-label="Compare">
       <span>Comparing <span class="plate plate--sm"><i>r</i>32</span> → <span class="plate plate--sm"><i>r</i>36</span> · 8 files</span>
       <span class="comparebar__spacer"></span>
       <button class="btn btn--ghost btn--sm" type="button">Swap</button>
-      <button class="btn btn--ghost btn--sm" type="button" title="Side by side arrives in P2">Side by side <span class="phase" style="color:inherit">P2</span></button>
+      <div class="choice diffmode" role="group" aria-label="Diff layout" data-state="compare"><button type="button" aria-pressed="true">Unified</button><button type="button" aria-pressed="false" data-go="comparesbs">Side by side</button></div>
+      <div class="choice diffmode" role="group" aria-label="Diff layout" data-state="comparesbs" hidden><button type="button" aria-pressed="false" data-go="compare">Unified</button><button type="button" aria-pressed="true">Side by side</button></div>
       <a class="btn btn--quiet btn--sm" href="#" data-go="normal">Clear</a>
     </div>
     <div class="panel">
       <div class="fileline"><b class="fs fs--m">M</b>assets/css/site.css<span class="delta"><span class="add">+9</span> <span class="del">−4</span></span></div>
       <div class="diff">
         <div class="diff__head"><span class="muted small">r33 and r36 changed this</span><span class="diff__spacer"></span><button class="btn btn--quiet btn--sm" type="button">View at r32</button><button class="btn btn--quiet btn--sm" type="button">View at r36</button></div>
-        <div class="diff__body">
+        <div class="diff__body" data-state="comparesbs" hidden>
+          <div class="sl sl--hunk"><span>@@ -140,7 +140,10 @@ .post blockquote</span></div>
+          <div class="sl"><b>140</b><span>.post blockquote {</span><b>140</b><span>.post blockquote {</span></div>
+          <div class="sl"><b class="is-del">141</b><span class="is-del">  font-size: 1.25rem;</span><b class="is-add">141</b><span class="is-add">  font-size: clamp(1.4rem, 3vw, 2.1rem);</span></div>
+          <div class="sl"><b class="is-gap"></b><span class="is-gap"></span><b class="is-add">142</b><span class="is-add">  line-height: 1.2;</span></div>
+          <div class="sl"><b class="is-gap"></b><span class="is-gap"></span><b class="is-add">143</b><span class="is-add">  letter-spacing: -.01em;</span></div>
+          <div class="sl"><b>142</b><span>  border-left: 6px solid var(--accent);</span><b>144</b><span>  border-left: 6px solid var(--accent);</span></div>
+          <div class="sl sl--hunk"><span>@@ -301,6 +304,9 @@ @media (max-width: 40rem)</span></div>
+          <div class="sl"><b>301</b><span>  .card { </span><b>304</b><span>  .card { </span></div>
+          <div class="sl"><b class="is-del">302</b><span class="is-del">    padding: 1.5rem;</span><b class="is-add">305</b><span class="is-add">    padding: 1rem .9rem;</span></div>
+          <div class="sl"><b class="is-gap"></b><span class="is-gap"></span><b class="is-add">306</b><span class="is-add">    gap: .6rem;</span></div>
+          <div class="sl"><b>303</b><span>  }</span><b>307</b><span>  }</span></div>
+        </div>
+        <div class="diff__body" data-state="compare">
           <div class="dl dl--hunk"><span>@@ -140,7 +140,10 @@ .post blockquote</span></div>
           <div class="dl"><b>140</b><b>140</b><i></i><span>.post blockquote {</span></div>
           <div class="dl dl--del"><b>141</b><b></b><i>−</i><span>  font-size: 1.25rem;</span></div>
@@ -103,7 +117,17 @@
       <details><summary class="fileline"><b class="fs fs--m">M</b>post.html<span class="delta"><span class="add">+4</span> <span class="del">−0</span></span></summary></details>
       <details><summary class="fileline"><b class="fs fs--m">M</b>base.html<span class="delta"><span class="add">+2</span> <span class="del">−2</span></span></summary></details>
       <details><summary class="fileline"><b class="fs fs--m">M</b>theme.toml<span class="delta"><span class="add">+5</span> <span class="del">−0</span></span></summary></details>
-      <details><summary class="fileline"><b class="fs fs--m">M</b>partials/footer.html<span class="delta"><span class="add">+6</span> <span class="del">−3</span></span></summary></details>
+      <details data-state="compare"><summary class="fileline"><b class="fs fs--m">M</b>partials/footer.html<span class="delta"><span class="add">+2</span> <span class="del">−3</span></span></summary></details>
+      <details open data-state="comparesbs" hidden><summary class="fileline"><b class="fs fs--m">M</b>partials/footer.html<span class="delta"><span class="add">+2</span> <span class="del">−3</span></span></summary>
+        <div class="diff"><div class="diff__body">
+          <div class="sl sl--hunk"><span>@@ -4,7 +4,6 @@</span></div>
+          <div class="sl"><b>4</b><span>&lt;footer class="site-foot"&gt;</span><b>4</b><span>&lt;footer class="site-foot"&gt;</span></div>
+          <div class="sl"><b class="is-del">5</b><span class="is-del">  &lt;p class="site-foot__legal"&gt;</span><b class="is-add">5</b><span class="is-add">  &lt;p class="site-foot__legal"&gt;&amp;copy; {{ now().year }} {{ site.title }}&lt;/p&gt;</span></div>
+          <div class="sl"><b class="is-del">6</b><span class="is-del">    &amp;copy; {{ now().year }} {{ site.title }}</span><b class="is-add">6</b><span class="is-add">  {% include "partials/menu-foot.html" %}</span></div>
+          <div class="sl"><b class="is-del">7</b><span class="is-del">  &lt;/p&gt;</span><b class="is-gap"></b><span class="is-gap"></span></div>
+          <div class="sl"><b>8</b><span>&lt;/footer&gt;</span><b>7</b><span>&lt;/footer&gt;</span></div>
+        </div></div>
+      </details>
       <details><summary class="fileline"><b class="fs fs--a">A</b>assets/js/menu.js<span class="delta"><span class="add">+41</span></span></summary></details>
       <details open><summary class="fileline"><b class="fs fs--a">A</b>assets/img/hero.jpg<span class="delta muted">binary</span></summary>
         <div class="diff"><div class="diff__binary">absent at r32 → 148.2 KB at r36 · sha256:3f9a0c…e41b</div></div>
@@ -160,15 +184,15 @@
   </div>
 
   <!-- ── FILTERS ───────────────────────────────────────────────────── -->
-  <div class="filters" role="group" aria-label="Filter by source" data-state="normal compare deploy reverted filtered revert revertexact revertfail revertsimple revertdeploy">
+  <div class="filters" role="group" aria-label="Filter by source" data-state="normal compare comparesbs deploy reverted filtered revert revertexact revertfail revertsimple revertdeploy">
     <span class="filters__label">Source</span>
-    <button class="chipbtn" type="button" aria-pressed="true" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">All</button>
+    <button class="chipbtn" type="button" aria-pressed="true" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">All</button>
     <button class="chipbtn" type="button" aria-pressed="false" data-state="filtered" hidden>All</button>
     <button class="chipbtn" type="button" aria-pressed="false">Admin</button>
     <button class="chipbtn" type="button" aria-pressed="false">MCP</button>
     <button class="chipbtn" type="button" aria-pressed="false">Deploy</button>
     <button class="chipbtn" type="button" aria-pressed="false">Revert</button>
-    <button class="chipbtn" type="button" aria-pressed="false" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">Fork</button>
+    <button class="chipbtn" type="button" aria-pressed="false" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">Fork</button>
     <button class="chipbtn" type="button" aria-pressed="true" data-state="filtered" hidden>Fork</button>
     <span class="ed__spacer"></span>
     <span class="small muted" data-state="normal deploy reverted">Tick two rows to compare them</span>
@@ -181,7 +205,7 @@
   </div>
 
   <!-- ── TIMELINE ──────────────────────────────────────────────────── -->
-  <ol class="tl" aria-label="Revisions, newest first" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+  <ol class="tl" aria-label="Revisions, newest first" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
     <li class="tl__marker" data-state="deploy revertdeploy" hidden>
       <strong>Deploy of 4 December waiting: 2 conflicts.</strong> Not a revision yet; r36 keeps serving.
       <a class="linkbtn" href="conflicts.html">Resolve conflicts</a>
@@ -203,11 +227,11 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
-      <span class="tl__check"><input type="checkbox" aria-label="Select r36" data-state="compare" hidden checked><input type="checkbox" aria-label="Select r36" data-state="normal deploy reverted revert revertexact revertfail revertsimple revertdeploy"></span>
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+      <span class="tl__check"><input type="checkbox" aria-label="Select r36" data-state="compare comparesbs" hidden checked><input type="checkbox" aria-label="Select r36" data-state="normal deploy reverted revert revertexact revertfail revertsimple revertdeploy"></span>
       <span class="tl__num"><i>r</i>36</span>
       <div class="tl__main">
-        <div class="tl__line1"><span class="stamp stamp--live" data-state="normal compare deploy revert revertexact revertfail revertsimple revertdeploy">Live</span><span class="tag src--mcp">MCP</span></div>
+        <div class="tl__line1"><span class="stamp stamp--live" data-state="normal compare comparesbs deploy revert revertexact revertfail revertsimple revertdeploy">Live</span><span class="tag src--mcp">MCP</span></div>
         <p class="tl__msg">Tighten post-card spacing on mobile</p>
         <details class="tl__files" open><summary>2 files</summary><ul>
           <li class="fileline"><b class="fs fs--m">M</b><a href="#">assets/css/site.css</a><span class="delta"><span class="add">+3</span> <span class="del">−1</span></span></li>
@@ -217,7 +241,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button" data-state="reverted" hidden>Revert to this</button><button class="btn btn--quiet" type="button" data-state="reverted" hidden>Compare with live</button><button class="btn btn--quiet" type="button" title="P2" disabled>Preview</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r35"></span>
       <span class="tl__num"><i>r</i>35</span>
       <div class="tl__main">
@@ -229,7 +253,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><a class="btn btn--quiet" href="#" data-go="revertsimple">Revert to this</a></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r34"></span>
       <span class="tl__num"><i>r</i>34</span>
       <div class="tl__main">
@@ -246,7 +270,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r33"></span>
       <span class="tl__num"><i>r</i>33</span>
       <div class="tl__main">
@@ -271,7 +295,7 @@
       <div class="tl__who">jane<time class="tl__when" datetime="2026-11-30T17:20" title="30 Nov 2026, 17:20">30 Nov</time></div>
       <div class="tl__acts"><a class="btn btn--quiet" href="#" data-go="view">View files</a><a class="btn btn--quiet" href="#" data-go="compare">Compare with live</a><a class="btn btn--quiet" href="#" data-go="revert">Revert to this</a></div>
     </li>
-    <li class="tl__row tl__row--selected" data-state="compare" hidden>
+    <li class="tl__row tl__row--selected" data-state="compare comparesbs" hidden>
       <span class="tl__check"><input type="checkbox" aria-label="Select r32" checked></span>
       <span class="tl__num"><i>r</i>32</span>
       <div class="tl__main"><div class="tl__line1"><span class="tag src--admin">Admin</span></div><p class="tl__msg">Print stylesheet; drop the old sidebar</p></div>
@@ -279,7 +303,7 @@
       <div class="tl__acts"><a class="btn btn--quiet" href="#" data-go="revert">Revert to this</a></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r31"></span>
       <span class="tl__num"><i>r</i>31</span>
       <div class="tl__main">
@@ -291,7 +315,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r30"></span>
       <span class="tl__num"><i>r</i>30</span>
       <div class="tl__main">
@@ -303,9 +327,9 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
 
-    <li class="tl__gap" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy"><button class="linkbtn" type="button">Show r29 to r2</button> · 28 more revisions</li>
+    <li class="tl__gap" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy"><button class="linkbtn" type="button">Show r29 to r2</button> · 28 more revisions</li>
 
-    <li class="tl__row" data-state="normal compare deploy reverted revert revertexact revertfail revertsimple revertdeploy">
+    <li class="tl__row" data-state="normal compare comparesbs deploy reverted revert revertexact revertfail revertsimple revertdeploy">
       <span class="tl__check"><input type="checkbox" aria-label="Select r1"></span>
       <span class="tl__num"><i>r</i>1</span>
       <div class="tl__main">
@@ -317,7 +341,7 @@
       <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button></div>
     </li>
   </ol>
-  <div class="pager" data-state="normal compare deploy reverted"><span>Revisions 1–36 of 36</span><span>50 a page</span></div>
+  <div class="pager" data-state="normal compare comparesbs deploy reverted"><span>Revisions 1–36 of 36</span><span>50 a page</span></div>
 
   <!-- ── LOADING / ERROR ──────────────────────────────────────────── -->
   <div data-state="loading" hidden aria-busy="true">
