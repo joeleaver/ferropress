@@ -148,7 +148,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `PUT /admin/api/themes/{id}/draft` | Write and delete files in the draft (`draft_version`, `files`) | `write_theme_files` |
 | `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
-| `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | none in 7.2 yet: `te-mcp` adds one |
+| `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | `resolve_theme_conflicts` |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
 | `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
@@ -156,7 +156,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when its file base is not the newest (section 11.4) | `revert_theme` |
 | `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base`, onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
-| `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
+| `GET /admin/api/themes/{id}/export?format=patch&from=` | The changes of `from` (default `live`) against its base, downloaded as a patch | `export_theme_changes` |
 | `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
 | `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme, keeping its history (P3) | `delete_theme` |
@@ -179,6 +179,13 @@ is a draft, else the live revision's; in a diff, `base` is the base of the other
 theme's revision (`<theme>@<n>`) is refused until forks (P3). A draft write's body may be up to
 32 MiB, so the stored limits answer an oversized theme with their own `problems`. Its quick check
 is the load the registry does, which renders samples, so a failed sample render is reported too.
+The export route answers the patch itself (`text/x-diff`, as an attachment named
+`<theme>-live-r<n>.patch`, `<theme>-draft.patch` or `<theme>-r<n>.patch`, `nosniff`,
+`no-store`), not JSON; `format` defaults to `patch`, the only format until the zip (P3), and
+`from` is as for MCP's `export_theme_changes`, which shares its service entry
+(`service::export`) and adds the changed files. A draft that still holds conflicts is refused on
+publish as `invalid_input` (400), not `conflict`: the draft is current, its content is what is
+wrong.
 
 ### 7.2 MCP tools
 
@@ -206,7 +213,8 @@ forked_from}`.
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
-| `export_theme_changes` | `theme`, `from?` (default `live`) | `{base_hash, patch, files: [{path, status, encoding, content}]}` |
+| `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
+| `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null) |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
 | `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |

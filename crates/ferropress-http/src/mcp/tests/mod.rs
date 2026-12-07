@@ -26,6 +26,8 @@ mod posts;
 mod preview;
 mod redirects;
 mod terms;
+mod themes;
+mod themes_refusals;
 mod transport;
 mod updates;
 mod users;

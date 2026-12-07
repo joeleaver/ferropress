@@ -1,0 +1,142 @@
+//! Theme-editing tools (`docs/design/theme-editing-surface.md`, section 7.2): a theme's
+//! files read, edited in a draft, validated, published, compared, reverted, rebased and
+//! exported for git. Each tool calls [`crate::admin::themes::service`], the code the
+//! admin's theme routes run, as the token's user. Every one needs `ManageThemes`
+//! (Administrators), reads included, checked by the service from the user's current role.
+//!
+//! The tools split into reading and drafting (here) and gating, history and export
+//! ([`history`]).
+
+mod args;
+mod history;
+
+use axum::http::request::Parts;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
+
+use crate::admin::themes::routes::ThemeList;
+use crate::admin::themes::{service, wire};
+
+use super::FerropressMcp;
+use super::reply::{caller, reply};
+use args::{ReadFile, ResetFiles, ResolveConflicts, ThemeDraft, ThemeFrom, WriteFiles};
+
+#[tool_router(router = themes_router, vis = "pub(super)")]
+impl FerropressMcp {
+    #[tool(
+        description = "List the site's themes, for editing their code (Administrators only). Each has `id`, `name`, `kind` (\"built_in\" can't be edited; \"files\" is a theme folder on the server, editable live; \"store\" lives only in the site's store), `active` (the theme the site renders), `customized` (live differs from its files), `live_revision` and `head`, `base` (a file theme's files against its live edits: `status` \"current\"/\"behind\"/\"conflict\", and `this_server_base`, the hash rebase_theme's `onto_disk_base` takes), `pending_rebase` (a deploy waiting for its conflicts to be resolved: rebase_theme, then resolve_theme_conflicts), `draft` (`version` to pass to the draft tools, `changed_paths`, `conflicts`) and `runtime_failures`. Which theme the site uses is the `appearance.theme` setting (update_settings).",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_themes(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(
+            service::list_themes(&self.state, &who)
+                .await
+                .map(|themes| ThemeList { themes }),
+        )
+    }
+
+    #[tool(
+        description = "List a theme's files as of `from` (default \"live\"; or \"draft\", \"base\", a revision number), each with `path`, `size`, `sha256`, `kind` (\"manifest\"/\"template\"/\"asset\") and `status` against the file base that state sits on (\"unchanged\"/\"modified\"/\"added\"/\"deleted\", or \"conflict\" for a draft path still to resolve).",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_theme_files(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ThemeFrom { theme, from }): Parameters<ThemeFrom>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::list_files(&self.state, &who, &theme, from.as_deref()).await)
+    }
+
+    #[tool(
+        description = "Read one file of a theme as of `from` (default \"live\"; or \"draft\", \"base\", a revision number for the file as it was then). Answers `path`, `sha256`, `size`, `encoding` (\"utf8\": `content` is the text; \"base64\": anything else) and `content`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn read_theme_file(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ReadFile { theme, path, from }): Parameters<ReadFile>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::read_file(&self.state, &who, &theme, &path, from.as_deref()).await)
+    }
+
+    #[tool(
+        description = "Write and delete files in a theme's draft (the public site doesn't change until publish_theme). Pass the draft's current `draft_version` (0 starts a draft from live); a stale one is a conflict: read list_themes again. Each file is `{path, content}`, `{path, content_base64}` or `{path, delete: true}`; writing a conflicted path resolves it. Answers the new `draft_version` and a `quick_check` ({errors, warnings}: does the draft load, its templates compile, its sample pages render). The full gate runs on validate_theme and publish_theme."
+    )]
+    async fn write_theme_files(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<WriteFiles>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let (theme, request): (String, wire::WriteFiles) = args.into();
+        reply(service::write_files(&self.state, &who, &theme, &request).await)
+    }
+
+    #[tool(
+        description = "Throw a theme's draft away, with every unpublished change in it. Pass the draft's current `draft_version`; a stale one is a conflict. Live is untouched. Answers {}."
+    )]
+    async fn discard_theme_draft(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ThemeDraft {
+            theme,
+            draft_version,
+        }): Parameters<ThemeDraft>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::discard_draft(&self.state, &who, &theme, draft_version).await)
+    }
+
+    #[tool(
+        description = "Put the file base's version of `paths` (every changed file if omitted) back into a file theme's draft, undoing the site's edits to them; a path the base lacks is deleted, and a conflicted path is resolved with the base's version. Pass the draft's current `draft_version` (0 starts a draft). A store-owned theme has no base and is refused. Answers the new `draft_version`."
+    )]
+    async fn reset_theme_files(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ResetFiles {
+            theme,
+            draft_version,
+            paths,
+        }): Parameters<ResetFiles>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let request = wire::ResetFiles {
+            draft_version,
+            paths,
+        };
+        reply(service::reset_files(&self.state, &who, &theme, &request).await)
+    }
+
+    #[tool(
+        description = "Resolve conflicted files in a theme's draft after rebase_theme: for each `{path, keep}`, \"ours\" keeps the draft's version, \"theirs\" takes the incoming one (a deploy's files, or the newer live revision). To merge by hand instead, write the merged file with write_theme_files. Pass the draft's current `draft_version`. Answers the new `draft_version` and the `conflicts` still left; publish_theme is refused until none are."
+    )]
+    async fn resolve_theme_conflicts(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ResolveConflicts {
+            theme,
+            draft_version,
+            resolutions,
+        }): Parameters<ResolveConflicts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let request = wire::ResolveConflicts {
+            draft_version,
+            resolutions: resolutions
+                .into_iter()
+                .map(|r| wire::ResolutionDto {
+                    path: r.path,
+                    keep: r.keep,
+                })
+                .collect(),
+        };
+        reply(service::resolve_conflicts(&self.state, &who, &theme, &request).await)
+    }
+}
