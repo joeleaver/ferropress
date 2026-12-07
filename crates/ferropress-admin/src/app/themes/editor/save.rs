@@ -9,7 +9,7 @@
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::route::ThemeRoute;
-use super::{Dialog, EditorState};
+use super::{Dialog, EditorState, model};
 use crate::api::themes::{
     self as api, At, FileWrite, Issue, PublishDraft, RebaseDraft, ThemeError, WriteFiles,
 };
@@ -230,9 +230,8 @@ impl EditorState {
                     self.refresh(true);
                 }
                 Err(e) => {
-                    // Someone else saved or published first: offer the reload.
                     if e.is_conflict() {
-                        self.stale.set(true);
+                        self.after_publish_conflict(id.clone(), opening);
                     }
                     let problems = problems_of(&e);
                     if !problems.is_empty() {
@@ -244,6 +243,23 @@ impl EditorState {
                         self.action_error.set(message);
                     }
                 }
+            }
+        });
+    }
+
+    /// A publish answered 409. Only a draft that moved since this editor last
+    /// wrote it (its version is no longer the editor's) is stale; a 409 for live or the files moving under the draft
+    /// leaves it as it was, and the server's message says to bring it up to
+    /// date. Reading the summary also shows the waiting deploy's banner. The
+    /// editor's draft version is left alone: taking the newer one here would
+    /// let the next save overwrite the other writer's change.
+    fn after_publish_conflict(self, id: String, opening: u64) {
+        spawn_local(async move {
+            let Ok(summary) = self.ctx.fetch_summary(&id).await else {
+                return;
+            };
+            if self.still_open(opening) && model::draft_moved(&summary, self.draft_version.get()) {
+                self.stale.set(true);
             }
         });
     }
@@ -338,7 +354,7 @@ impl EditorState {
     /// Add the file the new-file dialog names, empty, and open it.
     pub(super) fn create_file(self) {
         let existing = self.files.get();
-        match super::model::check_new_path(&self.new_path.get(), &existing) {
+        match model::check_new_path(&self.new_path.get(), &existing) {
             Err(why) => self.action_error.set(why.to_owned()),
             Ok(path) => {
                 let open = path.clone();

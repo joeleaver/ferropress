@@ -114,6 +114,14 @@ pub(super) fn has_error(problems: &[Issue], path: &str) -> bool {
         .any(|p| p.is_error() && p.path.as_deref() == Some(path))
 }
 
+/// Whether the draft is no longer at `ours`, the version this editor last
+/// wrote or read: someone else wrote to it, published it or discarded it. A
+/// publish answered 409 for this reason only; its other 409s (live or the
+/// files moved under the draft) leave the draft where it was.
+pub(super) fn draft_moved(summary: &ThemeSummary, ours: u64) -> bool {
+    summary.draft.as_ref().map_or(0, |d| d.version) != ours
+}
+
 /// Why Publish is not allowed yet, or `None` when it is. `validated` is the
 /// draft version the last passing validation ran on.
 pub(super) fn publish_blocker(
@@ -218,6 +226,15 @@ mod tests {
             }),
             ..ThemeSummary::default()
         }
+    }
+
+    #[test]
+    fn only_another_version_or_no_draft_means_the_draft_moved() {
+        let summary = with_draft(3, 3);
+        assert!(!draft_moved(&summary, 4));
+        assert!(draft_moved(&summary, 3));
+        assert!(draft_moved(&ThemeSummary::default(), 4));
+        assert!(!draft_moved(&ThemeSummary::default(), 0));
     }
 
     #[test]
