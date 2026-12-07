@@ -58,6 +58,7 @@ fn revision(number: u64, source: Source) -> Revision {
         deploy: None,
         forked_from_theme: String::new(),
         forked_from: None,
+        resolutions: Vec::new(),
     }
 }
 
@@ -108,6 +109,7 @@ fn a_lineage_behind_its_files_with_an_older_folder_and_a_conflicted_draft() {
             { "path": "base.html", "base": null, "ours": null, "theirs": null },
             { "path": "home.html", "base": null, "ours": null, "theirs": null },
         ])),
+        resolutions: Vec::new(),
     };
     let out = status_text(&text::StatusReport {
         state: &state,
