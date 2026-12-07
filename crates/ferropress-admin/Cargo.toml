@@ -131,10 +131,12 @@ web-sys = { version = "0.3", features = [
     "Clipboard",
     # Theme screens: the code editor follows the system colour scheme
     # (matchMedia's change event), and each screen has an address in the URL
-    # fragment (hashchange).
+    # fragment (hashchange). Leaving the section drops the fragment from the
+    # address with history.pushState, which moves nothing on screen.
     "MediaQueryList",
     "MediaQueryListEvent",
     "HashChangeEvent",
+    "History",
 ] }
 
 # HTTP (fetch) + JSON + a small timer for the save toast.

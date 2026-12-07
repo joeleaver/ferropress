@@ -283,10 +283,7 @@ mod tests {
             ]
         );
         assert_eq!(counts(PATCH), (2, 1));
-        assert_eq!(
-            delta_text(PATCH),
-            ("+2".to_owned(), "\u{2212}1".to_owned())
-        );
+        assert_eq!(delta_text(PATCH), ("+2".to_owned(), "\u{2212}1".to_owned()));
     }
 
     #[test]
@@ -303,8 +300,10 @@ mod tests {
             ("a\nb\nc\n", "a\nB\nc\n"),
             ("", "new file\n"),
             ("gone\n", ""),
-            ("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
-             "one\ntwo\n3\nfour\nfive\nsix\nseven\neight\nnine\n10\neleven\n"),
+            (
+                "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+                "one\ntwo\n3\nfour\nfive\nsix\nseven\neight\nnine\n10\neleven\n",
+            ),
             ("no newline", "no newline\nnow two"),
             ("x\ny\n", "x\n"),
             ("1\n2\n3\n4\n5\n6\n7\n8\n9\n", "1\n2\n3\n4\n6\n7\n8\n9\n"),

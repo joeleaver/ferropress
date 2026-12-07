@@ -13,7 +13,10 @@ fn a_theme_id_and_file_path_stay_inside_their_segments() {
         file_path("t", "a?b#c.html", At::Live),
         "/admin/api/themes/t/files/a%3Fb%23c.html?from=live"
     );
-    assert_eq!(files_path("a/b", At::Base), "/admin/api/themes/a%2Fb/files?from=base");
+    assert_eq!(
+        files_path("a/b", At::Base),
+        "/admin/api/themes/a%2Fb/files?from=base"
+    );
 }
 
 #[test]
@@ -26,12 +29,18 @@ fn states_spell_as_the_routes_take_them() {
         diff_path("minimal", At::Revision(3), At::Live),
         "/admin/api/themes/minimal/diff?from=3&to=live"
     );
-    assert_eq!(validate_path("minimal", At::Draft), "/admin/api/themes/minimal/validate?from=draft");
+    assert_eq!(
+        validate_path("minimal", At::Draft),
+        "/admin/api/themes/minimal/validate?from=draft"
+    );
 }
 
 #[test]
 fn the_timeline_query_carries_only_what_is_set() {
-    assert_eq!(revisions_path("m", 50, None, None), "/admin/api/themes/m/revisions?limit=50");
+    assert_eq!(
+        revisions_path("m", 50, None, None),
+        "/admin/api/themes/m/revisions?limit=50"
+    );
     assert_eq!(
         revisions_path("m", 50, Some(30), Some("mcp")),
         "/admin/api/themes/m/revisions?limit=50&before=30&source=mcp"
@@ -40,16 +49,34 @@ fn the_timeline_query_carries_only_what_is_set() {
 
 #[test]
 fn discard_and_export_paths() {
-    assert_eq!(discard_path("m", 7), "/admin/api/themes/m/draft?draft_version=7");
-    assert_eq!(export_path("m", At::Live), "/admin/api/themes/m/export?format=patch&from=live");
-    assert_eq!(export_path("m", At::Revision(4)), "/admin/api/themes/m/export?format=patch&from=4");
+    assert_eq!(
+        discard_path("m", 7),
+        "/admin/api/themes/m/draft?draft_version=7"
+    );
+    assert_eq!(
+        export_path("m", At::Live),
+        "/admin/api/themes/m/export?format=patch&from=live"
+    );
+    assert_eq!(
+        export_path("m", At::Revision(4)),
+        "/admin/api/themes/m/export?format=patch&from=4"
+    );
 }
 
 #[test]
 fn the_export_name_matches_the_routes_attachment_name() {
-    assert_eq!(export_filename("minimal", At::Live, Some(3)), "minimal-live-r3.patch");
-    assert_eq!(export_filename("minimal", At::Draft, Some(3)), "minimal-draft.patch");
-    assert_eq!(export_filename("minimal", At::Revision(2), Some(3)), "minimal-r2.patch");
+    assert_eq!(
+        export_filename("minimal", At::Live, Some(3)),
+        "minimal-live-r3.patch"
+    );
+    assert_eq!(
+        export_filename("minimal", At::Draft, Some(3)),
+        "minimal-draft.patch"
+    );
+    assert_eq!(
+        export_filename("minimal", At::Revision(2), Some(3)),
+        "minimal-r2.patch"
+    );
     assert_eq!(export_filename("a b/c", At::Live, None), "a_b_c-live.patch");
 }
 
@@ -57,7 +84,10 @@ fn the_export_name_matches_the_routes_attachment_name() {
 fn draft_writes_send_content_or_delete_never_both() {
     let body = WriteFiles {
         draft_version: 0,
-        files: vec![FileWrite::text("base.html", "<p>"), FileWrite::delete("old.html")],
+        files: vec![
+            FileWrite::text("base.html", "<p>"),
+            FileWrite::delete("old.html"),
+        ],
     };
     assert_eq!(
         serde_json::to_value(&body).unwrap(),
@@ -73,12 +103,22 @@ fn draft_writes_send_content_or_delete_never_both() {
 
 #[test]
 fn a_revert_sends_a_mode_only_when_one_is_chosen() {
-    let plain = RevertTo { to: 3, mode: None, message: Some("Reverted to r3".into()), into_draft: false };
+    let plain = RevertTo {
+        to: 3,
+        mode: None,
+        message: Some("Reverted to r3".into()),
+        into_draft: false,
+    };
     assert_eq!(
         serde_json::to_value(&plain).unwrap(),
         serde_json::json!({"to": 3, "message": "Reverted to r3"})
     );
-    let exact = RevertTo { to: 3, mode: Some("exact".into()), message: None, into_draft: true };
+    let exact = RevertTo {
+        to: 3,
+        mode: Some("exact".into()),
+        message: None,
+        into_draft: true,
+    };
     assert_eq!(
         serde_json::to_value(&exact).unwrap(),
         serde_json::json!({"to": 3, "mode": "exact", "into_draft": true})
@@ -90,8 +130,14 @@ fn resolutions_name_the_side_in_lowercase() {
     let body = ResolveConflicts {
         draft_version: 4,
         resolutions: vec![
-            Resolution { path: "a.css".into(), keep: Keep::Ours },
-            Resolution { path: "b.html".into(), keep: Keep::Theirs },
+            Resolution {
+                path: "a.css".into(),
+                keep: Keep::Ours,
+            },
+            Resolution {
+                path: "b.html".into(),
+                keep: Keep::Theirs,
+            },
         ],
     };
     assert_eq!(
@@ -100,7 +146,10 @@ fn resolutions_name_the_side_in_lowercase() {
             {"path": "a.css", "keep": "ours"}, {"path": "b.html", "keep": "theirs"}
         ]})
     );
-    assert_eq!(serde_json::to_value(RebaseDraft::default()).unwrap(), serde_json::json!({}));
+    assert_eq!(
+        serde_json::to_value(RebaseDraft::default()).unwrap(),
+        serde_json::json!({})
+    );
 }
 
 #[test]
@@ -157,7 +206,6 @@ fn changes_list_every_path_in_order() {
         modified: vec!["a.css".into()],
         deleted: vec!["m.html".into()],
     };
-    assert_eq!(c.len(), 3);
     assert_eq!(
         c.entries(),
         vec![
@@ -179,17 +227,29 @@ fn the_status_gives_the_kind_and_the_body_the_rest() {
     assert_eq!(refused.kind, ThemeErrorKind::InvalidInput);
     assert_eq!(refused.message, "the gate found errors");
     assert_eq!(refused.problems.len(), 2);
-    assert_eq!(refused.errors().count(), 1);
+    assert_eq!(refused.problems.iter().filter(|p| p.is_error()).count(), 1);
     assert_eq!(refused.problems[0].line, Some(18));
 
-    let stale = ThemeError::from_response(409, r#"{"error":"the draft moved","field":"draft_version"}"#);
+    let stale = ThemeError::from_response(
+        409,
+        r#"{"error":"the draft moved","field":"draft_version"}"#,
+    );
     assert!(stale.is_conflict());
     assert_eq!(stale.field.as_deref(), Some("draft_version"));
-    assert_eq!(stale.explained(), "The server answered 409: the draft moved");
+    assert_eq!(
+        stale.explained(),
+        "The server answered 409: the draft moved"
+    );
 
     assert!(ThemeError::from_response(401, "").is_unauthorized());
-    assert_eq!(ThemeError::from_response(403, "{}").kind, ThemeErrorKind::Forbidden);
-    assert_eq!(ThemeError::from_response(404, "nope").kind, ThemeErrorKind::NotFound);
+    assert_eq!(
+        ThemeError::from_response(403, "{}").kind,
+        ThemeErrorKind::Forbidden
+    );
+    assert_eq!(
+        ThemeError::from_response(404, "nope").kind,
+        ThemeErrorKind::NotFound
+    );
     let server = ThemeError::from_response(500, "<html>");
     assert_eq!(server.kind, ThemeErrorKind::Server);
     assert_eq!(server.message, "request failed (500)");

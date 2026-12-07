@@ -121,6 +121,15 @@ impl Tabs {
             tab.saved = text;
         }
     }
+
+    /// `path` is now `text` and nothing typed survives (the draft was
+    /// discarded or published): the tab shows it, saved.
+    pub(crate) fn replace(&mut self, path: &str, text: String) {
+        if let Some(tab) = self.open.iter_mut().find(|t| t.path == path) {
+            tab.text = text.clone();
+            tab.saved = text;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -200,5 +209,8 @@ mod tests {
         assert_eq!(t.get("a").unwrap().saved, "theirs");
         assert_eq!(t.get("b").unwrap().text, "theirs b");
         assert!(!t.get("b").unwrap().is_dirty());
+        t.replace("a", "discarded".into());
+        assert_eq!(t.get("a").unwrap().text, "discarded");
+        assert!(!t.any_dirty());
     }
 }

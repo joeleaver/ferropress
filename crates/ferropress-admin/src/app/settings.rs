@@ -20,6 +20,8 @@ use wasm_bindgen_futures::spawn_local;
 use ferropress_form_view::{FieldAside, OnFormChange, OnPickMedia, SchemaForm};
 use ferropress_render_form::{FormSchema, SettingRefs};
 
+use super::session::is_admin;
+use super::themes::ThemeRoute;
 use super::{AuthCtx, Load, View, api, focus_field};
 use bound::{BoundForm, Endpoint, SaveRequest, can_reset, can_save, save_request};
 
@@ -356,6 +358,13 @@ impl SettingsScreen {
     }
 }
 
+/// Open the theme editor's list, by its address.
+fn open_theme_editor() {
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().set_hash(&ThemeRoute::List.to_hash());
+    }
+}
+
 /// The Settings view: masthead (back to Plugins for a plugin's form, Save),
 /// heading, and the schema-driven form once loaded.
 #[component]
@@ -371,6 +380,7 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
         notice,
         view,
         announce,
+        auth,
         ..
     } = screen;
     rsx! {
@@ -395,6 +405,17 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                         {move || heading(&settings_target.get())}
                     }
                     span { class: "masthead__spacer" }
+                    // Appearance leads on to the theme editor, for Administrators
+                    // (the server's `ManageThemes`). Its address routes it
+                    // (`nav_bar::install_hash_routing`).
+                    if matches!(settings_target.get(), SettingsTarget::Theme { .. }) && is_admin(&auth.me_user.get()) {
+                        button {
+                            class: "btn btn--quiet",
+                            r#type: "button",
+                            onclick: open_theme_editor,
+                            "Theme editor"
+                        }
+                    }
                     // Disabled until the target's own form has loaded (issue #92); `save`
                     // checks the same itself, so a click that races the flag does nothing.
                     button {

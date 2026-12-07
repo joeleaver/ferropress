@@ -32,6 +32,22 @@ async fn get<T: DeserializeOwned>(path: &str) -> Result<T, ThemeError> {
     send::<T, ()>(Request::get(path), None).await
 }
 
+/// `GET …/export?format=patch&from=`, read as text: the patch the download link
+/// gives, so the export screen can show its size and first lines.
+pub async fn export_patch(theme: &str, from: At) -> Result<String, ThemeError> {
+    let req = Request::get(&export_path(theme, from))
+        .credentials(RequestCredentials::SameOrigin)
+        .build()
+        .map_err(ThemeError::unreadable)?;
+    let resp = req.send().await.map_err(|_| ThemeError::network())?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(ThemeError::unreadable)?;
+    if !(200..300).contains(&status) {
+        return Err(ThemeError::from_response(status, &text));
+    }
+    Ok(text)
+}
+
 /// `GET /admin/api/themes`.
 pub async fn list_themes() -> Result<Vec<ThemeSummary>, ThemeError> {
     get::<ThemeList>(THEMES_PATH).await.map(|l| l.themes)
@@ -39,7 +55,9 @@ pub async fn list_themes() -> Result<Vec<ThemeSummary>, ThemeError> {
 
 /// `GET …/files?from=`.
 pub async fn list_files(theme: &str, from: At) -> Result<Vec<FileEntry>, ThemeError> {
-    get::<FileList>(&files_path(theme, from)).await.map(|l| l.files)
+    get::<FileList>(&files_path(theme, from))
+        .await
+        .map(|l| l.files)
 }
 
 /// `GET …/files/{*path}?from=`.

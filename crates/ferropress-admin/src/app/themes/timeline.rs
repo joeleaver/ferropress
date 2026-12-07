@@ -95,6 +95,28 @@ pub(crate) fn edits_undone(revisions: &[Rev], target: u64, live: u64) -> Vec<u64
         .collect()
 }
 
+/// What an "edits only" revert to `target` changes: each path the undone
+/// revisions touched, with the revisions that touched it (oldest first), in
+/// path order. The server has no preview of this mode; the paths are what the
+/// timeline knows.
+pub(crate) fn undone_paths(revisions: &[Rev], target: u64, live: u64) -> Vec<(String, Vec<u64>)> {
+    let undone = edits_undone(revisions, target, live);
+    let mut paths: Vec<(String, Vec<u64>)> = Vec::new();
+    for rev in revisions.iter().filter(|r| undone.contains(&r.number)) {
+        for (path, _) in rev.changes.entries() {
+            match paths.iter_mut().find(|(p, _)| *p == path) {
+                Some((_, by)) => by.push(rev.number),
+                None => paths.push((path, vec![rev.number])),
+            }
+        }
+    }
+    for (_, by) in &mut paths {
+        by.sort_unstable();
+    }
+    paths.sort_by(|a, b| a.0.cmp(&b.0));
+    paths
+}
+
 /// The newest deploy after `target` (the files a revert would leave behind in
 /// "exact" mode), if the timeline shows one.
 pub(crate) fn newer_deploy(revisions: &[Rev], target: u64) -> Option<&Rev> {
@@ -188,7 +210,37 @@ pub(crate) fn problem_where(issue: &Issue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::themes::{DeployInfo, TokenRef};
+    use crate::api::themes::{Changes, DeployInfo, TokenRef};
+
+    #[test]
+    fn an_edits_only_revert_lists_the_paths_the_undone_edits_touched() {
+        let edit = |n: u64, paths: &[&str]| Rev {
+            number: n,
+            source: "admin".into(),
+            changes: Changes {
+                modified: paths.iter().map(|p| p.to_string()).collect(),
+                ..Changes::default()
+            },
+            ..Rev::default()
+        };
+        let mut deploy = edit(34, &["base.html"]);
+        deploy.source = "deploy".into();
+        let revisions = vec![
+            edit(36, &["site.css", "card.html"]),
+            edit(35, &["post.html"]),
+            deploy,
+            edit(33, &["site.css"]),
+            edit(32, &["print.css"]),
+        ];
+        assert_eq!(
+            undone_paths(&revisions, 32, 36),
+            vec![
+                ("card.html".to_owned(), vec![36]),
+                ("post.html".to_owned(), vec![35]),
+                ("site.css".to_owned(), vec![33, 36]),
+            ]
+        );
+    }
 
     fn rev(number: u64, source: &str) -> Rev {
         Rev {
@@ -214,7 +266,10 @@ mod tests {
             ..DeployInfo::default()
         });
         assert_eq!(source_note(&d).as_deref(), Some("merged with live edits"));
-        assert_eq!(who(&d), ("System".into(), Some("files tree c07a\u{2026}".into())));
+        assert_eq!(
+            who(&d),
+            ("System".into(), Some("files tree c07a\u{2026}".into()))
+        );
     }
 
     #[test]
@@ -228,7 +283,10 @@ mod tests {
         });
         assert_eq!(
             who(&r),
-            ("jane".into(), Some("laptop agent \u{00B7} fpat_k3J9\u{2026}".into()))
+            (
+                "jane".into(),
+                Some("laptop agent \u{00B7} fpat_k3J9\u{2026}".into())
+            )
         );
     }
 
@@ -275,7 +333,9 @@ mod tests {
         assert_eq!(body.message.as_deref(), Some("Reverted to r35"));
         assert!(body.into_draft);
         assert_eq!(
-            revert_body(1, Some(RevertMode::Exact), "x", false).mode.as_deref(),
+            revert_body(1, Some(RevertMode::Exact), "x", false)
+                .mode
+                .as_deref(),
             Some("exact")
         );
     }

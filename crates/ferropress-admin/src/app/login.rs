@@ -4,7 +4,8 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::{AuthCtx, EntityKind, Load, TermsCtx, api, landing_view, load_posts, load_vocab};
+use super::themes::ThemesScreen;
+use super::{AuthCtx, EntityKind, Load, TermsCtx, View, api, load_posts, load_vocab};
 use crate::api::PostSummary;
 
 /// Why sign-in can't be sent yet, or `None` when both fields are filled.
@@ -21,6 +22,7 @@ pub(super) fn login_plate(
     posts: Signal<Vec<PostSummary>>,
     list_state: Signal<Load>,
     terms: TermsCtx,
+    themes: ThemesScreen,
 ) -> NodeHandle {
     let username = Signal::new(String::new());
     let password = Signal::new(String::new());
@@ -43,7 +45,6 @@ pub(super) fn login_plate(
         spawn_local(async move {
             match api::login(&u, &p).await {
                 api::Auth::User(session) => {
-                    let landing = landing_view(&Some(session.user.clone()));
                     auth.me_user.set(Some(session.user));
                     auth.site_timezone.set(session.timezone);
                     // Land on the Post galley; reset `kind` so a re-login after
@@ -52,7 +53,9 @@ pub(super) fn login_plate(
                     kind.set(EntityKind::Post);
                     load_posts(posts, list_state, auth);
                     load_vocab(terms, auth);
-                    auth.view.set(landing);
+                    auth.view.set(View::List);
+                    // Signed in at an address in the theme editor: open it.
+                    themes.land();
                 }
                 api::Auth::Anonymous => {
                     login_error.set("That username and password don't match.".to_owned())

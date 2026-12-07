@@ -109,11 +109,6 @@ impl ThemeError {
         self.kind == ThemeErrorKind::Conflict
     }
 
-    /// The gate's errors among the problems (a refused publish carries them).
-    pub fn errors(&self) -> impl Iterator<Item = &Issue> {
-        self.problems.iter().filter(|p| p.is_error())
-    }
-
     /// The message with the status, for an error box: "The server answered 409: …".
     pub fn explained(&self) -> String {
         match self.status {
@@ -126,7 +121,9 @@ impl ThemeError {
 /// The message for a refusal whose body named none.
 fn fallback_message(kind: ThemeErrorKind, status: u16) -> String {
     match kind {
-        ThemeErrorKind::Unauthorized => "Your session ended \u{2014} please sign in again.".to_owned(),
+        ThemeErrorKind::Unauthorized => {
+            "Your session ended \u{2014} please sign in again.".to_owned()
+        }
         ThemeErrorKind::Forbidden => "You're not allowed to manage themes.".to_owned(),
         ThemeErrorKind::NotFound => "It isn't there any more.".to_owned(),
         ThemeErrorKind::Conflict => {

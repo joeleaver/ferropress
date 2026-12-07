@@ -1,0 +1,127 @@
+//! The compare panel: two states of the theme (two ticked revisions, or one
+//! against live), each file that differs with its `+N −M`, and its diff.
+
+use rinch::prelude::*;
+
+use super::super::diff_view::diff_body;
+use super::super::files::count_files;
+use super::super::shared::{change_letter, delta};
+use super::{Comparison, HistoryState};
+use crate::api::themes::{At, FileDiff};
+
+/// How a compared side reads: "r32", "live".
+pub(super) fn side_name(at: At) -> String {
+    match at {
+        At::Revision(n) => format!("r{n}"),
+        At::Live => "live".to_owned(),
+        At::Draft => "the draft".to_owned(),
+        At::Base => "the files".to_owned(),
+    }
+}
+
+/// The compare panel, while a comparison is open or loading.
+#[component]
+pub(super) fn compare_panel(state: HistoryState) -> NodeHandle {
+    let HistoryState {
+        comparison,
+        comparing,
+        ..
+    } = state;
+    rsx! {
+        div {
+            if comparing.get() {
+                div { class: "comparebar", role: "status",
+                    span { class: "spinner", aria-hidden: "true" }
+                    span { "Comparing\u{2026}" }
+                }
+            }
+            if let Some(c) = comparison.get() {
+                {comparison_view(__scope, state, c.clone())}
+            }
+        }
+    }
+}
+
+/// One comparison.
+#[component]
+fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
+    let Comparison { from, to, files } = c;
+    let (from_name, to_name) = (side_name(from), side_name(to));
+    let count = count_files(files.len());
+    let rows: Vec<NodeHandle> = files
+        .into_iter()
+        .enumerate()
+        .map(|(index, file)| {
+            compared_file(
+                __scope,
+                file,
+                index == 0,
+                from_name.clone(),
+                to_name.clone(),
+            )
+        })
+        .collect();
+    let empty = rows.is_empty();
+    rsx! {
+        div {
+            div { class: "comparebar", role: "region", aria-label: "Compare",
+                span { {format!("Comparing {from_name} \u{2192} {to_name} \u{00B7} {count}")} }
+                span { class: "comparebar__spacer" }
+                button { class: "btn btn--ghost btn--sm", r#type: "button",
+                    onclick: move || state.compare(to, from),
+                    "Swap"
+                }
+                button { class: "btn btn--quiet btn--sm", r#type: "button",
+                    onclick: move || state.clear_compare(),
+                    "Clear"
+                }
+            }
+            div { class: "panel",
+                if empty {
+                    p { class: "muted", style: "margin:0", "The two are the same: no file differs." }
+                }
+                {rows}
+            }
+        }
+    }
+}
+
+/// One differing file: its line, then its diff (the first one open).
+#[component]
+fn compared_file(file: FileDiff, open: bool, from: String, to: String) -> NodeHandle {
+    let FileDiff {
+        path,
+        status,
+        patch,
+        binary,
+    } = file;
+    let line_patch = patch.clone();
+    let body = rsx! {
+        div { class: "diff",
+            {diff_body(__scope, patch, binary, from, to)}
+        }
+    };
+    if open {
+        rsx! {
+            details { open: true,
+                summary { class: "fileline",
+                    {change_letter(__scope, status)}
+                    {path}
+                    {delta(__scope, line_patch)}
+                }
+                {body}
+            }
+        }
+    } else {
+        rsx! {
+            details {
+                summary { class: "fileline",
+                    {change_letter(__scope, status)}
+                    {path}
+                    {delta(__scope, line_patch)}
+                }
+                {body}
+            }
+        }
+    }
+}

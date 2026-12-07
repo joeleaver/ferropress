@@ -303,15 +303,6 @@ pub struct Changes {
 }
 
 impl Changes {
-    /// How many paths changed.
-    pub fn len(&self) -> usize {
-        self.added.len() + self.modified.len() + self.deleted.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Every changed path with its status (`"added"`, `"modified"`, `"deleted"`), in
     /// path order.
     pub fn entries(&self) -> Vec<(String, &'static str)> {

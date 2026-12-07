@@ -101,7 +101,12 @@ pub fn publish_path(theme: &str) -> String {
 }
 
 /// `GET …/revisions?limit=&before=&source=`.
-pub fn revisions_path(theme: &str, limit: usize, before: Option<u64>, source: Option<&str>) -> String {
+pub fn revisions_path(
+    theme: &str,
+    limit: usize,
+    before: Option<u64>,
+    source: Option<&str>,
+) -> String {
     let mut path = format!("{}/revisions?limit={limit}", theme_base(theme));
     if let Some(before) = before {
         path.push_str(&format!("&before={before}"));

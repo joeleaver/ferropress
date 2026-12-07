@@ -149,7 +149,8 @@ pub(crate) fn follow_system_scheme() -> Signal<EditorTheme> {
         );
         // A listener that cannot be added leaves the editor on the scheme it
         // started with; the page's CSS still follows.
-        let _ = query.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
+        let _ =
+            query.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
         on_change.forget();
     }
     theme
@@ -167,7 +168,10 @@ mod tests {
             let jinja = theme.tokens.resolve("keyword.directive");
             let keyword = theme.tokens.resolve("keyword.conditional");
             assert_eq!(theme.tokens.color(jinja.foreground()), Some(hex(p.jinja)));
-            assert_eq!(theme.tokens.color(keyword.foreground()), Some(hex(p.keyword)));
+            assert_eq!(
+                theme.tokens.color(keyword.foreground()),
+                Some(hex(p.keyword))
+            );
             assert_eq!(theme.chrome.background, hex(p.background));
         }
     }

@@ -19,6 +19,7 @@ use super::profile::ProfileScreen;
 use super::redirects::RedirectsScreen;
 use super::settings::SettingsScreen;
 use super::terms_list::open_terms_view;
+use super::themes::{ThemeRoute, ThemesScreen, forget_address};
 use super::users::UsersScreen;
 use super::widgets::WidgetsScreen;
 use super::{
@@ -54,6 +55,7 @@ pub(super) struct NavCtx {
     pub(super) profile: ProfileScreen,
     pub(super) plugins: PluginsScreen,
     pub(super) settings: SettingsScreen,
+    pub(super) themes: ThemesScreen,
 }
 
 /// Run the showing view's leave guard. `false` means the user chose to stay.
@@ -69,6 +71,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
         View::Users => ctx.users.may_leave(),
         View::Redirects => ctx.redirects.may_leave(),
         View::Profile => ctx.profile.may_leave(),
+        View::Themes => ctx.themes.may_leave(),
         _ => true,
     }
 }
@@ -78,6 +81,7 @@ fn open_profile(ctx: NavCtx) {
     if ctx.view.get() == View::Profile || !leave_current_view(ctx) {
         return;
     }
+    forget_address();
     ctx.editor_session.update(|g| *g += 1);
     ctx.profile.open();
 }
@@ -87,6 +91,8 @@ fn go(ctx: NavCtx, target: NavTarget) {
     if !leave_current_view(ctx) {
         return;
     }
+    // The theme editor's address belongs to its screens only.
+    forget_address();
     // Moving on voids whatever post/page document was opening or saving: a
     // post clicked on the list that loads after the user went elsewhere must
     // not pull them into the editor (`open_post`/`open_page` and the saves
@@ -126,6 +132,50 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Settings => ctx.settings.open_site(),
         NavTarget::Appearance => ctx.settings.open_appearance(),
     }
+}
+
+/// Route the URL fragment: one `hashchange` listener for the whole admin.
+/// An address in the theme editor (a link between its screens, the back and
+/// forward buttons, a pasted link) runs the showing view's leave guard, then
+/// opens that screen; leaving the theme editor's addresses by going back
+/// returns to Appearance. A refused leave puts the address back.
+pub(super) fn install_hash_routing(ctx: NavCtx) {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let cb =
+        Closure::<dyn FnMut(web_sys::HashChangeEvent)>::new(move |_: web_sys::HashChangeEvent| {
+            let hash = web_sys::window()
+                .and_then(|w| w.location().hash().ok())
+                .unwrap_or_default();
+            let on_themes = ctx.view.get() == View::Themes;
+            match ThemeRoute::parse(&hash) {
+                // The theme editor writing its own address: nothing to do.
+                Some(route) if on_themes && route == ctx.themes.route() => {}
+                Some(route) => {
+                    if leave_current_view(ctx) {
+                        ctx.editor_session.update(|g| *g += 1);
+                        ctx.themes.show(route);
+                    } else if on_themes {
+                        ctx.themes.restore_address();
+                    } else {
+                        forget_address();
+                    }
+                }
+                None if on_themes => {
+                    if leave_current_view(ctx) {
+                        ctx.settings.open_appearance();
+                    } else {
+                        ctx.themes.restore_address();
+                    }
+                }
+                None => {}
+            }
+        });
+    let _ = window.add_event_listener_with_callback("hashchange", cb.as_ref().unchecked_ref());
+    cb.forget();
 }
 
 /// Sign out, claiming it only if the server really cleared the (HttpOnly)
