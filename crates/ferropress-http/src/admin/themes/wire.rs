@@ -74,6 +74,9 @@ pub struct DraftSummary {
     pub version: u64,
     /// The live revision it started from.
     pub from_revision: u64,
+    /// The file base its tree sits on: a waiting deploy's `onto` once the draft is
+    /// rebased onto it, so a client can tell whether the deploy's files are in the draft.
+    pub base: String,
     /// The paths whose content differs from the live revision's.
     pub changed_paths: Vec<String>,
     /// The paths still to resolve.

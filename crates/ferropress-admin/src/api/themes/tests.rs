@@ -255,3 +255,29 @@ fn the_status_gives_the_kind_and_the_body_the_rest() {
     assert_eq!(server.message, "request failed (500)");
     assert_eq!(ThemeError::network().status, None);
 }
+
+#[test]
+fn a_waiting_deploy_is_in_the_draft_once_the_draft_sits_on_its_files() {
+    let mut theme = ThemeSummary::default();
+    assert!(!theme.deploy_outside_draft(), "nothing waits");
+    theme.pending_rebase = Some(PendingSummary {
+        onto: "new".into(),
+        ..PendingSummary::default()
+    });
+    assert!(theme.deploy_outside_draft(), "no draft yet");
+    theme.draft = Some(DraftSummary {
+        version: 2,
+        base: "old".into(),
+        ..DraftSummary::default()
+    });
+    assert!(
+        theme.deploy_outside_draft(),
+        "the draft is on the older files"
+    );
+    theme.draft.as_mut().unwrap().base = "new".into();
+    assert!(!theme.deploy_outside_draft(), "rebased onto the deploy");
+    let draft = theme.draft.as_mut().unwrap();
+    draft.base = "old".into();
+    draft.chosen_base = Some("older".into());
+    assert!(!theme.deploy_outside_draft(), "a person chose the files");
+}

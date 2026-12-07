@@ -44,22 +44,6 @@ pub(super) fn old_base(live: &Side, change: Option<&FileDiff>) -> Option<Side> {
     patch::reverse_apply(text, p).map(Side::Text)
 }
 
-/// Whether the deploy's new files are in the draft: the draft's base (`base_now`)
-/// differs from live's at a path the deploy changed. When the old base couldn't
-/// be rebuilt, an open conflict in the draft still says so.
-pub(super) fn brought_in(
-    has_draft: bool,
-    draft_has_conflicts: bool,
-    base_now: &Side,
-    old: Option<&Side>,
-) -> bool {
-    has_draft
-        && match old {
-            Some(old) => old != base_now,
-            None => draft_has_conflicts,
-        }
-}
-
 /// The diff from `old` to `new`, when both are text.
 pub(super) fn side_patch(old: &Side, new: &Side) -> Option<String> {
     Some(patch::unified(old.text_or_empty()?, new.text_or_empty()?))
@@ -197,18 +181,6 @@ mod tests {
             ),
             None
         );
-    }
-
-    #[test]
-    fn the_new_files_are_in_the_draft_when_its_base_moved() {
-        let old = Side::Text("a\n".to_owned());
-        let new = Side::Text("b\n".to_owned());
-        assert!(brought_in(true, false, &new, Some(&old)));
-        assert!(!brought_in(true, true, &old, Some(&old)));
-        assert!(!brought_in(false, false, &new, Some(&old)));
-        // No rebuilt base: an open conflict says the merge happened.
-        assert!(brought_in(true, true, &new, None));
-        assert!(!brought_in(true, false, &new, None));
     }
 
     #[test]

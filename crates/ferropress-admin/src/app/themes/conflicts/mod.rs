@@ -7,10 +7,11 @@
 //! are in [`model`], loading here, the actions in [`actions`], the markup in
 //! [`view`] and [`rows`].
 //!
-//! No route reads a conflict's old base or tells which files the draft sits
-//! on, so both come from what the routes do give: `base` read alone is the
-//! draft's base (the new files, once brought in), and live's diff from its own
-//! base, run backwards over live's text, rebuilds the old base.
+//! The summary's `draft.base` says whether the draft sits on the deploy's files
+//! yet. No route reads a conflict's old base, so it comes from what the routes
+//! do give: live's diff from its own base, run backwards over live's text,
+//! rebuilds it; `base` read alone is the draft's base (the new files, once
+//! brought in).
 
 mod actions;
 mod model;
@@ -189,25 +190,7 @@ impl ConflictsState {
         // Live's diff from its own files (`base` beside live is live's base).
         let live_diff = api::diff(id, At::Base, At::Live).await?.files;
         let change = |path: &str| live_diff.iter().find(|f| f.path == path);
-        let probe = pending
-            .conflicts
-            .first()
-            .or_else(|| pending.older_versions.first())
-            .cloned();
-        let in_draft = match probe {
-            Some(path) => {
-                let live = side(id, &path, At::Live).await?;
-                let base_now = side(id, &path, At::Base).await?;
-                let old = model::old_base(&live, change(&path));
-                model::brought_in(
-                    summary.draft.is_some(),
-                    !open_conflicts.is_empty(),
-                    &base_now,
-                    old.as_ref(),
-                )
-            }
-            None => summary.draft.is_some(),
-        };
+        let in_draft = summary.draft.is_some() && !summary.deploy_outside_draft();
         let mut conflicts = Vec::new();
         let mut older = Vec::new();
         let mut clean = Vec::new();

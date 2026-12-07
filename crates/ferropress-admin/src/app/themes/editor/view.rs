@@ -323,8 +323,11 @@ fn editor_banners(state: EditorState) -> NodeHandle {
         ..
     } = state;
     let pending = move || {
-        ctx.summary
-            .with(|s| s.as_ref().and_then(|s| s.pending_rebase.clone()))
+        ctx.summary.with(|s| {
+            s.as_ref()
+                .filter(|s| s.deploy_outside_draft())
+                .and_then(|s| s.pending_rebase.clone())
+        })
     };
     let behind = move || {
         ctx.summary.with(|s| {

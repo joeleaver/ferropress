@@ -130,7 +130,7 @@ pub(super) fn publish_blocker(
     if !draft.conflicts.is_empty() {
         return Some("Resolve the conflicts to publish".to_owned());
     }
-    if summary.pending_rebase.is_some() {
+    if summary.deploy_outside_draft() {
         return Some("Bring in the waiting files to publish".to_owned());
     }
     if summary
@@ -293,11 +293,17 @@ mod tests {
             Some("Update the draft to publish")
         );
         let mut waiting = with_draft(36, 36);
-        waiting.pending_rebase = Some(PendingSummary::default());
+        waiting.pending_rebase = Some(PendingSummary {
+            onto: "new".into(),
+            ..PendingSummary::default()
+        });
         assert_eq!(
             publish_blocker(&waiting, 4, false, Some(4), 0).as_deref(),
             Some("Bring in the waiting files to publish")
         );
+        // Rebased onto the deploy: its files are in the draft, which publishes.
+        waiting.draft.as_mut().unwrap().base = "new".into();
+        assert_eq!(publish_blocker(&waiting, 4, false, Some(4), 0), None);
         let mut conflicted = with_draft(36, 36);
         conflicted.draft.as_mut().unwrap().conflicts = vec!["x".into()];
         assert_eq!(

@@ -52,6 +52,22 @@ pub struct ThemeSummary {
     pub runtime_failures: Option<RuntimeFailures>,
 }
 
+impl ThemeSummary {
+    /// Whether a deploy is waiting and the draft doesn't hold its files yet: no
+    /// draft, or one still on the older files. A draft that has been rebased onto
+    /// the deploy, or one whose files a person chose, holds them, and publishing
+    /// it ends the wait.
+    pub fn deploy_outside_draft(&self) -> bool {
+        let Some(pending) = &self.pending_rebase else {
+            return false;
+        };
+        !self
+            .draft
+            .as_ref()
+            .is_some_and(|d| d.chosen_base.is_some() || d.base == pending.onto)
+    }
+}
+
 /// A file theme's base status.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct BaseSummary {
@@ -88,6 +104,10 @@ pub struct DraftSummary {
     pub version: u64,
     #[serde(default)]
     pub from_revision: u64,
+    /// The file base the draft sits on: a waiting deploy's `onto` once the draft
+    /// has been rebased onto it.
+    #[serde(default)]
+    pub base: String,
     #[serde(default)]
     pub changed_paths: Vec<String>,
     #[serde(default)]
