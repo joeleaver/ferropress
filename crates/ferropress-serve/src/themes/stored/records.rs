@@ -10,6 +10,7 @@ use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use serde_json::Value as Json;
 
 use super::error::{Result, StoredThemeError};
+use super::resolutions::{ConflictResolution, resolutions_from_json, resolutions_to_json};
 use super::tree::{Changes, Tree};
 
 /// The type names of the records.
@@ -147,6 +148,9 @@ pub struct Revision {
     pub forked_from_theme: String,
     /// For r1 of a fork: `{ theme_id, number, tree_hash, ferropress_version }`.
     pub forked_from: Option<Json>,
+    /// The conflict resolutions in force in this revision: a person's choice of a file's
+    /// version that the tree still holds ([`super::resolutions`]).
+    pub resolutions: Vec<ConflictResolution>,
 }
 
 /// A theme's lineage head (section 11.2). Every write that moves the lineage bumps `rev`, and
@@ -208,6 +212,9 @@ pub struct Draft {
     pub tree: Tree,
     /// Paths still to resolve, each with base, ours and theirs (written by the rebase).
     pub conflicts: Option<Json>,
+    /// The conflicts a person resolved in this draft, and how; publishing it records the
+    /// ones its tree still holds in the revision ([`super::resolutions`]).
+    pub resolutions: Vec<ConflictResolution>,
 }
 
 impl Draft {
@@ -335,6 +342,10 @@ impl Revision {
             ("deploy".to_owned(), opt_json(&self.deploy)),
             ("forked_from_theme".to_owned(), s(&self.forked_from_theme)),
             ("forked_from".to_owned(), opt_json(&self.forked_from)),
+            (
+                "resolutions".to_owned(),
+                opt_json(&resolutions_to_json(&self.resolutions)),
+            ),
         ])
     }
 
@@ -367,6 +378,7 @@ impl Revision {
             deploy: r.json("deploy")?,
             forked_from_theme: r.string("forked_from_theme")?,
             forked_from: r.json("forked_from")?,
+            resolutions: resolutions_from_json(r.json("resolutions")?.as_ref())?,
         })
     }
 }
@@ -417,6 +429,10 @@ impl Draft {
             ),
             ("tree".to_owned(), Value::Json(self.tree.to_json())),
             ("conflicts".to_owned(), opt_json(&self.conflicts)),
+            (
+                "resolutions".to_owned(),
+                opt_json(&resolutions_to_json(&self.resolutions)),
+            ),
         ])
     }
 
@@ -447,6 +463,7 @@ impl Draft {
             revert,
             tree: r.tree("tree")?,
             conflicts: r.json("conflicts")?,
+            resolutions: resolutions_from_json(r.json("resolutions")?.as_ref())?,
         })
     }
 }
