@@ -328,7 +328,15 @@ async fn the_islands_load_from_an_opaque_origin() {
 async fn the_preview_page_refuses_a_path_that_is_not_on_this_site() {
     let dir = tempfile::tempdir().unwrap();
     let site = Site::boot(dir.path()).await;
-    for path in ["https://evil.test/", "//evil.test/x", "/a?b=1", "/a%5Cb"] {
+    for path in [
+        "https://evil.test/",
+        "//evil.test/x",
+        "/a?b=1",
+        "/a%5Cb",
+        "../../../admin/api/themes",
+        "/a/./b",
+        "/%252E%252e/admin/api/me",
+    ] {
         let uri = format!(
             "/admin/theme-preview/{THEME}?path={}",
             path.replace('?', "%3F")

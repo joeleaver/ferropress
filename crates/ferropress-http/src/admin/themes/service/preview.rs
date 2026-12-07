@@ -240,8 +240,8 @@ pub async fn target_of(
 }
 
 /// `raw`, a public URL path to preview, normalized to start with one `/`. Refused when it
-/// is no path: a scheme, a host (`//…`), a query or fragment, a backslash or a control
-/// character.
+/// is no path: a scheme, a host (`//…`), a `.` or `..` segment (the browser would resolve the
+/// frame's URL out of the preview), a query or fragment, a backslash or a control character.
 pub fn page_path(raw: &str) -> Result<String, AdminError> {
     let trimmed = raw.trim();
     let invalid = || {
@@ -252,6 +252,7 @@ pub fn page_path(raw: &str) -> Result<String, AdminError> {
     };
     if trimmed.contains("://")
         || trimmed.starts_with("//")
+        || trimmed.split('/').any(is_dot_segment)
         || trimmed
             .chars()
             .any(|c| matches!(c, '?' | '#' | '\\') || c.is_control())
@@ -259,6 +260,13 @@ pub fn page_path(raw: &str) -> Result<String, AdminError> {
         return Err(invalid());
     }
     Ok(format!("/{}", trimmed.trim_start_matches('/')))
+}
+
+/// Whether `segment` is one a browser resolves as `.` or `..`, `%2e` counting as a dot
+/// (WHATWG URL, "single-dot" and "double-dot" segments).
+fn is_dot_segment(segment: &str) -> bool {
+    let dots = segment.to_ascii_lowercase().replace("%2e", ".");
+    dots == "." || dots == ".."
 }
 
 /// The loaded tree `grant` shows now, or the load error of a tree that does not load.

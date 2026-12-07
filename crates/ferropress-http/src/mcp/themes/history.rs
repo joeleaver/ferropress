@@ -28,7 +28,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Render one page of the site with a theme as of `from` (default \"draft\"; or \"live\", or a revision number), on the site's real content, without publishing or caching anything: what a visitor to `path` would get if that state were live. Answers `status` (200; 404 with the theme's not-found page; 500 when it failed to render), `html` (the document, or null on a 500) and `problems` (each {severity, check, path, line, page, message}: a render failure at its template and line, an output-size warning, stylesheet reference warnings, or the load error of a tree that does not load). Asset URLs in the HTML carry a preview token and load for 15 minutes. A draft that does not exist is not_found.",
+        description = "Render one page of the site with a theme as of `from` (default \"draft\"; or \"live\", or a revision number), on the site's real content, without publishing or caching anything: what a visitor to `path` would get if that state were live. Answers `status` (200; 404 with the theme's not-found page; 500 when it failed to render), `html` (the document, or null on a 500) and `problems` (each {severity, check, path, line, page, message}: a render failure at its template and line, an output-size warning, stylesheet reference warnings, or the load error of a tree that does not load). Asset URLs in the HTML carry a preview token minted for you: for 15 minutes, anyone holding the HTML can load that preview's pages and assets (nothing else), so share it as you would the draft. A draft that does not exist is not_found.",
         annotations(read_only_hint = true)
     )]
     async fn preview_theme(
