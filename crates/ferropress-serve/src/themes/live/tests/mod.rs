@@ -9,6 +9,7 @@
 mod dev_reload;
 mod fallback;
 mod loading;
+mod reloading;
 mod serving;
 
 use std::collections::{BTreeMap, HashMap};
