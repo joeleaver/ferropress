@@ -84,6 +84,12 @@ impl LocalThemes {
         Self { folders }
     }
 
+    /// The theme ids this instance's themes dir holds a folder for (one that loads or one
+    /// whose manifest names an id but fails to load), in id order.
+    pub fn theme_ids(&self) -> impl Iterator<Item = &str> {
+        self.folders.keys().map(String::as_str)
+    }
+
     /// This instance's folder's base hash for `theme_id`, if it has one that loads.
     pub fn base_hash(&self, theme_id: &str) -> Option<&str> {
         match self.folders.get(theme_id)? {

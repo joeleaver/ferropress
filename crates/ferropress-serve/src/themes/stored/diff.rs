@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use similar::TextDiff;
+use similar::{ChangeTag, TextDiff};
 
 use super::StoredThemes;
 use super::blobs::read_entry;
@@ -166,7 +166,11 @@ impl StoredThemes {
         }
     }
 
-    async fn bytes_of(&self, path: &str, entry: Option<&TreeEntry>) -> Result<Option<Vec<u8>>> {
+    pub(super) async fn bytes_of(
+        &self,
+        path: &str,
+        entry: Option<&TreeEntry>,
+    ) -> Result<Option<Vec<u8>>> {
         match entry {
             Some(entry) => Ok(Some(read_entry(self.blobs.as_ref(), path, entry).await?)),
             None => Ok(None),
@@ -176,7 +180,7 @@ impl StoredThemes {
 
 /// The body of one changed path's diff: a patch when every side present is UTF-8, else
 /// sizes and hashes.
-fn file_diff_body(
+pub(super) fn file_diff_body(
     path: &str,
     old: Option<&TreeEntry>,
     new: Option<&TreeEntry>,
@@ -221,10 +225,7 @@ pub fn unified_patch(path: &str, old: Option<&str>, new: Option<&str>) -> String
         (Some(_), None) => out.push_str("deleted file mode 100644\n"),
         _ => {}
     }
-    let diff = TextDiff::configure()
-        .timeout(DIFF_TIMEOUT)
-        .diff_lines(old.unwrap_or(""), new.unwrap_or(""));
-    let hunks = diff.unified_diff().to_string();
+    let hunks = unified_hunks(old.unwrap_or(""), new.unwrap_or(""));
     if hunks.is_empty() {
         return out;
     }
@@ -237,6 +238,58 @@ pub fn unified_patch(path: &str, old: Option<&str>, new: Option<&str>) -> String
     );
     out.push_str(&format!("--- {from}{from_tab}\n+++ {to}{to_tab}\n{hunks}"));
     out
+}
+
+/// The hunks of a unified diff from `old` to `new` with three lines of context, as `git
+/// diff` writes them: lines end at `\n` only (a lone `\r` stays inside its line, as in git),
+/// and a last line with no `\n` is followed by `\ No newline at end of file`. Empty when
+/// the texts are equal.
+fn unified_hunks(old: &str, new: &str) -> String {
+    let old_lines: Vec<&str> = old.split_inclusive('\n').collect();
+    let new_lines: Vec<&str> = new.split_inclusive('\n').collect();
+    let diff = TextDiff::configure()
+        .timeout(DIFF_TIMEOUT)
+        .diff_slices(&old_lines, &new_lines);
+    let mut out = String::new();
+    for group in diff.grouped_ops(3) {
+        let (Some(first), Some(last)) = (group.first(), group.last()) else {
+            continue;
+        };
+        let old_range = first.old_range().start..last.old_range().end;
+        let new_range = first.new_range().start..last.new_range().end;
+        out.push_str(&format!(
+            "@@ -{} +{} @@\n",
+            hunk_range(old_range.start, old_range.len()),
+            hunk_range(new_range.start, new_range.len())
+        ));
+        for op in &group {
+            for change in diff.iter_changes(op) {
+                let marker = match change.tag() {
+                    ChangeTag::Equal => ' ',
+                    ChangeTag::Delete => '-',
+                    ChangeTag::Insert => '+',
+                };
+                let line = change.value();
+                out.push(marker);
+                out.push_str(line);
+                if !line.ends_with('\n') {
+                    out.push_str("\n\\ No newline at end of file\n");
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One side of a hunk header: `start,len` with `start` counted from 1, `,len` left out when
+/// it is 1, and `start` the line before the hunk when `len` is 0 (as GNU diff and git write
+/// it).
+fn hunk_range(start: usize, len: usize) -> String {
+    match len {
+        0 => format!("{start},0"),
+        1 => format!("{}", start + 1),
+        _ => format!("{},{len}", start + 1),
+    }
 }
 
 /// `name` as git writes a path in a diff header (`quote_c_style`, with git's default
@@ -297,6 +350,21 @@ mod tests {
             deleted,
             "diff --git a/x.css b/x.css\ndeleted file mode 100644\n--- a/x.css\n+++ /dev/null\n\
              @@ -1 +0,0 @@\n-a {}\n"
+        );
+    }
+
+    #[test]
+    fn a_lone_carriage_return_stays_inside_its_line() {
+        let patch = unified_patch("cr.css", Some("a\rb\n"), Some("a\rc\n"));
+        assert_eq!(
+            patch,
+            "diff --git a/cr.css b/cr.css\n--- a/cr.css\n+++ b/cr.css\n\
+             @@ -1 +1 @@\n-a\rb\n+a\rc\n"
+        );
+        let crlf = unified_patch("w.css", Some("a\r\nb\r\n"), Some("a\r\nc\r\n"));
+        assert!(
+            crlf.ends_with("@@ -1,2 +1,2 @@\n a\r\n-b\r\n+c\r\n"),
+            "{crlf:?}"
         );
     }
 
