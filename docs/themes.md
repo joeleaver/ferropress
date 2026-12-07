@@ -523,8 +523,10 @@ MCP, which validate every change.
 
   The patch's header names the base it was made against. `git apply` checks each hunk's
   surrounding lines, not that hash, so compare the hash with `theme base-hash` first if the
-  folder may have moved on. Binary files are listed in the header but not in the patch: use
-  `--into` for them. With no changes the patch is only its header, which `git apply` refuses
+  folder may have moved on. An image or a font is in the patch as a git binary patch, which
+  `git apply` applies only to the exact file the export's base holds (it checks the file's
+  git blob id), so a binary file that has moved on is refused rather than overwritten. With no
+  changes the patch is only its header, which `git apply` refuses
   ("No valid patches"), and the command says so on standard error.
 - `theme export --theme <id> --into <dir>`: write the changed files into the theme folder
   `dir`, and remove the deleted ones. It first checks that the folder's tree hash equals the

@@ -21,7 +21,7 @@ use super::{StoredThemes, now_ms};
 /// One change a write makes to the draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileChange {
-    /// Create or replace `path` with `content` (UTF-8 text in P1).
+    /// Create or replace `path` with `content`: UTF-8 text, or an image's or a font's bytes.
     Write { path: String, content: Vec<u8> },
     /// Remove `path` from the draft.
     Delete { path: String },

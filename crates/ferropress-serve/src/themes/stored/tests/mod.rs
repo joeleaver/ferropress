@@ -87,6 +87,7 @@ scenarios!(
     draft::a_second_draft_cannot_be_started,
     draft::writes_past_the_limits_are_refused_and_change_nothing,
     draft::a_draft_keeps_binary_files_it_does_not_touch,
+    draft::images_and_fonts_are_stored_as_blobs_and_published,
     draft::discarding_a_draft_drops_its_references,
     publish::publish_records_the_revision_and_its_lineage,
     publish::an_mcp_publish_names_its_token,
@@ -137,6 +138,7 @@ scenarios!(
     export::a_patch_applies_onto_the_base_folder_and_hashes_to_live,
     export::into_a_folder_at_the_base_writes_live_and_the_change_dissolves,
     export::into_a_folder_off_the_base_writes_nothing,
-    export::a_store_owned_theme_exports_whole_and_lists_its_binaries,
+    export::a_store_owned_theme_exports_whole_with_its_binaries,
+    export::a_binary_change_applies_onto_the_base_with_git,
     export::the_draft_and_a_revision_export_against_their_bases,
 );

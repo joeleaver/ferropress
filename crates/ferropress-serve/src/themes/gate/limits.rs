@@ -17,6 +17,33 @@ pub const STORED_ASSET_TYPES: [&str; 18] = [
     "ico", "woff", "woff2", "ttf", "otf",
 ];
 
+/// The text asset types among [`STORED_ASSET_TYPES`]: UTF-8 text that the code editor opens.
+pub const TEXT_ASSET_TYPES: [&str; 7] = ["css", "js", "mjs", "map", "json", "txt", "svg"];
+
+/// The binary asset types among [`STORED_ASSET_TYPES`]: images and fonts. Their bytes are
+/// never read as text: they travel as base64, show as sizes in a diff, and go into an
+/// export patch as a git binary patch.
+pub const BINARY_ASSET_TYPES: [&str; 11] = [
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf",
+];
+
+/// The lowercase extension of asset `path` (under `assets/`), `""` when it has none; `None`
+/// for the manifest and the templates.
+pub fn asset_extension(path: &str) -> Option<String> {
+    let rel = path.strip_prefix(ASSETS_DIR)?.strip_prefix('/')?;
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    Some(
+        name.rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())
+            .unwrap_or_default(),
+    )
+}
+
+/// Whether `path` is an asset of a [`BINARY_ASSET_TYPES`] type (an image or a font).
+pub fn is_binary_asset(path: &str) -> bool {
+    asset_extension(path).is_some_and(|ext| BINARY_ASSET_TYPES.contains(&ext.as_str()))
+}
+
 /// The per-file limits for one file of a stored theme: a path the loader reads, `theme.toml`
 /// and templates UTF-8 and at most [`MAX_TEXT_FILE_BYTES`], an asset at most
 /// [`MAX_ASSET_BYTES`] and of a [`STORED_ASSET_TYPES`] type. Empty when the file is fine.

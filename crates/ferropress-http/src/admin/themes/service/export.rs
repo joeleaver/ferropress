@@ -62,10 +62,12 @@ fn export_dto(export: ThemeExport) -> ExportDto {
     }
 }
 
-/// A changed file with its content: UTF-8 text as is, anything else base64.
+/// A changed file with its content: a text file as is, a binary one (an image, a font, or
+/// bytes that are not UTF-8) base64.
 fn file_dto(file: ExportedFile) -> ExportedFileDto {
     let (encoding, content) = match file.content {
         None => (None, None),
+        Some(bytes) if file.binary => (Some("base64"), Some(STANDARD.encode(bytes))),
         Some(bytes) => match String::from_utf8(bytes) {
             Ok(text) => (Some("utf8"), Some(text)),
             Err(e) => (Some("base64"), Some(STANDARD.encode(e.into_bytes()))),
@@ -104,7 +106,7 @@ mod tests {
             path: path.to_owned(),
             status,
             content: content.map(<[u8]>::to_vec),
-            in_patch: true,
+            binary: path.ends_with(".png"),
         };
         let text = file_dto(file("a.css", FileStatus::Added, Some(b"body{}")));
         assert_eq!(
@@ -115,6 +117,12 @@ mod tests {
         assert_eq!(
             (binary.encoding, binary.content.as_deref()),
             (Some("base64"), Some("/wA="))
+        );
+        // An image is base64 even when its bytes happen to be UTF-8.
+        let gif = file_dto(file("dot.png", FileStatus::Added, Some(b"GIF89a")));
+        assert_eq!(
+            (gif.encoding, gif.content.as_deref()),
+            (Some("base64"), Some("R0lGODlh"))
         );
         let gone = file_dto(file("old.html", FileStatus::Deleted, None));
         assert_eq!(

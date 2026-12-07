@@ -27,6 +27,8 @@ mod preview;
 mod redirects;
 mod terms;
 mod themes;
+/// Images and fonts over MCP: base64 both ways, refusals, export.
+mod themes_assets;
 mod themes_refusals;
 mod transport;
 mod updates;

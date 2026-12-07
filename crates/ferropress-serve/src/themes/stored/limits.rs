@@ -6,24 +6,23 @@
 //! rules a write has and a tree does not:
 //!
 //! - one write changes at most [`MAX_FILES_PER_WRITE`] files;
-//! - P1 stores **text files only**: `theme.toml`, the templates, and text assets. Binary
-//!   assets (images, fonts) are types a stored theme may hold, but writing them arrives with
-//!   P2's upload paths; until then a write of one is refused with that reason, and a draft
-//!   keeps the binary files its live revision already had (by reference to their blobs)
-//!   untouched. A text asset must be UTF-8 (the gate checks that only for `theme.toml` and
-//!   the templates, since an asset may be binary).
+//! - a text asset (`css js mjs map json txt svg`) must be UTF-8 (the gate checks that only
+//!   for `theme.toml` and the templates, since an asset may be binary);
+//! - a binary asset (an image or a font) must start with its format's signature
+//!   (`signature`), so a file named `.png` holds a PNG.
+//!
+//! Binary assets are stored like every other file, as content-addressed blobs (section 2.2).
 
 use super::error::{Result, StoredThemeError};
+use super::signature::signature_issue;
 use super::tree::Tree;
-use crate::themes::assets::ASSETS_DIR;
 use crate::themes::files::check_tree_path;
-use crate::themes::gate::{Issue, STORED_ASSET_TYPES, check_asset_totals, check_file};
+use crate::themes::gate::{
+    BINARY_ASSET_TYPES, Issue, TEXT_ASSET_TYPES, asset_extension, check_asset_totals, check_file,
+};
 
 /// The most files one write call may change.
 pub const MAX_FILES_PER_WRITE: usize = 200;
-
-/// The asset types P1 writes, as UTF-8 text.
-pub const TEXT_ASSET_EXTENSIONS: [&str; 7] = ["css", "js", "mjs", "map", "json", "txt", "svg"];
 
 /// Refuse a write call that changes more than [`MAX_FILES_PER_WRITE`] files.
 pub fn check_write_count(count: usize) -> Result<()> {
@@ -40,31 +39,22 @@ pub fn check_path(path: &str) -> Result<()> {
     check_tree_path(path).map_err(|why| StoredThemeError::invalid_path(path, why))
 }
 
-/// Why a P1 write may not store `bytes` at `path`: the gate's per-file limits, then the
-/// write's own text-only rule. Empty when it may.
+/// Why a write may not store `bytes` at `path`: the gate's per-file limits, then the
+/// write's own rules for text and binary assets (module docs). Empty when it may.
 pub fn check_written_file(path: &str, bytes: &[u8]) -> Vec<Issue> {
     let mut issues = check_file(path, bytes);
     let Some(ext) = asset_extension(path) else {
         return issues;
     };
-    if TEXT_ASSET_EXTENSIONS.contains(&ext.as_str()) {
+    if TEXT_ASSET_TYPES.contains(&ext.as_str()) {
         if std::str::from_utf8(bytes).is_err() {
             issues.push(
                 Issue::error("text-encoding", format!("{path} is not valid UTF-8 text"))
                     .in_file(path, None),
             );
         }
-    } else if STORED_ASSET_TYPES.contains(&ext.as_str()) {
-        issues.push(
-            Issue::error(
-                "binary-asset",
-                format!(
-                    "{path}: .{ext} is a binary asset; this version edits text files only ({})",
-                    TEXT_ASSET_EXTENSIONS.join(", ")
-                ),
-            )
-            .in_file(path, None),
-        );
+    } else if BINARY_ASSET_TYPES.contains(&ext.as_str()) {
+        issues.extend(signature_issue(path, &ext, bytes));
     }
     issues
 }
@@ -86,16 +76,4 @@ pub fn check_tree(tree: &Tree) -> Result<()> {
         field: None,
         problems,
     })
-}
-
-/// For a path under `assets/`, its extension in lowercase (`""` if it has none); `None` for
-/// the manifest and the templates.
-fn asset_extension(path: &str) -> Option<String> {
-    let rel = path.strip_prefix(ASSETS_DIR)?.strip_prefix('/')?;
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    Some(
-        name.rsplit_once('.')
-            .map(|(_, ext)| ext.to_ascii_lowercase())
-            .unwrap_or_default(),
-    )
 }

@@ -60,8 +60,9 @@ pub(super) struct FileWrite {
     /// The file's whole new content, as UTF-8 text.
     #[serde(default)]
     pub content: Option<String>,
-    /// The file's whole new content, base64-encoded (it must still decode to UTF-8 text:
-    /// themes hold text files only for now).
+    /// The file's whole new content, base64-encoded: how an image or a font is written
+    /// (png jpg jpeg gif webp avif ico woff woff2 ttf otf, up to 16 MiB each, and it must
+    /// be the format its extension names). Text may be sent this way too.
     #[serde(default)]
     pub content_base64: Option<String>,
     /// Delete the file from the draft.

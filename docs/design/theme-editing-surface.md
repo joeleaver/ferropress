@@ -253,8 +253,10 @@ those files → the customization dissolves. Three ways to export, all giving th
 
 The patch is a git-style unified diff with paths relative to the theme folder (`a/base.html`,
 `b/assets/css/site.css`), so `git apply --directory=themes/<id>` applies it from the repo root.
-Binary files are listed as changed but not encoded in the patch (use the files or the folder
-export for them). The export header names the base hash it was made against. `git apply` checks
+An image or a font is in the patch as a git binary patch (`GIT binary patch`, a full `index`
+line of git blob ids, and `literal` hunks forward and back), so one `git apply` brings every
+change home, binaries included; git applies such a hunk only to the exact file it names by blob
+id. (As designed this said binaries were listed but left out of the patch; P2 put them in.) The export header names the base hash it was made against. `git apply` checks
 each hunk's context lines, not that hash, so it refuses a hunk whose surroundings changed but can
 apply cleanly to a folder that has moved on elsewhere. `ferropress-server theme base-hash
 <dir>` prints a folder's tree hash, so a person or an agent can compare it with the header

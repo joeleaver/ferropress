@@ -205,7 +205,7 @@ fn history_names_tokens_reverts_merged_deploys_and_store_bases() {
 }
 
 #[test]
-fn export_summaries_list_binary_files_and_what_was_written() {
+fn export_summaries_say_what_was_written() {
     let export = ThemeExport {
         theme_id: "bold".to_owned(),
         from: At::Live,
@@ -217,13 +217,13 @@ fn export_summaries_list_binary_files_and_what_was_written() {
                 path: "assets/img/logo.png".to_owned(),
                 status: FileStatus::Modified,
                 content: Some(vec![0xff]),
-                in_patch: false,
+                binary: true,
             },
             ExportedFile {
                 path: "home.html".to_owned(),
                 status: FileStatus::Deleted,
                 content: None,
-                in_patch: true,
+                binary: false,
             },
         ],
         patch: String::new(),
@@ -231,9 +231,7 @@ fn export_summaries_list_binary_files_and_what_was_written() {
     assert_eq!(
         text::patch_summary(&export, Path::new("out.patch")),
         format!(
-            "bold: wrote the changes of 2 file(s) against base {} to out.patch\n  \
-             assets/img/logo.png is binary and not in the patch (modified): export it with \
-             --into\n",
+            "bold: wrote the changes of 2 file(s) against base {} to out.patch\n",
             "b".repeat(64)
         )
     );

@@ -213,6 +213,10 @@ mime_guess = "2"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 # Unified text diffs between theme revisions (diff_theme, and the export patch).
 similar = "3"
+# The export patch's git binary patches (`themes::stored::binary_patch`): git blob ids are
+# SHA-1, and each literal hunk is zlib-deflated (flate2 is already in the graph).
+sha1 = "0.10"
+flate2 = "1"
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie
