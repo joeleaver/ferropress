@@ -353,32 +353,36 @@ impl ThemeHandle {
     pub(in crate::themes) fn set_served_theme(&self, id: &str, theme: Option<ServedTheme>) {
         let _writer = self.writer.lock();
         let mut served = (**self.served.read()).clone();
+        let numbers = theme.as_ref().map(|t| (t.live, t.served));
         match theme {
             Some(theme) => {
-                tracing::info!(theme = %id, live = theme.live, served = ?theme.served, "serving the theme's stored live revision");
                 served.insert(id.to_owned(), theme);
             }
             None => {
                 served.remove(id);
             }
         }
-        self.republish(
+        let published = self.republish(
             self.folder_registry(),
             Arc::new(served),
             "serving the theme's stored live revision",
         );
+        // Logged once requests see it, so the line marks the moment it is served.
+        if let (true, Some((live, served))) = (published, numbers) {
+            tracing::info!(theme = %id, live, served = ?served, "serving the theme's stored live revision");
+        }
     }
 
     /// Lay `served` over `folder`, rebuild the active theme from the result, and publish
     /// all of it together: the folder registry, the served revisions, the registry served
     /// and the engines. On a build error nothing is published. The caller holds the `writer`
-    /// mutex.
+    /// mutex. Returns whether it published.
     fn republish(
         &self,
         folder: Arc<ThemeRegistry>,
         served: Arc<BTreeMap<String, ServedTheme>>,
         what: &str,
-    ) {
+    ) -> bool {
         let registry = Arc::new(folder.overlaid(&served));
         let id = self.current_id();
         let stored = self.stored();
@@ -397,6 +401,7 @@ impl ThemeHandle {
                 *served_slot = served;
                 *registry_slot = registry;
                 *state_slot = state;
+                true
             }
             // Unreachable in practice: every registered theme and served revision already
             // compiled and rendered at load, and an unknown id builds the default. Should it
@@ -404,7 +409,8 @@ impl ThemeHandle {
             // engine, whose asset URLs would then carry versions the registry no longer
             // serves as current.
             Err(e) => {
-                tracing::error!(theme = %id, error = %e, "{what}: rebuilding the active theme failed; keeping the current one")
+                tracing::error!(theme = %id, error = %e, "{what}: rebuilding the active theme failed; keeping the current one");
+                false
             }
         }
     }

@@ -286,7 +286,12 @@ before rebasing, the next instance on N does it:
 3. **An unedited theme** (L = O: the live revision is the old files exactly). The merge is N.
    Publish it as a revision of source `deploy` (section 11.5) as soon as this instance's loader
    has accepted the folder, as a deploy goes live today: no gate and no "older version" hold, so
-   a plain file theme behaves as it does now, and only gains a history.
+   a plain file theme behaves as it does now, and only gains a history. The one exception is a
+   file a person chose when resolving a conflict (step 4): the choice is recorded with the
+   revision and carried forward while the live tree still holds the version chosen, and if N
+   takes that file back to an older version, the rebase waits as for an edited theme. Taking
+   the files' version settles a conflict; it does not hand the file back to the files'
+   history unreviewed.
    **An edited theme with no conflicts and nothing older brought back.** Validate the merged tree
    (section 4.2). If it passes, publish it as a revision of source `deploy`, marked as merged,
    authored by the system and recorded in history and the audit trail. The admin shows "updated

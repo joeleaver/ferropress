@@ -6,6 +6,7 @@
 //! to serve the change ([`wait_until`]), so what is proven is what a reader of that instance
 //! gets, not that some internal map was updated.
 
+mod dev_reload;
 mod fallback;
 mod loading;
 mod reloading;

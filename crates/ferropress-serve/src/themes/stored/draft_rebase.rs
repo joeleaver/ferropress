@@ -31,6 +31,7 @@ use super::error::{Result, StoredThemeError};
 use super::merge::{FileConflict, conflicts_from_json, conflicts_to_json, same, three_way};
 use super::rebase::pending_of;
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
+use super::resolutions::{ConflictResolution, Resolution};
 use super::status::LocalThemes;
 use super::tree::Tree;
 use super::{StoredThemes, now_ms};
@@ -48,15 +49,6 @@ pub enum RebaseTarget<'a> {
         seen_base: &'a str,
         local: &'a LocalThemes,
     },
-}
-
-/// How to resolve one conflicted file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Resolution {
-    /// Keep our version (the live edit, or the draft's).
-    KeepOurs,
-    /// Take the files' version.
-    TakeTheirs,
 }
 
 /// The draft after a rebase, and what the rebase did to it (the surface's `rebase_theme`
@@ -143,6 +135,8 @@ impl StoredThemes {
             } else {
                 String::new()
             };
+            // A choice the rebase changed the file under is no longer the draft's.
+            next.resolutions.retain(|r| r.holds_in(&tree));
             next.tree = tree;
             next.conflicts = conflicts_to_json(&conflicts);
             let mut plan = Plan::new();
@@ -188,8 +182,11 @@ impl StoredThemes {
     }
 
     /// Resolve conflicted files of the draft at `draft_version`, as `editor`: each path
-    /// keeps our version or takes theirs, and leaves the conflict list. A path that is not
-    /// a conflict is refused with `invalid_input`; a stale version with `conflict`.
+    /// keeps our version or takes theirs, and leaves the conflict list. The draft records
+    /// each choice ([`ConflictResolution`]), and publishing it records them in the revision,
+    /// so a later deploy that takes a chosen file back to an older version waits for a
+    /// person. A path that is not a conflict is refused with `invalid_input`; a stale version
+    /// with `conflict`.
     pub async fn resolve_conflicts(
         &self,
         editor: &ThemeEditor,
@@ -220,6 +217,9 @@ impl StoredThemes {
                         )
                     })?;
                 let conflict = conflicts.remove(at);
+                let chosen = ConflictResolution::of(&conflict, *resolution, draft.publish_base());
+                next.resolutions.retain(|r| &r.path != path);
+                next.resolutions.push(chosen);
                 let pick = match resolution {
                     Resolution::KeepOurs => conflict.ours,
                     Resolution::TakeTheirs => conflict.theirs,
