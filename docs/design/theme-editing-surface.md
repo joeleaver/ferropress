@@ -60,7 +60,9 @@ revision: "Deploy of 4 December waiting: 2 conflicts", linking to the conflict v
   the draft, for a one-file revert.
 - **Compare:** tick any two rows, or "Compare with live" on one, to get a diff between them: the
   list of changed files and, per file, a unified diff (side by side in P2), or old and new size
-  and hash for a binary file.
+  and hash for a binary file. As built (P2): a Unified / Side by side switch in the compare bar,
+  kept across comparisons; side by side, each run of removed lines sits beside the added lines
+  that replaced it, and the longer run's extra lines face a hatched gap.
 - **Preview** (P2): opens the sandboxed preview (section 4.3) on that revision, with a revision
   token, so a past state can be seen on the site's real pages before reverting to it.
 - **Revert to this:** a dialog with the summary of what changes (the diff from live to that
@@ -193,7 +195,11 @@ started from, which no P1 route read (the P1 admin rebuilt it by running live's 
 backwards). `GET .../conflicts` answers all three sides from the bytes the rebase recorded,
 and its `ours` is the draft's version for a conflict open in the draft, so a draft's own edit
 to a conflicted file shows as ours rather than live's. A deploy's conflict stays listed after
-it is resolved, while the deploy waits, so a person changing their choice still sees the base.
+it is resolved, while the deploy waits, so a person changing their choice still sees the base. The
+admin aligns the three on the base as diff3 does: lines all three share are set once per row,
+each side's changes take that side's ink, the lines both sides changed differently are the
+conflict, and unchanged runs fold to three lines of context. A non-text file shows each side's
+size and hash.
 
 ### 7.2 MCP tools
 

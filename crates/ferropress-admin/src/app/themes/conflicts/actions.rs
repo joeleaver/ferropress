@@ -58,17 +58,17 @@ impl ConflictsState {
     /// Change the side of a resolved conflict: the server has no conflict to
     /// resolve any more, so the chosen side's version is written.
     pub(super) fn change(self, path: String, choice: Choice) {
-        let Some((live, theirs)) = self.conflicts.with(|c| {
+        let Some((ours, theirs)) = self.conflicts.with(|c| {
             c.iter()
                 .find(|c| c.path == path)
-                .map(|c| (c.live.clone(), c.theirs.clone()))
+                .map(|c| (c.ours.clone(), c.theirs.clone()))
         }) else {
             return;
         };
         let side = if choice == Choice::Theirs {
             theirs
         } else {
-            live
+            ours
         };
         let Some(write) = write_of(&path, &side) else {
             return;
@@ -201,7 +201,7 @@ fn write_of(path: &str, side: &Side) -> Option<FileWrite> {
     match side {
         Side::Text(text) => Some(FileWrite::text(path, text.clone())),
         Side::Absent => Some(FileWrite::delete(path)),
-        Side::Binary => None,
+        Side::Binary { .. } => None,
     }
 }
 
