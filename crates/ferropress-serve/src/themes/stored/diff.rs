@@ -1,5 +1,6 @@
 //! Diffs between two states of a theme (`docs/design/theme-editing.md`, section 4.1:
-//! "Diff works between any two of: base, live, draft, a revision number"), and what a
+//! "Diff works between any two of: base, live, draft, a revision number"), or of two
+//! themes (a fork and its source, `theme-editing-history.md` section 11.6), and what a
 //! tree changed against its file base (the admin's "modified against base" list, and
 //! each file's status in `list_theme_files`).
 //!
@@ -99,8 +100,20 @@ impl StoredThemes {
     /// blob is missing (a crash between a base snapshot's commit and its byte write,
     /// section 11.8) is refused with `invalid_input`, naming the file.
     pub async fn diff(&self, theme_id: &str, from: Side, to: Side) -> Result<ThemeDiff> {
-        let old = self.tree_of(theme_id, from).await?;
-        let new = self.tree_of(theme_id, to).await?;
+        self.diff_across((theme_id, from), (theme_id, to)).await
+    }
+
+    /// [`diff`](Self::diff) between states of two themes, each side naming its own theme:
+    /// a fork against the revision it came from, or against that theme's live revision
+    /// today (`docs/design/theme-editing-history.md`, section 11.6). Bytes are
+    /// content-addressed, so files the two themes share compare equal and are not listed.
+    pub async fn diff_across(
+        &self,
+        (from_theme, from): (&str, Side),
+        (to_theme, to): (&str, Side),
+    ) -> Result<ThemeDiff> {
+        let old = self.tree_of(from_theme, from).await?;
+        let new = self.tree_of(to_theme, to).await?;
         let changes = new.changes_from(&old);
         let mut files = Vec::new();
         for path in changes.paths() {

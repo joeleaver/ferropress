@@ -12,6 +12,7 @@ mod draft;
 mod export;
 mod fixtures;
 mod folders;
+mod fork;
 mod interleave;
 mod interpose;
 mod lineage;
@@ -144,4 +145,11 @@ scenarios!(
     export::a_store_owned_theme_exports_whole_with_its_binaries,
     export::a_binary_change_applies_onto_the_base_with_git,
     export::the_draft_and_a_revision_export_against_their_bases,
+    fork::forking_the_built_in_starts_a_store_owned_lineage,
+    fork::forking_a_file_theme_at_an_old_revision_copies_that_revision,
+    fork::a_fork_edits_and_publishes_with_no_base,
+    fork::lineage_follows_forks_up_and_down,
+    fork::a_fork_diffs_against_its_source,
+    fork::a_fork_that_cannot_take_its_id_writes_nothing,
+    fork::two_forks_racing_for_one_id_make_one_theme,
 );

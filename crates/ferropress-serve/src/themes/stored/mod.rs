@@ -37,6 +37,10 @@
 //! - [`StoredThemes::conflict_sides`]: each conflicted file's base, ours and theirs, with
 //!   their bytes, from the draft's open conflicts and the waiting deploy's
 //!   ([`conflict_sides`]).
+//! - [`StoredThemes::fork`]: copy a revision, or the built-in, into a new store-owned
+//!   theme whose r1 records where it came from ([`fork`]); and
+//!   [`StoredThemes::lineage`] / [`StoredThemes::descendants`]: the themes it came from
+//!   and the themes forked from it, deleted ones included ([`lineage`]).
 //! - [`StoredThemes::export`]: a tree's changes against its file base, as a git-style
 //!   patch and as files, which [`ThemeExport::write_into`] writes into a theme folder whose
 //!   tree hash ([`folder_hash`]) is the export's base ([`export`], [`export_folder`]).
@@ -68,7 +72,10 @@ mod draft_rebase;
 mod error;
 mod export;
 mod export_folder;
+mod fork;
+mod fork_manifest;
 mod limits;
+mod lineage;
 mod merge;
 mod publish;
 mod read;
@@ -101,7 +108,9 @@ pub use self::draft_rebase::{DraftRebased, RebaseTarget};
 pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
+pub use self::fork::{ForkRequest, ForkSource, Forked, MAX_THEME_NAME_CHARS};
 pub use self::limits::MAX_FILES_PER_WRITE;
+pub use self::lineage::{Ancestor, Descendant, ForkedFrom, Lineage};
 pub use self::merge::{FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};

@@ -55,6 +55,9 @@ parking_lot = { workspace = true }
 # Parses each on-disk theme's `theme.toml` manifest when the theme registry scans
 # the themes dir at boot (mirrors the plugin host's plugin.toml parsing).
 toml = { workspace = true }
+# A fork's `theme.toml` gets its new id and name with its comments kept
+# (`themes::stored::fork_manifest`).
+toml_edit = { workspace = true }
 bytes = { workspace = true }
 mime_guess = { workspace = true }
 notify = { workspace = true }

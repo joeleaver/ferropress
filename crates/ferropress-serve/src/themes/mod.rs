@@ -462,6 +462,7 @@ fn register_engine_within(
 }
 
 pub mod assets;
+pub mod builtin_files;
 pub mod contract;
 pub mod files;
 pub mod gate;
