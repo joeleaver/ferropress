@@ -70,6 +70,17 @@ pub fn file_path(theme: &str, path: &str, from: At) -> String {
     )
 }
 
+/// The admin's preview page for theme `theme` (opened in a new tab): its draft, or
+/// revision `rev`. Not an API route: the server answers it with the page that frames the
+/// sandboxed preview (theme-editing design, section 4.3).
+pub fn preview_page_path(theme: &str, rev: Option<u64>) -> String {
+    let page = format!("/admin/theme-preview/{}", encode_component(theme));
+    match rev {
+        Some(n) => format!("{page}?rev={n}"),
+        None => page,
+    }
+}
+
 /// `PUT …/draft`.
 pub fn draft_path(theme: &str) -> String {
     format!("{}/draft", theme_base(theme))
