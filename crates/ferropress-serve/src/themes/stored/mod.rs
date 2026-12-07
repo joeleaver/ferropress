@@ -101,7 +101,7 @@ pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
 pub use self::limits::MAX_FILES_PER_WRITE;
-pub use self::merge::{FileConflict, Merge, older_versions, three_way};
+pub use self::merge::{ConflictSource, FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::rebase::{PendingRebase, RebaseOutcome, RebaseProblem};

@@ -12,6 +12,7 @@ mod draft;
 mod export;
 mod fixtures;
 mod folders;
+mod held;
 mod interleave;
 mod interpose;
 mod lineage;
@@ -77,6 +78,8 @@ scenarios!(
     rebasing::a_hold_the_gate_alone_caused_publishes_once_the_gate_passes,
     rebasing::an_unresolved_conflict_stands_when_its_files_go_live,
     rebasing::a_conflict_whose_files_go_back_keeps_the_drafts_edit,
+    held::a_reverts_held_conflict_survives_an_unrelated_deploy,
+    held::a_reverts_held_conflict_follows_a_deploy_that_moves_it,
     resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
     resolutions::a_choice_lasts_while_the_file_holds_it,
     resolutions::writing_a_chosen_file_ends_the_choice,
