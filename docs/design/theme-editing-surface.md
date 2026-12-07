@@ -155,7 +155,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `GET /admin/api/themes/{id}/revisions/{n}` | One revision: its record, its file list, the audit rows tied to it | `get_theme_revision` |
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when its file base is not the newest (section 11.4) | `revert_theme` |
-| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base`, onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
+| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base` (or with none when this server's files are an older base: see the P2 note below), onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
 | `GET /admin/api/themes/{id}/export?format=patch&from=` | The changes of `from` (default `live`) against its base, downloaded as a patch | `export_theme_changes` |
 | `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
@@ -187,6 +187,16 @@ The export route answers the patch itself (`text/x-diff`, as an attachment named
 publish as `invalid_input` (400), not `conflict`: the draft is current, its content is what is
 wrong.
 
+As built (P2, found by the first production consumer): a rebase with no `onto_disk_base`
+picks its target from the theme's state. When this server's files are an older recorded base
+(`this_server: "older"`: a deploy brought back files the site had already seen, as a git revert
+does, so nothing went live), it rebases onto those files exactly as if their hash had been
+passed (section 3.4, step 5); before this, it rebased onto the live revision, merged nothing
+and answered success. In every other state the default is the live revision, as the table
+says. `service::rebase` decides, so the route and `rebase_theme` agree, and the answer adds
+`onto_disk_base`: the hash it rebased onto, or `null` for the live revision. The admin's
+"Bring in" button already sends the hash explicitly.
+
 ### 7.2 MCP tools
 
 Every tool needs `ManageThemes`, checked by the service from the token's user's current role;
@@ -212,7 +222,7 @@ forked_from}`.
 | `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
-| `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
+| `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5; with none, this server's files when they are an older base, else the live revision: see 7.1's P2 note) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path], onto_disk_base: hash or null}` |
 | `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
 | `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null) |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |

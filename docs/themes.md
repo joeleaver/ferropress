@@ -443,9 +443,13 @@ its first base. Each boot after that checks every folder against what the site h
   to a version an earlier deploy had (a revert, or an old image booting late), or a merge that
   fails the checks **waits for a person**. The previous revision keeps serving meanwhile, and
   the server logs a warning naming the files.
-- **Older files** (an old image restarting during a rolling deploy) change nothing. Someone can
-  still choose them from the admin of a server that has them, and they go live when that choice
-  is published.
+- **Older files** (an old image restarting during a rolling deploy, or a deploy of files the site
+  has already seen, such as a git revert) change nothing. Someone can still choose them from the
+  admin of a server that has them ("Bring in"), and they go live when that choice is published.
+  Over MCP or the admin API, a rebase with no target on a server whose files are older does
+  the same: `rebase_theme` (or `POST /admin/api/themes/{id}/rebase` with no body) puts those
+  files into the draft, and says so in its answer's `onto_disk_base`. On a server with the
+  newest files it rebases onto the live revision instead.
 
 If your deploys can boot out of order, pass the build time of the theme files with
 `--themes-built-at` (or `FERROPRESS_THEMES_BUILT_AT`), in RFC 3339 (`2026-12-04T15:00:00Z`).
