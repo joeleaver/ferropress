@@ -90,6 +90,12 @@ impl LocalThemes {
         self.folders.keys().map(String::as_str)
     }
 
+    /// Whether this instance's themes dir holds a folder for `theme_id`, one that loads or
+    /// one whose manifest names that id but fails to load.
+    pub fn has_folder(&self, theme_id: &str) -> bool {
+        self.folders.contains_key(theme_id)
+    }
+
     /// This instance's folder's base hash for `theme_id`, if it has one that loads.
     pub fn base_hash(&self, theme_id: &str) -> Option<&str> {
         match self.folders.get(theme_id)? {
