@@ -10,8 +10,9 @@ pub(super) enum Side {
     Text(String),
     /// The side doesn't have the file.
     Absent,
-    /// Not text (an image or a font): no line view here, only its size and
-    /// hash; its bytes as base64, so choosing it writes them back.
+    /// Not text (an image, a font, or bytes that aren't UTF-8): no line view
+    /// here, only its size and hash; its bytes as base64, so choosing it writes
+    /// them back.
     Binary {
         size: u64,
         sha256: String,
