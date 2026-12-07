@@ -40,11 +40,13 @@ use crate::content::ChromeSnapshot;
 mod css;
 mod limits;
 mod pages;
+mod quick;
 mod report;
 #[cfg(test)]
 mod tests;
 
 pub use self::limits::{MAX_TEXT_FILE_BYTES, STORED_ASSET_TYPES, check_asset_totals, check_file};
+pub use self::quick::quick_check;
 pub use self::report::{GateReport, Issue, SampledPage, Severity, Step, StepReport, StepStatus};
 
 /// What the gate validates: the draft, and the tree it would replace.
@@ -199,20 +201,9 @@ fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> Off
         })
         .ok();
 
-    let mut manifest = Vec::new();
-    if loaded.id != theme_id {
-        manifest.push(
-            Issue::error(
-                "theme-id",
-                format!(
-                    "theme.toml's id is {:?}, but this is theme {theme_id:?}: a theme keeps its \
-                     id (to make a new theme from this one, fork it)",
-                    loaded.id
-                ),
-            )
-            .in_file(MANIFEST, manifest_text.as_deref().and_then(id_line)),
-        );
-    }
+    let manifest: Vec<Issue> = theme_id_issue(&theme_id, &loaded.id, manifest_text.as_deref())
+        .into_iter()
+        .collect();
     let size_warnings = loaded
         .smoke_outputs
         .iter()
@@ -299,6 +290,21 @@ fn load_issue(error: &LoadError) -> Issue {
         Some(path) => issue.in_file(path.clone(), error.line),
         None => issue,
     }
+}
+
+/// The step 2 error for a draft whose `theme.toml` names another id than `theme_id`, if it
+/// does: a theme's identity is its id, and a rename is a fork.
+fn theme_id_issue(theme_id: &str, loaded_id: &str, manifest_text: Option<&str>) -> Option<Issue> {
+    (loaded_id != theme_id).then(|| {
+        Issue::error(
+            "theme-id",
+            format!(
+                "theme.toml's id is {loaded_id:?}, but this is theme {theme_id:?}: a theme keeps \
+                 its id (to make a new theme from this one, fork it)"
+            ),
+        )
+        .in_file(MANIFEST, manifest_text.and_then(id_line))
+    })
 }
 
 /// The line of `theme.toml` that sets the top-level `id`.
