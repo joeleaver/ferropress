@@ -11,8 +11,10 @@
 //!   shared changes before then.
 //!
 //! With no draft, the draft becomes the upstream tree. With one, the draft's own changes
-//! (from the live tree it started from to now) are merged onto the upstream tree with the
-//! same file-level rule, and any new conflicts join the list. A conflicted file holds our
+//! (from the tree it sits on, the live revision it started from rebased onto its publish
+//! base, to now) are merged onto the upstream tree with the same file-level rule. At a
+//! conflict still held open, the change is measured from the conflict's base instead, so
+//! it stands against a later upstream. Any new conflicts join the list. A conflicted file holds our
 //! version until it is resolved: kept, replaced by theirs ([`StoredThemes::resolve_conflicts`]),
 //! or written ([`StoredThemes::write_files`]).
 
@@ -26,7 +28,7 @@ use super::blobs::{Staged, ref_deltas, stage_refs};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::draft::{gone, moved, stale};
 use super::error::{Result, StoredThemeError};
-use super::merge::{FileConflict, conflicts_from_json, conflicts_to_json, three_way};
+use super::merge::{FileConflict, conflicts_from_json, conflicts_to_json, same, three_way};
 use super::rebase::pending_of;
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::status::LocalThemes;
@@ -111,8 +113,9 @@ impl StoredThemes {
                 }));
             }
             let (tree, conflicts) = if written {
-                let start = self.revision(theme_id, row.from_revision).await?.tree;
-                merge_draft(&start, &row, &upstream)?
+                let start = self.draft_start(theme_id, &row).await?;
+                let held = conflicts_from_json(row.conflicts.as_ref())?;
+                merge_draft(&start, &row, &held, &upstream)
             } else {
                 (upstream.tree.clone(), upstream.conflicts.clone())
             };
@@ -263,6 +266,22 @@ impl StoredThemes {
         .await
     }
 
+    /// The tree `draft` sits on, which its own changes are measured from: the revision it
+    /// started from, or, after a rebase onto another base, that revision's tree rebased onto
+    /// it (the same merge the rebase made; conflicted files keep the revision's version, and
+    /// a resolution counts as the draft's change). Recomputed from immutable trees, so it is
+    /// the tree the earlier rebase produced.
+    async fn draft_start(&self, theme_id: &str, draft: &Draft) -> Result<Tree> {
+        let from = self.revision(theme_id, draft.from_revision).await?;
+        let on = draft.publish_base();
+        if on == from.base_hash {
+            return Ok(from.tree);
+        }
+        let old = self.recorded_base(theme_id, &from.base_hash).await?;
+        let onto = self.recorded_base(theme_id, on).await?;
+        Ok(three_way(&old.tree, &from.tree, &onto.tree).tree)
+    }
+
     /// The tree a draft is rebased onto (module docs).
     async fn upstream(&self, state: &ThemeState, target: RebaseTarget<'_>) -> Result<Upstream> {
         let theme_id = &state.theme_id;
@@ -304,30 +323,60 @@ impl StoredThemes {
     }
 }
 
-/// Merge the draft's own changes (from `start`, the live tree it started from) onto the
-/// upstream tree. The conflicts are the draft's against upstream, then upstream's own
-/// (each showing the draft's version as ours), then any the draft still held, one per path.
+/// Merge the draft's own changes (from `start`, the tree it sits on) onto the upstream tree.
+/// The conflicts are the draft's against upstream, then upstream's own (each showing the
+/// draft's version as ours), one per path.
+///
+/// A conflict the draft still `held` from an earlier rebase is an open question, not an
+/// accepted change: at its path `start` holds that rebase's upstream version (its theirs),
+/// which the draft's version (its ours) was never weighed against. So where the draft still
+/// holds its ours there and `start` its theirs, the draft's change is measured from the
+/// conflict's base instead. The merge then raises it again with this upstream's version as
+/// theirs while upstream still differs from both, and drops it, keeping the draft's version,
+/// once upstream equals the draft's version or is back to the base. Held conflicts are not
+/// otherwise carried over: upstream's own are found again from this upstream.
 fn merge_draft(
     start: &Tree,
     draft: &Draft,
+    held: &[FileConflict],
     upstream: &Upstream,
-) -> Result<(Tree, Vec<FileConflict>)> {
-    let merge = three_way(start, &draft.tree, &upstream.tree);
+) -> (Tree, Vec<FileConflict>) {
+    let mut start = start.clone();
+    let open = held.iter().filter(|c| {
+        same(draft.tree.get(&c.path), c.ours.as_ref())
+            && same(start.get(&c.path), c.theirs.as_ref())
+    });
+    let measured_from: Vec<(String, Option<_>)> =
+        open.map(|c| (c.path.clone(), c.base.clone())).collect();
+    for (path, base) in measured_from {
+        match base {
+            Some(entry) => start.insert(path, entry),
+            None => {
+                start.remove(&path);
+            }
+        }
+    }
+    let merge = three_way(&start, &draft.tree, &upstream.tree);
     let mut conflicts: BTreeMap<String, FileConflict> = merge
         .conflicts
         .into_iter()
         .map(|c| (c.path.clone(), c))
         .collect();
-    let held = conflicts_from_json(draft.conflicts.as_ref())?;
-    for c in upstream.conflicts.iter().cloned().chain(held) {
+    // An upstream conflict the draft already settled on the files' version (a resolution
+    // carried over from an earlier rebase) is not asked again.
+    let unsettled = upstream
+        .conflicts
+        .iter()
+        .filter(|c| !same(merge.tree.get(&c.path), c.theirs.as_ref()));
+    for c in unsettled {
         conflicts
             .entry(c.path.clone())
             .or_insert_with(|| FileConflict {
                 ours: merge.tree.get(&c.path).cloned(),
-                ..c
+                ..c.clone()
             });
     }
-    Ok((merge.tree, conflicts.into_values().collect()))
+    (merge.tree, conflicts.into_values().collect())
 }
 
 /// The paths whose version differs between two trees, in path order.
