@@ -150,7 +150,7 @@ pub fn status_page(site_title: &str, heading: &str, message: &str) -> String {
 }
 
 /// Escape the five HTML-significant characters for text and attribute contexts.
-pub(crate) fn escape_html(text: &str) -> String {
+pub fn escape_html(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
