@@ -179,7 +179,12 @@ impl StoredThemes {
     }
 
     /// The one row of `type_` whose unique `field` is `value`.
-    async fn find_one(&self, type_: &str, field: &str, value: &str) -> Result<Option<Object>> {
+    pub(super) async fn find_one(
+        &self,
+        type_: &str,
+        field: &str,
+        value: &str,
+    ) -> Result<Option<Object>> {
         let mut rows = self
             .store
             .filter(FilterSpec {

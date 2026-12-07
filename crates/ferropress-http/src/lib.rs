@@ -323,7 +323,7 @@ impl AppState {
 
     /// One consistent set of the live chrome snapshots for a render, taken together so a
     /// page is framed from a single moment of every handle.
-    pub(crate) fn chrome(&self) -> ChromeSnapshot {
+    pub fn chrome(&self) -> ChromeSnapshot {
         ChromeSnapshot {
             settings: self.settings.current(),
             authors: self.authors.current(),

@@ -20,6 +20,7 @@ mod bootstrap;
 mod commands;
 mod config;
 mod store_select;
+mod theme_bases;
 mod tokens;
 
 use std::sync::Arc;
@@ -214,16 +215,22 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     let theme = ThemeHandle::with_values(registry, &boot_theme, theme_values)
         .context("building the page-chrome theme")?;
     // Theme development mode (`--theme-dev`): reload theme edits live. The watcher lives as
-    // long as `main`, i.e. the whole process.
+    // long as `main`, i.e. the whole process. After each reload it signals `themes_reloaded`,
+    // and the theme base check (below) runs again on the folders.
+    let themes_reloaded = Arc::new(tokio::sync::Notify::new());
     let _theme_watcher = if cfg.theme_dev {
-        let watcher =
-            ferropress_serve::themes::watch::ThemeWatcher::start(theme.clone(), &cfg.themes_dir)
-                .with_context(|| {
-                    format!(
-                        "--theme-dev: watching the themes dir {}",
-                        cfg.themes_dir.display()
-                    )
-                })?;
+        let reloaded = Arc::clone(&themes_reloaded);
+        let watcher = ferropress_serve::themes::watch::ThemeWatcher::start(
+            theme.clone(),
+            &cfg.themes_dir,
+            move || reloaded.notify_one(),
+        )
+        .with_context(|| {
+            format!(
+                "--theme-dev: watching the themes dir {}",
+                cfg.themes_dir.display()
+            )
+        })?;
         Some(watcher)
     } else {
         None
@@ -315,6 +322,25 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // Wired but not yet driven in v1: the cert source comes online in a later
     // increment. Named so the composition seam is real and it stays constructed.
     let _ = &certs;
+
+    // Check each theme folder's files against the stored themes (section 3.4 of
+    // `docs/design/theme-editing.md`): record new files as a base, and rebase the live
+    // revision onto this server's files when they are the newest. Runs after the plugins and
+    // chrome are up (the validation gate renders with them) and before anything serves. It
+    // never fails boot over a theme: each theme's result is logged. In theme development
+    // mode it runs again after every reload (section 3.8), so the live revision of a theme
+    // follows its files as they are edited.
+    let base_check = theme_bases::BaseCheck {
+        store: Arc::clone(&store),
+        blobs: Arc::clone(&blobs),
+        plugins: plugins.clone(),
+        themes_dir: cfg.themes_dir.clone(),
+        built_at: cfg.themes_built_at,
+    };
+    base_check.run(app_state.chrome()).await?;
+    if cfg.theme_dev {
+        theme_bases::watch_reloads(base_check, app_state.clone(), themes_reloaded);
+    }
 
     // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.
     //    `start_regen` subscribes to the change feed FIRST, then reloads every

@@ -42,6 +42,9 @@ pub enum ThemeAction {
     Reset,
     /// The draft thrown away.
     Discard,
+    /// The draft brought up to date (`rebase_theme`): onto the live revision and a
+    /// pending deploy's files, or onto a chosen file base.
+    Rebase,
     /// A rebase conflict resolved in the draft (keep ours or take theirs).
     Resolve,
     /// The draft published as a revision.
@@ -55,11 +58,12 @@ pub enum ThemeAction {
 }
 
 impl ThemeAction {
-    const ALL: [ThemeAction; 9] = [
+    const ALL: [ThemeAction; 10] = [
         ThemeAction::Write,
         ThemeAction::Delete,
         ThemeAction::Reset,
         ThemeAction::Discard,
+        ThemeAction::Rebase,
         ThemeAction::Resolve,
         ThemeAction::Publish,
         ThemeAction::Revert,
@@ -73,6 +77,7 @@ impl ThemeAction {
             ThemeAction::Delete => "delete",
             ThemeAction::Reset => "reset",
             ThemeAction::Discard => "discard",
+            ThemeAction::Rebase => "rebase",
             ThemeAction::Resolve => "resolve",
             ThemeAction::Publish => "publish",
             ThemeAction::Revert => "revert",
