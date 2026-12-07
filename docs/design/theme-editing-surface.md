@@ -148,6 +148,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `PUT /admin/api/themes/{id}/draft` | Write and delete files in the draft (`draft_version`, `files`) | `write_theme_files` |
 | `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
+| `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | none in 7.2 yet: `te-mcp` adds one |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
 | `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
@@ -166,6 +167,18 @@ The frame routes under `/_fp/theme-preview/{token}/` are not admin routes: they 
 preview page and `preview_theme` already grant, to whoever holds the token. Every admin route gets
 its entry in `ADMIN_PARITY` (`crates/ferropress-http/src/mcp/parity.rs`) in the
 same change that adds it, with the tool named above. The parity test then holds both sides.
+
+As built (P1): every route is `ManageThemes`, reads included, through one service layer
+(`admin::themes::service`) that the MCP tools call too. The HTTP error body is the admin's own,
+`{"error": "<message>", "field"?, "problems"?}`, with the status saying the kind (400
+`invalid_input`, 403 `forbidden`, 404 `not_found`, 409 `conflict`); MCP spells the kind out as in
+7.2. A failed gate on publish is a 400 whose `problems` are the gate's issues; `validate` answers
+200 with `ok: false` instead. `DELETE .../draft` takes `?draft_version=`; `publish` answers the
+`Rev` plus the gate's `warnings`. `from` alone may be `base`: the base the draft sits on if there
+is a draft, else the live revision's; in a diff, `base` is the base of the other side. Another
+theme's revision (`<theme>@<n>`) is refused until forks (P3). A draft write's body may be up to
+32 MiB, so the stored limits answer an oversized theme with their own `problems`. Its quick check
+is the load the registry does, which renders samples, so a failed sample render is reported too.
 
 ### 7.2 MCP tools
 

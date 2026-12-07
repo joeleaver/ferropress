@@ -28,6 +28,16 @@ pub enum Side {
     BaseOf(At),
 }
 
+impl std::fmt::Display for Side {
+    /// As a person names the side: `live`, `r3`, `the base of draft`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Tree(at) => write!(f, "{at}"),
+            Self::BaseOf(at) => write!(f, "the base of {at}"),
+        }
+    }
+}
+
 /// How a path differs from `from` to `to`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileStatus {
@@ -115,8 +125,9 @@ impl StoredThemes {
         Ok(tree.changes_from(&base))
     }
 
-    /// The tree of one side of a diff.
-    pub(super) async fn tree_of(&self, theme_id: &str, side: Side) -> Result<Tree> {
+    /// The tree of one side of a diff: a tree as of live, the draft or a revision, or the
+    /// file base one of them sits on.
+    pub async fn tree_of(&self, theme_id: &str, side: Side) -> Result<Tree> {
         match side {
             Side::Tree(at) => self.tree_at(theme_id, at).await,
             Side::BaseOf(at) => {
