@@ -99,7 +99,7 @@ pub use self::resolutions::{ConflictResolution, Resolution};
 pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
-pub use self::status::{LineageStatus, LocalFiles, LocalThemes, ThemeStatus};
+pub use self::status::{LineageStatus, LocalFiles, LocalThemes, LocalThemesHandle, ThemeStatus};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store.
