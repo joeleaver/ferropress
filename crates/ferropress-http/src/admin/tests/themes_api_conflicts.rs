@@ -38,6 +38,18 @@ async fn a_stale_draft_version_is_a_conflict_on_write_and_publish() {
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
+/// The theme's entry in the theme list.
+async fn summary_of(site: &Site) -> serde_json::Value {
+    let (_, themes) = site.call("GET", "/admin/api/themes", None).await;
+    themes["themes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == THEME)
+        .unwrap()
+        .clone()
+}
+
 #[tokio::test]
 async fn a_conflicting_deploy_holds_publishing_until_the_draft_is_rebased_and_resolved() {
     let dir = tempfile::tempdir().unwrap();
@@ -54,14 +66,7 @@ async fn a_conflicting_deploy_holds_publishing_until_the_draft_is_rebased_and_re
     site.check_folders().await;
 
     // The deploy waits for a person, and says so.
-    let (_, themes) = site.call("GET", "/admin/api/themes", None).await;
-    let minimal = themes["themes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == THEME)
-        .unwrap()
-        .clone();
+    let minimal = summary_of(&site).await;
     assert_eq!(
         minimal["pending_rebase"]["conflicts"],
         json!(["base.html"]),
@@ -74,11 +79,17 @@ async fn a_conflicting_deploy_holds_publishing_until_the_draft_is_rebased_and_re
         "{page}"
     );
 
-    // A draft can't publish past it: 409.
+    // A draft can't publish past it: 409. It sits on the older files.
     let other = ours.replace("</head>", "<meta name=x content=y>\n</head>");
     let v = site.write_base(0, &other).await;
     let (status, body) = site.publish(v, "past the deploy").await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let onto = minimal["pending_rebase"]["onto"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let summary = summary_of(&site).await;
+    assert_ne!(summary["draft"]["base"], json!(onto), "{summary}");
 
     // Rebase the draft onto the deploy: base.html conflicts.
     let (status, rebased) = site.call("POST", &format!("{t}/rebase"), None).await;
@@ -91,6 +102,10 @@ async fn a_conflicting_deploy_holds_publishing_until_the_draft_is_rebased_and_re
         .collect();
     assert_eq!(conflicts, ["base.html"], "{rebased}");
     let version = rebased["draft_version"].as_u64().unwrap();
+    // The draft now sits on the deploy's files, while the deploy still waits.
+    let summary = summary_of(&site).await;
+    assert_eq!(summary["draft"]["base"], json!(onto), "{summary}");
+    assert_eq!(summary["pending_rebase"]["onto"], json!(onto), "{summary}");
     let (_, files) = site
         .call("GET", &format!("{t}/files?from=draft"), None)
         .await;

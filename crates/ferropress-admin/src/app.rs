@@ -31,7 +31,6 @@ use ferropress_form_view::{MediaChosen, OnPickMedia};
 use crate::api::{self, PostSummary, UserDto};
 
 mod api_tokens;
-mod code_editor;
 mod comments;
 mod content_list;
 mod dom;
@@ -63,6 +62,7 @@ mod term_editor;
 mod term_form;
 mod terms_list;
 mod terms_view;
+mod themes;
 mod toolbar;
 mod users;
 mod users_model;
@@ -89,7 +89,6 @@ use term_editor::{
 use terms_view::TermsViewCtx;
 
 // The root's own: each screen's state and view.
-use code_editor::{code_editor_view, landing_view};
 use comments::{CommentsScreen, comments_view};
 use content_list::content_list_view;
 use dom::install_beforeunload_guard;
@@ -99,7 +98,7 @@ use login::login_plate;
 use media_library::{MediaScreen, media_view};
 use media_picker::{Chosen, Picker, media_picker};
 use menus::{menu_editor_view, menus_view};
-use nav_bar::{NavCtx, admin_nav};
+use nav_bar::{NavCtx, admin_nav, install_hash_routing};
 use page_editor::PageMeta;
 use plugins::{PluginsScreen, plugins_view};
 use profile::{ProfileScreen, profile_view};
@@ -108,6 +107,7 @@ use redirects::{RedirectsScreen, redirects_view};
 use settings::{SettingsScreen, settings_view};
 use term_editor::term_editor_view;
 use terms_list::terms_list;
+use themes::{ThemesScreen, themes_view};
 use users::UsersScreen;
 use users_view::users_view;
 use widgets::{WidgetsScreen, widgets_view};
@@ -143,8 +143,9 @@ enum View {
     Redirects,
     /// Your own display name and password (`profile`, every role).
     Profile,
-    /// The theme code editor spike (`code_editor`, Administrator-only, no nav entry).
-    CodeEditor,
+    /// The theme editor (`themes`, Administrator-only, under Appearance): the
+    /// theme list and each theme's screens, routed by the URL fragment.
+    Themes,
 }
 
 /// Load state of a fetched list.
@@ -319,6 +320,7 @@ pub fn app() -> NodeHandle {
     let plugins = PluginsScreen::new(settings, notice, view, auth);
     let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
     let comments_screen = CommentsScreen::new(notice, view, auth);
+    let themes = ThemesScreen::new(view, me_user, auth, settings);
 
     // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
     // widget editor (the in-app exit paths are guarded by a confirm; this catches the
@@ -330,6 +332,7 @@ pub fn app() -> NodeHandle {
             (terms_view.dirty, View::TermEditor),
             (widgets_screen.dirty, View::Widgets),
             (profile_screen.secret_at_stake, View::Profile),
+            (themes.unsaved(), View::Themes),
         ],
     );
 
@@ -337,7 +340,6 @@ pub fn app() -> NodeHandle {
     spawn_local(async move {
         match api::me().await {
             api::Auth::User(session) => {
-                let landing = landing_view(&Some(session.user.clone()));
                 me_user.set(Some(session.user));
                 auth.site_timezone.set(session.timezone);
                 // Boot/login always land on the Post galley (the module contract). Reset
@@ -349,7 +351,10 @@ pub fn app() -> NodeHandle {
                 // The nav names one entry per taxonomy, so fetch the vocabulary
                 // now rather than on the first post opened.
                 load_vocab(terms, auth);
-                view.set(landing);
+                view.set(View::List);
+                // An address in the theme editor (a reload, a pasted link) opens
+                // that screen instead.
+                themes.land();
             }
             // 401 or any error → show the login view (login surfaces real errors).
             _ => view.set(View::Login),
@@ -378,7 +383,9 @@ pub fn app() -> NodeHandle {
         profile: profile_screen,
         plugins,
         settings,
+        themes,
     };
+    install_hash_routing(nav);
     // A Memo, so the nav is built once per sign-in, not once per view change.
     let signed_in = Memo::new(move || !matches!(view.get(), View::Boot | View::Login));
 
@@ -403,7 +410,7 @@ pub fn app() -> NodeHandle {
                                 h1 { class: "brand__word", "Ferropress" }
                             }
                             p { class: "brand__sub", "composing room" }
-                            {login_plate(__scope, auth, kind, posts, list_state, terms)}
+                            {login_plate(__scope, auth, kind, posts, list_state, terms, themes)}
                         }
                     }
                     p { class: "login__footer", "build proofs \u{00B7} press live" }
@@ -421,7 +428,7 @@ pub fn app() -> NodeHandle {
                 View::Users => div { {users_view(__scope, users_screen)} },
                 View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
                 View::Profile => div { {profile_view(__scope, profile_screen)} },
-                View::CodeEditor => div { {code_editor_view(__scope)} },
+                View::Themes => div { {themes_view(__scope, themes)} },
                 View::Menus => div { {menus_view(__scope, menu)} },
                 View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
                 View::Terms => div { {terms_list(__scope, terms_view)} },

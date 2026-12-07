@@ -167,6 +167,7 @@ fn draft_summary(
     Ok(DraftSummary {
         version: draft.version,
         from_revision: draft.from_revision,
+        base: draft.from_base.clone(),
         changed_paths: draft.tree.changes_from(live).paths(),
         conflicts: super::draft::conflict_paths(draft)?,
         chosen_base: (!draft.chosen_base.is_empty()).then(|| draft.chosen_base.clone()),
