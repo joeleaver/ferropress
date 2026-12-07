@@ -1,12 +1,8 @@
 //! Unified diffs, as the server's `diff` route writes them (git style: `---`/`+++`
 //! headers, `@@` hunks, `\ No newline at end of file`). Parsed into numbered
-//! lines for the diff view, counted for the `+N −M` deltas, and run backwards to
-//! rebuild a file's older text.
-//!
-//! The conflicts screen needs that last part: no route reads a conflict's old
-//! base, so the "Theirs" pane rebuilds it from live's text and live's own patch
-//! against that base ([`reverse_apply`]), and diffs it against the new files'
-//! text here ([`unified`]). Pure, so tested here.
+//! lines for the diff views, counted for the `+N −M` deltas, and written here
+//! ([`unified`]) where the screen has both texts, as the conflicts screen does to
+//! say which lines each side changed. Pure, so tested here.
 
 use similar::{ChangeTag, TextDiff};
 
@@ -104,92 +100,6 @@ pub(crate) fn counts(patch: &str) -> (usize, usize) {
             LineKind::Del => (add, del + 1),
             _ => (add, del),
         })
-}
-
-/// One hunk of a patch, as lines with their markers and endings: what
-/// [`reverse_apply`] needs.
-struct RawHunk {
-    new_start: usize,
-    /// `(marker, line with its ending)`; a `\ No newline` note strips the
-    /// preceding line's `\n`.
-    lines: Vec<(u8, String)>,
-}
-
-fn raw_hunks(patch: &str) -> Option<Vec<RawHunk>> {
-    let mut hunks: Vec<RawHunk> = Vec::new();
-    let mut in_hunk = false;
-    for line in patch.split_inclusive('\n') {
-        if let Some((_, new)) = hunk_starts(line.trim_end_matches('\n')) {
-            hunks.push(RawHunk {
-                new_start: new,
-                lines: Vec::new(),
-            });
-            in_hunk = true;
-            continue;
-        }
-        if !in_hunk {
-            continue;
-        }
-        let hunk = hunks.last_mut()?;
-        match line.as_bytes().first() {
-            Some(b'\\') => {
-                let last = hunk.lines.last_mut()?;
-                if last.1.ends_with('\n') {
-                    last.1.pop();
-                }
-            }
-            Some(&m @ (b'+' | b'-' | b' ')) => hunk.lines.push((m, line[1..].to_owned())),
-            _ => in_hunk = false,
-        }
-    }
-    Some(hunks)
-}
-
-/// The text `patch` was made from, given the text it produces: each hunk run
-/// backwards (its added lines taken out, its removed lines put back). `None`
-/// when `new_text` does not match the patch (a hunk's lines are not where it
-/// says), so a caller never shows a made-up base.
-pub(crate) fn reverse_apply(new_text: &str, patch: &str) -> Option<String> {
-    let lines: Vec<&str> = new_text.split_inclusive('\n').collect();
-    let mut out = String::with_capacity(new_text.len());
-    // The next line of `new_text` not yet copied (0-based).
-    let mut at = 0usize;
-    for hunk in raw_hunks(patch)? {
-        // A hunk that adds to an empty file says `+0,0`; otherwise starts count
-        // from 1.
-        let start = hunk.new_start.saturating_sub(1);
-        let start = if hunk.lines.iter().all(|(m, _)| *m == b'-') && hunk.new_start > 0 {
-            // Only deletions: `+n,0` names the line *before* the gap.
-            hunk.new_start
-        } else {
-            start
-        };
-        if start < at || start > lines.len() {
-            return None;
-        }
-        for line in &lines[at..start] {
-            out.push_str(line);
-        }
-        at = start;
-        for (marker, text) in &hunk.lines {
-            match marker {
-                b' ' | b'+' => {
-                    if lines.get(at) != Some(&text.as_str()) {
-                        return None;
-                    }
-                    at += 1;
-                    if *marker == b' ' {
-                        out.push_str(text);
-                    }
-                }
-                _ => out.push_str(text),
-            }
-        }
-    }
-    for line in lines.get(at..)? {
-        out.push_str(line);
-    }
-    Some(out)
 }
 
 /// The hunks of a unified diff from `old` to `new` with three lines of context,
@@ -295,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn unified_then_reverse_apply_gets_the_old_text_back() {
+    fn unified_numbers_each_line_where_it_sits_in_its_file() {
         let cases = [
             ("a\nb\nc\n", "a\nB\nc\n"),
             ("", "new file\n"),
@@ -307,32 +217,22 @@ mod tests {
             ("no newline", "no newline\nnow two"),
             ("x\ny\n", "x\n"),
             ("1\n2\n3\n4\n5\n6\n7\n8\n9\n", "1\n2\n3\n4\n6\n7\n8\n9\n"),
-            ("same\n", "same\n"),
         ];
         for (old, new) in cases {
             let patch = unified(old, new);
-            assert_eq!(
-                reverse_apply(new, &patch).as_deref(),
-                Some(old),
-                "{old:?} -> {new:?}\n{patch}"
-            );
+            let (old_lines, new_lines): (Vec<&str>, Vec<&str>) =
+                (old.lines().collect(), new.lines().collect());
+            let lines = parse(&patch);
+            assert!(lines.iter().any(|l| l.kind != LineKind::Hunk), "{patch}");
+            for line in lines {
+                if let Some(n) = line.old {
+                    assert_eq!(old_lines[n - 1], line.text, "{old:?} -> {new:?}\n{patch}");
+                }
+                if let Some(n) = line.new {
+                    assert_eq!(new_lines[n - 1], line.text, "{old:?} -> {new:?}\n{patch}");
+                }
+            }
         }
         assert_eq!(unified("same\n", "same\n"), "");
-    }
-
-    #[test]
-    fn reverse_apply_refuses_a_text_the_patch_does_not_fit() {
-        let patch = unified("a\nb\nc\n", "a\nB\nc\n");
-        assert_eq!(reverse_apply("a\nX\nc\n", &patch), None);
-        assert_eq!(reverse_apply("", &patch), None);
-    }
-
-    #[test]
-    fn reverse_apply_reads_the_servers_headers() {
-        let new = "a {\n  color: blue;\n  margin: 0;\n}\n\n";
-        assert_eq!(
-            reverse_apply(new, PATCH).as_deref(),
-            Some("a {\n  color: red;\n}\n\n")
-        );
     }
 }

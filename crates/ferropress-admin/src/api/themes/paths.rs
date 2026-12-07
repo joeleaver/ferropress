@@ -101,6 +101,11 @@ pub fn resolve_path(theme: &str) -> String {
     format!("{}/draft/resolve", theme_base(theme))
 }
 
+/// `GET …/conflicts`.
+pub fn conflicts_path(theme: &str) -> String {
+    format!("{}/conflicts", theme_base(theme))
+}
+
 /// `POST …/validate?from=`.
 pub fn validate_path(theme: &str, from: At) -> String {
     format!("{}/validate?from={}", theme_base(theme), from.query())

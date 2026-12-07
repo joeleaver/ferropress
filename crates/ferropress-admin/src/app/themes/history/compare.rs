@@ -1,9 +1,10 @@
 //! The compare panel: two states of the theme (two ticked revisions, or one
-//! against live), each file that differs with its `+N −M`, and its diff.
+//! against live), each file that differs with its `+N −M`, and its diff,
+//! unified or side by side.
 
 use rinch::prelude::*;
 
-use super::super::diff_view::diff_body;
+use super::super::diff_view::{diff_body, side_by_side_body};
 use super::super::files::count_files;
 use super::super::shared::{change_letter, delta};
 use super::{Comparison, HistoryState};
@@ -46,6 +47,7 @@ pub(super) fn compare_panel(state: HistoryState) -> NodeHandle {
 #[component]
 fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
     let Comparison { from, to, files } = c;
+    let side_by_side = state.side_by_side;
     let (from_name, to_name) = (side_name(from), side_name(to));
     let count = count_files(files.len());
     let rows: Vec<NodeHandle> = files
@@ -56,6 +58,7 @@ fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
                 __scope,
                 file,
                 index == 0,
+                side_by_side,
                 from_name.clone(),
                 to_name.clone(),
             )
@@ -66,6 +69,18 @@ fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
         div {
             div { class: "comparebar", role: "region", aria-label: "Compare",
                 span { {format!("Comparing {from_name} \u{2192} {to_name} \u{00B7} {count}")} }
+                div { class: "choice diffmode", role: "group", aria-label: "Diff layout",
+                    button { r#type: "button",
+                        aria-pressed: {move || (!side_by_side.get()).to_string()},
+                        onclick: move || side_by_side.set(false),
+                        "Unified"
+                    }
+                    button { r#type: "button",
+                        aria-pressed: {move || side_by_side.get().to_string()},
+                        onclick: move || side_by_side.set(true),
+                        "Side by side"
+                    }
+                }
                 span { class: "comparebar__spacer" }
                 button { class: "btn btn--ghost btn--sm", r#type: "button",
                     onclick: move || state.compare(to, from),
@@ -86,9 +101,16 @@ fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
     }
 }
 
-/// One differing file: its line, then its diff (the first one open).
+/// One differing file: its line, then its diff (the first one open), laid out
+/// as `side_by_side` says.
 #[component]
-fn compared_file(file: FileDiff, open: bool, from: String, to: String) -> NodeHandle {
+fn compared_file(
+    file: FileDiff,
+    open: bool,
+    side_by_side: Signal<bool>,
+    from: String,
+    to: String,
+) -> NodeHandle {
     let FileDiff {
         path,
         status,
@@ -99,7 +121,11 @@ fn compared_file(file: FileDiff, open: bool, from: String, to: String) -> NodeHa
     let binary_sizes_of = binary.clone();
     let body = rsx! {
         div { class: "diff",
-            {diff_body(__scope, patch, binary, from, to)}
+            if side_by_side.get() {
+                {side_by_side_body(__scope, patch.clone(), binary.clone(), from.clone(), to.clone())}
+            } else {
+                {diff_body(__scope, patch.clone(), binary.clone(), from.clone(), to.clone())}
+            }
         }
     };
     if open {

@@ -62,21 +62,19 @@ impl ConflictsState {
     /// Change the side of a resolved conflict: the server has no conflict to
     /// resolve any more, so the chosen side's version is written.
     pub(super) fn change(self, path: String, choice: Choice) {
-        let Some((live, theirs)) = self.conflicts.with(|c| {
+        let Some((ours, theirs)) = self.conflicts.with(|c| {
             c.iter()
                 .find(|c| c.path == path)
-                .map(|c| (c.live.clone(), c.theirs.clone()))
+                .map(|c| (c.ours.clone(), c.theirs.clone()))
         }) else {
             return;
         };
         let side = if choice == Choice::Theirs {
             theirs
         } else {
-            live
+            ours
         };
-        let Some(write) = write_of(&path, &side) else {
-            return;
-        };
+        let write = write_of(&path, &side);
         self.remember(path.clone(), choice);
         self.act(path, move |id, version| write_one(id, version, write));
     }
@@ -108,9 +106,7 @@ impl ConflictsState {
                 return;
             }
         };
-        let Some(write) = write_of(&path, &side) else {
-            return;
-        };
+        let write = write_of(&path, &side);
         self.act(path, move |id, version| write_one(id, version, write));
     }
 
@@ -200,13 +196,12 @@ impl ConflictsState {
 }
 
 /// The write that puts `side` at `path` in the draft (an image or a font as
-/// base64); `None` for a version whose bytes weren't read.
-fn write_of(path: &str, side: &Side) -> Option<FileWrite> {
+/// base64).
+fn write_of(path: &str, side: &Side) -> FileWrite {
     match side {
-        Side::Text(text) => Some(FileWrite::text(path, text.clone())),
-        Side::Absent => Some(FileWrite::delete(path)),
-        Side::Binary(Some(encoded)) => Some(FileWrite::base64(path, encoded.clone())),
-        Side::Binary(None) => None,
+        Side::Text(text) => FileWrite::text(path, text.clone()),
+        Side::Absent => FileWrite::delete(path),
+        Side::Binary { base64, .. } => FileWrite::base64(path, base64.clone()),
     }
 }
 
@@ -226,21 +221,17 @@ mod tests {
     fn a_chosen_side_is_written_as_it_was_read() {
         assert_eq!(
             write_of("a.css", &Side::Text("b{}".into())),
-            Some(FileWrite::text("a.css", "b{}"))
+            FileWrite::text("a.css", "b{}")
         );
+        assert_eq!(write_of("a.css", &Side::Absent), FileWrite::delete("a.css"));
+        let image = Side::Binary {
+            size: 4,
+            sha256: "s".into(),
+            base64: "iVBORw==".into(),
+        };
         assert_eq!(
-            write_of("a.css", &Side::Absent),
-            Some(FileWrite::delete("a.css"))
+            write_of("assets/img/a.png", &image),
+            FileWrite::base64("assets/img/a.png", "iVBORw==")
         );
-        let read = Side::Binary(Some("iVBORw==".into()));
-        assert!(read.writable());
-        assert_eq!(
-            write_of("assets/img/a.png", &read),
-            Some(FileWrite::base64("assets/img/a.png", "iVBORw=="))
-        );
-        // Live's old base, known only from a diff: nothing to write.
-        let rebuilt = Side::Binary(None);
-        assert!(!rebuilt.writable());
-        assert_eq!(write_of("assets/img/a.png", &rebuilt), None);
     }
 }

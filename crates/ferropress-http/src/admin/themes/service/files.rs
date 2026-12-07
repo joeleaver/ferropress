@@ -5,7 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
 use ferropress_serve::themes::gate::is_binary_asset;
-use ferropress_serve::themes::stored::{At, Side, Tree};
+use ferropress_serve::themes::stored::{At, FileAt, Side, Tree};
 
 use super::super::wire::{FileContent, FileEntry, FileList};
 use super::{Refuse, StateRef, editor, side_alone, stored};
@@ -117,14 +117,20 @@ pub async fn read_file(
     let stored = stored(state);
     let side = side_alone(&stored, theme_id, from).await?;
     let file = stored.read_file_on(theme_id, side, path).await.refused()?;
+    Ok(content_of(file))
+}
+
+/// A stored file as the wire carries it: UTF-8 text as is; an image, a font or
+/// bytes that are not UTF-8 as base64 (see [`encode`]).
+pub(super) fn content_of(file: FileAt) -> FileContent {
     let (encoding, content) = encode(&file.path, file.bytes);
-    Ok(FileContent {
+    FileContent {
         path: file.path,
         sha256: file.sha256,
         size: file.size,
         encoding,
         content,
-    })
+    }
 }
 
 /// A file's bytes as JSON carries them: `("utf8", text)` for a text file, `("base64", …)`

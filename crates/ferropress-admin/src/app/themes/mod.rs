@@ -29,7 +29,9 @@ mod modified;
 mod patch;
 mod route;
 mod shared;
+mod side_by_side;
 mod tabs;
+mod three_way;
 mod timeline;
 
 use rinch::prelude::*;

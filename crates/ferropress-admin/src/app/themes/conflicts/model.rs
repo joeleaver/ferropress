@@ -1,9 +1,8 @@
-//! The conflicts screen's pure rules: a file's text on each side, the old
-//! base rebuilt from live's text and patch, whether the new files are in the
-//! draft yet, the progress steps, and the sentences the screen writes.
+//! The conflicts screen's pure rules: a file's version on each side, which lines
+//! each side changed, the progress steps, and the sentences the screen writes.
 
 use super::super::patch::{self, LineKind};
-use crate::api::themes::FileDiff;
+use crate::api::themes::FileContent;
 
 /// One side's version of a file.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,49 +10,39 @@ pub(super) enum Side {
     Text(String),
     /// The side doesn't have the file.
     Absent,
-    /// An image or a font: no diff here. Its bytes as base64 when they were
-    /// read, so choosing it writes them back; `None` for a version only known
-    /// to exist (live's old base, rebuilt from a diff), which can't be written.
-    Binary(Option<String>),
+    /// Not text (an image or a font): no line view here, only its size and
+    /// hash; its bytes as base64, so choosing it writes them back.
+    Binary {
+        size: u64,
+        sha256: String,
+        base64: String,
+    },
 }
 
 impl Side {
-    /// The text, with an absent file read as empty (for a diff); `None` for a
-    /// non-text file.
+    /// A side as the routes give it: the file's content, or `None` where the side
+    /// lacks the file.
+    pub(super) fn of(file: Option<FileContent>) -> Side {
+        match file {
+            None => Side::Absent,
+            Some(f) if f.is_text() => Side::Text(f.content),
+            Some(f) => Side::Binary {
+                size: f.size,
+                sha256: f.sha256,
+                base64: f.content,
+            },
+        }
+    }
+
+    /// The text, with an absent file read as empty (for the line views); `None`
+    /// for a non-text file.
     pub(super) fn text_or_empty(&self) -> Option<&str> {
         match self {
             Side::Text(t) => Some(t),
             Side::Absent => Some(""),
-            Side::Binary(_) => None,
+            Side::Binary { .. } => None,
         }
     }
-
-    /// Whether choosing this side can be written to the draft.
-    pub(super) fn writable(&self) -> bool {
-        !matches!(self, Side::Binary(None))
-    }
-}
-
-/// The version of a file in live's files (its old base), from live's version
-/// and live's diff from those files: unchanged when live didn't touch it,
-/// absent when live added it, else live's patch run backwards. `None` when the
-/// patch doesn't match live's text, so no made-up base is shown.
-pub(super) fn old_base(live: &Side, change: Option<&FileDiff>) -> Option<Side> {
-    let Some(change) = change else {
-        return Some(live.clone());
-    };
-    if change.status == "added" {
-        return Some(Side::Absent);
-    }
-    let (Some(text), Some(p)) = (live.text_or_empty(), change.patch.as_deref()) else {
-        return Some(Side::Binary(None));
-    };
-    patch::reverse_apply(text, p).map(Side::Text)
-}
-
-/// The diff from `old` to `new`, when both are text.
-pub(super) fn side_patch(old: &Side, new: &Side) -> Option<String> {
-    Some(patch::unified(old.text_or_empty()?, new.text_or_empty()?))
 }
 
 /// The lines a patch changes: removed lines by their old number, added ones
@@ -82,15 +71,33 @@ fn lines_text(lines: &[usize]) -> String {
     }
 }
 
-/// What each side did to a conflicted file: "Live changed line 2. New files:
-/// changed lines 2 and 9."
-pub(super) fn sides_text(ours: Option<&str>, theirs: Option<&str>) -> String {
-    let said = |patch: Option<&str>| match patch.map(changed_lines) {
-        Some(lines) if !lines.is_empty() => format!("changed {}", lines_text(&lines)),
-        Some(_) => "removed it".to_owned(),
-        None => "changed it".to_owned(),
-    };
-    format!("Live {}. New files: {}.", said(ours), said(theirs))
+/// What `side` did to the file `base` holds: "changed lines 2 and 9", "added it",
+/// "deleted it".
+fn side_said(base: &Side, side: &Side) -> String {
+    match (base, side) {
+        (Side::Absent, Side::Absent) => "left it out".to_owned(),
+        (Side::Absent, _) => "added it".to_owned(),
+        (_, Side::Absent) => "deleted it".to_owned(),
+        (Side::Text(base), Side::Text(side)) => {
+            let lines = changed_lines(&patch::unified(base, side));
+            if lines.is_empty() {
+                "kept it as it was".to_owned()
+            } else {
+                format!("changed {}", lines_text(&lines))
+            }
+        }
+        _ => "changed it".to_owned(),
+    }
+}
+
+/// What each side did to a conflicted file, ours named `ours_name`: "Live changed
+/// line 2. New files: changed lines 2 and 9."
+pub(super) fn sides_text(ours_name: &str, base: &Side, ours: &Side, theirs: &Side) -> String {
+    format!(
+        "{ours_name} {}. New files: {}.",
+        side_said(base, ours),
+        side_said(base, theirs)
+    )
 }
 
 /// The four steps, and which one is now (0-based): bring the files in,
@@ -149,61 +156,51 @@ pub(super) fn conflicts_sentence(n: usize) -> String {
 mod tests {
     use super::*;
 
-    fn change(status: &str, patch: Option<&str>) -> FileDiff {
-        FileDiff {
-            path: "a.html".to_owned(),
-            status: status.to_owned(),
-            patch: patch.map(str::to_owned),
-            binary: None,
-        }
-    }
-
-    #[test]
-    fn the_old_base_is_live_run_backwards() {
-        let old = "one\ntwo\nthree\n";
-        let live = "one\nTWO\nthree\n";
-        let p = patch::unified(old, live);
-        let live_side = Side::Text(live.to_owned());
-        assert_eq!(
-            old_base(&live_side, Some(&change("modified", Some(&p)))),
-            Some(Side::Text(old.to_owned()))
-        );
-        // Untouched by live: the same text. Added by live: the base lacks it.
-        assert_eq!(old_base(&live_side, None), Some(live_side.clone()));
-        assert_eq!(
-            old_base(&live_side, Some(&change("added", Some(&p)))),
-            Some(Side::Absent)
-        );
-        // Deleted by live: rebuilt from the empty text.
-        let gone = patch::unified(old, "");
-        assert_eq!(
-            old_base(&Side::Absent, Some(&change("deleted", Some(&gone)))),
-            Some(Side::Text(old.to_owned()))
-        );
-        // A patch that doesn't fit live's text rebuilds nothing.
-        assert_eq!(
-            old_base(
-                &Side::Text("else\n".to_owned()),
-                Some(&change("modified", Some(&p)))
-            ),
-            None
-        );
-    }
-
     #[test]
     fn a_conflict_says_which_lines_each_side_changed() {
         let base = "1\n2\n3\n4\n5\n6\n7\n8\n";
-        let ours = patch::unified(base, "1\nTWO\n3\n4\n5\n6\n7\n8\n");
-        let theirs = patch::unified(base, "1\nzwei\n3\n4\n5\n6\n7\n8\nnine\n");
-        assert_eq!(changed_lines(&ours), vec![2]);
-        assert_eq!(changed_lines(&theirs), vec![2, 9]);
+        let ours = "1\nTWO\n3\n4\n5\n6\n7\n8\n";
+        let theirs = "1\nzwei\n3\n4\n5\n6\n7\n8\nnine\n";
+        assert_eq!(changed_lines(&patch::unified(base, ours)), vec![2]);
+        assert_eq!(changed_lines(&patch::unified(base, theirs)), vec![2, 9]);
+        let text = |t: &str| Side::Text(t.to_owned());
         assert_eq!(
-            sides_text(Some(&ours), Some(&theirs)),
+            sides_text("Live", &text(base), &text(ours), &text(theirs)),
             "Live changed line 2. New files: changed lines 2 and 9."
         );
+        let image = Side::Binary {
+            size: 3,
+            sha256: "ab".into(),
+            base64: "AAEC".into(),
+        };
         assert_eq!(
-            sides_text(None, None),
-            "Live changed it. New files: changed it."
+            sides_text("Ours", &text(base), &Side::Absent, &image),
+            "Ours deleted it. New files: changed it."
+        );
+        assert_eq!(
+            sides_text("Live", &Side::Absent, &text(ours), &text(theirs)),
+            "Live added it. New files: added it."
+        );
+    }
+
+    #[test]
+    fn a_side_reads_from_the_routes_content() {
+        let file = |encoding: &str| FileContent {
+            path: "a".into(),
+            sha256: "s".into(),
+            size: 4,
+            encoding: encoding.into(),
+            content: "text".into(),
+        };
+        assert_eq!(Side::of(None), Side::Absent);
+        assert_eq!(Side::of(Some(file("utf8"))), Side::Text("text".into()));
+        assert_eq!(
+            Side::of(Some(file("base64"))),
+            Side::Binary {
+                size: 4,
+                sha256: "s".into(),
+                base64: "text".into(),
+            }
         );
     }
 

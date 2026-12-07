@@ -23,6 +23,14 @@ pub(super) struct ThemeFrom {
     pub from: Option<String>,
 }
 
+/// A theme alone.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ThemeOnly {
+    /// The theme's id, as list_themes gives it.
+    pub theme: String,
+}
+
 /// `read_theme_file` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

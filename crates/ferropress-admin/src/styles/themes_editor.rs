@@ -110,9 +110,6 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
 .te .choice button:last-child{border-right:0}
 .te .choice button:hover{background:var(--paper-sink)}
 .te .choice button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
-.te .sides{display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);gap:1rem}
-.te .sides h4{margin:0 0 .1rem;font-size:.85rem;color:var(--ink)}
-.te .sides p{margin:0;font-size:.8rem;color:var(--steel)}
 .te .steps{list-style:none;counter-reset:step;margin:0 0 1.5rem;padding:0;display:grid;grid-template-columns:repeat(4, 1fr);gap:.75rem}
 .te .steps li{counter-increment:step;border-top:3px solid var(--rule-strong);padding-top:.5rem;font-size:.85rem;color:var(--steel)}
 .te .steps li::before{content:counter(step);font-family:var(--ff-display);font-weight:700;font-size:1.3rem;color:var(--steel-2);margin-right:.45rem}
@@ -163,7 +160,7 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
   .te .legend{display:none}
   .te .tl__row{grid-template-columns:1.6rem 3.5rem 1fr}
   .te .tl__who,.te .tl__acts{grid-column:3;padding-left:.75rem;justify-content:flex-start}
-  .te .steps,.te .two,.te .sides{grid-template-columns:minmax(0, 1fr)}
+  .te .steps,.te .two{grid-template-columns:minmax(0, 1fr)}
   .te .problem{grid-template-columns:1.2rem 1fr}
   .te .problem__check,.te .problem > :last-child{grid-column:2}
   .te .hhead{grid-template-columns:auto 1fr}

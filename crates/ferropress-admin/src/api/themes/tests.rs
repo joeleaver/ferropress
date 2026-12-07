@@ -322,3 +322,20 @@ fn a_waiting_deploy_is_in_the_draft_once_the_draft_sits_on_its_files() {
     draft.chosen_base = Some("older".into());
     assert!(!theme.deploy_outside_draft(), "a person chose the files");
 }
+
+#[test]
+fn a_conflicts_answer_reads_every_side_and_a_missing_one() {
+    assert_eq!(conflicts_path("a b"), "/admin/api/themes/a%20b/conflicts");
+    let files: ConflictFiles = serde_json::from_str(
+        r#"{"files":[{"path":"404.html","origin":"deploy",
+            "base":{"path":"404.html","sha256":"b","size":3,"encoding":"utf8","content":"old"},
+            "ours":null,
+            "theirs":{"path":"404.html","sha256":"t","size":3,"encoding":"base64","content":"AAEC"}}]}"#,
+    )
+    .unwrap();
+    let f = &files.files[0];
+    assert_eq!(f.origin, "deploy");
+    assert_eq!(f.base.as_ref().unwrap().content, "old");
+    assert!(f.ours.is_none());
+    assert!(!f.theirs.as_ref().unwrap().is_text());
+}

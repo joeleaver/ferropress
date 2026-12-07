@@ -1,5 +1,5 @@
 /*
-  Theme editing (P1): shared styles for the HTML-first mockups (CLAUDE.md §2).
+  Theme editing (P1, P2): shared styles for the HTML-first mockups (CLAUDE.md §2).
 
   Same identity as the admin (crates/ferropress-admin/src/styles.rs): paper and ink, minium red
   for the one thing to act on, ochre for "not yet live", Zilla Slab for titles and numbers, IBM
@@ -380,6 +380,60 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .dl--hunk { background: var(--blue-wash); color: var(--blue); } .dl--hunk > span { grid-column: 1 / -1; padding-left: .8rem; }
 .diff__binary { padding: .8rem; font-size: .85rem; color: var(--steel); font-family: var(--ff-mono); }
 
+/* ── P2: SIDE-BY-SIDE DIFF ─────────────────────────────────────────
+   The same patch as the unified view, paired: each run of removed lines sits beside the run
+   of added lines that replaced it, row by row; the longer run's extra lines face a hatched
+   blank (the press's "nothing set here"), so a pure addition reads as an addition. */
+.diffmode { margin-left: .2rem; }
+.comparebar .diffmode { border-color: #3A3D42; }
+.comparebar .diffmode button { color: var(--chrome-text); border-right-color: #3A3D42; padding: .25rem .65rem; font-size: .8rem; }
+.comparebar .diffmode button:hover { background: #26292E; }
+.comparebar .diffmode button[aria-pressed="true"] { background: var(--chrome-text); color: var(--chrome); }
+.sl { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr) 2.8rem minmax(0, 1fr); }
+.sl > b { font-weight: 400; color: var(--code-ln); text-align: right; padding-right: .5rem; user-select: none; }
+.sl > span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: .8rem; }
+.sl > b:nth-of-type(2) { border-left: 1px solid var(--rule); }
+.sl .is-del { background: var(--diff-del); color: var(--diff-del-ink); }
+.sl .is-add { background: var(--diff-add); color: var(--diff-add-ink); }
+.sl .is-gap { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--rule) 5px 6px); }
+.sl--hunk { background: var(--blue-wash); color: var(--blue); } .sl--hunk > span { grid-column: 1 / -1; padding-left: .8rem; }
+
+/* ── P2: THREE PANES (conflicts) ───────────────────────────────────
+   Base, ours and theirs, aligned on the base: the lines all three share are set once per
+   row, plain, and long runs of them fold. Where a side moved off the base its cells take
+   that side's ink (ours ochre, theirs blue, as the labels above them); where both moved
+   differently the whole row is a conflict, ruled in minium down the left. */
+.tri { border: 1px solid var(--rule); border-radius: var(--radius); background: var(--code-bg); margin: .5rem 0 .9rem; overflow-x: auto; }
+.tri__inner { min-width: 54rem; }
+.tri__head, .t3 { display: grid; grid-template-columns: repeat(3, 2.6rem minmax(0, 1fr)); }
+.tri__head { background: var(--paper-sink); border-bottom: 1px solid var(--rule); }
+.tri__head > div { grid-column: span 2; padding: .5rem .8rem .45rem; border-left: 1px solid var(--rule); border-top: 3px solid var(--rule-strong); }
+.tri__head > div:first-child { border-left: 0; }
+.tri__head > .is-ours { border-top-color: var(--ochre); }
+.tri__head > .is-theirs { border-top-color: var(--blue); }
+.tri__head h4 { margin: 0; font-size: .85rem; color: var(--ink); }
+.tri__head p { margin: .05rem 0 0; font-size: .76rem; color: var(--steel); }
+.tri__body { font-family: var(--ff-mono); font-size: .76rem; line-height: 1.55; }
+.t3 > b { font-weight: 400; color: var(--code-ln); text-align: right; padding-right: .45rem; user-select: none; border-left: 1px solid var(--rule); }
+.t3 > b:first-child { border-left: 3px solid transparent; }
+.t3 > span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: .7rem; }
+.t3 .is-ours { background: var(--ochre-wash); color: var(--ink); }
+.t3 .is-theirs { background: var(--blue-wash); color: var(--ink); }
+.t3 .is-gap { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--rule) 5px 6px); }
+.t3--conflict > b:first-child { border-left-color: var(--minium); }
+.t3--conflict .is-ours, .t3--conflict .is-theirs { background: var(--minium-wash); }
+.t3--first { border-top: 1px solid var(--rule-strong); }
+.t3fold { display: flex; align-items: center; gap: .6rem; padding: .2rem .8rem; background: var(--paper-sink); color: var(--steel); font-family: var(--ff-ui); font-size: .78rem; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.t3fold button { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.tri__binary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-family: var(--ff-mono); font-size: .8rem; color: var(--steel); }
+.tri__binary > div { padding: .7rem .8rem; border-left: 1px solid var(--rule); }
+.tri__binary > div:first-child { border-left: 0; }
+.trikey { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .78rem; color: var(--steel); margin: 0 0 .9rem; }
+.trikey i { display: inline-block; width: .8rem; height: .8rem; vertical-align: -1px; margin-right: .35rem; border: 1px solid var(--rule-strong); }
+.trikey .k-ours { background: var(--ochre-wash); } .trikey .k-theirs { background: var(--blue-wash); }
+.trikey .k-both { background: var(--minium-wash); border-left: 3px solid var(--minium); }
+.trikey .k-gap { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--rule-strong) 3px 4px); }
+
 /* ── FILE LISTS (modified, conflicts, export) ─────────────────────── */
 .flist { border-top: 1px solid var(--rule); }
 .fitem { border-bottom: 1px solid var(--rule); }
@@ -396,10 +450,6 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .choice button:last-child { border-right: 0; }
 .choice button:hover { background: var(--paper-sink); }
 .choice button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-
-.sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
-.sides h4 { margin: 0 0 .1rem; font-size: .85rem; color: var(--ink); }
-.sides p { margin: 0; font-size: .8rem; color: var(--steel); }
 
 .steps { list-style: none; counter-reset: step; margin: 0 0 1.5rem; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
 .steps li { counter-increment: step; border-top: 3px solid var(--rule-strong); padding-top: .5rem; font-size: .85rem; color: var(--steel); }
@@ -457,7 +507,7 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
   .legend { display: none; }
   .tl__row { grid-template-columns: 1.6rem 3.5rem 1fr; }
   .tl__who, .tl__acts { grid-column: 3; padding-left: .75rem; justify-content: flex-start; }
-  .steps, .two, .sides { grid-template-columns: minmax(0, 1fr); }
+  .steps, .two { grid-template-columns: minmax(0, 1fr); }
   .problem { grid-template-columns: 1.2rem 1fr; }
   .problem__check, .problem > :last-child { grid-column: 2; }
   .hhead { grid-template-columns: auto 1fr; }

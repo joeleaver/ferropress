@@ -454,6 +454,30 @@ pub struct ConflictSides {
     pub theirs_sha256: Option<String>,
 }
 
+/// `GET …/conflicts`: every conflicted file with its three sides' bytes.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ConflictFiles {
+    #[serde(default)]
+    pub files: Vec<ConflictFile>,
+}
+
+/// One conflicted file: the common ancestor (`base`), the version kept today
+/// (`ours`: the draft's for a `"draft"` conflict, live for a `"deploy"` one) and the
+/// new files' version (`theirs`). A side that lacks the file is `None`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ConflictFile {
+    pub path: String,
+    /// `"draft"` or `"deploy"`.
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub base: Option<FileContent>,
+    #[serde(default)]
+    pub ours: Option<FileContent>,
+    #[serde(default)]
+    pub theirs: Option<FileContent>,
+}
+
 /// How a revert ended: published, or put into the draft (untagged on the wire: a
 /// published revert carries `number`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
