@@ -33,7 +33,7 @@ use std::fmt;
 use ferropress_theme::{ThemeEngine, ThemeError};
 use serde::Serialize;
 
-use super::ThemeRegistry;
+use super::{ThemeRegistry, ThemeSources, register_engine};
 
 mod asset_refs;
 mod checks;
@@ -302,23 +302,33 @@ impl ThemeUnderCheck {
     /// Theme `id` of `registry`, its engine built with the declared option defaults (no stored
     /// option values), as the tests and a freshly loaded theme see it.
     pub fn from_registry(registry: &ThemeRegistry, id: &str) -> Result<Self, ContractError> {
-        if !registry.is_registered(id) {
-            return Err(ContractError::NotRegistered(id.to_owned()));
-        }
-        let engine = registry.build(id).map_err(|source| ContractError::Build {
-            id: id.to_owned(),
-            source,
-        })?;
+        let sources = registry
+            .themes
+            .get(id)
+            .ok_or_else(|| ContractError::NotRegistered(id.to_owned()))?;
+        Self::from_sources(id, sources)
+    }
+
+    /// The theme with id `id` and `sources`, registered or not (the validation gate checks a
+    /// draft that is in no registry), its engine built with the declared option defaults.
+    pub(super) fn from_sources(id: &str, sources: &ThemeSources) -> Result<Self, ContractError> {
+        let engine =
+            register_engine(id, sources, &sources.settings.defaults()).map_err(|source| {
+                ContractError::Build {
+                    id: id.to_owned(),
+                    source,
+                }
+            })?;
         Ok(Self {
             id: id.to_owned(),
             engine,
-            widget_areas: registry.widget_areas(id),
-            templates: registry
-                .template_sources(id)
+            widget_areas: sources.widget_areas.clone(),
+            templates: sources
+                .template_sources()
                 .into_iter()
                 .map(|(name, source)| (name.to_owned(), source))
                 .collect(),
-            asset_paths: registry.asset_paths(id).into_iter().collect(),
+            asset_paths: sources.assets.paths().map(str::to_owned).collect(),
         })
     }
 }

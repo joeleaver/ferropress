@@ -72,6 +72,9 @@ type ThemeRevision {            # immutable once written
     deploy: Json                # source deploy: { base_hash, first_boot_at, merged: bool }; else null
     forked_from_theme: String @indexed   # r1 of a fork: the source theme id; else ""
     forked_from: Json           # r1 of a fork: { theme_id, number, tree_hash, ferropress_version }
+    resolutions: Json           # the conflict resolutions in force: [{ path, choice: keep_ours |
+                                # take_theirs, base, sha256 }], each kept while the tree still
+                                # holds the version chosen (section 3.4, step 3); else null
 }
 
 type ThemeState {               # one per file theme (from its first boot) or store-owned theme
@@ -84,13 +87,17 @@ type ThemeState {               # one per file theme (from its first boot) or st
     newest_built_at: DateTime   # its build stamp, or the time of a person's choice; unset if none
     pending_rebase: Json        # null, or { from_base, onto } (section 3.4, step 4)
     runtime_failures: Json      # section 4.4
+    failures_rev: u64           # bumped by every runtime_failures write, which is guarded on it
+                                # (not on rev, so a failure report never fails a publish's guard)
     deleted_at: DateTime        # a deleted store-owned theme (11.6); else unset
-    rev: u64                    # bumped by every write; every update is guarded on it
+    rev: u64                    # bumped by every write but a runtime_failures report; every
+                                # such update is guarded on it
 }
 
-type ThemeDraft {               # at most one per theme (section 4.1)
+type ThemeDraft {               # at most one per theme (section 4.1); the first write creates
+                                # the row, publish or discard deletes it, so its id names one draft
     theme_id: String @unique
-    version: u64                # bumped by every write
+    version: u64                # bumped by every write; 0 = opened, nothing written yet (below)
     from_revision: u64          # the live revision it started from
     from_base: String           # the file base it started from
     chosen_base: String         # an older base a person chose (section 3.4, step 5), else ""
@@ -98,6 +105,8 @@ type ThemeDraft {               # at most one per theme (section 4.1)
     revert: Json                # null, or { to, mode } when the draft holds a revert to resolve
     tree: Json
     conflicts: Json             # paths still to resolve, each with base, ours and theirs
+    resolutions: Json           # the conflicts resolved here, as on ThemeRevision; publish
+                                # records the ones the tree still holds
 }
 
 type ThemeBase {                # a file base this site has seen
@@ -122,11 +131,23 @@ type ThemeChange {              # the audit trail (section 5.4)
     paths: Json
     revision: u64               # the revision it produced; for a draft write, set once, by the
                                 # publish transaction that turned the draft into a revision
+    draft: u64 @indexed         # a draft change: the ThemeDraft row's id, so a publish ties
+                                # only its own draft's rows, never a discarded draft's; else 0
     author: User @on_delete(remove)
     author_name: String
     via_token: String
 }
 ```
+
+A first write takes two transactions, because its audit row must name the draft row's id and a
+transaction cannot read back the id of a row it is still creating. The first **opens** the row at
+version 0, with the live revision's tree and nothing written; the second writes to it, guarded on
+version 0 and on `from_revision`. An opened row is no draft: every read and write treats it as
+absent. If the second transaction never lands, the row stays opened, and the next first write
+takes it over, first bringing it up to the live revision if live has moved. It can hold no audit
+rows (a row is only written with a write that takes the row past version 0), so taking it over
+never ties one draft's rows to another. A write that cannot apply to the live tree is refused
+before a row is opened for it.
 
 The draft is its own row so that typing in the editor does not touch `ThemeState`: the regen loop
 rebuilds a live theme only when `ThemeState` changes, so a draft write costs no instance a

@@ -96,7 +96,8 @@ as issues and PRs. What it offers, read at `4547462`:
   TOML, YAML and Markdown. A theme needs `lang-html` (templates), `lang-css`, `lang-javascript`
   (`js`, `mjs`), `lang-json` (`json`, `map`) and `lang-toml` (`theme.toml`). There is no Jinja or
   MiniJinja grammar, so `{{ … }}` and `{% … %}` show as plain HTML text, and no XML grammar for
-  SVG.
+  SVG. (Since then, rinch-ce#14 has added `lang-jinja`, which the admin uses for templates: see
+  the table below.)
 - **wasm:** it already runs in the browser on rinch-web (`examples/code-editor-web`). Grammars are
   C, so the admin's wasm build needs a clang with the `wasm32` target, locally and in CI, and must
   copy rinch-ce's `[patch.crates-io]` block for the forked grammars (HTML, JavaScript, JSON and
@@ -119,11 +120,11 @@ as issues and PRs. What it offers, read at `4547462`:
 | Need | For | Status | Phase |
 | --- | --- | --- | --- |
 | Consumers that pin rinch by `rev` can depend on rinch-ce without a second rinch, and rinch-ce builds against current rinch | Any use at all | to file | P0 |
-| A read-only mode | Viewing a file as of a past revision, and the base and "theirs" panes of a conflict | to file | P1 |
-| Moving the caret to a line from the embedder | A validation error opens its file at its line | open, joeleaver/rinch-ce#2 | P1 |
-| Colours themeable by the embedder | The editor matches the admin's theme, light and dark | open, joeleaver/rinch-ce#3 | P1 |
-| Jinja (MiniJinja) highlighting inside HTML (a Jinja grammar injected into HTML) | Templates, the files edited most | to file | P1 |
-| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | to file | P1 |
+| A read-only mode | Viewing a file as of a past revision, and the base and "theirs" panes of a conflict | done, joeleaver/rinch-ce#13 | P1 |
+| Moving the caret to a line from the embedder | A validation error opens its file at its line | done, joeleaver/rinch-ce#2 | P1 |
+| Colours themeable by the embedder | The editor matches the admin's theme, light and dark | done, joeleaver/rinch-ce#3 | P1 |
+| Jinja (MiniJinja) highlighting inside HTML (the Jinja grammar, its text between tags parsed as one HTML document) | Templates, the files edited most | done, joeleaver/rinch-ce#14 | P1 |
+| Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | done, joeleaver/rinch-ce#15 (`EditorHandle::set_document`) | P1 |
 | Find and replace | Editing larger stylesheets and templates | to file | P2 |
 | An XML grammar | SVG assets | to file | P2 |
 
@@ -147,6 +148,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `PUT /admin/api/themes/{id}/draft` | Write and delete files in the draft (`draft_version`, `files`) | `write_theme_files` |
 | `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
+| `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | `resolve_theme_conflicts` |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
 | `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
@@ -154,7 +156,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when its file base is not the newest (section 11.4) | `revert_theme` |
 | `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base`, onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
-| `GET /admin/api/themes/{id}/export?format=patch` | The changes against base | `export_theme_changes` |
+| `GET /admin/api/themes/{id}/export?format=patch&from=` | The changes of `from` (default `live`) against its base, downloaded as a patch | `export_theme_changes` |
 | `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
 | `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme, keeping its history (P3) | `delete_theme` |
@@ -165,6 +167,25 @@ The frame routes under `/_fp/theme-preview/{token}/` are not admin routes: they 
 preview page and `preview_theme` already grant, to whoever holds the token. Every admin route gets
 its entry in `ADMIN_PARITY` (`crates/ferropress-http/src/mcp/parity.rs`) in the
 same change that adds it, with the tool named above. The parity test then holds both sides.
+
+As built (P1): every route is `ManageThemes`, reads included, through one service layer
+(`admin::themes::service`) that the MCP tools call too. The HTTP error body is the admin's own,
+`{"error": "<message>", "field"?, "problems"?}`, with the status saying the kind (400
+`invalid_input`, 403 `forbidden`, 404 `not_found`, 409 `conflict`); MCP spells the kind out as in
+7.2. A failed gate on publish is a 400 whose `problems` are the gate's issues; `validate` answers
+200 with `ok: false` instead. `DELETE .../draft` takes `?draft_version=`; `publish` answers the
+`Rev` plus the gate's `warnings`. `from` alone may be `base`: the base the draft sits on if there
+is a draft, else the live revision's; in a diff, `base` is the base of the other side. Another
+theme's revision (`<theme>@<n>`) is refused until forks (P3). A draft write's body may be up to
+32 MiB, so the stored limits answer an oversized theme with their own `problems`. Its quick check
+is the load the registry does, which renders samples, so a failed sample render is reported too.
+The export route answers the patch itself (`text/x-diff`, as an attachment named
+`<theme>-live-r<n>.patch`, `<theme>-draft.patch` or `<theme>-r<n>.patch`, `nosniff`,
+`no-store`), not JSON; `format` defaults to `patch`, the only format until the zip (P3), and
+`from` is as for MCP's `export_theme_changes`, which shares its service entry
+(`service::export`) and adds the changed files. A draft that still holds conflicts is refused on
+publish as `invalid_input` (400), not `conflict`: the draft is current, its content is what is
+wrong.
 
 ### 7.2 MCP tools
 
@@ -186,13 +207,14 @@ forked_from}`.
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; a revision number previews that revision) | `{status, html, problems}` (P2) |
-| `publish_theme` | `theme`, `draft_version`, `message` | `Rev` |
+| `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |
 | `list_theme_revisions` | `theme`, `limit?` (default 20), `before?`, `source?` | `{theme: {id, name, live, head}, pending_deploy: {onto, conflicts} or null, revisions: [Rev]}` |
 | `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
-| `export_theme_changes` | `theme`, `from?` (default `live`) | `{base_hash, patch, files: [{path, status, encoding, content}]}` |
+| `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
+| `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null) |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
 | `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
@@ -237,6 +259,12 @@ each hunk's context lines, not that hash, so it refuses a hunk whose surrounding
 apply cleanly to a folder that has moved on elsewhere. `ferropress-server theme base-hash
 <dir>` prints a folder's tree hash, so a person or an agent can compare it with the header
 first; the `--into` export does that check itself.
+
+The export's base is the tree hash of the folder it applies to: a file theme's recorded base,
+or, for a store-owned theme (whose revisions record no base), the hash of the empty tree, so its
+export applies to an empty or absent folder. The library function is
+`StoredThemes::export(theme, At)`, which the admin route, MCP and the CLI share; the CLI reads
+the theme bytes from the blob dir as well as the store, so it takes `--blob-dir` like `serve`.
 
 Exporting is never required. A site can stay customized forever; it just carries the conflict
 risk above.

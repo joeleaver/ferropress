@@ -50,7 +50,11 @@
 //! (`ferropress_core::redirects::StoredPaths`); a remote server needs
 //! `escaped_paths: Bool` added before this build connects. `ApiToken` (per-user bearer credentials, `ferropress_core::api_tokens`)
 //! is a whole new type added the same additive way: a remote server needs it added
-//! before this build connects. A `Comment` attaches to EITHER a
+//! before this build connects. `ThemeChange` (the theme-editing audit trail,
+//! `ferropress_core::theme_audit`) is new the same way, and so are the stored-theme
+//! records (`ThemeRevision`, `ThemeState`, `ThemeDraft`, `ThemeBase`, `ThemeObject`;
+//! `docs/design/theme-editing-history.md`, section 11.2, and
+//! `ferropress_serve::themes::stored`). A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -312,6 +316,86 @@ type ApiToken {
     user: User @on_delete(cascade)
 }
 
+type ThemeChange {
+    theme_id: String @indexed
+    at: DateTime @indexed
+    action: String
+    paths: Json
+    revision: u64
+    draft: u64 @indexed
+    author_name: String
+    via_token: String
+
+    author: User @on_delete(remove)
+}
+
+type ThemeRevision {
+    key: String @unique
+    theme_id: String @indexed
+    number: u64
+    parent: u64
+    source: String @indexed
+    tree: Json
+    tree_hash: String @indexed
+    base_hash: String
+    changes: Json
+    message: String
+    created_at: DateTime @indexed
+    author_name: String
+    via_token: String
+    reverted_to: u64
+    revert_mode: String
+    deploy: Json
+    forked_from_theme: String @indexed
+    forked_from: Json
+    resolutions: Json
+
+    author: User @on_delete(remove)
+}
+
+type ThemeState {
+    theme_id: String @unique
+    origin: String
+    name: String
+    head: u64
+    live: u64
+    newest_base: String
+    newest_built_at: DateTime
+    pending_rebase: Json
+    runtime_failures: Json
+    failures_rev: u64
+    deleted_at: DateTime
+    rev: u64
+}
+
+type ThemeDraft {
+    theme_id: String @unique
+    version: u64
+    from_revision: u64
+    from_base: String
+    chosen_base: String
+    newest_at_choice: String
+    revert: Json
+    tree: Json
+    conflicts: Json
+    resolutions: Json
+}
+
+type ThemeBase {
+    tree_hash: String @unique
+    theme_id: String @indexed
+    tree: Json
+    first_seen: DateTime
+    newest_since: DateTime
+    built_at: DateTime
+}
+
+type ThemeObject {
+    sha256: String @unique
+    refs: u64
+    deleting: Bool
+}
+
 type FeedHeartbeat {
     feed: String @unique
     beat: u64
@@ -350,9 +434,12 @@ mod tests {
         assert!(schema.get_type("User").is_some());
         assert!(schema.get_type(FEED_HEARTBEAT_TYPE).is_some());
         assert!(schema.get_type("ApiToken").is_some());
-        // 14 content types, the API tokens and the feed heartbeat; single-site (no
-        // tenancy types).
-        assert_eq!(schema.types.len(), 16);
+        assert!(schema.get_type("ThemeChange").is_some());
+        assert!(schema.get_type("ThemeRevision").is_some());
+        assert!(schema.get_type("ThemeBase").is_some());
+        // 14 content types, the API tokens, the theme audit trail, the five stored-theme
+        // records and the feed heartbeat; single-site (no tenancy types).
+        assert_eq!(schema.types.len(), 22);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

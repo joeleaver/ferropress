@@ -54,13 +54,20 @@ mod site;
 mod terms;
 #[cfg(test)]
 pub(crate) mod tests;
+mod themes;
 mod users;
 mod widgets;
 
-/// The largest MCP request body accepted. Media arrives base64-encoded inside the
-/// JSON-RPC message, so this is the upload limit's encoded size (4/3) plus room for
-/// the envelope.
-const MAX_REQUEST_BYTES: usize = crate::admin::media::MAX_UPLOAD_BYTES / 3 * 4 + 64 * 1024;
+/// The largest MCP request body accepted: the larger of the two big payloads, plus room
+/// for the envelope. Media arrives base64-encoded inside the JSON-RPC message (the upload
+/// limit's encoded size, 4/3), and a theme draft write may be as large as the admin route
+/// takes ([`MAX_DRAFT_WRITE_BYTES`](crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES)),
+/// so whatever a person can upload or write in the admin, an agent can send here.
+const MAX_REQUEST_BYTES: usize = {
+    let media = crate::admin::media::MAX_UPLOAD_BYTES / 3 * 4;
+    let theme = crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
+    (if media > theme { media } else { theme }) + 64 * 1024
+};
 
 /// What the server tells a client about itself when it connects.
 const INSTRUCTIONS: &str = "\
@@ -83,7 +90,13 @@ site's time zone (YYYY-MM-DDTHH:MM:SS).
 
 Navigation menus are separate from pages: publishing a page doesn't put it in the \
 site's header. To link a page there, call add_menu_item with the theme location \
-(list_menu_locations names them; \"primary\" is usually the header) and the page's id.";
+(list_menu_locations names them; \"primary\" is usually the header) and the page's id.
+
+An Administrator can edit a theme's code (its templates, stylesheets and scripts): \
+write_theme_files changes a draft, validate_theme runs the checks, publish_theme makes \
+it live as a new revision, and revert_theme goes back. Every change is kept in the \
+theme's history (list_theme_revisions, diff_theme), and export_theme_changes gives the \
+changes as a patch to commit to the theme's own repository.";
 
 /// The instructions the server sends: [`INSTRUCTIONS`], then what MCP can't do yet,
 /// generated from the parity table's `NotYet` rows (see [`parity::not_yet_sentence`]).
@@ -165,7 +178,8 @@ fn unauthorized(error: Option<&str>) -> Response {
 
 /// The MCP server: the site's state and the tools, which are split by area
 /// ([`posts`], [`pages`], [`media`], [`menus`], [`site`], [`terms`], [`comments`],
-/// [`redirects`], [`users`], [`appearance`], [`plugins`], [`preview`], [`widgets`]) and
+/// [`redirects`], [`users`], [`appearance`], [`plugins`], [`preview`], [`widgets`],
+/// [`themes`]) and
 /// combined here.
 #[derive(Clone)]
 pub(crate) struct FerropressMcp {
@@ -189,7 +203,9 @@ impl FerropressMcp {
                 + Self::appearance_router()
                 + Self::plugins_router()
                 + Self::preview_router()
-                + Self::widgets_router(),
+                + Self::widgets_router()
+                + Self::themes_router()
+                + Self::theme_history_router(),
         }
     }
 }

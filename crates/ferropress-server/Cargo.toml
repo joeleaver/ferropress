@@ -36,6 +36,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 clap = { workspace = true }
 uuid = { workspace = true }
+# Parsing `--themes-built-at` (RFC 3339).
+time = { workspace = true }
 
 [dev-dependencies]
 # A map-backed `SecretStore` in the bootstrap-admin tests (the port is an

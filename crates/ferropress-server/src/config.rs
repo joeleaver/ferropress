@@ -197,6 +197,10 @@ pub enum Command {
     ListTokens(UserTokensArgs),
     /// Revoke one of a user's API tokens by id, then exit.
     RevokeToken(RevokeTokenArgs),
+    /// Read the stored themes (status, history) and export a theme's live changes as a
+    /// patch or into a folder, then exit. Never edits or reverts a theme: the admin and MCP
+    /// do that.
+    Theme(crate::theme_cli::ThemeArgs),
 }
 
 /// Arguments for `create-user`: seed a user with a password + role.
@@ -369,6 +373,15 @@ pub struct ServerConfig {
     #[arg(long, env = "FERROPRESS_THEMES_DIR", default_value = "./themes")]
     pub themes_dir: PathBuf,
 
+    /// When this deployment's theme files were built (RFC 3339, for example
+    /// `2026-12-04T15:00:00Z`; usually the image's build time). Optional. When this server and
+    /// the one that recorded a theme's newest files both pass it, the stamps decide which
+    /// files are newer, so an image built earlier never replaces newer files even if it boots
+    /// later, and a revert in git ships without waiting for a person. Without it, files are
+    /// ordered by when they first booted. See `docs/design/theme-editing.md`, section 3.3.
+    #[arg(long, env = "FERROPRESS_THEMES_BUILT_AT", value_parser = parse_built_at)]
+    pub themes_built_at: Option<i64>,
+
     /// Theme development mode: watch the themes directory and reload a theme as soon as one of
     /// its templates, its manifest or an asset changes, with no restart. An edit that no longer
     /// loads is logged and the theme's last good version keeps serving. Off by default, so a
@@ -406,6 +419,14 @@ pub struct ServerConfig {
     /// Admin session lifetime, in hours (cookie Max-Age + token expiry).
     #[arg(long, env = "FERROPRESS_ADMIN_SESSION_HOURS", default_value_t = 168)]
     pub admin_session_hours: u32,
+}
+
+/// Parse `--themes-built-at` (RFC 3339) into epoch milliseconds, UTC.
+fn parse_built_at(text: &str) -> Result<i64, String> {
+    let at = time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .map_err(|e| format!("not an RFC 3339 time (like 2026-12-04T15:00:00Z): {e}"))?;
+    i64::try_from(at.unix_timestamp_nanos() / 1_000_000)
+        .map_err(|_| "the time is out of range".to_owned())
 }
 
 #[cfg(test)]
@@ -553,5 +574,28 @@ mod tests {
         assert!(theme_dev(&["--theme-dev"]));
         // `FERROPRESS_THEME_DEV=1`/`=0` is covered end to end in `tests/theme_dev_e2e.rs`
         // (the env var is set on a child process there, not raced in this one).
+    }
+
+    /// The build stamp parses as RFC 3339 into epoch milliseconds, and is absent unless given.
+    #[test]
+    fn themes_built_at_is_rfc_3339_in_milliseconds() {
+        let built_at = |args: &[&str]| {
+            let mut argv = vec!["ferropress-server", "serve"];
+            argv.extend_from_slice(args);
+            Cli::try_parse_from(argv).map(|cli| match cli.command {
+                Command::Serve(cfg) => cfg.themes_built_at,
+                other => panic!("unexpected {other:?}"),
+            })
+        };
+        assert_eq!(built_at(&[]).unwrap(), None);
+        assert_eq!(
+            built_at(&["--themes-built-at", "2026-12-04T15:00:00.25Z"]).unwrap(),
+            Some(1_796_396_400_250)
+        );
+        assert_eq!(
+            built_at(&["--themes-built-at", "2026-12-04T16:00:00+01:00"]).unwrap(),
+            Some(1_796_396_400_000)
+        );
+        assert!(built_at(&["--themes-built-at", "yesterday"]).is_err());
     }
 }

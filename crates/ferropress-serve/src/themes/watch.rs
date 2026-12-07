@@ -11,7 +11,10 @@
 //! the burst sees the finished file. Changes that only touch hidden paths (`.swp` files, `.git`)
 //! are ignored. Each re-scan goes through [`ThemeHandle::reload_dir`], which keeps the last
 //! good version of any theme whose edit does not load and logs why, the same strict load and
-//! smoke render as boot.
+//! smoke render as boot. After each re-scan the watcher calls the hook it was started with
+//! ([`ThemeWatcher::start`]); the server uses it to check the folders against the stored
+//! themes again (`docs/design/theme-editing.md`, section 3.8), so a change on disk becomes a
+//! new base and the live revision follows it.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -33,9 +36,14 @@ pub struct ThemeWatcher {
 
 impl ThemeWatcher {
     /// Watch `dir` (the themes dir: one folder per theme) and reload `handle` after every
-    /// settled burst of changes under it. Fails if the OS watch can't be set up (for example,
-    /// `dir` does not exist).
-    pub fn start(handle: ThemeHandle, dir: &Path) -> notify::Result<Self> {
+    /// settled burst of changes under it, then call `after_reload` (on the watcher's own
+    /// thread, so it should hand any slow work off). Fails if the OS watch can't be set up
+    /// (for example, `dir` does not exist).
+    pub fn start(
+        handle: ThemeHandle,
+        dir: &Path,
+        after_reload: impl Fn() + Send + 'static,
+    ) -> notify::Result<Self> {
         // One absolute, canonical form for the watch, the hidden-path filter and the re-scan.
         // The OS reports event paths absolute (notify absolutizes a relative watch), so a
         // relative `dir` (the server's default `./themes`) would never prefix them; the filter
@@ -51,18 +59,20 @@ impl ThemeWatcher {
         let thread_dir = dir.clone();
         std::thread::Builder::new()
             .name("ferropress-theme-watch".to_owned())
-            .spawn(move || reload_loop(&handle, &thread_dir, &rx))
+            .spawn(move || reload_loop(&handle, &thread_dir, &rx, &after_reload))
             .map_err(notify::Error::io)?;
         tracing::info!(dir = %dir.display(), "theme development mode: reloading themes on change");
         Ok(Self { _watcher: watcher })
     }
 }
 
-/// Wait for a change, let the burst settle, re-scan; until the watcher is dropped.
+/// Wait for a change, let the burst settle, re-scan and call `after_reload`; until the
+/// watcher is dropped.
 fn reload_loop(
     handle: &ThemeHandle,
     dir: &Path,
     rx: &mpsc::Receiver<notify::Result<notify::Event>>,
+    after_reload: &dyn Fn(),
 ) {
     while let Ok(first) = rx.recv() {
         let mut relevant = is_relevant(&first, dir);
@@ -75,6 +85,7 @@ fn reload_loop(
         }
         if relevant {
             handle.reload_dir(dir);
+            after_reload();
         }
     }
 }

@@ -1,0 +1,241 @@
+//! History (`#themes/<id>/history`): the theme's numbered revisions, newest
+//! first, filtered by source; tick two to compare them, open one's files
+//! read-only (and copy a file into the draft), or revert to one.
+//!
+//! Design: `docs/design/mockups/theme-editing/history.html`. The rules are in
+//! [`super::timeline`]; the markup in [`view`], the compare panel in
+//! [`compare`], the file viewer in [`viewer`] and the revert dialog in
+//! [`revert`].
+
+mod compare;
+mod revert;
+mod view;
+mod viewer;
+
+use rinch::prelude::*;
+use rinch_code_editor::{EditorDocument, EditorHandle};
+use wasm_bindgen_futures::spawn_local;
+
+use super::super::Load;
+use super::shared::Ctx;
+use crate::api::themes::{self as api, At, FileDiff, PendingDeploy, Rev, TimelineTheme};
+pub(super) use revert::RevertDialog;
+pub(super) use view::history_view;
+pub(super) use viewer::Viewer;
+
+/// Revisions read per page.
+const PAGE: usize = 50;
+
+/// The compare panel: the two sides and the files that differ.
+#[derive(Clone, Debug, PartialEq)]
+struct Comparison {
+    from: At,
+    to: At,
+    files: Vec<FileDiff>,
+}
+
+/// History's state. All signals, so it is `Copy`.
+#[derive(Clone, Copy)]
+pub(super) struct HistoryState {
+    theme: Signal<String>,
+    load: Signal<Load>,
+    error: Signal<String>,
+    info: Signal<TimelineTheme>,
+    pending: Signal<Option<PendingDeploy>>,
+    revisions: Signal<Vec<Rev>>,
+    /// More revisions are older than the last one shown.
+    more: Signal<bool>,
+    loading_more: Signal<bool>,
+    /// The source filter (`None`: all).
+    source: Signal<Option<&'static str>>,
+    /// Rows ticked for a compare.
+    picked: Signal<Vec<u64>>,
+    comparison: Signal<Option<Comparison>>,
+    comparing: Signal<bool>,
+    viewer: Signal<Option<Viewer>>,
+    /// The viewer's open file, and the read-only editor showing it.
+    view_doc: Signal<Option<EditorDocument>>,
+    view_handle: Signal<EditorHandle>,
+    revert: Signal<Option<RevertDialog>>,
+    /// What the last revert did (the banner over the timeline).
+    done: Signal<String>,
+    /// A refused action's message, over the timeline.
+    notice: Signal<String>,
+    ctx: Ctx,
+}
+
+impl HistoryState {
+    pub(super) fn new(ctx: Ctx) -> Self {
+        HistoryState {
+            theme: Signal::new(String::new()),
+            load: Signal::new(Load::Loading),
+            error: Signal::new(String::new()),
+            info: Signal::new(TimelineTheme::default()),
+            pending: Signal::new(None),
+            revisions: Signal::new(Vec::new()),
+            more: Signal::new(false),
+            loading_more: Signal::new(false),
+            source: Signal::new(None),
+            picked: Signal::new(Vec::new()),
+            comparison: Signal::new(None),
+            comparing: Signal::new(false),
+            viewer: Signal::new(None),
+            view_doc: Signal::new(None),
+            view_handle: Signal::new(EditorHandle::new()),
+            revert: Signal::new(None),
+            done: Signal::new(String::new()),
+            notice: Signal::new(String::new()),
+            ctx,
+        }
+    }
+
+    /// Show theme `id`'s history from the newest revision.
+    pub(super) fn open(self, id: String) {
+        if self.theme.get() != id {
+            self.done.set(String::new());
+        }
+        self.theme.set(id);
+        self.picked.set(Vec::new());
+        self.comparison.set(None);
+        self.viewer.set(None);
+        self.revert.set(None);
+        self.notice.set(String::new());
+        // A read still in flight from an earlier visit answers into an older
+        // generation and is dropped, so nothing would clear its flag.
+        self.loading_more.set(false);
+        self.comparing.set(false);
+        self.reload();
+    }
+
+    fn id(self) -> String {
+        self.theme.get()
+    }
+
+    /// Read the first page again (after a filter change or a revert), and the
+    /// theme's summary (the revert dialog reads its newest files).
+    fn reload(self) {
+        self.load.set(Load::Loading);
+        let id = self.id();
+        let source = self.source.get();
+        let generation = self.ctx.now();
+        spawn_local(async move {
+            let summary = self.ctx.fetch_summary(&id).await;
+            if !self.ctx.current(generation) {
+                return;
+            }
+            if let Err(e) = summary {
+                return self.failed(&e);
+            }
+            let result = api::list_revisions(&id, PAGE, None, source).await;
+            if !self.ctx.current(generation) {
+                return;
+            }
+            match result {
+                Ok(page) => {
+                    self.more.set(page.revisions.len() == PAGE);
+                    self.info.set(page.theme);
+                    self.pending.set(page.pending_deploy);
+                    self.revisions.set(page.revisions);
+                    self.load.set(Load::Ready);
+                }
+                Err(e) => self.failed(&e),
+            }
+        });
+    }
+
+    fn failed(self, error: &api::ThemeError) {
+        if let Some(message) = self.ctx.failed(error) {
+            self.error.set(message);
+            self.load.set(Load::Error);
+        }
+    }
+
+    /// Read the next page: the revisions older than the last one shown.
+    fn load_more(self) {
+        let Some(oldest) = self.revisions.with(|r| r.last().map(|r| r.number)) else {
+            return;
+        };
+        if self.loading_more.get() {
+            return;
+        }
+        self.loading_more.set(true);
+        let id = self.id();
+        let source = self.source.get();
+        let generation = self.ctx.now();
+        spawn_local(async move {
+            let result = api::list_revisions(&id, PAGE, Some(oldest), source).await;
+            if !self.ctx.current(generation) {
+                return;
+            }
+            self.loading_more.set(false);
+            match result {
+                Ok(page) => {
+                    self.more.set(page.revisions.len() == PAGE);
+                    self.revisions.update(|r| r.extend(page.revisions));
+                }
+                Err(e) => {
+                    if let Some(message) = self.ctx.failed(&e) {
+                        self.notice.set(message);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Show only revisions from `source` (`None`: all).
+    fn filter(self, source: Option<&'static str>) {
+        if self.source.get() != source {
+            self.source.set(source);
+            self.picked.set(Vec::new());
+            self.reload();
+        }
+    }
+
+    /// Compare two states of the theme.
+    fn compare(self, from: At, to: At) {
+        self.viewer.set(None);
+        self.comparing.set(true);
+        self.comparison.set(None);
+        self.notice.set(String::new());
+        let id = self.id();
+        let generation = self.ctx.now();
+        spawn_local(async move {
+            let result = api::diff(&id, from, to).await;
+            if !self.ctx.current(generation) {
+                return;
+            }
+            self.comparing.set(false);
+            match result {
+                Ok(diff) => self.comparison.set(Some(Comparison {
+                    from,
+                    to,
+                    files: diff.files,
+                })),
+                Err(e) => {
+                    if let Some(message) = self.ctx.failed(&e) {
+                        self.notice.set(message);
+                    }
+                }
+            }
+        });
+    }
+
+    /// Tick or untick row `n`; two ticked rows are compared at once.
+    fn toggle(self, n: u64) {
+        self.picked.update(|p| super::timeline::toggle_pick(p, n));
+        if let Some((a, b)) = super::timeline::compare_pair(&self.picked.get()) {
+            self.compare(At::Revision(a), At::Revision(b));
+        }
+    }
+
+    /// Close the compare panel and untick the rows.
+    fn clear_compare(self) {
+        self.comparison.set(None);
+        self.picked.set(Vec::new());
+    }
+
+    /// The live revision's number (0 before the first).
+    fn live(self) -> u64 {
+        self.info.with(|t| t.live)
+    }
+}

@@ -276,6 +276,7 @@ mod settings_theme;
 mod sitemap;
 mod term_archives;
 mod terms;
+mod theme_gate;
 mod widgets;
 mod widgets_live;
 

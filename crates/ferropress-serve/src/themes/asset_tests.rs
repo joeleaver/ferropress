@@ -7,7 +7,7 @@ use std::path::Path;
 use super::assets::{
     MAX_ASSET_BYTES, THEME_ASSET_URL_PREFIX, ThemeAssets, asset_url, valid_asset_path,
 };
-use super::load::sample_context;
+use super::samples::sample_context;
 use super::tests::write_theme;
 use super::*;
 

@@ -104,7 +104,7 @@ impl std::fmt::Debug for ThemeFiles {
 }
 
 /// `Ok` when `path` belongs in a theme tree; otherwise an error that says why.
-fn check_tree_path(path: &str) -> Result<(), String> {
+pub(crate) fn check_tree_path(path: &str) -> Result<(), String> {
     let escapes =
         path.starts_with('/') || path.contains('\\') || path.split('/').any(|c| c == "..");
     if escapes {

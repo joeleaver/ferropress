@@ -15,7 +15,9 @@ so it always matches what this page describes.
 - [Context reference](#context-reference)
 - [Hooks and islands](#hooks-and-islands)
 - [Assets and `asset_url`](#assets-and-asset_url)
+- [Deploying new theme files](#deploying-new-theme-files)
 - [Hot reload while you work](#hot-reload-while-you-work)
+- [Edited themes: serving the live revision](#edited-themes-serving-the-live-revision)
 - [Checking a theme against the contract](#checking-a-theme-against-the-contract)
 
 ## Directory layout
@@ -422,6 +424,37 @@ assets keep working: `url(../img/mark.svg)` in `css/site.css` resolves to the sa
 Assets are read into memory when the theme loads. Editing a file on disk changes nothing until
 the server restarts, or until hot reload picks it up.
 
+## Deploying new theme files
+
+The site keeps a history of each theme folder's files. Each version of a folder's files is a
+**base**, named by a hash of its files. The first boot of a theme records its first revision and
+its first base. Each boot after that checks every folder against what the site has recorded:
+
+- **New files** are recorded as a new base. The newest base is the one that booted last, unless
+  you stamp your builds (below).
+- **The newest files, and nobody edited the theme in the admin**: the files become the next
+  revision at once, as a deploy always has. One exception: a file someone settled in the admin
+  by taking the deployed version of a conflict. If a later deploy takes that file back to an
+  older version, it waits for a person, as below.
+- **The newest files, and the theme was edited in the admin**: the server merges file by file.
+  A file only the deploy changed takes the new version; a file only the admin edit changed keeps
+  the edit; a file both changed the same way is fine. If nothing clashes, the merge is checked
+  like any admin publish and goes live. A file both changed differently, a file that goes back
+  to a version an earlier deploy had (a revert, or an old image booting late), or a merge that
+  fails the checks **waits for a person**. The previous revision keeps serving meanwhile, and
+  the server logs a warning naming the files.
+- **Older files** (an old image restarting during a rolling deploy) change nothing. Someone can
+  still choose them from the admin of a server that has them, and they go live when that choice
+  is published.
+
+If your deploys can boot out of order, pass the build time of the theme files with
+`--themes-built-at` (or `FERROPRESS_THEMES_BUILT_AT`), in RFC 3339 (`2026-12-04T15:00:00Z`).
+When two bases both carry a stamp, the stamps decide which is newer, so an older build never
+replaces a newer one, and a revert in git ships without waiting for a person.
+
+A folder whose id is a theme created in the admin (not from files) is skipped with a warning:
+the stored theme wins.
+
 ## Hot reload while you work
 
 Start the server with `--theme-dev` (or `FERROPRESS_THEME_DEV=1`) and it watches the themes
@@ -435,6 +468,79 @@ theme's last good version until you fix it.
 
 Hot reload is off by default. Leave it off in production, so a deploy that is still copying
 files is never picked up half-written.
+
+## Edited themes: serving the live revision
+
+A theme edited in the admin or over MCP has a stored history of revisions, and the site serves
+its **live revision**, not the folder. Every server instance on the same store does: a publish or
+revert on one instance reaches the others through the store's change feed within moments, with
+no restart and no polling. A request is rendered entirely by one revision, even while a publish
+lands. Cached pages hold no theme output, so a publish regenerates nothing.
+
+- **Unedited themes are served from the folder.** While a theme's live revision is exactly its
+  folder's files, the server uses the folder as loaded, reading nothing from the store.
+- **Assets come from the live revision**, under that revision's asset version (`immutable`, like
+  any current asset). A request for another version gets the live file with `no-cache`.
+- **A template that fails at runtime falls back.** If the live revision's templates fail to
+  render a page (an error, or a render over its time, fuel or size budget), that request is
+  rendered with the revision that was live before it. The failure is logged, and each instance
+  reports a count, the last path and the error to the store at most once a minute, for the admin
+  to show. A page the fallback rendered links the fallback's assets, which stay current. A busy
+  render pool is not a template fault and does not fall back.
+- **A live revision that does not load** (corrupt bytes, or a tree this server version refuses)
+  is replaced by the newest earlier revision that does, or failing that the folder, and the
+  error is logged. If its bytes are only not stored yet (another instance writes them just after
+  its commit), the instance keeps serving what it served and tries again over the next minute.
+- **Hot reload and edited themes.** With `--theme-dev`, a change on disk to a theme that has
+  stored revisions shows only once it becomes the live revision (design section 3.8: the reload
+  rebases the live revision onto the new files).
+
+## Getting live edits back into git
+
+`ferropress-server theme …` reads a site's stored themes straight from the store, for an
+operator or a deploy script. Point it at the same store and blob dir as `serve` (`--data-dir`
+and `--blob-dir`, or `FERROPRESS_DATA_DIR` and `FERROPRESS_BLOB_DIR`; `--store remote` works as
+for `serve`). No `theme` command edits a theme or reverts one: those go through the admin or
+MCP, which validate every change.
+
+- `theme status [--theme <id>]`: for each stored theme, its kind (files or store-owned), its
+  live revision, whether it is customized (its live files differ from the base they sit on), where it
+  stands against the newest files (`current`, `behind`, or a rebase pending, with the two
+  bases), what the themes dir here holds for it (`--themes-dir`, as for `serve`), the files a
+  pending deploy conflicts on, and the draft with its unresolved conflicts. Folders that have
+  no stored revisions yet (the server has not booted with them) are listed too.
+- `theme history --theme <id> [--limit <n>]`: the revisions, newest first (20 by default): who
+  made each (and with which API token), when, from where (`admin`, `mcp`, `deploy`, `revert`),
+  its message, its tree and base hashes, and the files it added, modified and deleted.
+- `theme export --theme <id> --patch <file>`: the live revision's changes against its base as
+  a git-style patch (`-` writes it to standard output). Paths are relative to the theme
+  folder, so from the repo root:
+
+  ```sh
+  ferropress-server theme export --theme bold --patch bold.patch
+  git apply --directory=themes/bold bold.patch
+  ```
+
+  The patch's header names the base it was made against. `git apply` checks each hunk's
+  surrounding lines, not that hash, so compare the hash with `theme base-hash` first if the
+  folder may have moved on. Binary files are listed in the header but not in the patch: use
+  `--into` for them. With no changes the patch is only its header, which `git apply` refuses
+  ("No valid patches"), and the command says so on standard error.
+- `theme export --theme <id> --into <dir>`: write the changed files into the theme folder
+  `dir`, and remove the deleted ones. It first checks that the folder's tree hash equals the
+  export's base and refuses otherwise, writing nothing, so it never puts older versions over
+  newer files. Afterwards the files the loader reads (`theme.toml`, the templates and
+  `assets/`) are exactly the live tree; anything else in the folder is left alone. If a write
+  fails part-way, the folder is no longer at the base and a retry is refused: restore it (`git
+  checkout -- themes/<id>`) and export again. A store-owned theme's export
+  is against an empty folder, so `--into` a new folder brings the whole theme into git.
+- `theme base-hash <dir>`: the tree hash of a theme folder, the hash a base is named by. Only
+  the files the theme loader reads count (`theme.toml`, the templates and `assets/`), so a
+  README or `.git` beside them does not change it.
+
+Once the exported files are committed and deployed, the deploy's rebase finds them equal to the
+live edits, and the theme is plain files again (`customized: no`). Exporting is never required:
+a theme can stay customized, at the price of the conflicts a later deploy may raise.
 
 ## Checking a theme against the contract
 

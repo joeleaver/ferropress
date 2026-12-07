@@ -20,6 +20,8 @@ mod bootstrap;
 mod commands;
 mod config;
 mod store_select;
+mod theme_bases;
+mod theme_cli;
 mod tokens;
 
 use std::sync::Arc;
@@ -41,6 +43,8 @@ use ferropress_http::{AdminConfig, AppState};
 use ferropress_plugin_host::PluginHost;
 use ferropress_sched_tokiocron::TokioCronScheduler;
 use ferropress_secrets_env::EnvSecretStore;
+use ferropress_serve::themes::live::LiveThemes;
+use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
     AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle,
     ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
@@ -66,6 +70,7 @@ async fn main() -> Result<()> {
         Command::CreateToken(args) => tokens::create_token_cmd(args).await,
         Command::ListTokens(args) => tokens::list_tokens_cmd(args).await,
         Command::RevokeToken(args) => tokens::revoke_token_cmd(args).await,
+        Command::Theme(args) => theme_cli::run(args).await,
     }
 }
 
@@ -212,16 +217,22 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     let theme = ThemeHandle::with_values(registry, &boot_theme, theme_values)
         .context("building the page-chrome theme")?;
     // Theme development mode (`--theme-dev`): reload theme edits live. The watcher lives as
-    // long as `main`, i.e. the whole process.
+    // long as `main`, i.e. the whole process. After each reload it signals `themes_reloaded`,
+    // and the theme base check (below) runs again on the folders.
+    let themes_reloaded = Arc::new(tokio::sync::Notify::new());
     let _theme_watcher = if cfg.theme_dev {
-        let watcher =
-            ferropress_serve::themes::watch::ThemeWatcher::start(theme.clone(), &cfg.themes_dir)
-                .with_context(|| {
-                    format!(
-                        "--theme-dev: watching the themes dir {}",
-                        cfg.themes_dir.display()
-                    )
-                })?;
+        let reloaded = Arc::clone(&themes_reloaded);
+        let watcher = ferropress_serve::themes::watch::ThemeWatcher::start(
+            theme.clone(),
+            &cfg.themes_dir,
+            move || reloaded.notify_one(),
+        )
+        .with_context(|| {
+            format!(
+                "--theme-dev: watching the themes dir {}",
+                cfg.themes_dir.display()
+            )
+        })?;
         Some(watcher)
     } else {
         None
@@ -253,7 +264,16 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // `plugins.clone()` yields `Arc<PluginHost>`, which coerces to
     // `Arc<dyn CustomBlockRenderer>` at each call site (the `PluginHost` is the
     // renderer for both the regen loop and the read path).
+    // Stored theme revisions (theme editing): every theme with a stored lineage is served
+    // from its live revision, loaded from the blob store, rather than from its folder.
+    // `start_regen` (below) loads them all after subscribing, so a publish or revert by any
+    // instance, before or after this one boots, is served; the regen loop then follows
+    // every `ThemeState` change. A request its live templates fail to render falls back to
+    // the previous revision, and the failures are reported to the store for the admin.
+    let stored_themes = StoredThemes::new(Arc::clone(&store), Arc::clone(&blobs));
+    let live_themes = LiveThemes::new(stored_themes, theme.clone());
     let serve = ServeEngine::new(Arc::clone(&store), Arc::clone(&blobs), plugins.clone())
+        .with_live_themes(live_themes.clone())
         .with_settings(settings.clone())
         .with_authors(authors.clone())
         .with_redirects(redirects.clone())
@@ -305,6 +325,27 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // increment. Named so the composition seam is real and it stays constructed.
     let _ = &certs;
 
+    // Check each theme folder's files against the stored themes (section 3.4 of
+    // `docs/design/theme-editing.md`): record new files as a base, and rebase the live
+    // revision onto this server's files when they are the newest. Runs after the plugins and
+    // chrome are up (the validation gate renders with them) and before anything serves. It
+    // never fails boot over a theme: each theme's result is logged. In theme development
+    // mode it runs again after every reload (section 3.8), so the live revision of a theme
+    // follows its files as they are edited.
+    let base_check = theme_bases::BaseCheck {
+        store: Arc::clone(&store),
+        blobs: Arc::clone(&blobs),
+        plugins: plugins.clone(),
+        themes_dir: cfg.themes_dir.clone(),
+        built_at: cfg.themes_built_at,
+        local: app_state.local_themes.clone(),
+    };
+    // A theme whose check failed was logged and keeps its live revision: boot goes on.
+    base_check.run(app_state.chrome()).await?;
+    if cfg.theme_dev {
+        theme_bases::watch_reloads(base_check, app_state.clone(), themes_reloaded);
+    }
+
     // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.
     //    `start_regen` subscribes to the change feed FIRST, then reloads every
     //    live handle seeded above and drops the prerender cache a previous run
@@ -325,6 +366,9 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             tracing::error!(error = %e, "regen loop exited");
         }
     });
+    // Write the runtime failures of live theme revisions to the store, at most once a
+    // minute, for as long as the process runs.
+    tokio::spawn(async move { live_themes.report_failures().await });
 
     // 3a. Timers live only in memory: publish every Scheduled post/page whose time
     //     passed while the server was down, and re-arm the rest. After the regen loop

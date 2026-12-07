@@ -20,6 +20,7 @@
 //! - **Edge ports** (`ports`): `SecretStore`, `BlobStore`, `Scheduler`,
 //!   `CertSource` — each with exactly one baseline adapter in the workspace.
 
+pub mod actor;
 pub mod api_tokens;
 pub mod block;
 pub mod bootstrap;
@@ -40,6 +41,8 @@ pub mod seo;
 pub mod session;
 pub mod status;
 pub mod store;
+pub mod theme_audit;
+pub mod theme_editor;
 pub mod txn;
 pub mod url;
 pub mod users;

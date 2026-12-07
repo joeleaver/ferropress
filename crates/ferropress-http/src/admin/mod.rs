@@ -15,6 +15,7 @@
 //! conversion the editor needs lives client-side in the wasm SPA. (This crate uses
 //! the same conversion, `ferropress-editor-bridge`, only for MCP's Markdown.)
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use axum::Json;
@@ -27,11 +28,14 @@ use axum::routing::{get, post, put};
 use serde::Serialize;
 
 use ferropress_auth::SigningKey;
+use ferropress_core::actor::{Actor, Credential};
 use ferropress_core::error::CoreError;
 use ferropress_core::query::Edge;
 use ferropress_core::role::{Capability, Role};
 use ferropress_core::store::RhypeStore;
+use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::value::{FieldMap, ObjectId};
+use ferropress_serve::themes::gate::Issue;
 
 use crate::AppState;
 
@@ -55,6 +59,7 @@ mod setting_store;
 pub mod settings;
 pub mod terms;
 pub mod theme_settings;
+pub mod themes;
 pub mod users;
 pub mod widgets;
 
@@ -79,9 +84,9 @@ pub struct AdminConfig {
     pub session_ttl_ms: i64,
 }
 
-/// The authenticated caller, extracted from the session cookie. Its presence in a
-/// handler signature is the auth gate: no valid session → the request is rejected
-/// with 401 before the handler body runs.
+/// The authenticated caller, extracted from the session cookie (or, on the MCP
+/// endpoint, from an API token). Its presence in a handler signature is the auth gate:
+/// no valid credential → the request is rejected with 401 before the handler body runs.
 #[derive(Debug, Clone)]
 pub struct AuthedUser {
     pub id: ObjectId,
@@ -90,9 +95,35 @@ pub struct AuthedUser {
     /// The login name (`User.slug`).
     pub username: String,
     pub display_name: String,
+    /// How this request authenticated. Never used to allow or refuse anything (a token
+    /// acts with its user's role); recorded in theme history and the audit trail.
+    pub credential: Credential,
 }
 
 impl AuthedUser {
+    /// This caller as history records them: the user, the name shown (the display
+    /// name, or the login name when that is empty) and the credential.
+    pub fn actor(&self) -> Actor {
+        let name = if self.display_name.trim().is_empty() {
+            self.username.clone()
+        } else {
+            self.display_name.clone()
+        };
+        Actor {
+            user: self.id,
+            name,
+            credential: self.credential.clone(),
+        }
+    }
+
+    /// Authorize theme editing: a [`ThemeEditor`] if this caller's role holds
+    /// [`Capability::ManageThemes`] (Administrators, by session or token alike), else
+    /// 403. Every theme-editing route and MCP tool goes through this, and the theme
+    /// services take the `ThemeEditor` it returns.
+    pub fn theme_editor(&self) -> Result<ThemeEditor, AdminError> {
+        ThemeEditor::authorize(self.actor(), self.role).map_err(|_| AdminError::Forbidden)
+    }
+
     /// Authorize an action: `Ok` iff this user's role grants `cap`, else 403.
     pub(crate) fn require(&self, cap: Capability) -> Result<(), AdminError> {
         if self.role.has(cap) {
@@ -171,6 +202,9 @@ pub enum AdminError {
     Forbidden,
     /// 404 — no such resource.
     NotFound,
+    /// 404 with a message saying what is missing (the theme services name the theme,
+    /// revision or file); the message is client-safe.
+    NotFoundBecause(String),
     /// 409 — the request conflicts with existing state (e.g. a slug already taken).
     Conflict(String),
     /// 500 — a backend fault; the cause is logged, the client gets a generic body.
@@ -180,7 +214,15 @@ pub enum AdminError {
     /// client can mark the field that failed instead of guessing. Built only by
     /// [`AdminError::on_field`]; the status and message are the wrapped error's.
     Field {
-        field: &'static str,
+        field: Cow<'static, str>,
+        error: Box<AdminError>,
+    },
+    /// A [`BadRequest`](Self::BadRequest) or [`Conflict`](Self::Conflict) with the
+    /// problems found, each with its file and line where it has one (theme validation
+    /// failures, `docs/design/theme-editing-surface.md` section 7.2). Built only by
+    /// [`AdminError::with_problems`]; the status and message are the wrapped error's.
+    Problems {
+        problems: Vec<Issue>,
         error: Box<AdminError>,
     },
 }
@@ -190,13 +232,51 @@ impl AdminError {
     /// input problem — a 400 or 409 — names a field; any other error (auth, 404, an
     /// internal fault) passes through untouched, and an error already attributed
     /// keeps its original, more precise field.
-    pub(super) fn on_field(self, field: &'static str) -> Self {
+    pub(super) fn on_field(self, field: impl Into<Cow<'static, str>>) -> Self {
         match self {
-            AdminError::BadRequest(_) | AdminError::Conflict(_) => AdminError::Field {
+            AdminError::BadRequest(_) | AdminError::Conflict(_) | AdminError::Problems { .. } => {
+                AdminError::Field {
+                    field: field.into(),
+                    error: Box::new(self),
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// Attach `problems` to this input problem (a 400 or 409). Any other error passes
+    /// through untouched, and an empty list attaches nothing.
+    pub(crate) fn with_problems(self, problems: Vec<Issue>) -> Self {
+        if problems.is_empty() {
+            return self;
+        }
+        match self {
+            AdminError::Field { field, error } => AdminError::Field {
                 field,
+                error: Box::new(error.with_problems(problems)),
+            },
+            AdminError::BadRequest(_) | AdminError::Conflict(_) => AdminError::Problems {
+                problems,
                 error: Box::new(self),
             },
             other => other,
+        }
+    }
+
+    /// The error's parts as both wire shapes carry them: the field it is attributed to,
+    /// the problems found, and the underlying error (which gives the status and message).
+    pub(crate) fn into_parts(self) -> (Option<Cow<'static, str>>, Vec<Issue>, AdminError) {
+        match self {
+            AdminError::Field { field, error } => {
+                let (inner, problems, error) = error.into_parts();
+                (inner.or(Some(field)), problems, error)
+            }
+            AdminError::Problems { problems, error } => {
+                let (field, mut more, error) = error.into_parts();
+                more.splice(0..0, problems);
+                (field, more, error)
+            }
+            other => (None, Vec::new(), other),
         }
     }
 }
@@ -222,26 +302,28 @@ impl From<CoreError> for AdminError {
 }
 
 /// The error wire body: `{ "error": "…" }`, plus `"field"` (the failing request
-/// field's JSON key) when the error is attributed to one.
+/// field's JSON key, or the theme file a refusal is about) when the error is attributed
+/// to one, and `"problems"` (`{severity, check, path?, line?, page?, message}`) when
+/// it carries them.
 #[derive(Serialize)]
 struct ErrorBody {
     error: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    field: Option<&'static str>,
+    field: Option<Cow<'static, str>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    problems: Vec<Issue>,
 }
 
 impl IntoResponse for AdminError {
     fn into_response(self) -> Response {
-        let (field, error) = match self {
-            AdminError::Field { field, error } => (Some(field), *error),
-            other => (None, other),
-        };
+        let (field, problems, error) = self.into_parts();
         let (status, message) = error.status_and_message();
         (
             status,
             Json(ErrorBody {
                 error: message,
                 field,
+                problems,
             }),
         )
             .into_response()
@@ -260,6 +342,7 @@ impl AdminError {
                 "you don't have access to that".to_owned(),
             ),
             AdminError::NotFound => (StatusCode::NOT_FOUND, "not found".to_owned()),
+            AdminError::NotFoundBecause(m) => (StatusCode::NOT_FOUND, m),
             AdminError::Conflict(m) => (StatusCode::CONFLICT, m),
             AdminError::Internal(err) => {
                 tracing::error!(error = %err, "admin API internal error");
@@ -268,7 +351,9 @@ impl AdminError {
                     "internal error".to_owned(),
                 )
             }
-            AdminError::Field { error, .. } => error.status_and_message(),
+            AdminError::Field { error, .. } | AdminError::Problems { error, .. } => {
+                error.status_and_message()
+            }
         }
     }
 }
@@ -394,6 +479,56 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/themes/{id}/settings",
             get(theme_settings::get).put(theme_settings::put),
         )
+        // Theme editing (`docs/design/theme-editing-surface.md` section 7.1): every route
+        // `ManageThemes` (Administrator), reads included. A draft write carries whole
+        // files, so it lifts axum's 2 MiB default to let the stored service's own limits
+        // answer with a precise `problems` list (see `themes::routes`).
+        .route("/admin/api/themes", get(themes::routes::list))
+        .route("/admin/api/themes/{id}/files", get(themes::routes::files))
+        .route(
+            "/admin/api/themes/{id}/files/{*path}",
+            get(themes::routes::file),
+        )
+        .route(
+            "/admin/api/themes/{id}/draft",
+            put(themes::routes::write_draft)
+                .delete(themes::routes::discard_draft)
+                .layer(DefaultBodyLimit::max(themes::routes::MAX_DRAFT_WRITE_BYTES)),
+        )
+        .route(
+            "/admin/api/themes/{id}/draft/reset",
+            post(themes::routes::reset_draft),
+        )
+        .route(
+            "/admin/api/themes/{id}/draft/resolve",
+            post(themes::routes::resolve_draft),
+        )
+        .route(
+            "/admin/api/themes/{id}/validate",
+            post(themes::routes::validate),
+        )
+        .route(
+            "/admin/api/themes/{id}/publish",
+            post(themes::routes::publish),
+        )
+        .route(
+            "/admin/api/themes/{id}/revisions",
+            get(themes::routes::revisions),
+        )
+        .route(
+            "/admin/api/themes/{id}/revisions/{n}",
+            get(themes::routes::revision),
+        )
+        .route("/admin/api/themes/{id}/diff", get(themes::routes::diff))
+        .route(
+            "/admin/api/themes/{id}/revert",
+            post(themes::routes::revert),
+        )
+        .route(
+            "/admin/api/themes/{id}/rebase",
+            post(themes::routes::rebase),
+        )
+        .route("/admin/api/themes/{id}/export", get(themes::routes::export))
         // WordPress-style draft preview: render a (possibly unpublished) post through
         // the REAL public theme, uncached, in a new tab. Under `/admin` so the session
         // cookie (Path=/admin) is sent; returns HTML (not JSON). See [`preview`].

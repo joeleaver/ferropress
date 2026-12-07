@@ -1,13 +1,11 @@
 //! Theme development mode, driven through the real `ferropress-server` binary: with
-//! `FERROPRESS_THEME_DEV=1` and the default relative `./themes` dir, a template edit shows on
-//! the next request with no restart. The server runs inside a tempdir (a hidden `.tmp…`
+//! `FERROPRESS_THEME_DEV=1` and the default relative `./themes` dir, a template edit is
+//! served with no restart, as soon as the server serves the live revision it becomes. The server runs inside a tempdir (a hidden `.tmp…`
 //! folder), the case where a watcher that compared event paths against the relative dir saw
 //! every change as hidden and never reloaded. `FERROPRESS_THEME_DEV=0` is accepted too (a plain
 //! bool flag refused `1` and `0` alike, so the server did not start).
 
 mod common;
-
-use std::time::{Duration, Instant};
 
 use common::{Server, install_example_theme};
 
@@ -36,7 +34,7 @@ fn theme_dev_from_the_environment_reloads_a_template_edit() {
     let theme = install_example_theme(work.path());
     let mut env = ADMIN_ENV.to_vec();
     env.push(("FERROPRESS_THEME_DEV", "1"));
-    let server = Server::start_with_env(work.path(), &env);
+    let server = Server::start_logged(work.path(), &env);
     activate_example_theme(&server);
     let (status, html) = server.get("/", "");
     assert_eq!(status, 200);
@@ -49,19 +47,26 @@ fn theme_dev_from_the_environment_reloads_a_template_edit() {
         edited, source,
         "the example's home.html fills the main block"
     );
-    std::fs::write(&home, edited).expect("edit home.html");
+    // Save it the way an editor does, to a hidden file renamed over it, so no reload sees
+    // half a file.
+    let temp = theme.join(".home.html.tmp");
+    std::fs::write(&temp, edited).expect("write the edit");
+    std::fs::rename(&temp, &home).expect("save home.html");
 
-    let deadline = Instant::now() + Duration::from_millis(1500);
+    // The edit reaches the page through a chain: the watcher reloads the folder, the base
+    // check records it as a new base and publishes it as the theme's next live revision,
+    // and the store's change feed brings that revision in. The server logs each live
+    // revision it serves once requests see it; after each, the page is read again, until it
+    // shows the edit.
     loop {
+        server.wait_for_log("a new live revision of the example theme", |line| {
+            line.contains("serving the theme's stored live revision")
+                && line.contains("theme=minimal")
+        });
         let (_, html) = server.get("/", "");
         if html.contains("EDITED-ON-DISK") {
             break;
         }
-        assert!(
-            Instant::now() < deadline,
-            "the edit was not served within 1.5s"
-        );
-        std::thread::sleep(Duration::from_millis(25));
     }
 }
 

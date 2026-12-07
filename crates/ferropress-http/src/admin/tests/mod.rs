@@ -56,6 +56,9 @@ mod profile;
 
 // API tokens: mint / list / revoke, and bearer authentication.
 mod api_tokens;
+/// Theme editing's gate (`ManageThemes`, by session or token alike) and the audit trail
+/// naming each change's author and token.
+mod theme_access;
 
 /// Posts: list/get/save round-trip, featured media, create, and save/create validation.
 mod posts;
@@ -130,6 +133,12 @@ mod redirect_paths;
 /// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
 /// automatic moved-page rows.
 mod redirects;
+/// Theme editing: who may, and edit → validate → publish → history → diff → revert.
+pub(crate) mod themes_api;
+/// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.
+mod themes_api_conflicts;
+/// Theme editing's export download: the patch, its headers, and its refusals.
+mod themes_api_export;
 
 // ---------------------------------------------------------------------------
 // Harness

@@ -79,8 +79,8 @@ pub(crate) use self::summary::*;
 pub use self::chrome::{Chrome, ChromeSnapshot, Features};
 pub use self::compose::render_preview;
 pub use self::lookup::resolve_published_entity;
-pub(crate) use self::not_found::escape_html;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
+pub(crate) use self::not_found::{escape_html, not_found_fallback, render_theme_not_found};
 pub use self::serve::serve_path;
 
 /// Build a [`ThemeEngine`] for the **default** theme (the built-in letterpress "Composing
@@ -106,10 +106,56 @@ pub fn default_theme_handle() -> Result<crate::themes::ThemeHandle, ThemeError> 
     )
 }
 
+/// Why a page could not be rendered: the site's content (a store, parse or lookup fault) or the
+/// theme (a template error or a render-budget refusal). The theme's error is kept whole, so a
+/// caller that reports on the theme — the theme-editing gate — can name the template, the line
+/// and whether the render budget refused it.
+#[derive(Debug)]
+pub enum ResolveError {
+    /// The content side failed: the store, a stored value, or a lookup.
+    Content(CoreError),
+    /// The theme failed to render the page.
+    Theme(ThemeError),
+}
+
+impl ResolveError {
+    /// This failure as a [`CoreError`], for callers whose error type carries one; a theme
+    /// failure becomes [`CoreError::Render`] with the theme error's message.
+    pub fn into_core(self) -> CoreError {
+        match self {
+            Self::Content(e) => e,
+            Self::Theme(e) => CoreError::Render(e.to_string()),
+        }
+    }
+}
+
+impl std::fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Content(e) => e.fmt(f),
+            Self::Theme(e) => write!(f, "theme render failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ResolveError {}
+
+impl From<CoreError> for ResolveError {
+    fn from(e: CoreError) -> Self {
+        Self::Content(e)
+    }
+}
+
+impl From<ThemeError> for ResolveError {
+    fn from(e: ThemeError) -> Self {
+        Self::Theme(e)
+    }
+}
+
 /// Outcome of resolving a request path to a fully rendered HTML document.
 ///
 /// The HTTP layer maps these to status codes (`Found` -> 200, `NotFound` -> 404,
-/// `Error` -> 500). `Error` carries the underlying [`CoreError`] *for logging
+/// `Error` -> 500). `Error` carries the underlying [`ResolveError`] *for logging
 /// only* — the HTTP layer logs it and returns a generic 500 body, never leaking
 /// internals to the client.
 #[derive(Debug)]
@@ -121,7 +167,7 @@ pub enum Resolved {
     NotFound,
     /// A backend / parse / render fault occurred. The message is for the server
     /// log; it must not be returned to the client.
-    Error(CoreError),
+    Error(ResolveError),
 }
 
 /// Derive the lookup **path key** from a request path.
@@ -199,7 +245,7 @@ pub(super) async fn resolve_archive_page(
             Err(e) => Resolved::Error(e),
         },
         Ok(None) => Resolved::NotFound,
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }
 
@@ -251,6 +297,6 @@ pub async fn resolve_path(
             Err(e) => Resolved::Error(e),
         },
         Ok(None) => Resolved::NotFound,
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }

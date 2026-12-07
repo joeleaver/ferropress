@@ -1,5 +1,6 @@
 //! The live public theme: [`ThemeHandle`], shared by the HTTP read path and the regen loop.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use serde_json::{Map, Value as JsonValue};
 
 use super::ThemeRegistry;
 use super::assets::ThemeAsset;
+use super::live::{FailureLog, FallbackEngine, LiveStatus, ServedAsset, ServedTheme, Serving};
 use super::settings::ThemeSettings;
 
 /// The current live theme: the built [`ThemeEngine`] paired with the `appearance.theme` id it
@@ -34,22 +36,58 @@ struct ThemeState {
     /// resolved from the stored values), so a stored-value change rebuilds only when it
     /// changes what the rendered theme sees.
     values: Map<String, JsonValue>,
+    /// The rendered theme's fallback revision engine, when it serves a stored revision that
+    /// has one (theme-editing design, section 4.4).
+    fallback: Option<FallbackEngine>,
+    /// The stored revision `engine` renders, when the rendered theme has a stored lineage
+    /// and one of its revisions loads.
+    revision: Option<u64>,
+    /// The id of the theme `engine` renders (`id`, or the built-in default), kept here so a
+    /// request reads it with the engine under one lock.
+    rendered: String,
 }
 
 impl ThemeState {
-    /// The state for requested id `id`, rendered by `engine`, as declared in `registry`.
+    /// The state for requested id `id`, rendered by `engine`, as declared in `registry`, with
+    /// the rendered theme's fallback engine and served revision from `served`.
     fn new(
         registry: &ThemeRegistry,
+        served: &BTreeMap<String, ServedTheme>,
         id: &str,
         engine: ThemeEngine,
         stored: &Map<String, JsonValue>,
     ) -> Self {
+        let rendered = registry.rendered_id(id);
+        let revision = served.get(rendered).and_then(|t| t.served);
+        let fallback = match (
+            registry.build_fallback_with(id, stored),
+            served.get(rendered),
+        ) {
+            (
+                Some(Ok(engine)),
+                Some(ServedTheme {
+                    fallback: Some(f), ..
+                }),
+            ) => Some(FallbackEngine {
+                engine: Arc::new(engine),
+                revision: f.revision,
+            }),
+            (Some(Err(e)), _) => {
+                // Unreachable in practice: the fallback revision compiled when it loaded.
+                tracing::error!(theme = %rendered, error = %e, "building the fallback theme revision; serving the live one without one");
+                None
+            }
+            _ => None,
+        };
         Self {
             id: id.to_owned(),
             engine: Arc::new(engine),
             locations: registry.locations(id),
             widget_areas: registry.widget_areas(id),
             values: rendered_values(registry, id, stored),
+            fallback,
+            revision,
+            rendered: rendered.to_owned(),
         }
     }
 }
@@ -75,28 +113,43 @@ fn rendered_values(
 /// `appearance.theme` changes). A theme switch takes effect with no restart and — because
 /// cached page envelopes hold only theme-agnostic body HTML — with no page-cache eviction.
 ///
-/// Reads clone an inner `Arc` under a short read lock; holding the cloned `Arc` for one render
-/// means a concurrent swap can never tear an in-flight render.
+/// **Stored revisions.** The registry served is the themes dir's registry with every theme
+/// that has a stored lineage replaced by the revision this instance serves for it, and that
+/// revision's fallback beside it ([`super::live`], which keeps them current through
+/// [`set_served`](Self::set_served) and [`set_served_theme`](Self::set_served_theme)).
 ///
-/// **Writers.** Two things change the live theme: [`apply`](Self::apply) (the regen loop on a
+/// Reads clone an inner `Arc` under a short read lock; holding the cloned `Arc` for one render
+/// means a concurrent swap can never tear an in-flight render. [`serving`](Self::serving)
+/// reads the live engine, its fallback and their revisions in one step, for one request.
+///
+/// **Writers.** Four things change the live theme: [`apply`](Self::apply) (the regen loop on a
 /// `Setting` change, and a resync: the active `appearance.theme` and the stored theme options,
-/// together) and [`reload_dir`](Self::reload_dir) (theme development mode, on an edit under the
-/// themes dir). [`swap_to`](Self::swap_to) switches the theme alone. Each runs its read-current
-/// → build → publish sequence under the `writer` mutex, so they can't interleave (a reload
-/// can't publish an engine for a theme the regen loop just switched away from). The mutex is
-/// never taken by a reader, so a slow MiniJinja compile stalls no request. The admin PUT must
-/// still persist the `Setting` and let the change feed drive `apply`, never call it directly.
+/// together), [`reload_dir`](Self::reload_dir) (theme development mode, on an edit under the
+/// themes dir), and [`set_served`](Self::set_served) / [`set_served_theme`](Self::set_served_theme)
+/// (a stored live revision changed). [`swap_to`](Self::swap_to) switches the theme alone. Each
+/// runs its read-current → build → publish sequence under the `writer` mutex, so they can't
+/// interleave (a reload can't publish an engine for a theme the regen loop just switched away
+/// from), and each publishes the registry and the engines together, so no reader sees one
+/// revision's asset versions beside another's engine. The mutex is never taken by a reader, so
+/// a slow MiniJinja compile stalls no request. The admin PUT must still persist the `Setting`
+/// and let the change feed drive `apply`, never call it directly.
 #[derive(Clone)]
 pub struct ThemeHandle {
-    /// The current registry. Replaced only by [`reload_dir`](Self::reload_dir).
+    /// The registry served: `folder` with `served` laid over it.
     registry: Arc<RwLock<Arc<ThemeRegistry>>>,
+    /// The themes dir's registry. Replaced only by [`reload_dir`](Self::reload_dir).
+    folder: Arc<RwLock<Arc<ThemeRegistry>>>,
+    /// What this instance serves for each theme with a stored lineage, by theme id.
+    served: Arc<RwLock<Arc<BTreeMap<String, ServedTheme>>>>,
     state: Arc<RwLock<ThemeState>>,
     /// Every stored theme option (`theme.*` `Setting` rows, full key → value), for every
     /// theme, so a switch or a reload resolves the new engine's `theme_settings` without a
     /// store read. Replaced only by [`apply`](Self::apply).
     stored: Arc<RwLock<Arc<Map<String, JsonValue>>>>,
-    /// Serializes the writers (see the type docs). Lock order: `writer`, then `registry`, then
-    /// `state`.
+    /// Runtime failures of stored live revisions, waiting to be reported.
+    failures: Arc<FailureLog>,
+    /// Serializes the writers (see the type docs). Lock order: `writer`, then `folder`,
+    /// `served`, `registry`, `state`.
     writer: Arc<Mutex<()>>,
 }
 
@@ -124,18 +177,38 @@ impl ThemeHandle {
                 registry.build_with(DEFAULT_THEME, &stored)?
             }
         };
-        let state = ThemeState::new(&registry, id, engine, &stored);
+        let served = Arc::new(BTreeMap::new());
+        let state = ThemeState::new(&registry, &served, id, engine, &stored);
+        let registry = Arc::new(registry);
         Ok(Self {
-            registry: Arc::new(RwLock::new(Arc::new(registry))),
+            registry: Arc::new(RwLock::new(Arc::clone(&registry))),
+            folder: Arc::new(RwLock::new(registry)),
+            served: Arc::new(RwLock::new(served)),
             state: Arc::new(RwLock::new(state)),
             stored: Arc::new(RwLock::new(Arc::new(stored))),
+            failures: Arc::new(FailureLog::default()),
             writer: Arc::new(Mutex::new(())),
         })
     }
 
     /// The current built theme engine. Cloning the `Arc` is cheap; hold it for one render.
+    /// A public page renders through [`serving`](Self::serving) instead, which also holds the
+    /// fallback.
     pub fn current(&self) -> Arc<ThemeEngine> {
         Arc::clone(&self.state.read().engine)
+    }
+
+    /// The live theme for one request: the live engine, the fallback engine if the rendered
+    /// theme holds one, and their revisions, read together under one lock.
+    pub fn serving(&self) -> Serving {
+        let state = self.state.read();
+        Serving {
+            live: Arc::clone(&state.engine),
+            fallback: state.fallback.clone(),
+            theme_id: state.rendered.clone(),
+            revision: state.revision,
+            failures: Arc::clone(&self.failures),
+        }
     }
 
     /// The `appearance.theme` id the current engine was built from — for change-detection (see
@@ -150,9 +223,30 @@ impl ThemeHandle {
         Arc::clone(&self.registry.read())
     }
 
+    /// The themes dir's registry, without stored revisions.
+    pub(crate) fn folder_registry(&self) -> Arc<ThemeRegistry> {
+        Arc::clone(&self.folder.read())
+    }
+
     /// The current stored theme options snapshot.
     fn stored(&self) -> Arc<Map<String, JsonValue>> {
         Arc::clone(&self.stored.read())
+    }
+
+    /// The runtime failures waiting to be reported.
+    pub fn failure_log(&self) -> Arc<FailureLog> {
+        Arc::clone(&self.failures)
+    }
+
+    /// What this instance serves for theme `id`, if it has a stored lineage.
+    pub(in crate::themes) fn served_theme(&self, id: &str) -> Option<ServedTheme> {
+        self.served.read().get(id).cloned()
+    }
+
+    /// What this instance serves for theme `id`, if it has a stored lineage: the live
+    /// revision, the revision served, the fallback, and why live is not served if it is not.
+    pub fn live_status(&self, id: &str) -> Option<LiveStatus> {
+        self.served.read().get(id).map(ServedTheme::status)
     }
 
     /// The id of the theme currently rendered (the requested id, or the built-in default when
@@ -196,10 +290,9 @@ impl ThemeHandle {
     /// Build `id` from `registry` with the stored values and publish it; keep the current
     /// engine on an error. The caller holds the `writer` mutex.
     fn rebuild(&self, registry: &Arc<ThemeRegistry>, id: &str) {
-        let stored = self.stored();
-        match registry.build_with(id, &stored) {
-            Ok(engine) => {
-                *self.state.write() = ThemeState::new(registry, id, engine, &stored);
+        match self.build_state(registry, id) {
+            Ok(state) => {
+                *self.state.write() = state;
                 tracing::info!(theme = %id, "rebuilt the live public theme");
             }
             Err(e) => {
@@ -208,10 +301,25 @@ impl ThemeHandle {
         }
     }
 
-    /// Asset `path` of registered theme `id`, with that theme's current asset version — the
-    /// asset route's lookup (see [`ThemeRegistry::asset`]).
+    /// The state for `id` built from `registry`, with the stored values and the served
+    /// revisions. The caller holds the `writer` mutex.
+    fn build_state(&self, registry: &ThemeRegistry, id: &str) -> Result<ThemeState, ThemeError> {
+        let stored = self.stored();
+        let engine = registry.build_with(id, &stored)?;
+        let served = Arc::clone(&self.served.read());
+        Ok(ThemeState::new(registry, &served, id, engine, &stored))
+    }
+
+    /// Asset `path` of registered theme `id`, with that theme's current asset version (see
+    /// [`ThemeRegistry::asset`]).
     pub fn asset(&self, id: &str, path: &str) -> Option<(String, ThemeAsset)> {
         self.registry().asset(id, path)
+    }
+
+    /// Asset `path` of registered theme `id` as requested under `version` — the asset route's
+    /// lookup (see [`ThemeRegistry::asset_for`]).
+    pub fn asset_for(&self, id: &str, version: &str, path: &str) -> Option<ServedAsset> {
+        self.registry().asset_for(id, version, path)
     }
 
     /// Rebuild + swap to `id` via the registry, IFF the active id changed. Keeps the current
@@ -229,34 +337,99 @@ impl ThemeHandle {
         self.rebuild(&self.registry(), id);
     }
 
+    /// Serve `served` for the themes with a stored lineage, replacing what was served for
+    /// every theme (boot, and a resync after a change-feed gap).
+    pub(in crate::themes) fn set_served(&self, served: BTreeMap<String, ServedTheme>) {
+        let _writer = self.writer.lock();
+        self.republish(
+            self.folder_registry(),
+            Arc::new(served),
+            "serving the stored theme revisions",
+        );
+    }
+
+    /// Serve `theme` for theme `id` (or its folder, for `None`), after its live revision
+    /// changed.
+    pub(in crate::themes) fn set_served_theme(&self, id: &str, theme: Option<ServedTheme>) {
+        let _writer = self.writer.lock();
+        let mut served = (**self.served.read()).clone();
+        let numbers = theme.as_ref().map(|t| (t.live, t.served));
+        match theme {
+            Some(theme) => {
+                served.insert(id.to_owned(), theme);
+            }
+            None => {
+                served.remove(id);
+            }
+        }
+        let published = self.republish(
+            self.folder_registry(),
+            Arc::new(served),
+            "serving the theme's stored live revision",
+        );
+        // Logged once requests see it, so the line marks the moment it is served.
+        if let (true, Some((live, served))) = (published, numbers) {
+            tracing::info!(theme = %id, live, served = ?served, "serving the theme's stored live revision");
+        }
+    }
+
+    /// Lay `served` over `folder`, rebuild the active theme from the result, and publish
+    /// all of it together: the folder registry, the served revisions, the registry served
+    /// and the engines. On a build error nothing is published. The caller holds the `writer`
+    /// mutex. Returns whether it published.
+    fn republish(
+        &self,
+        folder: Arc<ThemeRegistry>,
+        served: Arc<BTreeMap<String, ServedTheme>>,
+        what: &str,
+    ) -> bool {
+        let registry = Arc::new(folder.overlaid(&served));
+        let id = self.current_id();
+        let stored = self.stored();
+        let state = registry
+            .build_with(&id, &stored)
+            .map(|engine| ThemeState::new(&registry, &served, &id, engine, &stored));
+        match state {
+            Ok(state) => {
+                // Every lock at once, in the documented order, so no reader sees the new
+                // registry's asset versions beside the old engine's asset URLs.
+                let mut folder_slot = self.folder.write();
+                let mut served_slot = self.served.write();
+                let mut registry_slot = self.registry.write();
+                let mut state_slot = self.state.write();
+                *folder_slot = folder;
+                *served_slot = served;
+                *registry_slot = registry;
+                *state_slot = state;
+                true
+            }
+            // Unreachable in practice: every registered theme and served revision already
+            // compiled and rendered at load, and an unknown id builds the default. Should it
+            // happen, nothing is published, rather than the new registry beside the old
+            // engine, whose asset URLs would then carry versions the registry no longer
+            // serves as current.
+            Err(e) => {
+                tracing::error!(theme = %id, error = %e, "{what}: rebuilding the active theme failed; keeping the current one");
+                false
+            }
+        }
+    }
+
     /// Re-scan the themes dir `dir` after an edit ([`ThemeRegistry::reload`], which keeps the
     /// last good version of a theme whose edit no longer loads) and rebuild the active theme's
     /// engine from the result, publishing the new registry and engine together. Theme
-    /// development mode's entry point ([`super::watch`]); callable directly too (tests).
+    /// development mode's entry point ([`super::watch`]); callable directly too (tests). A
+    /// theme served from a stored revision keeps serving it: its folder is only its base.
     pub fn reload_dir(&self, dir: &Path) {
         let _writer = self.writer.lock();
-        let registry = Arc::new(self.registry().reload(dir));
-        let id = self.current_id();
-        let stored = self.stored();
-        match registry.build_with(&id, &stored) {
-            Ok(engine) => {
-                let state = ThemeState::new(&registry, &id, engine, &stored);
-                // Both locks at once, in the documented order, so no reader sees the new
-                // registry's asset versions beside the old engine's asset URLs.
-                let mut registry_slot = self.registry.write();
-                let mut state_slot = self.state.write();
-                *registry_slot = registry;
-                *state_slot = state;
-                tracing::info!(theme = %id, dir = %dir.display(), "reloaded themes");
-            }
-            // Unreachable in practice: every registered theme already compiled and rendered at
-            // load, and an unknown id builds the default. Should it happen, the whole reload is
-            // dropped rather than publishing the new registry beside the old engine, whose
-            // asset URLs would then carry versions the registry no longer serves as current.
-            Err(e) => {
-                tracing::error!(theme = %id, error = %e, "rebuilding the active theme after an edit; keeping the current one")
-            }
-        }
+        let folder = Arc::new(self.folder_registry().reload(dir));
+        let served = Arc::clone(&self.served.read());
+        self.republish(
+            folder,
+            served,
+            &format!("reloading themes from {}", dir.display()),
+        );
+        tracing::info!(dir = %dir.display(), "reloaded themes");
     }
 
     /// The selectable theme choices for the Appearance picker. Always includes the CURRENT id:

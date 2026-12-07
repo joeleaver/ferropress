@@ -144,6 +144,17 @@ impl ServeEngine {
     /// [`apply_change`](Self::apply_change) without the clock advance. `Err` means some
     /// effect of the change was not applied.
     async fn apply_effects(&self, change: &Change) -> ferropress_core::error::Result<()> {
+        // A `ThemeState` change (a publish, revert or deploy on any instance, or a
+        // runtime-failure report) makes this instance serve that theme's live revision. Like
+        // a theme switch it evicts nothing: cached envelopes hold no theme output, and the
+        // next request frames them with the new engine. A store that cannot be read fails
+        // the change, so the gap path reloads every theme.
+        if let Some(live) = &self.live_themes
+            && live.apply_change(change).await?
+        {
+            return Ok(());
+        }
+
         // A `Setting` change refreshes the live snapshots the read path composes from — NOT
         // a broad page-cache eviction. Global chrome (title, tagline, robots) and date
         // formatting are applied live at request time, and the active THEME is likewise held

@@ -162,6 +162,9 @@ jobs:
             cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server
           fi
       - run: cargo test -p ferropress-store-conformance --features remote
+      # The stored-theme service's scenarios (records, drafts, publish races)
+      # on the remote store; the embedded half runs in `test` above.
+      - run: cargo test -p ferropress-serve --features remote-store-tests --lib themes::stored
 
   # The crates EXCLUDED from the workspace that build for wasm32, so the
   # --workspace jobs above never lint them: the public-site islands

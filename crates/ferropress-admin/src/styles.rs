@@ -15,12 +15,13 @@
 
 use web_sys::Document;
 
-mod code_editor;
 mod comments;
 mod media;
 mod menus;
 mod redirects;
 mod rinch_skin;
+mod themes;
+mod themes_editor;
 mod tokens;
 mod widgets;
 
@@ -43,13 +44,15 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}{}{}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}{}{}{}{}{}{}",
         media::MEDIA_CSS,
         menus::MENUS_CSS,
         widgets::WIDGETS_CSS,
         comments::COMMENTS_CSS,
         redirects::REDIRECTS_CSS,
-        code_editor::CODE_EDITOR_CSS,
+        themes::THEMES_CSS,
+        themes_editor::THEMES_EDITOR_CSS,
+        themes_editor::THEMES_PORT_CSS,
         tokens::TOKENS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));

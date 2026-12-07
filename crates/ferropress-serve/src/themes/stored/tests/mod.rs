@@ -1,0 +1,142 @@
+//! The stored-theme service's tests. Every scenario takes a [`Harness`] and runs against
+//! the embedded store, and, with the `remote-store-tests` feature (which CI's
+//! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
+
+mod audit;
+mod bases;
+mod blobs;
+mod deploy;
+mod diff;
+mod draft;
+mod export;
+mod fixtures;
+mod folders;
+mod interleave;
+mod interpose;
+mod lineage;
+mod publish;
+mod race;
+mod rebasing;
+mod resolutions;
+mod revert;
+mod units;
+
+pub(in crate::themes) use fixtures::*;
+
+/// One test per scenario and store: `embedded::<case>` always, `remote::<case>` with the
+/// feature on.
+macro_rules! scenarios {
+    ($($module:ident :: $case:ident),* $(,)?) => {
+        mod embedded {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+                async fn $case() {
+                    let h = super::Harness::embedded().await;
+                    super::$module::$case(&h).await;
+                }
+            )*
+        }
+        #[cfg(feature = "remote-store-tests")]
+        mod remote {
+            $(
+                #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+                async fn $case() {
+                    let h = super::Harness::remote().await;
+                    super::$module::$case(&h).await;
+                }
+            )*
+        }
+    };
+}
+
+scenarios!(
+    deploy::first_boot_records_r1_and_its_base,
+    deploy::instances_racing_on_a_first_boot_and_a_new_base_do_the_work_once,
+    deploy::an_unedited_theme_follows_its_files,
+    deploy::a_clean_edited_theme_merges_through_the_gate,
+    deploy::a_conflict_waits_and_live_keeps_serving,
+    deploy::a_file_going_back_to_an_older_version_waits,
+    deploy::the_build_stamp_orders_bases,
+    deploy::stamped_bases_bring_older_versions_back_without_waiting,
+    deploy::an_older_image_restarting_changes_nothing,
+    deploy::missing_snapshot_bytes_are_repaired_at_boot,
+    deploy::an_exported_change_comes_home_and_dissolves,
+    deploy::a_folder_shadowing_a_store_owned_theme_is_skipped,
+    rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
+    rebasing::the_drafts_own_changes_join_the_rebase,
+    rebasing::writing_a_conflicted_file_resolves_it,
+    rebasing::choosing_these_files_changes_nothing_shared_until_publish,
+    rebasing::a_gate_failure_holds_a_clean_merge_with_its_errors,
+    rebasing::status_reports_what_this_instance_has,
+    rebasing::a_second_rebase_measures_the_draft_from_where_it_sits,
+    rebasing::leaving_a_choice_of_files_drops_their_versions,
+    rebasing::a_conflict_the_files_no_longer_raise_is_dropped,
+    rebasing::a_hold_the_gate_alone_caused_publishes_once_the_gate_passes,
+    rebasing::an_unresolved_conflict_stands_when_its_files_go_live,
+    rebasing::a_conflict_whose_files_go_back_keeps_the_drafts_edit,
+    resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
+    resolutions::a_choice_lasts_while_the_file_holds_it,
+    resolutions::writing_a_chosen_file_ends_the_choice,
+    lineage::a_lineage_starts_at_r1_with_every_file_added,
+    lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
+    lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,
+    lineage::the_timeline_pages_newest_first_and_filters_by_source,
+    lineage::a_deleted_theme_refuses_writes_but_keeps_its_history,
+    draft::the_first_write_starts_a_draft_from_live,
+    draft::a_stale_draft_version_is_refused_everywhere,
+    draft::a_second_draft_cannot_be_started,
+    draft::writes_past_the_limits_are_refused_and_change_nothing,
+    draft::a_draft_keeps_binary_files_it_does_not_touch,
+    draft::discarding_a_draft_drops_its_references,
+    publish::publish_records_the_revision_and_its_lineage,
+    publish::an_mcp_publish_names_its_token,
+    publish::publishing_an_identical_tree_is_refused_and_keeps_the_draft,
+    publish::the_real_gate_refuses_a_broken_template_with_its_line,
+    publish::a_clean_edit_publishes_through_the_real_gate_with_its_warnings,
+    publish::the_gate_compares_the_draft_with_live,
+    publish::publish_is_refused_when_live_or_the_base_moved,
+    publish::a_draft_with_conflicts_cannot_publish,
+    publish::a_draft_holding_a_revert_publishes_a_revert,
+    publish::a_chosen_older_base_becomes_the_newest,
+    publish::missing_bytes_refuse_publish_naming_the_file,
+    race::two_publishes_racing_get_r37_and_a_conflict,
+    race::two_revision_commits_racing_leave_no_gap_and_no_duplicate,
+    race::two_draft_starts_racing_get_one_draft,
+    race::drafts_sharing_a_new_blob_both_land,
+    blobs::identical_bytes_are_one_blob_stored_once,
+    blobs::reference_counts_follow_drafts_and_revisions,
+    blobs::a_writer_waits_out_a_sweep_and_recreates_the_row,
+    audit::every_change_is_audited_and_publish_ties_its_draft,
+    audit::a_refused_change_writes_no_audit_row,
+    audit::a_first_write_that_never_landed_leaves_no_draft,
+    interleave::a_publish_whose_state_moved_before_commit_is_refused,
+    interleave::a_publish_whose_draft_moved_before_commit_is_refused,
+    interleave::a_write_whose_draft_moved_before_commit_is_refused,
+    interleave::a_discard_whose_draft_moved_before_commit_is_refused,
+    interleave::a_reference_count_that_moved_before_commit_is_recounted,
+    interleave::taking_over_an_opened_row_that_was_brought_up_to_date_rereads_it,
+    revert::revert_to_r32_from_r36_publishes_r37,
+    revert::a_revert_with_a_message_keeps_it,
+    revert::reverting_to_what_is_live_is_refused,
+    revert::a_revert_goes_through_the_gate,
+    revert::a_revert_leaves_an_open_draft_alone,
+    revert::a_revert_across_bases_refuses_without_a_mode,
+    revert::a_pending_deploy_also_needs_a_mode,
+    revert::a_conflicted_revert_equal_to_live_goes_into_the_draft,
+    revert::edits_only_keeps_the_deploys_files,
+    revert::edits_only_conflicts_go_into_the_draft,
+    revert::exact_brings_back_the_older_files_and_makes_their_base_newest,
+    revert::an_exact_revert_waits_as_older_on_the_newer_image,
+    revert::an_exact_revert_into_the_draft_publishes_onto_its_base,
+    diff::a_diff_lists_added_removed_and_changed_files,
+    diff::a_diff_reaches_the_draft_and_the_base,
+    diff::a_file_reads_as_of_any_revision,
+    diff::reset_puts_the_bases_files_into_the_draft,
+    diff::reset_refuses_what_it_cannot_do,
+    diff::a_store_owned_theme_has_no_base_to_reset_to,
+    export::a_patch_applies_onto_the_base_folder_and_hashes_to_live,
+    export::into_a_folder_at_the_base_writes_live_and_the_change_dissolves,
+    export::into_a_folder_off_the_base_writes_nothing,
+    export::a_store_owned_theme_exports_whole_and_lists_its_binaries,
+    export::the_draft_and_a_revision_export_against_their_bases,
+);

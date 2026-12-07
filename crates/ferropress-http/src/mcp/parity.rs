@@ -57,7 +57,6 @@ const SESSIONS: Coverage = Never(
 const CREDENTIALS: Coverage = Never(
     "credentials are managed by their owner in the admin (or the CLI), never with a credential",
 );
-
 /// The table: every admin route, in `api_routes` order.
 pub const ADMIN_PARITY: &[Entry] = &[
     e("POST", "/admin/api/login", SESSIONS),
@@ -222,6 +221,73 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "PUT",
         "/admin/api/themes/{id}/settings",
         Tools(&["update_theme_settings"]),
+    ),
+    e("GET", "/admin/api/themes", Tools(&["list_themes"])),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/files",
+        Tools(&["list_theme_files"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/files/{*path}",
+        Tools(&["read_theme_file"]),
+    ),
+    e(
+        "PUT",
+        "/admin/api/themes/{id}/draft",
+        Tools(&["write_theme_files"]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/themes/{id}/draft",
+        Tools(&["discard_theme_draft"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/draft/reset",
+        Tools(&["reset_theme_files"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/draft/resolve",
+        Tools(&["resolve_theme_conflicts"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/validate",
+        Tools(&["validate_theme"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/publish",
+        Tools(&["publish_theme"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/revisions",
+        Tools(&["list_theme_revisions"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/revisions/{n}",
+        Tools(&["get_theme_revision"]),
+    ),
+    e("GET", "/admin/api/themes/{id}/diff", Tools(&["diff_theme"])),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/revert",
+        Tools(&["revert_theme"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/rebase",
+        Tools(&["rebase_theme"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/export",
+        Tools(&["export_theme_changes"]),
     ),
 ];
 

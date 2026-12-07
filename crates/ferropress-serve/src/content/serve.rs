@@ -119,7 +119,7 @@ pub async fn serve_path(
             }
         }
         Ok(None) => Resolved::NotFound,
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }
 
@@ -221,7 +221,7 @@ pub(super) async fn serve_front(
             arm_home_range_gate(store, cache, custom, chrome.settings).await;
             Resolved::NotFound
         }
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }
 
@@ -391,7 +391,7 @@ pub(super) async fn serve_archive(
             .await;
             Resolved::NotFound
         }
-        Err(e) => Resolved::Error(e),
+        Err(e) => Resolved::Error(e.into()),
     }
 }
 

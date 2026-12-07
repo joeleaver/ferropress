@@ -36,8 +36,26 @@ struct NotFoundCtx<'a> {
 /// [`status_page`] when the theme has no `404.html` or its render fails (the failure is logged).
 /// Infallible by design: the caller always has a 404 body to send.
 pub async fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &str) -> String {
+    match render_theme_not_found(theme, chrome, path).await {
+        None => not_found_fallback(chrome.settings),
+        Some(Ok(html)) => html,
+        Some(Err(e)) => {
+            tracing::error!(%path, error = %e, "theme 404.html failed to render; serving the core fallback");
+            not_found_fallback(chrome.settings)
+        }
+    }
+}
+
+/// The theme's own not-found page for `path`: `None` when the theme ships no `404.html`,
+/// otherwise its render, error included. [`render_not_found`] falls back on either; the
+/// theme-editing validation gate reports the error instead.
+pub(crate) async fn render_theme_not_found(
+    theme: &ThemeEngine,
+    chrome: &Chrome<'_>,
+    path: &str,
+) -> Option<Result<String, ThemeError>> {
     if !theme.has_template(NOT_FOUND_TEMPLATE) {
-        return not_found_fallback(chrome.settings);
+        return None;
     }
     let mut site = SiteCtx::from(chrome.settings);
     // A miss is never a page a search engine should index, whatever the site setting says.
@@ -56,13 +74,7 @@ pub async fn render_not_found(theme: &ThemeEngine, chrome: &Chrome<'_>, path: &s
         title: NOT_FOUND_TITLE,
         path,
     };
-    match theme.render_async(NOT_FOUND_TEMPLATE, &ctx).await {
-        Ok(html) => html,
-        Err(e) => {
-            tracing::error!(%path, error = %e, "theme 404.html failed to render; serving the core fallback");
-            not_found_fallback(chrome.settings)
-        }
-    }
+    Some(theme.render_async(NOT_FOUND_TEMPLATE, &ctx).await)
 }
 
 /// A fully populated not-found context, serialized, for the context reference check
@@ -90,7 +102,7 @@ pub(super) fn doc_probe(
 }
 
 /// Core's not-found document, for a theme without a renderable `404.html`.
-fn not_found_fallback(settings: &SiteSettings) -> String {
+pub(crate) fn not_found_fallback(settings: &SiteSettings) -> String {
     status_page(
         settings.title_or_default(),
         NOT_FOUND_TITLE,

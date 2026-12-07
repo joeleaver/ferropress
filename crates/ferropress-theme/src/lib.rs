@@ -53,7 +53,7 @@ mod budget;
 mod pool;
 pub mod sandbox;
 
-pub use sandbox::{DEFAULT_FUEL, SandboxLimits};
+pub use sandbox::{DEFAULT_FUEL, DEFAULT_MAX_OUTPUT_BYTES, SandboxLimits};
 
 /// Errors raised while rendering page chrome.
 #[derive(Debug, Error)]
@@ -95,6 +95,23 @@ impl ThemeError {
                 | Self::OutputTooLarge { .. }
                 | Self::Overloaded { .. }
         )
+    }
+
+    /// Whether the templates being rendered caused the failure: a template error, or a
+    /// sandbox budget the render itself spent (fuel, time, output size), or a panic inside
+    /// it. `false` for a refusal the host made on its own account (a full render queue, a
+    /// render pool that could not start), which another set of templates would meet too.
+    /// Theme editing's fallback engine re-renders a request with the previous revision only
+    /// for a template fault.
+    pub fn is_template_fault(&self) -> bool {
+        match self {
+            Self::Template(_)
+            | Self::OutputTooLarge { .. }
+            | Self::OutOfFuel { .. }
+            | Self::Timeout { .. }
+            | Self::WorkerPanicked { .. } => true,
+            Self::Worker(_) | Self::Overloaded { .. } => false,
+        }
     }
 }
 

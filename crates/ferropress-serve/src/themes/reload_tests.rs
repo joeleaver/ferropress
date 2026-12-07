@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::load::sample_context;
+use super::samples::sample_context;
 use super::tests::write_theme;
 use super::watch::ThemeWatcher;
 use super::*;
@@ -117,9 +117,22 @@ fn the_watcher_reloads_an_edit_without_a_restart() {
     let tmp = tempfile::tempdir().unwrap();
     write_theme(tmp.path(), "aurora", "BEFORE");
     let handle = handle_on(tmp.path(), "aurora");
-    let _watcher = ThemeWatcher::start(handle.clone(), tmp.path()).expect("watcher starts");
+    // The hook sees the reloaded theme: it records what the theme renders when it runs.
+    let (seen_tx, seen_rx) = std::sync::mpsc::channel::<String>();
+    let seen_handle = handle.clone();
+    let _watcher = ThemeWatcher::start(handle.clone(), tmp.path(), move || {
+        let _ = seen_tx.send(render_home(&seen_handle));
+    })
+    .expect("watcher starts");
 
     write_base(tmp.path(), "aurora", "AFTER");
+    let hooked = seen_rx
+        .recv_timeout(Duration::from_millis(1500))
+        .expect("the hook runs after the reload");
+    assert!(
+        hooked.contains("AFTER"),
+        "the hook runs once the edit is loaded: {hooked}"
+    );
     let deadline = Instant::now() + Duration::from_millis(1500);
     while !render_home(&handle).contains("AFTER") {
         assert!(

@@ -80,6 +80,7 @@ ferropress-auth            = { path = "crates/ferropress-auth" }
 ferropress-schema-sdl      = { path = "crates/ferropress-schema-sdl" }
 ferropress-store-embedded  = { path = "crates/ferropress-store-embedded" }
 ferropress-store-remote    = { path = "crates/ferropress-store-remote" }
+ferropress-store-conformance = { path = "crates/ferropress-store-conformance" }
 ferropress-render          = { path = "crates/ferropress-render" }
 ferropress-render-form     = { path = "crates/ferropress-render-form" }
 ferropress-theme           = { path = "crates/ferropress-theme" }
@@ -210,6 +211,8 @@ mime_guess = "2"
 # Filesystem change notification for theme hot reload (`--theme-dev`): inotify / FSEvents /
 # ReadDirectoryChangesW behind one API.
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+# Unified text diffs between theme revisions (diff_theme, and the export patch).
+similar = "3"
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie

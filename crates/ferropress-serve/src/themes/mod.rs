@@ -52,9 +52,9 @@ use crate::templates::{
 };
 
 use self::load::load_theme;
-pub(crate) use self::load::not_found_sample_context;
+pub(crate) use self::samples::not_found_sample_context;
 #[cfg(test)]
-pub(crate) use self::load::sample_context;
+pub(crate) use self::samples::sample_context;
 
 /// Load and validate the theme in `folder` exactly as [`ThemeRegistry::load_dir`] does, for the
 /// contract checker: `Err` with the reason the registry would log when it skips the theme.
@@ -98,6 +98,27 @@ struct ThemeSources {
     /// The options the theme declares (`[settings]`), which templates read as
     /// `theme_settings.<key>`.
     settings: ThemeSettings,
+    /// The tree hash of the files these sources were loaded from (section 2.1 of the
+    /// theme-editing design), so a stored live revision whose tree equals a theme's folder is
+    /// served from the folder already loaded. `None` for the built-in, which has no files.
+    tree_hash: Option<String>,
+}
+
+impl ThemeSources {
+    /// The theme's template sources as `(template name, source)`, the optional `404.html`
+    /// last when shipped.
+    fn template_sources(&self) -> Vec<(&'static str, String)> {
+        let mut out = vec![
+            (BASE_TEMPLATE, self.base.clone()),
+            (SINGLE_TEMPLATE, self.single.clone()),
+            (HOME_TEMPLATE, self.home.clone()),
+            (PAGE_WIDE_TEMPLATE, self.page_wide.clone()),
+        ];
+        if let Some(nf) = &self.not_found {
+            out.push((NOT_FOUND_TEMPLATE, nf.clone()));
+        }
+        out
+    }
 }
 
 /// The default nav location every theme has when its manifest declares no `[menus]` — a
@@ -153,6 +174,7 @@ fn builtin_sources() -> ThemeSources {
         assets: Arc::new(ThemeAssets::empty()),
         // The built-in has no options.
         settings: ThemeSettings::default(),
+        tree_hash: None,
     }
 }
 
@@ -167,6 +189,10 @@ pub struct ThemeRegistry {
     /// theme folder -> the id it registered under, for every disk theme. A reload keys "the
     /// last good version" by folder, since a broken edit may leave no readable id.
     origins: BTreeMap<PathBuf, String>,
+    /// id -> the fallback revision's sources, for a theme served from a stored live revision
+    /// that has one (theme-editing design, section 4.4; see [`live`]). Empty for a registry
+    /// straight from the themes dir.
+    fallbacks: BTreeMap<String, ThemeSources>,
 }
 
 impl ThemeRegistry {
@@ -178,6 +204,7 @@ impl ThemeRegistry {
         Self {
             themes,
             origins: BTreeMap::new(),
+            fallbacks: BTreeMap::new(),
         }
     }
 
@@ -339,30 +366,13 @@ impl ThemeRegistry {
         self.themes.contains_key(id)
     }
 
-    /// Every asset path theme `id` ships, for the contract checks.
+    /// Every asset path theme `id` ships (tests compare two registries' assets with it).
+    #[cfg(test)]
     pub(crate) fn asset_paths(&self, id: &str) -> Vec<String> {
         self.themes
             .get(id)
             .map(|s| s.assets.paths().map(str::to_owned).collect())
             .unwrap_or_default()
-    }
-
-    /// Theme `id`'s template sources as `(template name, source)`, for the contract checks'
-    /// static `asset_url` scan.
-    pub(crate) fn template_sources(&self, id: &str) -> Vec<(&'static str, String)> {
-        let Some(s) = self.themes.get(id) else {
-            return Vec::new();
-        };
-        let mut out = vec![
-            (BASE_TEMPLATE, s.base.clone()),
-            (SINGLE_TEMPLATE, s.single.clone()),
-            (HOME_TEMPLATE, s.home.clone()),
-            (PAGE_WIDE_TEMPLATE, s.page_wide.clone()),
-        ];
-        if let Some(nf) = &s.not_found {
-            out.push((NOT_FOUND_TEMPLATE, nf.clone()));
-        }
-        out
     }
 
     /// The nav locations the theme `id` declares (`(key, label)`), for the admin's assign UI.
@@ -454,9 +464,14 @@ fn register_engine_within(
 pub mod assets;
 pub mod contract;
 pub mod files;
+pub mod gate;
 mod handle;
+pub mod live;
 mod load;
+pub mod recheck;
+mod samples;
 pub mod settings;
+pub mod stored;
 pub mod watch;
 
 pub use self::handle::ThemeHandle;
