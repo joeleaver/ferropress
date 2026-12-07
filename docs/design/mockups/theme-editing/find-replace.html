@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · find and replace (mockup)</title>
+<!--
+  Find and replace in the code editor (theme-editing-surface.md 6.3, P2). The widget belongs to
+  rinch-ce's editor, not to the admin: the admin only colours it, through the editor's --rce-*
+  custom properties, so what is mocked here is its layout and the admin's colours for it.
+
+  It floats at the top right of the editor, over the text, the way it does in VS Code:
+  - Find row: a chevron that shows the replace row; the query, with its three toggles inside the
+    field (match case "Aa", whole word "ab", regular expression ".*"); the count ("3 of 12",
+    "No results", or why a regex is invalid); previous, next and close.
+  - Replace row: the replacement, then Replace (this match, then the next) and All (every match,
+    one undo step). Hidden in a read-only editor.
+  Every match visible is tinted; the selected one is tinted harder and outlined.
+  Keys: Ctrl/Cmd+F opens it (seeded from the selection), Ctrl+H or Ctrl/Cmd+Alt+F opens it with
+  replace, Enter / Shift+Enter and F3 / Shift+F3 step through matches, Escape closes it and puts
+  the caret back in the text. Alt+C, Alt+W and Alt+R flip the toggles.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+<style>
+  /* Only this page's pieces; the code pane itself is theme-editing.css's `.code`. */
+  .fr-stage { max-width: 62rem; margin: 2rem auto; padding: 0 1rem; display: grid; gap: 1.5rem; }
+  .fr-pane { position: relative; display: flex; height: 15rem; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+  .fr-caption { font: 500 .78rem/1.4 var(--ff-ui); color: var(--steel); margin: 0 0 .4rem; }
+
+  .m { background: var(--find-match); border-radius: 2px; }
+  .m--cur { background: var(--find-current); outline: 1px solid var(--minium); }
+
+  :root { --find-match: rgba(212,168,78,.35); --find-current: rgba(212,168,78,.7); }
+  :root[data-theme="dark"] { --find-match: rgba(212,168,78,.25); --find-current: rgba(212,168,78,.5); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --find-match: rgba(212,168,78,.25); --find-current: rgba(212,168,78,.5); } }
+
+  .fw { position: absolute; top: 0; right: 1.2rem; z-index: 5; display: grid; grid-template-columns: auto 1fr; gap: 4px 4px;
+        padding: 5px 6px 5px 2px; background: var(--paper-raise); color: var(--ink-2); border: 1px solid var(--rule-strong); border-top: 0;
+        border-radius: 0 0 var(--radius) var(--radius); box-shadow: var(--shadow); font: 400 13px/1 var(--ff-ui); }
+  .fw__chev { grid-row: span 2; align-self: stretch; width: 16px; border: 0; background: none; color: var(--steel); cursor: pointer; font-size: 11px; border-radius: 2px; }
+  .fw__chev:hover { background: var(--paper-sink); }
+  .fw__row { display: flex; align-items: center; gap: 3px; }
+  .fw__field { display: flex; align-items: center; width: 15.5rem; height: 24px; padding: 0 2px 0 6px; background: var(--code-bg); border: 1px solid var(--rule-strong); border-radius: 2px; }
+  .fw__field:focus-within { border-color: var(--blue); }
+  .fw__field--bad { border-color: var(--minium); }
+  .fw__field input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13px/1 var(--ff-mono); }
+  .fw__toggle { width: 22px; height: 18px; border: 1px solid transparent; border-radius: 2px; background: none; color: var(--steel); font: 600 11px/1 var(--ff-mono); cursor: pointer; }
+  .fw__toggle:hover { background: var(--paper-sink); }
+  .fw__toggle[aria-pressed="true"] { background: var(--blue-wash); border-color: var(--blue); color: var(--ink); }
+  .fw__toggle--word { text-decoration: underline; text-underline-offset: 2px; }
+  .fw__count { min-width: 5.6rem; padding: 0 4px; color: var(--steel); font-size: 12px; white-space: nowrap; }
+  .fw__count--bad { color: var(--minium); }
+  .fw__btn { height: 22px; min-width: 22px; padding: 0 5px; border: 0; border-radius: 2px; background: none; color: var(--ink-2); font: 400 13px/1 var(--ff-ui); cursor: pointer; }
+  .fw__btn:hover { background: var(--paper-sink); }
+  .fw__btn:disabled { color: var(--steel-2); cursor: default; background: none; }
+</style>
+</head>
+<body data-states="find:Find,replace:Find and replace,none:No results,bad:Invalid regex,ro:Read-only">
+
+<main class="fr-stage">
+  <section>
+    <p class="fr-caption">assets/site.css · searching for <code>card</code></p>
+    <div class="fr-pane">
+      <div class="code" role="textbox" aria-multiline="true" aria-label="assets/site.css">
+        <div class="code__ln"><b>1</b><span><span class="c">/* Post cards on the front page and archives. */</span></span></div>
+        <div class="code__ln"><b>2</b><span><span class="t">.<span class="m">card</span></span> <span class="pu">{</span></span></div>
+        <div class="code__ln"><b>3</b><span>  <span class="at">display</span><span class="pu">:</span> grid<span class="pu">;</span></span></div>
+        <div class="code__ln"><b>4</b><span>  <span class="at">gap</span><span class="pu">:</span> <span class="s">var(--space-3)</span><span class="pu">;</span></span></div>
+        <div class="code__ln"><b>5</b><span><span class="pu">}</span></span></div>
+        <div class="code__ln code__ln--cur"><b>6</b><span><span class="t">.<span class="m m--cur">card</span>--featured</span> <span class="pu">{</span></span></div>
+        <div class="code__ln"><b>7</b><span>  <span class="at">grid-column</span><span class="pu">:</span> span 2<span class="pu">;</span></span></div>
+        <div class="code__ln"><b>8</b><span><span class="pu">}</span></span></div>
+        <div class="code__ln"><b>9</b><span><span class="t">.<span class="m">card</span>__media img</span> <span class="pu">{</span> <span class="at">aspect-ratio</span><span class="pu">:</span> 3 / 2<span class="pu">;</span> <span class="pu">}</span></span></div>
+      </div>
+
+      <div class="fw" role="dialog" aria-label="Find and replace">
+        <button class="fw__chev" title="Toggle replace" aria-expanded="false" data-state="find none bad">&#9656;</button>
+        <button class="fw__chev" title="Toggle replace" aria-expanded="true" data-state="replace">&#9662;</button>
+        <div class="fw__row">
+          <label class="fw__field" data-state="find replace none ro"><input value="card" aria-label="Find" placeholder="Find">
+            <button class="fw__toggle" aria-pressed="false" title="Match case (Alt+C)">Aa</button>
+            <button class="fw__toggle fw__toggle--word" aria-pressed="false" title="Match whole word (Alt+W)">ab</button>
+            <button class="fw__toggle" aria-pressed="false" title="Use regular expression (Alt+R)">.*</button></label>
+          <label class="fw__field fw__field--bad" data-state="bad"><input value="card(--" aria-label="Find" placeholder="Find">
+            <button class="fw__toggle" aria-pressed="false" title="Match case (Alt+C)">Aa</button>
+            <button class="fw__toggle fw__toggle--word" aria-pressed="false" title="Match whole word (Alt+W)">ab</button>
+            <button class="fw__toggle" aria-pressed="true" title="Use regular expression (Alt+R)">.*</button></label>
+          <span class="fw__count" data-state="find replace ro">2 of 3</span>
+          <span class="fw__count fw__count--bad" data-state="none">No results</span>
+          <span class="fw__count fw__count--bad" data-state="bad" title="unclosed group">Invalid regex</span>
+          <button class="fw__btn" title="Previous match (Shift+Enter)" aria-label="Previous match">&#8593;</button>
+          <button class="fw__btn" title="Next match (Enter)" aria-label="Next match">&#8595;</button>
+          <button class="fw__btn" title="Close (Escape)" aria-label="Close">&#215;</button>
+        </div>
+        <div class="fw__row" data-state="replace">
+          <label class="fw__field"><input value="tile" aria-label="Replace" placeholder="Replace"></label>
+          <button class="fw__btn" title="Replace (Enter)">Replace</button>
+          <button class="fw__btn" title="Replace all (Ctrl+Alt+Enter)">All</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="mockup.js"></script>
+</body>
+</html>

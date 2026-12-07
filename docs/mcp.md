@@ -164,7 +164,14 @@ and `revert_theme` publishes an earlier revision again as a new one. When a depl
 for a theme the site has edited, `rebase_theme` merges them into the draft and lists the
 conflicts; `get_theme_conflicts` answers each conflicted file's three versions (the base both
 sides started from, ours and theirs) to merge by hand, and `resolve_theme_conflicts` keeps `ours`
-or takes `theirs` for each (writing the file also resolves it). `export_theme_changes` answers the live edits as a git-style patch, with the
+or takes `theirs` for each (writing the file also resolves it). A deploy can also bring back files the site has already seen, as a git
+revert does: then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`
+with no `pending_rebase`. In that state `rebase_theme` with no target rebases the draft onto
+those files, the same as passing `onto_disk_base` with `base.this_server_base`. In every other
+state, a deploy waiting for its rebase included, it rebases onto the live revision and the
+waiting deploy; `onto_live: true` asks for that whatever the state. Its answer's
+`onto_disk_base` says which it did (`null` for the live revision), and the files go live only
+when the draft is published. `export_theme_changes` answers the live edits as a git-style patch, with the
 changed files and the base hash it applies to, so they can be committed to the theme's own repo;
 the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
 

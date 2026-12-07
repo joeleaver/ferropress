@@ -162,6 +162,14 @@ fn resolutions_name_the_side_in_lowercase() {
         serde_json::to_value(RebaseDraft::default()).unwrap(),
         serde_json::json!({})
     );
+    let live = RebaseDraft {
+        onto_live: true,
+        ..RebaseDraft::default()
+    };
+    assert_eq!(
+        serde_json::to_value(live).unwrap(),
+        serde_json::json!({"onto_live": true})
+    );
 }
 
 #[test]

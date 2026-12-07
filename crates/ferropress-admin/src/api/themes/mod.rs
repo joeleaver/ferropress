@@ -572,6 +572,10 @@ pub struct RevertTo {
 pub struct RebaseDraft {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub onto_disk_base: Option<String>,
+    /// Rebase onto the live revision (and a waiting deploy's files), whatever this
+    /// server's files are: with neither field the server picks from the theme's state.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub onto_live: bool,
 }
 
 /// `POST …/draft/resolve`.

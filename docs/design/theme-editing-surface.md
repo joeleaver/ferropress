@@ -98,8 +98,8 @@ as issues and PRs. What it offers, read at `4547462`:
   TOML, YAML and Markdown. A theme needs `lang-html` (templates), `lang-css`, `lang-javascript`
   (`js`, `mjs`), `lang-json` (`json`, `map`) and `lang-toml` (`theme.toml`). There is no Jinja or
   MiniJinja grammar, so `{{ … }}` and `{% … %}` show as plain HTML text, and no XML grammar for
-  SVG. (Since then, rinch-ce#14 has added `lang-jinja`, which the admin uses for templates: see
-  the table below.)
+  SVG. (Since then, rinch-ce#14 has added `lang-jinja`, which the admin uses for templates, and
+  rinch-ce#34 `lang-xml`, for SVG: see the table below.)
 - **wasm:** it already runs in the browser on rinch-web (`examples/code-editor-web`). Grammars are
   C, so the admin's wasm build needs a clang with the `wasm32` target, locally and in CI, and must
   copy rinch-ce's `[patch.crates-io]` block for the forked grammars (HTML, JavaScript, JSON and
@@ -127,8 +127,8 @@ as issues and PRs. What it offers, read at `4547462`:
 | Colours themeable by the embedder | The editor matches the admin's theme, light and dark | done, joeleaver/rinch-ce#3 | P1 |
 | Jinja (MiniJinja) highlighting inside HTML (the Jinja grammar, its text between tags parsed as one HTML document) | Templates, the files edited most | done, joeleaver/rinch-ce#14 | P1 |
 | Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | done, joeleaver/rinch-ce#15 (`EditorHandle::set_document`) | P1 |
-| Find and replace | Editing larger stylesheets and templates | to file | P2 |
-| An XML grammar | SVG assets | to file | P2 |
+| Find and replace | Editing larger stylesheets and templates | done, joeleaver/rinch-ce#35 (Monaco's find widget: match case, whole word, regex, replace all as one undo step) | P2 |
+| An XML grammar | SVG assets | done, joeleaver/rinch-ce#34 (`lang-xml`; the admin opens `.svg` and `.xml` with it) | P2 |
 
 P1 depends on the P0 and P1 rows landing upstream. The admin keeps each file's text in its own
 state and remounts the editor per file only if the upstream answer to "replacing the document"
@@ -158,7 +158,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `GET /admin/api/themes/{id}/revisions/{n}` | One revision: its record, its file list, the audit rows tied to it | `get_theme_revision` |
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when its file base is not the newest (section 11.4) | `revert_theme` |
-| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base`, onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
+| `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base` (or with none when this server's files are an older base and no deploy waits: see the P2 note below; `onto_live` forces the live revision), onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
 | `GET /admin/api/themes/{id}/export?format=patch&from=` | The changes of `from` (default `live`) against its base, downloaded as a patch | `export_theme_changes` |
 | `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
@@ -189,6 +189,20 @@ The export route answers the patch itself (`text/x-diff`, as an attachment named
 (`service::export`) and adds the changed files. A draft that still holds conflicts is refused on
 publish as `invalid_input` (400), not `conflict`: the draft is current, its content is what is
 wrong.
+
+As built (P2, found by the first production consumer): a rebase with no target picks it from
+the theme's state. When this server's files are an older recorded base and no deploy is
+waiting (`this_server: "older"`, lineage not `conflict`: a deploy brought back files the site
+had already seen, as a git revert does, so nothing went live), it rebases onto those files
+exactly as if their hash had been passed (section 3.4, step 5); before this, it rebased onto
+the live revision, merged nothing and answered success. In every other state the default is
+the live revision and a waiting deploy, as the table says. While a deploy waits its files are
+newer than this server's, which may be an old image in a rolling deploy, so they win. A new
+`onto_live: true` asks for the live revision whatever the state (refused with
+`onto_disk_base`); the admin's "Update the draft" and the conflicts screen's "Bring into the
+draft" send it, and its "Bring in" on the theme list sends the hash, so no admin button depends
+on the default. `service::rebase` decides, so the route and `rebase_theme` agree, and the
+answer adds `onto_disk_base`: the hash it rebased onto, or `null` for the live revision.
 
 As built (P2): `GET /admin/theme-preview/{id}` answers HTML (the page, or a refusal page with
 the same status the API would use: 401, 403, 400 for a bad `path` or `rev`, 404 for an unknown
@@ -233,7 +247,7 @@ forked_from}`.
 | `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
-| `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path]}` |
+| `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5; `onto_live?`; with neither, this server's files when they are an older base and no deploy waits, else the live revision: see 7.1's P2 note) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path], onto_disk_base: hash or null}` |
 | `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
 | `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null) |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |

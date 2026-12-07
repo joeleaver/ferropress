@@ -27,6 +27,7 @@ mod preview;
 mod redirects;
 mod terms;
 mod themes;
+mod themes_redeploy;
 mod themes_refusals;
 mod transport;
 mod updates;

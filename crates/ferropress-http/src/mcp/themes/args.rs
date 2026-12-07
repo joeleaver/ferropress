@@ -263,4 +263,8 @@ pub(super) struct Rebase {
     /// Those files become the newest base only when the draft is published.
     #[serde(default)]
     pub onto_disk_base: Option<String>,
+    /// true: rebase onto the live revision (and a waiting deploy's files) whatever this
+    /// server's files are. Not with `onto_disk_base`.
+    #[serde(default)]
+    pub onto_live: bool,
 }
