@@ -463,6 +463,11 @@ pub struct RebaseDraft {
     /// onto them (section 3.4, step 5) instead of the live revision.
     #[serde(default)]
     pub onto_disk_base: Option<String>,
+    /// Rebase onto the live revision (and a waiting deploy's files), whatever this
+    /// instance's files are. Without either field the service picks the target from the
+    /// theme's state; giving both is refused.
+    #[serde(default)]
+    pub onto_live: bool,
 }
 
 /// Conflict resolutions for the draft.

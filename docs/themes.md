@@ -449,7 +449,8 @@ its first base. Each boot after that checks every folder against what the site h
   Over MCP or the admin API, a rebase with no target on a server whose files are older does
   the same: `rebase_theme` (or `POST /admin/api/themes/{id}/rebase` with no body) puts those
   files into the draft, and says so in its answer's `onto_disk_base`. On a server with the
-  newest files it rebases onto the live revision instead.
+  newest files, or while a newer deploy waits for a person, it rebases onto the live revision
+  and the waiting deploy instead, as `onto_live: true` always does.
 
 If your deploys can boot out of order, pass the build time of the theme files with
 `--themes-built-at` (or `FERROPRESS_THEMES_BUILT_AT`), in RFC 3339 (`2026-12-04T15:00:00Z`).

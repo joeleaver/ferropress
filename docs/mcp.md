@@ -162,13 +162,15 @@ page, message}`), and the live theme keeps serving. `list_theme_revisions`, `get
 and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number),
 and `revert_theme` publishes an earlier revision again as a new one. When a deploy brings new files
 for a theme the site has edited, `rebase_theme` merges them into the draft and lists the
-conflicts. A deploy can also bring back files the site has already seen, as a git revert does:
-then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`. `rebase_theme`
-with no `onto_disk_base` then rebases the draft onto those files, the same as passing
-`base.this_server_base`; in every other state it rebases onto the live revision. Its answer's
+conflicts; `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each (writing the file
+also resolves it). A deploy can also bring back files the site has already seen, as a git
+revert does: then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`
+with no `pending_rebase`. In that state `rebase_theme` with no target rebases the draft onto
+those files, the same as passing `onto_disk_base` with `base.this_server_base`. In every other
+state, a deploy waiting for its rebase included, it rebases onto the live revision and the
+waiting deploy; `onto_live: true` asks for that whatever the state. Its answer's
 `onto_disk_base` says which it did (`null` for the live revision), and the files go live only
-when the draft is published; `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each (writing the file
-also resolves it). `export_theme_changes` answers the live edits as a git-style patch, with the
+when the draft is published. `export_theme_changes` answers the live edits as a git-style patch, with the
 changed files and the base hash it applies to, so they can be committed to the theme's own repo;
 the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
 

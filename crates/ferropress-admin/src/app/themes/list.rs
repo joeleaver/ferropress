@@ -119,6 +119,7 @@ impl ListState {
         spawn_local(async move {
             let body = RebaseDraft {
                 onto_disk_base: Some(onto),
+                onto_live: false,
             };
             let result = themes_api::rebase(&id, &body).await;
             if !self.ctx.current(generation) {

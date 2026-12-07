@@ -60,3 +60,21 @@ async fn rebase_theme_with_no_target_on_the_newest_files_stays_on_the_live_revis
     assert_eq!(rebased["onto_disk_base"], json!(null), "{rebased}");
     assert_eq!(rebased["merged"], json!([]), "{rebased}");
 }
+
+#[tokio::test]
+async fn rebase_theme_onto_live_after_a_reverted_deploy_stays_on_the_live_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let admin = token_for(&site.store, "ada", "administrator").await;
+    revert_deploy(&site).await;
+
+    let rebased = ok(
+        &site.state,
+        &admin,
+        "rebase_theme",
+        json!({"theme": THEME, "onto_live": true}),
+    )
+    .await;
+    assert_eq!(rebased["onto_disk_base"], json!(null), "{rebased}");
+    assert_eq!(rebased["merged"], json!([]), "{rebased}");
+}
