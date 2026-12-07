@@ -115,8 +115,9 @@ impl StoredThemes {
         Ok(tree.changes_from(&base))
     }
 
-    /// The tree of one side of a diff.
-    pub(super) async fn tree_of(&self, theme_id: &str, side: Side) -> Result<Tree> {
+    /// The tree of one side of a diff: a tree as of live, the draft or a revision, or the
+    /// file base one of them sits on.
+    pub async fn tree_of(&self, theme_id: &str, side: Side) -> Result<Tree> {
         match side {
             Side::Tree(at) => self.tree_at(theme_id, at).await,
             Side::BaseOf(at) => {

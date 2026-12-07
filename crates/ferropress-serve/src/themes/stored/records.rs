@@ -221,6 +221,12 @@ impl Draft {
         }
     }
 
+    /// The conflicts the draft still holds, each with its base, ours and theirs, in the
+    /// order the rebase recorded them. A malformed record is a store fault.
+    pub fn conflict_list(&self) -> super::error::Result<Vec<super::merge::FileConflict>> {
+        super::merge::conflicts_from_json(self.conflicts.as_ref())
+    }
+
     /// The file base a revision published from this draft sits on.
     pub fn publish_base(&self) -> &str {
         if self.chosen_base.is_empty() {

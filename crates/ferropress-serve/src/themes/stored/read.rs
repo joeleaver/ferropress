@@ -6,6 +6,7 @@ use ferropress_core::value::Object;
 
 use super::StoredThemes;
 use super::blobs::{load_tree, read_entry};
+use super::diff::Side;
 use super::error::{Result, StoredThemeError};
 use super::records::{
     DRAFT_TYPE, Draft, REVISION_TYPE, Revision, STATE_TYPE, Source, ThemeState, revision_key, s,
@@ -160,9 +161,20 @@ impl StoredThemes {
 
     /// One file of the theme as of `at`.
     pub async fn read_file(&self, theme_id: &str, at: At, path: &str) -> Result<FileAt> {
-        let tree = self.tree_at(theme_id, at).await?;
+        self.read_file_on(theme_id, Side::Tree(at), path).await
+    }
+
+    /// Every file of the theme as of `at`, as the loader's file map.
+    pub async fn files_at(&self, theme_id: &str, at: At) -> Result<ThemeFiles> {
+        self.files_on(theme_id, Side::Tree(at)).await
+    }
+
+    /// One file of the theme on `side`: [`read_file`](Self::read_file), or the file as the
+    /// base a tree sits on has it (the admin's "view the files' version").
+    pub async fn read_file_on(&self, theme_id: &str, side: Side, path: &str) -> Result<FileAt> {
+        let tree = self.tree_of(theme_id, side).await?;
         let entry = tree.get(path).ok_or_else(|| {
-            StoredThemeError::NotFound(format!("{path} is not in theme {theme_id} as of {at:?}"))
+            StoredThemeError::NotFound(format!("{path} is not in theme {theme_id} as of {side:?}"))
         })?;
         Ok(FileAt {
             path: path.to_owned(),
@@ -172,9 +184,10 @@ impl StoredThemes {
         })
     }
 
-    /// Every file of the theme as of `at`, as the loader's file map.
-    pub async fn files_at(&self, theme_id: &str, at: At) -> Result<ThemeFiles> {
-        let tree = self.tree_at(theme_id, at).await?;
+    /// Every file of the theme on `side`, as the loader's file map: what the validation gate
+    /// takes for a tree or a base.
+    pub async fn files_on(&self, theme_id: &str, side: Side) -> Result<ThemeFiles> {
+        let tree = self.tree_of(theme_id, side).await?;
         load_tree(self.blobs.as_ref(), &tree).await
     }
 
