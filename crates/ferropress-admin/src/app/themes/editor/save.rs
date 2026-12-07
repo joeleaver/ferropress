@@ -456,6 +456,7 @@ impl EditorState {
                 &id,
                 &RebaseDraft {
                     onto_disk_base: None,
+                    onto_live: true,
                 },
             )
             .await;

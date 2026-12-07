@@ -23,7 +23,11 @@ impl ConflictsState {
         let id = self.id();
         let generation = self.ctx.now();
         spawn_local(async move {
-            let result = api::rebase(&id, &RebaseDraft::default()).await;
+            let body = RebaseDraft {
+                onto_live: true,
+                ..RebaseDraft::default()
+            };
+            let result = api::rebase(&id, &body).await;
             if !self.ctx.current(generation) {
                 return;
             }
