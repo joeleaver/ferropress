@@ -237,6 +237,25 @@ On Debian bookworm, install them with
 The binary is not static musl, because a static musl binary can't link the
 system OpenSSL.
 
+## Upgrading is roll-forward only
+
+Back up the store before you upgrade if you might need to go back. Once a newer release has
+opened a store, an older release refuses to open it: the newer release records the types and
+fields it adds in the store's schema, and the older one, which doesn't know them, stops at boot
+with `schema would drop catalog entries`. Going back to an older binary therefore means going
+back to the store as it was before the upgrade.
+
+- **Embedded store:** stop the server and copy its data dir (`--data-dir` /
+  `FERROPRESS_DATA_DIR`) and blob dir (`--blob-dir` / `FERROPRESS_BLOB_DIR`) before starting the
+  new release. To roll back, stop the server, put both copies back, and start the old binary.
+  Anything written since the upgrade is lost.
+- **Remote store:** back up through the rhypedb-server that holds it before the upgrade, and
+  restore that backup to roll back.
+
+Don't work around the refusal: the error mentions an option that retires the unknown entries,
+which is one-way and takes the newer release's types and fields out of the schema for good.
+Ferropress doesn't expose it.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout

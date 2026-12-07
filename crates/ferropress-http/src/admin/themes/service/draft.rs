@@ -5,7 +5,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
 use ferropress_serve::themes::gate::{self, Issue, Severity};
-use ferropress_serve::themes::stored::{At, Draft, FileChange, RebaseTarget, Resolution};
+use ferropress_serve::themes::stored::{
+    At, Draft, FileChange, LineageStatus, LocalFiles, LocalThemes, RebaseTarget, Resolution,
+    StoredThemes,
+};
 
 use super::super::wire::{
     DraftVersion, DraftWritten, Empty, QuickCheck, RebaseDraft, RebaseDto, ResetFiles,
@@ -125,10 +128,17 @@ pub async fn reset_files(
     })
 }
 
-/// Bring the draft up to date (`rebase_theme`), starting one if there is none: onto the live
-/// revision and a pending deploy's files; or, with `onto_disk_base`, onto this instance's
-/// own files, which become the newest base only when the draft is published (section 3.4,
-/// step 5). Refused with 409 if this instance's files are not the base the caller saw.
+/// Bring the draft up to date (`rebase_theme`), starting one if there is none.
+///
+/// With `onto_disk_base`, onto this instance's own files, which become the newest base only
+/// when the draft is published (section 3.4, step 5); refused with 409 if this instance's
+/// files are not the base the caller saw. With `onto_live`, onto the live revision and a
+/// waiting deploy's files. With neither, the target follows the theme's state: when this
+/// instance's files are an older recorded base and no deploy is waiting (the "older
+/// version" hold, `base.this_server` "older": a deploy brought back files the site had
+/// already seen, as a git revert does, and nothing went live), onto those files, exactly as
+/// if their base had been passed; otherwise onto the live revision and a waiting deploy's
+/// files. The answer's `onto_disk_base` says which.
 pub async fn rebase(
     state: &AppState,
     who: &AuthedUser,
@@ -137,14 +147,26 @@ pub async fn rebase(
 ) -> Result<RebaseDto, AdminError> {
     let editor = editor(who)?;
     let local = state.local_themes.current();
-    let target = match &request.onto_disk_base {
+    let stored = stored(state);
+    let disk_base = match (&request.onto_disk_base, request.onto_live) {
+        (Some(_), true) => {
+            return Err(AdminError::BadRequest(
+                "give onto_disk_base or onto_live, not both".to_owned(),
+            )
+            .on_field("onto_live"));
+        }
+        (Some(seen_base), false) => Some(seen_base.clone()),
+        (None, true) => None,
+        (None, false) => older_disk_base(&stored, theme_id, &local).await?,
+    };
+    let target = match &disk_base {
         Some(seen_base) => RebaseTarget::Files {
             seen_base,
             local: &local,
         },
         None => RebaseTarget::Live,
     };
-    let rebased = stored(state)
+    let rebased = stored
         .rebase_draft(&editor, theme_id, target)
         .await
         .refused()?;
@@ -153,6 +175,28 @@ pub async fn rebase(
         merged: rebased.merged,
         conflicts: rebased.conflicts.iter().map(conflict_dto).collect(),
         older_versions: rebased.older_versions,
+        onto_disk_base: disk_base,
+    })
+}
+
+/// The base hash of this instance's files for `theme_id` in the "older version" hold: they
+/// are an older recorded base than the theme's newest, and no deploy is waiting for its
+/// rebase (section 3.4, step 5). `None` in every other state. While a deploy waits, its
+/// files are newer than anything this instance has (it may be an old image in a rolling
+/// deploy), so the default stays the live revision and the waiting deploy. A theme with no
+/// stored lineage is `None` too; the rebase then refuses it.
+async fn older_disk_base(
+    stored: &StoredThemes,
+    theme_id: &str,
+    local: &LocalThemes,
+) -> Result<Option<String>, AdminError> {
+    let Some(status) = stored.status(theme_id, local).await.refused()? else {
+        return Ok(None);
+    };
+    Ok(match (status.lineage, status.local) {
+        (Some(LineageStatus::Conflict), _) => None,
+        (_, Some(LocalFiles::Older { base_hash })) => Some(base_hash),
+        _ => None,
     })
 }
 

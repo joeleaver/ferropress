@@ -235,8 +235,9 @@ pub async fn revert(
     Ok(Json(service::revert(&state, &who, &id, &body).await?))
 }
 
-/// `POST /admin/api/themes/{id}/rebase`: the body (`{"onto_disk_base": "<hash>"}`) is
-/// optional; none, or an empty one, rebases onto the live revision.
+/// `POST /admin/api/themes/{id}/rebase`: the body (`{"onto_disk_base": "<hash>"}` or
+/// `{"onto_live": true}`) is optional; with none, or an empty one, the service picks the
+/// target from the theme's state ([`service::rebase`]).
 pub async fn rebase(
     State(state): State<AppState>,
     who: AuthedUser,
