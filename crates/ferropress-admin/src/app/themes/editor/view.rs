@@ -7,6 +7,7 @@ use rinch_code_editor::{CodeEditor, EditorDocument};
 
 use super::super::super::Load;
 use super::super::diff_view::size_text;
+use super::super::fit;
 use super::super::route::ThemeRoute;
 use super::super::shared::{error_box, skeleton_rows, theme_masthead};
 use super::super::timeline;
@@ -52,7 +53,7 @@ pub(in super::super) fn editor_view(state: EditorState) -> NodeHandle {
                 Load::Error => div { class: "wrap",
                     {error_box(__scope, "The theme didn\u{2019}t open.", error, Callback::new(move || state.open(state.id())))}
                 },
-                Load::Ready => div { class: "ed",
+                Load::Ready => div { class: "ed", style: {move || fit::fill_below("height", state.top.get())},
                     {editor_bar(__scope, state)}
                     {file_tree(__scope, state)}
                     section { class: "ed__main", aria-label: "Editor",
@@ -110,7 +111,6 @@ fn editor_bar(state: EditorState) -> NodeHandle {
         problems,
         validated_ok,
         busy,
-        dialog,
         ctx,
         ..
     } = state;
@@ -168,7 +168,7 @@ fn editor_bar(state: EditorState) -> NodeHandle {
             if has_draft() {
                 button { class: "btn btn--quiet btn--sm", r#type: "button",
                     disabled: {move || busy.get()},
-                    onclick: move || dialog.set(Dialog::Discard),
+                    onclick: move || state.open_dialog(Dialog::Discard),
                     "Discard draft\u{2026}"
                 }
             }
@@ -225,7 +225,7 @@ fn file_tree(state: EditorState) -> NodeHandle {
                         button { class: "btn btn--quiet btn--sm", r#type: "button", title: "New file",
                             onclick: move || {
                                 state.action_error.set(String::new());
-                                state.dialog.set(Dialog::NewFile);
+                                state.open_dialog(Dialog::NewFile);
                             },
                             "+ File"
                         }

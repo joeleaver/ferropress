@@ -137,6 +137,9 @@ web-sys = { version = "0.3", features = [
     "MediaQueryListEvent",
     "HashChangeEvent",
     "History",
+    # The theme editor fills the window below the admin header: it measures
+    # where it starts (getBoundingClientRect) when shown and on resize.
+    "DomRect",
 ] }
 
 # HTTP (fetch) + JSON + a small timer for the save toast.

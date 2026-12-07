@@ -18,7 +18,7 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
 .te .fileline .delta{margin-left:auto;font-size:.76rem}
 .te .delta .add{color:var(--green)}
 .te .delta .del{color:var(--minium-deep)}
-.te .ed{display:grid;grid-template-columns:16rem minmax(0, 1fr);grid-template-rows:auto 1fr;min-height:calc(100vh - 140px)}
+.te .ed{display:grid;grid-template-columns:16rem minmax(0, 1fr);grid-template-rows:auto 1fr;min-height:30rem}
 .te .ed__bar{grid-column:1 / -1;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.55rem 1rem;background:var(--paper-raise);border-bottom:1px solid var(--rule)}
 .te .ed__status{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.88rem;color:var(--steel)}
 .te .ed__status b{color:var(--ink);font-weight:600}
@@ -180,7 +180,7 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
 /// mockup's links, and the code area around rinch-ce's `CodeEditor` (which fills
 /// its container and takes its chrome colours from the `--rce-*` properties).
 pub(super) const THEMES_PORT_CSS: &str = r#"
-.te{background:var(--paper);color:var(--ink-2);font-family:var(--ff-ui);font-size:15px;line-height:1.5;min-height:calc(100vh - 48px)}
+.te{display:flow-root;background:var(--paper);color:var(--ink-2);font-family:var(--ff-ui);font-size:15px;line-height:1.5}
 .te code,.te kbd{font-family:var(--ff-mono);font-size:.86em}
 .te :focus-visible{outline:2px solid var(--minium);outline-offset:2px}
 .te .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -203,7 +203,6 @@ pub(super) const THEMES_PORT_CSS: &str = r#"
 .te button.problem{width:100%;background:none;border:0;border-bottom:1px solid var(--rule);text-align:left;cursor:pointer;font:inherit;font-size:.86rem}
 .te .fileline button.linkbtn{font-family:var(--ff-mono);font-weight:400;color:var(--ink-2);text-decoration:none}
 .te .fileline button.linkbtn:hover{text-decoration:underline;color:var(--minium-deep)}
-.te .ed{min-height:calc(100vh - 100px)}
 .te .code{padding:0;overflow:hidden;position:relative;min-height:24rem;--rce-background:var(--code-bg);--rce-gutter-background:var(--code-gutter);--rce-line-number:var(--code-ln);--rce-current-line:var(--code-line);--rce-selection:var(--code-sel);--rce-caret:var(--minium)}
 .te .code__fill{position:absolute;inset:0}
 .te .code__over{position:absolute;inset:0;z-index:2;background:var(--code-bg);overflow:auto}

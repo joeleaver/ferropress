@@ -177,7 +177,7 @@ impl EditorState {
             if !self.flush().await || !self.ctx.current(generation) {
                 return;
             }
-            self.dialog.set(Dialog::Publish);
+            self.open_dialog(Dialog::Publish);
             match api::diff(&id, At::Live, At::Draft).await {
                 Ok(diff) if self.ctx.current(generation) => self.publish_diff.set(diff.files),
                 Ok(_) => {}

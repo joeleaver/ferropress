@@ -21,6 +21,7 @@ mod diff_view;
 mod editor;
 mod export;
 mod files;
+mod fit;
 mod history;
 mod list;
 mod list_model;
@@ -56,6 +57,8 @@ pub(super) struct ThemesScreen {
     modified: ModifiedState,
     conflicts: ConflictsState,
     export: ExportState,
+    /// Where the section starts on the page, so it can fill the window below.
+    top: Signal<f64>,
 }
 
 impl ThemesScreen {
@@ -85,6 +88,7 @@ impl ThemesScreen {
             modified: ModifiedState::new(ctx),
             conflicts: ConflictsState::new(ctx, editor),
             export: ExportState::new(ctx),
+            top: fit::follow_top(fit::SECTION),
         }
     }
 
@@ -101,6 +105,7 @@ impl ThemesScreen {
         if ctx.view.get() != View::Themes {
             ctx.view.set(View::Themes);
         }
+        fit::measure_soon(fit::SECTION, self.top);
         if !ctx.allowed() {
             return;
         }
@@ -164,7 +169,12 @@ pub(super) fn themes_view(screen: ThemesScreen) -> NodeHandle {
     let ctx = screen.ctx;
     let routes = Memo::new(move || vec![ctx.route.get()]);
     rsx! {
-        div { class: "te",
+        // A press that misses the code editor takes the keyboard from it, so a
+        // field clicked into gets what is typed (rinch-ce's documented remedy:
+        // the nearest handler wins, so this fires only for presses that missed
+        // every editor).
+        div { class: "te", onmousedown: rinch_code_editor::blur_all,
+            style: {move || fit::fill_below("min-height", screen.top.get())},
             if !ctx.allowed() {
                 div { class: "notallowed",
                     div { class: "errorbox", role: "alert",

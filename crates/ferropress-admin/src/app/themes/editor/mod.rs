@@ -22,6 +22,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::Load;
 use super::files::language_for;
+use super::fit;
 use super::shared::Ctx;
 use super::tabs::Tabs;
 use crate::api::themes::{self as api, At, FileEntry, Issue, ThemeSummary};
@@ -96,6 +97,8 @@ pub(super) struct EditorState {
     /// Open the publish dialog once the draft has loaded (the conflicts
     /// screen hands its publish over to this one).
     publish_next: Signal<bool>,
+    /// Where the editor starts on the page, so it can fill the window below.
+    top: Signal<f64>,
     ctx: Ctx,
 }
 
@@ -128,6 +131,7 @@ impl EditorState {
             busy: Signal::new(false),
             action_error: Signal::new(String::new()),
             published: Signal::new(None),
+            top: fit::follow_top(fit::EDITOR),
             new_path: Signal::new(String::new()),
             publish_next: Signal::new(false),
             ctx,
@@ -193,6 +197,14 @@ impl EditorState {
             .with(|s| s.as_ref().is_some_and(|s| s.kind == "built_in"))
     }
 
+    /// Open a dialog. Its fields need the keyboard, and the code editor keeps
+    /// every key until it is told to let go (rinch has no focus model to tell
+    /// it), so it is let go first.
+    fn open_dialog(self, dialog: Dialog) {
+        rinch_code_editor::blur_all();
+        self.dialog.set(dialog);
+    }
+
     /// Re-read the theme's summary, its files and every open tab's text.
     /// `replace` drops what was typed (after a discard or publish); otherwise
     /// typed text stays in its tab and is compared against the new text.
@@ -213,6 +225,7 @@ impl EditorState {
                 Ok(files) if self.ctx.current(generation) => {
                     self.files.set(files);
                     self.load.set(Load::Ready);
+                    fit::measure_soon(fit::EDITOR, self.top);
                     if self.publish_next.get() {
                         self.publish_next.set(false);
                         self.open_publish();
