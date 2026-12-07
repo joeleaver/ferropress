@@ -43,7 +43,7 @@
     </li>
     <li>
       <h2><a href="editor.html">Editor</a></h2>
-      <p>File tree marked against the files (M, A, D, C, O) and against live (a dot), tabs, the code editor as rinch-ce draws it, what the draft sits on, Validate, Preview (P2), Publish with a message, Discard draft, and validation results that open file:line.</p>
+      <p>File tree marked against the files (M, A, D, C, O) and against live (a dot), tabs, the code editor as rinch-ce draws it, what the draft sits on, Validate, Preview, Publish with a message, Discard draft, and validation results that open file:line.</p>
       <p class="states">States: <a href="editor.html">errors</a>, <a href="editor.html?state=validating">validating</a>, <a href="editor.html?state=publish">publish dialog</a>, <a href="editor.html?state=published">published</a>, <a href="editor.html?state=deploy">deploy waiting</a>, <a href="editor.html?state=nodraft">no draft</a>, <a href="editor.html?state=stale">draft moved</a>, <a href="editor.html?state=behind">live moved on</a>, <a href="editor.html?state=delete">file deleted</a>, <a href="editor.html?state=discard">discard draft</a>, <a href="editor.html?state=loadfail">file failed to open</a>.</p>
     </li>
     <li>
@@ -65,6 +65,11 @@
       <h2><a href="export.html">Export</a></h2>
       <p>Download the patch (the zip of files is P3), with how to apply it, and the CLI and MCP equivalents.</p>
       <p class="states">States: <a href="export.html">normal</a>, <a href="export.html?state=none">nothing to export</a>, <a href="export.html?state=error">download failed</a>.</p>
+    </li>
+    <li>
+      <h2><a href="preview.html">Preview (P2)</a></h2>
+      <p>Opened in a new tab from the editor (the draft) or a history row (a revision): a bar saying what is shown, a path to show another page, and the site rendered in a sandboxed frame that can't reach the admin. Served HTML, not the SPA.</p>
+      <p class="states">States: <a href="preview.html">draft</a>, <a href="preview.html?state=revision">revision 32</a>, <a href="preview.html?state=gone">after the draft was published</a>.</p>
     </li>
   </ol>
 
