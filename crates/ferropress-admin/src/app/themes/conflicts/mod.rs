@@ -199,6 +199,10 @@ impl ConflictsState {
         let mut older = Vec::new();
         let mut clean = Vec::new();
         if in_draft {
+            // Every conflict listed here is the deploy's: bringing the new files in merges
+            // the draft onto them, which measures each conflict again against those files
+            // (an `edits_only` revert's included), and a revert can't go into a draft
+            // that exists. So theirs is always the new files' version.
             let chosen = self.chosen.get();
             for file in api::conflicts(id).await? {
                 let choice = if open_conflicts.contains(&file.path) {

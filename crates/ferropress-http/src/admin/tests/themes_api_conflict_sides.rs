@@ -1,6 +1,7 @@
 //! `GET /admin/api/themes/{id}/conflicts`: each conflicted file's base, ours and theirs, for
 //! the three-pane conflict view. A deploy's conflict with live, the draft's own once it is
-//! rebased (ours is then the draft's version), and the refusals.
+//! rebased (ours is then the draft's version), and a theme without stored revisions. An
+//! editor's refusal is in `themes_api`'s `every_route`.
 
 use serde_json::json;
 

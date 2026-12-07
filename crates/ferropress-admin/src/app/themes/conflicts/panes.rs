@@ -14,10 +14,10 @@ use super::model::Side;
 #[component]
 pub(super) fn three_panes(c: Conflict) -> NodeHandle {
     // Ours is live's edits, and the draft's own when the draft holds the conflict.
-    let ours_note = if c.ours_is_draft {
-        "the draft when the new files came in"
+    let (ours_name, ours_note) = if c.ours_is_draft {
+        ("Ours: the draft", "the draft when the new files came in")
     } else {
-        "live"
+        ("Ours: live edits", "live")
     };
     let note = |side: &Side, says: &str| match side {
         Side::Absent => "doesn\u{2019}t have this file".to_owned(),
@@ -26,7 +26,7 @@ pub(super) fn three_panes(c: Conflict) -> NodeHandle {
     let head = rsx! {
         div { class: "tri__head",
             div { h4 { "Base" } p { {note(&c.base, "the files both sides started from")} } }
-            div { class: "is-ours", h4 { "Ours: live edits" } p { {note(&c.ours, ours_note)} } }
+            div { class: "is-ours", h4 { {ours_name} } p { {note(&c.ours, ours_note)} } }
             div { class: "is-theirs", h4 { "Theirs: new files" } p { {note(&c.theirs, "the files the deploy brings")} } }
         }
     };
@@ -64,9 +64,9 @@ pub(super) fn three_panes(c: Conflict) -> NodeHandle {
                 }
             }
             p { class: "trikey",
-                span { i { class: "k-ours" } "only ours changed it" }
-                span { i { class: "k-theirs" } "only the new files changed it" }
-                span { i { class: "k-both" } "both changed it: the conflict" }
+                span { i { class: "k-ours" } "ours changed it" }
+                span { i { class: "k-theirs" } "the new files changed it" }
+                span { i { class: "k-both" } "both changed it differently: the conflict" }
                 span { i { class: "k-gap" } "no line on that side" }
             }
         }
