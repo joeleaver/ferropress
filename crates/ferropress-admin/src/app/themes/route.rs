@@ -65,7 +65,9 @@ impl ThemeRoute {
             return Some(ThemeRoute::List);
         };
         let id = decode_component(id)?;
-        if id.is_empty() {
+        // `.` and `..` would name the themes folder itself or its parent once
+        // the id is joined into an API path; no theme can have those ids.
+        if id.is_empty() || id == "." || id == ".." {
             return None;
         }
         let route = match parts.next()? {
@@ -144,6 +146,9 @@ mod tests {
             "#themes/minimal/delete",
             "#themes/%zz/edit",
             "#themes/%ff/edit",
+            "#themes/./edit",
+            "#themes/../history",
+            "#themes/%2E%2E/export",
         ] {
             assert_eq!(ThemeRoute::parse(hash), None, "{hash}");
         }

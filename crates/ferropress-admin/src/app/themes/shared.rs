@@ -25,6 +25,11 @@ pub(super) struct Ctx {
     /// The routed theme as the list last described it (`None` on the list, or
     /// before it has loaded).
     pub(super) summary: Signal<Option<ThemeSummary>>,
+    /// How many summary reads have been asked for, and the newest one that
+    /// was kept: an answer older than one already kept is dropped, so a slow
+    /// read can't put back what a later one replaced.
+    pub(super) summary_asked: Signal<u64>,
+    pub(super) summary_kept: Signal<u64>,
     /// Whether the editor holds typed text not yet saved to the draft: the
     /// leave guard asks before dropping it.
     pub(super) unsaved: Signal<bool>,
@@ -104,15 +109,30 @@ impl Ctx {
 
     /// Read the routed theme's summary from the list and keep it in
     /// [`Ctx::summary`]. A theme the list doesn't have is an error naming it.
+    /// The answer is kept only while `id` is still the routed theme and no
+    /// later read's answer has been kept already.
     pub(super) async fn fetch_summary(self, id: &str) -> Result<ThemeSummary, ThemeError> {
+        let asked = self.summary_asked.get() + 1;
+        self.summary_asked.set(asked);
         let themes = api::list_themes().await?;
         let summary = themes
             .into_iter()
             .find(|t| t.id == id)
             .ok_or_else(|| no_such_theme(id))?;
-        self.summary.set(Some(summary.clone()));
+        if self.summary_kept.is_alive()
+            && keep_answer(asked, self.summary_kept.get(), id, &self.theme_id())
+        {
+            self.summary_kept.set(asked);
+            self.summary.set(Some(summary.clone()));
+        }
         Ok(summary)
     }
+}
+
+/// Whether a summary read, the `asked`-th, for theme `id` should replace what
+/// is kept: it is newer than the read kept last, and `id` is still routed.
+fn keep_answer(asked: u64, kept: u64, id: &str, routed: &str) -> bool {
+    asked > kept && id == routed
 }
 
 /// The error for a theme id the list doesn't have (a stale link, a typo).
@@ -287,5 +307,19 @@ pub(super) fn skeleton_rows(class: &'static str, label: &'static str) -> NodeHan
             p { class: "sr-only", role: "status", {label} }
             {rows}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_answer;
+
+    #[test]
+    fn only_a_newer_answer_for_the_routed_theme_is_kept() {
+        assert!(keep_answer(3, 2, "a", "a"));
+        // A slower, older read lands after a newer one was kept.
+        assert!(!keep_answer(2, 3, "a", "a"));
+        // The user moved on to theme b before a's answer came.
+        assert!(!keep_answer(4, 3, "a", "b"));
     }
 }

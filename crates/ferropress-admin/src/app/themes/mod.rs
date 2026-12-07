@@ -72,6 +72,8 @@ impl ThemesScreen {
             route: Signal::new(ThemeRoute::List),
             generation: Signal::new(0),
             summary: Signal::new(None),
+            summary_asked: Signal::new(0),
+            summary_kept: Signal::new(0),
             unsaved: Signal::new(false),
             scheme: colors::follow_system_scheme(),
             view,

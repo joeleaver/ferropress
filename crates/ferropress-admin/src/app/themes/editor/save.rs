@@ -67,16 +67,16 @@ impl EditorState {
         };
         self.saving.set(true);
         let id = self.id();
-        let generation = self.ctx.now();
+        let opening = self.opening();
         let result = api::write_files(&id, &body).await;
-        if !self.ctx.current(generation) {
+        if !self.still_open(opening) {
             return;
         }
         self.saving.set(false);
         match result {
             Ok(written) => {
                 let started = body.draft_version == 0;
-                self.draft_version.set(written.draft_version);
+                self.took_write(written.draft_version);
                 self.set_tabs(|t| t.mark_saved(&body));
                 self.saved_at.set(Some(now_ms()));
                 // A change makes the last validation say nothing about the draft:
@@ -111,6 +111,7 @@ impl EditorState {
     pub(super) fn reload_listing(self, started: bool) {
         let id = self.id();
         let generation = self.ctx.now();
+        let written = self.written.get();
         spawn_local(async move {
             let Ok(summary) = self.ctx.fetch_summary(&id).await else {
                 return;
@@ -119,7 +120,7 @@ impl EditorState {
                 return;
             }
             if started || summary.draft.is_some() {
-                self.take_summary(&summary);
+                self.take_summary(&summary, written);
             }
             if let Ok(files) = api::list_files(&id, self.at()).await
                 && self.ctx.current(generation)
@@ -137,17 +138,19 @@ impl EditorState {
         self.validating.set(true);
         self.action_error.set(String::new());
         let id = self.id();
-        let generation = self.ctx.now();
+        let opening = self.opening();
         spawn_local(async move {
-            if !self.flush().await || !self.ctx.current(generation) {
-                if self.ctx.current(generation) {
-                    self.validating.set(false);
-                }
+            let flushed = self.flush().await;
+            if !self.still_open(opening) {
+                return;
+            }
+            if !flushed {
+                self.validating.set(false);
                 return;
             }
             let version = self.draft_version.get();
             let result = api::validate(&id, self.at()).await;
-            if !self.ctx.current(generation) {
+            if !self.still_open(opening) {
                 return;
             }
             self.validating.set(false);
@@ -209,10 +212,10 @@ impl EditorState {
             draft_version: self.draft_version.get(),
             message,
         };
-        let generation = self.ctx.now();
+        let opening = self.opening();
         spawn_local(async move {
             let result = api::publish(&id, &body).await;
-            if !self.ctx.current(generation) {
+            if !self.still_open(opening) {
                 return;
             }
             self.busy.set(false);
@@ -223,10 +226,14 @@ impl EditorState {
                     self.published.set(Some(published.rev.number));
                     self.problems.set(published.warnings);
                     self.validated_ok.set(None);
-                    self.draft_version.set(0);
+                    self.took_write(0);
                     self.refresh(true);
                 }
                 Err(e) => {
+                    // Someone else saved or published first: offer the reload.
+                    if e.is_conflict() {
+                        self.stale.set(true);
+                    }
                     let problems = problems_of(&e);
                     if !problems.is_empty() {
                         self.problems.set(problems);
@@ -250,23 +257,24 @@ impl EditorState {
         self.action_error.set(String::new());
         let id = self.id();
         let version = self.draft_version.get();
-        let generation = self.ctx.now();
+        let opening = self.opening();
         spawn_local(async move {
             let result = api::discard_draft(&id, version).await;
-            if !self.ctx.current(generation) {
+            if !self.still_open(opening) {
                 return;
             }
             self.busy.set(false);
             match result {
                 Ok(()) => {
                     self.dialog.set(Dialog::None);
-                    self.draft_version.set(0);
+                    self.took_write(0);
                     self.problems.set(Vec::new());
                     self.validated_at.set(None);
                     self.validated_ok.set(None);
                     self.saved_at.set(None);
                     self.refresh(true);
                 }
+                Err(e) if e.is_conflict() => self.stale.set(true),
                 Err(e) => {
                     if let Some(message) = self.ctx.failed(&e) {
                         self.action_error.set(message);
@@ -285,12 +293,14 @@ impl EditorState {
         self.busy.set(true);
         self.action_error.set(String::new());
         let id = self.id();
-        let generation = self.ctx.now();
+        let opening = self.opening();
         spawn_local(async move {
-            if !self.flush().await || !self.ctx.current(generation) {
-                if self.ctx.current(generation) {
-                    self.busy.set(false);
-                }
+            let flushed = self.flush().await;
+            if !self.still_open(opening) {
+                return;
+            }
+            if !flushed {
+                self.busy.set(false);
                 return;
             }
             let body = WriteFiles {
@@ -298,14 +308,14 @@ impl EditorState {
                 files,
             };
             let result = api::write_files(&id, &body).await;
-            if !self.ctx.current(generation) {
+            if !self.still_open(opening) {
                 return;
             }
             self.busy.set(false);
             match result {
                 Ok(written) => {
                     let started = body.draft_version == 0;
-                    self.draft_version.set(written.draft_version);
+                    self.took_write(written.draft_version);
                     self.saved_at.set(Some(now_ms()));
                     let mut problems = written.quick_check.errors;
                     problems.extend(written.quick_check.warnings);
@@ -393,12 +403,15 @@ impl EditorState {
         self.busy.set(true);
         self.action_error.set(String::new());
         let id = self.id();
+        let opening = self.opening();
         let generation = self.ctx.now();
         spawn_local(async move {
-            if !self.flush().await || !self.ctx.current(generation) {
-                if self.ctx.current(generation) {
-                    self.busy.set(false);
-                }
+            let flushed = self.flush().await;
+            if !self.still_open(opening) {
+                return;
+            }
+            if !flushed {
+                self.busy.set(false);
                 return;
             }
             let result = api::rebase(
@@ -408,17 +421,21 @@ impl EditorState {
                 },
             )
             .await;
-            if !self.ctx.current(generation) {
+            if !self.still_open(opening) {
                 return;
             }
             self.busy.set(false);
             match result {
                 Ok(rebased) if rebased.conflicts.is_empty() => {
-                    self.draft_version.set(rebased.draft_version);
+                    self.took_write(rebased.draft_version);
                     self.validated_ok.set(None);
                     self.refresh(false);
                 }
-                Ok(_) => self.ctx.go(ThemeRoute::Conflicts(id)),
+                // The conflicts are the user's to resolve, if they're still here.
+                Ok(_) if self.ctx.current(generation) => {
+                    self.ctx.go(ThemeRoute::Conflicts(id));
+                }
+                Ok(_) => {}
                 Err(e) => {
                     if let Some(message) = self.ctx.failed(&e) {
                         self.action_error.set(message);

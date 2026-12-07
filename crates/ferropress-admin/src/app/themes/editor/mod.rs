@@ -99,6 +99,13 @@ pub(super) struct EditorState {
     publish_next: Signal<bool>,
     /// Where the editor starts on the page, so it can fill the window below.
     top: Signal<f64>,
+    /// Bumped when another theme is opened. A write's answer is applied (and
+    /// its in-flight flag cleared) while the same theme is open, even if the
+    /// user is on another of its screens: the server did make the change.
+    opened: Signal<u64>,
+    /// Bumped each time a write's answer sets the draft version. A summary read
+    /// asked for before then is older than that answer and mustn't undo it.
+    written: Signal<u64>,
     ctx: Ctx,
 }
 
@@ -132,6 +139,8 @@ impl EditorState {
             action_error: Signal::new(String::new()),
             published: Signal::new(None),
             top: fit::follow_top(fit::EDITOR),
+            opened: Signal::new(0),
+            written: Signal::new(0),
             new_path: Signal::new(String::new()),
             publish_next: Signal::new(false),
             ctx,
@@ -143,6 +152,13 @@ impl EditorState {
     pub(super) fn open(self, id: String) {
         if self.theme.get() != id {
             self.theme.set(id);
+            // The other theme's writes still in flight answer into nothing now
+            // (`still_open`), so nothing is left waiting on them.
+            self.opened.update(|n| *n += 1);
+            self.saving.set(false);
+            self.save_again.set(false);
+            self.validating.set(false);
+            self.busy.set(false);
             self.set_tabs(|t| *t = Tabs::default());
             self.docs.set(Vec::new());
             self.handle.set(EditorHandle::new());
@@ -174,6 +190,22 @@ impl EditorState {
         self.theme.set(String::new());
         self.edit_seq.update(|n| *n += 1);
         self.ctx.unsaved.set(false);
+    }
+
+    /// Which theme opening this is, for a write to check against later.
+    fn opening(self) -> u64 {
+        self.opened.get()
+    }
+
+    /// Whether the theme open at `opening` is still the one open.
+    fn still_open(self, opening: u64) -> bool {
+        self.opened.is_alive() && self.opened.get() == opening
+    }
+
+    /// A write's answer moved the draft to `version`.
+    fn took_write(self, version: u64) {
+        self.written.update(|n| *n += 1);
+        self.draft_version.set(version);
     }
 
     /// The theme's id.
@@ -211,6 +243,7 @@ impl EditorState {
     fn refresh(self, replace: bool) {
         let id = self.id();
         let generation = self.ctx.now();
+        let written = self.written.get();
         spawn_local(async move {
             let summary = match self.ctx.fetch_summary(&id).await {
                 Ok(s) => s,
@@ -219,7 +252,7 @@ impl EditorState {
             if !self.ctx.current(generation) {
                 return;
             }
-            self.take_summary(&summary);
+            self.take_summary(&summary, written);
             let at = self.at();
             match api::list_files(&id, at).await {
                 Ok(files) if self.ctx.current(generation) => {
@@ -251,8 +284,13 @@ impl EditorState {
         });
     }
 
-    /// Take the theme's draft state from its summary.
-    fn take_summary(self, summary: &ThemeSummary) {
+    /// Take the theme's draft state from its summary, read after the write
+    /// count was `written`. A write that answered since is newer than the
+    /// summary, so the draft state stays as that write left it.
+    fn take_summary(self, summary: &ThemeSummary, written: u64) {
+        if self.written.get() != written {
+            return;
+        }
         let version = summary.draft.as_ref().map_or(0, |d| d.version);
         if model::source(summary) == Source::Live || version != self.draft_version.get() {
             // A validation of another draft version says nothing about this one.

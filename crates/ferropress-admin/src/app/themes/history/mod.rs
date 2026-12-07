@@ -100,6 +100,10 @@ impl HistoryState {
         self.viewer.set(None);
         self.revert.set(None);
         self.notice.set(String::new());
+        // A read still in flight from an earlier visit answers into an older
+        // generation and is dropped, so nothing would clear its flag.
+        self.loading_more.set(false);
+        self.comparing.set(false);
         self.reload();
     }
 

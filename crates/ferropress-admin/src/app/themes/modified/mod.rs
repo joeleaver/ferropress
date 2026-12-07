@@ -79,6 +79,9 @@ impl ModifiedState {
         self.against.set(At::Live);
         self.done.set(None);
         self.notice.set(String::new());
+        // A reset still in flight from an earlier visit answers into an older
+        // generation and is dropped, so nothing would clear its flag.
+        self.busy.set(false);
         self.reload();
     }
 
