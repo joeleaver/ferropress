@@ -1,7 +1,8 @@
 //! The code editor's colours in the theme screens, light and dark, from the
 //! mockups' tokens (`docs/design/mockups/theme-editing/theme-editing.css`,
-//! `--code-*` and `--syn-*`; the find widget's from `find-replace.html`), and the signal that follows the system's colour
-//! scheme so the editor switches with the page.
+//! `--code-*` and `--syn-*`; the find widget's from `find-replace.html`),
+//! and the signal that follows the system's colour scheme so the editor
+//! switches with the page.
 //!
 //! The page's own colours follow `prefers-color-scheme` in CSS; rinch-ce's token
 //! colours are a Rust [`EditorTheme`], so the same media query drives a signal
@@ -32,8 +33,9 @@ struct Palette {
     number: &'static str,
     comment: &'static str,
     punct: &'static str,
-    /// The find widget: every match, the current one and its outline, ochre
-    /// as in the mockup, outlined in minium.
+    /// The find widget: every match and the current one, translucent ochre
+    /// (the dark scheme's `--ochre`, in both schemes, as in the mockup), the
+    /// current one outlined in minium.
     find_match: &'static str,
     find_current: &'static str,
     find_outline: &'static str,

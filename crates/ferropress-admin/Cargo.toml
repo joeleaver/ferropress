@@ -46,10 +46,10 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578
 # when the sources match exactly, else the editor brings a second rinch (and the
 # rinch-rev lint fails). Bump rinch here only to a rev some rinch-ce commit pins.
 # The grammars a theme needs: templates (MiniJinja, its HTML highlighted too;
-# `lang-jinja` brings `lang-html`), stylesheets, scripts, JSON
-# (`json`, source maps), `theme.toml`, and XML (SVG assets). They are C: a wasm32 build needs a clang
-# that targets wasm32 (and its llvm-ar), plus the grammar `[patch.crates-io]` in
-# `crates/Cargo.toml`.
+# `lang-jinja` brings `lang-html`), stylesheets, scripts, JSON (`json`, source
+# maps), `theme.toml`, and XML (SVG assets). They are C: a wasm32 build needs a
+# clang that targets wasm32 (and its llvm-ar), plus the grammar
+# `[patch.crates-io]` in `crates/Cargo.toml`.
 rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ce818714ae3ed5db9a98ea4d603b128e4768336d", features = [
     "lang-jinja",
     "lang-html",
