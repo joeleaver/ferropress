@@ -347,6 +347,41 @@ pub struct ResolvedDto {
     pub conflicts: Vec<String>,
 }
 
+/// A state's changes against its file base, for git (`export_theme_changes`, and the admin's
+/// patch download; section 8.1).
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportDto {
+    pub theme: String,
+    /// What was exported: `"live"`, `"draft"` or `"revision"`.
+    pub from: &'static str,
+    /// The revision exported (the live revision's number for `live`); `None` for the draft.
+    pub revision: Option<u64>,
+    /// The tree hash of the folder the export applies to: a file theme's recorded base, or
+    /// the empty tree's hash for a store-owned theme. Compare it with `ferropress-server
+    /// theme base-hash <dir>` before applying.
+    pub base_hash: String,
+    /// The tree hash of the exported tree: the folder's hash once the export is applied.
+    pub tree_hash: String,
+    /// The git-style patch, paths relative to the theme folder (`git apply` in the folder,
+    /// or `git apply --directory=themes/<id>` from the repo root). Binary files are named in
+    /// its header but carry no hunks: take them from `files`.
+    pub patch: String,
+    /// Every changed path, in path order.
+    pub files: Vec<ExportedFileDto>,
+}
+
+/// One changed path of an export, with its content in the exported tree.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportedFileDto {
+    pub path: String,
+    /// `"added"`, `"modified"` or `"deleted"`.
+    pub status: &'static str,
+    /// `"utf8"` (the content as is) or `"base64"`; `None` for a deleted file.
+    pub encoding: Option<&'static str>,
+    /// `None` for a deleted file.
+    pub content: Option<String>,
+}
+
 // ---------------------------------------------------------------------------------------
 // Requests
 // ---------------------------------------------------------------------------------------

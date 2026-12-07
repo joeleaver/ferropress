@@ -1,0 +1,138 @@
+//! Theme-editing tools that gate, publish, read history, compare, revert, rebase and export
+//! (section 7.2), over [`crate::admin::themes::service`] like the rest of [`super`].
+
+use axum::http::request::Parts;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
+
+use crate::admin::themes::{service, wire};
+
+use super::super::FerropressMcp;
+use super::super::reply::{caller, reply};
+use super::args::{Diff, GetRevision, ListRevisions, Publish, Rebase, Revert, ThemeFrom};
+
+#[tool_router(router = theme_history_router, vis = "pub(in crate::mcp)")]
+impl FerropressMcp {
+    #[tool(
+        description = "Run the full validation gate on a theme as of `from` (default \"draft\"; or \"live\", \"base\", a revision number) without publishing: the manifest, every template, the render contract, asset references, and a sample of the site's own pages rendered with it. Answers `ok` (true when nothing blocks a publish), `problems` (each {severity \"error\"/\"warning\", check, path, line, page, message}) and `pages_rendered`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn validate_theme(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ThemeFrom { theme, from }): Parameters<ThemeFrom>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::validate(&self.state, &who, &theme, from.as_deref()).await)
+    }
+
+    #[tool(
+        description = "Validate a theme's draft and publish it as the theme's next revision: the public site renders it within moments. Pass the draft's current `draft_version` and a `message` for the history. A failing gate is refused as invalid_input with the gate's `problems` (live keeps serving), as is a draft with conflicts still to resolve; a stale draft, or a deploy waiting for its rebase, is a conflict (rebase_theme, then publish again). Answers the revision (`number`, `parent`, `source`, `message`, `author`, `via_token`, `created_at`, `base_hash`, `tree_hash`, `changes` {added, modified, deleted}, …) and the gate's `warnings`."
+    )]
+    async fn publish_theme(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(Publish {
+            theme,
+            draft_version,
+            message,
+        }): Parameters<Publish>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let request = wire::PublishDraft {
+            draft_version,
+            message,
+        };
+        reply(service::publish(&self.state, &who, &theme, &request).await)
+    }
+
+    #[tool(
+        description = "A theme's timeline, newest first: `theme` {id, name, live, head}, `pending_deploy` (a deploy waiting for its conflicts to be resolved, or null) and `revisions` (each with `number`, `source` \"deploy\"/\"admin\"/\"mcp\"/\"revert\"/\"fork\"/\"import\", `message`, `author`, `via_token`, `created_at`, `changes`, `reverted_to`, …). Page with `limit` (default 20) and `before`; filter with `source`.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_theme_revisions(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ListRevisions {
+            theme,
+            limit,
+            before,
+            source,
+        }): Parameters<ListRevisions>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(
+            service::list_revisions(&self.state, &who, &theme, limit, before, source.as_deref())
+                .await,
+        )
+    }
+
+    #[tool(
+        description = "One revision of a theme: its record (as list_theme_revisions gives it), its `files` ({path, size, sha256}) and its `audit` rows ({author, via_token, action, paths, at}: its own publish or revert, and the draft changes it published).",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_theme_revision(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(GetRevision { theme, revision }): Parameters<GetRevision>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::get_revision(&self.state, &who, &theme, revision).await)
+    }
+
+    #[tool(
+        description = "Compare two states of a theme: `from` and `to` are each \"live\", \"draft\", \"base\" (the file base of the other side) or a revision number. Answers `files`, each changed path with its `status` (\"added\"/\"modified\"/\"deleted\") and a git-style unified `patch`, or for a non-text file `binary` {old_size, new_size, old_sha256, new_sha256}. \"base\" → \"live\" shows the site's live edits to a file theme.",
+        annotations(read_only_hint = true)
+    )]
+    async fn diff_theme(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(Diff { theme, from, to }): Parameters<Diff>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::diff(&self.state, &who, &theme, &from, &to).await)
+    }
+
+    #[tool(
+        description = "Go back to an earlier revision of a theme `to`, as a new revision through the validation gate (history is never rewritten). When that revision sits on older files than the newest, `mode` is required: \"edits_only\" re-applies its edits onto the newest files, \"exact\" restores its whole tree; the refusal says what differs. Answers the new revision and the gate's `warnings`; or, with `into_draft` (or when an edits_only revert conflicts), `{draft_version, conflicts}` to review, resolve and publish yourself."
+    )]
+    async fn revert_theme(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<Revert>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let (theme, request): (String, wire::RevertTo) = args.into();
+        reply(service::revert(&self.state, &who, &theme, &request).await)
+    }
+
+    #[tool(
+        description = "Bring a theme's draft up to date (starting one if there is none): onto the current live revision and a deploy's new files waiting for their rebase; or, with `onto_disk_base` (list_themes' `base.this_server_base`), onto this server's own files. Answers `draft_version`, `merged` (paths the rebase changed in the draft), `conflicts` ({path, base_sha256, ours_sha256, theirs_sha256}: resolve each with resolve_theme_conflicts, or by writing the file) and `older_versions` (paths taken back to an earlier version, to check)."
+    )]
+    async fn rebase_theme(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(Rebase {
+            theme,
+            onto_disk_base,
+        }): Parameters<Rebase>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let request = wire::RebaseDraft { onto_disk_base };
+        reply(service::rebase(&self.state, &who, &theme, &request).await)
+    }
+
+    #[tool(
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; binary files are named in its header only) and `files` ({path, status, encoding \"utf8\"/\"base64\", content}; a deleted file has no content). Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        annotations(read_only_hint = true)
+    )]
+    async fn export_theme_changes(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ThemeFrom { theme, from }): Parameters<ThemeFrom>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::export(&self.state, &who, &theme, from.as_deref()).await)
+    }
+}

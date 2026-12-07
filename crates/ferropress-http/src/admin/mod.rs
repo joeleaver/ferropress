@@ -528,6 +528,7 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/themes/{id}/rebase",
             post(themes::routes::rebase),
         )
+        .route("/admin/api/themes/{id}/export", get(themes::routes::export))
         // WordPress-style draft preview: render a (possibly unpublished) post through
         // the REAL public theme, uncached, in a new tab. Under `/admin` so the session
         // cookie (Path=/admin) is sent; returns HTML (not JSON). See [`preview`].

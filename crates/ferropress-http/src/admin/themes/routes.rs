@@ -7,6 +7,8 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::service;
@@ -248,6 +250,81 @@ pub async fn rebase(
             .map_err(|e| AdminError::BadRequest(format!("invalid request body: {e}")))?
     };
     Ok(Json(service::rebase(&state, &who, &id, &request).await?))
+}
+
+/// `?format=&from=` of an export.
+#[derive(Debug, Deserialize)]
+pub struct ExportQuery {
+    pub format: Option<String>,
+    pub from: Option<String>,
+}
+
+/// `GET /admin/api/themes/{id}/export?format=patch&from=`: the changes of `from` (default
+/// `live`) against its base, downloaded as a git-style patch (section 8.1). `format`
+/// defaults to `patch`, the one format offered; the changed files themselves come with
+/// MCP's `export_theme_changes` (and the CLI's `--into`). The patch is served as an
+/// attachment of type `text/x-diff`, never rendered, so theme code in it never runs under
+/// `/admin`.
+pub async fn export(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+    query: Result<Query<ExportQuery>, QueryRejection>,
+) -> Result<Response, AdminError> {
+    let q = parse_query(query)?;
+    match q.format.as_deref().map(str::trim) {
+        None | Some("patch") => {}
+        Some(other) => {
+            return Err(AdminError::BadRequest(format!(
+                "format {other:?} is not offered: use patch"
+            ))
+            .on_field("format"));
+        }
+    }
+    let export = service::export(&state, &who, &id, q.from.as_deref()).await?;
+    let filename = patch_filename(&export.theme, export.from, export.revision);
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/x-diff; charset=utf-8"),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+                    .expect("a patch file name is plain ASCII (patch_filename)"),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+        ],
+        export.patch,
+    )
+        .into_response())
+}
+
+/// The download's file name: `<theme>-live-r<n>.patch`, `<theme>-draft.patch` or
+/// `<theme>-r<n>.patch`, with any character outside `[A-Za-z0-9._-]` of the theme id
+/// replaced by `_`, so the name is always a valid, plain header value.
+fn patch_filename(theme: &str, from: &str, revision: Option<u64>) -> String {
+    let theme: String = theme
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let state = match (from, revision) {
+        ("live", Some(n)) => format!("live-r{n}"),
+        ("revision", Some(n)) => format!("r{n}"),
+        (other, _) => other.to_owned(),
+    };
+    format!("{theme}-{state}.patch")
 }
 
 /// The query string as `T` (every field text), or 400.

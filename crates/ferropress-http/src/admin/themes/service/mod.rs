@@ -31,12 +31,14 @@ use super::wire::{ChangesDto, ConflictDto, Rev, TokenDto};
 use crate::AppState;
 
 mod draft;
+mod export;
 mod files;
 mod history;
 mod list;
 mod publish;
 
 pub use self::draft::{discard_draft, rebase, reset_files, resolve_conflicts, write_files};
+pub use self::export::export;
 pub use self::files::{list_files, read_file};
 pub use self::history::{diff, get_revision, list_revisions};
 pub use self::list::list_themes;
