@@ -259,7 +259,7 @@ fn open_row(state: ModifiedState, row: Row) -> NodeHandle {
                     {what}
                     if patch.is_some() {
                         " \u{00B7} "
-                        {delta(__scope, patch.clone())}
+                        {delta(__scope, patch.clone(), None)}
                     }
                 }
                 div { class: "fitem__acts",

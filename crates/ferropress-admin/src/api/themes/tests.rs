@@ -81,12 +81,13 @@ fn the_export_name_matches_the_routes_attachment_name() {
 }
 
 #[test]
-fn draft_writes_send_content_or_delete_never_both() {
+fn draft_writes_send_text_bytes_or_delete_never_two() {
     let body = WriteFiles {
         draft_version: 0,
         files: vec![
             FileWrite::text("base.html", "<p>"),
             FileWrite::delete("old.html"),
+            FileWrite::base64("assets/img/a.png", "iVBORw=="),
         ],
     };
     assert_eq!(
@@ -95,7 +96,8 @@ fn draft_writes_send_content_or_delete_never_both() {
             "draft_version": 0,
             "files": [
                 {"path": "base.html", "content": "<p>"},
-                {"path": "old.html", "delete": true}
+                {"path": "old.html", "delete": true},
+                {"path": "assets/img/a.png", "content_base64": "iVBORw=="}
             ]
         })
     );

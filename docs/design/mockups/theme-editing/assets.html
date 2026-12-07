@@ -6,8 +6,8 @@
 <title>Theme editor · images and fonts (mockup)</title>
 <!--
   P2: images and fonts in the editor (theme-editing-surface.md 6.1; theme-editing.md 4.5).
-  The tree head gains Upload beside + File. Picking an image or a font opens it in a tab like a
-  text file, but the code area shows the asset itself: an image on a checkerboard (so a
+  The tree head gains Upload beside + File. Picking an image or a font in the tree shows it over
+  the code area (it gets no tab: there is nothing to type, and the text tabs stay as they were): an image on a checkerboard (so a
   transparent PNG reads as transparent) or a font specimen set in that font, with its path, type,
   size and dimensions, the asset_url() call that links it, and Replace (pick a new file for the
   same path). Upload asks where the file goes; the name comes from the picked file. A refused file
@@ -80,9 +80,7 @@
 
   <section class="ed__main" aria-label="Editor">
     <div class="tabs" role="tablist">
-      <button class="tab" role="tab" type="button" aria-selected="false">index.html <i class="tree__dot"></i> <span class="tab__x" aria-label="Close">×</span></button>
-      <button class="tab is-active" role="tab" type="button" aria-selected="true" data-state="image upload refused replaced publish">assets/img/hero.jpg <span class="tab__x" aria-label="Close">×</span></button>
-      <button class="tab is-active" role="tab" type="button" aria-selected="true" data-state="font" hidden>assets/fonts/zilla-slab-600.woff2 <span class="tab__x" aria-label="Close">×</span></button>
+      <button class="tab is-active" role="tab" type="button" aria-selected="true">index.html <i class="tree__dot"></i> <span class="tab__x" aria-label="Close">×</span></button>
     </div>
 
     <!-- ── IMAGE ─────────────────────────────────────────────────── -->

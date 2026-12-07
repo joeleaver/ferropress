@@ -8,12 +8,18 @@
 //! stops ([`save`]): the first save starts the draft. Validate runs the gate;
 //! Publish (after a passing validation of this draft) makes the next revision.
 //!
-//! Design: `docs/design/mockups/theme-editing/editor.html`. The rules are in
-//! [`model`]; the writes in [`save`]; the markup in [`view`] and [`dialogs`].
+//! An image or a font picked in the tree shows over the code area instead,
+//! with Replace; Upload adds one ([`upload`], its rules in [`asset`]).
+//!
+//! Design: `docs/design/mockups/theme-editing/editor.html` and `assets.html`.
+//! The rules are in [`model`]; the writes in [`save`]; the markup in [`view`]
+//! and [`dialogs`].
 
+mod asset;
 mod dialogs;
 mod model;
 mod save;
+mod upload;
 mod view;
 
 use rinch::prelude::*;
@@ -26,7 +32,9 @@ use super::fit;
 use super::shared::Ctx;
 use super::tabs::Tabs;
 use crate::api::themes::{self as api, At, FileEntry, Issue, ThemeSummary};
+use asset::Asset;
 use model::Source;
+use upload::Picked;
 
 pub(super) use view::{clock_at, editor_view};
 
@@ -37,13 +45,7 @@ enum Dialog {
     Publish,
     Discard,
     NewFile,
-}
-
-/// A non-text file picked in the tree: shown as a note, not opened.
-#[derive(Clone, Debug, PartialEq)]
-struct Binary {
-    path: String,
-    size: u64,
+    Upload,
 }
 
 /// The editor's state. All signals, so it is `Copy`.
@@ -61,7 +63,13 @@ pub(super) struct EditorState {
     handle: Signal<EditorHandle>,
     /// A file that didn't open: its path and why.
     open_error: Signal<Option<(String, String)>>,
-    binary: Signal<Option<Binary>>,
+    /// The image or font picked in the tree, shown over the code area.
+    asset: Signal<Option<Asset>>,
+    /// The asset just replaced (its banner shows until another file opens).
+    replaced: Signal<Option<String>>,
+    /// The Upload dialog's folder and picked file.
+    upload_folder: Signal<String>,
+    picked: Signal<Option<Picked>>,
     /// The file picked in the tree (Delete acts on it).
     selected: Signal<Option<String>>,
     /// The draft's version (0: no draft yet).
@@ -120,7 +128,10 @@ impl EditorState {
             docs: Signal::new(Vec::new()),
             handle: Signal::new(EditorHandle::new()),
             open_error: Signal::new(None),
-            binary: Signal::new(None),
+            asset: Signal::new(None),
+            replaced: Signal::new(None),
+            upload_folder: Signal::new(String::new()),
+            picked: Signal::new(None),
             selected: Signal::new(None),
             draft_version: Signal::new(0),
             saving: Signal::new(false),
@@ -172,7 +183,8 @@ impl EditorState {
         self.action_error.set(String::new());
         self.published.set(None);
         self.open_error.set(None);
-        self.binary.set(None);
+        self.asset.set(None);
+        self.replaced.set(None);
         self.stale.set(false);
         self.load.set(Load::Loading);
         self.refresh(false);
@@ -281,6 +293,17 @@ impl EditorState {
                     self.reload_tab(&path, file.content, replace);
                 }
             }
+            // The shown image or font may have changed too (a discard, say).
+            let shown = self.asset.with(|a| a.as_ref().map(|a| a.path.clone()));
+            if let Some(path) = shown
+                && let Ok(file) = api::read_file(&id, &path, at).await
+                && self.ctx.current(generation)
+                && self
+                    .asset
+                    .with(|a| a.as_ref().is_some_and(|a| a.path == path))
+            {
+                self.show_asset(path, file);
+            }
         });
     }
 
@@ -362,10 +385,12 @@ impl EditorState {
     }
 
     /// Open `path` from the tree: show its tab, or read it and add one. A
-    /// non-text file shows as a note. `line` (1-based) puts the caret there.
+    /// non-text file shows over the code area ([`upload`]). `line` (1-based)
+    /// puts the caret there.
     fn open_file(self, path: String, line: Option<usize>) {
         self.selected.set(Some(path.clone()));
         self.open_error.set(None);
+        self.replaced.set(None);
         if self.tabs.with(|t| t.is_open(&path)) {
             self.show_tab(path, line);
             return;
@@ -383,14 +408,11 @@ impl EditorState {
                     let doc =
                         EditorDocument::new(&file.content, language_for(&path).unwrap_or_default());
                     self.docs.update(|d| d.push((path.clone(), doc)));
-                    self.binary.set(None);
+                    self.asset.set(None);
                     self.set_tabs(|t| t.open(&path, file.content));
                     self.show_tab(path, line);
                 }
-                Ok(file) => self.binary.set(Some(Binary {
-                    path,
-                    size: file.size,
-                })),
+                Ok(file) => self.show_asset(path, file),
                 Err(e) => {
                     if let Some(message) = self.ctx.failed(&e) {
                         self.open_error.set(Some((path, message)));
@@ -402,7 +424,7 @@ impl EditorState {
 
     /// Show open tab `path` in the editor, its caret on `line` if given.
     fn show_tab(self, path: String, line: Option<usize>) {
-        self.binary.set(None);
+        self.asset.set(None);
         self.open_error.set(None);
         self.selected.set(Some(path.clone()));
         self.tabs.update(|t| t.active = Some(path.clone()));

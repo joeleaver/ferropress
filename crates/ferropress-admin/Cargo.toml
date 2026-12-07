@@ -140,7 +140,18 @@ web-sys = { version = "0.3", features = [
     # The theme editor fills the window below the admin header: it measures
     # where it starts (getBoundingClientRect) when shown and on resize.
     "DomRect",
+    # The theme editor's font preview: a picked theme font is loaded from its
+    # bytes as a FontFace and added to document.fonts, so its specimen is set in it.
+    "FontFace",
+    "FontFaceSet",
 ] }
+
+# Theme images and fonts travel base64 in the draft write and read (the admin API's
+# `content_base64`); the same crate and major version the server decodes them with.
+base64 = "0.22"
+# An image's width and height for the editor's preview, read from its header bytes:
+# the same crate and version the server sniffs media with.
+imagesize = "0.13"
 
 # HTTP (fetch) + JSON + a small timer for the save toast.
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }

@@ -6,13 +6,13 @@ use rinch::prelude::*;
 use rinch_code_editor::{CodeEditor, EditorDocument};
 
 use super::super::super::Load;
-use super::super::diff_view::size_text;
 use super::super::fit;
 use super::super::route::ThemeRoute;
 use super::super::shared::{error_box, skeleton_rows, theme_masthead};
 use super::super::timeline;
 use super::dialogs::editor_dialogs;
 use super::model::{self, TreeRow};
+use super::upload::asset_panel;
 use super::{Dialog, EditorState};
 use crate::api::themes::{Issue, ThemeSummary};
 
@@ -222,12 +222,17 @@ fn file_tree(state: EditorState) -> NodeHandle {
                 span { {ctx.theme_id()} }
                 if editable {
                     span {
-                        button { class: "btn btn--quiet btn--sm", r#type: "button", title: "New file",
+                        button { class: "btn btn--quiet btn--sm", r#type: "button", title: "New text file",
                             onclick: move || {
                                 state.action_error.set(String::new());
                                 state.open_dialog(Dialog::NewFile);
                             },
                             "+ File"
+                        }
+                        button { class: "btn btn--quiet btn--sm", r#type: "button",
+                            title: "Upload an image or a font",
+                            onclick: move || state.open_upload(),
+                            "Upload"
                         }
                         button { class: "btn btn--quiet btn--sm", r#type: "button",
                             title: "Delete the file selected in the tree from the draft",
@@ -449,7 +454,7 @@ fn tab_button(state: EditorState, path: String) -> NodeHandle {
 fn code_area(state: EditorState) -> NodeHandle {
     let EditorState {
         tabs,
-        binary,
+        asset,
         open_error,
         handle,
         ctx,
@@ -484,11 +489,9 @@ fn code_area(state: EditorState) -> NodeHandle {
                         }
                     }
                 }
-            } else if let Some(file) = binary.get() {
+            } else if let Some(shown) = asset.get() {
                 div { class: "code__over",
-                    p { class: "code__note",
-                        {format!("{} isn\u{2019}t a text file ({}), so it can\u{2019}t be edited here.", file.path, size_text(file.size))}
-                    }
+                    {asset_panel(__scope, state, shown)}
                 }
             } else if tabs.with(|t| t.active.is_none()) {
                 p { class: "code__note", "Pick a file in the tree to open it." }

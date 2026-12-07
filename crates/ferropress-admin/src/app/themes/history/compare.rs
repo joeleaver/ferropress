@@ -96,6 +96,7 @@ fn compared_file(file: FileDiff, open: bool, from: String, to: String) -> NodeHa
         binary,
     } = file;
     let line_patch = patch.clone();
+    let binary_sizes_of = binary.clone();
     let body = rsx! {
         div { class: "diff",
             {diff_body(__scope, patch, binary, from, to)}
@@ -107,7 +108,7 @@ fn compared_file(file: FileDiff, open: bool, from: String, to: String) -> NodeHa
                 summary { class: "fileline",
                     {change_letter(__scope, status)}
                     {path}
-                    {delta(__scope, line_patch)}
+                    {delta(__scope, line_patch, binary_sizes_of.clone())}
                 }
                 {body}
             }
@@ -118,7 +119,7 @@ fn compared_file(file: FileDiff, open: bool, from: String, to: String) -> NodeHa
                 summary { class: "fileline",
                     {change_letter(__scope, status)}
                     {path}
-                    {delta(__scope, line_patch)}
+                    {delta(__scope, line_patch, binary_sizes_of.clone())}
                 }
                 {body}
             }

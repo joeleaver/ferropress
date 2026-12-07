@@ -317,7 +317,7 @@ fn change_list(state: HistoryState, needs_mode: bool) -> NodeHandle {
                             div { key: file.path.clone(), class: "fileline",
                                 {change_letter(__scope, file.status.clone())}
                                 span { {file.path.clone()} }
-                                {delta(__scope, file.patch.clone())}
+                                {delta(__scope, file.patch.clone(), file.binary.clone())}
                             }
                         }
                     },

@@ -479,12 +479,15 @@ pub struct Resolved {
 
 // ── Requests ────────────────────────────────────────────────────────────────────────
 
-/// One file of a draft write: text content, or a deletion.
+/// One file of a draft write: text content, an image's or a font's bytes
+/// (base64), or a deletion.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FileWrite {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_base64: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub delete: bool,
 }
@@ -494,6 +497,17 @@ impl FileWrite {
         Self {
             path: path.into(),
             content: Some(content.into()),
+            content_base64: None,
+            delete: false,
+        }
+    }
+
+    /// Bytes (an image or a font) already base64-encoded.
+    pub fn base64(path: impl Into<String>, encoded: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            content: None,
+            content_base64: Some(encoded.into()),
             delete: false,
         }
     }
@@ -502,6 +516,7 @@ impl FileWrite {
         Self {
             path: path.into(),
             content: None,
+            content_base64: None,
             delete: true,
         }
     }
