@@ -118,7 +118,7 @@ impl Site {
     }
 }
 
-fn copy_dir(from: &Path, to: &Path) {
+pub(crate) fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -165,6 +165,7 @@ fn every_route() -> Vec<(&'static str, String, Option<Json>)> {
         ("GET", format!("{t}/diff?from=base&to=live"), None),
         ("POST", format!("{t}/revert"), Some(json!({"to": 1}))),
         ("POST", format!("{t}/rebase"), None),
+        ("GET", format!("{t}/export?format=patch"), None),
     ]
 }
 

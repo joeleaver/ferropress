@@ -134,9 +134,11 @@ mod redirect_paths;
 /// automatic moved-page rows.
 mod redirects;
 /// Theme editing: who may, and edit → validate → publish → history → diff → revert.
-mod themes_api;
+pub(crate) mod themes_api;
 /// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.
 mod themes_api_conflicts;
+/// Theme editing's export download: the patch, its headers, and its refusals.
+mod themes_api_export;
 
 // ---------------------------------------------------------------------------
 // Harness
