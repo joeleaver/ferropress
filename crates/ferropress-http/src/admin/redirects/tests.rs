@@ -43,11 +43,11 @@ fn input(from: &str, to: &str, status: Option<u32>) -> RedirectInput {
 }
 
 /// The rejection's (kind, field): `"400"`/`"409"` and the named field.
-fn kind(err: AdminError) -> (&'static str, &'static str) {
+fn kind(err: AdminError) -> (&'static str, String) {
     match err {
         AdminError::Field { field, error } => match *error {
-            AdminError::BadRequest(_) => ("400", field),
-            AdminError::Conflict(_) => ("409", field),
+            AdminError::BadRequest(_) => ("400", field.into_owned()),
+            AdminError::Conflict(_) => ("409", field.into_owned()),
             other => panic!("unexpected {other:?}"),
         },
         other => panic!("not attributed to a field: {other:?}"),
@@ -123,7 +123,8 @@ async fn each_rule_names_its_kind_and_field() {
         let err = service::create(&state, &admin, case)
             .await
             .expect_err(&what);
-        assert_eq!(kind(err), want, "{what}");
+        let (status, field) = kind(err);
+        assert_eq!((status, field.as_str()), want, "{what}");
     }
     let rows = store
         .scan(&TypeName::from(REDIRECT_TYPE))

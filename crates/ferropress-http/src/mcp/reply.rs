@@ -23,7 +23,7 @@ pub(super) fn caller(parts: &Parts) -> Result<AuthedUser, ErrorData> {
 /// A service result as a tool result. Success is the answer as structured content
 /// (always a JSON object, as MCP requires). A refusal (bad input, no permission,
 /// not found, conflict) is a tool error the model can read and act on:
-/// `{ "error": "<kind>", "message": "…", "field": "…"? }`. An internal fault is logged
+/// `{ "error": "<kind>", "message": "…", "field": "…"?, "problems": […]? }`. An internal fault is logged
 /// and answered with a generic message, as the admin API does.
 pub(super) fn reply<T: Serialize>(
     result: Result<T, AdminError>,
@@ -46,10 +46,7 @@ pub(super) fn reply<T: Serialize>(
 
 /// An [`AdminError`] as a tool error result.
 pub(super) fn refused(error: AdminError) -> CallToolResult {
-    let field = match &error {
-        AdminError::Field { field, .. } => Some(*field),
-        _ => None,
-    };
+    let (field, problems, error) = error.into_parts();
     let (status, message) = error.status_and_message();
     let kind = match status {
         StatusCode::BAD_REQUEST => "invalid_input",
@@ -62,6 +59,9 @@ pub(super) fn refused(error: AdminError) -> CallToolResult {
     let mut body = json!({ "error": kind, "message": message });
     if let Some(field) = field {
         body["field"] = json!(field);
+    }
+    if !problems.is_empty() {
+        body["problems"] = json!(problems);
     }
     CallToolResult::structured_error(body)
 }
