@@ -185,3 +185,21 @@ a { color: inherit; text-decoration: none; }
 .pill--draft { background: var(--ochre-wash); color: var(--ochre); }
 .pill--scheduled { background: var(--blue-wash); color: var(--blue); }
 .pill--pending { background: var(--paper-sink); color: var(--steel); }
+
+/* ── Rail: the sidebar folds to icons while writing ──────────────── */
+.shell--rail { grid-template-columns: 3.75rem minmax(0, 1fr); }
+.shell--rail .side { padding-left: .5rem; }
+.shell--rail .brand { padding: .25rem 0 .9rem .55rem; }
+.shell--rail .brand__word, .shell--rail .side__site, .shell--rail .group__name,
+.shell--rail .sub, .shell--rail .who, .shell--rail .find kbd, .shell--rail .find span,
+.shell--rail .nav .label { display: none; }
+.shell--rail .find { justify-content: center; margin-right: .5rem; padding: .45rem 0; }
+.shell--rail .group { margin-top: .9rem; padding-top: .6rem; border-top: 1px solid var(--chrome-rule); margin-right: .5rem; }
+.shell--rail .group .nav { margin-right: -.5rem; }
+.shell--rail .nav a { justify-content: center; padding: .55rem 0; }
+.shell--rail .nav .count {
+  position: absolute; top: .15rem; right: .45rem; margin: 0; min-width: 0; width: 7px; height: 7px; padding: 0;
+  font-size: 0;
+}
+.shell--rail .side__foot { flex-direction: column; padding: .75rem .5rem 0 0; }
+.shell--rail .iconbtn { margin-left: 0; }

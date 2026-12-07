@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · post editor</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="screens.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9.5 21v-6h5v6"/></symbol>
+  <symbol id="i-post" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M8.5 11h7M8.5 15h7M8.5 7h3"/></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 8h8M8 12h8"/></symbol>
+  <symbol id="i-media" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14 4l6 6-8 8-6-6z"/><path d="M6 12l-2 8 8-2"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="i-redirect" viewBox="0 0 24 24"><path d="M4 7h11a5 5 0 0 1 0 10H8"/><path d="m11 14-3 3 3 3"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="i-olist" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 5h1.5v3M4 11.5h2l-2 2.5h2M4 17h2v3H4"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24"><path d="M5 18c2-1 3-3 3-6H5V6h5v6c0 4-2 6-5 7zM14 18c2-1 3-3 3-6h-3V6h5v6c0 4-2 6-5 7z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<div class="shell shell--rail" id="shell">
+  <aside class="side" aria-label="Admin">
+    <div class="brand"><span class="brand__mark" aria-hidden="true">⊕</span><span class="brand__word">Ferropress</span></div>
+    <a class="side__site" href="#"><span>joeleaver.com</span><svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="1.8"><use href="#i-ext"/></svg></a>
+    <button class="find" type="button"><svg width="15" height="15" stroke="currentColor" fill="none" stroke-width="1.8"><use href="#i-search"/></svg><span>Find or jump to…</span><kbd>⌘K</kbd></button>
+
+    <ul class="nav">
+      <li><a href="layout.html?view=home"><svg><use href="#i-home"/></svg><span class="label">Home</span></a></li>
+    </ul>
+
+    <div class="group">
+      <p class="group__name">Content</p>
+      <ul class="nav">
+        <li><a href="layout.html?view=posts" aria-current="page"><svg><use href="#i-post"/></svg><span class="label">Posts</span></a>
+          <ul class="sub">
+            <li><a href="#">Categories</a></li>
+            <li><a href="#">Tags</a></li>
+          </ul>
+        </li>
+        <li><a href="#"><svg><use href="#i-page"/></svg><span class="label">Pages</span></a></li>
+        <li><a href="#"><svg><use href="#i-media"/></svg><span class="label">Media</span></a></li>
+        <li><a href="#"><svg><use href="#i-comment"/></svg><span class="label">Comments</span><span class="count">3</span></a></li>
+      </ul>
+    </div>
+
+    <div class="group">
+      <p class="group__name">Site</p>
+      <ul class="nav">
+        <li><a href="#"><svg><use href="#i-brush"/></svg><span class="label">Appearance</span></a></li>
+        <li><a href="#"><svg><use href="#i-plug"/></svg><span class="label">Plugins</span></a></li>
+        <li><a href="#"><svg><use href="#i-redirect"/></svg><span class="label">Redirects</span></a></li>
+      </ul>
+    </div>
+
+    <div class="group">
+      <p class="group__name">Admin</p>
+      <ul class="nav">
+        <li><a href="#"><svg><use href="#i-users"/></svg><span class="label">Users</span></a></li>
+        <li><a href="#"><svg><use href="#i-gear"/></svg><span class="label">Settings</span></a></li>
+      </ul>
+    </div>
+
+    <div class="side__foot">
+      <span class="avatar" aria-hidden="true">J</span>
+      <span class="who">joe<small>Administrator</small></span>
+      <button class="iconbtn" type="button" id="themeBtn" aria-label="Switch light or dark"><svg><use href="#i-moon"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="Sign out" style="margin-left:0"><svg><use href="#i-out"/></svg></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="ed">
+      <div class="ed__work">
+        <header class="bar">
+          <a class="back" href="layout.html?view=posts"><svg><use href="#i-back"/></svg>Posts</a>
+          <span class="savestate" id="savestate">Saved 2 minutes ago</span>
+          <div class="bar__actions">
+            <button class="btn btn--quiet" type="button"><svg><use href="#i-eye"/></svg><span class="btn-label">Preview</span></button>
+            <button class="btn btn--quiet toggle" type="button" id="panelBtn" aria-pressed="true" aria-controls="panel"><svg><use href="#i-panel"/></svg><span class="btn-label">Settings</span></button>
+            <button class="btn btn--primary" type="button">Update</button>
+          </div>
+        </header>
+
+        <div class="tb" role="toolbar" aria-label="Formatting">
+          <div class="tb__row">
+            <button class="blocktype" type="button">Paragraph<svg><use href="#i-down"/></svg></button>
+            <span class="tb__sep"></span>
+            <button class="tool" type="button" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
+            <button class="tool" type="button" title="Italic (Ctrl+I)"><i style="font-family:Georgia,serif">I</i></button>
+            <button class="tool" type="button" title="Underline (Ctrl+U)"><u>U</u></button>
+            <button class="tool" type="button" title="Strikethrough"><s>S</s></button>
+            <button class="tool" type="button" title="Inline code"><svg><use href="#i-code"/></svg></button>
+            <button class="tool" type="button" title="Link (Ctrl+K)" aria-pressed="true"><svg><use href="#i-link"/></svg></button>
+            <span class="tb__sep"></span>
+            <button class="tool" type="button" title="Bulleted list"><svg><use href="#i-list"/></svg></button>
+            <button class="tool" type="button" title="Numbered list"><svg><use href="#i-olist"/></svg></button>
+            <button class="tool" type="button" title="Quote"><svg><use href="#i-quote"/></svg></button>
+            <button class="tool" type="button" title="Code block" style="font:600 .8rem var(--ff-mono)">{ }</button>
+            <button class="tool" type="button" title="Insert image"><svg><use href="#i-image"/></svg></button>
+            <div class="tb__right">
+              <button class="tool" type="button" title="Undo (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+              <button class="tool" type="button" title="Redo (Ctrl+Shift+Z)"><svg><use href="#i-redo"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <div class="col">
+            <textarea class="title" rows="1" aria-label="Title">Why we pre-render everything</textarea>
+            <div class="permalink">joeleaver.com/<code>why-we-pre-render-everything</code><button type="button">Edit</button></div>
+
+            <div class="prose">
+              <div class="blk"><div class="blk__handle"><button type="button" aria-label="Add block"><svg><use href="#i-plus"/></svg></button><button type="button" aria-label="Move block"><svg><use href="#i-grip"/></svg></button></div>
+                <p>Static-first delivery means the page a reader gets was rendered before they asked for it. There is no database query on the way to the reader, no template engine warming up, and nothing to fall over when a post does well.</p></div>
+              <h2>The idea</h2>
+              <p>We regenerate only what changed, driven by the database's own <a href="#">change stream</a>. Edit a post and its page, the home listing, its archives and the feed are rebuilt within a second; everything else stays as it was.</p>
+              <blockquote><p>The fastest request is the one your server already answered.</p></blockquote>
+              <div class="blk is-active"><div class="blk__handle"><button type="button" aria-label="Add block"><svg><use href="#i-plus"/></svg></button><button type="button" aria-label="Move block"><svg><use href="#i-grip"/></svg></button></div>
+                <figure class="figure">
+                  <span class="figure__img" role="img" aria-label="A diagram of the rebuild pipeline"></span>
+                  <div class="figbar"><button type="button">Replace</button><button type="button">Alt text</button><button type="button">Full width</button><button type="button">Remove</button></div>
+                  <figcaption>A change to one post rebuilds four pages, not four thousand.</figcaption>
+                </figure></div>
+              <p>Islands handle the dynamic bits: search, comments, anything that must be live. They mount into the static page and talk to the server only when someone uses them.</p>
+              <pre><code>[features]
+search = true
+comments = "moderated"</code></pre>
+              <ul><li>Pages are plain files a CDN can cache forever.</li><li>The admin and the public site share one renderer.</li><li>A theme change rebuilds the site in the background.</li></ul>
+              <div class="empty-line"><button class="addblock" type="button" aria-label="Add block"><svg><use href="#i-plus"/></svg></button><span>Keep writing, or press / for blocks</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="ed__foot"><span>486 words</span><span>3 minute read</span><span>Last published 7 Dec 2026, 18:02</span></div>
+      </div>
+
+      <aside class="panelx" id="panel" aria-label="Post settings">
+        <div class="panelx__head"><h2>Post settings</h2><button class="iconbtn" type="button" id="panelClose" aria-label="Close settings" style="color:var(--steel)"><svg><use href="#i-x"/></svg></button></div>
+        <section class="sect">
+          <h3>Publishing</h3>
+          <div class="row2">
+            <span>Status</span><select class="ctl"><option>Published</option><option>Draft</option><option>Pending review</option><option>Scheduled</option></select>
+            <span>Date</span><input class="ctl" type="datetime-local" value="2026-12-07T18:02">
+          </div>
+          <p class="hint">Times are in UTC, the site's time zone. Pick a future date to schedule.</p>
+        </section>
+        <section class="sect">
+          <h3>Permalink</h3>
+          <input class="ctl ctl--mono" value="why-we-pre-render-everything" aria-label="Slug">
+          <p class="hint">Follows the title until you change it. Changing a published slug adds a redirect.</p>
+        </section>
+        <section class="sect">
+          <h3>Featured image</h3>
+          <span class="feat" role="img" aria-label="Featured image"></span>
+          <div class="feat__actions"><button class="btn" type="button">Replace</button><button class="btn btn--quiet danger" type="button">Remove</button></div>
+        </section>
+        <section class="sect">
+          <h3>Categories</h3>
+          <input class="ctl" placeholder="Filter categories" aria-label="Filter categories">
+          <div class="checks">
+            <label><input type="checkbox"> Design</label>
+            <label><input type="checkbox" checked> Engineering</label>
+            <label><input type="checkbox"> Releases</label>
+          </div>
+          <button class="linkbtn" type="button">New category</button>
+        </section>
+        <section class="sect">
+          <h3>Tags</h3>
+          <div class="chips"><span class="chip">rust<button type="button" aria-label="Remove rust">×</button></span><span class="chip">static sites<button type="button" aria-label="Remove static sites">×</button></span></div>
+          <input class="ctl" placeholder="Add a tag" aria-label="Add a tag">
+          <p class="hint">Press Enter or type a comma after each tag.</p>
+        </section>
+        <section class="sect" style="border-bottom:0">
+          <button class="btn btn--quiet danger" type="button" style="padding-left:0">Move to trash</button>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div class="mock-switch" role="group" aria-label="Mockup controls">
+  <button type="button" data-rail aria-pressed="true">Rail</button>
+  <button type="button" data-scheme="light" aria-pressed="false">Light</button>
+  <button type="button" data-scheme="dark" aria-pressed="false">Dark</button>
+</div>
+<script src="editor.js"></script>
+</body>
+</html>
