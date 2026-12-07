@@ -166,7 +166,11 @@ impl StoredThemes {
         }
     }
 
-    async fn bytes_of(&self, path: &str, entry: Option<&TreeEntry>) -> Result<Option<Vec<u8>>> {
+    pub(super) async fn bytes_of(
+        &self,
+        path: &str,
+        entry: Option<&TreeEntry>,
+    ) -> Result<Option<Vec<u8>>> {
         match entry {
             Some(entry) => Ok(Some(read_entry(self.blobs.as_ref(), path, entry).await?)),
             None => Ok(None),
@@ -176,7 +180,7 @@ impl StoredThemes {
 
 /// The body of one changed path's diff: a patch when every side present is UTF-8, else
 /// sizes and hashes.
-fn file_diff_body(
+pub(super) fn file_diff_body(
     path: &str,
     old: Option<&TreeEntry>,
     new: Option<&TreeEntry>,

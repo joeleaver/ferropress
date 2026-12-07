@@ -8,6 +8,7 @@ mod blobs;
 mod deploy;
 mod diff;
 mod draft;
+mod export;
 mod fixtures;
 mod folders;
 mod interleave;
@@ -129,4 +130,9 @@ scenarios!(
     diff::reset_puts_the_bases_files_into_the_draft,
     diff::reset_refuses_what_it_cannot_do,
     diff::a_store_owned_theme_has_no_base_to_reset_to,
+    export::a_patch_applies_onto_the_base_folder_and_hashes_to_live,
+    export::into_a_folder_at_the_base_writes_live_and_the_change_dissolves,
+    export::into_a_folder_off_the_base_writes_nothing,
+    export::a_store_owned_theme_exports_whole_and_lists_its_binaries,
+    export::the_draft_and_a_revision_export_against_their_bases,
 );

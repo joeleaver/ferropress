@@ -88,6 +88,14 @@ pub(super) fn conflicts_from_json(value: Option<&Json>) -> super::error::Result<
     }
 }
 
+impl super::records::Draft {
+    /// The conflicts the draft still holds, in path order: what a person resolves before
+    /// publishing.
+    pub fn open_conflicts(&self) -> super::error::Result<Vec<FileConflict>> {
+        conflicts_from_json(self.conflicts.as_ref())
+    }
+}
+
 /// The result of a rebase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Merge {

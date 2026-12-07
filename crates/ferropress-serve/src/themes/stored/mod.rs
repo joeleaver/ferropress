@@ -34,6 +34,9 @@
 //!   and a deploy's three-way rebase ([`rebase`], [`merge`]), published when clean (Q1) or
 //!   left pending ([`StoredThemes::pending_rebase`]); and the computed
 //!   [`StoredThemes::status`].
+//! - [`StoredThemes::export`]: a tree's changes against its file base, as a git-style
+//!   patch and as files, which [`ThemeExport::write_into`] writes into a theme folder whose
+//!   tree hash ([`folder_hash`]) is the export's base ([`export`], [`export_folder`]).
 //! - Reads: [`StoredThemes::state`], [`StoredThemes::revision`],
 //!   [`StoredThemes::list_revisions`], [`StoredThemes::draft`],
 //!   [`StoredThemes::read_file`], [`StoredThemes::files_at`].
@@ -58,6 +61,8 @@ mod diff;
 mod draft;
 mod draft_rebase;
 mod error;
+mod export;
+mod export_folder;
 mod limits;
 mod merge;
 mod publish;
@@ -85,6 +90,8 @@ pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unifie
 pub use self::draft::FileChange;
 pub use self::draft_rebase::{DraftRebased, RebaseTarget, Resolution};
 pub use self::error::{Result, StoredThemeError};
+pub use self::export::{ExportedFile, ThemeExport};
+pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
 pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
 pub use self::merge::{FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
