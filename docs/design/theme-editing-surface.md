@@ -252,5 +252,11 @@ apply cleanly to a folder that has moved on elsewhere. `ferropress-server theme 
 <dir>` prints a folder's tree hash, so a person or an agent can compare it with the header
 first; the `--into` export does that check itself.
 
+The export's base is the tree hash of the folder it applies to: a file theme's recorded base,
+or, for a store-owned theme (whose revisions record no base), the hash of the empty tree, so its
+export applies to an empty or absent folder. The library function is
+`StoredThemes::export(theme, At)`, which the admin route, MCP and the CLI share; the CLI reads
+the theme bytes from the blob dir as well as the store, so it takes `--blob-dir` like `serve`.
+
 Exporting is never required. A site can stay customized forever; it just carries the conflict
 risk above.

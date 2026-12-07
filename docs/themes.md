@@ -495,6 +495,53 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   stored revisions shows only once it becomes the live revision (design section 3.8: the reload
   rebases the live revision onto the new files).
 
+## Getting live edits back into git
+
+`ferropress-server theme …` reads a site's stored themes straight from the store, for an
+operator or a deploy script. Point it at the same store and blob dir as `serve` (`--data-dir`
+and `--blob-dir`, or `FERROPRESS_DATA_DIR` and `FERROPRESS_BLOB_DIR`; `--store remote` works as
+for `serve`). No `theme` command edits a theme or reverts one: those go through the admin or
+MCP, which validate every change.
+
+- `theme status [--theme <id>]`: for each stored theme, its kind (files or store-owned), its
+  live revision, whether it is customized (its live files differ from the base they sit on), where it
+  stands against the newest files (`current`, `behind`, or a rebase pending, with the two
+  bases), what the themes dir here holds for it (`--themes-dir`, as for `serve`), the files a
+  pending deploy conflicts on, and the draft with its unresolved conflicts. Folders that have
+  no stored revisions yet (the server has not booted with them) are listed too.
+- `theme history --theme <id> [--limit <n>]`: the revisions, newest first (20 by default): who
+  made each (and with which API token), when, from where (`admin`, `mcp`, `deploy`, `revert`),
+  its message, its tree and base hashes, and the files it added, modified and deleted.
+- `theme export --theme <id> --patch <file>`: the live revision's changes against its base as
+  a git-style patch (`-` writes it to standard output). Paths are relative to the theme
+  folder, so from the repo root:
+
+  ```sh
+  ferropress-server theme export --theme bold --patch bold.patch
+  git apply --directory=themes/bold bold.patch
+  ```
+
+  The patch's header names the base it was made against. `git apply` checks each hunk's
+  surrounding lines, not that hash, so compare the hash with `theme base-hash` first if the
+  folder may have moved on. Binary files are listed in the header but not in the patch: use
+  `--into` for them. With no changes the patch is only its header, which `git apply` refuses
+  ("No valid patches"), and the command says so on standard error.
+- `theme export --theme <id> --into <dir>`: write the changed files into the theme folder
+  `dir`, and remove the deleted ones. It first checks that the folder's tree hash equals the
+  export's base and refuses otherwise, writing nothing, so it never puts older versions over
+  newer files. Afterwards the files the loader reads (`theme.toml`, the templates and
+  `assets/`) are exactly the live tree; anything else in the folder is left alone. If a write
+  fails part-way, the folder is no longer at the base and a retry is refused: restore it (`git
+  checkout -- themes/<id>`) and export again. A store-owned theme's export
+  is against an empty folder, so `--into` a new folder brings the whole theme into git.
+- `theme base-hash <dir>`: the tree hash of a theme folder, the hash a base is named by. Only
+  the files the theme loader reads count (`theme.toml`, the templates and `assets/`), so a
+  README or `.git` beside them does not change it.
+
+Once the exported files are committed and deployed, the deploy's rebase finds them equal to the
+live edits, and the theme is plain files again (`customized: no`). Exporting is never required:
+a theme can stay customized, at the price of the conflicts a later deploy may raise.
+
 ## Checking a theme against the contract
 
 Ferropress ships a checker for the structural contract above: that every theme folder loads
