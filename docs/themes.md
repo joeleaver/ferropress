@@ -433,7 +433,9 @@ its first base. Each boot after that checks every folder against what the site h
 - **New files** are recorded as a new base. The newest base is the one that booted last, unless
   you stamp your builds (below).
 - **The newest files, and nobody edited the theme in the admin**: the files become the next
-  revision at once, as a deploy always has.
+  revision at once, as a deploy always has. One exception: a file someone settled in the admin
+  by taking the deployed version of a conflict. If a later deploy takes that file back to an
+  older version, it waits for a person, as below.
 - **The newest files, and the theme was edited in the admin**: the server merges file by file.
   A file only the deploy changed takes the new version; a file only the admin edit changed keeps
   the edit; a file both changed the same way is fine. If nothing clashes, the merge is checked

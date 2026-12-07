@@ -181,6 +181,12 @@ fn a_revision_row_round_trips() {
         deploy: None,
         forked_from_theme: "letterpress".into(),
         forked_from: Some(json!({ "theme_id": "letterpress", "number": 0 })),
+        resolutions: vec![super::super::ConflictResolution {
+            path: "base.html".into(),
+            choice: super::super::Resolution::TakeTheirs,
+            base: "b1".into(),
+            sha256: None,
+        }],
     };
     let fields = revision.fields();
     assert_eq!(

@@ -13,32 +13,6 @@
 //! path?, line?, page?, message}`. MCP answers the same errors with the kind spelled out
 //! (`crate::mcp::reply`).
 
-use std::sync::{Arc, RwLock};
-
-use ferropress_serve::themes::stored::LocalThemes;
-
 pub mod routes;
 pub mod service;
 pub mod wire;
-
-/// What this instance's themes dir holds ([`LocalThemes`]), kept from the boot scan and
-/// replaced after every theme-development reload, so a request can say what the answering
-/// instance's own files are (`list_themes`'s `this_server`, and `rebase_theme` with
-/// `onto_disk_base`). Cheap to clone: every clone shares one value.
-///
-/// Empty until the composition root first [`set`](Self::set)s it: an instance with no
-/// themes dir has no folders, and says so.
-#[derive(Clone, Default)]
-pub struct LocalThemesHandle(Arc<RwLock<Arc<LocalThemes>>>);
-
-impl LocalThemesHandle {
-    /// Replace what this instance's folders are.
-    pub fn set(&self, local: LocalThemes) {
-        *self.0.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(local);
-    }
-
-    /// What this instance's folders are now.
-    pub fn current(&self) -> Arc<LocalThemes> {
-        Arc::clone(&self.0.read().unwrap_or_else(|e| e.into_inner()))
-    }
-}

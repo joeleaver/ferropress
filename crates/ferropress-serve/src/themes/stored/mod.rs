@@ -65,6 +65,7 @@ mod read;
 mod rebase;
 mod records;
 mod reset;
+mod resolutions;
 mod revert;
 mod revisions;
 mod serving;
@@ -83,7 +84,7 @@ pub use self::blobs::{OBJECTS_PREFIX, blob_key};
 pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
 pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};
 pub use self::draft::FileChange;
-pub use self::draft_rebase::{DraftRebased, RebaseTarget, Resolution};
+pub use self::draft_rebase::{DraftRebased, RebaseTarget};
 pub use self::error::{Result, StoredThemeError};
 pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
 pub use self::merge::{FileConflict, Merge, older_versions, three_way};
@@ -94,10 +95,11 @@ pub use self::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
     RevertMode, Revision, STATE_TYPE, Source, ThemeBase, ThemeState, revision_key,
 };
+pub use self::resolutions::{ConflictResolution, Resolution};
 pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
-pub use self::status::{LineageStatus, LocalFiles, LocalThemes, ThemeStatus};
+pub use self::status::{LineageStatus, LocalFiles, LocalThemes, LocalThemesHandle, ThemeStatus};
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store.

@@ -3,7 +3,10 @@
 //! base **O**, rebase the live tree **L** from O onto N.
 //!
 //! - L = O (an **unedited** theme): publish N as a `deploy` revision at once, with no gate
-//!   and no "older version" hold, as a deploy goes live today (step 3).
+//!   and no "older version" hold, as a deploy goes live today (step 3). The one exception
+//!   is a file a person chose when resolving a conflict, which the live revision records
+//!   (`super::resolutions`): if N takes it back to an older version, the rebase waits, as
+//!   for an edited theme.
 //! - An edited theme whose merge is clean and brings nothing older back: run the
 //!   validation gate on the merged tree, and publish it as a `deploy` revision marked
 //!   merged if it passes (Q1). If it fails, the rebase waits, its reason the gate's errors.
@@ -195,7 +198,14 @@ impl StoredThemes {
                 return Ok(RebaseOutcome::AlreadyPending);
             }
             let rebase = self.rebase_live(&live, onto).await?;
-            let unedited = live.tree == rebase.from.tree;
+            // A theme whose live tree is exactly its files follows them, unless a file the
+            // deploy takes back to an older version is one a person chose at a conflict: that
+            // file was decided by a person, so it waits for one (`super::resolutions`).
+            let unedited = live.tree == rebase.from.tree
+                && !rebase
+                    .older_versions
+                    .iter()
+                    .any(|path| live.resolutions.iter().any(|r| &r.path == path));
             let attempt = if unedited {
                 self.publish_deploy(&state, onto, onto.tree.clone(), false, &bytes, None)
                     .await?

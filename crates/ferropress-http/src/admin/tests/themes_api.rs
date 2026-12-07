@@ -52,7 +52,7 @@ impl Site {
     pub(crate) async fn check_folders(&self) {
         let scan = scan_folders(&self.themes_dir);
         assert!(scan.failed.is_empty(), "the example theme loads");
-        self.state.local_themes.set(LocalThemes::from_scan(&scan));
+        self.state.local_themes.replace(LocalThemes::from_scan(&scan));
         let gate = service::gate_site(&self.state).await.expect("gate site");
         let stored = StoredThemes::new(self.state.store.clone(), self.state.blobs.clone());
         for (theme, result) in stored.check_bases(&scan, None, &gate).await {
