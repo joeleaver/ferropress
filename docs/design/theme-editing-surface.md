@@ -207,7 +207,7 @@ forked_from}`.
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; a revision number previews that revision) | `{status, html, problems}` (P2) |
-| `publish_theme` | `theme`, `draft_version`, `message` | `Rev` |
+| `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |
 | `list_theme_revisions` | `theme`, `limit?` (default 20), `before?`, `source?` | `{theme: {id, name, live, head}, pending_deploy: {onto, conflicts} or null, revisions: [Rev]}` |
 | `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |

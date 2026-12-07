@@ -2,7 +2,8 @@
 //! shapes ([`crate::admin::themes::wire`], which carry no JSON Schema, which MCP needs).
 //! Values the service checks itself (a state name, a revert `mode`, a resolution's `keep`)
 //! stay text here, so a bad one is refused by the service with the `field` it names, as
-//! the admin route refuses it.
+//! the admin route refuses it. Every tool refuses an argument it does not know, so a misspelt
+//! `from` can never fall back to a default state.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
@@ -11,6 +12,7 @@ use crate::admin::themes::wire;
 
 /// A theme and the state to read.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ThemeFrom {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
@@ -23,6 +25,7 @@ pub(super) struct ThemeFrom {
 
 /// `read_theme_file` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ReadFile {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
@@ -34,8 +37,7 @@ pub(super) struct ReadFile {
     pub from: Option<String>,
 }
 
-/// `write_theme_files` arguments. Any other argument is refused, so a misspelt field can't
-/// pass as a no-op.
+/// `write_theme_files` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WriteFiles {
@@ -91,6 +93,7 @@ impl From<WriteFiles> for (String, wire::WriteFiles) {
 
 /// A theme and its draft's version.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ThemeDraft {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
@@ -152,6 +155,7 @@ pub(super) struct Publish {
 
 /// `list_theme_revisions` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ListRevisions {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
@@ -169,6 +173,7 @@ pub(super) struct ListRevisions {
 
 /// `get_theme_revision` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct GetRevision {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
@@ -178,6 +183,7 @@ pub(super) struct GetRevision {
 
 /// `diff_theme` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Diff {
     /// The theme's id, as list_themes gives it.
     pub theme: String,

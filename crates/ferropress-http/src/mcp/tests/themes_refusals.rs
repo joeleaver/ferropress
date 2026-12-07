@@ -355,3 +355,24 @@ fn git_apply(folder: &Path, patch: &Path) {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[tokio::test]
+async fn a_misspelt_argument_is_refused_not_defaulted() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let admin = token_for(&site.store, "ada", "administrator").await;
+    // `form` for `from` would otherwise validate the default state (the draft) silently.
+    let (status, body) = rpc(
+        &site.state,
+        Some(&admin),
+        "tools/call",
+        json!({ "name": "validate_theme", "arguments": { "theme": THEME, "form": "live" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["result"]["isError"], true, "{body}");
+    let text = body["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("unknown field `form`"), "{text}");
+}
