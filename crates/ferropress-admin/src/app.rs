@@ -32,6 +32,7 @@ use crate::api::{self, PostSummary, UserDto};
 
 mod api_tokens;
 mod code_editor;
+mod themes;
 mod comments;
 mod content_list;
 mod dom;

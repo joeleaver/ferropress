@@ -1,0 +1,197 @@
+//! The theme client's request building, answer reading and error mapping.
+
+use super::*;
+
+#[test]
+fn a_theme_id_and_file_path_stay_inside_their_segments() {
+    assert_eq!(
+        file_path("big and bold", "partials/post card.html", At::Draft),
+        "/admin/api/themes/big%20and%20bold/files/partials/post%20card.html?from=draft"
+    );
+    // A `?` or `#` in a path is data, not the start of a query or fragment.
+    assert_eq!(
+        file_path("t", "a?b#c.html", At::Live),
+        "/admin/api/themes/t/files/a%3Fb%23c.html?from=live"
+    );
+    assert_eq!(files_path("a/b", At::Base), "/admin/api/themes/a%2Fb/files?from=base");
+}
+
+#[test]
+fn states_spell_as_the_routes_take_them() {
+    assert_eq!(At::Base.query(), "base");
+    assert_eq!(At::Live.query(), "live");
+    assert_eq!(At::Draft.query(), "draft");
+    assert_eq!(At::Revision(32).query(), "32");
+    assert_eq!(
+        diff_path("minimal", At::Revision(3), At::Live),
+        "/admin/api/themes/minimal/diff?from=3&to=live"
+    );
+    assert_eq!(validate_path("minimal", At::Draft), "/admin/api/themes/minimal/validate?from=draft");
+}
+
+#[test]
+fn the_timeline_query_carries_only_what_is_set() {
+    assert_eq!(revisions_path("m", 50, None, None), "/admin/api/themes/m/revisions?limit=50");
+    assert_eq!(
+        revisions_path("m", 50, Some(30), Some("mcp")),
+        "/admin/api/themes/m/revisions?limit=50&before=30&source=mcp"
+    );
+}
+
+#[test]
+fn discard_and_export_paths() {
+    assert_eq!(discard_path("m", 7), "/admin/api/themes/m/draft?draft_version=7");
+    assert_eq!(export_path("m", At::Live), "/admin/api/themes/m/export?format=patch&from=live");
+    assert_eq!(export_path("m", At::Revision(4)), "/admin/api/themes/m/export?format=patch&from=4");
+}
+
+#[test]
+fn the_export_name_matches_the_routes_attachment_name() {
+    assert_eq!(export_filename("minimal", At::Live, Some(3)), "minimal-live-r3.patch");
+    assert_eq!(export_filename("minimal", At::Draft, Some(3)), "minimal-draft.patch");
+    assert_eq!(export_filename("minimal", At::Revision(2), Some(3)), "minimal-r2.patch");
+    assert_eq!(export_filename("a b/c", At::Live, None), "a_b_c-live.patch");
+}
+
+#[test]
+fn draft_writes_send_content_or_delete_never_both() {
+    let body = WriteFiles {
+        draft_version: 0,
+        files: vec![FileWrite::text("base.html", "<p>"), FileWrite::delete("old.html")],
+    };
+    assert_eq!(
+        serde_json::to_value(&body).unwrap(),
+        serde_json::json!({
+            "draft_version": 0,
+            "files": [
+                {"path": "base.html", "content": "<p>"},
+                {"path": "old.html", "delete": true}
+            ]
+        })
+    );
+}
+
+#[test]
+fn a_revert_sends_a_mode_only_when_one_is_chosen() {
+    let plain = RevertTo { to: 3, mode: None, message: Some("Reverted to r3".into()), into_draft: false };
+    assert_eq!(
+        serde_json::to_value(&plain).unwrap(),
+        serde_json::json!({"to": 3, "message": "Reverted to r3"})
+    );
+    let exact = RevertTo { to: 3, mode: Some("exact".into()), message: None, into_draft: true };
+    assert_eq!(
+        serde_json::to_value(&exact).unwrap(),
+        serde_json::json!({"to": 3, "mode": "exact", "into_draft": true})
+    );
+}
+
+#[test]
+fn resolutions_name_the_side_in_lowercase() {
+    let body = ResolveConflicts {
+        draft_version: 4,
+        resolutions: vec![
+            Resolution { path: "a.css".into(), keep: Keep::Ours },
+            Resolution { path: "b.html".into(), keep: Keep::Theirs },
+        ],
+    };
+    assert_eq!(
+        serde_json::to_value(&body).unwrap(),
+        serde_json::json!({"draft_version": 4, "resolutions": [
+            {"path": "a.css", "keep": "ours"}, {"path": "b.html", "keep": "theirs"}
+        ]})
+    );
+    assert_eq!(serde_json::to_value(RebaseDraft::default()).unwrap(), serde_json::json!({}));
+}
+
+#[test]
+fn a_diff_reads_text_and_binary_entries() {
+    let diff: Diff = serde_json::from_str(
+        r#"{"files":[
+            {"path":"a.css","status":"modified","patch":"--- a/a.css\n+++ b/a.css\n"},
+            {"path":"i.png","status":"added","binary":{"old_size":null,"new_size":12,"old_sha256":null,"new_sha256":"ab"}}
+        ]}"#,
+    )
+    .unwrap();
+    assert!(diff.files[0].patch.is_some() && diff.files[0].binary.is_none());
+    assert_eq!(diff.files[1].binary.as_ref().unwrap().new_size, Some(12));
+}
+
+#[test]
+fn a_revert_answer_is_a_revision_or_a_draft() {
+    let published: RevertOutcome = serde_json::from_str(
+        r#"{"number":5,"parent":4,"source":"revert","message":"Reverted to r2","author":"admin",
+            "via_token":null,"created_at":1,"base_hash":"b","tree_hash":"t",
+            "changes":{"added":[],"modified":["a.css"],"deleted":[]},"reverted_to":2,
+            "revert_mode":"exact","deploy":null,"forked_from":null,"warnings":[]}"#,
+    )
+    .unwrap();
+    match published {
+        RevertOutcome::Published(rev) => {
+            assert_eq!(rev.rev.number, 5);
+            assert_eq!(rev.rev.reverted_to, Some(2));
+        }
+        other => panic!("{other:?}"),
+    }
+    let draft: RevertOutcome = serde_json::from_str(
+        r#"{"draft_version":2,"conflicts":[{"path":"a.css","base_sha256":"x","ours_sha256":null,"theirs_sha256":"y"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        draft,
+        RevertOutcome::IntoDraft {
+            draft_version: 2,
+            conflicts: vec![ConflictSides {
+                path: "a.css".into(),
+                base_sha256: Some("x".into()),
+                ours_sha256: None,
+                theirs_sha256: Some("y".into()),
+            }],
+        }
+    );
+}
+
+#[test]
+fn changes_list_every_path_in_order() {
+    let c = Changes {
+        added: vec!["z.js".into()],
+        modified: vec!["a.css".into()],
+        deleted: vec!["m.html".into()],
+    };
+    assert_eq!(c.len(), 3);
+    assert_eq!(
+        c.entries(),
+        vec![
+            ("a.css".to_owned(), "modified"),
+            ("m.html".to_owned(), "deleted"),
+            ("z.js".to_owned(), "added")
+        ]
+    );
+}
+
+#[test]
+fn the_status_gives_the_kind_and_the_body_the_rest() {
+    let refused = ThemeError::from_response(
+        400,
+        r#"{"error":"the gate found errors","problems":[
+            {"severity":"error","check":"compile","path":"index.html","line":18,"message":"unexpected endfor"},
+            {"severity":"warning","check":"css-url","message":"no such file"}]}"#,
+    );
+    assert_eq!(refused.kind, ThemeErrorKind::InvalidInput);
+    assert_eq!(refused.message, "the gate found errors");
+    assert_eq!(refused.problems.len(), 2);
+    assert_eq!(refused.errors().count(), 1);
+    assert_eq!(refused.problems[0].line, Some(18));
+
+    let stale = ThemeError::from_response(409, r#"{"error":"the draft moved","field":"draft_version"}"#);
+    assert!(stale.is_conflict());
+    assert_eq!(stale.field.as_deref(), Some("draft_version"));
+    assert_eq!(stale.explained(), "The server answered 409: the draft moved");
+
+    assert!(ThemeError::from_response(401, "").is_unauthorized());
+    assert_eq!(ThemeError::from_response(403, "{}").kind, ThemeErrorKind::Forbidden);
+    assert_eq!(ThemeError::from_response(404, "nope").kind, ThemeErrorKind::NotFound);
+    let server = ThemeError::from_response(500, "<html>");
+    assert_eq!(server.kind, ThemeErrorKind::Server);
+    assert_eq!(server.message, "request failed (500)");
+    assert_eq!(ThemeError::network().status, None);
+}

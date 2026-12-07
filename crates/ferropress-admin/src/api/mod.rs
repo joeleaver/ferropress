@@ -25,6 +25,7 @@ mod posts;
 mod redirects;
 mod site;
 mod terms;
+pub mod themes;
 mod tokens;
 mod users;
 mod widgets;

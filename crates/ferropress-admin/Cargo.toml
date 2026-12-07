@@ -59,6 +59,20 @@ rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "
     "lang-toml",
 ] }
 
+# The editor's token colours: the light and dark `Theme`s of the theme screens
+# (`app/themes/colors.rs`) are built with its `Theme`/`Style`, and the tests check
+# its language registry has every grammar the admin names. Same rinch-ce rev as
+# `rinch-code-editor` above (a different one would be a second copy, with its own
+# registry).
+rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "31fa5ce1a97653e44893d820534b0d5fb0857cac", features = [
+    "tree-sitter",
+] }
+
+# Line diffs on the client: the conflicts screen rebuilds a conflict's "theirs"
+# side against its old base, which no route serves (`app/themes/patch.rs`). The
+# same crate and major version the server writes its diffs with.
+similar = "3"
+
 # The BlockTree ⇄ DocNode bridge (our own crate; path is fine — the no-path rule is
 # only for the rinch/rhypedb/jkbase upstreams).
 ferropress-editor-bridge = { path = "../ferropress-editor-bridge" }
@@ -115,6 +129,12 @@ web-sys = { version = "0.3", features = [
     # clipboard (navigator.clipboard.writeText).
     "Navigator",
     "Clipboard",
+    # Theme screens: the code editor follows the system colour scheme
+    # (matchMedia's change event), and each screen has an address in the URL
+    # fragment (hashchange).
+    "MediaQueryList",
+    "MediaQueryListEvent",
+    "HashChangeEvent",
 ] }
 
 # HTTP (fetch) + JSON + a small timer for the save toast.
@@ -122,14 +142,6 @@ gloo-net = { version = "0.6", default-features = false, features = ["http", "jso
 gloo-timers = { version = "0.3", features = ["futures"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-[dev-dependencies]
-# The code editor's language registry, to test that every grammar the admin
-# names is compiled in. Same rinch-ce rev as `rinch-code-editor` above (a
-# different one would be a second copy, with its own registry).
-rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "31fa5ce1a97653e44893d820534b0d5fb0857cac", features = [
-    "tree-sitter",
-] }
 
 # Build profiles live at the workspace root (`crates/Cargo.toml`): cargo ignores a
 # member's own.
