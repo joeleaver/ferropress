@@ -152,6 +152,14 @@ impl ThemeAssets {
             .map(|p| (p.to_owned(), asset_url(theme_id, &self.version, p)))
             .collect()
     }
+
+    /// [`url_map`](Self::url_map) with every URL under the prefix `base` instead of the
+    /// theme's public one ([`asset_url_under`]).
+    pub fn url_map_under(&self, base: &str) -> BTreeMap<String, String> {
+        self.paths()
+            .map(|p| (p.to_owned(), asset_url_under(base, &self.version, p)))
+            .collect()
+    }
 }
 
 /// Read the admitted files under `<theme_dir>/assets/` as `(path relative to assets/, bytes)`
@@ -195,7 +203,18 @@ pub(super) fn read_assets_dir(theme_dir: &Path) -> Result<BTreeMap<String, Vec<u
 /// percent-encoded, so an asset named `my font.woff2` still yields a valid URL, and the result
 /// holds no HTML-special character (theme ids are `[A-Za-z0-9_-]`, versions hex).
 pub fn asset_url(theme_id: &str, version: &str, path: &str) -> String {
-    let mut url = format!("{THEME_ASSET_URL_PREFIX}{theme_id}/{version}");
+    asset_url_under(
+        &format!("{THEME_ASSET_URL_PREFIX}{theme_id}"),
+        version,
+        path,
+    )
+}
+
+/// The URL of asset `path` at `version` under the URL prefix `base` (no trailing `/`):
+/// `{base}/{version}/{path}`, each path segment percent-encoded as in [`asset_url`]. The
+/// theme preview serves a draft's assets under its own, token-bearing prefix.
+pub fn asset_url_under(base: &str, version: &str, path: &str) -> String {
+    let mut url = format!("{base}/{version}");
     for segment in path.split('/') {
         url.push('/');
         url.extend(utf8_percent_encode(segment, SEGMENT));

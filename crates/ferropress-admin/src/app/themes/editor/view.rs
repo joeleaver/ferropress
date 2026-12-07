@@ -14,7 +14,7 @@ use super::dialogs::editor_dialogs;
 use super::model::{self, TreeRow};
 use super::upload::asset_panel;
 use super::{Dialog, EditorState};
-use crate::api::themes::{Issue, ThemeSummary};
+use crate::api::themes::{Issue, ThemeSummary, preview_page_path};
 
 /// `HH:MM` for an epoch-ms time, in the browser's zone.
 pub(in super::super) fn clock_at(ms: f64) -> String {
@@ -130,6 +130,13 @@ fn editor_bar(state: EditorState) -> NodeHandle {
         })
     };
     let has_draft = move || matches!(status(), Status::Draft { .. });
+    // What Preview shows: the draft (`Some(None)`), the revision on screen, or nothing (the
+    // built-in theme, or a theme with no stored revision).
+    let preview_rev = move || match status() {
+        Status::Draft { .. } => Some(None),
+        Status::Published(n) | Status::Live(Some(n)) => Some(Some(n)),
+        Status::Live(None) | Status::BuiltIn => None,
+    };
     rsx! {
         div { class: "ed__bar",
             match status() {
@@ -165,6 +172,15 @@ fn editor_bar(state: EditorState) -> NodeHandle {
                 },
             }
             span { class: "ed__spacer" }
+            match preview_rev() {
+                Some(rev) => a { class: "btn btn--ghost btn--sm",
+                    href: preview_page_path(&ctx.theme_id(), rev),
+                    target: "_blank", rel: "noopener",
+                    title: "Opens the site with this theme in a new tab, without publishing",
+                    "Preview"
+                },
+                None => "",
+            }
             if has_draft() {
                 button { class: "btn btn--quiet btn--sm", r#type: "button",
                     disabled: {move || busy.get()},

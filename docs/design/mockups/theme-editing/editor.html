@@ -8,7 +8,7 @@
   Screen 2, the editor (theme-editing-surface.md 6.1, 6.3; theme-editing.md 4.1, 4.2).
   Left: the file tree, each file marked against the base (M, A, D, C) and, separately, with a dot
   when the draft changed it against live. Right: one tab per open file over rinch-ce's CodeEditor.
-  The bar says what the draft sits on; Validate, Preview (P2), Publish (asks for a message) and
+  The bar says what the draft sits on; Validate, Preview (opens a new tab), Publish (asks for a message) and
   Discard draft. Validation results list each problem with file:line; a click opens that file at
   that line (needs rinch-ce#2, moving the caret from the embedder).
   The code area is drawn as CodeEditor will draw it: gutter, current line, tree-sitter colours.
@@ -56,7 +56,7 @@
     <a class="btn btn--quiet btn--sm" href="#" data-go="discard" data-state="normal validating publish deploy behind stale loadfail delete discard">Discard draft…</a>
     <button class="btn btn--ghost btn--sm" type="button" data-state="normal publish published deploy behind nodraft stale loadfail delete discard">Validate</button>
     <button class="btn btn--ghost btn--sm" type="button" data-state="validating" hidden disabled><span class="spinner" aria-hidden="true"></span> Validating</button>
-    <button class="btn btn--ghost btn--sm" type="button" disabled title="Preview on real pages arrives in P2">Preview <span class="phase">P2</span></button>
+    <a class="btn btn--ghost btn--sm" href="preview.html" target="_blank" rel="noopener" title="Opens the site with this theme in a new tab, without publishing">Preview</a>
     <span class="small muted" data-state="normal stale delete discard">Fix 2 errors to publish</span>
     <a class="btn btn--primary btn--sm" href="#" data-go="publish" data-state="publish loadfail">Publish…</a>
     <button class="btn btn--primary btn--sm" type="button" disabled data-state="normal validating deploy behind nodraft published stale delete discard" hidden>Publish…</button>

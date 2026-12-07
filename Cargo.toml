@@ -129,7 +129,7 @@ futures-util = "0.3"
 # --- HTTP / server stack -----------------------------------------------------
 axum = "0.8"
 tower = "0.5"
-tower-http = { version = "0.6", features = ["fs", "trace"] }
+tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
 # The outbound HTTP client: rustls, never native-tls (house invariant); kept
 # here so the pick is centralized. Blocking by design: its one user (the remote
 # store's schema check) runs it from the sync plugin ports as well as from async

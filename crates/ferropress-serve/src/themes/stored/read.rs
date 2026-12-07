@@ -180,6 +180,13 @@ impl StoredThemes {
         self.files_on(theme_id, Side::Tree(at)).await
     }
 
+    /// Every file of `tree` (one [`tree_at`](Self::tree_at) read), as the loader's file
+    /// map. A caller that keys on the tree's hash reads the tree once and its files from it,
+    /// so the bytes it gets are the tree it keyed on.
+    pub async fn files_of(&self, tree: &Tree) -> Result<ThemeFiles> {
+        load_tree(self.blobs.as_ref(), tree).await
+    }
+
     /// One file of the theme on `side`: [`read_file`](Self::read_file), or the file as the
     /// base a tree sits on has it (the admin's "view the files' version").
     pub async fn read_file_on(&self, theme_id: &str, side: Side, path: &str) -> Result<FileAt> {

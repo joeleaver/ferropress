@@ -37,9 +37,9 @@ use super::load::{LoadError, LoadStage, Loaded, line_at, load_theme_detailed};
 use super::register_engine;
 use crate::content::ChromeSnapshot;
 
-mod css;
+pub(crate) mod css;
 mod limits;
-mod pages;
+pub(crate) mod pages;
 mod quick;
 mod report;
 #[cfg(test)]
@@ -278,7 +278,7 @@ fn step_of(stage: LoadStage) -> Step {
 }
 
 /// A load error as a gate issue.
-fn load_issue(error: &LoadError) -> Issue {
+pub(crate) fn load_issue(error: &LoadError) -> Issue {
     let check = match error.stage {
         LoadStage::Files => "files",
         LoadStage::Manifest => "manifest",
