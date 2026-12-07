@@ -5,6 +5,7 @@ use rinch::prelude::*;
 
 use super::super::super::Load;
 use super::super::files::count_files;
+use super::super::list_model::kind_phrase;
 use super::super::route::ThemeRoute;
 use super::super::shared::{change_letter, error_box, theme_masthead};
 use super::super::timeline;
@@ -127,13 +128,9 @@ fn history_head(state: HistoryState) -> NodeHandle {
                 .map(|r| api::fmt_relative(Some(r.created_at)))
         });
         let head = info.with(|t| t.head);
-        let kind = ctx.summary.with(|s| {
-            s.as_ref().map(|s| match s.kind.as_str() {
-                "file" => "File theme".to_owned(),
-                "built_in" => "Built-in theme".to_owned(),
-                _ => "Theme kept in the site\u{2019}s store".to_owned(),
-            })
-        });
+        let kind = ctx
+            .summary
+            .with(|s| s.as_ref().map(|s| kind_phrase(&s.kind).to_owned()));
         let mut parts = Vec::new();
         if let Some(since) = since {
             parts.push(format!("since {since}"));

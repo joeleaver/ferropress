@@ -24,6 +24,15 @@ pub(super) fn kind_tag(theme: &ThemeSummary) -> (&'static str, &'static str, Str
     }
 }
 
+/// The kind as a phrase on its own, as History's header gives it.
+pub(super) fn kind_phrase(kind: &str) -> &'static str {
+    match kind {
+        "built_in" => "Built-in theme",
+        "store" => "Theme kept in the site\u{2019}s store",
+        _ => "File theme",
+    }
+}
+
 /// Whether the theme is a file theme (it has files on disk, so a base).
 pub(super) fn is_file_theme(theme: &ThemeSummary) -> bool {
     theme.kind == "files"
@@ -408,5 +417,15 @@ mod tests {
             ..DeployInfo::default()
         });
         assert_eq!(rev_line(&rev, ""), "deploy, merged");
+    }
+
+    #[test]
+    fn each_kind_has_its_phrase() {
+        assert_eq!(kind_phrase("files"), "File theme");
+        assert_eq!(kind_phrase("built_in"), "Built-in theme");
+        assert_eq!(
+            kind_phrase("store"),
+            "Theme kept in the site\u{2019}s store"
+        );
     }
 }

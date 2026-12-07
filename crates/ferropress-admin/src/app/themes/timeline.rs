@@ -138,6 +138,18 @@ pub(crate) fn list_revisions(numbers: &[u64]) -> String {
     }
 }
 
+/// What a revert leaves in history: the revisions after its target, up to
+/// live. Nothing after it (reverting to live itself): nothing to say.
+pub(crate) fn kept_in_history(first: u64, live: u64) -> String {
+    if first > live {
+        String::new()
+    } else if first == live {
+        format!("r{live} stays in history.")
+    } else {
+        format!("r{first} to r{live} stay in history.")
+    }
+}
+
 /// How a revert sits on its files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RevertMode {
@@ -211,6 +223,13 @@ pub(crate) fn problem_where(issue: &Issue) -> String {
 mod tests {
     use super::*;
     use crate::api::themes::{Changes, DeployInfo, TokenRef};
+
+    #[test]
+    fn what_a_revert_keeps_in_history_reads_for_one_and_for_many() {
+        assert_eq!(kept_in_history(2, 2), "r2 stays in history.");
+        assert_eq!(kept_in_history(33, 36), "r33 to r36 stay in history.");
+        assert_eq!(kept_in_history(5, 4), "");
+    }
 
     #[test]
     fn an_edits_only_revert_lists_the_paths_the_undone_edits_touched() {

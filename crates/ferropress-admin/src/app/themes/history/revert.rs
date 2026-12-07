@@ -251,7 +251,7 @@ fn dialog_body(state: HistoryState, n: u64, needs_mode: bool) -> NodeHandle {
                 div { class: "result",
                     {plate(__scope, next, "plate")}
                     p { span { class: "tag src--revert", "Revert " small { {format!("to r{n}")} } } {format!(" \u{00B7} {author} \u{00B7} parent r{live}")} }
-                    p { {format!("Goes live once it passes validation. r{} to r{live} stay in history.", n + 1)} }
+                    p { {format!("Goes live once it passes validation. {}", timeline::kept_in_history(n + 1, live))} }
                 }
                 if !revert.with(|d| d.as_ref().is_none_or(|d| d.error.is_empty())) {
                     div { class: "errorbox", role: "alert",

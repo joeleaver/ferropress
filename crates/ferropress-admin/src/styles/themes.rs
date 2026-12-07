@@ -43,7 +43,7 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .btn--sm{padding:.3rem .6rem;font-size:.82rem}
 .te .btn[disabled],.te .btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed;box-shadow:none}
 .te .btn--primary[disabled]:hover{background:var(--minium)}
-.te .linkbtn{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--minium-deep);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
+.te .linkbtn{background:none;border:0;padding:0;font:inherit;text-align:left;font-weight:600;color:var(--minium-deep);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
 .te .linkbtn:hover{color:var(--minium)}
 .te .galley__head{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:.6rem;margin-bottom:1.25rem}
 .te .galley__title{font-family:var(--ff-display);font-weight:600;font-size:1.7rem;color:var(--ink);margin:0;line-height:1.15}
@@ -119,9 +119,9 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .comparebar__spacer{flex:1}
 .te .tl{list-style:none;margin:0;padding:0;position:relative}
 .te .tl::before{content:"";position:absolute;left:6.95rem;top:0;bottom:0;width:2px;background:var(--rule)}
-.te .tl__row{position:relative;display:grid;grid-template-columns:1.6rem 3.5rem 1fr minmax(10rem, auto) auto;gap:.3rem 1.25rem;align-items:start;padding:.9rem .25rem .9rem 0;border-bottom:1px solid var(--rule)}
+.te .tl__row{position:relative;display:grid;grid-template-columns:1.6rem 3.5rem minmax(0, 1fr) 11rem 20rem;gap:.3rem 1.25rem;align-items:start;padding:.9rem .25rem .9rem 0;border-bottom:1px solid var(--rule)}
 .te .tl__row::before{content:"";position:absolute;left:calc(6.95rem - 4px);top:1.35rem;width:10px;height:10px;border-radius:50%;background:var(--paper);border:2px solid var(--steel-2)}
-.te .tl__row:has(> .tl__main .stamp--live:not([hidden]))::before{background:var(--green);border-color:var(--green)}
+.te .tl__row:has(.tl__main .stamp--live:not([hidden]))::before{background:var(--green);border-color:var(--green)}
 .te .tl__row--revert::before{border-color:var(--minium)}
 .te .tl__row--selected{background:var(--paper-raise);box-shadow:inset 3px 0 0 var(--minium)}
 .te .tl__row--new{background:var(--green-wash)}
