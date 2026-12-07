@@ -120,6 +120,13 @@ pub async fn diff(theme: &str, from: At, to: At) -> Result<Diff, ThemeError> {
     get(&diff_path(theme, from, to)).await
 }
 
+/// `GET …/conflicts`.
+pub async fn conflicts(theme: &str) -> Result<Vec<ConflictFile>, ThemeError> {
+    get::<ConflictFiles>(&conflicts_path(theme))
+        .await
+        .map(|c| c.files)
+}
+
 /// `POST …/revert`.
 pub async fn revert(theme: &str, body: &RevertTo) -> Result<RevertOutcome, ThemeError> {
     send(Request::post(&revert_path(theme)), Some(body)).await
