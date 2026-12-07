@@ -96,8 +96,8 @@ as issues and PRs. What it offers, read at `4547462`:
   TOML, YAML and Markdown. A theme needs `lang-html` (templates), `lang-css`, `lang-javascript`
   (`js`, `mjs`), `lang-json` (`json`, `map`) and `lang-toml` (`theme.toml`). There is no Jinja or
   MiniJinja grammar, so `{{ … }}` and `{% … %}` show as plain HTML text, and no XML grammar for
-  SVG. (Since then, rinch-ce#14 has added `lang-jinja`, which the admin uses for templates: see
-  the table below.)
+  SVG. (Since then, rinch-ce#14 has added `lang-jinja`, which the admin uses for templates, and
+  rinch-ce#34 `lang-xml`, for SVG: see the table below.)
 - **wasm:** it already runs in the browser on rinch-web (`examples/code-editor-web`). Grammars are
   C, so the admin's wasm build needs a clang with the `wasm32` target, locally and in CI, and must
   copy rinch-ce's `[patch.crates-io]` block for the forked grammars (HTML, JavaScript, JSON and
@@ -125,8 +125,8 @@ as issues and PRs. What it offers, read at `4547462`:
 | Colours themeable by the embedder | The editor matches the admin's theme, light and dark | done, joeleaver/rinch-ce#3 | P1 |
 | Jinja (MiniJinja) highlighting inside HTML (the Jinja grammar, its text between tags parsed as one HTML document) | Templates, the files edited most | done, joeleaver/rinch-ce#14 | P1 |
 | Replacing the document of a mounted editor, or a documented remount per file | Switching files in tabs without losing scroll and undo per tab (`EditorHandle::apply_remote` can already splice text in, but shares one undo history) | done, joeleaver/rinch-ce#15 (`EditorHandle::set_document`) | P1 |
-| Find and replace | Editing larger stylesheets and templates | to file | P2 |
-| An XML grammar | SVG assets | to file | P2 |
+| Find and replace | Editing larger stylesheets and templates | done, joeleaver/rinch-ce#35 (Monaco's find widget: match case, whole word, regex, replace all as one undo step) | P2 |
+| An XML grammar | SVG assets | done, joeleaver/rinch-ce#34 (`lang-xml`; the admin opens `.svg` and `.xml` with it) | P2 |
 
 P1 depends on the P0 and P1 rows landing upstream. The admin keeps each file's text in its own
 state and remounts the editor per file only if the upstream answer to "replacing the document"
