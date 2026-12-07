@@ -47,8 +47,9 @@ pub struct AppState {
     /// What this instance's themes dir holds, by theme id, as its latest folder scan found
     /// it: the answer to "what are this server's own files" in a theme's status
     /// (`StoredThemes::status`) and a choice of this server's files
-    /// (`RebaseTarget::Files`). The composition root shares the handle the theme base check
-    /// refreshes at boot and after each theme-development reload; empty until then.
+    /// (`RebaseTarget::Files`), for the theme routes and tools to read. The composition root
+    /// gives a clone of this handle to the theme base check, which refreshes it at boot and
+    /// after each theme-development reload; empty until then.
     pub local_themes: LocalThemesHandle,
     /// The live site-settings snapshot the public read path composes chrome from.
     /// The SAME handle is given to the `ServeEngine` regen loop, which refreshes it
@@ -231,13 +232,6 @@ impl AppState {
     /// read path's cache writes are tagged by the regen loop that keeps the cache current.
     pub fn with_prerender_cache(mut self, cache: PrerenderCache) -> Self {
         self.cache = cache;
-        self
-    }
-
-    /// Share the [`LocalThemesHandle`] the theme base check keeps this instance's folder scan
-    /// in, so status readers answer from it rather than scanning the themes dir again.
-    pub fn with_local_themes(mut self, local_themes: LocalThemesHandle) -> Self {
-        self.local_themes = local_themes;
         self
     }
 

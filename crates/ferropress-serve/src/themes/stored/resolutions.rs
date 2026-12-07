@@ -53,7 +53,9 @@ pub struct ConflictResolution {
     pub path: String,
     pub choice: Resolution,
     /// The base the draft was rebased onto when the person chose (the one a publish of it
-    /// sits on).
+    /// sits on): a record of the moment of the choice, for history. It is not the base of
+    /// the revision that carries the choice later, and nothing decides by it; whether a
+    /// choice is in force depends only on [`sha256`](Self::sha256).
     pub base: String,
     /// The SHA-256 of the version chosen; `None` when the choice was the file's absence.
     pub sha256: Option<String>,
