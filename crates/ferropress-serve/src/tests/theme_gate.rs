@@ -448,6 +448,19 @@ async fn removing_data_fp_rows_blocks_but_an_inherited_gap_only_warns() {
     assert!(report.passed(), "{report:#?}");
 }
 
+/// The message is one of the engine's two budget refusals. The loops in the budget tests below
+/// spend the whole fuel budget, but the 250 ms time budget can trip first on a slow or busy
+/// machine. Which one wins depends on the machine, and the gate treats both the same way
+/// (`ThemeError::is_budget`). The fuel refusal itself is pinned deterministically by
+/// `ferropress-theme`'s `burning_fuel_fails_with_out_of_fuel_every_time`.
+#[track_caller]
+fn assert_names_a_budget(message: &str) {
+    assert!(
+        message.contains("fuel budget") || message.contains("time budget"),
+        "not a budget refusal: {message}"
+    );
+}
+
 /// A template whose loops spend the whole fuel budget fails the smoke renders as a budget
 /// error, instead of running on.
 #[tokio::test]
@@ -467,11 +480,7 @@ async fn render_budget_errors_are_gate_failures() {
         smoke.issues
     );
     assert_eq!(smoke.issues[0].path.as_deref(), Some("home.html"));
-    assert!(
-        smoke.issues[0].message.contains("fuel"),
-        "{}",
-        smoke.issues[0].message
-    );
+    assert_names_a_budget(&smoke.issues[0].message);
     assert!(!report.passed());
 }
 
@@ -494,7 +503,7 @@ async fn a_real_page_over_the_render_budget_is_a_budget_failure() {
     assert_eq!(issue.check, "render-budget", "{issue:#?}");
     assert_eq!(issue.page.as_deref(), Some("/post-11"));
     assert_eq!(issue.path.as_deref(), Some("single.html"));
-    assert!(issue.message.contains("fuel"), "{}", issue.message);
+    assert_names_a_budget(&issue.message);
     assert!(!report.passed());
 }
 
