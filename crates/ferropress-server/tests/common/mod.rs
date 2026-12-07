@@ -4,14 +4,20 @@
 //! Each e2e test binary compiles its own copy and uses only some helpers.
 #![allow(dead_code)]
 
+use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_ferropress-server");
 /// How long a `serve` boot may take before the test fails.
 const BOOT_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long [`Server::wait_for_log`] waits for a line before failing. Not a latency
+/// expectation: the wait ends on the line itself, and this only fails a test whose server
+/// never logs it, instead of hanging.
+const LOG_HANG_GUARD: Duration = Duration::from_secs(120);
 
 /// Run a one-shot subcommand (`create-user`, `set-password`, …) against the
 /// embedded store under `work/db`; returns its exit status.
@@ -45,6 +51,8 @@ pub fn create_user(work: &Path, username: &str, password: &str) {
 pub struct Server {
     child: Child,
     addr: SocketAddr,
+    /// The server's log lines, for a server started with [`Server::start_logged`].
+    logs: Option<mpsc::Receiver<String>>,
 }
 
 impl Server {
@@ -57,11 +65,40 @@ impl Server {
     /// [`Self::start`], with `env` set on the server process as well.
     pub fn start_with_env(work: &Path, env: &[(&str, &str)]) -> Self {
         let addr = free_addr();
-        let mut child = serve_command(work, addr, env)
+        let child = serve_command(work, addr, env)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn ferropress-server serve");
+        Self::listening(child, addr, None)
+    }
+
+    /// [`Self::start_with_env`], logging at `info` (plain text, no colour), with its log
+    /// lines kept for [`Self::wait_for_log`]. A thread reads them as they come, so the
+    /// server never blocks on a full pipe.
+    pub fn start_logged(work: &Path, env: &[(&str, &str)]) -> Self {
+        let addr = free_addr();
+        let mut child = serve_command(work, addr, env)
+            .env("RUST_LOG", "info")
+            .env("NO_COLOR", "1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn ferropress-server serve");
+        let stdout = child.stdout.take().expect("the piped stdout");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                // The test may have stopped listening; keep draining the pipe regardless.
+                let _ = tx.send(strip_ansi(&line));
+            }
+        });
+        Self::listening(child, addr, Some(rx))
+    }
+
+    /// Wait until `child` accepts connections on `addr`.
+    fn listening(mut child: Child, addr: SocketAddr, logs: Option<mpsc::Receiver<String>>) -> Self {
         let deadline = Instant::now() + BOOT_TIMEOUT;
         while TcpStream::connect(addr).is_err() {
             if let Some(status) = child.try_wait().expect("poll the server") {
@@ -73,7 +110,31 @@ impl Server {
             );
             std::thread::sleep(Duration::from_millis(100));
         }
-        Self { child, addr }
+        Self { child, addr, logs }
+    }
+
+    /// Wait for the next log line (after those already read) that `matches`, and return it.
+    /// Panics, naming `what`, if the server exits first or logs no such line within
+    /// [`LOG_HANG_GUARD`]. Only for a server started with [`Self::start_logged`].
+    pub fn wait_for_log(&self, what: &str, matches: impl Fn(&str) -> bool) -> String {
+        let logs = self
+            .logs
+            .as_ref()
+            .expect("a server started with `start_logged`");
+        let deadline = Instant::now() + LOG_HANG_GUARD;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match logs.recv_timeout(left) {
+                Ok(line) if matches(&line) => return line,
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("the server logged no line for {what} within {LOG_HANG_GUARD:?}")
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    panic!("the server exited before logging {what}")
+                }
+            }
+        }
     }
 
     fn url(&self, path: &str) -> String {
@@ -223,4 +284,23 @@ fn copy_dir(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), &target).expect("copy a theme file");
         }
     }
+}
+
+/// `line` without ANSI escape sequences (`ESC [ … letter`), in case colour is forced on.
+fn strip_ansi(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // Skip the `[`, the parameters, and the final letter.
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
