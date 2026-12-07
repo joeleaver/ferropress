@@ -108,7 +108,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Bring a theme's draft up to date (starting one if there is none): onto the current live revision and a deploy's new files waiting for their rebase; or, with `onto_disk_base` (list_themes' `base.this_server_base`), onto this server's own files. Answers `draft_version`, `merged` (paths the rebase changed in the draft), `conflicts` ({path, base_sha256, ours_sha256, theirs_sha256}: resolve each with resolve_theme_conflicts, or by writing the file) and `older_versions` (paths taken back to an earlier version, to check)."
+        description = "Bring a theme's draft up to date (starting one if there is none). With `onto_disk_base` (list_themes' `base.this_server_base`), onto this server's own files. Without it: when list_themes shows `base.this_server` \"older\" (a deploy brought back files the site had already seen, as a git revert does, and nothing went live), onto those files, as if their base had been passed; otherwise onto the current live revision and a deploy's new files waiting for their rebase. Nothing goes live until the draft is published. Answers `onto_disk_base` (the base of this server's files it rebased onto, or null for the live revision), `draft_version`, `merged` (paths the rebase changed in the draft), `conflicts` ({path, base_sha256, ours_sha256, theirs_sha256}: resolve each with resolve_theme_conflicts, or by writing the file) and `older_versions` (paths taken back to an earlier version, to check)."
     )]
     async fn rebase_theme(
         &self,

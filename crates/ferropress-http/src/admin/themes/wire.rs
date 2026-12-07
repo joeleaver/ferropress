@@ -340,6 +340,10 @@ pub struct RebaseDto {
     pub conflicts: Vec<ConflictDto>,
     /// The paths taken back to an earlier base's version, to check.
     pub older_versions: Vec<String>,
+    /// The base hash of this instance's files the draft was rebased onto: the one asked for,
+    /// or, with none asked for, this instance's older files (`base.this_server` "older").
+    /// `null` when the draft was rebased onto the live revision.
+    pub onto_disk_base: Option<String>,
 }
 
 /// The draft after resolving conflicts.
