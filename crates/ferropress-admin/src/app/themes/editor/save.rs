@@ -248,17 +248,23 @@ impl EditorState {
     }
 
     /// A publish answered 409. Only a draft that moved since this editor last
-    /// wrote it (its version is no longer the editor's) is stale; a 409 for live or the files moving under the draft
-    /// leaves it as it was, and the server's message says to bring it up to
-    /// date. Reading the summary also shows the waiting deploy's banner. The
-    /// editor's draft version is left alone: taking the newer one here would
-    /// let the next save overwrite the other writer's change.
+    /// wrote it (its version is no longer the editor's) is stale; a 409 for
+    /// live or the files moving under the draft leaves it as it was, and the
+    /// server's message says to bring it up to date. Reading the summary also
+    /// shows the waiting deploy's banner. The editor's draft version is left
+    /// alone: taking the newer one here would let the next save overwrite the
+    /// other writer's change. A write of ours answered meanwhile makes the
+    /// summary's version say nothing about other writers, so it is ignored.
     fn after_publish_conflict(self, id: String, opening: u64) {
+        let written = self.written.get();
         spawn_local(async move {
             let Ok(summary) = self.ctx.fetch_summary(&id).await else {
                 return;
             };
-            if self.still_open(opening) && model::draft_moved(&summary, self.draft_version.get()) {
+            if self.still_open(opening)
+                && self.written.get() == written
+                && model::draft_moved(&summary, self.draft_version.get())
+            {
                 self.stale.set(true);
             }
         });
