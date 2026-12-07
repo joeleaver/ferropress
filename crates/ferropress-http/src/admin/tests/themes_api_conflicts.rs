@@ -284,4 +284,23 @@ async fn bad_request_values_name_their_field() {
     assert!(body["error"].as_str().unwrap().contains("nope"), "{body}");
     let (status, body) = site.call("GET", &format!("{t}/revisions/99"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // A missing file says which state it was looked for in, as a person names it.
+    let (status, body) = site
+        .call("GET", &format!("{t}/files/nope.html?from=1"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().ends_with("as of r1"),
+        "{body}"
+    );
+    let (_, body) = site
+        .call("GET", &format!("{t}/files/nope.html?from=base"), None)
+        .await;
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("as of the base of live"),
+        "{body}"
+    );
 }

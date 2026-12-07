@@ -21,7 +21,8 @@ use crate::admin::{AdminError, AdminJson, AuthedUser};
 /// The most a draft write's body may be: the stored service's own limits (a file at most
 /// 1 MiB, a theme at most 200 files and 20 MiB) refuse anything larger with a precise
 /// `problems` list, so the transport must let a whole theme's worth through, base64's
-/// four-thirds included, rather than answer a bare 413 first.
+/// four-thirds included, rather than answer a bare 413 first. (Text heavy with JSON escapes can
+/// still exceed it below the stored limits; such a write is refused with 413.)
 pub const MAX_DRAFT_WRITE_BYTES: usize = 32 << 20;
 
 /// `GET /admin/api/themes`.
@@ -173,6 +174,7 @@ pub async fn revisions(
     let q = parse_query(query)?;
     let limit = q
         .limit
+        // A count past usize becomes usize::MAX, which the service's 1..=200 check refuses.
         .map(|raw| number(&raw, "limit").map(|n| usize::try_from(n).unwrap_or(usize::MAX)))
         .transpose()?;
     let before = q.before.map(|raw| number(&raw, "before")).transpose()?;

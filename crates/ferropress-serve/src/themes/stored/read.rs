@@ -26,6 +26,17 @@ pub enum At {
     Revision(u64),
 }
 
+impl std::fmt::Display for At {
+    /// As a person names the state: `live`, `draft`, `r3`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Live => f.write_str("live"),
+            Self::Draft => f.write_str("draft"),
+            Self::Revision(n) => write!(f, "r{n}"),
+        }
+    }
+}
+
 /// A page of the timeline: newest first, at most `limit` revisions numbered below `before`,
 /// only those of `source` if given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,7 +185,7 @@ impl StoredThemes {
     pub async fn read_file_on(&self, theme_id: &str, side: Side, path: &str) -> Result<FileAt> {
         let tree = self.tree_of(theme_id, side).await?;
         let entry = tree.get(path).ok_or_else(|| {
-            StoredThemeError::NotFound(format!("{path} is not in theme {theme_id} as of {side:?}"))
+            StoredThemeError::NotFound(format!("{path} is not in theme {theme_id} as of {side}"))
         })?;
         Ok(FileAt {
             path: path.to_owned(),

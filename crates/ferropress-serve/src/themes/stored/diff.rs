@@ -28,6 +28,16 @@ pub enum Side {
     BaseOf(At),
 }
 
+impl std::fmt::Display for Side {
+    /// As a person names the side: `live`, `r3`, `the base of draft`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Tree(at) => write!(f, "{at}"),
+            Self::BaseOf(at) => write!(f, "the base of {at}"),
+        }
+    }
+}
+
 /// How a path differs from `from` to `to`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileStatus {

@@ -139,7 +139,7 @@ pub async fn get_revision(
 
 /// The diff of theme `theme_id` from `from` to `to` (`diff_theme`): every changed path, a
 /// git-style unified diff for a text file, sizes and hashes otherwise. `base` on one side is
-/// the base the other side sits on; on both sides it is refused.
+/// the base the other side sits on; on both sides it names one base, so nothing differs.
 pub async fn diff(
     state: &AppState,
     who: &AuthedUser,

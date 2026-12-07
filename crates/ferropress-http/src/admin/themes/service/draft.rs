@@ -47,7 +47,7 @@ pub async fn write_files(
             tracing::warn!(theme = theme_id, error = %e, "reading a draft back for its quick check");
             vec![Issue {
                 severity: Severity::Error,
-                check: "files".to_owned(),
+                check: "quick-check".to_owned(),
                 path: None,
                 line: None,
                 page: None,
