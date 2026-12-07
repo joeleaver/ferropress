@@ -135,6 +135,8 @@ mod redirect_paths;
 mod redirects;
 /// Theme editing: who may, and edit → validate → publish → history → diff → revert.
 pub(crate) mod themes_api;
+/// Theme editing's three-way read of each conflicted file.
+mod themes_api_conflict_sides;
 /// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.
 mod themes_api_conflicts;
 /// Theme editing's export download: the patch, its headers, and its refusals.

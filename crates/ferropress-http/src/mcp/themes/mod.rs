@@ -20,7 +20,7 @@ use crate::admin::themes::{service, wire};
 
 use super::FerropressMcp;
 use super::reply::{caller, reply};
-use args::{ReadFile, ResetFiles, ResolveConflicts, ThemeDraft, ThemeFrom, WriteFiles};
+use args::{ReadFile, ResetFiles, ResolveConflicts, ThemeDraft, ThemeFrom, ThemeOnly, WriteFiles};
 
 #[tool_router(router = themes_router, vis = "pub(super)")]
 impl FerropressMcp {
@@ -112,6 +112,19 @@ impl FerropressMcp {
             paths,
         };
         reply(service::reset_files(&self.state, &who, &theme, &request).await)
+    }
+
+    #[tool(
+        description = "Read each conflicted file of a theme with its three versions, to decide or merge it: `files`, each `{path, origin, base, ours, theirs}`, where a side is `{path, sha256, size, encoding, content}` (\"utf8\" text, or \"base64\") or null where that side lacks the file. `base` is the version both sides started from. `origin` \"draft\" is a conflict open in the draft after rebase_theme (ours is the draft's version); \"deploy\" is a waiting deploy's conflict with live that the draft does not hold open (ours is live's; it stays listed after it is resolved, until the deploy's files are published). theirs is the incoming version. Resolve with resolve_theme_conflicts, or write a hand merge with write_theme_files.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_theme_conflicts(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ThemeOnly { theme }): Parameters<ThemeOnly>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::conflicts(&self.state, &who, &theme).await)
     }
 
     #[tool(

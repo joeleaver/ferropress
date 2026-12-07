@@ -60,7 +60,9 @@ revision: "Deploy of 4 December waiting: 2 conflicts", linking to the conflict v
   the draft, for a one-file revert.
 - **Compare:** tick any two rows, or "Compare with live" on one, to get a diff between them: the
   list of changed files and, per file, a unified diff (side by side in P2), or old and new size
-  and hash for a binary file.
+  and hash for a binary file. As built (P2): a Unified / Side by side switch in the compare bar,
+  kept across comparisons; side by side, each run of removed lines sits beside the added lines
+  that replaced it, and the longer run's extra lines face a hatched gap.
 - **Preview** (P2): opens the sandboxed preview (section 4.3) on that revision, with a revision
   token, so a past state can be seen on the site's real pages before reverting to it.
 - **Revert to this:** a dialog with the summary of what changes (the diff from live to that
@@ -149,6 +151,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
 | `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | `resolve_theme_conflicts` |
+| `GET /admin/api/themes/{id}/conflicts` | Each conflicted file's base, ours and theirs, with content (P2, for the three-pane view): the draft's open conflicts, then a waiting deploy's that the draft does not hold open | `get_theme_conflicts` |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
 | `GET /admin/api/themes/{id}/revisions?limit=&before=&source=` | The timeline | `list_theme_revisions` |
@@ -207,6 +210,17 @@ theme or revision), `no-store`, `noindex`, `Referrer-Policy: no-referrer` and
 `frame-ancestors 'none'`. `path` must be a path on this site (no scheme, host, query or
 fragment); `rev` absent previews the draft.
 
+As built (P2, three-pane conflicts): section 6.1's three panes need the base each conflict
+started from, which no P1 route read (the P1 admin rebuilt it by running live's patch
+backwards). `GET .../conflicts` answers all three sides from the bytes the rebase recorded,
+and its `ours` is the draft's version for a conflict open in the draft, so a draft's own edit
+to a conflicted file shows as ours rather than live's. A deploy's conflict stays listed after
+it is resolved, while the deploy waits, so a person changing their choice still sees the base. The
+admin aligns the three on the base as diff3 does: lines all three share are set once per row,
+each side's changes take that side's ink, the lines both sides changed differently are the
+conflict, and unchanged runs fold to three lines of context. A non-text file shows each side's
+size and hash.
+
 ### 7.2 MCP tools
 
 Every tool needs `ManageThemes`, checked by the service from the token's user's current role;
@@ -225,6 +239,7 @@ forked_from}`.
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
 | `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
+| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version, `"deploy"`'s is live's (P2) |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; `live`, or a revision number previews that revision) | `{status, html, problems}` (P2; `status` 200, 404 with the theme's not-found page, or 500 with `html` null) |
 | `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |

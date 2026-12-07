@@ -165,6 +165,7 @@ fn every_route() -> Vec<(&'static str, String, Option<Json>)> {
         ("GET", format!("{t}/diff?from=base&to=live"), None),
         ("POST", format!("{t}/revert"), Some(json!({"to": 1}))),
         ("POST", format!("{t}/rebase"), None),
+        ("GET", format!("{t}/conflicts"), None),
         ("GET", format!("{t}/export?format=patch"), None),
     ]
 }

@@ -52,6 +52,9 @@ pub(super) struct HistoryState {
     picked: Signal<Vec<u64>>,
     comparison: Signal<Option<Comparison>>,
     comparing: Signal<bool>,
+    /// The compare panel lays diffs out side by side (else unified). Kept across
+    /// comparisons, as a person's choice of layout.
+    side_by_side: Signal<bool>,
     viewer: Signal<Option<Viewer>>,
     /// The viewer's open file, and the read-only editor showing it.
     view_doc: Signal<Option<EditorDocument>>,
@@ -78,6 +81,7 @@ impl HistoryState {
             source: Signal::new(None),
             picked: Signal::new(Vec::new()),
             comparison: Signal::new(None),
+            side_by_side: Signal::new(false),
             comparing: Signal::new(false),
             viewer: Signal::new(None),
             view_doc: Signal::new(None),

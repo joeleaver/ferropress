@@ -331,6 +331,25 @@ pub struct ConflictDto {
     pub theirs_sha256: Option<String>,
 }
 
+/// Each conflicted file's three versions (`get_theme_conflicts`).
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflictFilesDto {
+    pub files: Vec<ConflictFileDto>,
+}
+
+/// One conflicted file: its base, ours and theirs, each `None` where that side lacks it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflictFileDto {
+    pub path: String,
+    /// `"draft"`: held open in the draft, ours being the draft's version. `"deploy"`: the
+    /// waiting deploy's conflict with live, not open in the draft (not brought in yet, or
+    /// resolved), ours being live's version.
+    pub origin: &'static str,
+    pub base: Option<FileContent>,
+    pub ours: Option<FileContent>,
+    pub theirs: Option<FileContent>,
+}
+
 /// How a revert ended: published (a `Rev`), or put into the draft.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]

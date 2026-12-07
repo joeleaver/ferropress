@@ -1,0 +1,118 @@
+//! Each conflicted file's three versions (`StoredThemes::conflict_sides`): the waiting
+//! deploy's against live, the draft's own once it is rebased (ours is then the draft's
+//! version), and a resolved conflict listed again from the deploy while it waits.
+
+use super::super::{ConflictOrigin, ConflictSides, RebaseOutcome, RebaseTarget, Resolution};
+use super::folders::{changed, edit, original, v1};
+use super::*;
+use crate::themes::stored::BootAction;
+
+/// Each side's text, `None` where absent.
+fn texts(c: &ConflictSides) -> [Option<String>; 3] {
+    let text = |side: &Option<super::super::FileAt>| {
+        side.as_ref()
+            .map(|f| String::from_utf8(f.bytes.clone()).expect("UTF-8"))
+    };
+    [text(&c.base), text(&c.ours), text(&c.theirs)]
+}
+
+pub(super) async fn every_side_of_a_conflict_comes_with_its_bytes(h: &Harness) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    assert_eq!(h.themes.conflict_sides(THEME).await.unwrap(), Vec::new());
+
+    // Live edits home.html; the deploy changes it differently: the deploy's conflict.
+    h.publish_edit("home.html", &edit("home.html", 2)).await;
+    let v2 = changed(&v1, &[("home.html", Some(&edit("home.html", 1)))]);
+    let report = h.boot(&v2, None).await;
+    assert!(
+        matches!(report.action, BootAction::Rebased(RebaseOutcome::Held(_))),
+        "{report:?}"
+    );
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides.len(), 1);
+    assert_eq!(
+        (sides[0].path.as_str(), sides[0].origin),
+        ("home.html", ConflictOrigin::Deploy)
+    );
+    assert_eq!(
+        texts(&sides[0]),
+        [
+            Some(original("home.html")),
+            Some(edit("home.html", 2)),
+            Some(edit("home.html", 1)),
+        ],
+        "base, live, the new files"
+    );
+    let ours = sides[0].ours.as_ref().unwrap();
+    assert_eq!(ours.size, ours.bytes.len() as u64);
+
+    // A draft edit of the same file, then the rebase: the draft holds the conflict, and its
+    // ours is the draft's version, not live's.
+    h.draft_write("home.html", &edit("home.html", 3)).await;
+    let rebased = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides.len(), 1);
+    assert_eq!(sides[0].origin, ConflictOrigin::Draft);
+    assert_eq!(texts(&sides[0])[1], Some(edit("home.html", 3)));
+    assert_eq!(texts(&sides[0])[2], Some(edit("home.html", 1)));
+
+    // Resolved in the draft: the deploy still waits, so the path is listed from it again,
+    // with live as ours.
+    h.themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            rebased.draft.version,
+            &[("home.html".to_owned(), Resolution::TakeTheirs)],
+        )
+        .await
+        .unwrap();
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides.len(), 1);
+    assert_eq!(sides[0].origin, ConflictOrigin::Deploy);
+    assert_eq!(texts(&sides[0])[1], Some(edit("home.html", 2)));
+
+    // Published: nothing waits, nothing conflicts.
+    h.publish_draft().await;
+    assert_eq!(h.themes.conflict_sides(THEME).await.unwrap(), Vec::new());
+}
+
+pub(super) async fn a_side_that_lacks_the_file_is_absent(h: &Harness) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    // Live deletes 404.html; the deploy changes it.
+    let version = h
+        .themes
+        .draft(THEME)
+        .await
+        .unwrap()
+        .map_or(0, |d| d.version);
+    h.themes
+        .write_files(
+            &h.admin,
+            THEME,
+            version,
+            &[super::super::FileChange::Delete {
+                path: "404.html".to_owned(),
+            }],
+        )
+        .await
+        .expect("delete in the draft");
+    h.publish_draft().await;
+    h.boot(
+        &changed(&v1, &[("404.html", Some(&edit("404.html", 1)))]),
+        None,
+    )
+    .await;
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides.len(), 1);
+    assert_eq!(
+        texts(&sides[0]),
+        [Some(original("404.html")), None, Some(edit("404.html", 1))]
+    );
+}
