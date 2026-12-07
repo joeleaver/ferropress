@@ -18,7 +18,10 @@ project's process requires. A new **Appearance → Theme editor** screen, Admini
   a "Deleted themes" list with Restore (P3).
 - **Editor:** a file tree on the left (rinch-components already has a `Tree`), with a mark per
   file: modified, added or deleted against the base, and conflicted. The code editor (section
-  6.3) sits on the right, one tab per open file. Images show a preview with "Replace" (P2). A
+  6.3) sits on the right, one tab per open file. Images show a preview with "Replace" (P2; as
+  built, an image or a font opens over the code area rather than in a tab, with its type, size
+  and dimensions, a font specimen for a font, Replace, and its `asset_url` line to copy;
+  **Upload** in the tree's header adds one under `assets/`, mockup `assets.html`). A
   toolbar has **Validate**, **Preview** (opens the sandboxed preview in a new tab, P2),
   **Publish** (asks for a message) and **Discard draft**. Validation results list each error
   with its file and line; clicking one opens the file at that line. The header says what the
