@@ -10,7 +10,7 @@ use crate::admin::themes::{service, wire};
 
 use super::super::FerropressMcp;
 use super::super::reply::{caller, reply};
-use super::args::{Diff, GetRevision, ListRevisions, Publish, Rebase, Revert, ThemeFrom};
+use super::args::{Diff, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom};
 
 #[tool_router(router = theme_history_router, vis = "pub(in crate::mcp)")]
 impl FerropressMcp {
@@ -25,6 +25,19 @@ impl FerropressMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
         reply(service::validate(&self.state, &who, &theme, from.as_deref()).await)
+    }
+
+    #[tool(
+        description = "Render one page of the site with a theme as of `from` (default \"draft\"; or \"live\", or a revision number), on the site's real content, without publishing or caching anything: what a visitor to `path` would get if that state were live. Answers `status` (200; 404 with the theme's not-found page; 500 when it failed to render), `html` (the document, or null on a 500) and `problems` (each {severity, check, path, line, page, message}: a render failure at its template and line, an output-size warning, stylesheet reference warnings, or the load error of a tree that does not load). Asset URLs in the HTML carry a preview token and load for 15 minutes. A draft that does not exist is not_found.",
+        annotations(read_only_hint = true)
+    )]
+    async fn preview_theme(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(Preview { theme, path, from }): Parameters<Preview>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::preview_theme(&self.state, &who, &theme, &path, from.as_deref()).await)
     }
 
     #[tool(

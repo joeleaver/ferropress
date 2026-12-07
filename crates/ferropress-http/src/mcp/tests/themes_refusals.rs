@@ -11,7 +11,7 @@ use super::*;
 use crate::admin::tests::themes_api::{Site, THEME, copy_dir};
 
 /// Call a tool that must be refused; return its whole error answer.
-async fn refusal(state: &AppState, token: &str, tool: &str, args: Value) -> Value {
+pub(super) async fn refusal(state: &AppState, token: &str, tool: &str, args: Value) -> Value {
     let (is_error, answer) = call(state, token, tool, args).await;
     assert!(is_error, "{tool} should have been refused: {answer}");
     answer
