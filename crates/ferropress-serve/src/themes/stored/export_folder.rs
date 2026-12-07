@@ -157,7 +157,9 @@ impl ThemeExport {
         for file in &self.files {
             let Some(bytes) = &file.content else { continue };
             let path = dir.join(&file.path);
-            if path.is_dir() {
+            // `symlink_metadata`, not `is_dir`: a link put here since the checks is never
+            // followed out of the folder (the rename then replaces the link itself).
+            if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
                 clear_empty_tree(&path)?;
             }
             write_file(&path, bytes)?;
@@ -199,7 +201,7 @@ fn refuse_symlinks(dir: &Path, rel: &str) -> Result<(), FolderExportError> {
 /// but folders and files the export deletes (a hidden file, a link, a file it keeps), which
 /// would make writing the file at `rel` fail part-way. A folder holding only those is
 /// cleared before the file is written ([`clear_empty_tree`]); empty folders are no part of a
-/// tree, so removing them changes no hash.
+/// tree, so removing them (hidden ones too, such as an empty `.git`) changes no hash.
 fn folder_in_the_way(
     dir: &Path,
     rel: &str,
