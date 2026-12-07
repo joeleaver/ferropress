@@ -152,10 +152,13 @@ impl StoredThemes {
 /// the header is read by people and tools, never applied. No header line starts with `diff`,
 /// `---`, `+++` or `@@`.
 fn header(export: &ThemeExport) -> String {
-    let from = match (export.from, export.revision) {
-        (At::Draft, _) => "the draft".to_owned(),
-        (At::Live, Some(n)) => format!("live revision {n}"),
-        (_, n) => format!("revision {}", n.unwrap_or_default()),
+    let from = match export.from {
+        At::Draft => "the draft".to_owned(),
+        At::Live => format!(
+            "live revision {}",
+            export.revision.expect("a live export names its revision")
+        ),
+        At::Revision(n) => format!("revision {n}"),
     };
     let mut out = format!(
         "Ferropress theme export\n\

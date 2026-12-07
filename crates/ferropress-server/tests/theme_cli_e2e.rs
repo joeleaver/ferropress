@@ -179,6 +179,17 @@ fn theme_status_history_and_export_read_the_store() {
     }
     assert_eq!(ok(work, &["status", "--theme", THEME]), status);
     assert!(!theme(work, &["status", "--theme", "nope"]).status.success());
+    copy_dir(&folder, &work.join("themes/fresh"));
+    let toml = std::fs::read_to_string(work.join("themes/fresh/theme.toml")).unwrap();
+    std::fs::write(
+        work.join("themes/fresh/theme.toml"),
+        toml.replacen("id = \"minimal\"", "id = \"fresh\"", 1),
+    )
+    .unwrap();
+    let fresh = ok(work, &["status", "--theme", "fresh"]);
+    assert!(fresh.contains("  status: not recorded yet"), "{fresh}");
+    assert!(ok(work, &["status"]).contains(&fresh));
+    std::fs::remove_dir_all(work.join("themes/fresh")).unwrap();
 
     let history = ok(work, &["history", "--theme", THEME]);
     let r2 = history.find("\nr2 ").expect("r2 listed");

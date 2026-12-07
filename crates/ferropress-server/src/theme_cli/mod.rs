@@ -179,6 +179,9 @@ pub(crate) async fn status(
     states.sort_by(|a, b| a.theme_id.cmp(&b.theme_id));
     if let Some(id) = only {
         states.retain(|s| s.theme_id == id);
+        if states.is_empty() && local.theme_ids().any(|t| t == id) {
+            return Ok(text::unrecorded_one(id));
+        }
         if states.is_empty() {
             anyhow::bail!(
                 "theme {id} has no stored revisions (a file theme gets them when the server \

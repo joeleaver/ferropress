@@ -112,17 +112,19 @@ pub(crate) fn status(report: &StatusReport<'_>) -> Result<String> {
 /// The folders of the themes dir whose theme has no stored lineage (`stored` lists the ids
 /// that have one).
 pub(crate) fn unrecorded(local: &LocalThemes, stored: &[&str]) -> String {
-    let mut out = String::new();
-    for id in local.theme_ids() {
-        if !stored.contains(&id) {
-            let _ = writeln!(
-                out,
-                "{id}\n  kind: files\n  status: not recorded yet (the server records it when it \
-                 boots with this folder)\n"
-            );
-        }
-    }
-    out
+    local
+        .theme_ids()
+        .filter(|id| !stored.contains(id))
+        .map(unrecorded_one)
+        .collect()
+}
+
+/// A folder of the themes dir whose theme has no stored lineage yet.
+pub(crate) fn unrecorded_one(theme_id: &str) -> String {
+    format!(
+        "{theme_id}\n  kind: files\n  status: not recorded yet (the server records it when it \
+         boots with this folder)\n\n"
+    )
 }
 
 /// A theme whose state row this binary cannot read.
@@ -156,7 +158,10 @@ pub(crate) fn history(state: &ThemeState, revisions: &[Revision]) -> String {
             author(r)
         );
         if !r.message.is_empty() {
-            let _ = writeln!(out, "  message: {}", r.message);
+            // Continuation lines are indented, so every line still starts with its key or
+            // with the revision's own `r<n>`.
+            let message = r.message.trim_end().replace('\n', "\n    ");
+            let _ = writeln!(out, "  message: {message}");
         }
         if r.reverted_to != 0 {
             let mode = r.revert_mode.map_or("", |m| m.as_str());

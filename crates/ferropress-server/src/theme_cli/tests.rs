@@ -178,6 +178,7 @@ fn history_names_tokens_reverts_merged_deploys_and_store_bases() {
     let mut by_token = revision(5, Source::Mcp);
     by_token.author_name = "Ada".to_owned();
     by_token.via_token = "7:fpat_a1b2".to_owned();
+    by_token.message = "Undo the header\nIt broke the menu\n".to_owned();
     by_token.reverted_to = 2;
     by_token.revert_mode = Some(RevertMode::EditsOnly);
     by_token.changes.modified = vec!["base.html".to_owned(), "home.html".to_owned()];
@@ -190,6 +191,7 @@ fn history_names_tokens_reverts_merged_deploys_and_store_bases() {
         format!(
             "bold (The bold theme): live revision 4 of 5\n\
              \nr5 2025-12-07T13:45:09Z mcp by Ada (API token fpat_a1b2)\n  \
+             message: Undo the header\n    It broke the menu\n  \
              reverted to: r2 edits_only\n  tree: {t}\n  base: {b}\n  \
              modified: base.html, home.html\n\
              \nr4 2025-12-07T13:45:09Z deploy by the system  [live]\n  \

@@ -12,6 +12,7 @@
 //! ([`ThemeFiles::read_dir`]), so files the loader ignores (a README, `.git`, hidden files)
 //! never change it, and it equals the base hash the boot check records for the same folder.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -36,8 +37,9 @@ pub enum FolderExportError {
     /// A path the export names is not a theme path, or goes through a symlink in the
     /// folder: nothing was written.
     Unsafe { path: PathBuf, why: String },
-    /// Writing or removing a file failed. Files before it in path order were already
-    /// written: the folder is part-way between its base and the export.
+    /// Writing or removing a file failed. Files before it were already written: the folder
+    /// is part-way between its base and the export, so it is no longer at the base and a
+    /// retry is refused. Restore it (`git checkout -- <dir>`), then export again.
     Io { path: PathBuf, error: String },
     /// Every file was written, but the folder does not hash to the exported tree (another
     /// writer changed it meanwhile).
@@ -65,7 +67,12 @@ impl fmt::Display for FolderExportError {
             Self::Unsafe { path, why } => {
                 write!(f, "refusing to write {}: {why}", path.display())
             }
-            Self::Io { path, error } => write!(f, "writing {}: {error}", path.display()),
+            Self::Io { path, error } => write!(
+                f,
+                "writing {}: {error}; the folder may be part-way written: restore it (for \
+                 example `git checkout -- <folder>`) before exporting again",
+                path.display()
+            ),
             Self::Unverified { expected, found } => write!(
                 f,
                 "the folder hashes to {found} after the export, not the exported tree \
@@ -114,6 +121,12 @@ impl ThemeExport {
                 found,
             });
         }
+        let deleted: BTreeSet<&str> = self
+            .files
+            .iter()
+            .filter(|f| f.status == FileStatus::Deleted)
+            .map(|f| f.path.as_str())
+            .collect();
         for file in &self.files {
             // Every stored path passed this check when it was written; a row this service
             // did not write must still never reach outside the folder.
@@ -122,6 +135,12 @@ impl ThemeExport {
                 why,
             })?;
             refuse_symlinks(dir, &file.path)?;
+            if file.content.is_some() && folder_in_the_way(dir, &file.path, &deleted)? {
+                return Err(FolderExportError::Unsafe {
+                    path: dir.join(&file.path),
+                    why: "a folder is in the way of the file".to_owned(),
+                });
+            }
         }
         let mut done = WrittenInto::default();
         // Deletions first: a file may be replaced by a folder of the same name.
@@ -172,6 +191,40 @@ fn refuse_symlinks(dir: &Path, rel: &str) -> Result<(), FolderExportError> {
     Ok(())
 }
 
+/// Whether a folder stands at `dir/rel` that the export's deletions do not empty: one holding
+/// anything (a hidden file, a link, a folder) but files the export deletes, which would make
+/// writing the file at `rel` fail part-way.
+fn folder_in_the_way(
+    dir: &Path,
+    rel: &str,
+    deleted: &BTreeSet<&str>,
+) -> Result<bool, FolderExportError> {
+    let path = dir.join(rel);
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(io(&path, e)),
+    }
+    let mut pending = vec![(path, rel.to_owned())];
+    while let Some((folder, rel)) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).map_err(|e| io(&folder, e))? {
+            let entry = entry.map_err(|e| io(&folder, e))?;
+            let kind = entry.file_type().map_err(|e| io(&entry.path(), e))?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                return Ok(true);
+            };
+            let child = format!("{rel}/{name}");
+            if kind.is_dir() {
+                pending.push((entry.path(), child));
+            } else if !(kind.is_file() && deleted.contains(child.as_str())) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// Write `bytes` to `path` through a hidden temporary file beside it, renamed into place, so
 /// a reader never sees half a file.
 fn write_file(path: &Path, bytes: &[u8]) -> Result<(), FolderExportError> {
@@ -182,11 +235,14 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), FolderExportError> {
         .expect("a theme file has a name")
         .to_string_lossy();
     let temp = parent.join(format!(".{name}.ferropress-export"));
-    std::fs::write(&temp, bytes).map_err(|e| io(&temp, e))?;
-    std::fs::rename(&temp, path).map_err(|e| {
+    let written = std::fs::write(&temp, bytes)
+        .map_err(|e| io(&temp, e))
+        .and_then(|()| std::fs::rename(&temp, path).map_err(|e| io(path, e)));
+    if written.is_err() {
+        // Best effort: the error being returned is the one that matters.
         let _ = std::fs::remove_file(&temp);
-        io(path, e)
-    })
+    }
+    written
 }
 
 /// Remove the folders between `dir` and the removed file `path` that are now empty.

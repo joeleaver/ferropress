@@ -27,13 +27,15 @@ pub(crate) fn materialize(dir: &Path, files: &ThemeFiles) {
 }
 
 impl Harness {
-    /// Boot on [`v1`], then publish a modified template and stylesheet, an added file whose
-    /// path holds a space, an added file with no final newline, and a deleted file. Returns
+    /// Boot on [`v1`], then publish a modified template, a modified stylesheet holding lone
+    /// carriage returns, an added file whose path holds a space, an added file with no final newline, and a deleted file. Returns
     /// the live tree hash.
     async fn edit_every_way(&self) -> String {
         self.boot(&v1(), None).await;
         self.draft_write("home.html", &edit("home.html", 1)).await;
-        self.draft_write(CSS, "body { color: navy; }\n").await;
+        // Lone carriage returns stay inside their lines, as git reads them.
+        self.draft_write(CSS, "body {\r color: navy; }\nhr {\r}\n")
+            .await;
         self.draft_write(SPACED, "p { margin: 0; }\n").await;
         self.draft_write(NO_NEWLINE, "a { b: c; }").await;
         let draft = self.themes.draft(THEME).await.unwrap().unwrap();
@@ -277,6 +279,102 @@ fn a_write_through_a_symlink_in_the_folder_is_refused() {
     let err = export.write_into(&folder).unwrap_err();
     assert!(matches!(err, FolderExportError::Unsafe { .. }), "{err}");
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+}
+
+#[test]
+fn a_path_outside_a_theme_tree_is_refused_before_anything_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("theme");
+    materialize(&folder, &v1());
+    let base = folder_hash(&folder).unwrap();
+    let file = |path: &str| super::super::ExportedFile {
+        path: path.to_owned(),
+        status: FileStatus::Added,
+        content: Some(b"x".to_vec()),
+        in_patch: true,
+    };
+    let export = ThemeExport {
+        theme_id: THEME.to_owned(),
+        from: At::Live,
+        revision: Some(2),
+        tree_hash: String::new(),
+        base_hash: base.clone(),
+        files: vec![file("assets/a.css"), file("../escape.css")],
+        patch: String::new(),
+    };
+    let err = export.write_into(&folder).unwrap_err();
+    assert!(matches!(err, FolderExportError::Unsafe { .. }), "{err}");
+    assert!(!dir.path().join("escape.css").exists());
+    assert!(!folder.join("assets/a.css").exists());
+    assert_eq!(folder_hash(&folder).unwrap(), base);
+}
+
+#[test]
+fn a_folder_where_a_file_goes_is_refused_before_anything_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("theme");
+    materialize(&folder, &v1());
+    // A folder the loader reads nothing from (it holds only a hidden file).
+    std::fs::create_dir_all(folder.join("assets/z.css")).unwrap();
+    std::fs::write(folder.join("assets/z.css/.keep"), "").unwrap();
+    let base = folder_hash(&folder).unwrap();
+    let file = |path: &str| super::super::ExportedFile {
+        path: path.to_owned(),
+        status: FileStatus::Added,
+        content: Some(b"x".to_vec()),
+        in_patch: true,
+    };
+    let export = ThemeExport {
+        theme_id: THEME.to_owned(),
+        from: At::Live,
+        revision: Some(2),
+        tree_hash: String::new(),
+        base_hash: base.clone(),
+        files: vec![file("assets/a.css"), file("assets/z.css")],
+        patch: String::new(),
+    };
+    let err = export.write_into(&folder).unwrap_err();
+    assert!(matches!(err, FolderExportError::Unsafe { .. }), "{err}");
+    assert!(!folder.join("assets/a.css").exists());
+}
+
+#[test]
+fn a_folder_the_export_empties_can_become_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("theme");
+    let mut base = v1().into_map();
+    base.insert("assets/x/y.css".to_owned(), b"y".to_vec());
+    let base = ThemeFiles::new(base).unwrap();
+    materialize(&folder, &base);
+    let mut live = v1().into_map();
+    live.insert("assets/x".to_owned(), b"now a file".to_vec());
+    let live = ThemeFiles::new(live).unwrap();
+    let export = ThemeExport {
+        theme_id: THEME.to_owned(),
+        from: At::Live,
+        revision: Some(2),
+        tree_hash: hash(&live),
+        base_hash: hash(&base),
+        files: vec![
+            super::super::ExportedFile {
+                path: "assets/x".to_owned(),
+                status: FileStatus::Added,
+                content: Some(b"now a file".to_vec()),
+                in_patch: true,
+            },
+            super::super::ExportedFile {
+                path: "assets/x/y.css".to_owned(),
+                status: FileStatus::Deleted,
+                content: None,
+                in_patch: true,
+            },
+        ],
+        patch: String::new(),
+    };
+    export
+        .write_into(&folder)
+        .expect("the folder is emptied first");
+    assert_eq!(folder_hash(&folder).unwrap(), hash(&live));
 }
 
 #[test]

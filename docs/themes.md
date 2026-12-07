@@ -502,7 +502,7 @@ for `serve`). No `theme` command edits a theme or reverts one: those go through 
 MCP, which validate every change.
 
 - `theme status [--theme <id>]`: for each stored theme, its kind (files or store-owned), its
-  live revision, whether it is customized (its live files differ from its folder's), where it
+  live revision, whether it is customized (its live files differ from the base they sit on), where it
   stands against the newest files (`current`, `behind`, or a rebase pending, with the two
   bases), what the themes dir here holds for it (`--themes-dir`, as for `serve`), the files a
   pending deploy conflicts on, and the draft with its unresolved conflicts. Folders that have
@@ -522,11 +522,15 @@ MCP, which validate every change.
   The patch's header names the base it was made against. `git apply` checks each hunk's
   surrounding lines, not that hash, so compare the hash with `theme base-hash` first if the
   folder may have moved on. Binary files are listed in the header but not in the patch: use
-  `--into` for them.
+  `--into` for them. With no changes the patch is only its header, which `git apply` refuses
+  ("No valid patches"), and the command says so on standard error.
 - `theme export --theme <id> --into <dir>`: write the changed files into the theme folder
   `dir`, and remove the deleted ones. It first checks that the folder's tree hash equals the
   export's base and refuses otherwise, writing nothing, so it never puts older versions over
-  newer files. Afterwards the folder holds exactly the live tree. A store-owned theme's export
+  newer files. Afterwards the files the loader reads (`theme.toml`, the templates and
+  `assets/`) are exactly the live tree; anything else in the folder is left alone. If a write
+  fails part-way, the folder is no longer at the base and a retry is refused: restore it (`git
+  checkout -- themes/<id>`) and export again. A store-owned theme's export
   is against an empty folder, so `--into` a new folder brings the whole theme into git.
 - `theme base-hash <dir>`: the tree hash of a theme folder, the hash a base is named by. Only
   the files the theme loader reads count (`theme.toml`, the templates and `assets/`), so a
