@@ -13,7 +13,15 @@
 //!   ours is live's version. A conflict the draft resolved before this deploy arrived does
 //!   not hide the deploy's conflict on the same path: the newer deploy asks again, unless it
 //!   asks the very question the draft answered (the same base and theirs), when the draft's
-//!   answer stands and is listed.
+//!   answer stands and is listed. A deploy is newer than the draft's choices when it arrived
+//!   after the draft settled on its base ([`deploy_after_draft`]): a draft on a base a person
+//!   chose while this deploy was already waiting publishes onto that base and drops the
+//!   deploy, so its choices stand and are listed.
+//!
+//! A choice the newer deploy's conflict hides can't be changed in the draft
+//! ([`StoredThemes::resolve_conflicts`](super::StoredThemes::resolve_conflicts) refuses it):
+//! its kept sides are not the ones listed, so choosing between them would apply a side the
+//! person never saw. Bringing the deploy into the draft asks it again with both.
 //!
 //! For a text file both sides have, each comes with a proposed resolution: the line-level
 //! three-way merge of ours and theirs from the base bytes (`super::line_merge`), clean or
@@ -28,6 +36,8 @@ use super::error::Result;
 use super::line_merge::{LineMerge, merge_lines};
 use super::merge::FileConflict;
 use super::read::FileAt;
+use super::rebase::PendingRebase;
+use super::records::Draft;
 use super::resolutions::Choice;
 use super::tree::TreeEntry;
 use crate::themes::gate::is_binary_asset;
@@ -75,10 +85,7 @@ impl StoredThemes {
             let open = draft.conflict_list()?;
             // The waiting deploy's conflicts, while the draft has not brought it in: each is
             // newer than any choice the draft made, unless that choice answers it already.
-            let newer: &[FileConflict] = match &pending {
-                Some(p) if p.onto != draft.publish_base() => p.conflicts(),
-                _ => &[],
-            };
+            let newer = deploy_after_draft(&draft, pending.as_ref());
             let resolved: Vec<(FileConflict, Choice)> = draft
                 .resolutions
                 .iter()
@@ -138,6 +145,26 @@ impl StoredThemes {
             size: entry.size,
             bytes: read_entry(self.blobs.as_ref(), path, entry).await?,
         }))
+    }
+}
+
+/// The conflicts of the `pending` deploy that arrived after `draft` settled on its base, so
+/// are newer than any choice it made (module docs): all of them when the deploy is not the
+/// base the draft was rebased onto by default (`from_base`), or, for a draft on a base a
+/// person chose, not the newest base when they chose (`newest_at_choice`: a deploy waiting
+/// then was passed over, and publishing onto the chosen base drops it). Empty otherwise.
+pub(super) fn deploy_after_draft<'a>(
+    draft: &Draft,
+    pending: Option<&'a PendingRebase>,
+) -> &'a [FileConflict] {
+    let settled_against = if draft.chosen_base.is_empty() {
+        &draft.from_base
+    } else {
+        &draft.newest_at_choice
+    };
+    match pending {
+        Some(p) if &p.onto != settled_against => p.conflicts(),
+        _ => &[],
     }
 }
 

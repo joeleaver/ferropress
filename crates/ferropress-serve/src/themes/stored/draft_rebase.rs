@@ -26,6 +26,7 @@ use ferropress_core::txn::{Guard, GuardValue};
 
 use super::blobs::{Staged, ref_deltas_of, stage_refs};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
+use super::conflict_sides::deploy_after_draft;
 use super::draft::{gone, moved, stale};
 use super::error::{Result, StoredThemeError};
 use super::merge::{
@@ -191,8 +192,10 @@ impl StoredThemes {
     /// records the choices in the revision, so a later deploy that takes a chosen file back
     /// to an older version waits for a person. A path resolved already (by a choice or a
     /// write) is resolved again from the sides the draft kept, so a choice can be changed
-    /// back exactly until the draft publishes. A path that is neither is refused with
-    /// `invalid_input`; a stale version with `conflict`.
+    /// back exactly until the draft publishes, unless a newer deploy changed the file again
+    /// since (its conflict is listed in place of the choice, `super::conflict_sides`): that
+    /// path is refused with `invalid_input` until the draft is rebased onto the deploy. A
+    /// path that is neither is refused with `invalid_input`; a stale version with `conflict`.
     pub async fn resolve_conflicts(
         &self,
         editor: &ThemeEditor,
@@ -212,16 +215,41 @@ impl StoredThemes {
             let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
             let mut next = draft.clone();
             let mut paths = Vec::new();
+            let mut pending = None;
             for (path, resolution) in resolutions {
                 let conflict = match conflicts.iter().position(|c| &c.path == path) {
                     Some(at) => conflicts.remove(at),
-                    // Resolved already: choose again from the sides the draft kept.
-                    None => next.resolved_conflict(path).cloned().ok_or_else(|| {
-                        StoredThemeError::invalid_path(
-                            path,
-                            format!("{path} is not a conflict in the draft of {theme_id}"),
-                        )
-                    })?,
+                    // Resolved already: choose again from the sides the draft kept, unless a
+                    // newer deploy asks another question there (`super::conflict_sides`).
+                    None => {
+                        let kept = next.resolved_conflict(path).cloned().ok_or_else(|| {
+                            StoredThemeError::invalid_path(
+                                path,
+                                format!("{path} is not a conflict in the draft of {theme_id}"),
+                            )
+                        })?;
+                        if pending.is_none() {
+                            pending = Some(self.pending_rebase(theme_id).await?);
+                        }
+                        let newer =
+                            deploy_after_draft(&draft, pending.as_ref().and_then(Option::as_ref));
+                        let chosen = next.resolutions.iter().find(|r| &r.path == path);
+                        if newer
+                            .iter()
+                            .any(|c| &c.path == path && !chosen.is_some_and(|r| r.answers(c)))
+                        {
+                            return Err(StoredThemeError::invalid_path(
+                                path,
+                                format!(
+                                    "a newer deploy changed {path} again since the draft's \
+                                     choice there, so that choice no longer answers its \
+                                     conflict; bring the draft up to date (rebase) to resolve \
+                                     the deploy's conflict"
+                                ),
+                            ));
+                        }
+                        kept
+                    }
                 };
                 let chosen = ConflictResolution::of(&conflict, *resolution, draft.publish_base());
                 next.resolutions.retain(|r| &r.path != path);

@@ -178,7 +178,10 @@ images and fonts never merge). `resolve_theme_conflicts` keeps `ours` or takes `
 and writing the file (the merge, say) also resolves it; a write that still holds the conflict's
 markers is refused (`invalid_input` on the path, a `conflict-markers` problem per marker line),
 though marker-like lines a side holds of its own may stay. A resolved conflict stays listed, and can
-be resolved again, until the draft is published: `"ours"` brings back the draft's own version. A deploy can also bring back files the site has already seen, as a git
+be resolved again, until the draft is published: `"ours"` brings back the draft's own version. The exception is a
+file a newer deploy changed again since: `get_theme_conflicts` lists it with `origin` `"deploy"`,
+and resolving it is refused (`invalid_input` on the path) until `rebase_theme` brings that deploy
+in, so a choice made against an older theirs never lands on one nobody saw. A deploy can also bring back files the site has already seen, as a git
 revert does: then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`
 with no `pending_rebase`. In that state `rebase_theme` with no target rebases the draft onto
 those files, the same as passing `onto_disk_base` with `base.this_server_base`. In every other
