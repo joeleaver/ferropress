@@ -1,4 +1,5 @@
-//! The theme export download (`GET /admin/api/themes/{id}/export?format=patch`,
+//! The theme export download (`GET /admin/api/themes/{id}/export?format=patch`; the zip form
+//! is in `themes_api_zip`,
 //! `docs/design/theme-editing-surface.md` section 8.1): the patch as an attachment that never
 //! renders, and the refusals of a format or state it doesn't offer.
 
@@ -84,7 +85,11 @@ async fn an_unoffered_format_or_state_is_refused_with_its_field() {
     let site = Site::boot(dir.path()).await;
     let t = format!("/admin/api/themes/{THEME}");
     for (query, field) in [
-        ("format=zip", "format"),
+        ("format=tar", "format"),
+        ("format=patch&scope=theme", "scope"),
+        ("scope=changes", "scope"),
+        ("format=zip&scope=everything", "scope"),
+        ("format=zip&from=base", "from"),
         ("from=base", "from"),
         ("from=head", "from"),
         ("from=other@1", "from"),

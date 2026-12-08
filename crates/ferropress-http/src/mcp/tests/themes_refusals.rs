@@ -123,6 +123,16 @@ async fn a_conflicting_deploy_is_rebased_and_resolved_over_mcp() {
             .contains(TITLE_LINE),
         "{sides}"
     );
+    // Open, with a proposed merge that marks the title line both sides changed.
+    assert_eq!(file["resolved"], json!(null), "{sides}");
+    assert_eq!(file["merged"]["conflicts"], 1, "{sides}");
+    assert!(
+        file["merged"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("<<<<<<< ours\n"),
+        "{sides}"
+    );
 
     // Publishing waits for the conflict (a draft still holding one is invalid input, as
     // the admin route answers it); a keep that is neither side names its field.
@@ -164,6 +174,22 @@ async fn a_conflicting_deploy_is_rebased_and_resolved_over_mcp() {
     )
     .await;
     assert_eq!(resolved["conflicts"], json!([]), "{resolved}");
+    // Listed as resolved until the draft publishes, and resolvable again.
+    let sides = ok(state, &admin, "get_theme_conflicts", json!({"theme": t})).await;
+    assert_eq!(sides["files"][0]["resolved"], "theirs", "{sides}");
+    let mut resolved = resolved;
+    for keep in ["ours", "theirs"] {
+        resolved = ok(
+            state,
+            &admin,
+            "resolve_theme_conflicts",
+            json!({"theme": t, "draft_version": resolved["draft_version"],
+                   "resolutions": [{"path": "base.html", "keep": keep}]}),
+        )
+        .await;
+        let sides = ok(state, &admin, "get_theme_conflicts", json!({"theme": t})).await;
+        assert_eq!(sides["files"][0]["resolved"], keep, "{sides}");
+    }
     ok(
         state,
         &admin,

@@ -11,12 +11,23 @@ use serde_json::{Map, Value};
 
 use ferropress_render_form::{ControlKind, Field};
 
-/// Whether two form values are the same, as the form edits them. Numbers compare by value:
-/// the server sends `2` and a typed "2" parses to `2.0`, which `serde_json` would call a
-/// different value.
+/// Whether two form values are the same, as the form edits them. JSON keeps `40` and
+/// `40.0` apart, but a number field writes back a float for the integer the server sent,
+/// so a float compares by value; two whole numbers compare exactly (past 2^53 distinct
+/// integers share an `f64`). Arrays and objects compare member by member.
 pub(super) fn same_value(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Number(x), Value::Number(y)) => {
+            x == y || ((x.is_f64() || y.is_f64()) && x.as_f64() == y.as_f64())
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+        }
         _ => a == b,
     }
 }

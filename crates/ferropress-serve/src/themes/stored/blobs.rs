@@ -34,11 +34,24 @@ pub fn blob_key(sha256: &str) -> BlobKey {
 /// The change to each blob's reference count when a row naming `removed` goes away and a
 /// row naming `added` appears (either may be absent). Blobs both name are unchanged.
 pub(super) fn ref_deltas(removed: Option<&Tree>, added: Option<&Tree>) -> BTreeMap<String, i64> {
+    ref_deltas_of(
+        removed.map(Tree::blobs).unwrap_or_default(),
+        added.map(Tree::blobs).unwrap_or_default(),
+    )
+}
+
+/// The change to each blob's reference count when a row naming the blobs `removed` goes
+/// away and a row naming `added` appears (a draft names more than its tree:
+/// `Draft::blobs`). Blobs both name are unchanged.
+pub(super) fn ref_deltas_of(
+    removed: BTreeSet<&str>,
+    added: BTreeSet<&str>,
+) -> BTreeMap<String, i64> {
     let mut deltas: BTreeMap<String, i64> = BTreeMap::new();
-    for sha in removed.map(Tree::blobs).unwrap_or_default() {
+    for sha in removed {
         *deltas.entry(sha.to_owned()).or_default() -= 1;
     }
-    for sha in added.map(Tree::blobs).unwrap_or_default() {
+    for sha in added {
         *deltas.entry(sha.to_owned()).or_default() += 1;
     }
     deltas.retain(|_, d| *d != 0);

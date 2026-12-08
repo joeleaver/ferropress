@@ -64,6 +64,13 @@ impl Ctx {
             .unwrap_or_else(|| self.theme_id())
     }
 
+    /// Whether the routed theme is store-owned: no folder, so its base is
+    /// empty and there are no files to compare it against.
+    pub(super) fn store_owned(self) -> bool {
+        self.summary
+            .with(|s| s.as_ref().is_some_and(|s| s.kind == "store"))
+    }
+
     /// Move to `route`. Writing the fragment fires `hashchange`, whose handler
     /// (`nav_bar::install_hash_routing`) runs the leave guard and shows the
     /// screen; going back and forward and pasted links take the same path.
@@ -196,9 +203,13 @@ pub(super) fn theme_masthead(ctx: Ctx, here: &'static str, links: Vec<ThemeRoute
         .map(|route| {
             let label = route_label(&route);
             rsx! {
-                button { class: "btn btn--quiet", r#type: "button",
-                    onclick: move || ctx.go(route.clone()),
-                    {label}
+                span { class: "masthead__link",
+                    if offers_link(&route, ctx.store_owned()) {
+                        button { class: "btn btn--quiet", r#type: "button",
+                            onclick: { let route = route.clone(); move || ctx.go(route.clone()) },
+                            {label}
+                        }
+                    }
                 }
             }
         })
@@ -220,6 +231,12 @@ pub(super) fn theme_masthead(ctx: Ctx, here: &'static str, links: Vec<ThemeRoute
             }
         }
     }
+}
+
+/// Whether the masthead links to `route`: not to "Modified against files" on a
+/// store-owned theme, which has no files to be modified against.
+fn offers_link(route: &ThemeRoute, store_owned: bool) -> bool {
+    !(store_owned && matches!(route, ThemeRoute::Modified(_)))
 }
 
 /// What a masthead link to `route` says.
@@ -317,7 +334,22 @@ pub(super) fn skeleton_rows(class: &'static str, label: &'static str) -> NodeHan
 
 #[cfg(test)]
 mod tests {
-    use super::keep_answer;
+    use super::super::route::ThemeRoute;
+    use super::{keep_answer, offers_link};
+
+    #[test]
+    fn a_store_owned_theme_has_no_link_to_modified_against_files() {
+        let id = || "t".to_owned();
+        assert!(!offers_link(&ThemeRoute::Modified(id()), true));
+        assert!(offers_link(&ThemeRoute::Modified(id()), false));
+        for route in [
+            ThemeRoute::Edit(id()),
+            ThemeRoute::History(id()),
+            ThemeRoute::Export(id()),
+        ] {
+            assert!(offers_link(&route, true), "{route:?}");
+        }
+    }
 
     #[test]
     fn only_a_newer_answer_for_the_routed_theme_is_kept() {

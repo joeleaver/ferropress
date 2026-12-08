@@ -4,24 +4,29 @@
 //!
 //! **Who.** Minting needs `ManageThemes`, like every theme-editing operation. A token is
 //! then the preview frame's whole credential (the frame runs in an opaque origin and never
-//! has the session cookie), so [`grant`] checks it as a session is checked: the user still
-//! exists, has not logged out since (the session generation signed into the token), and
-//! still holds `ManageThemes`. Anything else is no grant, and the frame routes answer 404.
+//! has the session cookie), so [`grant`] checks it as the credential that minted it is
+//! checked: the user still exists and still holds `ManageThemes`, and that credential still
+//! stands. A token minted in the admin dies with the session (the user logged out or changed
+//! their password since: the session generation signed into the token moved); one minted
+//! over MCP dies with the API token that minted it (revoked). Anything else is no grant, and
+//! the frame routes answer 404.
 //!
 //! **What.** A draft token shows the theme's draft as it is at each request; once the
 //! draft is published or discarded, the frame says so ([`Previewed::Gone`]). A revision
 //! token shows that revision whatever live has become since.
 //!
-//! The rendered tree is loaded once per tree and kept ([`ThemePreviews`]); its asset URLs
-//! are under the token's own prefix ([`asset_base`]), which the frame routes serve.
+//! The rendered tree is loaded once per tree and kept ([`ThemePreviews`]), whatever token
+//! shows it; each rendered page has its asset URLs under the token's own prefix
+//! ([`asset_base`]), which the frame routes serve.
 //!
 //! [`ThemePreviews`]: crate::theme_preview::ThemePreviews
 
 use std::sync::Arc;
 
-use ferropress_auth::preview_token::{self, PreviewClaims, PreviewTarget};
+use ferropress_auth::preview_token::{self, PreviewBinding, PreviewClaims, PreviewTarget};
 use ferropress_core::USER_TYPE;
-use ferropress_core::actor::Credential;
+use ferropress_core::actor::{Credential, TokenRef};
+use ferropress_core::api_tokens;
 use ferropress_core::error::CoreError;
 use ferropress_core::session::session_gen;
 use ferropress_core::value::{ObjectId, TypeName};
@@ -70,8 +75,9 @@ pub fn frame_url(token: &str, path: &str) -> String {
 }
 
 /// Mint a preview token for theme `theme_id`'s `target` for the caller (needs
-/// `ManageThemes`). The theme must have a stored lineage, and a revision target must exist;
-/// a draft target needs no draft yet (the frame says there is none).
+/// `ManageThemes`), bound to the credential the caller presented (module docs). The theme
+/// must have a stored lineage, and a revision target must exist; a draft target needs no
+/// draft yet (the frame says there is none).
 pub async fn mint(
     state: &AppState,
     who: &AuthedUser,
@@ -93,14 +99,16 @@ pub async fn mint(
             }
         }
     }
-    let user = read_user(state, who.id).await?;
-    let claims = PreviewClaims::new(
-        who.id.0,
-        session_gen(&user).map_err(AdminError::Internal)?,
-        theme_id,
-        target,
-        state.clock.now_millis(),
-    );
+    let bound = match &who.credential {
+        Credential::Session => {
+            let user = read_user(state, who.id).await?;
+            PreviewBinding::Session {
+                session_gen: session_gen(&user).map_err(AdminError::Internal)?,
+            }
+        }
+        Credential::Token(token) => PreviewBinding::ApiToken { id: token.id.0 },
+    };
+    let claims = PreviewClaims::new(who.id.0, bound, theme_id, target, state.clock.now_millis());
     Ok(preview_token::mint(&claims, &admin.signing_key))
 }
 
@@ -123,13 +131,27 @@ pub async fn grant(state: &AppState, token: &str) -> Result<Option<PreviewGrant>
         Err(CoreError::NotFound { .. }) => return Ok(None),
         Err(other) => return Err(AdminError::Internal(other)),
     };
-    if session_gen(&user).map_err(AdminError::Internal)? != claims.session_gen {
-        return Ok(None);
-    }
-    if caller_of(&user, Credential::Session)?
-        .theme_editor()
-        .is_err()
-    {
+    let credential = match claims.bound {
+        PreviewBinding::Session {
+            session_gen: signed,
+        } => {
+            if session_gen(&user).map_err(AdminError::Internal)? != signed {
+                return Ok(None);
+            }
+            Credential::Session
+        }
+        PreviewBinding::ApiToken { id } => {
+            match api_tokens::find(state.store.as_ref(), ObjectId(id)).await? {
+                Some((token, owner)) if owner == user.id => Credential::Token(TokenRef {
+                    id: token.id,
+                    hint: token.hint,
+                }),
+                // Revoked, or (never minted so) not this user's.
+                _ => return Ok(None),
+            }
+        }
+    };
+    if caller_of(&user, credential)?.theme_editor().is_err() {
         return Ok(None);
     }
     Ok(Some(PreviewGrant {
@@ -155,7 +177,13 @@ pub async fn render(
     let chrome = state.chrome();
     Ok(Previewed::Shown(
         theme
-            .render(&state.store, state.custom.as_ref(), &chrome.chrome(), path)
+            .render(
+                &state.store,
+                state.custom.as_ref(),
+                &chrome.chrome(),
+                path,
+                &asset_base(&grant.token),
+            )
             .await,
     ))
 }
@@ -298,11 +326,9 @@ async fn load(
         },
     };
     let theme_values = ferropress_serve::load_theme_values(&state.store).await?;
-    let asset_base = asset_base(&grant.token);
     let key = PreviewKey {
         theme: theme_id.to_owned(),
         tree_hash: tree.hash(),
-        asset_base: asset_base.clone(),
         values: serde_json::to_string(&theme_values).unwrap_or_default(),
     };
     let loaded = state
@@ -313,11 +339,9 @@ async fn load(
                 .await
                 .map_err(|e| missing_bytes(theme_id, e))?;
             let theme_id = theme_id.to_owned();
-            tokio::task::spawn_blocking(move || {
-                PreviewTheme::load(&theme_id, files, &theme_values, &asset_base)
-            })
-            .await
-            .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()))
+            tokio::task::spawn_blocking(move || PreviewTheme::load(&theme_id, files, &theme_values))
+                .await
+                .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()))
         })
         .await;
     Ok(Previewed::Shown(loaded))

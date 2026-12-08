@@ -22,9 +22,11 @@ pub struct ServedAsset {
 
 impl ThemeRegistry {
     /// This registry (the themes dir's) with each of `served`'s themes replaced by the
-    /// revision it serves, and its fallback revision recorded beside it. A theme served
-    /// from its folder keeps the folder's sources; a stored theme with no folder (a
-    /// store-owned one) is added.
+    /// revision it serves, and its fallback revision recorded beside it. A file theme
+    /// served from its folder keeps the folder's sources; a stored theme with no folder (a
+    /// store-owned one) is added; and a store-owned theme serving no revision (deleted, or
+    /// none loads, or its bytes are not stored yet) removes any folder of its id rather than
+    /// let it stand in.
     pub(in crate::themes) fn overlaid(
         &self,
         served: &BTreeMap<String, ServedTheme>,
@@ -32,8 +34,15 @@ impl ThemeRegistry {
         let mut themes = self.themes.clone();
         let mut fallbacks = BTreeMap::new();
         for (id, theme) in served {
-            if let Some(sources) = &theme.sources {
-                themes.insert(id.clone(), sources.clone());
+            match &theme.sources {
+                Some(sources) => {
+                    themes.insert(id.clone(), sources.clone());
+                }
+                // A store-owned theme's id is its own: a folder of that id never stands in.
+                None if theme.hides_folder => {
+                    themes.remove(id);
+                }
+                None => {}
             }
             if let Some(fallback) = &theme.fallback {
                 fallbacks.insert(id.clone(), fallback.sources.clone());

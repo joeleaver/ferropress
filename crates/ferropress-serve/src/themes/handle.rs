@@ -353,7 +353,7 @@ impl ThemeHandle {
     pub(in crate::themes) fn set_served_theme(&self, id: &str, theme: Option<ServedTheme>) {
         let _writer = self.writer.lock();
         let mut served = (**self.served.read()).clone();
-        let numbers = theme.as_ref().map(|t| (t.live, t.served));
+        let numbers = theme.as_ref().map(|t| (t.live, t.served, t.deleted));
         match theme {
             Some(theme) => {
                 served.insert(id.to_owned(), theme);
@@ -368,8 +368,14 @@ impl ThemeHandle {
             "serving the theme's stored live revision",
         );
         // Logged once requests see it, so the line marks the moment it is served.
-        if let (true, Some((live, served))) = (published, numbers) {
-            tracing::info!(theme = %id, live, served = ?served, "serving the theme's stored live revision");
+        match (published, numbers) {
+            (true, Some((_, _, true))) => {
+                tracing::info!(theme = %id, "the theme is deleted: neither it nor a folder of its id is served");
+            }
+            (true, Some((live, served, false))) => {
+                tracing::info!(theme = %id, live, served = ?served, "serving the theme's stored live revision");
+            }
+            _ => {}
         }
     }
 

@@ -58,15 +58,25 @@ mod themes;
 mod users;
 mod widgets;
 
-/// The largest MCP request body accepted: the larger of the two big payloads, plus room
-/// for the envelope. Media arrives base64-encoded inside the JSON-RPC message (the upload
-/// limit's encoded size, 4/3), and a theme draft write may be as large as the admin route
+/// The largest MCP request body accepted: the largest of the big payloads, plus room for
+/// the envelope. Media arrives base64-encoded inside the JSON-RPC message (the upload
+/// limit's encoded size, 4/3), a theme draft write may be as large as the admin route
 /// takes ([`MAX_DRAFT_WRITE_BYTES`](crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES)),
-/// so whatever a person can upload or write in the admin, an agent can send here.
+/// and a theme archive arrives base64-encoded too (the import route's limit,
+/// [`MAX_IMPORT_ARCHIVE_BYTES`](crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES),
+/// at 4/3), so whatever a person can upload or write in the admin, an agent can send here.
 const MAX_REQUEST_BYTES: usize = {
-    let media = crate::admin::media::MAX_UPLOAD_BYTES / 3 * 4;
-    let theme = crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
-    (if media > theme { media } else { theme }) + 64 * 1024
+    let media = crate::admin::media::MAX_UPLOAD_BYTES.div_ceil(3) * 4;
+    let draft = crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
+    let archive = crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES.div_ceil(3) * 4;
+    let mut largest = media;
+    if draft > largest {
+        largest = draft;
+    }
+    if archive > largest {
+        largest = archive;
+    }
+    largest + 64 * 1024
 };
 
 /// What the server tells a client about itself when it connects.
@@ -96,7 +106,8 @@ An Administrator can edit a theme's code (its templates, stylesheets and scripts
 write_theme_files changes a draft, validate_theme runs the checks, publish_theme makes \
 it live as a new revision, and revert_theme goes back. Every change is kept in the \
 theme's history (list_theme_revisions, diff_theme), and export_theme_changes gives the \
-changes as a patch to commit to the theme's own repository.";
+changes as a patch to commit to the theme's own repository (or as a zip, the whole theme \
+if you ask). import_theme adds a new theme from a zip of its folder.";
 
 /// The instructions the server sends: [`INSTRUCTIONS`], then what MCP can't do yet,
 /// generated from the parity table's `NotYet` rows (see [`parity::not_yet_sentence`]).
@@ -205,7 +216,10 @@ impl FerropressMcp {
                 + Self::preview_router()
                 + Self::widgets_router()
                 + Self::themes_router()
-                + Self::theme_history_router(),
+                + Self::theme_history_router()
+                + Self::theme_lineage_router()
+                + Self::theme_delete_router()
+                + Self::theme_archive_router(),
         }
     }
 }

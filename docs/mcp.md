@@ -108,7 +108,7 @@ since you read it.
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
-| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, and export the live edits as a patch for the theme's git repo (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
+| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`, `delete_theme`, `restore_theme`, `list_deleted_themes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage, and delete and restore a theme stored on the site (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -150,8 +150,9 @@ reverting and forking included, and an Editor's or an Author's token can do none
 a user and their tokens lose it at once. The theme-editing tools are checked by the same service,
 with the same capability, as the admin's theme routes.
 
-**Editing a theme.** `list_themes` shows each theme's kind (the built-in can't be edited), its
-live revision and its draft. Changes go into a draft first: `write_theme_files` takes the draft's
+**Editing a theme.** `list_themes` shows each theme's kind (the built-in can't be edited: its
+live files list and read, and `fork_theme` copies it into a theme that can), its live revision
+and its draft. Changes go into a draft first: `write_theme_files` takes the draft's
 `draft_version` (0 starts one) and answers the next one with a quick check; a stale version is a
 `conflict`, so two agents (or an agent and a person) can't overwrite each other. Text goes in
 `content`; an image or a font (`png jpg jpeg gif webp avif ico woff woff2 ttf otf` under
@@ -160,15 +161,27 @@ names. `read_theme_file` answers it with `encoding: "base64"`, and `diff_theme` 
 old and new size and hash. `validate_theme`
 runs the full gate, `preview_theme` renders one page of the site with the draft, live or a
 revision (`{status, html, problems}`, nothing published or cached; its asset URLs carry a
-15-minute preview token, so they load without a session), and `publish_theme` runs it again and makes the draft the live revision; a
+15-minute preview token, so they load without a session, and that ends early if the API token you
+called with is revoked), and `publish_theme` runs it again and makes the draft the live revision; a
 failing gate is refused as `invalid_input` with its `problems` (`{severity, check, path, line,
 page, message}`), and the live theme keeps serving. `list_theme_revisions`, `get_theme_revision`
-and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number),
+and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number,
+or `<theme>@<number>` / `<theme>@live` for another theme's revision, to compare a fork with its source),
 and `revert_theme` publishes an earlier revision again as a new one. When a deploy brings new files
 for a theme the site has edited, `rebase_theme` merges them into the draft and lists the
 conflicts; `get_theme_conflicts` answers each conflicted file's three versions (the base both
-sides started from, ours and theirs) to merge by hand, and `resolve_theme_conflicts` keeps `ours`
-or takes `theirs` for each (writing the file also resolves it). A deploy can also bring back files the site has already seen, as a git
+sides started from, ours and theirs), how the draft resolved it (`resolved`: `"ours"`,
+`"theirs"`, `"edited"`, or null while open) and, for a text file both sides have, a proposed
+line-level merge (`merged`: `{content, conflicts}`; with `conflicts` 0 it is clean, otherwise
+`content` marks each clash git-style, `<<<<<<< ours` … `=======` … `>>>>>>> theirs`, to edit;
+images and fonts never merge). `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each,
+and writing the file (the merge, say) also resolves it; a write that still holds the conflict's
+markers is refused (`invalid_input` on the path, a `conflict-markers` problem per marker line),
+though marker-like lines a side holds of its own may stay. A resolved conflict stays listed, and can
+be resolved again, until the draft is published: `"ours"` brings back the draft's own version. The exception is a
+file a newer deploy changed again since: `get_theme_conflicts` lists it with `origin` `"deploy"`,
+and resolving it is refused (`invalid_input` on the path) until `rebase_theme` brings that deploy
+in, so a choice made against an older theirs never lands on one nobody saw. A deploy can also bring back files the site has already seen, as a git
 revert does: then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`
 with no `pending_rebase`. In that state `rebase_theme` with no target rebases the draft onto
 those files, the same as passing `onto_disk_base` with `base.this_server_base`. In every other
@@ -176,10 +189,48 @@ state, a deploy waiting for its rebase included, it rebases onto the live revisi
 waiting deploy; `onto_live: true` asks for that whatever the state. Its answer's
 `onto_disk_base` says which it did (`null` for the live revision), and the files go live only
 when the draft is published. `export_theme_changes` answers the live edits as a git-style patch, with the
-changed files (images and fonts base64) and the base hash it applies to, so they can be committed
-to the theme's own repo (an image or a font is in the patch as a git binary patch, so one `git
-apply` brings everything);
-the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
+changed files and the base hash it applies to, so they can be committed to the theme's own repo.
+An image, a font or other binary file is in the patch whole, as a git binary patch, so one `git
+apply` brings everything; `files` names it with its size but no second copy (`read_theme_file`
+with the same `from` gives its bytes, base64; a draft or live can move between the two calls,
+so export a revision number for a fixed tree). The admin's
+`GET /admin/api/themes/{id}/export?format=patch` downloads the same patch. With
+`format: "zip"` it answers a zip instead (`zip_base64`): `scope: "changes"` (the default) holds
+the changed files, the deleted ones listed in `deleted`; `scope: "theme"` holds every file, a
+whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 102 326 278 bytes
+decoded, the largest archive an admissible theme can make) and makes a new theme that lives only in the store, its revision 1 with source `import`, after the
+full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
+path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
+one.
+An export answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused;
+the admin's download has no such limit.
+
+**Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is
+given), or the built-in theme (no `revision`), into a new theme with the id `new_id` and the label
+`name`. The new theme lives only in the site's store: it has no folder on disk, so no deploy ever
+rebases it, and its export is a patch against an empty folder. Its first revision has source
+`fork` and records where it came from (`forked_from`: the theme, its label, the revision, `0` for
+the built-in, and its tree hash). It goes through the validation gate first, and it is edited,
+published, activated (Appearance's `appearance.theme` setting) and reverted like any other theme.
+`new_id` is refused (`invalid_input`, `field: "new_id"`) if it is not a valid theme id, or if a
+theme folder, the built-in, or any theme the site has stored (a deleted one included) already
+uses it. `get_theme_lineage` answers a theme's `ancestors` (root first: each fork's source and the
+revision it was forked at, back to a file theme or the built-in) and its `descendants` (every
+fork of it and of its forks, with its `depth`), deleted themes included and marked.
+
+**Deleting.** `delete_theme` deletes a theme that lives only in the store (a fork or an import,
+`kind: "store"`) while the site doesn't use it. It is hidden, not erased: it stops being served
+and leaves `list_themes`, but its revisions stay readable (`list_theme_revisions`, `diff_theme`),
+its draft and theme options are kept, and its id stays reserved. Themes forked from it are left
+alone; they keep working, and `get_theme_lineage` still names it with `deleted: true`, but it
+can't be forked again until it is restored. The built-in, a theme folder (`kind: "files"`:
+remove its folder from the site's files instead), the active theme (`appearance.theme`) and a
+theme already deleted are refused with `invalid_input`, the message saying why. If the site's
+theme changes while the delete is under way, the delete answers `conflict`: look again and retry.
+Likewise `update_settings` refuses to set `appearance.theme` to a deleted theme (`invalid_input`
+on `appearance.theme`; `restore_theme` it first), so the site never names a deleted theme.
+`list_deleted_themes` lists the deleted themes, the latest first, with who deleted them
+(`deleted_by`, and `via_token` for a token), and `restore_theme` brings one back as it was.
 
 **The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in
 every visitor's browser, and the admin is on the same origin as the public site, so they also
@@ -232,6 +283,7 @@ someone else (`reassign_to`).
 - `preview_post` / `preview_page` answer the preview's HTML, not a link: the admin's preview is a
   page behind the session cookie, and a link an agent could open would mean a credential in a URL.
   `preview_theme` answers HTML too; the token in its asset URLs grants only that preview's
-  stylesheets, scripts and images (and the page itself), for 15 minutes, to whoever holds it.
+  stylesheets, scripts and images (and the page itself), for 15 minutes or until the API token
+  that called it is revoked, to whoever holds it.
 - There is no standard yet for a site to advertise its MCP endpoint, so Ferropress doesn't guess
   at one; it is always `/mcp`.

@@ -3,9 +3,13 @@
 //! as a file theme. Conflicts, the gate and the export's `git apply` are in
 //! `themes_refusals`.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+
 use super::themes_refusals::refusal;
 use super::*;
 use crate::admin::tests::themes_api::{Site, THEME, TITLE_LINE};
+use crate::admin::tests::themes_api_zip::theme_zip;
 
 /// Every theme-editing tool, with arguments an Administrator's call would accept.
 fn every_tool() -> Vec<(&'static str, Value)> {
@@ -40,6 +44,18 @@ fn every_tool() -> Vec<(&'static str, Value)> {
         ("get_theme_conflicts", json!({"theme": t})),
         ("export_theme_changes", json!({"theme": t})),
         ("preview_theme", json!({"theme": t, "path": "/"})),
+        (
+            "fork_theme",
+            json!({"theme": t, "new_id": "minimal-copy", "name": "Minimal copy"}),
+        ),
+        ("get_theme_lineage", json!({"theme": t})),
+        ("delete_theme", json!({"theme": t})),
+        ("restore_theme", json!({"theme": t})),
+        ("list_deleted_themes", json!({})),
+        (
+            "import_theme",
+            json!({"zip_base64": STANDARD.encode(theme_zip("harbor", None))}),
+        ),
     ]
 }
 
@@ -87,6 +103,14 @@ async fn an_editors_token_is_refused_every_theme_tool_and_nothing_changes() {
     let entry = minimal(&themes);
     assert!(entry["draft"].is_null(), "{entry}");
     assert_eq!(entry["head"], 1, "{entry}");
+    assert!(
+        themes["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != "minimal-copy"),
+        "the refused fork made a theme: {themes}"
+    );
 }
 
 #[tokio::test]

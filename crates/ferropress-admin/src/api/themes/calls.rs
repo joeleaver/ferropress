@@ -19,6 +19,11 @@ async fn send<T: DeserializeOwned, B: Serialize>(
         None => req.build(),
     }
     .map_err(ThemeError::unreadable)?;
+    answer(req).await
+}
+
+/// Send the built `req` and read the answer as `T`.
+async fn answer<T: DeserializeOwned>(req: Request) -> Result<T, ThemeError> {
     let resp = req.send().await.map_err(|_| ThemeError::network())?;
     let status = resp.status();
     let text = resp.text().await.map_err(ThemeError::unreadable)?;
@@ -26,6 +31,17 @@ async fn send<T: DeserializeOwned, B: Serialize>(
         return Err(ThemeError::from_response(status, &text));
     }
     serde_json::from_str(&text).map_err(ThemeError::unreadable)
+}
+
+/// `POST /admin/api/themes/import`: `archive`, a zip of a theme folder, becomes a new
+/// store-owned theme. A refused archive or a failed gate answers 400 with `problems`.
+pub async fn import_theme(archive: &[u8], message: &str) -> Result<ImportedTheme, ThemeError> {
+    let req = Request::post(&import_path(message))
+        .credentials(RequestCredentials::SameOrigin)
+        .header("Content-Type", "application/zip")
+        .body(js_sys::Uint8Array::from(archive))
+        .map_err(ThemeError::unreadable)?;
+    answer(req).await
 }
 
 async fn get<T: DeserializeOwned>(path: &str) -> Result<T, ThemeError> {
@@ -118,6 +134,43 @@ pub async fn get_revision(theme: &str, number: u64) -> Result<RevisionDetail, Th
 /// `GET …/diff?from=&to=`.
 pub async fn diff(theme: &str, from: At, to: At) -> Result<Diff, ThemeError> {
     get(&diff_path(theme, from, to)).await
+}
+
+/// `GET …/diff?from=&to=`, either side possibly another theme's revision.
+pub async fn diff_sides(theme: &str, from: &Side, to: &Side) -> Result<Diff, ThemeError> {
+    get(&diff_sides_path(theme, from, to)).await
+}
+
+/// `POST …/fork`.
+pub async fn fork(theme: &str, body: &ForkTheme) -> Result<Forked, ThemeError> {
+    send(Request::post(&fork_path(theme)), Some(body)).await
+}
+
+/// `GET …/lineage`.
+pub async fn lineage(theme: &str) -> Result<Lineage, ThemeError> {
+    get(&lineage_path(theme)).await
+}
+
+/// `DELETE /admin/api/themes/{id}`: refused for the active theme, a theme with a
+/// folder, and the built-in, each with its reason.
+pub async fn delete_theme(theme: &str) -> Result<(), ThemeError> {
+    send::<serde_json::Value, ()>(Request::delete(&theme_path(theme)), None)
+        .await
+        .map(|_| ())
+}
+
+/// `POST …/restore`.
+pub async fn restore_theme(theme: &str) -> Result<(), ThemeError> {
+    send::<serde_json::Value, ()>(Request::post(&restore_path(theme)), None)
+        .await
+        .map(|_| ())
+}
+
+/// `GET /admin/api/themes/deleted`, the most recently deleted first.
+pub async fn deleted_themes() -> Result<Vec<DeletedTheme>, ThemeError> {
+    get::<DeletedThemeList>(DELETED_THEMES_PATH)
+        .await
+        .map(|l| l.themes)
 }
 
 /// `GET …/conflicts`.

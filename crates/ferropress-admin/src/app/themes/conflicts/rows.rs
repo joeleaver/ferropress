@@ -1,10 +1,11 @@
-//! One row per file to decide: a conflict (its three versions, keep ours or
-//! take theirs) and a file the deploy takes back to an older version (take it, or
-//! keep live's).
+//! One row per file to decide: a conflict (its three versions and its proposed
+//! merge; keep ours, take theirs, or use the merge) and a file the deploy takes
+//! back to an older version (take it, or keep live's).
 
 use rinch::prelude::*;
 
 use super::super::diff_view::diff_body;
+use super::merged::merge_sheet;
 use super::model;
 use super::panes::three_panes;
 use super::{Choice, Conflict, ConflictsState, Older, OlderChoice};
@@ -30,14 +31,22 @@ pub(super) fn conflict_row(state: ConflictsState, c: Conflict) -> NodeHandle {
 /// A conflict that has its side.
 #[component]
 fn decided_row(state: ConflictsState, c: Conflict) -> NodeHandle {
-    let (done, what) = match c.choice {
-        Choice::Ours => (
+    let (done, what) = match (c.choice, c.ours_is_draft) {
+        (Choice::Ours, true) => (
+            "Kept ours",
+            " \u{00B7} the draft\u{2019}s own version stays; the new files\u{2019} change is dropped",
+        ),
+        (Choice::Ours, false) => (
             "Kept ours",
             " \u{00B7} the live edits stay; the new files\u{2019} change is dropped",
         ),
-        Choice::Theirs => (
+        (Choice::Theirs, _) => (
             "Took theirs",
-            " \u{00B7} the new files\u{2019} version replaces the live edits",
+            " \u{00B7} the new files\u{2019} version replaces ours",
+        ),
+        (Choice::Edited, _) => (
+            "Edited",
+            " \u{00B7} the draft holds a version written here: a merge of both sides, or an edit",
         ),
         _ => (
             "Resolved",
@@ -65,7 +74,6 @@ fn decided_row(state: ConflictsState, c: Conflict) -> NodeHandle {
 #[component]
 fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
     let busy = state.busy;
-    let open = c.choice == Choice::Open;
     let (p1, p2) = (c.path.clone(), c.path.clone());
     let (ours_pressed, theirs_pressed) = (
         (c.choice == Choice::Ours).to_string(),
@@ -79,6 +87,9 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
         "live\u{2019}s"
     };
     let panes = three_panes(__scope, c.clone());
+    // Only a conflict the draft holds: a merge written for one it doesn't would be
+    // weighed again by the next rebase.
+    let merge = c.kept.then(|| merge_sheet(__scope, state, c.clone()));
     rsx! {
         div { class: "fitem",
             div { class: "fitem__row",
@@ -88,24 +99,12 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
                     div { class: "choice", role: "group", aria-label: format!("Resolve {}", c.path),
                         button { r#type: "button", aria-pressed: ours_pressed,
                             disabled: {move || busy.get()},
-                            onclick: move || {
-                                if open {
-                                    state.resolve(p1.clone(), Keep::Ours);
-                                } else {
-                                    state.change(p1.clone(), Choice::Ours);
-                                }
-                            },
+                            onclick: move || state.resolve(p1.clone(), Keep::Ours),
                             "Keep ours"
                         }
                         button { r#type: "button", aria-pressed: theirs_pressed,
                             disabled: {move || busy.get()},
-                            onclick: move || {
-                                if open {
-                                    state.resolve(p2.clone(), Keep::Theirs);
-                                } else {
-                                    state.change(p2.clone(), Choice::Theirs);
-                                }
-                            },
+                            onclick: move || state.resolve(p2.clone(), Keep::Theirs),
                             "Take theirs"
                         }
                         button { r#type: "button", onclick: move || state.edit(), "Edit" }
@@ -114,6 +113,7 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
             }
             div { class: "fitem__body",
                 {panes}
+                {merge}
                 p { class: "small muted", style: "margin:0",
                     {format!("Until a side is chosen the draft keeps {holds} version. ")}
                     b { "Edit" }

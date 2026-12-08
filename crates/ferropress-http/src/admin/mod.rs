@@ -534,6 +534,35 @@ pub fn api_routes() -> Router<AppState> {
             post(themes::routes::rebase),
         )
         .route("/admin/api/themes/{id}/export", get(themes::routes::export))
+        .route("/admin/api/themes/{id}/fork", post(themes::routes::fork))
+        .route(
+            "/admin/api/themes/{id}/lineage",
+            get(themes::routes::lineage),
+        )
+        .route(
+            "/admin/api/themes/{id}",
+            axum::routing::delete(themes::routes::delete),
+        )
+        .route(
+            "/admin/api/themes/{id}/restore",
+            post(themes::routes::restore),
+        )
+        // `deleted` and `import` are fixed paths beside `{id}`, and the router matches a
+        // fixed path first, so each also takes the delete of a theme with that id.
+        .route(
+            "/admin/api/themes/deleted",
+            get(themes::routes::deleted).delete(themes::routes::delete_theme_named_deleted),
+        )
+        // A theme import's body is a whole zip archive, so it lifts the limit to the
+        // largest archive that can hold an admissible theme.
+        .route(
+            "/admin/api/themes/import",
+            post(themes::routes::import)
+                .layer(DefaultBodyLimit::max(
+                    themes::routes::MAX_IMPORT_ARCHIVE_BYTES,
+                ))
+                .delete(themes::routes::delete_theme_named_import),
+        )
         // The theme preview page: an HTML admin page (under `/admin` so the session cookie
         // is sent) that mints a preview token and frames the sandboxed preview.
         .route("/admin/theme-preview/{id}", get(themes::preview_page::page))

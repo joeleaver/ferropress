@@ -9,6 +9,7 @@ use serde_json::Value as JsonValue;
 
 use ferropress_core::SETTING_TYPE;
 use ferropress_core::query::{Compare, FilterSpec};
+use ferropress_core::txn::Transaction;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use super::AdminError;
@@ -66,6 +67,40 @@ pub(crate) async fn upsert_setting(
                 .store
                 .create(&TypeName::from(SETTING_TYPE), fields)
                 .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Stage into `txn` the write of one setting: an update of `existing` (the key's row), or a
+/// create when there is none. `value` is stored JSON-encoded, as [`upsert_setting`] stores
+/// it. A create racing another writer's create of the same key fails the transaction with
+/// a `Conflict` (the key is `@unique`), for the caller to read again.
+pub(crate) fn stage_setting(
+    txn: &mut Transaction,
+    existing: Option<&Object>,
+    key: &str,
+    value: &JsonValue,
+) -> Result<(), AdminError> {
+    let encoded = serde_json::to_string(value)
+        .map_err(|_| AdminError::BadRequest(format!("value for {key:?} is not serializable")))?;
+    match existing {
+        Some(row) => {
+            txn.update(
+                SETTING_TYPE,
+                row.id,
+                HashMap::from([("value".to_owned(), Value::String(encoded))]),
+            );
+        }
+        None => {
+            txn.create(
+                SETTING_TYPE,
+                HashMap::from([
+                    ("key".to_owned(), Value::String(key.to_owned())),
+                    ("value".to_owned(), Value::String(encoded)),
+                    ("autoload".to_owned(), Value::Bool(true)),
+                ]),
+            );
         }
     }
     Ok(())

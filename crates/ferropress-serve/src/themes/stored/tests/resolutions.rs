@@ -4,8 +4,8 @@
 //! chosen.
 
 use super::super::{
-    BootAction, ConflictResolution, RebaseOutcome, RebaseTarget, Resolution, Revision, Source,
-    Tree, sha256_hex,
+    BootAction, Choice, ConflictResolution, ConflictSource, FileConflict, RebaseOutcome,
+    RebaseTarget, Resolution, Revision, Source, Tree, TreeEntry, sha256_hex,
 };
 use super::folders::{changed, edit, hash, original, v1};
 use super::*;
@@ -47,18 +47,33 @@ async fn took_theirs(h: &Harness) -> (ThemeFiles, Revision) {
         .unwrap();
     let chosen = ConflictResolution {
         path: "home.html".to_owned(),
-        choice: Resolution::TakeTheirs,
+        choice: Choice::TakeTheirs,
         base: hash(&v2),
         sha256: Some(sha256_hex(edit("home.html", 1).as_bytes())),
+        conflict: None,
+    };
+    let sides = FileConflict {
+        path: "home.html".to_owned(),
+        base: Some(TreeEntry::of(original("home.html").as_bytes())),
+        ours: Some(TreeEntry::of(edit("home.html", 2).as_bytes())),
+        theirs: Some(TreeEntry::of(edit("home.html", 1).as_bytes())),
+        source: ConflictSource::Rebase,
     };
     assert_eq!(
         resolved.resolutions,
-        std::slice::from_ref(&chosen),
-        "the draft records it"
+        [ConflictResolution {
+            conflict: Some(sides),
+            ..chosen.clone()
+        }],
+        "the draft records it, with the conflict's sides"
     );
     let revision = h.publish_draft().await;
     assert_eq!(revision.tree, Tree::of_files(&v2), "exactly the files");
-    assert_eq!(revision.resolutions, [chosen], "the revision records it");
+    assert_eq!(
+        revision.resolutions,
+        [chosen],
+        "the revision records the choice, without the sides"
+    );
     (v2, revision)
 }
 

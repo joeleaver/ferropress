@@ -1,5 +1,5 @@
 /*
-  Theme editing (P1, P2): shared styles for the HTML-first mockups (CLAUDE.md §2).
+  Theme editing (P1, P2, P3): shared styles for the HTML-first mockups (CLAUDE.md §2).
 
   Same identity as the admin (crates/ferropress-admin/src/styles.rs): paper and ink, minium red
   for the one thing to act on, ochre for "not yet live", Zilla Slab for titles and numbers, IBM
@@ -203,6 +203,32 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .banner--ok { border-left-color: var(--green); background: var(--green-wash); }
 .banner--info { border-left-color: var(--blue); background: var(--blue-wash); }
 
+/* ── IMPORT SLIP: an archive's ticket, from upload to verdict ─────── */
+.slip {
+  border: 1px solid var(--rule-strong); border-left: 4px solid var(--steel); border-radius: var(--radius);
+  background: var(--paper-raise); margin-bottom: 1.25rem; overflow: hidden;
+}
+.slip--ok { border-left-color: var(--green); }
+.slip--refused { border-left-color: var(--minium); }
+.slip__file {
+  display: flex; align-items: baseline; gap: .75rem; padding: .55rem 1rem;
+  border-bottom: 1px dashed var(--rule-strong); font-size: .84rem;
+}
+.slip__name { font-family: var(--ff-mono); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.slip__status { margin: 0; padding: .75rem 1rem; font-size: .9rem; color: var(--ink-2); }
+.slip__body { padding: .75rem 1rem; }
+.slip__body > strong { color: var(--ink); font-family: var(--ff-display); font-size: 1.05rem; font-weight: 600; }
+.slip__body > p { margin: .2rem 0 0; font-size: .88rem; color: var(--steel); }
+.slip__ledger { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .8rem 0 0; font-size: .86rem; }
+.slip__ledger dt { color: var(--steel); }
+.slip__ledger dd { margin: 0; color: var(--ink-2); }
+.slip__acts { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .9rem; }
+.slip .problems { max-height: none; }
+.slip .problem__where { text-decoration: none; }
+.zipchoice { display: grid; gap: 1rem; margin: .2rem 0 0; }
+.zipchoice__row { display: grid; gap: .35rem; justify-items: start; }
+.zipchoice__row .small { margin: 0; }
+
 /* ── THEME LIST ────────────────────────────────────────────────────── */
 .themes { border-top: 0; }
 .trow {
@@ -215,7 +241,20 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .trow__rev { font-size: .85rem; color: var(--steel); }
 .trow__rev .plate--sm { margin-right: .35rem; }
 .trow__actions { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
-.trow--deleted { opacity: .6; }
+.trow--deleted { opacity: .72; }
+.trow--deleted .trow__name { color: var(--steel); }
+.deleted { margin-top: 2.25rem; border-top: 2px solid var(--ink); padding-top: .9rem; }
+.deleted__title { font-family: var(--ff-display); font-size: 1.15rem; font-weight: 600; color: var(--ink); margin: 0; }
+.deleted__sub { margin: .2rem 0 .6rem; font-size: .86rem; color: var(--steel); }
+.btn--danger-solid { background: var(--minium); color: var(--on-accent); border-color: var(--minium); }
+.btn--danger-solid:hover { background: var(--minium-hi); border-color: var(--minium-hi); }
+.btn--danger-solid:disabled { opacity: .6; cursor: progress; }
+.delconfirm__lead { margin: 0 0 1rem; color: var(--ink-2); font-size: .94rem; }
+.delconfirm__forks { padding: .75rem 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--ochre); border-radius: var(--radius); background: var(--paper); font-size: .88rem; color: var(--ink-2); }
+.delconfirm__forks strong { color: var(--ink); }
+.delconfirm__forks ul { margin: .5rem 0; padding-left: 1.1rem; }
+.delconfirm__forks li { margin: .15rem 0; }
+.delconfirm__forks p { margin: 0; color: var(--steel); }
 .trow__note { grid-column: 1 / -1; font-size: .85rem; color: var(--steel); margin: 0; }
 .trow__note--warn { color: var(--ink-2); border-left: 3px solid var(--ochre); padding-left: .6rem; }
 .trow__note--ok { color: var(--ink-2); border-left: 3px solid var(--green); padding-left: .6rem; }
@@ -434,6 +473,35 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .trikey .k-both { background: var(--minium-wash); border-left: 3px solid var(--minium); }
 .trikey .k-gap { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--rule-strong) 3px 4px); }
 
+/* The proposed merge (P3): one sheet under the three panes, the result of merging ours and
+   theirs line by line. Its top rule says the state: green when the merge is clean, minium
+   while it holds conflict markers. In the text, a marker line is set as a ruled band, our
+   lines between the markers take ours' ochre wash and theirs the blue, as in the panes above;
+   in a clean merge the lines it brings in from theirs take the blue. */
+.merge { border: 1px solid var(--rule); border-top: 3px solid var(--green); border-radius: var(--radius); background: var(--code-bg); margin: 0 0 .9rem; }
+.merge--marked { border-top-color: var(--minium); }
+.merge__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .8rem; padding: .5rem .8rem .45rem; background: var(--paper-sink); border-bottom: 1px solid var(--rule); }
+.merge__head h4 { margin: 0; font-size: .85rem; color: var(--ink); }
+.merge__head p { margin: 0; font-size: .76rem; color: var(--steel); }
+.merge__body { font-family: var(--ff-mono); font-size: .76rem; line-height: 1.55; overflow-x: auto; max-height: 24rem; overflow-y: auto; }
+.m1 { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); }
+.m1 > b { font-weight: 400; color: var(--code-ln); text-align: right; padding-right: .45rem; user-select: none; border-left: 3px solid transparent; }
+.m1 > span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: .7rem; }
+.m1--theirs > span, .m1--theirs > b { background: var(--blue-wash); }
+.m1--ours > span, .m1--ours > b { background: var(--ochre-wash); }
+.m1--theirs.m1--in > b, .m1--ours.m1--in > b { border-left-color: var(--minium); }
+.m1--marker > b { border-left-color: var(--minium); background: var(--minium-wash); }
+.m1--marker > span { background: var(--minium-wash); color: var(--minium-deep); font-weight: 600; }
+.merge__edit { display: block; width: 100%; min-height: 16rem; margin: 0; padding: .5rem .8rem; border: 0; border-bottom: 1px solid var(--rule); background: var(--code-bg); color: var(--ink); font-family: var(--ff-mono); font-size: .76rem; line-height: 1.55; resize: vertical; tab-size: 2; }
+.merge__edit:focus-visible { outline: 2px solid var(--minium); outline-offset: -2px; }
+.merge__foot { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .9rem; padding: .55rem .8rem; border-top: 1px solid var(--rule); }
+.merge__left { flex: 1; min-width: 14rem; font-size: .8rem; color: var(--steel); margin: 0; }
+.merge__left strong { color: var(--minium-deep); }
+.merge__left--clean strong { color: var(--green); }
+.merge__marks { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: .3rem; vertical-align: 1px; }
+.merge__marks button { background: var(--minium-wash); border: 1px solid var(--rule-strong); border-left: 3px solid var(--minium); border-radius: var(--radius); padding: 0 .4rem; font-family: var(--ff-mono); font-size: .74rem; color: var(--minium-deep); cursor: pointer; }
+.merge__marks button:hover { border-color: var(--minium); }
+
 /* ── FILE LISTS (modified, conflicts, export) ─────────────────────── */
 .flist { border-top: 1px solid var(--rule); }
 .fitem { border-bottom: 1px solid var(--rule); }
@@ -479,6 +547,40 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .result { display: grid; grid-template-columns: auto 1fr; gap: .2rem 1.1rem; align-items: center; padding: .9rem 1rem; border: 1px dashed var(--green); border-radius: var(--radius); background: var(--green-wash); margin: .5rem 0 1rem; }
 .result .plate { grid-row: span 2; font-size: 2.6rem; color: var(--green); line-height: 1; }
 .result p { margin: 0; font-size: .88rem; color: var(--ink-2); }
+
+/* ── FORK AND LINEAGE (P3) ─────────────────────────────────────────── */
+/* A field's hint, and its refusal in the field's own words. */
+.field__hint { margin: .3rem 0 0; font-size: .8rem; color: var(--steel); }
+.field__err { margin: .3rem 0 0; font-size: .84rem; font-weight: 600; color: var(--minium-deep); }
+.input[aria-invalid="true"] { border-bottom-color: var(--minium); background: var(--minium-wash); }
+.input--id { font-family: var(--ff-mono); font-size: .88rem; }
+/* What a fork takes: the source's plate, then the facts. */
+.forkfrom { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; align-items: center; padding: .8rem 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--ochre); border-radius: var(--radius); background: var(--paper); margin-bottom: 1.1rem; }
+.forkfrom .plate { grid-row: span 2; font-size: 2.2rem; line-height: 1; }
+.forkfrom .tag { grid-row: span 2; }
+.forkfrom p { margin: 0; font-size: .88rem; color: var(--ink-2); }
+.forkfrom__src { font-weight: 600; color: var(--ink); }
+/* Lineage: the ancestry as one line, root first, ending at this theme; the forks hang below on
+   a spine like the timeline's, indented by their depth. */
+.lineage { padding: .9rem 1.1rem 1rem; }
+.lineage__head { display: flex; align-items: baseline; gap: .8rem; margin: 0 0 .7rem; }
+.lineage__head h2 { font-family: var(--ff-display); font-size: 1.1rem; font-weight: 600; color: var(--ink); margin: 0; }
+.lineage__chain { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 0; }
+.lineage__node { display: flex; align-items: center; gap: .55rem; padding: .35rem .7rem .35rem 0; }
+.lineage__node--joined::before { content: ""; width: 1.6rem; height: 2px; background: var(--rule-strong); margin-right: .2rem; }
+.lineage__node .plate { font-size: 1.25rem; }
+.lineage__name { display: block; font-weight: 600; color: var(--ink); line-height: 1.2; }
+.lineage__name a { color: inherit; }
+.lineage__meta { display: block; font-size: .78rem; color: var(--steel); }
+.lineage__node--here { border-bottom: 2px solid var(--ink); }
+.lineage__node--here .lineage__name { font-family: var(--ff-display); font-size: 1.05rem; }
+.lineage__node--gone .lineage__name { color: var(--steel); text-decoration: line-through; text-decoration-thickness: 1px; }
+.lineage__forks { list-style: none; margin: .9rem 0 0; padding: .7rem 0 0; border-top: 1px solid var(--rule); }
+.lineage__fork { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; padding: .3rem 0 .3rem calc(1.2rem + var(--depth, 0) * 1.4rem); position: relative; font-size: .9rem; }
+.lineage__fork::before { content: ""; position: absolute; left: calc(.3rem + var(--depth, 0) * 1.4rem); top: 0; height: 1.05rem; width: .6rem; border-left: 2px solid var(--rule-strong); border-bottom: 2px solid var(--rule-strong); }
+.lineage__forks .lineage__name { display: inline; }
+.lineage__forks .lineage__acts { margin-left: auto; display: flex; gap: .4rem; }
+.lineage__none { margin: .9rem 0 0; padding-top: .7rem; border-top: 1px solid var(--rule); font-size: .88rem; color: var(--steel); }
 
 /* ── EMPTY / LOADING / ERROR ───────────────────────────────────────── */
 .empty { text-align: center; padding: 3rem 1rem; color: var(--steel); }

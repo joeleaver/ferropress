@@ -32,6 +32,8 @@ mod terms;
 mod themes;
 mod themes_diff;
 mod themes_editor;
+mod themes_fork;
+mod themes_merge;
 mod tokens;
 mod widgets;
 
@@ -73,6 +75,8 @@ fn append_style(doc: &Document) {
             themes_editor::THEMES_EDITOR_CSS,
             themes_editor::THEMES_PORT_CSS,
             themes_diff::THEMES_DIFF_CSS,
+            themes_fork::THEMES_FORK_CSS,
+            themes_merge::THEMES_MERGE_CSS,
             tokens::TOKENS_CSS,
             rinch_skin::RINCH_SKIN_CSS,
         ]

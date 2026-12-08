@@ -21,7 +21,9 @@
 //! failing that the folder, and the handle's [`LiveStatus`] says so. When it failed only
 //! because its bytes are not stored yet (a writer stores them just after its commit,
 //! `theme-editing-history.md` section 11.8), the instance keeps serving what it served and
-//! tries again shortly, a bounded number of times. Bytes that arrive after the last attempt
+//! tries again shortly, a bounded number of times; a store-owned theme with nothing served yet
+//! (one just made) meanwhile serves nothing and hides any folder of its id, as when none of
+//! its revisions loads. Bytes that arrive after the last attempt
 //! (about a minute on) are picked up at the theme's next `ThemeState` change, the next
 //! change-feed gap, or a restart; until then the newest earlier revision that loads serves.
 
@@ -74,6 +76,13 @@ pub(in crate::themes) struct ServedTheme {
     pub(in crate::themes) fallback: Option<FallbackSources>,
     /// Why the live revision is not served, when it is not.
     pub(in crate::themes) load_error: Option<String>,
+    /// Whether a folder of the theme's id must stay hidden when no stored revision is
+    /// served: a store-owned theme's id is its own, deleted or not (section 3.7, history
+    /// section 11.6), so a folder that shares it never shows through in its place.
+    pub(in crate::themes) hides_folder: bool,
+    /// A deleted store-owned theme: nothing of it is served, and it hides any folder of its
+    /// id ([`ServedTheme::deleted`]).
+    pub(in crate::themes) deleted: bool,
 }
 
 /// A fallback revision's sources.
@@ -98,6 +107,58 @@ pub struct LiveStatus {
 }
 
 impl ServedTheme {
+    /// What a deleted store-owned theme leaves served: no revision, and its id withheld
+    /// from any folder that has it, until it is restored.
+    pub(in crate::themes) fn deleted(live: u64) -> Self {
+        Self {
+            live,
+            served: None,
+            sources: None,
+            fallback: None,
+            load_error: None,
+            hides_folder: true,
+            deleted: true,
+        }
+    }
+
+    /// What a store-owned theme with nothing served yet holds while its live revision's
+    /// bytes are not stored yet (`super::stored`, history section 11.8): no revision, and its
+    /// id withheld from any folder that has it, as when none of its revisions loads. Its
+    /// `load_error` says why, so the next attempt loads it again.
+    fn waiting_for_bytes(live: u64) -> Self {
+        Self {
+            live,
+            served: None,
+            sources: None,
+            fallback: None,
+            load_error: Some(format!(
+                "r{live}: its stored bytes are not here yet; trying again"
+            )),
+            hides_folder: true,
+            deleted: false,
+        }
+    }
+
+    /// What to serve for `state`'s theme while its live revision waits for its bytes:
+    /// `current` (what this instance serves for it now), else for a store-owned theme
+    /// [`ServedTheme::waiting_for_bytes`], so a folder of its id never shows in the
+    /// meantime. `None` for a file theme with nothing served, whose own folder serves.
+    fn while_waiting(state: &super::stored::ThemeState, current: Option<Self>) -> Option<Self> {
+        current.or_else(|| {
+            (state.origin == super::stored::Origin::Store)
+                .then(|| Self::waiting_for_bytes(state.live))
+        })
+    }
+
+    /// Whether this already serves `state`'s live revision as it should, so loading it
+    /// again would change nothing.
+    fn serves_live_of(&self, state: &super::stored::ThemeState) -> bool {
+        !self.deleted
+            && state.deleted_at.is_none()
+            && self.live == state.live
+            && self.load_error.is_none()
+    }
+
     pub(in crate::themes) fn status(&self) -> LiveStatus {
         LiveStatus {
             live: self.live,
@@ -153,8 +214,9 @@ impl LiveThemes {
                 None if state.deleted_at.is_some() => {}
                 None => {
                     // Its bytes are not stored yet: keep what is served, and come back.
-                    if let Some(current) = self.handle.served_theme(&state.theme_id) {
-                        served.insert(state.theme_id.clone(), current);
+                    let current = self.handle.served_theme(&state.theme_id);
+                    if let Some(theme) = ServedTheme::while_waiting(state, current) {
+                        served.insert(state.theme_id.clone(), theme);
                     }
                     waiting.push(state.theme_id.clone());
                 }
@@ -215,7 +277,7 @@ impl LiveThemes {
             && self
                 .handle
                 .served_theme(theme_id)
-                .is_some_and(|t| t.live == state.live && t.load_error.is_none())
+                .is_some_and(|t| t.serves_live_of(&state))
         {
             // A change already brought this revision in while the retry waited.
             tracing::debug!(theme = %theme_id, retry, "theme revision already served");
@@ -225,27 +287,31 @@ impl LiveThemes {
         match self.load_one(&state, last_try).await? {
             Some(theme) => self.handle.set_served_theme(theme_id, Some(theme)),
             None if state.deleted_at.is_some() => self.handle.set_served_theme(theme_id, None),
-            None => self.retry_later(theme_id.to_owned(), retry.map_or(0, |r| r + 1)),
+            None => {
+                if self.handle.served_theme(theme_id).is_none()
+                    && let Some(theme) = ServedTheme::while_waiting(&state, None)
+                {
+                    self.handle.set_served_theme(theme_id, Some(theme));
+                }
+                self.retry_later(theme_id.to_owned(), retry.map_or(0, |r| r + 1));
+            }
         }
         Ok(())
     }
 
-    /// What to serve for `state`: `Some` to serve (the live revision, or what replaces it),
-    /// `None` for a deleted theme, or to keep serving what is served and try again when the
-    /// live revision is missing bytes and `give_up` is false. A live revision this instance
-    /// already serves is not loaded again (a `ThemeState` change that leaves `live` alone,
-    /// such as a runtime-failure report, costs one read).
+    /// What to serve for `state`: `Some` to serve (the live revision, or what replaces it;
+    /// for a deleted store-owned theme, [`ServedTheme::deleted`]), `None` for any other
+    /// deleted theme, or to keep serving what is served and try again when the live revision
+    /// is missing bytes and `give_up` is false. A live revision this instance already serves
+    /// is not loaded again (a `ThemeState` change that leaves `live` alone, such as a
+    /// runtime-failure report, costs one read).
     async fn load_one(
         &self,
         state: &super::stored::ThemeState,
         give_up: bool,
     ) -> CoreResult<Option<ServedTheme>> {
-        if state.deleted_at.is_some() {
-            return Ok(None);
-        }
         if let Some(current) = self.handle.served_theme(&state.theme_id)
-            && current.live == state.live
-            && current.load_error.is_none()
+            && current.serves_live_of(state)
         {
             return Ok(Some(current));
         }

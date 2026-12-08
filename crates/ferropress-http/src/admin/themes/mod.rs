@@ -17,3 +17,5 @@ pub mod preview_page;
 pub mod routes;
 pub mod service;
 pub mod wire;
+mod wire_delete;
+mod wire_lineage;

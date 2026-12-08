@@ -26,6 +26,8 @@ use bytes::Bytes;
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use sha2::{Digest, Sha256};
 
+use super::files::MAX_PATH_BYTES;
+
 /// The URL prefix every theme asset is served under: `/_fp/theme/<id>/<version>/<path>`.
 pub const THEME_ASSET_URL_PREFIX: &str = "/_fp/theme/";
 
@@ -84,7 +86,8 @@ impl ThemeAssets {
 
     /// Build the asset set from `(relative path, bytes)` pairs: the source-agnostic
     /// constructor a disk folder or a store row both feed. Every path must be a valid asset
-    /// path ([`valid_asset_path`]) and the caps must hold, or the whole set is refused.
+    /// path ([`valid_asset_path`]) no longer than [`MAX_PATH_BYTES`] under `assets/`, and the
+    /// caps must hold, or the whole set is refused.
     pub fn from_files(files: BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         if files.len() > MAX_ASSET_FILES {
             return Err(format!(
@@ -98,6 +101,13 @@ impl ThemeAssets {
         for (path, bytes) in files {
             if !valid_asset_path(&path) {
                 return Err(format!("invalid asset path {path:?}"));
+            }
+            let tree_len = ASSETS_DIR.len() + 1 + path.len();
+            if tree_len > MAX_PATH_BYTES {
+                return Err(format!(
+                    "asset path {path:?} is {tree_len} bytes long with its {ASSETS_DIR}/ \
+                     folder; a theme path may be at most {MAX_PATH_BYTES}"
+                ));
             }
             let len = bytes.len() as u64;
             if len > MAX_ASSET_BYTES {
