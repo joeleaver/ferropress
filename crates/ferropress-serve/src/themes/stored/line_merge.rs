@@ -32,10 +32,8 @@ use std::ops::Range;
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
-/// The label after `<<<<<<<`.
-pub const OURS_LABEL: &str = "ours";
-/// The label after `>>>>>>>`.
-pub const THEIRS_LABEL: &str = "theirs";
+pub use ferropress_core::theme_conflict_markers::{OURS_LABEL, THEIRS_LABEL};
+use ferropress_core::theme_conflict_markers::{OURS_MARKER, SEPARATOR, THEIRS_MARKER};
 
 /// A proposed resolution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,11 +150,11 @@ impl Output {
             .take_while(|(a, b)| a == b)
             .count();
         self.lines(&ours[..prefix]);
-        self.marker(&format!("<<<<<<< {OURS_LABEL}"));
+        self.marker(OURS_MARKER);
         self.lines(&ours[prefix..ours.len() - suffix]);
-        self.marker("=======");
+        self.marker(SEPARATOR);
         self.lines(&theirs[prefix..theirs.len() - suffix]);
-        self.marker(&format!(">>>>>>> {THEIRS_LABEL}"));
+        self.marker(THEIRS_MARKER);
         self.lines(&ours[ours.len() - suffix..]);
     }
 

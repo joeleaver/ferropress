@@ -29,6 +29,7 @@ use wasm_bindgen_futures::spawn_local;
 use super::super::Load;
 use super::files::language_for;
 use super::fit;
+use super::fork::{ForkFrom, ForkState};
 use super::shared::Ctx;
 use super::tabs::Tabs;
 use crate::api::themes::{self as api, At, FileEntry, Issue, ThemeSummary};
@@ -114,6 +115,9 @@ pub(super) struct EditorState {
     /// Bumped each time a write's answer sets the draft version. A summary read
     /// asked for before then is older than that answer and mustn't undo it.
     written: Signal<u64>,
+    /// The fork dialog, which a built-in theme's bar opens: the built-in is edited only
+    /// as a copy.
+    fork: ForkState,
     ctx: Ctx,
 }
 
@@ -154,6 +158,7 @@ impl EditorState {
             written: Signal::new(0),
             new_path: Signal::new(String::new()),
             publish_next: Signal::new(false),
+            fork: ForkState::new(ctx),
             ctx,
         }
     }
@@ -161,6 +166,7 @@ impl EditorState {
     /// Show theme `id`. Its open tabs are kept when it is the theme already
     /// open (back from its history, say); another theme starts empty.
     pub(super) fn open(self, id: String) {
+        self.fork.close();
         if self.theme.get() != id {
             self.theme.set(id);
             // The other theme's writes still in flight answer into nothing now
@@ -239,6 +245,14 @@ impl EditorState {
         self.ctx
             .summary
             .with(|s| s.as_ref().is_some_and(|s| s.kind == "built_in"))
+    }
+
+    /// Open the fork dialog on the built-in theme on screen, letting go of the keyboard
+    /// first as [`open_dialog`](Self::open_dialog) does.
+    fn fork_built_in(self) {
+        rinch_code_editor::blur_all();
+        self.fork
+            .open(self.id(), self.ctx.theme_name(), ForkFrom::BuiltIn);
     }
 
     /// Open a dialog. Its fields need the keyboard, and the code editor keeps

@@ -77,25 +77,10 @@ fn long_runs_as_ours_has_them_fold() {
 }
 
 #[test]
-fn the_markers_left_are_found_by_line() {
-    let ours = "a\n";
-    let theirs = "b\n";
-    let text = "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n";
-    assert_eq!(markers_left(text, ours, theirs), [1, 3, 5]);
-    // The person kept both lines and deleted the markers.
-    assert_eq!(markers_left("a\nb\n", ours, theirs), Vec::<usize>::new());
-    // A separator a side has of its own doesn't hold the save.
-    let ours = "Title\n=======\n";
-    assert_eq!(
-        markers_left("Title\n=======\nmore\n", ours, theirs),
-        Vec::<usize>::new()
-    );
-    assert_eq!(
-        markers_left("Title\n=======\n=======\n", ours, theirs),
-        [2, 3]
-    );
-    // An opening marker with no newline after it still counts.
-    assert_eq!(markers_left("x\n<<<<<<< ours", "x\n", theirs), [2]);
+fn editing_the_merge_carries_on_from_a_saved_edit() {
+    let proposal = "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n";
+    assert_eq!(edit_start(proposal, None), proposal);
+    assert_eq!(edit_start(proposal, Some("a\nb and c\n")), "a\nb and c\n");
 }
 
 #[test]

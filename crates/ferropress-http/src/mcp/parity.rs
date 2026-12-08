@@ -306,6 +306,18 @@ pub const ADMIN_PARITY: &[Entry] = &[
         Tools(&["get_theme_lineage"]),
     ),
     e("DELETE", "/admin/api/themes/{id}", Tools(&["delete_theme"])),
+    // The fixed paths beside `{id}` match first, so they also take the delete of a theme
+    // whose id is `import` or `deleted`; MCP's `delete_theme` names the id as an argument.
+    e(
+        "DELETE",
+        "/admin/api/themes/import",
+        Tools(&["delete_theme"]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/themes/deleted",
+        Tools(&["delete_theme"]),
+    ),
     e(
         "POST",
         "/admin/api/themes/{id}/restore",

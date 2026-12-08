@@ -2,7 +2,10 @@
 //! a validated store-owned theme with an `import` revision 1, and a theme leaves as a zip
 //! that imports back to the same tree.
 
+use ferropress_core::SETTING_TYPE;
+use ferropress_core::entity::setting::theme_setting_key;
 use ferropress_core::theme_audit::{self, ThemeAction};
+use ferropress_core::value::{FieldMap, TypeName, Value};
 use ferropress_render_form::DEFAULT_THEME;
 
 use super::super::{
@@ -99,6 +102,31 @@ pub(super) async fn an_import_must_take_a_free_id(h: &Harness) {
         1,
         "the existing theme is untouched"
     );
+}
+
+pub(super) async fn an_import_refuses_an_id_still_holding_theme_options(h: &Harness) {
+    // Options saved under the id by a theme folder removed before it was ever stored: the
+    // imported theme must not inherit them, as a fork must not.
+    let fields = FieldMap::from([
+        (
+            "key".to_owned(),
+            Value::String(theme_setting_key(IMPORTED, "accent")),
+        ),
+        ("value".to_owned(), Value::String("\"#ff0000\"".to_owned())),
+        ("autoload".to_owned(), Value::Bool(true)),
+    ]);
+    h.store
+        .create(&TypeName::from(SETTING_TYPE), fields)
+        .await
+        .unwrap();
+    let files = theme_files(IMPORTED);
+    let (message, field) = invalid_field(
+        h.import(zipped(&files, None), &LocalThemes::default())
+            .await,
+    );
+    assert_eq!(field.as_deref(), Some("theme.toml"));
+    assert!(message.contains("theme options"), "{message}");
+    assert!(h.themes.state(IMPORTED).await.unwrap().is_none());
 }
 
 pub(super) async fn an_import_goes_through_the_whole_gate(h: &Harness) {

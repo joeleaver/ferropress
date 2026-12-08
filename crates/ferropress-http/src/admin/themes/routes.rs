@@ -22,8 +22,7 @@ use super::wire::{
 };
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
-use ferropress_serve::themes::assets::MAX_THEME_ASSET_BYTES;
-use ferropress_serve::themes::gate::MAX_TEXT_FILE_BYTES;
+use ferropress_serve::themes::archive;
 use ferropress_serve::themes::stored::{At, ZipScope};
 
 /// The most a draft write's body may be. The stored service's own limits (a text file at most
@@ -448,11 +447,10 @@ fn export_filename(
     format!("{theme}-{state}{suffix}.{extension}")
 }
 
-/// The most an import's body may be: an archive holding the largest theme the limits admit
-/// (64 MiB of assets, stored as they are, and six text files of at most 1 MiB), with room
-/// for the archive's own headers. A larger archive cannot hold an admissible theme.
-pub const MAX_IMPORT_ARCHIVE_BYTES: usize =
-    MAX_THEME_ASSET_BYTES as usize + 6 * MAX_TEXT_FILE_BYTES + (2 << 20);
+/// The most an import's body may be: the largest archive an admissible theme can make
+/// ([`archive::MAX_ARCHIVE_BYTES`], worked out from the theme limits). A larger archive
+/// cannot hold an admissible theme.
+pub const MAX_IMPORT_ARCHIVE_BYTES: usize = archive::MAX_ARCHIVE_BYTES;
 
 /// `?message=` of an import.
 #[derive(Debug, Deserialize)]

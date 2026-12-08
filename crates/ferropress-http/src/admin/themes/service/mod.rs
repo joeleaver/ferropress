@@ -32,6 +32,7 @@ use super::wire::{ChangesDto, ConflictDto, Rev, TokenDto};
 use crate::AppState;
 
 mod archive;
+mod builtin;
 mod conflicts;
 mod delete;
 mod draft;

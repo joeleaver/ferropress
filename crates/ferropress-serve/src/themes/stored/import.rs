@@ -9,7 +9,9 @@
 //!    ([`gate::validate_new`]): every limit, the manifest, compile, smoke renders, the
 //!    contract checks (each finding blocks, since there is no live tree to inherit it from)
 //!    and renders of this site's own pages;
-//! 3. the id the tree's `theme.toml` declares must be free ([`check_new_theme_id`]);
+//! 3. the id the tree's `theme.toml` declares must be free ([`check_new_theme_id`]), and
+//!    hold no theme options left by a theme that is gone, as for a fork
+//!    ([`StoredThemes::check_no_leftover_options`]);
 //! 4. the theme's lineage starts with revision 1 ([`StoredThemes::create_lineage`]), its
 //!    `ThemeState` unique on the id, so two imports racing for one id cannot both land.
 //!
@@ -50,7 +52,8 @@ impl StoredThemes {
     ///
     /// Refused with `invalid_input` for an archive that cannot be read safely (its
     /// `problems` name each path), with [`StoredThemeError::Rejected`] when the gate fails,
-    /// with `invalid_input` on field `theme.toml` when the id is taken, and with `conflict`
+    /// with `invalid_input` on field `theme.toml` when the id is taken or still holds theme
+    /// options, and with `conflict`
     /// when another writer created a theme with that id first.
     pub async fn import(
         &self,
@@ -78,6 +81,8 @@ impl StoredThemes {
         };
         let existing = self.state(&identity.id).await?;
         check_new_theme_id(&identity.id, MANIFEST, local, existing.as_ref())?;
+        self.check_no_leftover_options(&identity.id, MANIFEST)
+            .await?;
 
         let message = if message.trim().is_empty() {
             "Imported from a zip archive"

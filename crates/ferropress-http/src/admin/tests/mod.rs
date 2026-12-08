@@ -139,6 +139,8 @@ mod redirects;
 pub(crate) mod themes_api;
 /// Binary theme assets: upload, publish and serve an image and a font; the refusals.
 mod themes_api_assets;
+/// The built-in theme's files, read-only (it is edited only by forking).
+mod themes_api_builtin;
 /// Theme editing's three-way read of each conflicted file.
 mod themes_api_conflict_sides;
 /// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.

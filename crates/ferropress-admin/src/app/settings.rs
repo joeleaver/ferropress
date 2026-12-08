@@ -82,11 +82,17 @@ pub(super) struct SettingsScreen {
     /// load happened meanwhile (the owner left, maybe came back): the answer belongs to
     /// a form that is gone, and the fresh load is already the server's state.
     opened: Signal<u64>,
+    /// Bumped by every field write (the form's [`OnFormChange`]): the form's values are
+    /// not reactive, so whatever shows whether there is anything to save reads this to
+    /// look again.
+    edited: Signal<u64>,
 }
 
 impl SettingsScreen {
-    /// Whether Save may run now: the target on screen has its own form, loaded.
+    /// Whether Save may run now: the target on screen has its own form, loaded, and it
+    /// holds an edit. Reactive on every field write as well as on the form itself.
     fn can_save(self) -> bool {
+        let _edits_so_far = self.edited.get();
         self.form
             .with(|f| can_save(self.load.get(), &self.target.get(), f.as_ref()))
     }
@@ -113,6 +119,7 @@ impl SettingsScreen {
             saved: Signal::new(Vec::new()),
             announce: Signal::new(String::new()),
             opened: Signal::new(0),
+            edited: Signal::new(0),
         }
     }
 
@@ -470,11 +477,10 @@ pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                         values: values,
                         refs: settings_refs.get(),
                         media_picker: on_pick_media.get(),
-                        // No-op (MF15): the settings/plugin-config view has no
-                        // dirty guard today (unlike the menu/term editors' own
-                        // beforeunload wiring); this only keeps the call site
-                        // compiling against the new required prop.
-                        notify: OnFormChange::default(),
+                        // Every field write tells the screen to look again at
+                        // whether there is anything to save (Save stays off until
+                        // there is).
+                        notify: OnFormChange::new(move || screen.edited.update(|n| *n += 1)),
                         // The theme's options get their saved-or-default line and Reset;
                         // the site and plugin forms get nothing under their fields.
                         aside: if matches!(settings_target.get(), SettingsTarget::Theme { .. }) {

@@ -5,7 +5,9 @@
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::route::ThemeRoute;
-use super::merge_view::{markers_left, with_line_endings};
+use ferropress_core::theme_conflict_markers::markers_left;
+
+use super::merge_view::{edit_start, with_line_endings};
 use super::model::Side;
 use super::{Checked, ConflictsState, OlderChoice};
 use crate::api::themes::{
@@ -87,13 +89,13 @@ impl ConflictsState {
         self.act(path, move |id, version| write_one(id, version, write));
     }
 
-    /// Open the proposed merge of `path` to edit (only one at a time).
+    /// Open the merge of `path` to edit (only one at a time): the version written for it
+    /// earlier, if the draft holds one, else the proposal.
     pub(super) fn edit_merge(self, path: String) {
         let text = self.conflicts.with(|c| {
             c.iter()
                 .find(|c| c.path == path)
-                .and_then(|c| c.merged.as_ref())
-                .map(|m| m.content.clone())
+                .and_then(|c| Some(edit_start(&c.merged.as_ref()?.content, c.edited.as_deref())))
         });
         if let Some(text) = text {
             self.notice.set(String::new());

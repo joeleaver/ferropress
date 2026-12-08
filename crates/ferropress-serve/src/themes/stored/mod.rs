@@ -83,6 +83,7 @@ mod import;
 mod limits;
 mod line_merge;
 mod lineage;
+mod markers;
 mod merge;
 mod publish;
 mod read;

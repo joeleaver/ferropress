@@ -16,10 +16,7 @@
 //! edit of the source, and only what the copy itself breaks (it must load under its new id)
 //! blocks.
 
-use ferropress_core::SETTING_TYPE;
-use ferropress_core::entity::setting::theme_setting_prefix;
 use ferropress_core::theme_editor::ThemeEditor;
-use ferropress_core::value::{TypeName, Value};
 use ferropress_render_form::DEFAULT_THEME;
 
 use super::StoredThemes;
@@ -116,17 +113,8 @@ impl StoredThemes {
         let name = checked_name(request.name)?;
         let existing = self.state(request.new_id).await?;
         check_new_theme_id(request.new_id, "new_id", local, existing.as_ref())?;
-        if self.has_theme_options(request.new_id).await? {
-            return Err(StoredThemeError::InvalidInput {
-                message: format!(
-                    "theme options saved under the id {:?} remain from a theme that is gone; \
-                     choose another id",
-                    request.new_id
-                ),
-                field: Some("new_id".to_owned()),
-                problems: Vec::new(),
-            });
-        }
+        self.check_no_leftover_options(request.new_id, "new_id")
+            .await?;
         let copied = self.copy_source(request.source).await?;
 
         let mut files = copied.files.into_map();
@@ -208,16 +196,6 @@ impl StoredThemes {
                 })
             }
         }
-    }
-
-    /// Whether any theme option is stored under `theme_id` (`theme.<id>.*` settings). One
-    /// scan of the small `Setting` table, made only by a fork.
-    async fn has_theme_options(&self, theme_id: &str) -> Result<bool> {
-        let prefix = theme_setting_prefix(theme_id);
-        let settings = self.store.scan(&TypeName::from(SETTING_TYPE)).await?;
-        Ok(settings.iter().any(
-            |row| matches!(row.get("key"), Some(Value::String(key)) if key.starts_with(&prefix)),
-        ))
     }
 }
 

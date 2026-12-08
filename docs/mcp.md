@@ -150,8 +150,9 @@ reverting and forking included, and an Editor's or an Author's token can do none
 a user and their tokens lose it at once. The theme-editing tools are checked by the same service,
 with the same capability, as the admin's theme routes.
 
-**Editing a theme.** `list_themes` shows each theme's kind (the built-in can't be edited), its
-live revision and its draft. Changes go into a draft first: `write_theme_files` takes the draft's
+**Editing a theme.** `list_themes` shows each theme's kind (the built-in can't be edited: its
+live files list and read, and `fork_theme` copies it into a theme that can), its live revision
+and its draft. Changes go into a draft first: `write_theme_files` takes the draft's
 `draft_version` (0 starts one) and answers the next one with a quick check; a stale version is a
 `conflict`, so two agents (or an agent and a person) can't overwrite each other. Text goes in
 `content`; an image or a font (`png jpg jpeg gif webp avif ico woff woff2 ttf otf` under
@@ -174,7 +175,9 @@ sides started from, ours and theirs), how the draft resolved it (`resolved`: `"o
 line-level merge (`merged`: `{content, conflicts}`; with `conflicts` 0 it is clean, otherwise
 `content` marks each clash git-style, `<<<<<<< ours` … `=======` … `>>>>>>> theirs`, to edit;
 images and fonts never merge). `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each,
-and writing the file (the merge, say) also resolves it. A resolved conflict stays listed, and can
+and writing the file (the merge, say) also resolves it; a write that still holds the conflict's
+markers is refused (`invalid_input` on the path, a `conflict-markers` problem per marker line),
+though marker-like lines a side holds of its own may stay. A resolved conflict stays listed, and can
 be resolved again, until the draft is published: `"ours"` brings back the draft's own version. A deploy can also bring back files the site has already seen, as a git
 revert does: then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`
 with no `pending_rebase`. In that state `rebase_theme` with no target rebases the draft onto
@@ -191,8 +194,8 @@ so export a revision number for a fixed tree). The admin's
 `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch. With
 `format: "zip"` it answers a zip instead (`zip_base64`): `scope: "changes"` (the default) holds
 the changed files, the deleted ones listed in `deleted`; `scope: "theme"` holds every file, a
-whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 72 MiB decoded) and
-makes a new theme that lives only in the store, its revision 1 with source `import`, after the
+whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 102 326 278 bytes
+decoded, the largest archive an admissible theme can make) and makes a new theme that lives only in the store, its revision 1 with source `import`, after the
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.

@@ -61,6 +61,12 @@ fn reading(state: ConflictsState, c: Conflict, merged: MergedProposal) -> NodeHa
         )
     };
     let (p1, p2) = (c.path.clone(), c.path.clone());
+    // A merge written earlier opens where it was left.
+    let edit_label = if c.edited.is_some() {
+        "Edit your merge"
+    } else {
+        "Edit the merge"
+    };
     let foot = if clean {
         rsx! {
             div { class: "merge__foot",
@@ -70,7 +76,7 @@ fn reading(state: ConflictsState, c: Conflict, merged: MergedProposal) -> NodeHa
                 button { class: "btn btn--quiet btn--sm", r#type: "button",
                     disabled: {move || busy.get()},
                     onclick: move || state.edit_merge(p1.clone()),
-                    "Edit the merge"
+                    {edit_label}
                 }
                 button { class: "btn btn--primary btn--sm", r#type: "button",
                     disabled: {move || busy.get()},
@@ -89,7 +95,7 @@ fn reading(state: ConflictsState, c: Conflict, merged: MergedProposal) -> NodeHa
                 button { class: "btn btn--ghost btn--sm", r#type: "button",
                     disabled: {move || busy.get()},
                     onclick: move || state.edit_merge(p1.clone()),
-                    "Edit the merge"
+                    {edit_label}
                 }
             }
         }

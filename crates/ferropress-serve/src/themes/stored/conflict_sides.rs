@@ -10,7 +10,10 @@
 //!   conflict's sides until it publishes, so its side can be changed back exactly, the
 //!   draft's own version included (`super::resolutions`).
 //! - **The pending deploy's conflicts** the draft does not hold (not brought in yet), where
-//!   ours is live's version.
+//!   ours is live's version. A conflict the draft resolved before this deploy arrived does
+//!   not hide the deploy's conflict on the same path: the newer deploy asks again, unless it
+//!   asks the very question the draft answered (the same base and theirs), when the draft's
+//!   answer stands and is listed.
 //!
 //! For a text file both sides have, each comes with a proposed resolution: the line-level
 //! three-way merge of ours and theirs from the base bytes (`super::line_merge`), clean or
@@ -67,12 +70,20 @@ impl StoredThemes {
     /// and theirs (module docs). Empty when nothing conflicts.
     pub async fn conflict_sides(&self, theme_id: &str) -> Result<Vec<ConflictSides>> {
         let mut found: Vec<(ConflictOrigin, FileConflict, Option<Choice>)> = Vec::new();
+        let pending = self.pending_rebase(theme_id).await?;
         if let Some(draft) = self.draft(theme_id).await? {
             let open = draft.conflict_list()?;
+            // The waiting deploy's conflicts, while the draft has not brought it in: each is
+            // newer than any choice the draft made, unless that choice answers it already.
+            let newer: &[FileConflict] = match &pending {
+                Some(p) if p.onto != draft.publish_base() => p.conflicts(),
+                _ => &[],
+            };
             let resolved: Vec<(FileConflict, Choice)> = draft
                 .resolutions
                 .iter()
                 .filter(|r| !open.iter().any(|c| c.path == r.path))
+                .filter(|r| newer.iter().all(|c| c.path != r.path || r.answers(c)))
                 .filter_map(|r| Some((r.conflict.clone()?, r.choice)))
                 .collect();
             found.extend(open.into_iter().map(|c| (ConflictOrigin::Draft, c, None)));
@@ -83,7 +94,7 @@ impl StoredThemes {
             );
         }
         let held: BTreeSet<String> = found.iter().map(|(_, c, _)| c.path.clone()).collect();
-        if let Some(pending) = self.pending_rebase(theme_id).await? {
+        if let Some(pending) = pending {
             found.extend(
                 pending
                     .conflicts()

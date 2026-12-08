@@ -19,6 +19,8 @@ mod import;
 mod interleave;
 mod interpose;
 mod lineage;
+mod markers;
+mod newer_deploy;
 mod publish;
 mod race;
 mod rebasing;
@@ -88,11 +90,16 @@ scenarios!(
     held::changing_a_choice_back_to_ours_restores_the_drafts_own_edit,
     held::an_edit_of_a_conflict_is_not_a_choice_in_the_revision,
     held::discarding_a_draft_drops_the_sides_it_kept,
+    newer_deploy::a_newer_deploys_conflict_shows_over_an_older_resolution,
+    newer_deploy::a_newer_deploy_asking_the_same_question_keeps_the_answer,
+    markers::a_write_with_the_conflicts_markers_is_refused,
+    markers::marker_lines_a_side_has_of_its_own_are_written,
     resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
     resolutions::a_choice_lasts_while_the_file_holds_it,
     resolutions::writing_a_chosen_file_ends_the_choice,
     import::an_archive_becomes_a_store_owned_theme_with_an_import_r1,
     import::an_import_must_take_a_free_id,
+    import::an_import_refuses_an_id_still_holding_theme_options,
     import::an_import_goes_through_the_whole_gate,
     import::a_hostile_archive_stores_nothing,
     import::a_whole_theme_zip_imports_back_to_the_same_tree,
