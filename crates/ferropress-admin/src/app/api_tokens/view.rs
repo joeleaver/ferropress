@@ -98,9 +98,6 @@ pub(in super::super) fn tokens_section(
                     "No tokens yet. Create one to connect an AI agent or script."
                 }
             }
-            if matches!(load.get(), Load::Ready) && !list.with(Vec::is_empty) {
-                p { class: "t-count", {move || model::count_label(list.with(Vec::len))} }
-            }
             {rows}
         }
     }
@@ -190,6 +187,7 @@ fn token_rows(panel: TokensPanel) -> NodeHandle {
                         }
                     }
                 }
+                p { class: "tcount", {move || model::count_label(list.with(Vec::len))} }
             }
         }
     }

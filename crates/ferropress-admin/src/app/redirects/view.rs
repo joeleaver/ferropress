@@ -105,7 +105,6 @@ fn redirect_list(screen: RedirectsScreen) -> NodeHandle {
                 }
             }
             if matches!(load.get(), Load::Ready) && !list.get().is_empty() {
-                p { class: "t-count", {move || model::count_label(list.get().len())} }
                 table { class: "table",
                     thead {
                         tr {
@@ -121,6 +120,7 @@ fn redirect_list(screen: RedirectsScreen) -> NodeHandle {
                         }
                     }
                 }
+                p { class: "tcount", {move || model::count_label(list.get().len())} }
             }
         }
     }

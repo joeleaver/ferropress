@@ -97,7 +97,6 @@ pub(super) fn plugins_view(screen: PluginsScreen) -> NodeHandle {
                     div { class: "galley__state", "No plugins installed." }
                 }
                 if matches!(plugins_state.get(), Load::Ready) && !plugins_list.get().is_empty() {
-                    p { class: "t-count", {move || installed_label(plugins_list.with(Vec::len))} }
                     table { class: "table",
                         thead {
                             tr {
@@ -114,6 +113,7 @@ pub(super) fn plugins_view(screen: PluginsScreen) -> NodeHandle {
                             }
                         }
                     }
+                    p { class: "tcount", {move || installed_label(plugins_list.with(Vec::len))} }
                 }
             }
         }

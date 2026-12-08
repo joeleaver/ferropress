@@ -125,7 +125,6 @@ fn user_list(screen: UsersScreen) -> NodeHandle {
                 }
             }
             if matches!(load.get(), Load::Ready) {
-                p { class: "t-count", {move || users_model::count_label(list.get().len())} }
                 table { class: "table",
                     thead {
                         tr {
@@ -171,6 +170,7 @@ fn user_list(screen: UsersScreen) -> NodeHandle {
                         }
                     }
                 }
+                p { class: "tcount", {move || users_model::count_label(list.get().len())} }
             }
         }
     }

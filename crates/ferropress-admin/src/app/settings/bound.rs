@@ -65,7 +65,28 @@ impl BoundForm {
     /// Whether the live form differs from what the server sent: there is something
     /// to save. An edit typed back to its loaded value is not a change.
     pub(super) fn is_dirty(&self) -> bool {
-        self.values.snapshot() != self.baseline
+        let live = self.values.snapshot();
+        live.len() != self.baseline.len()
+            || live
+                .iter()
+                .any(|(k, v)| self.baseline.get(k).is_none_or(|b| !same_value(v, b)))
+    }
+}
+
+/// Whether two form values say the same thing. JSON keeps `40` and `40.0` apart,
+/// but a number field writes back a float for the integer the server sent, so
+/// numbers compare by value; everything else compares as JSON does.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y || x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+        }
+        _ => a == b,
     }
 }
 
@@ -197,6 +218,20 @@ mod tests {
         assert!(form.is_dirty());
         form.values.set("title", json!("My site"));
         assert!(!form.is_dirty(), "typed back to the loaded value");
+    }
+
+    #[test]
+    fn a_number_typed_back_as_a_float_is_not_a_change() {
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "width": 40, "sizes": [1, 2] })),
+            map(json!({ "width": 40, "sizes": [1, 2] })),
+        );
+        form.values.set("width", json!(40.0));
+        form.values.set("sizes", json!([1.0, 2.0]));
+        assert!(!form.is_dirty());
+        form.values.set("width", json!(40.5));
+        assert!(form.is_dirty());
     }
 
     #[test]
