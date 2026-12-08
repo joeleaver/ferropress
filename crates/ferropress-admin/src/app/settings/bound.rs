@@ -61,6 +61,37 @@ impl BoundForm {
             baseline,
         }
     }
+
+    /// Whether the live form differs from what the server sent: there is something
+    /// to save. An edit typed back to its loaded value is not a change.
+    pub(super) fn is_dirty(&self) -> bool {
+        let live = self.values.snapshot();
+        live.len() != self.baseline.len()
+            || live
+                .iter()
+                .any(|(k, v)| self.baseline.get(k).is_none_or(|b| !same_value(v, b)))
+    }
+}
+
+/// Whether two form values say the same thing. JSON keeps `40` and `40.0` apart,
+/// but a number field writes back a float for the integer the server sent, so
+/// numbers compare by value; everything else compares as JSON does.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        // Two whole numbers compare exactly; only a float compares by value.
+        (Value::Number(x), Value::Number(y)) => {
+            x == y || ((x.is_f64() || y.is_f64()) && x.as_f64() == y.as_f64())
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+        }
+        _ => a == b,
+    }
 }
 
 /// A Save to send: the form's current values and the endpoint they were loaded from.
@@ -181,6 +212,51 @@ mod tests {
             &SettingsTarget::Site,
             Some(&site_form())
         ));
+    }
+
+    #[test]
+    fn a_form_is_dirty_only_while_it_differs_from_what_was_loaded() {
+        let form = site_form();
+        assert!(!form.is_dirty());
+        form.values.set("title", json!("Edited"));
+        assert!(form.is_dirty());
+        form.values.set("title", json!("My site"));
+        assert!(!form.is_dirty(), "typed back to the loaded value");
+    }
+
+    #[test]
+    fn a_number_typed_back_as_a_float_is_not_a_change() {
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "width": 40, "sizes": [1, 2] })),
+            map(json!({ "width": 40, "sizes": [1, 2] })),
+        );
+        form.values.set("width", json!(40.0));
+        form.values.set("sizes", json!([1.0, 2.0]));
+        assert!(!form.is_dirty());
+        form.values.set("width", json!(40.5));
+        assert!(form.is_dirty());
+    }
+
+    #[test]
+    fn whole_numbers_past_float_precision_still_differ() {
+        let big = 9_007_199_254_740_993_i64; // 2^53 + 1: the same f64 as 2^53
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "n": big })),
+            map(json!({ "n": big - 1 })),
+        );
+        assert!(form.is_dirty());
+    }
+
+    #[test]
+    fn a_theme_form_rebound_with_kept_edits_is_dirty() {
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "accent": "red", "width": 40 })),
+            map(json!({ "accent": "blue", "width": 40 })),
+        );
+        assert!(form.is_dirty());
     }
 
     #[test]

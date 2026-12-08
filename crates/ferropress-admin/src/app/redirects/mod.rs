@@ -87,7 +87,7 @@ impl RedirectsScreen {
     }
 
     /// Whether leaving now would drop typed edits.
-    fn is_dirty(self) -> bool {
+    pub(super) fn is_dirty(self) -> bool {
         match self.pane.get() {
             Pane::List => false,
             Pane::New => model::is_dirty(&self.form.get(), None),

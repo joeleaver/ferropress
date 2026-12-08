@@ -26,6 +26,7 @@ mod media;
 mod menus;
 mod redirects;
 mod rinch_skin;
+mod settings_tables;
 mod shell;
 mod terms;
 mod themes;
@@ -58,6 +59,7 @@ fn append_style(doc: &Document) {
             shell::SHELL_CSS,
             login::LOGIN_CSS,
             lists::LISTS_CSS,
+            settings_tables::SETTINGS_TABLES_CSS,
             home::HOME_CSS,
             editor::EDITOR_CSS,
             forms::FORMS_CSS,
