@@ -13,6 +13,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::route::ThemeRoute;
 use super::shared::{Ctx, plate};
 use crate::api;
 use crate::api::themes::{self as themes_api, DeletedTheme, Descendant, ThemeSummary};
@@ -20,7 +21,7 @@ use crate::api::themes::{self as themes_api, DeletedTheme, Descendant, ThemeSumm
 /// Whether the list offers Delete on the theme's row: a store-owned theme the site
 /// isn't using. The server refuses the rest, each with its reason.
 pub(super) fn deletable(theme: &ThemeSummary) -> bool {
-    theme.kind == "store" && !theme.active
+    theme.store_owned() && !theme.active
 }
 
 /// The confirm's first paragraph: what a delete does, and what it keeps.
@@ -303,7 +304,7 @@ pub(super) fn deleted_section(state: DeleteState, on_done: Callback) -> NodeHand
                             p { {move || notice.get()} }
                         }
                     }
-                    div { role: "list",
+                    div { class: "themes", role: "list",
                         for theme in deleted.get() {
                             div { key: theme.id.clone(), class: "trow trow--deleted", role: "listitem",
                                 {deleted_row(__scope, state, theme.clone(), on_done.clone())}
@@ -316,11 +317,13 @@ pub(super) fn deleted_section(state: DeleteState, on_done: Callback) -> NodeHand
     }
 }
 
-/// One deleted theme's row. It has no History button: the history screen works
-/// on a theme in the list, and a restore brings the whole history back.
+/// One deleted theme's row: History opens its history read only (nothing there
+/// writes), and Restore brings the theme back with all of it.
 #[component]
 fn deleted_row(state: DeleteState, theme: DeletedTheme, on_done: Callback) -> NodeHandle {
     let restoring = state.restoring;
+    let ctx = state.ctx;
+    let history_id = theme.id.clone();
     let line = deleted_line(&theme, &api::fmt_relative(Some(theme.deleted_at)));
     let busy_id = theme.id.clone();
     let busy = Memo::new(move || restoring.get().as_deref() == Some(busy_id.as_str()));
@@ -342,6 +345,11 @@ fn deleted_row(state: DeleteState, theme: DeletedTheme, on_done: Callback) -> No
                 }
             }
             div { class: "trow__actions",
+                button { class: "btn btn--ghost btn--sm", r#type: "button",
+                    title: "Read its revisions; nothing there changes it",
+                    onclick: move || ctx.go(ThemeRoute::History(history_id.clone())),
+                    "History"
+                }
                 button { class: "btn btn--ghost btn--sm", r#type: "button",
                     disabled: {move || restoring.get().is_some()},
                     onclick: move || state.restore(restore_theme.clone(), on_done.clone()),

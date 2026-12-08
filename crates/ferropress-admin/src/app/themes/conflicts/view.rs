@@ -32,7 +32,7 @@ pub(in super::super) fn conflicts_view(state: ConflictsState) -> NodeHandle {
                 ThemeRoute::History(id.clone()),
                 ThemeRoute::Modified(id),
             ])}
-            main { class: "wrap",
+            div { class: "wrap",
                 match load.get() {
                     Load::Loading => div {
                         {skeleton_rows(__scope, "fitem", "Reading the waiting deploy")}
@@ -82,11 +82,10 @@ fn heading(state: ConflictsState) -> NodeHandle {
         .unwrap_or_default()
     });
     rsx! {
-        div { class: "galley__head",
-            div {
-                h1 { class: "galley__title", "A deploy is waiting" }
-                p { class: "galley__sub", {move || sub.get()} }
-            }
+        p { class: "te-lede",
+            strong { "A deploy is waiting." }
+            " "
+            {move || sub.get()}
         }
     }
 }

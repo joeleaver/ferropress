@@ -39,6 +39,15 @@ impl ThemeRoute {
         }
     }
 
+    /// Whether showing this screen in place of `shown`, the one on display,
+    /// builds a new screen, so the one on display must come down first (see
+    /// `ThemesScreen::show`). The screen is keyed on its address, so the same
+    /// address keeps the screen up; any other, another theme's same screen
+    /// included, replaces it.
+    pub(crate) fn replaces(&self, shown: Option<&ThemeRoute>) -> bool {
+        shown.is_some_and(|shown| shown.to_hash() != self.to_hash())
+    }
+
     /// The fragment naming this screen, with its `#`.
     pub(crate) fn to_hash(&self) -> String {
         let (id, screen) = match self {
@@ -104,6 +113,23 @@ fn decode_component(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::ThemeRoute;
+
+    #[test]
+    fn only_a_move_to_another_address_replaces_the_screen_on_display() {
+        let history = |id: &str| ThemeRoute::History(id.into());
+        // Nothing on display yet: nothing to take down.
+        assert!(!history("a").replaces(None));
+        // The same address keeps its screen (and its mounted editor).
+        assert!(!history("a").replaces(Some(&history("a"))));
+        assert!(!ThemeRoute::List.replaces(Some(&ThemeRoute::List)));
+        // Another theme's same screen is a new screen: a fork from the history
+        // viewer moves from one theme's history to the fork's.
+        assert!(history("fork").replaces(Some(&history("a"))));
+        assert!(ThemeRoute::Edit("b".into()).replaces(Some(&ThemeRoute::Edit("a".into()))));
+        // Another screen of the same theme too.
+        assert!(ThemeRoute::Edit("a".into()).replaces(Some(&history("a"))));
+        assert!(ThemeRoute::List.replaces(Some(&history("a"))));
+    }
 
     #[test]
     fn every_route_round_trips_through_its_fragment() {

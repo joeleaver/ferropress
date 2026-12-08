@@ -198,6 +198,21 @@ impl ThemeEngine {
         );
     }
 
+    /// A copy of this engine whose `asset_url` maps to `urls` (see
+    /// [`set_asset_urls`](Self::set_asset_urls)), this engine left as it is. Cheap: the copy
+    /// shares the compiled templates, and only the function table is copied. For rendering
+    /// one tree under a URL prefix that differs per response (the theme preview), so each
+    /// page holds the real URLs, however a template transforms them.
+    pub fn with_asset_urls(&self, urls: BTreeMap<String, String>) -> Self {
+        let mut copy = Self {
+            env: Arc::clone(&self.env),
+            limits: self.limits.clone(),
+            awaited: Arc::clone(&self.awaited),
+        };
+        copy.set_asset_urls(urls);
+        copy
+    }
+
     /// Install a template global `name` holding `value` (serialized once, here). Installing
     /// the same name again replaces it. Values are autoescaped like any context value.
     pub fn set_global<T: Serialize>(&mut self, name: &'static str, value: &T) {

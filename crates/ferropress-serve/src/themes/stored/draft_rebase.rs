@@ -26,13 +26,13 @@ use ferropress_core::txn::{Guard, GuardValue};
 
 use super::blobs::{Staged, ref_deltas_of, stage_refs};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
-use super::conflict_sides::deploy_after_draft;
+use super::conflict_sides::deploy_is_newer;
 use super::draft::{gone, moved, stale};
 use super::error::{Result, StoredThemeError};
 use super::merge::{
     ConflictSource, FileConflict, conflicts_from_json, conflicts_to_json, same, three_way,
 };
-use super::rebase::pending_of;
+use super::rebase::{PendingRebase, pending_of};
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::resolutions::{ConflictResolution, Resolution};
 use super::status::LocalThemes;
@@ -107,13 +107,7 @@ impl StoredThemes {
                     older_versions: upstream.older_versions,
                 }));
             }
-            let (tree, conflicts) = if written {
-                let start = self.draft_start(theme_id, &row).await?;
-                let held = conflicts_from_json(row.conflicts.as_ref())?;
-                merge_draft(&start, &row, &held, &upstream)
-            } else {
-                (upstream.tree.clone(), upstream.conflicts.clone())
-            };
+            let (tree, conflicts) = self.rebased(theme_id, &row, &upstream).await?;
             let older_versions: Vec<String> = upstream
                 .older_versions
                 .iter()
@@ -215,7 +209,7 @@ impl StoredThemes {
             let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
             let mut next = draft.clone();
             let mut paths = Vec::new();
-            let mut pending = None;
+            let mut newer = None;
             for (path, resolution) in resolutions {
                 let conflict = match conflicts.iter().position(|c| &c.path == path) {
                     Some(at) => conflicts.remove(at),
@@ -228,16 +222,11 @@ impl StoredThemes {
                                 format!("{path} is not a conflict in the draft of {theme_id}"),
                             )
                         })?;
-                        if pending.is_none() {
-                            pending = Some(self.pending_rebase(theme_id).await?);
+                        if newer.is_none() {
+                            let pending = self.pending_rebase(theme_id).await?;
+                            newer = Some(self.deploy_questions(&draft, pending.as_ref()).await?);
                         }
-                        let newer =
-                            deploy_after_draft(&draft, pending.as_ref().and_then(Option::as_ref));
-                        let chosen = next.resolutions.iter().find(|r| &r.path == path);
-                        if newer
-                            .iter()
-                            .any(|c| &c.path == path && !chosen.is_some_and(|r| r.answers(c)))
-                        {
+                        if newer.iter().flatten().any(|c| &c.path == path) {
                             return Err(StoredThemeError::invalid_path(
                                 path,
                                 format!(
@@ -298,6 +287,45 @@ impl StoredThemes {
             })
         })
         .await
+    }
+
+    /// The draft's tree and conflicts once rebased onto `upstream`: a draft never written
+    /// becomes the upstream tree; a written one has its own changes merged onto it
+    /// ([`merge_draft`]).
+    async fn rebased(
+        &self,
+        theme_id: &str,
+        draft: &Draft,
+        upstream: &Upstream,
+    ) -> Result<(Tree, Vec<FileConflict>)> {
+        if draft.version == 0 {
+            return Ok((upstream.tree.clone(), upstream.conflicts.clone()));
+        }
+        let start = self.draft_start(theme_id, draft).await?;
+        let held = conflicts_from_json(draft.conflicts.as_ref())?;
+        Ok(merge_draft(&start, draft, &held, upstream))
+    }
+
+    /// What bringing the `pending` deploy into `draft` would ask, when the deploy is newer
+    /// than the draft's choices ([`deploy_is_newer`]): the conflicts of the very rebase
+    /// [`StoredThemes::rebase_draft`] would make onto live and the deploy, each with the
+    /// draft's version as ours. So a deploy that changes a file only the draft edited, or one
+    /// the draft chose a side of against an older deploy, is a question before the rebase as
+    /// it is after it (`super::conflict_sides`). Empty when no newer deploy waits.
+    pub(super) async fn deploy_questions(
+        &self,
+        draft: &Draft,
+        pending: Option<&PendingRebase>,
+    ) -> Result<Vec<FileConflict>> {
+        if !deploy_is_newer(draft, pending) {
+            return Ok(Vec::new());
+        }
+        let theme_id = &draft.theme_id;
+        let Some(state) = self.state(theme_id).await? else {
+            return Ok(Vec::new());
+        };
+        let upstream = self.upstream(&state, RebaseTarget::Live).await?;
+        Ok(self.rebased(theme_id, draft, &upstream).await?.1)
     }
 
     /// The tree `draft` sits on, which its own changes are measured from: the revision it

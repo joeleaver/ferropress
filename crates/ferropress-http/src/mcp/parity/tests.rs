@@ -17,7 +17,7 @@ const ADMIN_MOD: &str = include_str!("../../admin/mod.rs");
 /// `.route("<path>", <method>(…).<method>(…))`. Axum can't list a router's routes, so
 /// the source is the list; [`every_scanned_route_is_really_routed`] proves the reading
 /// matches what the router serves.
-fn admin_routes() -> Vec<(String, String)> {
+pub(crate) fn admin_routes() -> Vec<(String, String)> {
     let start = ADMIN_MOD
         .find("pub fn api_routes")
         .expect("admin::api_routes exists");
@@ -60,6 +60,22 @@ fn admin_routes() -> Vec<(String, String)> {
         rest = &args[close..];
     }
     routes
+}
+
+/// The theme routes' prefix; a theme's id is the segment after it.
+const THEMES: &str = "/admin/api/themes/";
+
+/// The fixed names `api_routes` registers in the theme-id position, `/admin/api/themes/<name>`
+/// (`import`, `deleted`, …). The router matches a fixed segment before `{id}`, so a theme whose
+/// id is one of these is reached at that path only through the routes registered under it.
+pub(crate) fn fixed_theme_siblings() -> BTreeSet<String> {
+    admin_routes()
+        .into_iter()
+        .filter_map(|(_, path)| {
+            let first = path.strip_prefix(THEMES)?.split('/').next()?.to_owned();
+            (!first.starts_with('{')).then_some(first)
+        })
+        .collect()
 }
 
 /// Index of the `)` closing an argument list whose `(` was just before `s`.
@@ -112,6 +128,50 @@ fn every_admin_route_has_exactly_one_parity_entry() {
     );
     let unique: BTreeSet<_> = table.iter().collect();
     assert_eq!(unique.len(), table.len(), "a route is listed twice");
+}
+
+/// A theme may take any id the store allows, including a fixed name beside `{id}`
+/// ([`fixed_theme_siblings`]). Where such a name and a `{id}` route give the same path, the
+/// fixed path is what the router matches, so it must also take every method the `{id}` route
+/// does, or that theme's request answers 405 instead of reaching it. (A fixed path matches
+/// first only where the whole path is registered: a deeper path, such as `import/lineage`,
+/// still reaches the `{id}` route, which the admin delete test checks for each name.)
+#[test]
+fn a_fixed_path_beside_a_theme_id_takes_every_method_its_id_route_does() {
+    let routes = admin_routes();
+    let siblings = fixed_theme_siblings();
+    assert!(
+        siblings.contains("import") && siblings.contains("deleted"),
+        "{siblings:?}"
+    );
+    let registered: BTreeSet<&(String, String)> = routes.iter().collect();
+    let paths: BTreeSet<&str> = routes.iter().map(|(_, path)| path.as_str()).collect();
+    let mut shadowed = Vec::new();
+    for (method, path) in &routes {
+        // A route with a parameter (whatever its name) in the theme-id position.
+        let Some((first, rest)) = path
+            .strip_prefix(THEMES)
+            .map(|tail| tail.split_at(tail.find('/').unwrap_or(tail.len())))
+        else {
+            continue;
+        };
+        if !first.starts_with('{') {
+            continue;
+        }
+        for name in &siblings {
+            let fixed = format!("{THEMES}{name}{rest}");
+            if paths.contains(fixed.as_str())
+                && !registered.contains(&(method.clone(), fixed.clone()))
+            {
+                shadowed.push(format!("{method} {fixed} (theme {name:?})"));
+            }
+        }
+    }
+    assert!(
+        shadowed.is_empty(),
+        "fixed paths that take a theme's request without handling it (route the method to a \
+         handler that serves the theme with that id): {shadowed:?}"
+    );
 }
 
 #[test]

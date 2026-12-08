@@ -54,7 +54,11 @@
 //! `ferropress_core::theme_audit`) is new the same way, and so are the stored-theme
 //! records (`ThemeRevision`, `ThemeState`, `ThemeDraft`, `ThemeBase`, `ThemeObject`;
 //! `docs/design/theme-editing-history.md`, section 11.2, and
-//! `ferropress_serve::themes::stored`). A `Comment` attaches to EITHER a
+//! `ferropress_serve::themes::stored`). `ThemeActivation` (a theme id's activation token,
+//! which a theme's delete and a settings save that makes it the site's theme both bump, so
+//! the site never names a deleted theme; `ferropress_serve::themes::stored`'s `active`
+//! module) is new in 0.5.0 the same way: a remote server needs it added before this build
+//! connects. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -401,6 +405,11 @@ type ThemeObject {
     deleting: Bool
 }
 
+type ThemeActivation {
+    theme_id: String @unique
+    n: u64
+}
+
 type IdFence {
     retired: u64
 }
@@ -446,10 +455,11 @@ mod tests {
         assert!(schema.get_type("ThemeChange").is_some());
         assert!(schema.get_type("ThemeRevision").is_some());
         assert!(schema.get_type("ThemeBase").is_some());
+        assert!(schema.get_type("ThemeActivation").is_some());
         assert!(schema.get_type("IdFence").is_some());
-        // 14 content types, the API tokens, the theme audit trail, the five stored-theme
+        // 14 content types, the API tokens, the theme audit trail, the six stored-theme
         // records, the id fence and the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 23);
+        assert_eq!(schema.types.len(), 24);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

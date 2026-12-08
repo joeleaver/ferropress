@@ -144,8 +144,13 @@ impl ModifiedState {
 
 /// The rows for `against`: the diff from the files, each path with the
 /// revisions that changed it, and (for the draft) whether live has it too.
+/// No rows for a store-owned theme, which has no files to compare with: its
+/// screen says so without asking the server for a comparison.
 async fn load_rows(ctx: Ctx, id: &str, against: At) -> Result<Vec<Row>, api::ThemeError> {
     let summary = ctx.fetch_summary(id).await?;
+    if summary.store_owned() {
+        return Ok(Vec::new());
+    }
     let against = if summary.draft.is_some() {
         against
     } else {

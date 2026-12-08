@@ -12,7 +12,9 @@ use crate::admin::{AdminError, AuthedUser};
 
 /// The conflicted files of theme `theme_id`, in path order: the draft's conflicts, open or
 /// resolved there (ours is the draft's version), and the waiting deploy's that the draft
-/// does not hold (ours is live's), each with its proposed line merge. Empty when nothing
+/// does not hold: what bringing it into the draft would ask (ours is the draft's version),
+/// or, with no draft, its conflicts with live (ours is live's). Each comes with its proposed
+/// line merge. Empty when nothing
 /// conflicts; 404 for a theme with no stored revisions.
 pub async fn conflicts(
     state: &AppState,

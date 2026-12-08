@@ -76,6 +76,8 @@ mod role_scoping;
 
 /// Site settings (GET/PUT /admin/api/settings — ManageSettings).
 mod settings;
+/// The settings save's retry loop, raced against a delete and another save.
+mod settings_race;
 
 /// Theme options (GET/PUT /admin/api/appearance/settings and /admin/api/themes/{id}/settings).
 pub(crate) mod theme_settings;
