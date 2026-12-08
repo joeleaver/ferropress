@@ -52,6 +52,14 @@ pub struct PostSummary {
     /// The featured image, for the galley-row thumbnail.
     #[serde(default)]
     pub featured_media: Option<FeaturedMedia>,
+    /// The author's name (display name, else username); `None` for an entry
+    /// with no author (CLI-seeded or legacy).
+    #[serde(default)]
+    pub author: Option<String>,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`): when it went out, or when a scheduled one will.
+    #[serde(default)]
+    pub publish_date: Option<String>,
 }
 
 /// `GET /admin/api/posts/{id}` — a post with its body, for the editor to load.

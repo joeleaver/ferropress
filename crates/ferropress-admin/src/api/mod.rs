@@ -335,16 +335,6 @@ pub fn status_label(api: &str) -> String {
         .unwrap_or_else(|| api.to_owned())
 }
 
-/// The inked-stamp CSS modifier for a status: published is solid green, draft is a
-/// dashed ochre, everything else is steel (per the design mockup).
-pub fn status_stamp_class(api: &str) -> &'static str {
-    match api {
-        "published" => "stamp stamp--published",
-        "draft" => "stamp stamp--draft",
-        _ => "stamp stamp--private",
-    }
-}
-
 /// A coarse relative time from an epoch-millis instant (no date lib in the bundle):
 /// "just now" / "Nm ago" / "Nh ago" / "yesterday" / "Nd ago". Empty when absent.
 pub fn fmt_relative(ms: Option<i64>) -> String {

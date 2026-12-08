@@ -19,6 +19,7 @@ mod comments;
 mod editor;
 mod forms;
 mod foundation;
+mod home;
 mod lists;
 mod login;
 mod media;
@@ -59,6 +60,7 @@ fn append_style(doc: &Document) {
             login::LOGIN_CSS,
             lists::LISTS_CSS,
             settings_tables::SETTINGS_TABLES_CSS,
+            home::HOME_CSS,
             editor::EDITOR_CSS,
             forms::FORMS_CSS,
             media::MEDIA_CSS,

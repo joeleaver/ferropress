@@ -22,6 +22,8 @@ use crate::api::UserDto;
 /// A screen the sidebar can open.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum NavTarget {
+    /// The landing screen after sign-in: drafts, what's scheduled, comments waiting.
+    Home,
     Posts,
     Pages,
     /// Comment moderation (Editor+, `CommentModerate`).
@@ -54,6 +56,7 @@ impl NavTarget {
     /// A stable key for the rendered entry list.
     pub(super) fn key(&self) -> String {
         match self {
+            NavTarget::Home => "home".to_owned(),
             NavTarget::Posts => "posts".to_owned(),
             NavTarget::Pages => "pages".to_owned(),
             NavTarget::Comments => "comments".to_owned(),
@@ -75,6 +78,8 @@ impl NavTarget {
 /// The sidebar's headed groups, in display order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum NavGroup {
+    /// Home, alone above the headed groups.
+    Home,
     /// What gets written and published: posts, pages, media, comments.
     Content,
     /// How the public site looks and behaves.
@@ -84,9 +89,10 @@ pub(super) enum NavGroup {
 }
 
 impl NavGroup {
-    /// The group's heading.
+    /// The group's heading (empty for Home, which has none).
     pub(super) fn heading(self) -> &'static str {
         match self {
+            NavGroup::Home => "",
             NavGroup::Content => "Content",
             NavGroup::Site => "Site",
             NavGroup::Admin => "Admin",
@@ -157,11 +163,16 @@ const fn sub(slot: Slot, access: Access, group: NavGroup, under: NavTarget) -> R
     }
 }
 
-/// The sidebar, in display order. Taxonomies sit under Posts because they
+/// The sidebar, in display order. Home comes first, under no heading. Taxonomies sit under Posts because they
 /// classify posts (WordPress puts Categories and Tags under Posts; pages carry
 /// none). Menus, Widgets and the theme editor sit under Appearance, as in
 /// WordPress.
 const NAV: &[Row] = &[
+    row(
+        Slot::Screen(NavTarget::Home, "Home"),
+        Access::Anyone,
+        NavGroup::Home,
+    ),
     row(
         Slot::Screen(NavTarget::Posts, "Posts"),
         Access::Anyone,
@@ -308,6 +319,7 @@ pub(super) struct Route<'a> {
 pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
     match route.view {
         View::Boot | View::Login => None,
+        View::Home => Some(NavTarget::Home),
         View::List | View::Editor => Some(match route.kind {
             EntityKind::Post => NavTarget::Posts,
             EntityKind::Page => NavTarget::Pages,

@@ -16,6 +16,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::comments::CommentsScreen;
 use super::drawer::{Drawer, SIDE_ID};
+use super::home::HomeScreen;
 use super::icons::{Icon, icon};
 use super::media_library::MediaScreen;
 use super::nav::{self, NavEntry, NavTarget, Route};
@@ -56,6 +57,7 @@ pub(super) struct NavCtx {
     pub(super) media: MediaScreen,
     pub(super) widgets: WidgetsScreen,
     pub(super) comments: CommentsScreen,
+    pub(super) home: HomeScreen,
     pub(super) users: UsersScreen,
     pub(super) redirects: RedirectsScreen,
     pub(super) profile: ProfileScreen,
@@ -110,24 +112,32 @@ fn go(ctx: NavCtx, target: NavTarget) {
     // drop a result whose generation moved).
     ctx.editor_session.update(|g| *g += 1);
     match target {
-        NavTarget::Posts => open_posts_list(
-            ctx.kind,
-            ctx.posts,
-            ctx.list_state,
-            ctx.terms,
-            ctx.notice,
-            ctx.view,
-            ctx.auth,
-        ),
-        NavTarget::Pages => open_pages_list(
-            ctx.kind,
-            ctx.page_list,
-            ctx.list_state,
-            ctx.templates,
-            ctx.notice,
-            ctx.view,
-            ctx.auth,
-        ),
+        NavTarget::Home => ctx.home.open(),
+        // The sidebar opens a list unfiltered (the editor's way back keeps the tab).
+        NavTarget::Posts => {
+            ctx.home.list.show_all();
+            open_posts_list(
+                ctx.kind,
+                ctx.posts,
+                ctx.list_state,
+                ctx.terms,
+                ctx.notice,
+                ctx.view,
+                ctx.auth,
+            )
+        }
+        NavTarget::Pages => {
+            ctx.home.list.show_all();
+            open_pages_list(
+                ctx.kind,
+                ctx.page_list,
+                ctx.list_state,
+                ctx.templates,
+                ctx.notice,
+                ctx.view,
+                ctx.auth,
+            )
+        }
         NavTarget::Taxonomy(key) => {
             ctx.terms_view.active_taxonomy.set(key);
             open_terms_view(ctx.terms_view);
@@ -212,6 +222,7 @@ fn sign_out(ctx: NavCtx) {
 /// A top-level entry's icon.
 fn entry_icon(target: &NavTarget) -> Icon {
     match target {
+        NavTarget::Home => Icon::Home,
         NavTarget::Posts => Icon::Post,
         NavTarget::Pages => Icon::Page,
         NavTarget::Media => Icon::Media,
@@ -334,8 +345,12 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
             }
             nav { class: "side__nav", aria-label: "Admin",
                 for section in sections.get() {
-                    div { key: section.group.heading(), class: "group",
-                        p { class: "group__name", {section.group.heading()} }
+                    // Home stands above the groups, under no heading.
+                    let heading = section.group.heading();
+                    div { key: heading, class: "group",
+                        if !heading.is_empty() {
+                            p { class: "group__name", {heading} }
+                        }
                         ul { class: "nav",
                             for item in section.items.clone() {
                                 let open_item = item.clone();
