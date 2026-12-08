@@ -22,6 +22,7 @@ mod editor;
 mod export;
 mod files;
 mod fit;
+mod fork;
 mod history;
 mod import;
 mod list;

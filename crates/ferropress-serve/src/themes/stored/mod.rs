@@ -37,6 +37,10 @@
 //! - [`StoredThemes::conflict_sides`]: each conflicted file's base, ours and theirs, with
 //!   their bytes, from the draft's open conflicts and the waiting deploy's
 //!   ([`conflict_sides`]).
+//! - [`StoredThemes::fork`]: copy a revision, or the built-in, into a new store-owned
+//!   theme whose r1 records where it came from ([`fork`]); and
+//!   [`StoredThemes::lineage`] / [`StoredThemes::descendants`]: the themes it came from
+//!   and the themes forked from it, deleted ones included ([`lineage`]).
 //! - [`StoredThemes::import`]: a zip archive of a theme folder as a new store-owned theme,
 //!   validated, whose revision 1 has source `import` ([`import`]); and
 //!   [`StoredThemes::export_zip`]: the export's files form as a zip ([`export_zip`]).
@@ -72,9 +76,12 @@ mod error;
 mod export;
 mod export_folder;
 mod export_zip;
+mod fork;
+mod fork_manifest;
 mod import;
 mod limits;
 mod line_merge;
+mod lineage;
 mod merge;
 mod publish;
 mod read;
@@ -108,9 +115,11 @@ pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
 pub use self::export_zip::{ZipExport, ZipScope};
+pub use self::fork::{ForkRequest, ForkSource, Forked, MAX_THEME_NAME_CHARS};
 pub use self::import::Imported;
 pub use self::limits::MAX_FILES_PER_WRITE;
 pub use self::line_merge::{LineMerge, OURS_LABEL, THEIRS_LABEL, merge_lines};
+pub use self::lineage::{Ancestor, Descendant, ForkedFrom, Lineage};
 pub use self::merge::{ConflictSource, FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};

@@ -27,6 +27,10 @@ pub(crate) fn source_note(rev: &Rev) -> Option<String> {
             Some("exact") => format!("to exactly r{to}"),
             _ => format!("to r{to}"),
         }),
+        "fork" => rev.forked_from.as_ref().map(|from| match from.number {
+            0 => format!("of {}, built in", from.label()),
+            n => format!("of {} r{n}", from.label()),
+        }),
         _ => None,
     }
 }
@@ -223,7 +227,7 @@ pub(crate) fn problem_where(issue: &Issue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::themes::{Changes, DeployInfo, TokenRef};
+    use crate::api::themes::{Changes, DeployInfo, ForkedFrom, TokenRef};
 
     #[test]
     fn what_a_revert_keeps_in_history_reads_for_one_and_for_many() {
@@ -291,6 +295,23 @@ mod tests {
             who(&d),
             ("System".into(), Some("files tree c07a\u{2026}".into()))
         );
+    }
+
+    #[test]
+    fn a_forks_first_revision_names_where_it_came_from() {
+        let mut r = rev(1, "fork");
+        r.forked_from = Some(ForkedFrom {
+            theme_id: "big-and-bold".into(),
+            name: "Big and Bold".into(),
+            number: 30,
+            ..ForkedFrom::default()
+        });
+        assert_eq!(source_note(&r).as_deref(), Some("of Big and Bold r30"));
+        r.forked_from = Some(ForkedFrom {
+            theme_id: "letterpress".into(),
+            ..ForkedFrom::default()
+        });
+        assert_eq!(source_note(&r).as_deref(), Some("of letterpress, built in"));
     }
 
     #[test]

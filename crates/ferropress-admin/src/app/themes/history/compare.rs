@@ -8,15 +8,20 @@ use super::super::diff_view::{diff_body, side_by_side_body};
 use super::super::files::count_files;
 use super::super::shared::{change_letter, delta};
 use super::{Comparison, HistoryState};
-use crate::api::themes::{At, FileDiff};
+use crate::api::themes::{At, FileDiff, Side};
 
-/// How a compared side reads: "r32", "live".
-pub(super) fn side_name(at: At) -> String {
-    match at {
+/// How a compared side reads: "r32", "live", and another theme's "night r4",
+/// "night live".
+pub(super) fn side_name(side: &Side) -> String {
+    let state = match side.at {
         At::Revision(n) => format!("r{n}"),
         At::Live => "live".to_owned(),
         At::Draft => "the draft".to_owned(),
         At::Base => "the files".to_owned(),
+    };
+    match &side.theme {
+        Some(theme) => format!("{theme} {state}"),
+        None => state,
     }
 }
 
@@ -48,7 +53,7 @@ pub(super) fn compare_panel(state: HistoryState) -> NodeHandle {
 fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
     let Comparison { from, to, files } = c;
     let side_by_side = state.side_by_side;
-    let (from_name, to_name) = (side_name(from), side_name(to));
+    let (from_name, to_name) = (side_name(&from), side_name(&to));
     let count = count_files(files.len());
     let rows: Vec<NodeHandle> = files
         .into_iter()
@@ -83,7 +88,7 @@ fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
                 }
                 span { class: "comparebar__spacer" }
                 button { class: "btn btn--ghost btn--sm", r#type: "button",
-                    onclick: move || state.compare(to, from),
+                    onclick: move || state.compare(to.clone(), from.clone()),
                     "Swap"
                 }
                 button { class: "btn btn--quiet btn--sm", r#type: "button",

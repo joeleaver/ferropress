@@ -136,6 +136,21 @@ pub async fn diff(theme: &str, from: At, to: At) -> Result<Diff, ThemeError> {
     get(&diff_path(theme, from, to)).await
 }
 
+/// `GET …/diff?from=&to=`, either side possibly another theme's revision.
+pub async fn diff_sides(theme: &str, from: &Side, to: &Side) -> Result<Diff, ThemeError> {
+    get(&diff_sides_path(theme, from, to)).await
+}
+
+/// `POST …/fork`.
+pub async fn fork(theme: &str, body: &ForkTheme) -> Result<Forked, ThemeError> {
+    send(Request::post(&fork_path(theme)), Some(body)).await
+}
+
+/// `GET …/lineage`.
+pub async fn lineage(theme: &str) -> Result<Lineage, ThemeError> {
+    get(&lineage_path(theme)).await
+}
+
 /// `GET …/conflicts`.
 pub async fn conflicts(theme: &str) -> Result<Vec<ConflictFile>, ThemeError> {
     get::<ConflictFiles>(&conflicts_path(theme))

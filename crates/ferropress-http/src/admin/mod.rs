@@ -533,6 +533,11 @@ pub fn api_routes() -> Router<AppState> {
             post(themes::routes::rebase),
         )
         .route("/admin/api/themes/{id}/export", get(themes::routes::export))
+        .route("/admin/api/themes/{id}/fork", post(themes::routes::fork))
+        .route(
+            "/admin/api/themes/{id}/lineage",
+            get(themes::routes::lineage),
+        )
         // A theme import's body is a whole zip archive, so it lifts the limit to the
         // largest archive that can hold an admissible theme.
         .route(

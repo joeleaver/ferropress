@@ -108,7 +108,7 @@ since you read it.
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
-| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, and import a theme from a zip (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
+| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -164,7 +164,8 @@ revision (`{status, html, problems}`, nothing published or cached; its asset URL
 called with is revoked), and `publish_theme` runs it again and makes the draft the live revision; a
 failing gate is refused as `invalid_input` with its `problems` (`{severity, check, path, line,
 page, message}`), and the live theme keeps serving. `list_theme_revisions`, `get_theme_revision`
-and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number),
+and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number,
+or `<theme>@<number>` / `<theme>@live` for another theme's revision, to compare a fork with its source),
 and `revert_theme` publishes an earlier revision again as a new one. When a deploy brings new files
 for a theme the site has edited, `rebase_theme` merges them into the draft and lists the
 conflicts; `get_theme_conflicts` answers each conflicted file's three versions (the base both
@@ -197,6 +198,19 @@ path, a taken id on `theme.toml`. The site keeps its theme until `appearance.the
 one.
 An export answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused;
 the admin's download has no such limit.
+
+**Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is
+given), or the built-in theme (no `revision`), into a new theme with the id `new_id` and the label
+`name`. The new theme lives only in the site's store: it has no folder on disk, so no deploy ever
+rebases it, and its export is a patch against an empty folder. Its first revision has source
+`fork` and records where it came from (`forked_from`: the theme, its label, the revision, `0` for
+the built-in, and its tree hash). It goes through the validation gate first, and it is edited,
+published, activated (Appearance's `appearance.theme` setting) and reverted like any other theme.
+`new_id` is refused (`invalid_input`, `field: "new_id"`) if it is not a valid theme id, or if a
+theme folder, the built-in, or any theme the site has stored (a deleted one included) already
+uses it. `get_theme_lineage` answers a theme's `ancestors` (root first: each fork's source and the
+revision it was forked at, back to a file theme or the built-in) and its `descendants` (every
+fork of it and of its forks, with its `depth`), deleted themes included and marked.
 
 **The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in
 every visitor's browser, and the admin is on the same origin as the public site, so they also

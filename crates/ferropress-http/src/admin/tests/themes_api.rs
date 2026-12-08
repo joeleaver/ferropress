@@ -167,6 +167,12 @@ fn every_route() -> Vec<(&'static str, String, Option<Json>)> {
         ("POST", format!("{t}/rebase"), None),
         ("GET", format!("{t}/conflicts"), None),
         ("GET", format!("{t}/export?format=patch"), None),
+        (
+            "POST",
+            format!("{t}/fork"),
+            Some(json!({"new_id": "minimal-copy", "name": "Copy"})),
+        ),
+        ("GET", format!("{t}/lineage"), None),
         ("GET", format!("{t}/export?format=zip&scope=theme"), None),
         // The import's body is an archive, not JSON: refused before it is read, and
         // `themes_api_zip` sends an Editor a real one.
@@ -211,6 +217,22 @@ async fn an_editor_is_refused_every_route_and_an_editors_token_the_service() {
         service::validate(&site.state, &token, THEME, None).await,
         Err(AdminError::Forbidden)
     ));
+    let copy = crate::admin::themes::wire::ForkTheme {
+        revision: None,
+        new_id: "minimal-copy".to_owned(),
+        name: "Copy".to_owned(),
+    };
+    assert!(matches!(
+        service::fork(&site.state, &token, THEME, &copy).await,
+        Err(AdminError::Forbidden)
+    ));
+    assert!(matches!(
+        service::lineage(&site.state, &token, THEME).await,
+        Err(AdminError::Forbidden)
+    ));
+    // No fork was made by any of them.
+    let stored = StoredThemes::new(site.state.store.clone(), site.state.blobs.clone());
+    assert!(stored.state("minimal-copy").await.unwrap().is_none());
 }
 
 #[tokio::test]

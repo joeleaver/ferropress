@@ -98,7 +98,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Compare two states of a theme: `from` and `to` are each \"live\", \"draft\", \"base\" (the file base of the other side) or a revision number. Answers `files`, each changed path with its `status` (\"added\"/\"modified\"/\"deleted\") and a git-style unified `patch`, or for a binary file (an image or a font) `binary` {old_size, new_size, old_sha256, new_sha256}. \"base\" → \"live\" shows the site's live edits to a file theme.",
+        description = "Compare two states of a theme: `from` and `to` are each \"live\", \"draft\", \"base\" (the file base of the other side), a revision number, or another theme's revision as \"<theme>@<number>\" or \"<theme>@live\" (to compare a copy made with fork_theme with the theme it came from: get_theme_lineage names them). Answers `files`, each changed path with its `status` (\"added\"/\"modified\"/\"deleted\") and a git-style unified `patch`, or for a binary file (an image or a font) `binary` {old_size, new_size, old_sha256, new_sha256}. \"base\" → \"live\" shows the site's live edits to a file theme.",
         annotations(read_only_hint = true)
     )]
     async fn diff_theme(
