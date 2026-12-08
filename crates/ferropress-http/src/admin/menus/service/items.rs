@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ferropress_core::error::CoreError;
+use ferropress_core::id_fence::delete_all_retiring_ids;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{MENU_ITEM_TYPE, MENU_TYPE};
@@ -11,7 +11,8 @@ use super::super::display::load_menu_detail;
 use super::super::forest::{sibling_ordinals, topo_order, validate_forest};
 use super::super::model::{MenuDetail, MenuItemNode, SaveItemsRequest};
 use super::super::store::{
-    internal, item_parent_edge, menu_edge, menu_item_ids, menu_rev, target_to_value, touch_menu,
+    internal, item_parent_edge, menu_edge, menu_item_ids, menu_rev, rollback_item, target_to_value,
+    touch_menu,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, reconcile_to_one};
@@ -155,10 +156,7 @@ pub(super) async fn reconcile_locked(
                     .link(&menu_edge(new_id), ObjectId(id), FieldMap::new())
                     .await
                 {
-                    let _ = state
-                        .store
-                        .delete(&TypeName::from(MENU_ITEM_TYPE), new_id)
-                        .await;
+                    rollback_item(state, new_id).await;
                     return Err(e.into());
                 }
                 if let Some(p) = parent_oid
@@ -167,10 +165,7 @@ pub(super) async fn reconcile_locked(
                         .link(&item_parent_edge(new_id), p, FieldMap::new())
                         .await
                 {
-                    let _ = state
-                        .store
-                        .delete(&TypeName::from(MENU_ITEM_TYPE), new_id)
-                        .await;
+                    rollback_item(state, new_id).await;
                     return Err(e.into());
                 }
                 new_id
@@ -180,20 +175,19 @@ pub(super) async fn reconcile_locked(
     }
 
     // Delete every existing item the desired forest dropped. A cascade (deleting a
-    // removed parent) may have already taken some, so a NotFound is tolerated.
-    for old in existing {
-        if !kept.contains(&old.0) {
-            match state
-                .store
-                .delete(&TypeName::from(MENU_ITEM_TYPE), old)
-                .await
-            {
-                Ok(()) => {}
-                Err(CoreError::NotFound { .. }) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-    }
+    // removed parent) may have already taken some, so a gone one is skipped. Their ids are
+    // retired, never reused (`ferropress_core::id_fence`): an editor or an agent that
+    // still holds one can't come to name an item added later.
+    let dropped: Vec<ObjectId> = existing
+        .into_iter()
+        .filter(|old| !kept.contains(&old.0))
+        .collect();
+    delete_all_retiring_ids(
+        state.store.as_ref(),
+        &TypeName::from(MENU_ITEM_TYPE),
+        &dropped,
+    )
+    .await?;
 
     // Bump the menu's `meta._rev` LAST — a reliable `Menu` Update ChangeEvent that fires
     // AFTER every (eventless) item `link`/`unlink` above has committed. Link/unlink

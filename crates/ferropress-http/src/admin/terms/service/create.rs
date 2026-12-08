@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use ferropress_core::TERM_TYPE;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
@@ -165,7 +166,7 @@ pub(in crate::admin) async fn create_term_core(
 /// Best-effort delete of a just-created term whose link work failed (never leave a
 /// taxonomy-less orphan).
 async fn rollback_term(state: &AppState, id: ObjectId) {
-    if let Err(e) = state.store.delete(&TypeName::from(TERM_TYPE), id).await {
+    if let Err(e) = delete_retiring_id(state.store.as_ref(), &TypeName::from(TERM_TYPE), id).await {
         tracing::error!(
             error = %e,
             term_id = id.0,

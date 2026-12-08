@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use ferropress_core::POST_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
@@ -438,7 +439,9 @@ pub async fn create(
         field: "author".to_owned(),
     };
     if let Err(e) = state.store.link(&author, who.id, FieldMap::new()).await {
-        if let Err(rollback) = state.store.delete(&TypeName::from(POST_TYPE), id).await {
+        if let Err(rollback) =
+            delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
+        {
             tracing::error!(
                 error = %rollback,
                 "failed to roll back orphan post after author-link failure"
@@ -456,7 +459,9 @@ pub async fn create(
             .link(&featured_edge(id), ObjectId(mid), FieldMap::new())
             .await
     {
-        if let Err(rollback) = state.store.delete(&TypeName::from(POST_TYPE), id).await {
+        if let Err(rollback) =
+            delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
+        {
             tracing::error!(
                 error = %rollback,
                 "failed to roll back post after featured-media link failure"
@@ -471,7 +476,9 @@ pub async fn create(
     if let Some(action) = terms_plan
         && let Err(e) = apply_terms(state, id, action).await
     {
-        if let Err(rollback) = state.store.delete(&TypeName::from(POST_TYPE), id).await {
+        if let Err(rollback) =
+            delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
+        {
             tracing::error!(
                 error = %rollback,
                 "failed to roll back post after term-assignment failure"

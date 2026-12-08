@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use ferropress_core::PAGE_TYPE;
 use ferropress_core::block::BlockTree;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
 use ferropress_serve::join_page_path;
@@ -212,7 +213,7 @@ pub async fn create(
 
 /// Delete a just-created page after a follow-up link failed, to avoid leaving an orphan.
 async fn rollback(state: &AppState, id: ObjectId) {
-    if let Err(e) = state.store.delete(&TypeName::from(PAGE_TYPE), id).await {
+    if let Err(e) = delete_retiring_id(state.store.as_ref(), &TypeName::from(PAGE_TYPE), id).await {
         tracing::error!(error = %e, page_id = id.0, "failed to roll back a page after a link failure");
     }
 }

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use ferropress_core::MEDIA_TYPE;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::media_url;
 use ferropress_core::ports::BlobKey;
 use ferropress_core::query::Edge;
@@ -152,7 +153,9 @@ pub async fn upload(
         field: "uploaded_by".to_owned(),
     };
     if let Err(e) = state.store.link(&edge, who.id, FieldMap::new()).await {
-        if let Err(rb) = state.store.delete(&TypeName::from(MEDIA_TYPE), id).await {
+        if let Err(rb) =
+            delete_retiring_id(state.store.as_ref(), &TypeName::from(MEDIA_TYPE), id).await
+        {
             tracing::error!(error = %rb, "failed to roll back media row after uploaded_by link failure");
         }
         if let Err(cleanup) = state.blobs.delete(&BlobKey(blob_key)).await {
@@ -280,10 +283,9 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         return Err(AdminError::Conflict(describe(&uses)));
     }
 
-    state
-        .store
-        .delete(&TypeName::from(MEDIA_TYPE), obj.id)
-        .await?;
+    // Retired, never reused: whatever still names this id (an MCP client, an open admin
+    // tab) must not come to mean the next upload (`ferropress_core::id_fence`).
+    delete_retiring_id(state.store.as_ref(), &TypeName::from(MEDIA_TYPE), obj.id).await?;
     // The row is gone, so the bytes are unreachable either way; a failure to remove
     // them leaves orphan bytes (logged), not a broken library.
     if let Some(key) = str_field(&obj, "blob_key")

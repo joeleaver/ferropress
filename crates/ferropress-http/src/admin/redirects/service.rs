@@ -51,6 +51,7 @@ use std::collections::HashMap;
 
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::CoreError;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::redirects::{
     self, DEFAULT_REDIRECT_STATUS, Destination, ESCAPED_PATHS_FIELD, FROM_FIELD, MANUAL_FIELD,
     RedirectOrigin, StoredPaths,
@@ -140,7 +141,7 @@ pub async fn create(
         .await
         .map_err(unique_to_conflict)?;
     if let Err(clash) = check_no_content_at(state, &valid.paths.from).await {
-        state.store.delete(&redirect_type(), id).await?;
+        delete_retiring_id(state.store.as_ref(), &redirect_type(), id).await?;
         return Err(clash);
     }
     Ok(row_of(&state.store.get(&redirect_type(), id).await?))
@@ -223,7 +224,8 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
     let id = ObjectId(id);
     // Read first so a missing id is a 404 rather than whatever the store's delete says.
     state.store.get(&redirect_type(), id).await?;
-    state.store.delete(&redirect_type(), id).await?;
+    // Retired, never reused (`ferropress_core::id_fence`).
+    delete_retiring_id(state.store.as_ref(), &redirect_type(), id).await?;
     Ok(())
 }
 

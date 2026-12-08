@@ -3,6 +3,7 @@
 //! settling `meta._rev` touch.
 
 use ferropress_core::error::CoreError;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::query::{Compare, Edge, FilterSpec};
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -87,6 +88,17 @@ pub(super) fn item_parent_edge(item_id: ObjectId) -> Edge {
         type_name: TypeName::from(MENU_ITEM_TYPE),
         id: item_id,
         field: "parent".to_owned(),
+    }
+}
+
+/// Delete a just-created item whose link to its menu or parent failed, so no orphan is
+/// left, retiring its id (`ferropress_core::id_fence`). Best effort: a failure is logged,
+/// and the caller reports the link failure that led here.
+pub(super) async fn rollback_item(state: &AppState, id: ObjectId) {
+    if let Err(e) =
+        delete_retiring_id(state.store.as_ref(), &TypeName::from(MENU_ITEM_TYPE), id).await
+    {
+        tracing::error!(error = %e, item_id = id.0, "failed to roll back an orphan menu item");
     }
 }
 

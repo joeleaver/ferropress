@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_core::{TAXONOMY_TYPE, TERM_TYPE};
@@ -116,10 +117,14 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         }
     }
 
-    if let Err(e) = state
-        .store
-        .delete(&TypeName::from(TERM_TYPE), ObjectId(id))
-        .await
+    // Retired, never reused: a menu item, a widget or an agent naming this term by id
+    // must not come to mean the next term created (`ferropress_core::id_fence`).
+    if let Err(e) = delete_retiring_id(
+        state.store.as_ref(),
+        &TypeName::from(TERM_TYPE),
+        ObjectId(id),
+    )
+    .await
     {
         // The delete would have been the settling event for the eventless re-links
         // above — without it they'd stay invisible to the (Inc-2) live handle.

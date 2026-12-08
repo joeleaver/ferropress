@@ -63,10 +63,11 @@
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
 //!
-//! `IdFence` keeps the ids of deleted content from being handed out again
-//! (`ferropress_core::id_fence`). It is additive the same way: the embedded store's
-//! open-time reconcile adds it, and a remote rhypedb server needs it added before
-//! this build connects.
+//! `IdFence` keeps the id of every hard-deleted object (a post or page deleted for
+//! good, and any deleted media item, term, menu or menu item, user, comment, widget,
+//! redirect or API token) from being handed out again (`ferropress_core::id_fence`). It
+//! is additive the same way: the embedded store's open-time reconcile adds it, and a
+//! remote rhypedb server needs it added before this build connects.
 //!
 //! One type is not content: `FeedHeartbeat` is plumbing for the networked
 //! store adapter's change-feed canary (see [`FEED_HEARTBEAT_TYPE`]). It is part

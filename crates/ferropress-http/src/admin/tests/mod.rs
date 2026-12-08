@@ -92,6 +92,9 @@ pub(crate) mod plugin_config;
 /// Pages: hierarchy, cascade + redirects, cross-entity uniqueness, preview.
 mod pages;
 
+/// Every other hard delete retires its id too: media, terms, menus and their items,
+/// users, comments, widgets, redirects and API tokens.
+mod retired_ids;
 /// The trash: trash, restore, delete permanently, and save's refusals around it.
 mod trash;
 /// Deleting for good: what goes along, who may, the link check and the retired id.

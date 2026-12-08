@@ -6,7 +6,8 @@ use ferropress_core::value::{FieldMap, Object, TypeName, Value};
 use ferropress_core::{MENU_ITEM_TYPE, MENU_TYPE};
 
 use super::store::{
-    menu_auto_add, menu_edge, menu_item_ids, target_from_field, target_to_value, touch_menu,
+    menu_auto_add, menu_edge, menu_item_ids, rollback_item, target_from_field, target_to_value,
+    touch_menu,
 };
 use crate::AppState;
 use crate::admin::AdminError;
@@ -66,10 +67,7 @@ async fn append_page_item(
         .link(&menu_edge(new_id), menu_id, FieldMap::new())
         .await
     {
-        let _ = state
-            .store
-            .delete(&TypeName::from(MENU_ITEM_TYPE), new_id)
-            .await;
+        rollback_item(state, new_id).await;
         return Err(e.into());
     }
     touch_menu(state, menu).await?;

@@ -29,6 +29,23 @@
 //! removes it). Two calls at once each remove only fence rows older than their own, so the
 //! newer of their two fences survives.
 //!
+//! ## Which deletes go through it
+//!
+//! Every hard delete of a row whose id leaves the server (in an API answer, an MCP reply,
+//! a form, a cookie) or is kept as plain data in another row: posts and pages (the purge,
+//! and the rollback of a create that failed half way), media, terms, menus and their
+//! items, users (a session cookie names its user by id, so a reused id would let a deleted
+//! user's cookie in as whoever got the id), comments, widgets, redirects and API tokens.
+//! A rollback is fenced too: the row was visible, to a list or the change feed, for as long
+//! as it existed.
+//!
+//! The rows deleted the plain way are those nothing names by id: `Setting` and
+//! `MenuLocation` rows (found by their unique key, and no answer carries their id), fence
+//! rows themselves, and the stored-theme rows. A `ThemeDraft` is deleted only in the same
+//! transaction that creates a `ThemeChange` audit row (a discard) or a `ThemeRevision` and
+//! its audit rows (a publish); audit rows are never deleted, so a row with a higher id
+//! always outlives the draft, and the counter can never come back down to its id.
+//!
 //! Upstream, rhypedb#115 and #116 propose ids that are never reused; once the store
 //! guarantees that, the fence is redundant but still correct.
 
@@ -42,16 +59,52 @@ use crate::value::{FieldMap, ObjectId, TypeName, Value};
 /// Delete the object `id` of `type_`, as [`RhypeStore::delete`] does (its `@on_delete`
 /// policies apply), and make sure the store never gives `id`, or the id of anything the
 /// delete cascades to, to a new object.
+///
+/// A delete the store refuses (`NotFound`, an `@on_delete(deny)` link still in place)
+/// answers the store's error unchanged, and leaves an extra fence row (module docs).
 pub async fn delete_retiring_id(
     store: &dyn RhypeStore,
     type_: &TypeName,
     id: ObjectId,
 ) -> Result<()> {
-    let fence_type = TypeName::from(ID_FENCE_TYPE);
-    let mut fields: FieldMap = HashMap::new();
-    fields.insert("retired".to_owned(), Value::U64(id.0));
-    let fence = store.create(&fence_type, fields).await?;
+    let fence = raise(store, id).await?;
     store.delete(type_, id).await?;
+    settle(store, fence).await
+}
+
+/// Delete each of `ids` of `type_` behind one fence, so that none of them, nor anything
+/// their deletes cascade to, is ever given to a new object. An id that is already gone is
+/// skipped, so the list may name objects an earlier delete in it cascaded to (a menu item
+/// and its children). Stops at the first other error, as [`delete_retiring_id`] does.
+pub async fn delete_all_retiring_ids(
+    store: &dyn RhypeStore,
+    type_: &TypeName,
+    ids: &[ObjectId],
+) -> Result<()> {
+    let Some(highest) = ids.iter().copied().max_by_key(|id| id.0) else {
+        return Ok(());
+    };
+    let fence = raise(store, highest).await?;
+    for id in ids {
+        match store.delete(type_, *id).await {
+            Ok(()) | Err(CoreError::NotFound { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    settle(store, fence).await
+}
+
+/// Create a fence row. Its id comes from the store's one counter, so it is above every id
+/// that exists now. `retired` is recorded on it for whoever reads the store by hand.
+async fn raise(store: &dyn RhypeStore, retired: ObjectId) -> Result<ObjectId> {
+    let mut fields: FieldMap = HashMap::new();
+    fields.insert("retired".to_owned(), Value::U64(retired.0));
+    store.create(&TypeName::from(ID_FENCE_TYPE), fields).await
+}
+
+/// Remove the fence rows older than `fence`, which stands above all of them.
+async fn settle(store: &dyn RhypeStore, fence: ObjectId) -> Result<()> {
+    let fence_type = TypeName::from(ID_FENCE_TYPE);
     for old in store.scan(&fence_type).await? {
         if old.id.0 >= fence.0 {
             continue;

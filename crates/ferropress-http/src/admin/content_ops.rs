@@ -18,6 +18,7 @@
 //!     [`AppState::redirect_lock`], which the caller holds from that check until its
 //!     redirect bookkeeping is done (see `admin::redirects::service`).
 
+use ferropress_core::id_fence::{delete_all_retiring_ids, delete_retiring_id};
 use ferropress_core::query::{Compare, FilterSpec};
 use ferropress_core::redirects::{
     Destination, MANUAL_FIELD, RedirectOrigin, StoredPaths, normalize_path, path_from_decoded,
@@ -254,10 +255,7 @@ pub(super) async fn record_move(
         if repointed.from == new_escaped {
             // `new→old` would become `new→new`; new is live, so just retire it. (It is an
             // automatic row: a manual one from `new` was refused before the write.)
-            state
-                .store
-                .delete(&TypeName::from(REDIRECT_TYPE), id)
-                .await?;
+            delete_retiring_id(state.store.as_ref(), &TypeName::from(REDIRECT_TYPE), id).await?;
         } else {
             // Both paths and their form, so a row written before the escaped form is
             // rewritten whole rather than left half in each.
@@ -351,17 +349,21 @@ async fn redirects_from(state: &AppState, from_abs: &str) -> Result<Vec<Object>,
 }
 
 /// Delete every AUTOMATIC `Redirect` whose `from_path` == `from_abs`. A manual one is never
-/// deleted by a content write.
+/// deleted by a content write. Their ids are retired, never reused
+/// (`ferropress_core::id_fence`): the admin's Redirects list and MCP show them.
 async fn retire_auto_redirects_from(state: &AppState, from_abs: &str) -> Result<(), AdminError> {
-    for o in redirects_from(state, from_abs).await? {
-        if RedirectOrigin::of_row(&o).is_manual() {
-            continue;
-        }
-        state
-            .store
-            .delete(&TypeName::from(REDIRECT_TYPE), o.id)
-            .await?;
-    }
+    let automatic: Vec<ObjectId> = redirects_from(state, from_abs)
+        .await?
+        .iter()
+        .filter(|o| !RedirectOrigin::of_row(o).is_manual())
+        .map(|o| o.id)
+        .collect();
+    delete_all_retiring_ids(
+        state.store.as_ref(),
+        &TypeName::from(REDIRECT_TYPE),
+        &automatic,
+    )
+    .await?;
     Ok(())
 }
 
