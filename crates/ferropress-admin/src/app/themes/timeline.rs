@@ -11,6 +11,7 @@ pub(crate) fn source_tag(source: &str) -> (&'static str, &'static str) {
         "deploy" => ("Deploy", "tag src--deploy"),
         "revert" => ("Revert", "tag src--revert"),
         "fork" => ("Fork", "tag src--fork"),
+        "import" => ("Import", "tag src--import"),
         _ => ("Admin", "tag src--admin"),
     }
 }
@@ -274,6 +275,7 @@ mod tests {
         assert_eq!(source_tag("admin"), ("Admin", "tag src--admin"));
         assert_eq!(source_tag("mcp").0, "MCP");
         assert_eq!(source_tag("deploy").1, "tag src--deploy");
+        assert_eq!(source_tag("import"), ("Import", "tag src--import"));
         let mut r = rev(5, "revert");
         r.reverted_to = Some(2);
         r.revert_mode = Some("edits_only".into());

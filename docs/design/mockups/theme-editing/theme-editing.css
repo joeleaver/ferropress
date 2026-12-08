@@ -188,6 +188,7 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .src--revert { --tag: var(--minium); }
 .src--fork { --tag: var(--ochre); }
 .src--import { --tag: var(--steel-tag); }
+.src--import { --tag: var(--steel-tag); }
 .tag small { font-weight: 400; color: var(--steel); }
 
 /* ── BANNERS ───────────────────────────────────────────────────────── */
