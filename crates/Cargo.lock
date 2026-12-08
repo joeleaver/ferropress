@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ammonia",
  "async-trait",
@@ -352,12 +352,13 @@ dependencies = [
  "similar",
  "thiserror 2.0.18",
  "time",
+ "tracing",
  "uuid",
 ]
 
 [[package]]
 name = "ferropress-editor-bridge"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ferropress-core",
  "rinch-editor-core",
@@ -376,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-render-form"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ferropress-core",
  "serde",
