@@ -8,6 +8,7 @@ use ferropress_serve::themes::gate::is_binary_asset;
 use ferropress_serve::themes::stored::{At, FileAt, Side, Tree};
 
 use super::super::wire::{FileContent, FileEntry, FileList};
+use super::builtin::{builtin_file, builtin_tree};
 use super::{Refuse, StateRef, editor, side_alone, stored};
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
@@ -15,7 +16,8 @@ use crate::admin::{AdminError, AuthedUser};
 /// The files of theme `theme_id` as of `from` (default `live`; `list_theme_files`), in path
 /// order, each with its size, hash, kind and status against the file base that tree sits
 /// on. Files the tree deleted from its base are listed too, as `deleted`, with the base's
-/// size and hash; a draft's unresolved paths are `conflict`.
+/// size and hash; a draft's unresolved paths are `conflict`. The built-in theme, which is
+/// never stored, lists the files a fork of it copies, each `unchanged` ([`builtin_tree`]).
 pub async fn list_files(
     state: &AppState,
     who: &AuthedUser,
@@ -28,6 +30,13 @@ pub async fn list_files(
         None => StateRef::Live,
     };
     let stored = stored(state);
+    if let Some(files) = builtin_tree(&stored, theme_id, from).await? {
+        // The built-in has no base: its files are as this Ferropress ships them.
+        let tree = Tree::of_files(&files);
+        return Ok(FileList {
+            files: entries(&tree, &tree, &[]),
+        });
+    }
     let side = side_alone(&stored, theme_id, from).await?;
     let tree = stored.tree_of(theme_id, side).await.refused()?;
     let (base, conflicts) = match side {
@@ -102,6 +111,7 @@ fn kind_of(path: &str) -> &'static str {
 
 /// One file of theme `theme_id` as of `from` (default `live`; `read_theme_file`): a text
 /// file as is (`utf8`), an image or a font, or any bytes that are not UTF-8, as `base64`.
+/// The built-in's files read as a fork of it would copy them ([`builtin_tree`]).
 pub async fn read_file(
     state: &AppState,
     who: &AuthedUser,
@@ -115,6 +125,9 @@ pub async fn read_file(
         None => StateRef::Live,
     };
     let stored = stored(state);
+    if let Some(files) = builtin_tree(&stored, theme_id, from).await? {
+        return Ok(content_of(builtin_file(&files, path)?));
+    }
     let side = side_alone(&stored, theme_id, from).await?;
     let file = stored.read_file_on(theme_id, side, path).await.refused()?;
     Ok(content_of(file))
