@@ -178,23 +178,30 @@ async fn delete_refuses_each_theme_it_must_not_hide_saying_why() {
     }
 }
 
-/// A theme may take the id of a fixed path beside `{id}` (`import`, `deleted`): its
-/// delete still reaches it, rather than the fixed path answering 405.
+/// A theme may take the id of any fixed path beside `{id}` (`import`, `deleted`, and whatever
+/// `api_routes` adds later, read from its source): its delete still reaches it, rather than
+/// the fixed path answering 405, and its routes below the id still reach it too.
 #[tokio::test]
 async fn a_theme_named_like_a_fixed_path_is_deleted_too() {
+    let names = crate::mcp::parity::tests::fixed_theme_siblings();
+    assert!(names.len() >= 2, "{names:?}");
     let dir = tempfile::tempdir().unwrap();
     let site = Site::boot(dir.path()).await;
-    for id in ["import", "deleted"] {
+    for id in &names {
         fork(&site, DEFAULT_THEME, id).await;
+        let (status, body) = site
+            .call("GET", &format!("/admin/api/themes/{id}/lineage"), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{id}: {body}");
         let (status, body) = site
             .call("DELETE", &format!("/admin/api/themes/{id}"), None)
             .await;
         assert_eq!((status, &body), (StatusCode::OK, &json!({})), "{id}");
     }
-    assert_eq!(ids(&deleted(&site).await, "id").len(), 2);
+    assert_eq!(ids(&deleted(&site).await, "id").len(), names.len());
     let listed = listed(&site).await;
-    for id in ["import", "deleted"] {
-        assert!(!listed.contains(&id.to_owned()), "{id}");
+    for id in &names {
+        assert!(!listed.contains(id), "{id}");
     }
 }
 
