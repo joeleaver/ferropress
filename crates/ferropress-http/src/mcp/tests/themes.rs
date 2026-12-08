@@ -49,6 +49,9 @@ fn every_tool() -> Vec<(&'static str, Value)> {
             json!({"theme": t, "new_id": "minimal-copy", "name": "Minimal copy"}),
         ),
         ("get_theme_lineage", json!({"theme": t})),
+        ("delete_theme", json!({"theme": t})),
+        ("restore_theme", json!({"theme": t})),
+        ("list_deleted_themes", json!({})),
         (
             "import_theme",
             json!({"zip_base64": STANDARD.encode(theme_zip("harbor", None))}),

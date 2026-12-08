@@ -1,19 +1,23 @@
 //! Loading what an instance serves for one theme with a stored lineage (theme-editing design,
 //! section 2.5): the live revision and its parent as the fallback; if the live revision does
-//! not load, the newest earlier revision that does; failing that, the theme's own folder.
+//! not load, the newest earlier revision that does; failing that, a file theme's own folder
+//! (a store-owned theme has none of its own, so it is then not served).
 
 use ferropress_core::error::CoreError;
 
 use super::{FallbackSources, ServedTheme};
 use crate::themes::files::ThemeFiles;
 use crate::themes::load::load_theme_detailed;
-use crate::themes::stored::{Revision, StoredThemeError, StoredThemes, ThemeState, TreeReadError};
+use crate::themes::stored::{
+    Origin, Revision, StoredThemeError, StoredThemes, ThemeState, TreeReadError,
+};
 use crate::themes::{ThemeRegistry, ThemeSources};
 
 /// What loading a theme's stored lineage produced.
 pub(super) struct Loaded {
-    /// What to serve: `None` for a deleted theme, and for a live revision only missing its
-    /// bytes when the caller will try again (it keeps serving what it serves).
+    /// What to serve: [`ServedTheme::deleted`] for a deleted store-owned theme; `None` for
+    /// any other deleted theme, and for a live revision only missing its bytes when the
+    /// caller will try again (it keeps serving what it serves).
     pub(super) theme: Option<ServedTheme>,
 }
 
@@ -46,8 +50,11 @@ pub(super) async fn load_lineage(
     give_up: bool,
 ) -> Result<Loaded, CoreError> {
     let theme_id = state.theme_id.as_str();
+    let store_owned = state.origin == Origin::Store;
     if state.deleted_at.is_some() {
-        return Ok(Loaded { theme: None });
+        return Ok(Loaded {
+            theme: store_owned.then(|| ServedTheme::deleted(state.live)),
+        });
     }
     let live_error = match load_revision(stored, folder, theme_id, state.live).await? {
         Ok((revision, sources)) => {
@@ -59,6 +66,8 @@ pub(super) async fn load_lineage(
                     sources: Some(sources),
                     fallback,
                     load_error: None,
+                    hides_folder: store_owned,
+                    deleted: false,
                 }),
             });
         }
@@ -80,6 +89,8 @@ pub(super) async fn load_lineage(
                         sources: Some(sources),
                         fallback: None,
                         load_error,
+                        hides_folder: store_owned,
+                        deleted: false,
                     }),
                 });
             }
@@ -88,7 +99,11 @@ pub(super) async fn load_lineage(
             }
         }
     }
-    tracing::error!(theme = %theme_id, live = state.live, "no stored revision of the theme loads; serving its folder");
+    if store_owned {
+        tracing::error!(theme = %theme_id, live = state.live, "no stored revision of the store-owned theme loads; it is not served");
+    } else {
+        tracing::error!(theme = %theme_id, live = state.live, "no stored revision of the theme loads; serving its folder");
+    }
     Ok(Loaded {
         theme: Some(ServedTheme {
             live: state.live,
@@ -96,6 +111,8 @@ pub(super) async fn load_lineage(
             sources: None,
             fallback: None,
             load_error,
+            hides_folder: store_owned,
+            deleted: false,
         }),
     })
 }

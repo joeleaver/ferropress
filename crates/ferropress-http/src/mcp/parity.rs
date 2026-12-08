@@ -305,6 +305,17 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/themes/{id}/lineage",
         Tools(&["get_theme_lineage"]),
     ),
+    e("DELETE", "/admin/api/themes/{id}", Tools(&["delete_theme"])),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/restore",
+        Tools(&["restore_theme"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/deleted",
+        Tools(&["list_deleted_themes"]),
+    ),
     e(
         "GET",
         "/admin/theme-preview/{id}",

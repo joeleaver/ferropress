@@ -29,6 +29,8 @@ mod terms;
 mod themes;
 /// Images and fonts over MCP: base64 both ways, refusals, export.
 mod themes_assets;
+/// Deleting and restoring a store-owned theme over MCP.
+mod themes_delete;
 /// Forks, lineage and cross-theme diffs over MCP.
 mod themes_lineage;
 /// The admin's rules over MCP: the built-in's files read-only, conflict markers refused.

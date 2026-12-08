@@ -104,6 +104,7 @@ fn lineage_dto(lineage: Lineage) -> LineageDto {
                 deleted: d.deleted,
                 forked_from_theme: d.forked_from_theme,
                 depth: d.depth,
+                store_owned: d.store_owned,
             })
             .collect(),
     }

@@ -106,4 +106,8 @@ pub struct Descendant {
     /// 1 for a direct fork, 2 for a fork of a fork, and so on.
     #[serde(default)]
     pub depth: u32,
+    /// It lives only in the site's store (no folder on disk), so nothing can bring
+    /// it back but a restore.
+    #[serde(default)]
+    pub store_owned: bool,
 }

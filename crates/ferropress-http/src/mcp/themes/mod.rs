@@ -5,10 +5,12 @@
 //! (Administrators), reads included, checked by the service from the user's current role.
 //!
 //! The tools split into reading and drafting (here), gating, history and export
-//! ([`history`]), and forks and lineage ([`lineage`]).
+//! ([`history`]), forks and lineage ([`lineage`]), zip import ([`archive`]), and deleting and
+//! restoring a theme ([`delete`]).
 
 mod archive;
 mod args;
+mod delete;
 mod history;
 mod lineage;
 

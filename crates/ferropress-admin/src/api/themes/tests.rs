@@ -460,3 +460,43 @@ fn a_conflict_reads_how_it_was_resolved_and_its_proposed_merge() {
     );
     assert_eq!((b.resolved.as_ref(), b.merged.as_ref()), (None, None));
 }
+
+#[test]
+fn delete_and_restore_reach_their_routes() {
+    assert_eq!(
+        theme_path("big and bold"),
+        "/admin/api/themes/big%20and%20bold"
+    );
+    assert_eq!(restore_path("dark"), "/admin/api/themes/dark/restore");
+    assert_eq!(DELETED_THEMES_PATH, "/admin/api/themes/deleted");
+}
+
+#[test]
+fn the_deleted_themes_and_a_store_owned_fork_read_as_the_server_writes_them() {
+    let list: DeletedThemeList = serde_json::from_value(serde_json::json!({
+        "themes": [{
+            "id": "dark",
+            "name": "Big and Bold Dark",
+            "deleted_at": 1_700_000_000_000_i64,
+            "deleted_by": "jane",
+            "via_token": {"id": 3, "hint": "fp_ab", "name": "laptop"},
+            "live_revision": 4,
+            "head": 5,
+            "forked_from": "letterpress"
+        }]
+    }))
+    .unwrap();
+    let dark = &list.themes[0];
+    assert_eq!(dark.deleted_by.as_deref(), Some("jane"));
+    assert_eq!(
+        dark.via_token.as_ref().and_then(|t| t.name.as_deref()),
+        Some("laptop")
+    );
+    assert_eq!((dark.live_revision, dark.head), (4, 5));
+    assert_eq!(dark.forked_from.as_deref(), Some("letterpress"));
+    let lineage: Lineage = serde_json::from_value(serde_json::json!({
+        "descendants": [{"theme": "night", "depth": 1, "store_owned": true}]
+    }))
+    .unwrap();
+    assert!(lineage.descendants[0].store_owned);
+}

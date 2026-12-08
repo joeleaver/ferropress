@@ -49,6 +49,24 @@ fn forked_from_line(d: &Descendant, all: &[Descendant]) -> String {
     format!("forked from {parent} r{}", d.forked_from_revision)
 }
 
+/// Where a descendant lives, for its tag: a fork kept only in the site's store
+/// (nothing on disk brings it back if it is deleted), or one with a folder.
+fn fork_home(d: &Descendant) -> (&'static str, &'static str, &'static str) {
+    if d.store_owned {
+        (
+            "Store-owned",
+            "tag tag--store",
+            "Kept only in this site\u{2019}s store: no folder on disk",
+        )
+    } else {
+        (
+            "Has files",
+            "tag tag--file",
+            "It has a theme folder on disk",
+        )
+    }
+}
+
 /// The panel, once the lineage has loaded and has something to draw.
 #[component]
 pub(super) fn lineage_panel(state: HistoryState) -> NodeHandle {
@@ -198,6 +216,7 @@ fn fork_row(state: HistoryState, d: Descendant, from: String) -> NodeHandle {
             }
         }
     });
+    let (home, home_class, home_title) = fork_home(&d);
     let class = if d.deleted {
         "lineage__fork lineage__node--gone"
     } else {
@@ -207,6 +226,7 @@ fn fork_row(state: HistoryState, d: Descendant, from: String) -> NodeHandle {
         li { style: format!("--depth:{depth}"),
             class: class,
             span { class: "lineage__name", {theme_name(__scope, state, d.theme.clone(), name.clone(), !d.deleted)} }
+            span { class: home_class, title: home_title, {home} }
             {deleted}
             span { class: "small muted", {from} }
             {compare}
@@ -237,6 +257,15 @@ mod tests {
         // A parent the list doesn't hold is named by its id.
         let orphan = fork("x", "gone", 1, 3);
         assert_eq!(forked_from_line(&orphan, &all), "forked from gone r1");
+    }
+
+    #[test]
+    fn a_fork_says_whether_it_lives_only_in_the_store() {
+        let mut d = fork("night", "dark", 2, 1);
+        assert_eq!(fork_home(&d).0, "Has files");
+        d.store_owned = true;
+        assert_eq!(fork_home(&d).0, "Store-owned");
+        assert!(fork_home(&d).2.contains("no folder"));
     }
 
     #[test]

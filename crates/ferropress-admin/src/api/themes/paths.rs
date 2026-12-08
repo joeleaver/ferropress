@@ -196,6 +196,19 @@ pub fn lineage_path(theme: &str) -> String {
     format!("{}/lineage", theme_base(theme))
 }
 
+/// `DELETE /admin/api/themes/{id}`.
+pub fn theme_path(theme: &str) -> String {
+    theme_base(theme)
+}
+
+/// `POST …/restore`.
+pub fn restore_path(theme: &str) -> String {
+    format!("{}/restore", theme_base(theme))
+}
+
+/// `GET /admin/api/themes/deleted`.
+pub const DELETED_THEMES_PATH: &str = "/admin/api/themes/deleted";
+
 /// `POST …/revert`.
 pub fn revert_path(theme: &str) -> String {
     format!("{}/revert", theme_base(theme))
