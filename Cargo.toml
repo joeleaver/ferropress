@@ -217,6 +217,12 @@ similar = "3"
 # SHA-1, and each literal hunk is zlib-deflated (flate2 is already in the graph).
 sha1 = "0.10"
 flate2 = "1"
+# Theme zip import and export (`themes::archive`, `themes::stored::{import, export_zip}`).
+# zip-rs (zip2) is the maintained,
+# widely used reader/writer; only stored and deflate entries are needed, so its default
+# codecs (bzip2, lzma, zstd, AES…) stay off and deflate goes through the flate2 already in
+# the graph.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie

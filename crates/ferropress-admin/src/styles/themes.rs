@@ -11,8 +11,8 @@
 //! file marks, the editor, diffs, file lists, dialogs, and what the port adds.
 //!
 //! This part: the tokens (both schemes), the masthead, buttons, headings and
-//! panels, stamps and tags, banners, the theme list, the revision plate and the
-//! history timeline.
+//! panels, stamps and tags, banners, the import slip and the export's zip choice,
+//! the theme list, the revision plate and the history timeline.
 
 pub(super) const THEMES_CSS: &str = r#"
 .te{--paper:#EEEFEA;--paper-sink:#E5E6E0;--paper-raise:#F5F6F1;--ink:#17191C;--ink-2:#383B40;--steel:#6B6F76;--steel-2:#9CA0A6;--rule:#D3D4CD;--rule-strong:#C6C7C0;--rule-ink:#2C2F34;--minium:#C23A18;--minium-hi:#D6431E;--minium-deep:#9A2E11;--minium-wash:#F3E7E2;--ochre:#8A6412;--ochre-wash:#F3ECD9;--green:#2E6A4E;--green-wash:#E2EDE6;--steel-tag:#566069;--blue:#2F5E8C;--blue-wash:#E3EAF1;--chrome:#17191C;--chrome-2:#111316;--chrome-text:#E7E8E2;--chrome-dim:#A9ADB2;--on-accent:#FCF6F2;--code-bg:#F8F8F4;--code-gutter:#EFEFEA;--code-ln:#A3A69E;--code-line:#ECEDE6;--code-sel:#DCE3EA;--syn-tag:#9A2E11;--syn-attr:#8A6412;--syn-str:#2E6A4E;--syn-jinja:#2F5E8C;--syn-kw:#6D3F8C;--syn-prop:#2F5E8C;--syn-num:#9A2E11;--syn-comment:#8C9088;--syn-punct:#6B6F76;--diff-add:#E2EDE6;--diff-add-ink:#1F5039;--diff-del:#F3E2DC;--diff-del-ink:#8A2A10;--radius:3px;--shadow:0 1px 0 var(--rule), 0 12px 32px -20px rgba(23,25,28,.4);--scrim:rgba(23,25,28,.45);--ff-display:"Zilla Slab", "Roboto Slab", Rockwell, Georgia, serif;--ff-ui:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;--ff-mono:"IBM Plex Mono", ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", monospace;color-scheme:light}
@@ -80,6 +80,24 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .banner--warn{border-left-color:var(--ochre);background:var(--ochre-wash)}
 .te .banner--ok{border-left-color:var(--green);background:var(--green-wash)}
 .te .banner--info{border-left-color:var(--blue);background:var(--blue-wash)}
+.te .slip{border:1px solid var(--rule-strong);border-left:4px solid var(--steel);border-radius:var(--radius);background:var(--paper-raise);margin-bottom:1.25rem;overflow:hidden}
+.te .slip--ok{border-left-color:var(--green)}
+.te .slip--refused{border-left-color:var(--minium)}
+.te .slip__file{display:flex;align-items:baseline;gap:.75rem;padding:.55rem 1rem;border-bottom:1px dashed var(--rule-strong);font-size:.84rem}
+.te .slip__name{font-family:var(--ff-mono);font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.te .slip__status{margin:0;padding:.75rem 1rem;font-size:.9rem;color:var(--ink-2)}
+.te .slip__body{padding:.75rem 1rem}
+.te .slip__body > strong{color:var(--ink);font-family:var(--ff-display);font-size:1.05rem;font-weight:600}
+.te .slip__body > p{margin:.2rem 0 0;font-size:.88rem;color:var(--steel)}
+.te .slip__ledger{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1rem;margin:.8rem 0 0;font-size:.86rem}
+.te .slip__ledger dt{color:var(--steel)}
+.te .slip__ledger dd{margin:0;color:var(--ink-2)}
+.te .slip__acts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.9rem}
+.te .slip .problems{max-height:none}
+.te .slip .problem__where{text-decoration:none}
+.te .zipchoice{display:grid;gap:1rem;margin:.2rem 0 0}
+.te .zipchoice__row{display:grid;gap:.35rem;justify-items:start}
+.te .zipchoice__row .small{margin:0}
 .te .themes{border-top:0}
 .te .trow{display:grid;grid-template-columns:minmax(12rem, 1.3fr) minmax(11rem, 1fr) minmax(12rem, 1.1fr) 16rem;gap:.4rem 1.5rem;align-items:start;padding:1.05rem .25rem;border-bottom:1px solid var(--rule)}
 .te .trow__name{font-family:var(--ff-display);font-weight:500;font-size:1.2rem;color:var(--ink);line-height:1.2;display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}

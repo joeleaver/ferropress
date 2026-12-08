@@ -37,6 +37,9 @@
 //! - [`StoredThemes::conflict_sides`]: each conflicted file's base, ours and theirs, with
 //!   their bytes, from the draft's open conflicts and the waiting deploy's
 //!   ([`conflict_sides`]).
+//! - [`StoredThemes::import`]: a zip archive of a theme folder as a new store-owned theme,
+//!   validated, whose revision 1 has source `import` ([`import`]); and
+//!   [`StoredThemes::export_zip`]: the export's files form as a zip ([`export_zip`]).
 //! - [`StoredThemes::export`]: a tree's changes against its file base, as a git-style
 //!   patch and as files, which [`ThemeExport::write_into`] writes into a theme folder whose
 //!   tree hash ([`folder_hash`]) is the export's base ([`export`], [`export_folder`]).
@@ -68,6 +71,8 @@ mod draft_rebase;
 mod error;
 mod export;
 mod export_folder;
+mod export_zip;
+mod import;
 mod limits;
 mod line_merge;
 mod merge;
@@ -82,6 +87,7 @@ mod revisions;
 mod serving;
 mod signature;
 mod status;
+mod store_owned;
 mod tree;
 
 #[cfg(test)]
@@ -101,6 +107,8 @@ pub use self::draft_rebase::{DraftRebased, RebaseTarget};
 pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
+pub use self::export_zip::{ZipExport, ZipScope};
+pub use self::import::Imported;
 pub use self::limits::MAX_FILES_PER_WRITE;
 pub use self::line_merge::{LineMerge, OURS_LABEL, THEIRS_LABEL, merge_lines};
 pub use self::merge::{ConflictSource, FileConflict, Merge, older_versions, three_way};
@@ -116,6 +124,7 @@ pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
 pub use self::status::{LineageStatus, LocalFiles, LocalThemes, LocalThemesHandle, ThemeStatus};
+pub use self::store_owned::check_new_theme_id;
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store.

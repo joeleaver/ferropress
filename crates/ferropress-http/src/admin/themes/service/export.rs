@@ -32,7 +32,7 @@ pub async fn export(
 }
 
 /// The tree an export reads for `state`.
-fn export_state(state: StateRef) -> Result<At, AdminError> {
+pub(super) fn export_state(state: StateRef) -> Result<At, AdminError> {
     match state {
         StateRef::Live => Ok(At::Live),
         StateRef::Draft => Ok(At::Draft),

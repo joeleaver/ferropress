@@ -545,9 +545,31 @@ MCP, which validate every change.
   the files the theme loader reads count (`theme.toml`, the templates and `assets/`), so a
   README or `.git` beside them does not change it.
 
+The admin's **Export** screen downloads the same patch, or a zip: of the changed files (the
+deleted ones listed in the archive's comment), or of the whole theme. MCP's
+`export_theme_changes` gives either with `format: "zip"`. A store-owned theme (an imported one,
+say) has no files, so its Export screen offers all of it, for a new theme folder in your repo.
+
 Once the exported files are committed and deployed, the deploy's rebase finds them equal to the
 live edits, and the theme is plain files again (`customized: no`). Exporting is never required:
 a theme can stay customized, at the price of the conflicts a later deploy may raise.
+
+## Importing a theme from a zip
+
+An Administrator can add a theme without touching the server's files: **Import a theme from a
+zip** on the admin's theme list (or MCP's `import_theme`) takes a zip of a theme folder and
+makes a new theme that lives in the site's store. Zip the folder itself or its contents:
+`theme.toml` must be at the top of the archive or inside one top-level folder. Only
+`theme.toml`, the templates and `assets/` are taken; anything else in the archive (a README,
+`.git`, `__MACOSX`) is left out and listed. The theme's id is the `id` in its `theme.toml`, and
+it must not be one the site already has.
+
+The archive goes through the same validation gate as a publish before anything is stored, and
+the limits above apply (1 MiB per text file, 16 MiB per image or font, 64 MiB and 4096 files of
+assets). An archive that tries to write outside its folder, holds links or encrypted entries,
+names a file twice, or has two names that differ only in case is refused, with each problem at
+its path. The new theme is not active: choose it under Appearance (or set `appearance.theme`).
+A whole-theme zip from another site's Export screen imports as the very same files.
 
 ## Checking a theme against the contract
 

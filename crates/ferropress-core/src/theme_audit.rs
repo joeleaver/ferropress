@@ -53,12 +53,14 @@ pub enum ThemeAction {
     Revert,
     /// A theme forked from this one (recorded on the new theme).
     Fork,
+    /// A theme imported from a zip archive (recorded on the new theme).
+    Import,
     /// A store-owned theme deleted (hidden, history kept).
     DeleteTheme,
 }
 
 impl ThemeAction {
-    const ALL: [ThemeAction; 10] = [
+    const ALL: [ThemeAction; 11] = [
         ThemeAction::Write,
         ThemeAction::Delete,
         ThemeAction::Reset,
@@ -68,6 +70,7 @@ impl ThemeAction {
         ThemeAction::Publish,
         ThemeAction::Revert,
         ThemeAction::Fork,
+        ThemeAction::Import,
         ThemeAction::DeleteTheme,
     ];
 
@@ -82,6 +85,7 @@ impl ThemeAction {
             ThemeAction::Publish => "publish",
             ThemeAction::Revert => "revert",
             ThemeAction::Fork => "fork",
+            ThemeAction::Import => "import",
             ThemeAction::DeleteTheme => "delete_theme",
         }
     }
