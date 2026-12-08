@@ -1,8 +1,12 @@
-//! `preview_theme` over MCP: the preview token each call mints for its asset URLs, and the
-//! loaded tree those calls share.
+//! `preview_theme` over MCP: the preview token each call mints for its asset URLs, the loaded
+//! tree those calls share, and the credential the token lives no longer than.
+
+use ferropress_auth::api_token;
+use ferropress_core::api_tokens;
 
 use super::*;
 use crate::admin::tests::themes_api::{Site, THEME};
+use crate::admin::tests::{login_cookie, send};
 
 /// The first preview asset URL in a `preview_theme` answer's page.
 fn asset_url(page: &Value) -> String {
@@ -56,4 +60,48 @@ async fn calls_with_new_tokens_share_one_loaded_tree_and_keep_their_own_asset_ur
         let (status, _) = public_get(&site.state, url).await;
         assert_eq!(status, StatusCode::OK, "{url}");
     }
+}
+
+/// A preview token minted over MCP lives as long as the API token that minted it: the
+/// user's browser session logging out leaves it working, and revoking the API token ends it
+/// at once. (When it was checked against the session, revoking the API token left the
+/// preview readable for up to 15 minutes.)
+#[tokio::test]
+async fn an_mcp_preview_dies_with_its_api_token_not_with_a_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let admin = token_for(&site.store, "ada", "administrator").await;
+    let page = ok(
+        &site.state,
+        &admin,
+        "preview_theme",
+        json!({"theme": THEME, "path": "/", "from": "live"}),
+    )
+    .await;
+    let url = asset_url(&page);
+    assert_eq!(public_get(&site.state, &url).await.0, StatusCode::OK);
+
+    // The same user signs in to the admin and out again: their sessions end, the API
+    // token (and so its preview) does not.
+    let cookie = login_cookie(&site.state, "ada").await;
+    let (status, _) = send(&site.state, "POST", "/admin/api/logout", &cookie, None).await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(
+        public_get(&site.state, &url).await.0,
+        StatusCode::OK,
+        "{url}"
+    );
+
+    let (token, _) = api_tokens::find_by_digest(site.store.as_ref(), &api_token::digest(&admin))
+        .await
+        .unwrap()
+        .expect("the API token exists");
+    api_tokens::revoke(site.store.as_ref(), token.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        public_get(&site.state, &url).await.0,
+        StatusCode::NOT_FOUND,
+        "{url}"
+    );
 }

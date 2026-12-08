@@ -198,6 +198,18 @@ pub async fn find_by_digest(
     Ok(owner.first().map(|(user, _)| (row_of(obj), *user)))
 }
 
+/// Token `id`, with its owner. `None` when there is no such token (it was revoked), or the
+/// row has no owner (it can't authenticate anyone).
+pub async fn find(store: &dyn RhypeStore, id: ObjectId) -> Result<Option<(ApiTokenRow, ObjectId)>> {
+    let obj = match store.get(&token_type(), id).await {
+        Ok(obj) => obj,
+        Err(CoreError::NotFound { .. }) => return Ok(None),
+        Err(other) => return Err(other),
+    };
+    let owner = store.get_links(&user_edge(id)).await?;
+    Ok(owner.first().map(|(user, _)| (row_of(&obj), *user)))
+}
+
 /// Record that `token` authenticated a request at `now`, unless it already did within
 /// [`LAST_USED_GRANULARITY_MS`].
 pub async fn record_use(store: &dyn RhypeStore, token: &ApiTokenRow, now: i64) -> Result<()> {

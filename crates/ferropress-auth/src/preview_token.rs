@@ -4,14 +4,17 @@
 //! revisions, without the session cookie: the frame runs in an opaque origin, so the browser
 //! never sends it the cookie, and it must not have it. The token is the frame's whole
 //! credential, so it carries exactly what it grants: one user, one theme, the draft or one
-//! revision, for [`PREVIEW_TTL_MS`].
+//! revision, for [`PREVIEW_TTL_MS`], and the credential it was minted with
+//! ([`PreviewBinding`]).
 //!
 //! It is the session token's format (`base64url(payload) "." base64url(mac)`), signed under
 //! a key derived for this purpose alone ([`SigningKey::for_purpose`]), so a preview token is
 //! never a session cookie and a session cookie never a preview token. Verifying the MAC and
 //! the expiry is not the whole check: the server also reads the user on each request, and
-//! refuses the token when the user is gone, no longer holds `ManageThemes`, or has logged
-//! out since (the session generation signed into it moved), exactly as for a session.
+//! refuses the token when the user is gone or no longer holds `ManageThemes`, or when the
+//! credential that minted it no longer stands: for a session, the user has logged out since
+//! (the session generation signed into it moved), exactly as for a session; for an API
+//! token (MCP's `preview_theme`), that token was revoked.
 
 use serde::{Deserialize, Serialize};
 
@@ -32,14 +35,25 @@ pub enum PreviewTarget {
     Revision(u64),
 }
 
+/// The credential a preview token was minted with, which it lives no longer than.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewBinding {
+    /// Minted in the admin, with the session cookie: the user's session generation then, so
+    /// a logout or a password change revokes the preview with the session.
+    Session { session_gen: u64 },
+    /// Minted over MCP, with an API token: that token's row id, so revoking the token
+    /// revokes the preview.
+    ApiToken { id: u64 },
+}
+
 /// The signed payload of a preview token. `iat`/`exp` are epoch millis.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreviewClaims {
     /// The user the token was minted for.
     pub sub: u64,
-    /// That user's session generation when it was minted: a logout or a password change
-    /// revokes their preview tokens with their sessions.
-    pub session_gen: u64,
+    /// The credential it was minted with.
+    pub bound: PreviewBinding,
     /// The theme previewed.
     pub theme: String,
     /// The draft or a revision.
@@ -52,14 +66,14 @@ impl PreviewClaims {
     /// Claims issued at `issued_ms`, valid for [`PREVIEW_TTL_MS`].
     pub fn new(
         user_id: u64,
-        session_gen: u64,
+        bound: PreviewBinding,
         theme: impl Into<String>,
         target: PreviewTarget,
         issued_ms: i64,
     ) -> Self {
         Self {
             sub: user_id,
-            session_gen,
+            bound,
             theme: theme.into(),
             target,
             iat: issued_ms,
@@ -100,7 +114,13 @@ mod tests {
     }
 
     fn claims(target: PreviewTarget) -> PreviewClaims {
-        PreviewClaims::new(42, 7, "minimal", target, 1_000)
+        PreviewClaims::new(
+            42,
+            PreviewBinding::Session { session_gen: 7 },
+            "minimal",
+            target,
+            1_000,
+        )
     }
 
     #[test]
@@ -109,6 +129,14 @@ mod tests {
             let token = mint(&claims(target), &key());
             assert_eq!(verify(&token, &key(), 1_001), Ok(claims(target)));
         }
+        let by_token = PreviewClaims {
+            bound: PreviewBinding::ApiToken { id: 9 },
+            ..claims(PreviewTarget::Draft)
+        };
+        assert_eq!(
+            verify(&mint(&by_token, &key()), &key(), 1_001),
+            Ok(by_token)
+        );
     }
 
     #[test]
@@ -153,8 +181,8 @@ mod tests {
         );
     }
 
-    /// A preview token holds `sub`, `session_gen`, `iat` and `exp`, every field a session
-    /// token has, so only the purpose key keeps it from passing as a session cookie.
+    /// A preview token holds `sub`, `iat` and `exp`, fields a session token has, so the
+    /// purpose key is what keeps it from passing as a session cookie.
     #[test]
     fn preview_and_session_tokens_never_verify_as_each_other() {
         let preview = mint(&claims(PreviewTarget::Draft), &key());

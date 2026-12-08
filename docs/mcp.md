@@ -160,7 +160,8 @@ names. `read_theme_file` answers it with `encoding: "base64"`, and `diff_theme` 
 old and new size and hash. `validate_theme`
 runs the full gate, `preview_theme` renders one page of the site with the draft, live or a
 revision (`{status, html, problems}`, nothing published or cached; its asset URLs carry a
-15-minute preview token, so they load without a session), and `publish_theme` runs it again and makes the draft the live revision; a
+15-minute preview token, so they load without a session, and that ends early if the API token you
+called with is revoked), and `publish_theme` runs it again and makes the draft the live revision; a
 failing gate is refused as `invalid_input` with its `problems` (`{severity, check, path, line,
 page, message}`), and the live theme keeps serving. `list_theme_revisions`, `get_theme_revision`
 and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a revision number),
@@ -232,6 +233,7 @@ someone else (`reassign_to`).
 - `preview_post` / `preview_page` answer the preview's HTML, not a link: the admin's preview is a
   page behind the session cookie, and a link an agent could open would mean a credential in a URL.
   `preview_theme` answers HTML too; the token in its asset URLs grants only that preview's
-  stylesheets, scripts and images (and the page itself), for 15 minutes, to whoever holds it.
+  stylesheets, scripts and images (and the page itself), for 15 minutes or until the API token
+  that called it is revoked, to whoever holds it.
 - There is no standard yet for a site to advertise its MCP endpoint, so Ferropress doesn't guess
   at one; it is always `/mcp`.
