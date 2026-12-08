@@ -137,9 +137,14 @@ pub(super) fn term_editor_may_leave(tv: TermsViewCtx) -> bool {
 /// table reloaded, focus on the Name field for the next term, and the toast.
 async fn after_change(tv: TermsViewCtx) {
     start_new_term(tv);
+    let visit = tv.visit.get();
     let key = tv.active_taxonomy.get();
     load_term_list(tv, key).await;
-    focus_field(TERM_NAME_FIELD_ID);
+    // Only if the form is still the fresh one: a row picked (or the screen
+    // left) while the list reloaded keeps its own focus.
+    if tv.on_visit(visit) {
+        focus_field(TERM_NAME_FIELD_ID);
+    }
     tv.toast.set(true);
     TimeoutFuture::new(1600).await;
     tv.toast.set(false);

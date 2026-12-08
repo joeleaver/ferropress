@@ -54,7 +54,7 @@ pub struct TermDto {
     /// is never "posts affected by deleting this term").
     #[serde(default)]
     pub count: usize,
-    /// `meta._rev` (SF12) — a TermEditor form should snapshot this on load and echo
+    /// `meta._rev` (SF12) — the Terms screen's edit form snapshots this on load and echoes
     /// it back as [`update_term`]'s `expected_rev` on save.
     #[serde(default)]
     pub rev: i64,

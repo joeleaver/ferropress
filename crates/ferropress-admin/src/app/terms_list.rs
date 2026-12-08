@@ -20,7 +20,7 @@ use super::{
     term_form_panel,
 };
 
-/// What the Categories cabinet is showing.
+/// What the Terms screen is showing.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum TermsScreen {
     /// The taxonomy vocabulary is still being fetched.
@@ -75,9 +75,9 @@ impl TermsScreen {
                 "No taxonomies yet. This site has no categories, tags or other \
                  taxonomies to sort posts by.",
             ),
-            TermsScreen::Unresolved => {
-                Some("The taxonomy that was showing no longer exists. Pick another one above.")
-            }
+            TermsScreen::Unresolved => Some(
+                "The taxonomy that was showing no longer exists. Pick another one from the sidebar.",
+            ),
             TermsScreen::Taxonomy(_) => None,
         }
     }
@@ -121,7 +121,7 @@ fn pick_active(taxonomies: &[api::TaxonomyDto], keep: String) -> String {
     }
 }
 
-/// Switch to the Categories cabinet (Q2): make sure the shared taxonomy
+/// Switch to the Terms screen (Q2): make sure the shared taxonomy
 /// vocabulary is loaded (the SAME `terms.taxonomies`/`vocab_load` cache the
 /// post editor's assignment panels read), pick the active taxonomy, and load
 /// that taxonomy's WHOLE term list WITH counts. Unlike the post editor's cheap
@@ -129,6 +129,9 @@ fn pick_active(taxonomies: &[api::TaxonomyDto], keep: String) -> String {
 /// column (SF9). Also the Retry after a failed vocabulary load.
 pub(super) fn open_terms_view(tv: TermsViewCtx) {
     tv.notice.set(String::new());
+    // Drop the last taxonomy's terms with its load state: while the new list
+    // loads, neither the table nor the form's Parent choices may offer them.
+    tv.list.set(Vec::new());
     tv.list_state.set(Load::Loading);
     if tv.terms.vocab_load.get() == VocabLoad::Ready {
         // Resolve the active taxonomy before the view shows, so it never
