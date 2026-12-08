@@ -10,7 +10,8 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::route::ThemeRoute;
 use super::shared::{Ctx, plate};
-use crate::api::themes::{self as api, ForkTheme};
+use super::timeline;
+use crate::api::themes::{self as api, ForkTheme, Issue};
 
 /// What is forked.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +37,8 @@ pub(super) struct ForkDialog {
     error: String,
     /// The request field the refusal names (`"name"`, `"new_id"`), or empty.
     field: String,
+    /// The gate's problems, when it refused the forked files.
+    problems: Vec<Issue>,
     busy: bool,
 }
 
@@ -107,6 +110,7 @@ impl ForkState {
             from,
             error: String::new(),
             field: String::new(),
+            problems: Vec::new(),
             busy: false,
         }));
     }
@@ -175,12 +179,14 @@ impl ForkState {
                 }
                 Err(e) => {
                     let field = e.field.clone().unwrap_or_default();
+                    let problems = e.problems.clone();
                     let message = self.ctx.failed(&e);
                     self.edit(|d| {
                         d.busy = false;
                         if let Some(message) = message {
                             d.error = message;
                             d.field = field;
+                            d.problems = problems;
                         }
                     });
                 }
@@ -193,6 +199,28 @@ impl ForkDialog {
     fn clear_error(&mut self) {
         self.error.clear();
         self.field.clear();
+        self.problems.clear();
+    }
+
+    /// The error box's heading: what failed.
+    fn refusal_heading(&self) -> String {
+        if self.problems.is_empty() {
+            "The fork didn\u{2019}t work.".to_owned()
+        } else {
+            format!(
+                "The forked files don\u{2019}t pass validation: {}.",
+                timeline::problems_summary(&self.problems)
+            )
+        }
+    }
+
+    /// The error box's detail: the first error the gate found, or the refusal.
+    fn refusal_detail(&self) -> String {
+        self.problems
+            .iter()
+            .find(|p| p.is_error())
+            .map(|p| format!("{}: {}", timeline::problem_where(p), p.message))
+            .unwrap_or_else(|| self.error.clone())
     }
 }
 
@@ -279,8 +307,8 @@ fn dialog_body(state: ForkState) -> NodeHandle {
                 }
                 if elsewhere() {
                     div { class: "errorbox", role: "alert",
-                        strong { "The fork didn\u{2019}t work." }
-                        p { {move || read(|d| d.error.clone())} }
+                        strong { {move || read(ForkDialog::refusal_heading)} }
+                        p { {move || read(ForkDialog::refusal_detail)} }
                     }
                 }
             }
@@ -333,5 +361,47 @@ mod tests {
             message: String::new(),
         };
         assert_eq!(source_line("Bold", &untitled), "Bold, revision 4");
+    }
+
+    #[test]
+    fn a_gate_refusal_names_its_first_error() {
+        let mut dialog = ForkDialog {
+            theme: "bold".into(),
+            theme_name: "Bold".into(),
+            from: ForkFrom::Live(3),
+            name: "Bold copy".into(),
+            new_id: "bold-copy".into(),
+            id_follows_name: true,
+            error: "the forked files don't pass validation".into(),
+            field: String::new(),
+            problems: Vec::new(),
+            busy: false,
+        };
+        assert_eq!(dialog.refusal_heading(), "The fork didn\u{2019}t work.");
+        assert_eq!(dialog.refusal_detail(), dialog.error);
+        dialog.problems = vec![
+            Issue {
+                severity: "warning".into(),
+                message: "unused".into(),
+                ..Issue::default()
+            },
+            Issue {
+                severity: "error".into(),
+                path: Some("templates/base.html".into()),
+                line: Some(4),
+                message: "unknown tag".into(),
+                ..Issue::default()
+            },
+        ];
+        assert_eq!(
+            dialog.refusal_heading(),
+            "The forked files don\u{2019}t pass validation: 1 error, 1 warning."
+        );
+        assert_eq!(
+            dialog.refusal_detail(),
+            "templates/base.html:4: unknown tag"
+        );
+        dialog.clear_error();
+        assert!(dialog.problems.is_empty() && dialog.error.is_empty());
     }
 }
