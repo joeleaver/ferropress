@@ -195,6 +195,40 @@ fn pages_keep_tree_order_and_depth() {
 }
 
 #[test]
+fn a_page_row_warns_before_trashing_the_homepage_or_a_live_parent() {
+    let pages: Vec<PageSummary> = serde_json::from_value(serde_json::json!([
+        {"id": 1, "title": "Home", "slug": "home", "path": "home", "status": "published",
+         "depth": 0, "is_front_page": true},
+        {"id": 2, "title": "About", "slug": "about", "path": "about", "status": "published",
+         "depth": 0, "live_children": 2},
+        {"id": 3, "title": "Team", "slug": "team", "path": "about/team", "status": "published",
+         "depth": 1},
+    ]))
+    .expect("the pages endpoint's shape");
+    let rows = page_rows(&pages, &[], StatusTab::All, "", NOW);
+    assert!(
+        rows[0]
+            .trash_warning
+            .as_deref()
+            .unwrap()
+            .contains("homepage")
+    );
+    assert!(
+        rows[1]
+            .trash_warning
+            .as_deref()
+            .unwrap()
+            .contains("Its 2 child pages")
+    );
+    assert_eq!(rows[2].trash_warning, None);
+    assert!(
+        post_rows(&posts(), &[], StatusTab::All, "", NOW)
+            .iter()
+            .all(|r| r.trash_warning.is_none())
+    );
+}
+
+#[test]
 fn a_filtered_page_list_is_flat() {
     let pages: Vec<PageSummary> = serde_json::from_value(serde_json::json!([
         {"id": 1, "title": "About", "slug": "about", "path": "about", "status": "published", "depth": 0},

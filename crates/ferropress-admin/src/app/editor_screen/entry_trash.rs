@@ -3,41 +3,63 @@
 //! the editor goes back to the list, whose notice offers Undo. A new entry the
 //! server doesn't have yet has nothing to trash, so the section isn't shown.
 
-use rinch::prelude::*;
+//!
+//! It asks first when something would be lost or left behind: unsaved changes
+//! (a trashed entry can't be edited, and Restore brings back what was stored), and
+//! for a page, being the homepage or having child pages that stay live. A page's
+//! standing is fetched fresh at the click, so the question is never stale.
 
+use rinch::prelude::*;
+use wasm_bindgen_futures::spawn_local;
+
+use super::super::content_trash::{page_trash_warning, quoted, trash_question};
 use super::super::taxonomy::before_leaving_editor;
-use super::super::{EntityKind, Icon, View, dom, icon};
+use super::super::{EntityKind, Icon, View, api, dom, icon};
 use super::EditorCtx;
 use super::save_state::{forget, is_dirty};
 
-/// The question before trashing an entry with unsaved changes (they are lost: a
-/// trashed entry can't be edited, and Restore brings back what was stored).
-pub(super) fn unsaved_question(noun: &str) -> String {
-    format!(
-        "Move this {noun} to the trash? Your unsaved changes will be lost; restoring it brings back the last saved version."
-    )
-}
-
-/// Move the open entry to the trash and go back to its list.
+/// Ask (when there is something to say), then move the open entry to the trash and
+/// go back to its list. Nothing is touched before the author agrees.
 fn trash_open_entry(ectx: EditorCtx) {
     let Some(id) = ectx.current_id.get() else {
         return;
     };
     let kind = ectx.kind.get();
-    let noun = match kind {
-        EntityKind::Post => "post",
-        EntityKind::Page => "page",
-    };
-    before_leaving_editor(ectx.kind, ectx.terms);
-    if is_dirty(ectx) && !dom::confirm(&unsaved_question(noun)) {
-        return;
-    }
+    let session = ectx.editor_session.get();
     let title = ectx
         .save_state
         .baseline
         .get()
         .map(|b| b.fields.title)
         .unwrap_or_else(|| ectx.title.get());
+    spawn_local(async move {
+        let warning = match kind {
+            EntityKind::Post => None,
+            EntityKind::Page => match api::get_page(id).await {
+                Ok(page) => page_trash_warning(page.is_front_page, page.live_children),
+                Err(e) => {
+                    let what = format!("Couldn't move {} to the trash", quoted(&title));
+                    ectx.trash.failed(e, what);
+                    return;
+                }
+            },
+        };
+        // The author moved on to another entry while the page was fetched.
+        if ectx.editor_session.get() != session {
+            return;
+        }
+        if let Some(question) = trash_question(&title, is_dirty(ectx), warning.as_deref())
+            && !dom::confirm(&question)
+        {
+            return;
+        }
+        before_leaving_editor(ectx.kind, ectx.terms);
+        move_open_entry(ectx, kind, id, title);
+    });
+}
+
+/// Move the open entry to the trash, then leave the editor for the list.
+fn move_open_entry(ectx: EditorCtx, kind: EntityKind, id: u64, title: String) {
     ectx.trash.move_to_trash(kind, id, title, move || {
         // The entry is gone from the editor: a save still in flight for it must
         // not write back, and nothing here is unsaved any more.
@@ -67,17 +89,5 @@ pub(super) fn trash_section(ectx: EditorCtx) -> NodeHandle {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::unsaved_question;
-
-    #[test]
-    fn the_question_says_unsaved_changes_are_lost() {
-        let q = unsaved_question("page");
-        assert!(q.starts_with("Move this page to the trash?"), "{q}");
-        assert!(q.contains("unsaved changes will be lost"), "{q}");
     }
 }

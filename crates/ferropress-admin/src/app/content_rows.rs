@@ -2,6 +2,7 @@
 //! search, and each row's cells (status pill, author, date). Pure, so it is unit
 //! tested here; the table itself is drawn by `content_list`.
 
+use super::content_trash::page_trash_warning;
 use crate::api::{self, PageSummary, PostSummary};
 
 /// A status tab above the table. All, Published, Drafts, Scheduled and Trash
@@ -211,6 +212,9 @@ pub(super) struct Row {
     pub(super) depth: u32,
     /// In the trash: the row offers Restore and Delete permanently, not Edit.
     pub(super) trashed: bool,
+    /// What moving it to the trash would leave behind, asked about first (a page that
+    /// is the homepage or has live children); `None`: it goes without a question.
+    pub(super) trash_warning: Option<String>,
 }
 
 impl Row {
@@ -235,6 +239,7 @@ struct Fields<'a> {
     trashed_at: Option<i64>,
     thumb: Option<&'a str>,
     depth: u32,
+    trash_warning: Option<String>,
 }
 
 fn row(f: Fields<'_>, now: i64) -> Row {
@@ -255,6 +260,7 @@ fn row(f: Fields<'_>, now: i64) -> Row {
         thumb: f.thumb.unwrap_or_default().to_owned(),
         depth: f.depth,
         trashed,
+        trash_warning: f.trash_warning,
     }
 }
 
@@ -296,6 +302,7 @@ pub(super) fn post_rows(
             trashed_at: p.trashed_at,
             thumb: p.featured_media.as_ref().map(|m| m.url.as_str()),
             depth: 0,
+            trash_warning: None,
         })
         .filter(|f| matches_query(query, f.title, &f.address))
         .map(|f| row(f, now))
@@ -330,6 +337,7 @@ pub(super) fn page_rows(
             trashed_at: p.trashed_at,
             thumb: p.featured_media.as_ref().map(|m| m.url.as_str()),
             depth: if nested { p.depth } else { 0 },
+            trash_warning: page_trash_warning(p.is_front_page, p.live_children),
         })
         .filter(|f| matches_query(query, f.title, &f.address))
         .map(|f| row(f, now))

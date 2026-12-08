@@ -281,6 +281,7 @@ fn content_row(
     let view_label = format!("View \u{201C}{title}\u{201D}");
     let trash_label = format!("Move \u{201C}{title}\u{201D} to the trash");
     let raw_title = row.title.clone();
+    let trash_warning = row.trash_warning.clone();
     // A page sits under its parent: indent the title by its depth.
     let indent = format!("padding-left: {:.2}rem", 0.75 + row.depth as f32 * 1.25);
     let thumb: NodeHandle = if row.thumb.is_empty() {
@@ -326,7 +327,7 @@ fn content_row(
                         class: "btn btn--quiet danger",
                         r#type: "button",
                         aria-label: trash_label,
-                        onclick: move || call.move_to_trash(kind, id, raw_title.clone(), || {}),
+                        onclick: move || call.move_row_to_trash(kind, id, raw_title.clone(), trash_warning.as_deref()),
                         "Trash"
                     }
                 }

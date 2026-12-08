@@ -103,10 +103,19 @@ pub(super) fn permalink_line(
     let host = site_host();
     let host_b = host.clone();
     let host_c = host.clone();
+    let host_d = host.clone();
     rsx! {
         div { class: "permalink",
-            if !slug_now.get().is_empty() && !editing.get() {
-                if live.get() {
+            if !editing.get() {
+                // A title with nothing to make a slug from (empty, or only
+                // punctuation): the slug is still the author's to set.
+                if slug_now.get().is_empty() {
+                    span { class: "permalink__link",
+                        {host_d.clone()}
+                        {move || path.get().0}
+                        em { "no slug yet" }
+                    }
+                } else if live.get() {
                     a {
                         class: "permalink__link",
                         href: {move || path.get().2},

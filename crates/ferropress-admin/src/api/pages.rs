@@ -52,6 +52,12 @@ pub struct PageSummary {
     /// When it was moved to the trash (epoch millis); `None` unless it is there.
     #[serde(default)]
     pub trashed_at: Option<i64>,
+    /// It is the homepage the site shows now (trashing it brings back the latest posts).
+    #[serde(default)]
+    pub is_front_page: bool,
+    /// How many of its child pages are published (they stay live if it is trashed).
+    #[serde(default)]
+    pub live_children: u32,
 }
 
 /// `GET /admin/api/pages/{id}` — a page with its body + hierarchy meta, for the editor.
@@ -91,6 +97,12 @@ pub struct PageDetail {
     /// The site time zone `publish_date` is in.
     #[serde(default)]
     pub timezone: String,
+    /// It is the homepage the site shows now (trashing it brings back the latest posts).
+    #[serde(default)]
+    pub is_front_page: bool,
+    /// How many of its child pages are published (they stay live if it is trashed).
+    #[serde(default)]
+    pub live_children: u32,
 }
 
 /// `PUT /admin/api/pages/{id}` body. Same hierarchy fields as [`CreatePageRequest`];

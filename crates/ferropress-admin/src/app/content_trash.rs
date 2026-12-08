@@ -95,6 +95,45 @@ pub(super) fn delete_question(kind: EntityKind, title: &str) -> String {
     )
 }
 
+/// What moving a page to the trash would leave behind, said before it goes (`None`
+/// when nothing would).
+pub(super) fn page_trash_warning(is_front_page: bool, live_children: u32) -> Option<String> {
+    let mut said: Vec<String> = Vec::new();
+    if is_front_page {
+        said.push(
+            "It is your site's homepage: the front page will show your latest posts until you choose another page in Settings."
+                .to_owned(),
+        );
+    }
+    match live_children {
+        0 => {}
+        1 => said.push("Its child page stays live, at its address under this one.".to_owned()),
+        n => said.push(format!(
+            "Its {n} child pages stay live, at their addresses under this one."
+        )),
+    }
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+/// The question before moving `title` to the trash, or `None` when there is nothing to
+/// ask: no `warning` about what it leaves behind, and no `unsaved` changes to lose.
+pub(super) fn trash_question(title: &str, unsaved: bool, warning: Option<&str>) -> Option<String> {
+    if !unsaved && warning.is_none() {
+        return None;
+    }
+    let mut question = format!("Move {} to the trash?", quoted(title));
+    if let Some(warning) = warning {
+        question.push(' ');
+        question.push_str(warning);
+    }
+    if unsaved {
+        question.push_str(
+            " Your unsaved changes will be lost; restoring it brings back the last saved version.",
+        );
+    }
+    Some(question)
+}
+
 /// Fetch what is in `kind`'s trash. A 401 routes to login; any other failure leaves
 /// the last list (the Trash tab then shows what it last knew, and the next load
 /// tries again).
@@ -128,7 +167,7 @@ pub(super) struct TrashCall {
 }
 
 impl TrashCall {
-    fn failed(self, error: api::ApiError, what: String) {
+    pub(super) fn failed(self, error: api::ApiError, what: String) {
         match error {
             api::ApiError::Unauthorized => self.auth.session_expired(),
             api::ApiError::Message(m) => self.notice.set(format!("{what}: {m}")),
@@ -162,6 +201,23 @@ impl TrashCall {
                 Err(e) => self.failed(e, format!("Couldn't move {} to the trash", quoted(&title))),
             }
         });
+    }
+
+    /// Move a list row's entry to the trash, asking first when `warning` says what
+    /// it would leave behind (a page that is the homepage or has live children).
+    pub(super) fn move_row_to_trash(
+        self,
+        kind: EntityKind,
+        id: u64,
+        title: String,
+        warning: Option<&str>,
+    ) {
+        if let Some(question) = trash_question(&title, false, warning)
+            && !dom::confirm(&question)
+        {
+            return;
+        }
+        self.move_to_trash(kind, id, title, || {});
     }
 
     /// Bring an entry back from the trash (Restore, or Undo after a move there).
@@ -247,6 +303,48 @@ mod tests {
         );
         assert!(q.contains("The page"), "{q}");
         assert!(q.contains("can't be undone"), "{q}");
+    }
+
+    #[test]
+    fn a_page_warns_when_it_is_the_homepage_or_has_live_children() {
+        assert_eq!(page_trash_warning(false, 0), None);
+        let home = page_trash_warning(true, 0).unwrap();
+        assert!(home.contains("homepage"), "{home}");
+        assert!(!home.contains("child"), "{home}");
+        assert!(
+            page_trash_warning(false, 1)
+                .unwrap()
+                .contains("Its child page stays live")
+        );
+        let both = page_trash_warning(true, 3).unwrap();
+        assert!(
+            both.contains("homepage") && both.contains("Its 3 child pages"),
+            "{both}"
+        );
+    }
+
+    #[test]
+    fn the_trash_question_asks_only_when_there_is_something_to_say() {
+        assert_eq!(trash_question("About", false, None), None);
+        let unsaved = trash_question("About", true, None).unwrap();
+        assert!(
+            unsaved.starts_with("Move \u{201C}About\u{201D} to the trash?"),
+            "{unsaved}"
+        );
+        assert!(
+            unsaved.contains("unsaved changes will be lost"),
+            "{unsaved}"
+        );
+        let warned = trash_question("About", false, Some("It is your site's homepage.")).unwrap();
+        assert_eq!(
+            warned,
+            "Move \u{201C}About\u{201D} to the trash? It is your site's homepage."
+        );
+        let both = trash_question("", true, Some("W.")).unwrap();
+        assert!(
+            both.starts_with("Move \u{201C}(no title)\u{201D} to the trash? W. Your unsaved"),
+            "{both}"
+        );
     }
 
     #[test]

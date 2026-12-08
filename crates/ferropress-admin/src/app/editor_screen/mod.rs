@@ -78,12 +78,13 @@ pub(super) struct EditorCtx {
 }
 
 /// Whether the open entry may be left: nothing unsaved, or the author agrees to
-/// lose it. An uncommitted tag is committed first, so it counts as a change.
+/// lose it. An uncommitted tag already counts as a change; it is committed only
+/// once the author has agreed to leave, so staying changes nothing.
 pub(super) fn editor_may_leave(ectx: EditorCtx) -> bool {
-    before_leaving_editor(ectx.kind, ectx.terms);
     if save_state::is_dirty(ectx) && !dom::confirm(&save_state::leave_question(&ectx.title.get())) {
         return false;
     }
+    before_leaving_editor(ectx.kind, ectx.terms);
     save_state::forget(ectx);
     true
 }
