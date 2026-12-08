@@ -123,8 +123,12 @@ pub(super) fn start_sending(ectx: EditorCtx) {
     ectx.saving.set(true);
 }
 
-/// Show `message` in the banner and mark and focus `field`, if any.
+/// Show `message` in the banner and mark and focus `field`, if any — opening the
+/// settings panel first when the field is in it.
 pub(super) fn show_rejection(ectx: EditorCtx, field: Option<EditorField>, message: String) {
+    if field.is_some_and(EditorField::in_settings_panel) {
+        ectx.panel.set(true);
+    }
     if let Some(id) = editor_fields::reject(ectx.invalid, ectx.notice, field, message) {
         focus_field(id);
     }

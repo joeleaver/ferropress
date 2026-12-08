@@ -5,8 +5,9 @@ use ferropress_form_view::{OnFormChange, SchemaForm};
 use rinch::prelude::*;
 
 use super::model::{
-    INACTIVE_AREA, Step, area_choices, area_class, area_hint, area_label, area_note, can_step,
-    hint_class, in_area, kind_label, kind_of, placed_count, widget_count,
+    INACTIVE_AREA, Step, area_choices, area_class, area_hint, area_label, area_note,
+    area_note_class, can_step, hint_class, in_area, kind_label, kind_of, placed_count,
+    widget_count,
 };
 use super::{Load, WidgetsScreen, api};
 
@@ -27,24 +28,21 @@ pub(in super::super) fn widgets_view(screen: WidgetsScreen) -> NodeHandle {
         areas.with(|a| a.iter().find(|a| a.key == key).cloned())
     };
     rsx! {
-        div {
+        div { class: "wscreen",
             header { class: "masthead",
                 div { class: "ruler" }
                 div { class: "masthead__bar",
                     span { class: "masthead__here", "Widgets" }
-                    span { class: "masthead__spacer" }
-                }
-            }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title", "Widgets" }
-                    span { class: "galley__count",
+                    span { class: "wscreen__count",
                         {move || match load.get() {
                             Load::Ready => placed_count(&areas.get(), &widgets.get()),
                             _ => String::new(),
                         }}
                     }
+                    span { class: "masthead__spacer" }
                 }
+            }
+            div { class: "wrap",
                 if !notice.get().is_empty() {
                     div { class: "galley__state err", role: "alert", {move || notice.get()} }
                 }
@@ -158,6 +156,7 @@ fn area_button(screen: WidgetsScreen, a: api::WidgetAreaRow) -> NodeHandle {
     let class = area_class(&a);
     let label = area_label(&a);
     let note = area_note(&a);
+    let note_class = area_note_class(&a);
     rsx! {
         button {
             r#type: "button",
@@ -166,7 +165,7 @@ fn area_button(screen: WidgetsScreen, a: api::WidgetAreaRow) -> NodeHandle {
             onclick: move || screen.select_area(key.clone()),
             span {
                 span { class: "case__name", {label} }
-                span { class: "case__key", {note} }
+                span { class: note_class, {note} }
             }
             span { class: "case__count",
                 {move || in_area(&widgets.get(), &count_key).len().to_string()}
@@ -329,7 +328,7 @@ fn widget_editor(screen: WidgetsScreen, kind: String) -> NodeHandle {
                     "Cancel"
                 }
                 if dirty.get() {
-                    span { class: "dirty", "\u{25CF} unsaved changes" }
+                    span { class: "dirtydot", "\u{25CF} Unsaved changes" }
                 }
                 if edit_area.get() == INACTIVE_AREA {
                     span { class: "wedit__note", "Saved to Inactive: kept, but not shown on the site." }

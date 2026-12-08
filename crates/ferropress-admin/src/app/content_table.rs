@@ -123,7 +123,7 @@ pub(super) fn content_list_view(
                 if !notice.get().is_empty() {
                     div { class: "galley__state err", role: "alert", {move || notice.get()} }
                 }
-                div { class: "tabs", role: "tablist",
+                div { class: "ltabs", role: "tablist",
                     aria-label: move || match kind.get() {
                         EntityKind::Post => "Posts by status",
                         EntityKind::Page => "Pages by status",

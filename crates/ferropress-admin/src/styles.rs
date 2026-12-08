@@ -27,6 +27,7 @@ mod menus;
 mod redirects;
 mod rinch_skin;
 mod shell;
+mod terms;
 mod themes;
 mod themes_diff;
 mod themes_editor;
@@ -51,27 +52,30 @@ fn append_style(doc: &Document) {
         return;
     };
     let _ = style.set_attribute("id", STYLE_ID);
-    style.set_text_content(Some(&format!(
-        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
-        foundation::FOUNDATION_CSS,
-        shell::SHELL_CSS,
-        login::LOGIN_CSS,
-        lists::LISTS_CSS,
-        home::HOME_CSS,
-        editor::EDITOR_CSS,
-        forms::FORMS_CSS,
-        media::MEDIA_CSS,
-        menus::MENUS_CSS,
-        widgets::WIDGETS_CSS,
-        comments::COMMENTS_CSS,
-        redirects::REDIRECTS_CSS,
-        themes::THEMES_CSS,
-        themes_editor::THEMES_EDITOR_CSS,
-        themes_editor::THEMES_PORT_CSS,
-        themes_diff::THEMES_DIFF_CSS,
-        tokens::TOKENS_CSS,
-        rinch_skin::RINCH_SKIN_CSS
-    )));
+    style.set_text_content(Some(
+        &[
+            foundation::FOUNDATION_CSS,
+            shell::SHELL_CSS,
+            login::LOGIN_CSS,
+            lists::LISTS_CSS,
+            home::HOME_CSS,
+            editor::EDITOR_CSS,
+            forms::FORMS_CSS,
+            media::MEDIA_CSS,
+            menus::MENUS_CSS,
+            widgets::WIDGETS_CSS,
+            terms::TERMS_CSS,
+            comments::COMMENTS_CSS,
+            redirects::REDIRECTS_CSS,
+            themes::THEMES_CSS,
+            themes_editor::THEMES_EDITOR_CSS,
+            themes_editor::THEMES_PORT_CSS,
+            themes_diff::THEMES_DIFF_CSS,
+            tokens::TOKENS_CSS,
+            rinch_skin::RINCH_SKIN_CSS,
+        ]
+        .concat(),
+    ));
     if let Some(head) = doc.head() {
         let _ = head.append_child(&style);
     }

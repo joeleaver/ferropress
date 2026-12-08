@@ -311,13 +311,11 @@ pub(super) struct Route<'a> {
     pub(super) settings_target: &'a SettingsTarget,
     /// The term list's taxonomy (`View::Terms`).
     pub(super) active_taxonomy: &'a str,
-    /// The term editor's taxonomy (`View::TermEditor`).
-    pub(super) edit_taxonomy: &'a str,
 }
 
 /// The screen the sidebar marks active. A nested view marks the screen it belongs
-/// to: the post/page editor its list, the menu editor Menus, the term editor
-/// its own taxonomy, a plugin's settings form Plugins. `None` before sign-in.
+/// to: the post/page editor its list, the menu editor Menus, a plugin's settings
+/// form Plugins. `None` before sign-in.
 pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
     match route.view {
         View::Boot | View::Login => None,
@@ -327,7 +325,6 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
             EntityKind::Page => NavTarget::Pages,
         }),
         View::Terms => Some(NavTarget::Taxonomy(route.active_taxonomy.to_owned())),
-        View::TermEditor => Some(NavTarget::Taxonomy(route.edit_taxonomy.to_owned())),
         View::Media => Some(NavTarget::Media),
         View::Users => Some(NavTarget::Users),
         View::Redirects => Some(NavTarget::Redirects),

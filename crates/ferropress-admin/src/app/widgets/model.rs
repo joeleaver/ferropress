@@ -114,6 +114,16 @@ pub(super) fn area_note(area: &api::WidgetAreaRow) -> String {
     }
 }
 
+/// The class of the line under an area's name: its key (a slug, set in mono) for
+/// a theme's area, or a plain note for Inactive and a stranded area.
+pub(super) fn area_note_class(area: &api::WidgetAreaRow) -> &'static str {
+    if area.declared && !area.system {
+        "case__key"
+    } else {
+        "case__sub"
+    }
+}
+
 /// The sentence under the open area's heading.
 pub(super) fn area_hint(area: &api::WidgetAreaRow) -> &'static str {
     if area.system {
@@ -351,6 +361,11 @@ mod tests {
         assert_eq!(area_label(&parked), "Inactive");
         assert_eq!(area_label(&stranded), "old-rail");
         assert_eq!(area_note(&stranded), "not in this theme");
+        // Only a theme's own area shows its key (set in mono); the others a note.
+        assert_eq!(area_note(&declared), "sidebar");
+        assert_eq!(area_note_class(&declared), "case__key");
+        assert_eq!(area_note_class(&parked), "case__sub");
+        assert_eq!(area_note_class(&stranded), "case__sub");
         assert_eq!(area_class(&parked), "case__item case__item--system");
         assert_eq!(area_class(&stranded), "case__item case__item--stranded");
 

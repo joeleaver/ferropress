@@ -69,6 +69,7 @@ mod taxonomy;
 mod term_editor;
 mod term_form;
 mod terms_list;
+mod terms_table;
 mod terms_view;
 mod themes;
 mod toolbar;
@@ -87,12 +88,12 @@ use settings::SettingsTarget;
 use taxonomy::{
     StagedOrAssigned, StagedTag, TermsCtx, VocabLoad, before_leaving_editor,
     commit_buffers_for_save, fetch_hierarchical_trees, invalidate_vocab, load_vocab,
-    mark_rejected_staged_tag, missing_term_id, multiple_cap_message, reseed_terms, seed_terms,
-    singularize,
+    mark_rejected_staged_tag, missing_term_id, multiple_cap_message, refresh_vocab, reseed_terms,
+    seed_terms, singularize,
 };
 use term_editor::{
-    new_term_editor, open_term_editor_by_id, term_editor_may_leave,
-    term_editor_taxonomy_hierarchical,
+    edit_term, start_new_term, term_editor_may_leave, term_editor_taxonomy_hierarchical,
+    term_form_panel,
 };
 use terms_view::TermsViewCtx;
 
@@ -117,7 +118,6 @@ use profile::{ProfileScreen, profile_view};
 use publish_date::PublishDate;
 use redirects::{RedirectsScreen, redirects_view};
 use settings::{SettingsScreen, settings_view};
-use term_editor::term_editor_view;
 use terms_list::terms_list;
 use themes::{ThemesScreen, themes_view};
 use users::UsersScreen;
@@ -141,11 +141,9 @@ enum View {
     Menus,
     /// Editing ONE menu's item tree (the reorderable forest + the add-item picker).
     MenuEditor,
-    /// The taxonomy "cabinet": a taxonomy switcher + the active taxonomy's flat-with-
-    /// depth term list (mirrors `View::Menus`).
+    /// One taxonomy's terms: the form that adds or edits a term (Name/Slug/
+    /// Description/Parent/Delete) beside the flat-with-depth term table.
     Terms,
-    /// Creating or editing ONE term (Name/Slug/Description/Parent/Delete).
-    TermEditor,
     /// The media library: browse, upload, alt text, delete (`media_library`).
     Media,
     /// The theme's widget areas: add, remove, reorder, edit (`widgets`, Editor+).
@@ -312,8 +310,9 @@ pub fn app() -> NodeHandle {
         auth,
         picker,
         publish: PublishDate::new(),
+        panel: Signal::new(editor_screen::panel_open_default()),
     };
-    // Taxonomy MANAGEMENT (View::Terms/TermEditor) — a separate bundle from
+    // Taxonomy MANAGEMENT (View::Terms) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
     // `TermsViewCtx`'s own doc comment.
     let terms_view = TermsViewCtx::new(terms, view, notice, toast, auth);
@@ -362,7 +361,7 @@ pub fn app() -> NodeHandle {
         menu.view,
         vec![
             (menu.dirty, View::MenuEditor),
-            (terms_view.dirty, View::TermEditor),
+            (terms_view.dirty, View::Terms),
             (widgets_screen.dirty, View::Widgets),
             (profile_screen.secret_at_stake, View::Profile),
             (themes.unsaved(), View::Themes),
@@ -469,7 +468,6 @@ pub fn app() -> NodeHandle {
                             View::Menus => div { {menus_view(__scope, menu)} },
                             View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
                             View::Terms => div { {terms_list(__scope, terms_view)} },
-                            View::TermEditor => {term_editor_view(__scope, terms_view)},
                             // Never shown here: `signed_in` is false on these.
                             View::Boot | View::Login => "",
                         }
