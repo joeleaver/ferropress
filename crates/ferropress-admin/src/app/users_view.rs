@@ -7,7 +7,7 @@ use super::Load;
 use super::select_options::{opt_id, opt_value};
 use super::users::{Busy, Pane, UsersScreen};
 use super::users_model::{self, UserForm, field_error, general_error};
-use crate::api;
+use crate::api::{self, UserRow};
 
 /// Apply one form edit, unless a write is in flight.
 fn edit(screen: UsersScreen, apply: impl FnOnce(&mut UserForm)) {
@@ -20,12 +20,7 @@ fn edit(screen: UsersScreen, apply: impl FnOnce(&mut UserForm)) {
 #[component]
 pub(super) fn users_view(screen: UsersScreen) -> NodeHandle {
     let UsersScreen {
-        list,
-        load,
-        pane,
-        busy,
-        done,
-        ..
+        pane, busy, done, ..
     } = screen;
     rsx! {
         div {
@@ -44,7 +39,10 @@ pub(super) fn users_view(screen: UsersScreen) -> NodeHandle {
                         {move || match pane.get() {
                             Pane::List => "Users".to_owned(),
                             Pane::New => "New user".to_owned(),
-                            Pane::Edit => screen.form.with(|f| f.username.clone()),
+                            Pane::Edit => screen
+                                .editing
+                                .with(|e| e.as_ref().map(users_model::person_name))
+                                .unwrap_or_default(),
                         }}
                     }
                     span { class: "masthead__spacer" }
@@ -52,55 +50,65 @@ pub(super) fn users_view(screen: UsersScreen) -> NodeHandle {
                         Pane::List => button {
                             class: "btn btn--primary", style: "width:auto",
                             onclick: move || screen.start_new(),
-                            "+ Add user"
+                            "Add user"
                         },
                         Pane::New => button {
                             class: "btn btn--primary", style: "width:auto",
+                            disabled: {move || busy.get() != Busy::Idle},
                             onclick: move || screen.create(),
                             {move || if busy.get() == Busy::Saving { "Adding\u{2026}" } else { "Add user" }}
                         },
+                        // Offered only once a field differs from the account as saved.
                         Pane::Edit => button {
                             class: "btn btn--primary", style: "width:auto",
+                            disabled: {move || busy.get() != Busy::Idle || !screen.has_changes()},
                             onclick: move || screen.save(),
                             {move || if busy.get() == Busy::Saving { "Saving\u{2026}" } else { "Save changes" }}
                         },
                     }
                 }
             }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title",
-                        {move || match pane.get() {
-                            Pane::List => "Users".to_owned(),
-                            Pane::New => "Add a user".to_owned(),
-                            Pane::Edit => screen.form.with(|f| f.display_name.clone()),
-                        }}
+            match pane.get() {
+                Pane::List => div { class: "wrap",
+                    if !done.get().is_empty() {
+                        div { class: "galley__state", role: "status", {move || done.get()} }
                     }
-                    span { class: "galley__count",
-                        {move || match (pane.get(), load.get()) {
-                            (Pane::List, Load::Ready) => users_model::count_label(list.get().len()),
-                            (Pane::Edit, _) => screen
-                                .editing
-                                .with(|e| e.as_ref().map(|e| api::role_label(&e.role)))
-                                .unwrap_or_default(),
-                            _ => String::new(),
-                        }}
+                    {user_list(__scope, screen)}
+                },
+                Pane::New => div { class: "wrap formpage",
+                    {new_user_form(__scope, screen)}
+                },
+                Pane::Edit => div { class: "wrap formpage",
+                    p { class: "formpage__lede",
+                        {move || screen.editing.with(|e| e.as_ref().map(users_model::account_lede)).unwrap_or_default()}
                     }
-                }
-                if !done.get().is_empty() {
-                    div { class: "galley__state", role: "status", {move || done.get()} }
-                }
-                match pane.get() {
-                    Pane::List => {user_list(__scope, screen)},
-                    Pane::New => {new_user_form(__scope, screen)},
-                    Pane::Edit => {user_editor(__scope, screen)},
-                }
+                    if !done.get().is_empty() {
+                        div { class: "galley__state", role: "status", {move || done.get()} }
+                    }
+                    {user_editor(__scope, screen)}
+                },
             }
         }
     }
 }
 
-/// The account list: one row per user; a click opens their editor.
+/// One list row: the account, and the name it goes by.
+#[derive(Clone, PartialEq)]
+struct RowVm {
+    user: UserRow,
+    name: String,
+}
+
+impl RowVm {
+    fn of(user: &UserRow) -> Self {
+        RowVm {
+            name: users_model::person_name(user),
+            user: user.clone(),
+        }
+    }
+}
+
+/// The account list: one row per user; the name (or Edit) opens their editor.
 #[component]
 fn user_list(screen: UsersScreen) -> NodeHandle {
     let UsersScreen {
@@ -116,19 +124,51 @@ fn user_list(screen: UsersScreen) -> NodeHandle {
                     {move || general_error(&error.get(), &[])}
                 }
             }
-            div { class: "galley__rows",
-                for user in list.get() {
-                    button {
-                        key: user.id,
-                        class: "row", style: "grid-template-columns: 1fr auto auto auto",
-                        onclick: { let row = user.clone(); move || screen.start_edit(row.clone()) },
-                        span {
-                            span { class: "row__title", {user.display_name.clone()} }
-                            span { class: "row__slug", {users_model::account_line(&user)} }
+            if matches!(load.get(), Load::Ready) {
+                p { class: "t-count", {move || users_model::count_label(list.get().len())} }
+                table { class: "table",
+                    thead {
+                        tr {
+                            th { "Name" }
+                            th { class: "t-wide", "Email" }
+                            th { "Role" }
+                            th { class: "t-wide", "Content" }
+                            th { class: "t-actions", span { class: "sr-only", "Actions" } }
                         }
-                        span { class: "row__time", {users_model::content_summary(&user)} }
-                        span { class: "row__time", {api::role_label(&user.role)} }
-                        span { class: "row__edit", "Edit \u{2192}" }
+                    }
+                    tbody {
+                        for row in list.get().iter().map(RowVm::of) {
+                            tr { key: row.user.id,
+                                td {
+                                    button {
+                                        class: "t-title",
+                                        onclick: { let user = row.user.clone(); move || screen.start_edit(user.clone()) },
+                                        {row.name.clone()}
+                                    }
+                                    span { class: "t-slug", {row.user.username.clone()} }
+                                }
+                                td { class: "t-wide t-meta", {row.user.email.clone()} }
+                                td { class: "t-meta",
+                                    {api::role_label(&row.user.role)}
+                                    // An account made over MCP has no password: it can't sign in.
+                                    small {
+                                        class: if row.user.password_set { "t-warn is-hidden" } else { "t-warn" },
+                                        "No password yet"
+                                    }
+                                }
+                                td { class: "t-wide t-meta", {users_model::content_cell(&row.user)} }
+                                td { class: "t-actions",
+                                    div { class: "t-row-actions",
+                                        button {
+                                            class: "btn btn--quiet",
+                                            aria-label: format!("Edit {}", row.name),
+                                            onclick: { let user = row.user.clone(); move || screen.start_edit(user.clone()) },
+                                            "Edit"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -142,7 +182,7 @@ fn account_fields(screen: UsersScreen, new: bool) -> NodeHandle {
     let error = screen.error;
     let own = !new && screen.editing_self();
     rsx! {
-        div { class: "panel",
+        div { class: "panel panel--lead",
             div { class: "setrow",
                 div { class: "setrow__label", aria-hidden: "true", "Username" }
                 div { class: "setrow__control",
@@ -158,7 +198,7 @@ fn account_fields(screen: UsersScreen, new: bool) -> NodeHandle {
                             oninput: move |v: String| edit(screen, |f| f.username = v),
                         }
                     } else {
-                        p { class: "row__slug", {move || screen.form.with(|f| f.username.clone())} }
+                        p { class: "setrow__value", {move || screen.form.with(|f| f.username.clone())} }
                     }
                 }
             }
@@ -207,20 +247,26 @@ fn account_fields(screen: UsersScreen, new: bool) -> NodeHandle {
     }
 }
 
-/// The password input (a new account's, or a new one for the edited account).
+/// The password input (a new account's, or a new one for the edited account), on
+/// its own set line.
 #[component]
-fn password_field(screen: UsersScreen, label: String, description: String) -> NodeHandle {
+fn password_row(screen: UsersScreen, label: String, description: String) -> NodeHandle {
     let error = screen.error;
     rsx! {
-        PasswordInput {
-            label: label.clone(),
-            description: description.clone(),
-            autocomplete: "new-password",
-            error: {move || field_error(&error.get(), "password")},
-            value_fn: move || screen.password.get(),
-            visible_fn: move || screen.show_password.get(),
-            ontoggle: move || screen.show_password.update(|v| *v = !*v),
-            oninput: move |v: String| screen.password.set(v),
+        div { class: "setrow",
+            div { class: "setrow__label", aria-hidden: "true", {label.clone()} }
+            div { class: "setrow__control",
+                PasswordInput {
+                    label: label.clone(),
+                    description: description.clone(),
+                    autocomplete: "new-password",
+                    error: {move || field_error(&error.get(), "password")},
+                    value_fn: move || screen.password.get(),
+                    visible_fn: move || screen.show_password.get(),
+                    ontoggle: move || screen.show_password.update(|v| *v = !*v),
+                    oninput: move |v: String| screen.password.set(v),
+                }
+            }
         }
     }
 }
@@ -229,21 +275,17 @@ fn password_field(screen: UsersScreen, label: String, description: String) -> No
 #[component]
 fn new_user_form(screen: UsersScreen) -> NodeHandle {
     let error = screen.error;
+    let shown = ["username", "display_name", "email", "role", "password"];
     rsx! {
         div {
-            if !general_error(&error.get(), &["username", "display_name", "email", "role", "password"]).is_empty() {
+            if !general_error(&error.get(), &shown).is_empty() {
                 div { class: "galley__state err", role: "alert",
-                    {move || general_error(&error.get(), &["username", "display_name", "email", "role", "password"])}
+                    {move || general_error(&error.get(), &shown)}
                 }
             }
             {account_fields(__scope, screen, true)}
             div { class: "panel",
-                div { class: "setrow",
-                    div { class: "setrow__label", aria-hidden: "true", "Password" }
-                    div { class: "setrow__control",
-                        {password_field(__scope, screen, "Password".to_owned(), "At least 8 characters. Share it with them privately.".to_owned())}
-                    }
-                }
+                {password_row(__scope, screen, "Password".to_owned(), "At least 8 characters. Share it with them privately.".to_owned())}
             }
         }
     }
@@ -270,11 +312,11 @@ fn user_editor(screen: UsersScreen) -> NodeHandle {
                 }
             }
             {account_fields(__scope, screen, false)}
-            div { class: "panel",
-                h3 { class: "panel__title", "Password" }
+            section { class: "panel",
+                h2 { class: "panel__title", "Password" }
                 if own {
                     p { class: "panel__note",
-                        "Change your own password from your profile (your name in the top bar)."
+                        "Change your own password from your profile (your name at the foot of the sidebar)."
                     }
                 } else {
                     div {
@@ -283,18 +325,20 @@ fn user_editor(screen: UsersScreen) -> NodeHandle {
                                 "They have no password yet, so they can\u{2019}t sign in until you set one."
                             }
                         }
-                        {password_field(__scope, screen, "New password".to_owned(), "Setting it signs them out everywhere.".to_owned())}
-                        button {
-                            class: "btn",
-                            style: "width:auto; margin-top:.6rem",
-                            onclick: move || screen.set_password(),
-                            {move || if busy.get() == Busy::SettingPassword { "Setting\u{2026}" } else { "Set password" }}
+                        {password_row(__scope, screen, "New password".to_owned(), "Setting it signs them out everywhere.".to_owned())}
+                        div { class: "panel__actions",
+                            button {
+                                class: "btn btn--ghost",
+                                disabled: {move || busy.get() != Busy::Idle || screen.password.with(String::is_empty)},
+                                onclick: move || screen.set_password(),
+                                {move || if busy.get() == Busy::SettingPassword { "Setting\u{2026}" } else { "Set password" }}
+                            }
                         }
                     }
                 }
             }
-            div { class: "panel",
-                h3 { class: "panel__title", "Delete user" }
+            section { class: "panel",
+                h2 { class: "panel__title", "Delete user" }
                 if own {
                     p { class: "panel__note", "You can\u{2019}t delete your own account." }
                 } else {
@@ -309,13 +353,18 @@ fn user_editor(screen: UsersScreen) -> NodeHandle {
                                         users_model::content_summary(&user),
                                     )}
                                 }
-                                Select {
-                                    label: "Give their content to",
-                                    placeholder: "Choose a user",
-                                    data: {move || users_model::heir_options(&list.get(), id)},
-                                    error: {move || field_error(&error.get(), "reassign_to")},
-                                    value_fn: move || opt_value(heir.get()),
-                                    onchange: move |v: String| heir.set(opt_id(&v)),
+                                div { class: "setrow",
+                                    div { class: "setrow__label", aria-hidden: "true", "Give their content to" }
+                                    div { class: "setrow__control",
+                                        Select {
+                                            label: "Give their content to",
+                                            placeholder: "Choose a user",
+                                            data: {move || users_model::heir_options(&list.get(), id)},
+                                            error: {move || field_error(&error.get(), "reassign_to")},
+                                            value_fn: move || opt_value(heir.get()),
+                                            onchange: move |v: String| heir.set(opt_id(&v)),
+                                        }
+                                    }
                                 }
                                 {delete_button(__scope, screen, true)}
                             }
@@ -337,12 +386,13 @@ fn user_editor(screen: UsersScreen) -> NodeHandle {
 fn delete_button(screen: UsersScreen, needs_heir: bool) -> NodeHandle {
     let UsersScreen { busy, heir, .. } = screen;
     rsx! {
-        button {
-            class: "btn btn--ghost",
-            style: "width:auto; margin-top:.6rem",
-            disabled: {move || busy.get() != Busy::Idle || (needs_heir && heir.get().is_none())},
-            onclick: move || screen.delete(),
-            {move || if busy.get() == Busy::Deleting { "Deleting\u{2026}" } else { "Delete user" }}
+        div { class: "panel__actions",
+            button {
+                class: "btn btn--danger",
+                disabled: {move || busy.get() != Busy::Idle || (needs_heir && heir.get().is_none())},
+                onclick: move || screen.delete(),
+                {move || if busy.get() == Busy::Deleting { "Deleting\u{2026}" } else { "Delete user" }}
+            }
         }
     }
 }
