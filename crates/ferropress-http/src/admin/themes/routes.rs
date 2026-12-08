@@ -272,8 +272,9 @@ pub struct ExportQuery {
 
 /// `GET /admin/api/themes/{id}/export?format=patch&from=`: the changes of `from` (default
 /// `live`) against its base, downloaded as a git-style patch (section 8.1). `format`
-/// defaults to `patch`, the one format offered; the changed files themselves come with
-/// MCP's `export_theme_changes` (and the CLI's `--into`). The patch is served as an
+/// defaults to `patch`, the one format offered; the changed text files themselves come
+/// with MCP's `export_theme_changes`, and every changed file with the CLI's `--into`. Unlike
+/// MCP's answer, the download has no size limit. The patch is served as an
 /// attachment of type `text/x-diff`, never rendered, so theme code in it never runs under
 /// `/admin`.
 pub async fn export(

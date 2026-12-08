@@ -177,10 +177,12 @@ state, a deploy waiting for its rebase included, it rebases onto the live revisi
 waiting deploy; `onto_live: true` asks for that whatever the state. Its answer's
 `onto_disk_base` says which it did (`null` for the live revision), and the files go live only
 when the draft is published. `export_theme_changes` answers the live edits as a git-style patch, with the
-changed files (images and fonts base64) and the base hash it applies to, so they can be committed
-to the theme's own repo (an image or a font is in the patch as a git binary patch, so one `git
-apply` brings everything);
-the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
+changed files and the base hash it applies to, so they can be committed to the theme's own repo.
+An image, a font or other binary file is in the patch whole, as a git binary patch, so one `git
+apply` brings everything; `files` names it with its size but no second copy (`read_theme_file`
+with the same `from` gives its bytes, base64). An answer over 32 MiB of JSON is refused;
+the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch, at any
+size.
 
 **The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in
 every visitor's browser, and the admin is on the same origin as the public site, so they also

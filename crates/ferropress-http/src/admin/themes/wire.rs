@@ -400,22 +400,31 @@ pub struct ExportDto {
     /// The tree hash of the exported tree: the folder's hash once the export is applied.
     pub tree_hash: String,
     /// The git-style patch, paths relative to the theme folder (`git apply` in the folder,
-    /// or `git apply --directory=themes/<id>` from the repo root). Binary files are named in
-    /// its header but carry no hunks: take them from `files`.
+    /// or `git apply --directory=themes/<id>` from the repo root). A binary file (an image, a
+    /// font, or bytes that are not UTF-8) is in it whole, as a git binary patch.
     pub patch: String,
     /// Every changed path, in path order.
     pub files: Vec<ExportedFileDto>,
 }
 
-/// One changed path of an export, with its content in the exported tree.
+/// One changed path of an export, with a text file's content in the exported tree.
+///
+/// A binary file carries no content here: the patch already holds it whole, as a git
+/// binary patch, and sending it again base64 would double the answer for the files that
+/// make it large. Its bytes, base64, are `read_theme_file` with the export's `from`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ExportedFileDto {
     pub path: String,
     /// `"added"`, `"modified"` or `"deleted"`.
     pub status: &'static str,
-    /// `"utf8"` (the content as is) or `"base64"`; `None` for a deleted file.
+    /// Whether the file is binary (an image, a font, or bytes that are not UTF-8 on some
+    /// side), so it is in the patch as a git binary patch and has no `content` here.
+    pub binary: bool,
+    /// The file's size in bytes in the exported tree; `None` for a deleted file.
+    pub size: Option<u64>,
+    /// `"utf8"` for a text file's content; `None` for a binary or a deleted file.
     pub encoding: Option<&'static str>,
-    /// `None` for a deleted file.
+    /// A text file's content; `None` for a binary or a deleted file.
     pub content: Option<String>,
 }
 

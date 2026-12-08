@@ -6,10 +6,12 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 
+use crate::admin::AdminError;
+use crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
 use crate::admin::themes::{service, wire};
 
 use super::super::FerropressMcp;
-use super::super::reply::{caller, reply};
+use super::super::reply::{caller, fits_in, reply};
 use super::args::{Diff, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom};
 
 #[tool_router(router = theme_history_router, vis = "pub(in crate::mcp)")]
@@ -141,7 +143,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image or a font is in it as a git binary patch) and `files` ({path, status, encoding \"utf8\" for text or \"base64\" for an image or a font, content}; a deleted file has no content). Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). An answer over 32 MiB of JSON is refused: download the patch from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(
@@ -150,6 +152,49 @@ impl FerropressMcp {
         Parameters(ThemeFrom { theme, from }): Parameters<ThemeFrom>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        reply(service::export(&self.state, &who, &theme, from.as_deref()).await)
+        let export = service::export(&self.state, &who, &theme, from.as_deref()).await;
+        reply(export.and_then(|export| bounded(export, MAX_EXPORT_ANSWER_BYTES)))
+    }
+}
+
+/// The most `export_theme_changes` answers, as JSON: as much as an agent may send in one
+/// draft write. A theme whose changes are larger is exported by downloading the patch.
+const MAX_EXPORT_ANSWER_BYTES: usize = MAX_DRAFT_WRITE_BYTES;
+
+/// `export`, if it is at most `limit` bytes as JSON; refused otherwise, saying where to get
+/// an export that large.
+fn bounded(export: wire::ExportDto, limit: usize) -> Result<wire::ExportDto, AdminError> {
+    if fits_in(&export, limit) {
+        return Ok(export);
+    }
+    Err(AdminError::BadRequest(format!(
+        "theme {}'s changes are over {limit} bytes as JSON, more than one answer carries: \
+         download them as a patch from the admin (GET /admin/api/themes/{}/export?from=), \
+         or on the server run `ferropress-server theme export` for the live changes",
+        export.theme, export.theme
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fails while an export of any size is answered.
+    #[test]
+    fn an_export_over_the_limit_is_refused_saying_where_to_get_it() {
+        let export = wire::ExportDto {
+            theme: "t".to_owned(),
+            from: "live",
+            revision: Some(2),
+            base_hash: String::new(),
+            tree_hash: String::new(),
+            patch: "x".repeat(1000),
+            files: Vec::new(),
+        };
+        assert!(bounded(export.clone(), 2000).is_ok());
+        let AdminError::BadRequest(message) = bounded(export, 1000).unwrap_err() else {
+            panic!("not a bad request");
+        };
+        assert!(message.contains("/admin/api/themes/t/export"), "{message}");
     }
 }

@@ -252,7 +252,7 @@ forked_from}`.
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5; `onto_live?`; with neither, this server's files when they are an older base and no deploy waits, else the live revision: see 7.1's P2 note) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path], onto_disk_base: hash or null}` |
 | `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
-| `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null) |
+| `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, binary, size, encoding, content}]}` (a binary file's `encoding` and `content` are null, as the patch holds it; a deleted file's `size` too); refused over 32 MiB of JSON |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
 | `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
@@ -280,8 +280,10 @@ admin and MCP already reach it.
 The round trip is: edit live → export → commit to the repo → deploy → the rebase sees L = N for
 those files → the customization dissolves. Three ways to export, all giving the same content:
 
-- **MCP `export_theme_changes`** returns the changed files (text, or base64 for binary) with their
-  status, and a patch.
+- **MCP `export_theme_changes`** returns a patch, and the changed files with their status and
+  size: a text file's content as is, a binary file none, since the patch holds it whole as a git
+  binary patch (`read_theme_file` with the same `from` gives its bytes base64). An answer over
+  32 MiB of JSON is refused, pointing at the admin's patch download.
 - **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3 for the zip).
 - **CLI**: `ferropress-server theme export --theme <id> --patch out.patch`, or
   `--into ./themes/<id>`, which first checks that the folder's tree hash equals the export's
