@@ -143,7 +143,7 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
                 ThemeRoute::History(id.clone()),
                 ThemeRoute::Modified(id),
             ])}
-            main { class: "wrap",
+            div { class: "wrap",
                 p { class: "te-lede", {move || export_sub(state)} }
                 match load.get() {
                     Load::Loading => div {

@@ -76,7 +76,7 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
                 ThemeRoute::Modified(id.clone()),
                 ThemeRoute::Export(id),
             ], Some(bar))}
-            main { class: "wrap",
+            div { class: "wrap",
                 match load.get() {
                     Load::Loading => div { aria-busy: "true",
                         div { class: "hhead",
