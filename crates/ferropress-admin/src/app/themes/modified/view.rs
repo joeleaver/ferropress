@@ -40,7 +40,9 @@ pub(in super::super) fn modified_view(state: ModifiedState) -> NodeHandle {
                         {error_box(__scope, "The comparison didn\u{2019}t load.", error, Callback::new(move || state.reload()))}
                     },
                     Load::Ready => div {
-                        if rows.with(Vec::is_empty) {
+                        if ctx.store_owned() {
+                            {no_files(__scope, state)}
+                        } else if rows.with(Vec::is_empty) {
                             {nothing_differs(__scope, state)}
                         } else {
                             div {
@@ -72,6 +74,7 @@ fn modified_head(state: ModifiedState) -> NodeHandle {
         ..
     } = state;
     let title = Memo::new(move || match load.get() {
+        Load::Ready if ctx.store_owned() => "No files to compare with".to_owned(),
         Load::Ready => heading(rows.with(Vec::len)),
         _ => "Modified against files".to_owned(),
     });
@@ -101,18 +104,21 @@ fn modified_head(state: ModifiedState) -> NodeHandle {
                 p { class: "galley__sub", {move || sub.get()} }
             }
             div { class: "galley__actions",
-                div { class: "choice", role: "group", aria-label: "Compare",
-                    button { r#type: "button",
-                        aria-pressed: {move || (against.get() == At::Live).to_string()},
-                        onclick: move || state.compare_with(At::Live),
-                        {move || format!("Live, r{}", live())}
-                    }
-                    button { r#type: "button",
-                        aria-pressed: {move || (against.get() == At::Draft).to_string()},
-                        disabled: {move || !has_draft()},
-                        title: {move || if has_draft() { "" } else { "No draft is open" }},
-                        onclick: move || state.compare_with(At::Draft),
-                        "Draft"
+                // A store-owned theme has no files to compare live or a draft with.
+                if !ctx.store_owned() {
+                    div { class: "choice", role: "group", aria-label: "Compare",
+                        button { r#type: "button",
+                            aria-pressed: {move || (against.get() == At::Live).to_string()},
+                            onclick: move || state.compare_with(At::Live),
+                            {move || format!("Live, r{}", live())}
+                        }
+                        button { r#type: "button",
+                            aria-pressed: {move || (against.get() == At::Draft).to_string()},
+                            disabled: {move || !has_draft()},
+                            title: {move || if has_draft() { "" } else { "No draft is open" }},
+                            onclick: move || state.compare_with(At::Draft),
+                            "Draft"
+                        }
                     }
                 }
             }
@@ -146,12 +152,10 @@ fn banners(state: ModifiedState) -> NodeHandle {
                         strong { {move || done.with(|d| d.as_ref().map(|d| done_text(&d.paths)).unwrap_or_default())} }
                         p { "Publish the draft to make it live." }
                     }
-                    if done.with(|d| d.as_ref().is_some_and(|d| d.undo.is_some())) {
-                        button { class: "btn btn--quiet btn--sm", r#type: "button",
-                            disabled: {move || busy.get()},
-                            onclick: move || state.undo(),
-                            "Undo"
-                        }
+                    button { class: "btn btn--quiet btn--sm", r#type: "button",
+                        disabled: {move || busy.get()},
+                        onclick: move || state.undo(),
+                        "Undo"
                     }
                     button { class: "btn btn--primary btn--sm", r#type: "button",
                         onclick: move || state.open_draft(),
@@ -192,7 +196,7 @@ fn file_row(state: ModifiedState, row: Row) -> NodeHandle {
 /// A path reset in the draft while live still has its version.
 #[component]
 fn reset_row(state: ModifiedState, row: Row) -> NodeHandle {
-    let ModifiedState { done, busy, .. } = state;
+    let ModifiedState { busy, .. } = state;
     let since = match row.by.last() {
         Some(n) => format!(" \u{00B7} live still has r{n}\u{2019}s version until you publish"),
         None => " \u{00B7} live keeps its version until you publish".to_owned(),
@@ -202,13 +206,11 @@ fn reset_row(state: ModifiedState, row: Row) -> NodeHandle {
             div { class: "fitem__row",
                 span { class: "fileline", {change_letter(__scope, row.file.status.clone())} {row.file.path.clone()} }
                 span { class: "fitem__what", span { class: "fitem__done", "Reset in the draft" } {since} }
-                if done.with(|d| d.as_ref().is_some_and(|d| d.undo.is_some())) {
-                    div { class: "fitem__acts",
-                        button { class: "btn btn--quiet btn--sm", r#type: "button",
-                            disabled: {move || busy.get()},
-                            onclick: move || state.undo(),
-                            "Undo"
-                        }
+                div { class: "fitem__acts",
+                    button { class: "btn btn--quiet btn--sm", r#type: "button",
+                        disabled: {move || busy.get()},
+                        onclick: move || state.undo(),
+                        "Undo"
                     }
                 }
             }
@@ -247,6 +249,8 @@ fn open_row(state: ModifiedState, row: Row) -> NodeHandle {
     };
     let (toggle_path, reset_path) = (path.clone(), path.clone());
     let patch = file.patch.clone();
+    let binary = file.binary.clone();
+    let has_delta = patch.is_some() || binary.is_some();
     rsx! {
         div { class: "fitem",
             div { class: "fitem__row",
@@ -257,9 +261,9 @@ fn open_row(state: ModifiedState, row: Row) -> NodeHandle {
                         " "
                     }
                     {what}
-                    if patch.is_some() {
+                    if has_delta {
                         " \u{00B7} "
-                        {delta(__scope, patch.clone())}
+                        {delta(__scope, patch.clone(), binary.clone())}
                     }
                 }
                 div { class: "fitem__acts",
@@ -305,6 +309,26 @@ fn nothing_differs(state: ModifiedState) -> NodeHandle {
             button { class: "btn btn--ghost", r#type: "button",
                 onclick: move || ctx.go(ThemeRoute::Edit(id.clone())),
                 "Edit the theme"
+            }
+        }
+    }
+}
+
+/// A store-owned theme, reached at this screen's address: it has no files, so
+/// there is nothing to compare or reset (the server refuses a reset too). The
+/// masthead offers no link here; a pasted or old link lands on this.
+#[component]
+fn no_files(state: ModifiedState) -> NodeHandle {
+    let ModifiedState { ctx, .. } = state;
+    let name = ctx.theme_name();
+    let id = ctx.theme_id();
+    rsx! {
+        div { class: "empty",
+            h3 { "Kept in the site\u{2019}s store" }
+            p { {format!("{name} has no theme files, so nothing here differs from them. Its history lists every change, and Export answers the whole theme as a zip.")} }
+            button { class: "btn btn--ghost", r#type: "button",
+                onclick: move || ctx.go(ThemeRoute::History(id.clone())),
+                "See its history"
             }
         }
     }

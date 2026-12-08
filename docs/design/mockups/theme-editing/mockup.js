@@ -11,7 +11,7 @@
   var PAGES = [
     ["index.html", "Index"], ["themes.html", "1 Themes"], ["editor.html", "2 Editor"],
     ["history.html", "3 History"], ["modified.html", "4 Modified"],
-    ["conflicts.html", "5 Conflicts"], ["export.html", "6 Export"]
+    ["conflicts.html", "5 Conflicts"], ["conflicts-merge.html", "5b Proposed merge"], ["export.html", "6 Export"], ["assets.html", "7 Images and fonts"], ["find-replace.html", "Find/replace"], ["fork.html", "8 Fork and lineage"]
   ];
   var params = new URLSearchParams(location.search);
   var here = location.pathname.split("/").pop() || "index.html";

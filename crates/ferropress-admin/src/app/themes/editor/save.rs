@@ -27,6 +27,21 @@ fn problems_of(error: &ThemeError) -> Vec<Issue> {
     error.problems.clone()
 }
 
+/// What a refused write says: its problems when it names any (a file over the
+/// limits, of a type a theme can't hold, or not what its name says), since the
+/// message alone is only their heading.
+fn refusal_text(message: String, problems: &[Issue]) -> String {
+    if problems.is_empty() {
+        message
+    } else {
+        problems
+            .iter()
+            .map(|p| p.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
 impl EditorState {
     /// Save once typing has stopped for a moment.
     pub(super) fn schedule_save(self) {
@@ -308,7 +323,7 @@ impl EditorState {
 
     /// Write `files` to the draft outside the typing path (add, delete,
     /// restore), then re-read the tree. `then` runs once it landed.
-    fn write_now(self, files: Vec<FileWrite>, then: impl FnOnce(EditorState) + 'static) {
+    pub(super) fn write_now(self, files: Vec<FileWrite>, then: impl FnOnce(EditorState) + 'static) {
         if self.busy.get() || self.read_only() {
             return;
         }
@@ -350,7 +365,8 @@ impl EditorState {
                 Err(e) if e.is_conflict() => self.stale.set(true),
                 Err(e) => {
                     if let Some(message) = self.ctx.failed(&e) {
-                        self.action_error.set(message);
+                        self.action_error
+                            .set(refusal_text(message, &problems_of(&e)));
                     }
                 }
             }
@@ -401,12 +417,9 @@ impl EditorState {
                 return;
             }
             match result {
-                Ok(file) if file.is_text() => {
-                    self.write_now(vec![FileWrite::text(path, file.content)], |_| {});
+                Ok(file) => {
+                    self.write_now(vec![file.write_back(path)], |_| {});
                 }
-                Ok(_) => self.action_error.set(format!(
-                    "{path} isn\u{2019}t a text file, so it can\u{2019}t be restored here. Discarding the draft brings it back."
-                )),
                 Err(e) => {
                     if let Some(message) = self.ctx.failed(&e) {
                         self.action_error.set(message);
@@ -440,6 +453,7 @@ impl EditorState {
                 &id,
                 &RebaseDraft {
                     onto_disk_base: None,
+                    onto_live: true,
                 },
             )
             .await;
@@ -473,5 +487,32 @@ impl EditorState {
         self.stale.set(false);
         self.action_error.set(String::new());
         self.refresh(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_write_says_its_problems_when_it_names_any() {
+        let issue = |message: &str| Issue {
+            message: message.to_owned(),
+            ..Issue::default()
+        };
+        assert_eq!(
+            refusal_text("The server answered 400: refused".into(), &[]),
+            "The server answered 400: refused"
+        );
+        assert_eq!(
+            refusal_text(
+                "The server answered 400: the theme would exceed its size limits".into(),
+                &[
+                    issue("a.png is 17 MB; at most 16 MB."),
+                    issue("b.bmp: not a type.")
+                ]
+            ),
+            "a.png is 17 MB; at most 16 MB. b.bmp: not a type."
+        );
     }
 }

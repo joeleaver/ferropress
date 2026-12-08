@@ -5,25 +5,28 @@ use rinch::prelude::*;
 
 use super::super::super::Load;
 use super::super::files::count_files;
+use super::super::fork::fork_dialog;
 use super::super::list_model::kind_phrase;
 use super::super::route::ThemeRoute;
 use super::super::shared::{change_letter, error_box, theme_masthead};
 use super::super::timeline;
 use super::HistoryState;
 use super::compare::compare_panel;
+use super::lineage::lineage_panel;
 use super::revert::revert_dialog;
 use super::viewer::viewer_panel;
 use crate::api;
-use crate::api::themes::{At, Rev};
+use crate::api::themes::{At, Rev, preview_page_path};
 
 /// The source filters: label and wire value.
-const SOURCES: [(&str, Option<&str>); 6] = [
+const SOURCES: [(&str, Option<&str>); 7] = [
     ("All", None),
     ("Admin", Some("admin")),
     ("MCP", Some("mcp")),
     ("Deploy", Some("deploy")),
     ("Revert", Some("revert")),
     ("Fork", Some("fork")),
+    ("Import", Some("import")),
 ];
 
 /// A timeline row's classes: reverts stand out, and picked rows show it.
@@ -98,6 +101,7 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
                                 p { {move || notice.get()} }
                             }
                         }
+                        {lineage_panel(__scope, state)}
                         {compare_panel(__scope, state)}
                         {viewer_panel(__scope, state)}
                         {filters(__scope, state)}
@@ -106,6 +110,7 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
                 }
             }
             {revert_dialog(__scope, state)}
+            {fork_dialog(__scope, state.fork)}
         }
     }
 }
@@ -116,6 +121,7 @@ fn history_head(state: HistoryState) -> NodeHandle {
     let HistoryState {
         info,
         revisions,
+        lineage,
         ctx,
         ..
     } = state;
@@ -141,6 +147,15 @@ fn history_head(state: HistoryState) -> NodeHandle {
             format!("{head} revisions")
         });
         parts.extend(kind);
+        // A fork names where it came from: the last ancestor.
+        parts.extend(lineage.with(|l| {
+            l.as_ref()
+                .and_then(|l| l.ancestors.last())
+                .map(|a| match a.revision {
+                    Some(n) => format!("forked from {} r{n}", a.name),
+                    None => format!("forked from {} (built in)", a.name),
+                })
+        }));
         parts
     };
     let id = ctx.theme_id();
@@ -275,6 +290,7 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
     let n = rev.number;
     let live = state.live();
     let is_live = n == live;
+    let preview = preview_page_path(&state.ctx.theme_id(), Some(n));
     let (src_label, src_class) = timeline::source_tag(&rev.source);
     let note: Option<NodeHandle> =
         timeline::source_note(&rev).map(|note| rsx! { span { " " small { {note} } } });
@@ -314,6 +330,7 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
         rev.message.clone()
     };
     let reverting = rev.clone();
+    let forking = rev.clone();
     rsx! {
         div { style: "display:contents",
             span { class: "tl__check",
@@ -345,15 +362,26 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
                     onclick: move || state.open_viewer(n, None),
                     "View files"
                 }
+                a { class: "btn btn--quiet",
+                    href: preview,
+                    target: "_blank", rel: "noopener",
+                    title: "Opens the site with this revision in a new tab",
+                    "Preview"
+                }
                 if !is_live && live > 0 {
                     button { class: "btn btn--quiet", r#type: "button",
-                        onclick: move || state.compare(At::Revision(n), At::Live),
+                        onclick: move || state.compare(At::Revision(n).into(), At::Live.into()),
                         "Compare with live"
                     }
                     button { class: "btn btn--quiet", r#type: "button",
                         onclick: move || state.open_revert(reverting.clone()),
                         "Revert to this"
                     }
+                }
+                button { class: "btn btn--quiet", r#type: "button",
+                    title: format!("Copy r{n} into a new theme"),
+                    onclick: move || state.open_fork(&forking),
+                    "Fork"
                 }
             }
         }

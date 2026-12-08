@@ -1,11 +1,13 @@
 //! Diffs between two states of a theme (`docs/design/theme-editing.md`, section 4.1:
-//! "Diff works between any two of: base, live, draft, a revision number"), and what a
+//! "Diff works between any two of: base, live, draft, a revision number"), or of two
+//! themes (a fork and its source, `theme-editing-history.md` section 11.6), and what a
 //! tree changed against its file base (the admin's "modified against base" list, and
 //! each file's status in `list_theme_files`).
 //!
 //! A diff lists every path whose bytes differ, added, modified or deleted from `from` to
 //! `to`. A text file (UTF-8 on both sides) gets a git-style unified diff, which `git
-//! apply` takes from the theme folder; any other file gets its old and new size and hash
+//! apply` takes from the theme folder; a binary file (an image or a font, by its type, or
+//! any file that is not UTF-8 on some side) gets its old and new size and hash
 //! (`docs/design/theme-editing-surface.md`, section 7.2, `diff_theme`).
 
 use std::time::Duration;
@@ -17,6 +19,7 @@ use super::blobs::read_entry;
 use super::error::{Result, StoredThemeError};
 use super::read::At;
 use super::tree::{Changes, Tree, TreeEntry};
+use crate::themes::gate::is_binary_asset;
 
 /// One side of a diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +66,8 @@ pub enum FileDiffBody {
     /// A text file: its git-style unified diff (`diff --git a/<path> b/<path>`, the mode
     /// lines of an added or deleted file, `---`/`+++` and the hunks).
     Patch(String),
-    /// A file that is not UTF-8 text on some side: sizes and hashes, `None` where absent.
+    /// A binary file (an image or a font, or a file that is not UTF-8 text on some side):
+    /// sizes and hashes, `None` where absent.
     Binary {
         old_size: Option<u64>,
         new_size: Option<u64>,
@@ -96,8 +100,20 @@ impl StoredThemes {
     /// blob is missing (a crash between a base snapshot's commit and its byte write,
     /// section 11.8) is refused with `invalid_input`, naming the file.
     pub async fn diff(&self, theme_id: &str, from: Side, to: Side) -> Result<ThemeDiff> {
-        let old = self.tree_of(theme_id, from).await?;
-        let new = self.tree_of(theme_id, to).await?;
+        self.diff_across((theme_id, from), (theme_id, to)).await
+    }
+
+    /// [`diff`](Self::diff) between states of two themes, each side naming its own theme:
+    /// a fork against the revision it came from, or against that theme's live revision
+    /// today (`docs/design/theme-editing-history.md`, section 11.6). Bytes are
+    /// content-addressed, so files the two themes share compare equal and are not listed.
+    pub async fn diff_across(
+        &self,
+        (from_theme, from): (&str, Side),
+        (to_theme, to): (&str, Side),
+    ) -> Result<ThemeDiff> {
+        let old = self.tree_of(from_theme, from).await?;
+        let new = self.tree_of(to_theme, to).await?;
         let changes = new.changes_from(&old);
         let mut files = Vec::new();
         for path in changes.paths() {
@@ -189,8 +205,18 @@ impl StoredThemes {
     }
 }
 
-/// The body of one changed path's diff: a patch when every side present is UTF-8, else
-/// sizes and hashes.
+/// Whether `path` is diffed as a binary file: an image or a font by its type (whatever its
+/// bytes happen to be), or a file that is not UTF-8 text on some side present.
+pub(super) fn is_binary(path: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> bool {
+    is_binary_asset(path)
+        || [old, new]
+            .into_iter()
+            .flatten()
+            .any(|b| std::str::from_utf8(b).is_err())
+}
+
+/// The body of one changed path's diff: a patch for a text file, else sizes and hashes
+/// ([`is_binary`]).
 pub(super) fn file_diff_body(
     path: &str,
     old: Option<&TreeEntry>,
@@ -198,25 +224,20 @@ pub(super) fn file_diff_body(
     old_bytes: Option<&[u8]>,
     new_bytes: Option<&[u8]>,
 ) -> FileDiffBody {
-    fn text(bytes: Option<&[u8]>) -> Option<&str> {
-        match bytes {
-            None => Some(""),
-            Some(b) => std::str::from_utf8(b).ok(),
-        }
-    }
-    match (text(old_bytes), text(new_bytes)) {
-        (Some(o), Some(n)) => FileDiffBody::Patch(unified_patch(
-            path,
-            old_bytes.map(|_| o),
-            new_bytes.map(|_| n),
-        )),
-        _ => FileDiffBody::Binary {
+    if is_binary(path, old_bytes, new_bytes) {
+        return FileDiffBody::Binary {
             old_size: old.map(|e| e.size),
             new_size: new.map(|e| e.size),
             old_sha256: old.map(|e| e.sha256.clone()),
             new_sha256: new.map(|e| e.sha256.clone()),
-        },
+        };
     }
+    FileDiffBody::Patch(unified_patch(path, as_text(old_bytes), as_text(new_bytes)))
+}
+
+/// A side of a file that is not [`is_binary`], as text.
+pub(super) fn as_text(bytes: Option<&[u8]>) -> Option<&str> {
+    bytes.map(|b| std::str::from_utf8(b).expect("not binary: every side present is UTF-8"))
 }
 
 /// A git-style unified diff of one text file, `None` on the side where it is absent.
@@ -307,7 +328,7 @@ fn hunk_range(start: usize, len: usize) -> String {
 /// `core.quotePath`): as is, unless it holds a control character, `"`, `\` or a non-ASCII
 /// byte, when it is double-quoted with those escaped (non-ASCII and other control bytes
 /// as three-digit octal).
-fn git_quote(name: &str) -> String {
+pub(super) fn git_quote(name: &str) -> String {
     let needs = name
         .bytes()
         .any(|b| b < 0x20 || b == b'"' || b == b'\\' || b >= 0x7f);
@@ -434,5 +455,29 @@ mod tests {
                 new_sha256: Some(new.sha256.clone()),
             }
         );
+    }
+
+    #[test]
+    fn an_image_or_a_font_is_binary_whatever_its_bytes() {
+        // Bytes that happen to be valid UTF-8 are still an image's bytes.
+        let (old, new) = (TreeEntry::of(b"GIF89a"), TreeEntry::of(b"GIF89b"));
+        for path in ["assets/img/dot.gif", "assets/fonts/a.WOFF2"] {
+            let body = file_diff_body(
+                path,
+                Some(&old),
+                Some(&new),
+                Some(b"GIF89a"),
+                Some(b"GIF89b"),
+            );
+            assert!(matches!(body, FileDiffBody::Binary { .. }), "{path}");
+        }
+        let svg = file_diff_body(
+            "assets/img/a.svg",
+            Some(&old),
+            Some(&new),
+            Some(b"GIF89a"),
+            Some(b"GIF89b"),
+        );
+        assert!(matches!(svg, FileDiffBody::Patch(_)), "an SVG is text");
     }
 }

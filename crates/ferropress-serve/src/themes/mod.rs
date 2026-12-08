@@ -461,13 +461,16 @@ fn register_engine_within(
     Ok(theme)
 }
 
+pub mod archive;
 pub mod assets;
+pub mod builtin_files;
 pub mod contract;
 pub mod files;
 pub mod gate;
 mod handle;
 pub mod live;
 mod load;
+pub mod preview;
 pub mod recheck;
 mod samples;
 pub mod settings;

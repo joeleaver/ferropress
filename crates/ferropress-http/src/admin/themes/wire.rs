@@ -6,6 +6,9 @@ use serde_json::Value as JsonValue;
 
 use ferropress_serve::themes::gate::Issue;
 
+pub use super::wire_delete::{DeletedThemeDto, DeletedThemeList};
+pub use super::wire_lineage::{AncestorDto, DescendantDto, ForkTheme, ForkedDto, LineageDto};
+
 // ---------------------------------------------------------------------------------------
 // Answers
 // ---------------------------------------------------------------------------------------
@@ -162,6 +165,17 @@ pub struct Validation {
     pub pages_rendered: Vec<String>,
 }
 
+/// One previewed page (`preview_theme`): the status a visitor would get (200, 404 with the
+/// theme's not-found page, or 500), the document when one rendered (`None` on a 500), and
+/// the problems found on it: a render failure at its file and line, an output warning, the
+/// tree's stylesheet warnings, or the load error of a tree that does not load.
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewDto {
+    pub status: u16,
+    pub html: Option<String>,
+    pub problems: Vec<Issue>,
+}
+
 /// One revision (`Rev`).
 #[derive(Debug, Clone, Serialize)]
 pub struct Rev {
@@ -188,7 +202,7 @@ pub struct Rev {
     pub revert_mode: Option<&'static str>,
     /// For a deploy: `{base_hash, first_boot_at, merged}`.
     pub deploy: Option<JsonValue>,
-    /// For r1 of a fork: `{theme_id, number, tree_hash, ferropress_version}`.
+    /// For r1 of a fork: `{theme_id, name, number, tree_hash, ferropress_version}`.
     pub forked_from: Option<JsonValue>,
 }
 
@@ -320,6 +334,41 @@ pub struct ConflictDto {
     pub theirs_sha256: Option<String>,
 }
 
+/// Each conflicted file's three versions (`get_theme_conflicts`).
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflictFilesDto {
+    pub files: Vec<ConflictFileDto>,
+}
+
+/// One conflicted file: its base, ours and theirs, each `None` where that side lacks it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConflictFileDto {
+    pub path: String,
+    /// `"draft"`: held in the draft (open, or resolved there: see `resolved`), ours being
+    /// the draft's version when it was rebased. `"deploy"`: the waiting deploy's conflict
+    /// with live that the draft does not hold (not brought in yet), ours being live's.
+    pub origin: &'static str,
+    pub base: Option<FileContent>,
+    pub ours: Option<FileContent>,
+    pub theirs: Option<FileContent>,
+    /// How the draft resolved it: `"ours"`, `"theirs"`, or `"edited"` (a file written that
+    /// is neither side); `None` while it is open. A resolved one can be resolved again.
+    pub resolved: Option<&'static str>,
+    /// The proposed line-level merge of ours and theirs from the base; `None` for a binary
+    /// file, a side that lacks the file, or text that is not UTF-8.
+    pub merged: Option<MergedDto>,
+}
+
+/// A proposed three-way merge of a conflicted text file.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergedDto {
+    /// The merged text. Where both sides changed the same lines it holds git-style markers:
+    /// a `<<<<<<< ours` line, our lines, `=======`, their lines, `>>>>>>> theirs`.
+    pub content: String,
+    /// How many marked conflicts `content` holds; 0 is a clean merge, to write as it is.
+    pub conflicts: usize,
+}
+
 /// How a revert ended: published (a `Rev`), or put into the draft.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
@@ -340,6 +389,10 @@ pub struct RebaseDto {
     pub conflicts: Vec<ConflictDto>,
     /// The paths taken back to an earlier base's version, to check.
     pub older_versions: Vec<String>,
+    /// The base hash of this instance's files the draft was rebased onto: the one asked for,
+    /// or, with none asked for, this instance's older files (`base.this_server` "older").
+    /// `null` when the draft was rebased onto the live revision.
+    pub onto_disk_base: Option<String>,
 }
 
 /// The draft after resolving conflicts.
@@ -366,22 +419,68 @@ pub struct ExportDto {
     /// The tree hash of the exported tree: the folder's hash once the export is applied.
     pub tree_hash: String,
     /// The git-style patch, paths relative to the theme folder (`git apply` in the folder,
-    /// or `git apply --directory=themes/<id>` from the repo root). Binary files are named in
-    /// its header but carry no hunks: take them from `files`.
+    /// or `git apply --directory=themes/<id>` from the repo root). A binary file (an image, a
+    /// font, or bytes that are not UTF-8) is in it whole, as a git binary patch.
     pub patch: String,
     /// Every changed path, in path order.
     pub files: Vec<ExportedFileDto>,
 }
 
-/// One changed path of an export, with its content in the exported tree.
+/// A zip export (`export_theme_changes` with `format: "zip"`): the archive base64, and what
+/// it holds. The admin route serves the archive itself.
+#[derive(Debug, Clone, Serialize)]
+pub struct ZipExportDto {
+    pub theme: String,
+    /// What was exported: `"live"`, `"draft"` or `"revision"`.
+    pub from: &'static str,
+    /// The revision exported (the live revision's number for `live`); `None` for the draft.
+    pub revision: Option<u64>,
+    /// `"changes"` (the files changed against the base) or `"theme"` (every file).
+    pub scope: &'static str,
+    /// As for the patch: the tree hash of the folder a changes archive applies to.
+    pub base_hash: String,
+    pub tree_hash: String,
+    /// The archive's files, relative to the theme folder (each sits under `<theme>/` in
+    /// the archive), in path order.
+    pub paths: Vec<String>,
+    /// The paths deleted against the base, which a zip cannot carry (scope `changes`).
+    pub deleted: Vec<String>,
+    pub zip_base64: String,
+}
+
+/// A theme imported from a zip archive (`import_theme`): the new store-owned theme, its
+/// revision 1 (source `import`), and the gate's warnings.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportedDto {
+    pub id: String,
+    pub name: String,
+    pub revision: Rev,
+    pub warnings: Vec<Issue>,
+    /// The archive's top folder that held the theme, when it was nested in one.
+    pub folder: Option<String>,
+    /// The archive's files that are not part of a theme tree (a README, `__MACOSX/`…),
+    /// ignored as the folder loader ignores them.
+    pub ignored: Vec<String>,
+}
+
+/// One changed path of an export, with a text file's content in the exported tree.
+///
+/// A binary file carries no content here: the patch already holds it whole, as a git
+/// binary patch, and sending it again base64 would double the answer for the files that
+/// make it large. Its bytes, base64, are `read_theme_file` with the export's `from`.
 #[derive(Debug, Clone, Serialize)]
 pub struct ExportedFileDto {
     pub path: String,
     /// `"added"`, `"modified"` or `"deleted"`.
     pub status: &'static str,
-    /// `"utf8"` (the content as is) or `"base64"`; `None` for a deleted file.
+    /// Whether the file is binary (an image, a font, or bytes that are not UTF-8 on some
+    /// side), so it is in the patch as a git binary patch and has no `content` here.
+    pub binary: bool,
+    /// The file's size in bytes in the exported tree; `None` for a deleted file.
+    pub size: Option<u64>,
+    /// `"utf8"` for a text file's content; `None` for a binary or a deleted file.
     pub encoding: Option<&'static str>,
-    /// `None` for a deleted file.
+    /// A text file's content; `None` for a binary or a deleted file.
     pub content: Option<String>,
 }
 
@@ -448,6 +547,11 @@ pub struct RebaseDraft {
     /// onto them (section 3.4, step 5) instead of the live revision.
     #[serde(default)]
     pub onto_disk_base: Option<String>,
+    /// Rebase onto the live revision (and a waiting deploy's files), whatever this
+    /// instance's files are. Without either field the service picks the target from the
+    /// theme's state; giving both is refused.
+    #[serde(default)]
+    pub onto_live: bool,
 }
 
 /// Conflict resolutions for the draft.

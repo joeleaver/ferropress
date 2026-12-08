@@ -8,10 +8,10 @@ use std::process::Command;
 use ferropress_serve::themes::stored::folder_hash;
 
 use super::*;
-use crate::admin::tests::themes_api::{Site, THEME, copy_dir};
+use crate::admin::tests::themes_api::{Site, THEME, TITLE_LINE, copy_dir};
 
 /// Call a tool that must be refused; return its whole error answer.
-async fn refusal(state: &AppState, token: &str, tool: &str, args: Value) -> Value {
+pub(super) async fn refusal(state: &AppState, token: &str, tool: &str, args: Value) -> Value {
     let (is_error, answer) = call(state, token, tool, args).await;
     assert!(is_error, "{tool} should have been refused: {answer}");
     answer
@@ -100,6 +100,40 @@ async fn a_conflicting_deploy_is_rebased_and_resolved_over_mcp() {
     assert_eq!(conflicts, ["base.html"], "{rebased}");
     let version = rebased["draft_version"].as_u64().unwrap();
 
+    // Each version of the conflicted file, to merge by hand.
+    let sides = ok(state, &admin, "get_theme_conflicts", json!({"theme": t})).await;
+    let file = &sides["files"][0];
+    assert_eq!(
+        (file["path"].as_str(), file["origin"].as_str()),
+        (Some("base.html"), Some("draft")),
+        "{sides}"
+    );
+    assert_eq!(file["ours"]["content"], json!(ours), "{sides}");
+    assert!(
+        file["theirs"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("<title>theirs</title>"),
+        "{sides}"
+    );
+    assert!(
+        file["base"]["content"]
+            .as_str()
+            .unwrap()
+            .contains(TITLE_LINE),
+        "{sides}"
+    );
+    // Open, with a proposed merge that marks the title line both sides changed.
+    assert_eq!(file["resolved"], json!(null), "{sides}");
+    assert_eq!(file["merged"]["conflicts"], 1, "{sides}");
+    assert!(
+        file["merged"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("<<<<<<< ours\n"),
+        "{sides}"
+    );
+
     // Publishing waits for the conflict (a draft still holding one is invalid input, as
     // the admin route answers it); a keep that is neither side names its field.
     let held = refusal(
@@ -140,6 +174,22 @@ async fn a_conflicting_deploy_is_rebased_and_resolved_over_mcp() {
     )
     .await;
     assert_eq!(resolved["conflicts"], json!([]), "{resolved}");
+    // Listed as resolved until the draft publishes, and resolvable again.
+    let sides = ok(state, &admin, "get_theme_conflicts", json!({"theme": t})).await;
+    assert_eq!(sides["files"][0]["resolved"], "theirs", "{sides}");
+    let mut resolved = resolved;
+    for keep in ["ours", "theirs"] {
+        resolved = ok(
+            state,
+            &admin,
+            "resolve_theme_conflicts",
+            json!({"theme": t, "draft_version": resolved["draft_version"],
+                   "resolutions": [{"path": "base.html", "keep": keep}]}),
+        )
+        .await;
+        let sides = ok(state, &admin, "get_theme_conflicts", json!({"theme": t})).await;
+        assert_eq!(sides["files"][0]["resolved"], keep, "{sides}");
+    }
     ok(
         state,
         &admin,

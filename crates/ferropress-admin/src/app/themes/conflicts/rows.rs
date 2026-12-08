@@ -1,15 +1,17 @@
-//! One row per file to decide: a conflict (its two sides, keep ours or take
-//! theirs) and a file the deploy takes back to an older version (take it, or
-//! keep live's).
+//! One row per file to decide: a conflict (its three versions and its proposed
+//! merge; keep ours, take theirs, or use the merge) and a file the deploy takes
+//! back to an older version (take it, or keep live's).
 
 use rinch::prelude::*;
 
 use super::super::diff_view::diff_body;
-use super::model::{self, Side};
+use super::merged::merge_sheet;
+use super::model;
+use super::panes::three_panes;
 use super::{Choice, Conflict, ConflictsState, Older, OlderChoice};
 use crate::api::themes::Keep;
 
-/// A conflict: decided (with "Change"), or its choice and both sides.
+/// A conflict: decided (with "Change"), or its choice and its three versions.
 #[component]
 pub(super) fn conflict_row(state: ConflictsState, c: Conflict) -> NodeHandle {
     let reopened = state.reopened;
@@ -29,14 +31,22 @@ pub(super) fn conflict_row(state: ConflictsState, c: Conflict) -> NodeHandle {
 /// A conflict that has its side.
 #[component]
 fn decided_row(state: ConflictsState, c: Conflict) -> NodeHandle {
-    let (done, what) = match c.choice {
-        Choice::Ours => (
+    let (done, what) = match (c.choice, c.ours_is_draft) {
+        (Choice::Ours, true) => (
+            "Kept ours",
+            " \u{00B7} the draft\u{2019}s own version stays; the new files\u{2019} change is dropped",
+        ),
+        (Choice::Ours, false) => (
             "Kept ours",
             " \u{00B7} the live edits stay; the new files\u{2019} change is dropped",
         ),
-        Choice::Theirs => (
+        (Choice::Theirs, _) => (
             "Took theirs",
-            " \u{00B7} the new files\u{2019} version replaces the live edits",
+            " \u{00B7} the new files\u{2019} version replaces ours",
+        ),
+        (Choice::Edited, _) => (
+            "Edited",
+            " \u{00B7} the draft holds a version written here: a merge of both sides, or an edit",
         ),
         _ => (
             "Resolved",
@@ -60,20 +70,26 @@ fn decided_row(state: ConflictsState, c: Conflict) -> NodeHandle {
     }
 }
 
-/// A conflict still to decide (or reopened): the choice and both sides.
+/// A conflict still to decide (or reopened): the choice and its three versions.
 #[component]
 fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
     let busy = state.busy;
-    let open = c.choice == Choice::Open;
-    let can_write = |side: &Side| *side != Side::Binary;
-    let (ours_ok, theirs_ok) = (open || can_write(&c.live), open || can_write(&c.theirs));
     let (p1, p2) = (c.path.clone(), c.path.clone());
     let (ours_pressed, theirs_pressed) = (
         (c.choice == Choice::Ours).to_string(),
         (c.choice == Choice::Theirs).to_string(),
     );
-    let what = model::sides_text(c.ours_patch.as_deref(), c.theirs_patch.as_deref());
-    let rebuilt = c.theirs_patch.is_some() || matches!(c.theirs, Side::Binary);
+    let ours_name = if c.ours_is_draft { "The draft" } else { "Live" };
+    let what = model::sides_text(ours_name, &c.base, &c.ours, &c.theirs);
+    let holds = if c.ours_is_draft {
+        "its own"
+    } else {
+        "live\u{2019}s"
+    };
+    let panes = three_panes(__scope, c.clone());
+    // Only a conflict the draft holds: a merge written for one it doesn't would be
+    // weighed again by the next rebase.
+    let merge = c.kept.then(|| merge_sheet(__scope, state, c.clone()));
     rsx! {
         div { class: "fitem",
             div { class: "fitem__row",
@@ -82,25 +98,13 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
                 div { class: "fitem__acts",
                     div { class: "choice", role: "group", aria-label: format!("Resolve {}", c.path),
                         button { r#type: "button", aria-pressed: ours_pressed,
-                            disabled: {move || busy.get() || !ours_ok},
-                            onclick: move || {
-                                if open {
-                                    state.resolve(p1.clone(), Keep::Ours);
-                                } else {
-                                    state.change(p1.clone(), Choice::Ours);
-                                }
-                            },
+                            disabled: {move || busy.get()},
+                            onclick: move || state.resolve(p1.clone(), Keep::Ours),
                             "Keep ours"
                         }
                         button { r#type: "button", aria-pressed: theirs_pressed,
-                            disabled: {move || busy.get() || !theirs_ok},
-                            onclick: move || {
-                                if open {
-                                    state.resolve(p2.clone(), Keep::Theirs);
-                                } else {
-                                    state.change(p2.clone(), Choice::Theirs);
-                                }
-                            },
+                            disabled: {move || busy.get()},
+                            onclick: move || state.resolve(p2.clone(), Keep::Theirs),
                             "Take theirs"
                         }
                         button { r#type: "button", onclick: move || state.edit(), "Edit" }
@@ -108,28 +112,10 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
                 }
             }
             div { class: "fitem__body",
-                div { class: "sides",
-                    div {
-                        h4 { "Ours: live edits" }
-                        p { "the files live sits on \u{2192} live" }
-                        div { class: "diff",
-                            {diff_body(__scope, c.ours_patch.clone(), None, "the files".to_owned(), "live".to_owned())}
-                        }
-                    }
-                    div {
-                        h4 { "Theirs: new files" }
-                        p { "the files live sits on \u{2192} the new files" }
-                        div { class: "diff",
-                            if rebuilt {
-                                {diff_body(__scope, c.theirs_patch.clone(), None, "the files".to_owned(), "the new files".to_owned())}
-                            } else {
-                                p { class: "small muted", style: "padding:.6rem", "The old version couldn\u{2019}t be rebuilt from live\u{2019}s, so this side\u{2019}s diff can\u{2019}t be shown." }
-                            }
-                        }
-                    }
-                }
+                {panes}
+                {merge}
                 p { class: "small muted", style: "margin:0",
-                    "Until a side is chosen the draft holds live\u{2019}s version. "
+                    {format!("Until a side is chosen the draft keeps {holds} version. ")}
                     b { "Edit" }
                     " opens the draft, so you can combine both sides by hand: writing the file resolves it."
                 }
@@ -144,10 +130,9 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
     let ConflictsState { busy, open, .. } = state;
     let Older {
         path,
-        live,
-        older,
         patch,
         choice,
+        ..
     } = o;
     let (take_pressed, keep_pressed) = (
         (choice == OlderChoice::TakeOlder).to_string(),
@@ -155,8 +140,6 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
     );
     let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path.clone());
     let (p5, p6) = (path.clone(), path.clone());
-    let take_ok = choice != OlderChoice::KeepLive || older != Side::Binary;
-    let keep_ok = live != Side::Binary;
     let what = match choice {
         OlderChoice::KeepLive => "Live\u{2019}s version stays in the draft.",
         _ => "Back to the version an earlier deploy had (the files live sits on changed it).",
@@ -170,12 +153,12 @@ pub(super) fn older_row(state: ConflictsState, o: Older) -> NodeHandle {
                 div { class: "fitem__acts",
                     div { class: "choice", role: "group", aria-label: format!("Check {path}"),
                         button { r#type: "button", aria-pressed: take_pressed,
-                            disabled: {move || busy.get() || !take_ok},
+                            disabled: {move || busy.get()},
                             onclick: move || state.check_older(p1.clone(), OlderChoice::TakeOlder),
                             "Take the older version"
                         }
                         button { r#type: "button", aria-pressed: keep_pressed,
-                            disabled: {move || busy.get() || !keep_ok},
+                            disabled: {move || busy.get()},
                             onclick: move || state.check_older(p2.clone(), OlderChoice::KeepLive),
                             "Keep live"
                         }

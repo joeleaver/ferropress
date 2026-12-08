@@ -46,17 +46,18 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578
 # when the sources match exactly, else the editor brings a second rinch (and the
 # rinch-rev lint fails). Bump rinch here only to a rev some rinch-ce commit pins.
 # The grammars a theme needs: templates (MiniJinja, its HTML highlighted too;
-# `lang-jinja` brings `lang-html`), stylesheets, scripts, JSON
-# (`json`, source maps) and `theme.toml`. They are C: a wasm32 build needs a clang
-# that targets wasm32 (and its llvm-ar), plus the grammar `[patch.crates-io]` in
-# `crates/Cargo.toml`.
-rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "31fa5ce1a97653e44893d820534b0d5fb0857cac", features = [
+# `lang-jinja` brings `lang-html`), stylesheets, scripts, JSON (`json`, source
+# maps), `theme.toml`, and XML (SVG assets). They are C: a wasm32 build needs a
+# clang that targets wasm32 (and its llvm-ar), plus the grammar
+# `[patch.crates-io]` in `crates/Cargo.toml`.
+rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ce818714ae3ed5db9a98ea4d603b128e4768336d", features = [
     "lang-jinja",
     "lang-html",
     "lang-css",
     "lang-javascript",
     "lang-json",
     "lang-toml",
+    "lang-xml",
 ] }
 
 # The editor's token colours: the light and dark `Theme`s of the theme screens
@@ -64,7 +65,7 @@ rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "
 # its language registry has every grammar the admin names. Same rinch-ce rev as
 # `rinch-code-editor` above (a different one would be a second copy, with its own
 # registry).
-rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "31fa5ce1a97653e44893d820534b0d5fb0857cac", features = [
+rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ce818714ae3ed5db9a98ea4d603b128e4768336d", features = [
     "tree-sitter",
 ] }
 
@@ -113,6 +114,8 @@ web-sys = { version = "0.3", features = [
     # and a FormData multipart body posted to /admin/api/media.
     "HtmlElement",
     "HtmlInputElement",
+    # Theme conflicts: a marker in the merge being edited puts the caret on its line.
+    "HtmlTextAreaElement",
     "Blob",
     # A picture pasted into or dropped on the editor arrives as bytes; it is posted
     # as a typed Blob.
@@ -140,12 +143,23 @@ web-sys = { version = "0.3", features = [
     # The theme editor fills the window below the admin header: it measures
     # where it starts (getBoundingClientRect) when shown and on resize.
     "DomRect",
+    # The theme editor's font preview: a picked theme font is loaded from its
+    # bytes as a FontFace and added to document.fonts, so its specimen is set in it.
+    "FontFace",
+    "FontFaceSet",
 ] }
+
+# Theme images and fonts travel base64 in the draft write and read (the admin API's
+# `content_base64`); the same crate and major version the server decodes them with.
+base64 = "0.22"
+# An image's width and height for the editor's preview, read from its header bytes:
+# the same crate and version the server sniffs media with.
+imagesize = "0.13"
 
 # HTTP (fetch) + JSON + a small timer for the save toast.
 gloo-net = { version = "0.6", default-features = false, features = ["http", "json"] }
 gloo-timers = { version = "0.3", features = ["futures"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 
 # Build profiles live at the workspace root (`crates/Cargo.toml`): cargo ignores a

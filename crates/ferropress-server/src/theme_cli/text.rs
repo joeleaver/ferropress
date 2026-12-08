@@ -208,21 +208,12 @@ pub(crate) fn patch_summary(export: &ThemeExport, file: &Path) -> String {
             export.theme_id, export.base_hash
         );
     }
-    let mut out = format!(
+    format!(
         "{}: wrote the changes of {} file(s) against base {} to {to}\n",
         export.theme_id,
         export.files.len(),
         export.base_hash
-    );
-    for file in export.files.iter().filter(|f| !f.in_patch) {
-        let _ = writeln!(
-            out,
-            "  {} is binary and not in the patch ({}): export it with --into",
-            file.path,
-            file.status.as_str()
-        );
-    }
-    out
+    )
 }
 
 /// What `theme export --into` did.

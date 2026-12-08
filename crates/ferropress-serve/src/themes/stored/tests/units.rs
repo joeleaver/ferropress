@@ -139,10 +139,18 @@ fn written_files_are_checked_by_kind() {
         "extensions ignore case"
     );
     assert!(ok("assets/icons/logo.svg", b"<svg/>"));
+    assert!(
+        ok("assets/fonts/a.woff2", b"wOF2\0\x01\0\0"),
+        "a font is written"
+    );
+    assert!(
+        ok("assets/img/A.PNG", b"\x89PNG\r\n\x1a\n\0"),
+        "an image is written"
+    );
     assert_eq!(
         checks("assets/fonts/a.woff2", b"x"),
-        ["binary-asset"],
-        "a type stored themes hold, but P1 writes text only"
+        ["asset-content"],
+        "a font that is not one"
     );
     assert_eq!(checks("assets/x.xml", b"<x/>"), ["asset-type"]);
     assert_eq!(
@@ -183,9 +191,10 @@ fn a_revision_row_round_trips() {
         forked_from: Some(json!({ "theme_id": "letterpress", "number": 0 })),
         resolutions: vec![super::super::ConflictResolution {
             path: "base.html".into(),
-            choice: super::super::Resolution::TakeTheirs,
+            choice: super::super::Choice::TakeTheirs,
             base: "b1".into(),
             sha256: None,
+            conflict: None,
         }],
     };
     let fields = revision.fields();

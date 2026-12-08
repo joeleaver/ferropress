@@ -1,6 +1,6 @@
 //! The theme screens' styles, part two (`app/themes`; see [`super::themes`] for
 //! why every rule is scoped under `.te`): file status marks, the editor shell
-//! (tree, tabs, the code area, problems), diffs, the file lists of the modified,
+//! (tree, tabs, the code area, problems, an image or a font), diffs, the file lists of the modified,
 //! conflicts and export screens, dialogs, the empty/loading/error states and the
 //! responsive rules, all from the mockup; then [`THEMES_PORT_CSS`], what the port
 //! itself needs.
@@ -34,7 +34,9 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
 .te .tree__item--deleted span:first-of-type{text-decoration:line-through;color:var(--steel)}
 .te .tree__item .fs{margin-left:auto}
 .te .tree__dot{width:.45rem;height:.45rem;border-radius:50%;background:var(--ochre);flex:none}
-.te .tree__head{display:flex;justify-content:space-between;align-items:center;padding:.7rem .75rem .3rem;font-size:.8rem;color:var(--steel);font-weight:600}
+.te .tree__head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.1rem .5rem;padding:.7rem .75rem .3rem;font-size:.8rem;color:var(--steel);font-weight:600}
+.te .tree__head>span:first-child{flex-basis:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.te .tree__head>span:last-child{margin-left:-.5rem;white-space:nowrap}
 .te .legend{border-top:1px solid var(--rule);padding:.6rem .75rem;display:grid;gap:.25rem;font-size:.76rem;color:var(--steel)}
 .te .legend span{display:flex;gap:.45rem;align-items:center}
 .te .tabs{display:flex;border-bottom:1px solid var(--rule);background:var(--paper-sink);overflow-x:auto}
@@ -108,9 +110,6 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
 .te .choice button:last-child{border-right:0}
 .te .choice button:hover{background:var(--paper-sink)}
 .te .choice button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
-.te .sides{display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);gap:1rem}
-.te .sides h4{margin:0 0 .1rem;font-size:.85rem;color:var(--ink)}
-.te .sides p{margin:0;font-size:.8rem;color:var(--steel)}
 .te .steps{list-style:none;counter-reset:step;margin:0 0 1.5rem;padding:0;display:grid;grid-template-columns:repeat(4, 1fr);gap:.75rem}
 .te .steps li{counter-increment:step;border-top:3px solid var(--rule-strong);padding-top:.5rem;font-size:.85rem;color:var(--steel)}
 .te .steps li::before{content:counter(step);font-family:var(--ff-display);font-weight:700;font-size:1.3rem;color:var(--steel-2);margin-right:.45rem}
@@ -161,7 +160,7 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
   .te .legend{display:none}
   .te .tl__row{grid-template-columns:1.6rem 3.5rem 1fr}
   .te .tl__who,.te .tl__acts{grid-column:3;padding-left:.75rem;justify-content:flex-start}
-  .te .steps,.te .two,.te .sides{grid-template-columns:minmax(0, 1fr)}
+  .te .steps,.te .two{grid-template-columns:minmax(0, 1fr)}
   .te .problem{grid-template-columns:1.2rem 1fr}
   .te .problem__check,.te .problem > :last-child{grid-column:2}
   .te .hhead{grid-template-columns:auto 1fr}
@@ -172,6 +171,22 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
   .te .plate--xl{font-size:2.6rem}
   .te .wrap{padding:1.25rem 1rem 3rem}
 }
+.te .asset{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--code-bg);font-family:var(--ff-ui);font-size:15px;line-height:1.5}
+.te .asset__bar{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;padding:.55rem 1rem;border-bottom:1px solid var(--rule);background:var(--paper-raise)}
+.te .asset__facts{display:flex;gap:.2rem .9rem;flex-wrap:wrap;align-items:baseline;font-size:.85rem;color:var(--steel)}
+.te .asset__facts b{font-family:var(--ff-mono);font-size:.82rem;font-weight:600;color:var(--ink)}
+.te .asset__stage{flex:1;min-height:0;display:grid;place-items:center;padding:1.5rem;overflow:auto}
+.te .asset__stage--check{background-color:var(--code-bg);background-image:conic-gradient(var(--code-gutter) 25%,transparent 0 50%,var(--code-gutter) 0 75%,transparent 0);background-size:20px 20px}
+.te .asset__img{max-width:100%;max-height:100%;box-shadow:0 0 0 1px var(--rule)}
+.te .asset__specimen{place-items:start;align-content:center;color:var(--ink);gap:.4rem;padding:2rem 2.5rem}
+.te .asset__specimen p{margin:0}
+.te .asset__big{font-size:5.5rem;line-height:1}
+.te .asset__line{font-size:1.7rem;line-height:1.25}
+.te .asset__glyphs{font-size:1.05rem;line-height:1.6;color:var(--ink-2);max-width:46rem}
+.te .asset__link{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;padding:.55rem 1rem;border-top:1px solid var(--rule);background:var(--paper-raise)}
+.te .asset__link code{color:var(--ink-2)}
+.te .pick{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.te .mono{font-family:var(--ff-mono)}
 "#;
 
 /// What the port adds to the mockup's rules: the `.te` root's own page (the

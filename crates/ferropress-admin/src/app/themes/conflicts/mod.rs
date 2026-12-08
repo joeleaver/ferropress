@@ -3,18 +3,23 @@
 //! each conflicted file a side, check the files the deploy takes back to an
 //! older version, then validate and publish.
 //!
-//! Design: `docs/design/mockups/theme-editing/conflicts.html`. The pure rules
-//! are in [`model`], loading here, the actions in [`actions`], the markup in
-//! [`view`] and [`rows`].
+//! Design: `docs/design/mockups/theme-editing/conflicts.html` and, for the
+//! proposed merge under a text conflict's panes, `conflicts-merge.html`. The pure
+//! rules are in [`model`] and [`merge_view`], loading here, the actions in
+//! [`actions`], the markup in [`view`], [`rows`], [`panes`] (each conflict's base,
+//! ours and theirs side by side, aligned by [`super::three_way`]) and [`merged`].
 //!
 //! The summary's `draft.base` says whether the draft sits on the deploy's files
-//! yet. No route reads a conflict's old base, so it comes from what the routes
-//! do give: live's diff from its own base, run backwards over live's text,
-//! rebuilds it; `base` read alone is the draft's base (the new files, once
-//! brought in).
+//! yet. Once it does, the `conflicts` route gives every conflicted file with its
+//! three versions, how the draft resolved it (the draft keeps a resolved
+//! conflict's sides until it publishes, so a side can be changed again, the
+//! draft's own version included) and the server's proposed line merge.
 
 mod actions;
+mod merge_view;
+mod merged;
 mod model;
+mod panes;
 mod rows;
 mod view;
 
@@ -24,31 +29,59 @@ use wasm_bindgen_futures::spawn_local;
 use super::super::Load;
 use super::editor::EditorState;
 use super::shared::Ctx;
-use crate::api::themes::{self as api, At, FileDiff, Issue, PendingSummary, ThemeError};
+use crate::api::themes::{
+    self as api, At, FileDiff, Issue, MergedProposal, PendingSummary, ThemeError,
+};
 use model::Side;
 pub(super) use view::conflicts_view;
 
-/// The side a person gave a conflicted file.
+/// How a conflicted file stands in the draft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
-    /// Still to choose (the draft holds live's version meanwhile).
+    /// Still to choose (the draft keeps ours, its own version, meanwhile).
     Open,
     Ours,
     Theirs,
-    /// Resolved before this visit: the routes don't say how.
+    /// The draft holds a file written by hand (or the proposed merge).
+    Edited,
+    /// Not a conflict the draft holds (its rebase settled it): the routes don't
+    /// say how.
     Resolved,
 }
 
-/// One conflicted file.
+impl Choice {
+    /// How the `conflicts` route says the draft resolved a file, open or not.
+    fn of(open: bool, resolved: Option<&str>) -> Choice {
+        match (open, resolved) {
+            (true, _) => Choice::Open,
+            (false, Some("ours")) => Choice::Ours,
+            (false, Some("theirs")) => Choice::Theirs,
+            (false, Some(_)) => Choice::Edited,
+            (false, None) => Choice::Resolved,
+        }
+    }
+}
+
+/// One conflicted file: the version both sides started from, ours (the draft's
+/// version when the new files came in, for a conflict the draft holds; live's,
+/// for the deploy's), and the new files' version.
 #[derive(Clone, Debug, PartialEq)]
 struct Conflict {
     path: String,
-    live: Side,
+    /// Ours is the draft's version (else live's).
+    ours_is_draft: bool,
+    base: Side,
+    ours: Side,
     theirs: Side,
-    /// Live's diff from the old files, and the new files' diff from them.
-    ours_patch: Option<String>,
-    theirs_patch: Option<String>,
     choice: Choice,
+    /// The draft keeps this conflict's sides: resolving it again picks a side
+    /// exactly (else a change of side writes it).
+    kept: bool,
+    /// The server's proposed line merge, for a text file both sides have.
+    merged: Option<MergedProposal>,
+    /// The text the draft holds for a conflict it resolved as edited (a merge saved
+    /// earlier, or a hand edit): where editing the merge carries on from.
+    edited: Option<String>,
 }
 
 /// What a person made of a file the deploy takes back to an older version.
@@ -90,10 +123,11 @@ pub(super) struct ConflictsState {
     older: Signal<Vec<Older>>,
     /// The other files the draft changes from live: merged with nothing to do.
     clean: Signal<Vec<FileDiff>>,
-    /// The choices made on this visit (the routes keep only that a conflict
-    /// was resolved, and nothing about older versions).
-    chosen: Signal<Vec<(String, Choice)>>,
+    /// The choices made on older versions this visit (the routes keep nothing
+    /// about them).
     older_chosen: Signal<Vec<(String, OlderChoice)>>,
+    /// The merge being edited: its path and its text so far.
+    merging: Signal<Option<(String, String)>>,
     /// Resolved files opened again to change their side.
     reopened: Signal<Vec<String>>,
     /// Rows showing their diff.
@@ -119,8 +153,8 @@ impl ConflictsState {
             conflicts: Signal::new(Vec::new()),
             older: Signal::new(Vec::new()),
             clean: Signal::new(Vec::new()),
-            chosen: Signal::new(Vec::new()),
             older_chosen: Signal::new(Vec::new()),
+            merging: Signal::new(None),
             reopened: Signal::new(Vec::new()),
             open: Signal::new(Vec::new()),
             busy: Signal::new(false),
@@ -136,9 +170,9 @@ impl ConflictsState {
     /// Show theme `id`'s waiting deploy.
     pub(super) fn open(self, id: String) {
         if self.theme.get() != id {
-            self.chosen.set(Vec::new());
             self.older_chosen.set(Vec::new());
         }
+        self.merging.set(None);
         self.theme.set(id);
         self.notice.set(String::new());
         self.rebase_error.set(String::new());
@@ -191,34 +225,38 @@ impl ConflictsState {
             .as_ref()
             .map(|d| d.conflicts.clone())
             .unwrap_or_default();
-        // Live's diff from its own files (`base` beside live is live's base).
-        let live_diff = api::diff(id, At::Base, At::Live).await?.files;
-        let change = |path: &str| live_diff.iter().find(|f| f.path == path);
         let in_draft = summary.draft.is_some() && !summary.deploy_outside_draft();
         let mut conflicts = Vec::new();
         let mut older = Vec::new();
         let mut clean = Vec::new();
         if in_draft {
-            let chosen = self.chosen.get();
-            for path in &pending.conflicts {
-                let live = side(id, path, At::Live).await?;
-                let theirs = side(id, path, At::Base).await?;
-                let old = model::old_base(&live, change(path));
-                let choice = if open_conflicts.contains(path) {
-                    Choice::Open
-                } else {
-                    chosen
-                        .iter()
-                        .find(|(p, _)| p == path)
-                        .map_or(Choice::Resolved, |(_, c)| *c)
+            // Every conflict listed here is the deploy's: bringing the new files in merges
+            // the draft onto them, which measures each conflict again against those files
+            // (an `edits_only` revert's included), and a revert can't go into a draft
+            // that exists. So theirs is always the new files' version.
+            for file in api::conflicts(id).await? {
+                let open = open_conflicts.contains(&file.path);
+                let ours_is_draft = file.origin == "draft";
+                let choice = Choice::of(open, file.resolved.as_deref());
+                let kept = ours_is_draft && (open || file.resolved.is_some());
+                let edited = match (choice, kept, &file.merged) {
+                    (Choice::Edited, true, Some(_)) => match side(id, &file.path, At::Draft).await?
+                    {
+                        Side::Text(text) => Some(text),
+                        _ => None,
+                    },
+                    _ => None,
                 };
                 conflicts.push(Conflict {
-                    path: path.clone(),
-                    ours_patch: change(path).and_then(|f| f.patch.clone()),
-                    theirs_patch: old.as_ref().and_then(|old| model::side_patch(old, &theirs)),
-                    live,
-                    theirs,
                     choice,
+                    kept,
+                    edited,
+                    ours_is_draft,
+                    base: Side::of(file.base),
+                    ours: Side::of(file.ours),
+                    theirs: Side::of(file.theirs),
+                    merged: file.merged,
+                    path: file.path,
                 });
             }
             let draft_diff = api::diff(id, At::Live, At::Draft).await?.files;
@@ -243,7 +281,7 @@ impl ConflictsState {
             clean = draft_diff
                 .into_iter()
                 .filter(|f| {
-                    !pending.conflicts.contains(&f.path)
+                    !conflicts.iter().any(|c: &Conflict| c.path == f.path)
                         && !pending.older_versions.contains(&f.path)
                 })
                 .collect();
@@ -284,8 +322,7 @@ impl ConflictsState {
 /// `path` as of `at`: its text, absent, or not text.
 async fn side(id: &str, path: &str, at: At) -> Result<Side, ThemeError> {
     match api::read_file(id, path, at).await {
-        Ok(file) if file.is_text() => Ok(Side::Text(file.content)),
-        Ok(_) => Ok(Side::Binary),
+        Ok(file) => Ok(Side::of(Some(file))),
         Err(e) if e.status == Some(404) => Ok(Side::Absent),
         Err(e) => Err(e),
     }

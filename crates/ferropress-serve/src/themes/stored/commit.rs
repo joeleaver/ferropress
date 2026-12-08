@@ -13,12 +13,16 @@
 //!   still stands, so the service re-reads the counts and commits again, without surfacing
 //!   a conflict the caller cannot act on. If the caller's own rows moved meanwhile, the
 //!   retry fails their guard and reports that conflict instead.
+//! - **Setting:** the site's `appearance.theme` row a delete is guarded on moved (a settings
+//!   save made a theme active meanwhile, `super::active`). The caller's `conflict`, as for
+//!   its own rows: nothing was written, and it re-reads and decides again.
 //! - **Audit:** an audit-trail operation (`ferropress_core::theme_audit`) lost: a draft's
 //!   rows were already tied to a revision, so another publish of the same draft won.
 
 use std::future::Future;
 use std::time::Duration;
 
+use ferropress_core::SETTING_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::txn::{Conflict, Guard, RowRef, Transaction, TxnCommitted};
@@ -36,6 +40,8 @@ pub(super) enum Role {
     /// A `ThemeBase` row: a file base being recorded (section 3.3).
     Base,
     Object,
+    /// The site's `appearance.theme` `Setting` row (`super::active`).
+    Setting,
     Audit,
 }
 
@@ -160,6 +166,7 @@ pub(super) async fn commit(store: &dyn RhypeStore, plan: Plan) -> Result<Outcome
                 DRAFT_TYPE => Ok(Outcome::Lost(Role::Draft)),
                 REVISION_TYPE => Ok(Outcome::Lost(Role::Revision)),
                 BASE_TYPE => Ok(Outcome::Lost(Role::Base)),
+                SETTING_TYPE => Ok(Outcome::Lost(Role::Setting)),
                 _ => Err(StoredThemeError::corrupt(format!(
                     "unexpected unique conflict on {type_name}.{field}"
                 ))),

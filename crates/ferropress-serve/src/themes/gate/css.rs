@@ -12,7 +12,7 @@ use crate::themes::load::line_at;
 
 /// One warning per `url(…)` in a `.css` asset that names a theme-relative file the tree does
 /// not hold, or that climbs out of `assets/`.
-pub(super) fn css_url_warnings(files: &ThemeFiles) -> Vec<Issue> {
+pub(crate) fn css_url_warnings(files: &ThemeFiles) -> Vec<Issue> {
     let mut issues = Vec::new();
     for path in files.paths() {
         let Some(rel) = path

@@ -315,6 +315,7 @@ dependencies = [
 name = "ferropress-admin"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "console_error_panic_hook",
  "ferropress-core",
  "ferropress-editor-bridge",
@@ -322,6 +323,7 @@ dependencies = [
  "ferropress-render-form",
  "gloo-net",
  "gloo-timers",
+ "imagesize",
  "js-sys",
  "rinch",
  "rinch-code-editor",
@@ -705,6 +707,12 @@ dependencies = [
  "png",
  "tiff",
 ]
+
+[[package]]
+name = "imagesize"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285"
 
 [[package]]
 name = "indexmap"
@@ -1335,8 +1343,9 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ce818714ae3ed5db9a98ea4d603b128e4768336d#ce818714ae3ed5db9a98ea4d603b128e4768336d"
 dependencies = [
+ "regex",
  "rinch",
  "rinch-code-editor-model",
  "web-time",
@@ -1345,7 +1354,7 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor-buffer"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ce818714ae3ed5db9a98ea4d603b128e4768336d#ce818714ae3ed5db9a98ea4d603b128e4768336d"
 dependencies = [
  "ropey",
 ]
@@ -1353,8 +1362,9 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor-model"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ce818714ae3ed5db9a98ea4d603b128e4768336d#ce818714ae3ed5db9a98ea4d603b128e4768336d"
 dependencies = [
+ "regex",
  "rinch-code-editor-buffer",
  "rinch-code-editor-syntax",
  "unicode-segmentation",
@@ -1364,7 +1374,7 @@ dependencies = [
 [[package]]
 name = "rinch-code-editor-syntax"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch-ce.git?rev=31fa5ce1a97653e44893d820534b0d5fb0857cac#31fa5ce1a97653e44893d820534b0d5fb0857cac"
+source = "git+https://github.com/joeleaver/rinch-ce.git?rev=ce818714ae3ed5db9a98ea4d603b128e4768336d#ce818714ae3ed5db9a98ea4d603b128e4768336d"
 dependencies = [
  "rinch-code-editor-buffer",
  "ropey",
@@ -1376,6 +1386,7 @@ dependencies = [
  "tree-sitter-jinja",
  "tree-sitter-json",
  "tree-sitter-toml-ng",
+ "tree-sitter-xml",
 ]
 
 [[package]]
@@ -2037,6 +2048,15 @@ checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 name = "tree-sitter-toml-ng"
 version = "0.7.0"
 source = "git+https://github.com/joeleaver/tree-sitter-toml?rev=842db870bd9b2f61293bc21dac3c48d100cd5b43#842db870bd9b2f61293bc21dac3c48d100cd5b43"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-xml"
+version = "0.7.0"
+source = "git+https://github.com/joeleaver/tree-sitter-xml?rev=c2f199cf7561fa0b3a74862599ca84f3000bf260#c2f199cf7561fa0b3a74862599ca84f3000bf260"
 dependencies = [
  "cc",
  "tree-sitter-language",

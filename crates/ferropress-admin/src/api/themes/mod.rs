@@ -6,18 +6,27 @@
 //! - [`error`] reads a refusal: the status says the kind, the body
 //!   `{error, field?, problems?}` says the rest.
 //! - [`calls`] sends the requests.
+//! - [`lineage`] holds the fork and lineage shapes (P3).
+//! - [`deleted`] holds the deleted themes' shape (P3).
 //!
 //! serde ignores fields the admin does not read, so a newer server's additions never
 //! break an older admin.
 
+use std::rc::Rc;
+
 use serde::{Deserialize, Serialize};
 
 mod calls;
+mod deleted;
 mod error;
+mod lineage;
 mod paths;
 
 pub use calls::*;
+pub use deleted::DeletedTheme;
+pub(crate) use deleted::DeletedThemeList;
 pub use error::{ThemeError, ThemeErrorKind};
+pub use lineage::*;
 pub use paths::*;
 
 // ── Answers ─────────────────────────────────────────────────────────────────────────
@@ -196,6 +205,16 @@ impl FileContent {
     pub fn is_text(&self) -> bool {
         self.encoding == "utf8"
     }
+
+    /// The draft write that puts this content back at `path` byte for byte: text as text, an
+    /// image or a font as the base64 it was read as.
+    pub fn write_back(self, path: impl Into<String>) -> FileWrite {
+        if self.is_text() {
+            FileWrite::text(path, self.content)
+        } else {
+            FileWrite::base64(path, self.content)
+        }
+    }
 }
 
 /// One problem the validation gate (or a draft write's quick check) found.
@@ -287,6 +306,9 @@ pub struct Rev {
     /// `{base_hash, first_boot_at, merged}`.
     #[serde(default)]
     pub deploy: Option<DeployInfo>,
+    /// For revision 1 of a fork, where it came from.
+    #[serde(default)]
+    pub forked_from: Option<ForkedFrom>,
 }
 
 /// A deploy revision's facts.
@@ -345,6 +367,25 @@ pub struct PublishedRev {
     pub rev: Rev,
     #[serde(default)]
     pub warnings: Vec<Issue>,
+}
+
+/// A theme just imported from a zip (`POST /admin/api/themes/import`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ImportedTheme {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Its revision 1, source `import`.
+    pub revision: Rev,
+    /// The gate's warnings (an import with errors is refused).
+    #[serde(default)]
+    pub warnings: Vec<Issue>,
+    /// The archive's top-level folder the theme was in, if it was in one.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Paths in the archive that are no part of a theme, left out.
+    #[serde(default)]
+    pub ignored: Vec<String>,
 }
 
 /// A page of the timeline.
@@ -444,6 +485,49 @@ pub struct ConflictSides {
     pub theirs_sha256: Option<String>,
 }
 
+/// `GET …/conflicts`: every conflicted file with its three sides' bytes.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ConflictFiles {
+    #[serde(default)]
+    pub files: Vec<ConflictFile>,
+}
+
+/// One conflicted file: the common ancestor (`base`), the version kept today
+/// (`ours`: the draft's for a `"draft"` conflict, live for a `"deploy"` one) and the
+/// new files' version (`theirs`). A side that lacks the file is `None`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ConflictFile {
+    pub path: String,
+    /// `"draft"` (held in the draft, open or resolved there) or `"deploy"`.
+    #[serde(default)]
+    pub origin: String,
+    #[serde(default)]
+    pub base: Option<FileContent>,
+    #[serde(default)]
+    pub ours: Option<FileContent>,
+    #[serde(default)]
+    pub theirs: Option<FileContent>,
+    /// How the draft resolved it: `"ours"`, `"theirs"` or `"edited"`; `None` while
+    /// it is open (or for the deploy's). The draft keeps a resolved conflict's sides,
+    /// so it can be resolved again.
+    #[serde(default)]
+    pub resolved: Option<String>,
+    /// The server's proposed line merge of ours and theirs; `None` for an image, a
+    /// font, or a side that lacks the file.
+    #[serde(default)]
+    pub merged: Option<MergedProposal>,
+}
+
+/// A proposed three-way merge of a conflicted text file.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct MergedProposal {
+    /// The merged text, git-style markers around each clash.
+    pub content: String,
+    /// How many clashes `content` marks; 0 is a clean merge.
+    #[serde(default)]
+    pub conflicts: usize,
+}
+
 /// How a revert ended: published, or put into the draft (untagged on the wire: a
 /// published revert carries `number`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -479,12 +563,16 @@ pub struct Resolved {
 
 // ── Requests ────────────────────────────────────────────────────────────────────────
 
-/// One file of a draft write: text content, or a deletion.
+/// One file of a draft write: text content, an image's or a font's bytes
+/// (base64), or a deletion.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FileWrite {
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// Shared, so an image or a font the editor also shows is not copied to be sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_base64: Option<Rc<String>>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub delete: bool,
 }
@@ -494,6 +582,23 @@ impl FileWrite {
         Self {
             path: path.into(),
             content: Some(content.into()),
+            content_base64: None,
+            delete: false,
+        }
+    }
+
+    /// Bytes (an image or a font) already base64-encoded.
+    pub fn base64(path: impl Into<String>, encoded: impl Into<String>) -> Self {
+        Self::base64_shared(path, Rc::new(encoded.into()))
+    }
+
+    /// [`base64`](Self::base64), sending base64 the caller keeps too (the editor shows the
+    /// image or font it writes) without a copy of it.
+    pub fn base64_shared(path: impl Into<String>, encoded: Rc<String>) -> Self {
+        Self {
+            path: path.into(),
+            content: None,
+            content_base64: Some(encoded),
             delete: false,
         }
     }
@@ -502,6 +607,7 @@ impl FileWrite {
         Self {
             path: path.into(),
             content: None,
+            content_base64: None,
             delete: true,
         }
     }
@@ -548,6 +654,10 @@ pub struct RevertTo {
 pub struct RebaseDraft {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub onto_disk_base: Option<String>,
+    /// Rebase onto the live revision (and a waiting deploy's files), whatever this
+    /// server's files are: with neither field the server picks from the theme's state.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub onto_live: bool,
 }
 
 /// `POST …/draft/resolve`.

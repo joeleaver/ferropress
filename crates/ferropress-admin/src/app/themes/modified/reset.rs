@@ -45,7 +45,7 @@ impl ModifiedState {
     /// Put the draft back as it was before the last reset.
     pub(super) fn undo(self) {
         let Some(Done {
-            undo: Some(files),
+            undo: files,
             draft_version,
             ..
         }) = self.done.get()
@@ -120,18 +120,14 @@ async fn reset_paths(
         }
     };
     let from = if has_draft { At::Draft } else { At::Live };
-    let mut undo = Some(Vec::with_capacity(paths.len()));
+    let mut undo = Vec::with_capacity(paths.len());
     for path in &paths {
         let before = match api::read_file(id, path, from).await {
-            Ok(file) if file.is_text() => Some(FileWrite::text(path.clone(), file.content)),
-            Ok(_) => None,
-            Err(e) if e.status == Some(404) => Some(FileWrite::delete(path.clone())),
+            Ok(file) => file.write_back(path.clone()),
+            Err(e) if e.status == Some(404) => FileWrite::delete(path.clone()),
             Err(e) => return Err(e),
         };
-        undo = undo.zip(before).map(|(mut all, one)| {
-            all.push(one);
-            all
-        });
+        undo.push(before);
     }
     let reset = api::reset_files(
         id,

@@ -6,25 +6,31 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Path, Query, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::service;
+use super::wire::ImportedDto;
 use super::wire::{
-    DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList, PublishDraft, PublishedRev,
-    RebaseDraft, RebaseDto, ResetFiles, ResolveConflicts, ResolvedDto, RevertDto, RevertTo,
-    RevisionDetail, RevisionPage, ThemeSummary, Validation, WriteFiles,
+    ConflictFilesDto, DeletedThemeList, DiffDto, DraftVersion, DraftWritten, Empty, FileContent,
+    FileList, ForkTheme, ForkedDto, LineageDto, PublishDraft, PublishedRev, RebaseDraft, RebaseDto,
+    ResetFiles, ResolveConflicts, ResolvedDto, RevertDto, RevertTo, RevisionDetail, RevisionPage,
+    ThemeSummary, Validation, WriteFiles,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
+use ferropress_serve::themes::archive;
+use ferropress_serve::themes::stored::{At, ZipScope};
 
-/// The most a draft write's body may be: the stored service's own limits (a file at most
-/// 1 MiB, a theme at most 200 files and 20 MiB) refuse anything larger with a precise
-/// `problems` list, so the transport must let a whole theme's worth through, base64's
-/// four-thirds included, rather than answer a bare 413 first. (Text heavy with JSON escapes can
-/// still exceed it below the stored limits; such a write is refused with 413.)
+/// The most a draft write's body may be. The stored service's own limits (a text file at most
+/// 1 MiB, an image or a font at most 16 MiB, 200 files a write) refuse a file past them with a
+/// precise `problems` list, so this lets the largest single asset through, base64's
+/// four-thirds and the JSON around it included, rather than answer a bare 413 first. A write
+/// carrying more than that (several large assets at once) is refused with 413 and must be
+/// split; the admin uploads one file a write, and the MCP tool says so.
 pub const MAX_DRAFT_WRITE_BYTES: usize = 32 << 20;
 
 /// `GET /admin/api/themes`.
@@ -215,7 +221,8 @@ pub async fn diff(
     let required = |value: Option<String>, field: &'static str| {
         value.ok_or_else(|| {
             AdminError::BadRequest(format!(
-                "{field} is required: base, live, draft or a revision number"
+                "{field} is required: base, live, draft, a revision number, or another \
+                 theme's revision as <theme>@<number>"
             ))
             .on_field(field)
         })
@@ -223,6 +230,15 @@ pub async fn diff(
     let from = required(q.from, "from")?;
     let to = required(q.to, "to")?;
     Ok(Json(service::diff(&state, &who, &id, &from, &to).await?))
+}
+
+/// `GET /admin/api/themes/{id}/conflicts`: each conflicted file's base, ours and theirs.
+pub async fn conflicts(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<ConflictFilesDto>, AdminError> {
+    Ok(Json(service::conflicts(&state, &who, &id).await?))
 }
 
 /// `POST /admin/api/themes/{id}/revert`.
@@ -235,8 +251,9 @@ pub async fn revert(
     Ok(Json(service::revert(&state, &who, &id, &body).await?))
 }
 
-/// `POST /admin/api/themes/{id}/rebase`: the body (`{"onto_disk_base": "<hash>"}`) is
-/// optional; none, or an empty one, rebases onto the live revision.
+/// `POST /admin/api/themes/{id}/rebase`: the body (`{"onto_disk_base": "<hash>"}` or
+/// `{"onto_live": true}`) is optional; with none, or an empty one, the service picks the
+/// target from the theme's state ([`service::rebase`]).
 pub async fn rebase(
     State(state): State<AppState>,
     who: AuthedUser,
@@ -252,19 +269,90 @@ pub async fn rebase(
     Ok(Json(service::rebase(&state, &who, &id, &request).await?))
 }
 
-/// `?format=&from=` of an export.
+/// `POST /admin/api/themes/{id}/fork`: copy a revision of the theme (or the built-in) into a
+/// new store-owned theme.
+pub async fn fork(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+    AdminJson(body): AdminJson<ForkTheme>,
+) -> Result<Json<ForkedDto>, AdminError> {
+    Ok(Json(service::fork(&state, &who, &id, &body).await?))
+}
+
+/// `GET /admin/api/themes/{id}/lineage`: the themes it came from and the themes forked from
+/// it.
+pub async fn lineage(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<LineageDto>, AdminError> {
+    Ok(Json(service::lineage(&state, &who, &id).await?))
+}
+
+/// `DELETE /admin/api/themes/{id}`: delete a store-owned, inactive theme, keeping its
+/// history.
+pub async fn delete(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::delete_theme(&state, &who, &id).await?))
+}
+
+/// `DELETE /admin/api/themes/deleted`: the delete of a theme whose id is `deleted`. The
+/// router matches the fixed path before `{id}`, so without this it answered 405.
+pub async fn delete_theme_named_deleted(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::delete_theme(&state, &who, "deleted").await?))
+}
+
+/// `DELETE /admin/api/themes/import`: the delete of a theme whose id is `import` (see
+/// [`delete_theme_named_deleted`]).
+pub async fn delete_theme_named_import(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::delete_theme(&state, &who, "import").await?))
+}
+
+/// `POST /admin/api/themes/{id}/restore`: undo a delete.
+pub async fn restore(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::restore_theme(&state, &who, &id).await?))
+}
+
+/// `GET /admin/api/themes/deleted`: the deleted themes, to restore.
+pub async fn deleted(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<DeletedThemeList>, AdminError> {
+    Ok(Json(DeletedThemeList {
+        themes: service::deleted_themes(&state, &who).await?,
+    }))
+}
+
+/// `?format=&scope=&from=` of an export.
 #[derive(Debug, Deserialize)]
 pub struct ExportQuery {
     pub format: Option<String>,
+    pub scope: Option<String>,
     pub from: Option<String>,
 }
 
-/// `GET /admin/api/themes/{id}/export?format=patch&from=`: the changes of `from` (default
-/// `live`) against its base, downloaded as a git-style patch (section 8.1). `format`
-/// defaults to `patch`, the one format offered; the changed files themselves come with
-/// MCP's `export_theme_changes` (and the CLI's `--into`). The patch is served as an
-/// attachment of type `text/x-diff`, never rendered, so theme code in it never runs under
-/// `/admin`.
+/// `GET /admin/api/themes/{id}/export?format=&scope=&from=`: the changes of `from` (default
+/// `live`) against its base, downloaded (section 8.1). `format` is `patch` (the default), a
+/// git-style patch served as `text/x-diff`; or `zip`, the files form, an archive of `scope`
+/// `changes` (the default: the changed files, deletions listed in the archive's comment)
+/// or `theme` (every file, a whole theme folder another site can import), served as
+/// `application/zip`. `scope` is refused with the patch, which is always the changes.
+/// Either is an attachment, never rendered, so theme code in it never runs under `/admin`.
+/// Unlike MCP's `export_theme_changes`, the download has no size limit.
 pub async fn export(
     State(state): State<AppState>,
     who: AuthedUser,
@@ -272,27 +360,53 @@ pub async fn export(
     query: Result<Query<ExportQuery>, QueryRejection>,
 ) -> Result<Response, AdminError> {
     let q = parse_query(query)?;
-    match q.format.as_deref().map(str::trim) {
-        None | Some("patch") => {}
+    let (body, content_type, filename) = match q.format.as_deref().map(str::trim) {
+        None | Some("patch") => {
+            if q.scope.is_some() {
+                return Err(AdminError::BadRequest(
+                    "a patch is always the changes against the base; scope is for format=zip"
+                        .to_owned(),
+                )
+                .on_field("scope"));
+            }
+            let export = service::export(&state, &who, &id, q.from.as_deref()).await?;
+            let name = export_filename(&export.theme, export.from, export.revision, "", "patch");
+            (
+                export.patch.into_bytes(),
+                "text/x-diff; charset=utf-8",
+                name,
+            )
+        }
+        Some("zip") => {
+            let export =
+                service::export_zip(&state, &who, &id, q.from.as_deref(), q.scope.as_deref())
+                    .await?;
+            let from = match export.from {
+                At::Live => "live",
+                At::Draft => "draft",
+                At::Revision(_) => "revision",
+            };
+            let suffix = match export.scope {
+                ZipScope::Changes => "-changes",
+                ZipScope::Theme => "",
+            };
+            let name = export_filename(&export.theme_id, from, export.revision, suffix, "zip");
+            (export.bytes, "application/zip", name)
+        }
         Some(other) => {
             return Err(AdminError::BadRequest(format!(
-                "format {other:?} is not offered: use patch"
+                "format {other:?} is not offered: use patch or zip"
             ))
             .on_field("format"));
         }
-    }
-    let export = service::export(&state, &who, &id, q.from.as_deref()).await?;
-    let filename = patch_filename(&export.theme, export.from, export.revision);
+    };
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/x-diff; charset=utf-8"),
-            ),
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
             (
                 header::CONTENT_DISPOSITION,
                 HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
-                    .expect("a patch file name is plain ASCII (patch_filename)"),
+                    .expect("an export file name is plain ASCII (export_filename)"),
             ),
             (
                 header::X_CONTENT_TYPE_OPTIONS,
@@ -300,15 +414,21 @@ pub async fn export(
             ),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
-        export.patch,
+        body,
     )
         .into_response())
 }
 
-/// The download's file name: `<theme>-live-r<n>.patch`, `<theme>-draft.patch` or
-/// `<theme>-r<n>.patch`, with any character outside `[A-Za-z0-9._-]` of the theme id
-/// replaced by `_`, so the name is always a valid, plain header value.
-fn patch_filename(theme: &str, from: &str, revision: Option<u64>) -> String {
+/// The download's file name: `<theme>-live-r<n>`, `<theme>-draft` or `<theme>-r<n>`, then
+/// `suffix` and `.<extension>`, with any character outside `[A-Za-z0-9._-]` of the theme
+/// id replaced by `_`, so the name is always a valid, plain header value.
+fn export_filename(
+    theme: &str,
+    from: &str,
+    revision: Option<u64>,
+    suffix: &str,
+    extension: &str,
+) -> String {
     let theme: String = theme
         .chars()
         .map(|c| {
@@ -324,7 +444,52 @@ fn patch_filename(theme: &str, from: &str, revision: Option<u64>) -> String {
         ("revision", Some(n)) => format!("r{n}"),
         (other, _) => other.to_owned(),
     };
-    format!("{theme}-{state}.patch")
+    format!("{theme}-{state}{suffix}.{extension}")
+}
+
+/// The most an import's body may be: the largest archive an admissible theme can make
+/// ([`archive::MAX_ARCHIVE_BYTES`], worked out from the theme limits). A larger archive
+/// cannot hold an admissible theme.
+pub const MAX_IMPORT_ARCHIVE_BYTES: usize = archive::MAX_ARCHIVE_BYTES;
+
+/// `?message=` of an import.
+#[derive(Debug, Deserialize)]
+pub struct ImportQuery {
+    pub message: Option<String>,
+}
+
+/// A caller who may manage themes, checked from the request's head. A route taking a
+/// large body extracts this before the body, so a caller who may not (an Editor) is refused
+/// before the server reads up to [`MAX_IMPORT_ARCHIVE_BYTES`] of it.
+pub struct ThemeManager(AuthedUser);
+
+impl FromRequestParts<AppState> for ThemeManager {
+    type Rejection = AdminError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let who = AuthedUser::from_request_parts(parts, state).await?;
+        who.theme_editor()?;
+        Ok(Self(who))
+    }
+}
+
+/// `POST /admin/api/themes/import?message=`: the body is a zip archive of a theme folder,
+/// imported as a new store-owned theme (see [`service::import`]). Extractor order matters:
+/// [`ThemeManager`] refuses a caller before the body-consuming `Bytes`.
+pub async fn import(
+    State(state): State<AppState>,
+    ThemeManager(who): ThemeManager,
+    query: Result<Query<ImportQuery>, QueryRejection>,
+    body: Bytes,
+) -> Result<Json<ImportedDto>, AdminError> {
+    let q = parse_query(query)?;
+    let message = q.message.unwrap_or_default();
+    Ok(Json(
+        service::import(&state, &who, Vec::from(body), &message).await?,
+    ))
 }
 
 /// The query string as `T` (every field text), or 400.

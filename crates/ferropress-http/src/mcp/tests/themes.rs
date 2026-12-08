@@ -3,8 +3,13 @@
 //! as a file theme. Conflicts, the gate and the export's `git apply` are in
 //! `themes_refusals`.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+
+use super::themes_refusals::refusal;
 use super::*;
 use crate::admin::tests::themes_api::{Site, THEME, TITLE_LINE};
+use crate::admin::tests::themes_api_zip::theme_zip;
 
 /// Every theme-editing tool, with arguments an Administrator's call would accept.
 fn every_tool() -> Vec<(&'static str, Value)> {
@@ -36,7 +41,21 @@ fn every_tool() -> Vec<(&'static str, Value)> {
         ),
         ("revert_theme", json!({"theme": t, "to": 1})),
         ("rebase_theme", json!({"theme": t})),
+        ("get_theme_conflicts", json!({"theme": t})),
         ("export_theme_changes", json!({"theme": t})),
+        ("preview_theme", json!({"theme": t, "path": "/"})),
+        (
+            "fork_theme",
+            json!({"theme": t, "new_id": "minimal-copy", "name": "Minimal copy"}),
+        ),
+        ("get_theme_lineage", json!({"theme": t})),
+        ("delete_theme", json!({"theme": t})),
+        ("restore_theme", json!({"theme": t})),
+        ("list_deleted_themes", json!({})),
+        (
+            "import_theme",
+            json!({"zip_base64": STANDARD.encode(theme_zip("harbor", None))}),
+        ),
     ]
 }
 
@@ -84,6 +103,14 @@ async fn an_editors_token_is_refused_every_theme_tool_and_nothing_changes() {
     let entry = minimal(&themes);
     assert!(entry["draft"].is_null(), "{entry}");
     assert_eq!(entry["head"], 1, "{entry}");
+    assert!(
+        themes["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != "minimal-copy"),
+        "the refused fork made a theme: {themes}"
+    );
 }
 
 #[tokio::test]
@@ -323,4 +350,80 @@ async fn a_draft_is_reset_rebased_and_discarded() {
     assert_eq!(discarded, json!({}));
     let themes = ok(state, &admin, "list_themes", json!({})).await;
     assert!(minimal(&themes)["draft"].is_null());
+}
+
+#[tokio::test]
+async fn preview_theme_renders_the_draft_live_or_a_revision_with_loadable_assets() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let (state, t) = (&site.state, THEME);
+    let admin = token_for(&site.store, "ada", "administrator").await;
+    let titled = |text: &str| format!("<title>{text}</title>");
+
+    let draft = site.base_with_title(&titled("Drafted")).await;
+    site.write_base(0, &draft).await;
+    // The draft by default: rendered on the site's content, problems as data.
+    let page = ok(
+        state,
+        &admin,
+        "preview_theme",
+        json!({"theme": t, "path": "/"}),
+    )
+    .await;
+    assert_eq!(page["status"], 200, "{page}");
+    assert_eq!(page["problems"], json!([]), "{page}");
+    let html = page["html"].as_str().unwrap();
+    assert!(html.contains(&titled("Drafted")), "{html}");
+    // Its asset URLs carry a token, and load without any session.
+    let from = html
+        .find("/_fp/theme-preview/")
+        .expect("asset URLs under the preview");
+    let url = &html[from..from + html[from..].find('"').unwrap()];
+    let (status, _) = public_get(state, url).await;
+    assert_eq!(status, StatusCode::OK, "{url}");
+
+    // Live and revision 1 are the folder's title line; a miss is the theme's 404.
+    for from in ["live", "1"] {
+        let page = ok(
+            state,
+            &admin,
+            "preview_theme",
+            json!({"theme": t, "path": "/", "from": from}),
+        )
+        .await;
+        let html = page["html"].as_str().unwrap();
+        assert!(!html.contains("Drafted"), "{from}: {html}");
+        assert!(html.contains("<title>"), "{from}: {html}");
+    }
+    let missing = ok(
+        state,
+        &admin,
+        "preview_theme",
+        json!({"theme": t, "path": "/no-such-page"}),
+    )
+    .await;
+    assert_eq!(missing["status"], 404, "{missing}");
+
+    // Refusals: base is no tree, a URL is no path, an unknown revision is not found.
+    for (args, field) in [
+        (json!({"theme": t, "path": "/", "from": "base"}), "from"),
+        (json!({"theme": t, "path": "https://example.test/"}), "path"),
+    ] {
+        let answer = refusal(state, &admin, "preview_theme", args).await;
+        assert_eq!(
+            (answer["error"].as_str(), answer["field"].as_str()),
+            (Some("invalid_input"), Some(field)),
+            "{answer}"
+        );
+    }
+    assert_eq!(
+        refused(
+            state,
+            &admin,
+            "preview_theme",
+            json!({"theme": t, "path": "/", "from": "9"}),
+        )
+        .await,
+        "not_found"
+    );
 }

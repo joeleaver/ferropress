@@ -1,6 +1,9 @@
 //! Export changes to git (`#themes/<id>/export`): the live revision's changes
 //! against its files, as a patch to download, the files in it, and how to
-//! apply it in a repo (or write it with the CLI, or fetch it over MCP).
+//! apply it in a repo (or write it with the CLI, or fetch it over MCP); and
+//! (P3) a zip of the changed files, or of the whole theme for another site to
+//! import. A store-owned theme (imported, or forked) has no files, so its
+//! export is all of it, for a new folder in the repo; the screen says so.
 //!
 //! Design: `docs/design/mockups/theme-editing/export.html`. The download is of
 //! the live revision by number, so a revision published while the page is open
@@ -15,7 +18,7 @@ use super::files::count_files;
 use super::route::ThemeRoute;
 use super::shared::{Ctx, change_letter, delta, error_box, skeleton_rows, theme_masthead};
 use super::timeline::short_hash;
-use crate::api::themes::{self as api, At, FileDiff, ThemeError};
+use crate::api::themes::{self as api, At, FileDiff, ThemeError, ZipScope};
 
 /// Lines of the patch shown under "Show the patch's first lines".
 const PREVIEW_LINES: usize = 12;
@@ -107,21 +110,19 @@ fn preview(patch: &str) -> String {
         .join("\n")
 }
 
-/// The note under the download button: the patch's size, and what it leaves
-/// out.
+/// The note under the download button: the patch's size, and how many of its
+/// files are images or fonts (carried as git binary patches, which `git apply`
+/// writes like the rest).
 fn size_note(patch: Option<&str>, binaries: usize) -> String {
     let size = patch.map_or_else(
         || "Reading the patch\u{2026}".to_owned(),
         |p| size_text(p.len() as u64),
     );
-    let binary = match binaries {
-        0 => "text files only.".to_owned(),
-        n => format!(
-            "{} not text: listed in it, not included. The CLI below writes those too.",
-            count_files(n)
-        ),
-    };
-    format!("{size} \u{00B7} {binary}")
+    match binaries {
+        0 => size,
+        1 => format!("{size} \u{00B7} includes 1 binary file, which git apply writes too."),
+        n => format!("{size} \u{00B7} includes {n} binary files, which git apply writes too."),
+    }
 }
 
 /// The screen.
@@ -145,7 +146,9 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
             main { class: "wrap",
                 div { class: "galley__head",
                     div {
-                        h1 { class: "galley__title", "Export changes to git" }
+                        h1 { class: "galley__title",
+                            {move || if ctx.store_owned() { "Export to git" } else { "Export changes to git" }}
+                        }
                         p { class: "galley__sub", {move || export_sub(state)} }
                     }
                 }
@@ -176,17 +179,23 @@ fn export_sub(state: ExportState) -> String {
         let Some(s) = s.as_ref() else {
             return String::new();
         };
-        let tree = s
-            .base
-            .as_ref()
-            .map(|b| format!(" (tree {})", short_hash(&b.hash)))
-            .unwrap_or_default();
-        format!(
-            "Live revision {} against its files{tree}. Commit the result to your repo and deploy; once the files match, {} stops being customized.",
-            live.get(),
-            s.name
-        )
+        let tree = s.base.as_ref().map(|b| short_hash(&b.hash));
+        sub_text(&s.name, live.get(), tree.as_deref(), s.kind == "store")
     })
+}
+
+/// The line under the title: a file theme's export is against its files
+/// (tree `tree`), a store-owned theme's is everything it holds.
+fn sub_text(name: &str, live: u64, tree: Option<&str>, store: bool) -> String {
+    if store {
+        return format!(
+            "Live revision {live}. {name} has no files on disk, so this is all of it: add it to your repo as a new theme folder, or take it to another site."
+        );
+    }
+    let tree = tree.map(|t| format!(" (tree {t})")).unwrap_or_default();
+    format!(
+        "Live revision {live} against its files{tree}. Commit the result to your repo and deploy; once the files match, {name} stops being customized."
+    )
 }
 
 /// The download, the files in the patch, and how to apply it.
@@ -215,6 +224,11 @@ fn export_body(state: ExportState) -> NodeHandle {
     let base_cmd = format!("ferropress-server theme base-hash {folder}   ");
     let into_cmd = format!("ferropress-server theme export --theme {id} --into ./{folder}");
     let mcp_cmd = format!("export_theme_changes {{ \"theme\": \"{id}\" }}");
+    let mcp_zip_cmd = format!(
+        "export_theme_changes {{ \"theme\": \"{id}\", \"format\": \"zip\", \"scope\": \"theme\" }}"
+    );
+    let deleted = files.with(|f| f.iter().filter(|f| f.status == "deleted").count());
+    let zipped = files.with(Vec::len) - deleted;
     let intro = format!(
         "A git-style diff of the {count} changed, with paths inside the theme folder. Apply it from your repo\u{2019}s root."
     );
@@ -226,11 +240,12 @@ fn export_body(state: ExportState) -> NodeHandle {
                 div { class: "fileline",
                     {change_letter(__scope, f.status.clone())}
                     {f.path.clone()}
-                    {delta(__scope, f.patch.clone())}
+                    {delta(__scope, f.patch.clone(), f.binary.clone())}
                 }
             }
         })
         .collect();
+    let store = ctx.store_owned();
     let base_line = ctx.summary.with(|s| {
         s.as_ref()
             .and_then(|s| s.base.as_ref())
@@ -248,10 +263,7 @@ fn export_body(state: ExportState) -> NodeHandle {
                         {move || patch.with(|p| size_note(p.as_deref(), binaries))}
                     }
                 }
-                section { class: "panel",
-                    h2 { class: "panel__title", "The changed files" }
-                    p { class: "small", "The CLI writes the changed files as they are live straight into your theme folder, and removes the deleted ones (below)." }
-                }
+                {zip_panel(__scope, id.clone(), n, zipped, deleted)}
             }
             section { class: "panel",
                 h2 { class: "panel__title", "In the patch" }
@@ -265,24 +277,98 @@ fn export_body(state: ExportState) -> NodeHandle {
             }
             section { class: "panel",
                 h2 { class: "panel__title", "Apply it in your repo" }
-                p { class: "small", "Check that your folder is still the files this patch was made against. " code { "git apply" } " checks each change\u{2019}s surrounding lines, not the whole folder." }
-                div { class: "cmd", {base_cmd} span { class: "c", {format!("# should print {base_line}")} } }
+                if store {
+                    p { class: "small", {format!("The patch only adds files, so {folder} must not exist yet.")} }
+                } else {
+                    p { class: "small", "Check that your folder is still the files this patch was made against. " code { "git apply" } " checks each change\u{2019}s surrounding lines, not the whole folder." }
+                }
+                if !store {
+                    div { class: "cmd", {base_cmd.clone()} span { class: "c", {format!("# should print {base_line}")} } }
+                }
                 div { class: "cmd", {apply_cmd} }
-                p { class: "small", "Or let the CLI write the files and remove deleted ones. It refuses if the folder isn\u{2019}t the export\u{2019}s base, so it never writes old versions over newer files:" }
+                p { class: "small", {cli_note(store)} }
                 div { class: "cmd", {into_cmd} }
-                p { class: "small", "An agent over MCP gets the same files and patch:" }
+                p { class: "small", "An agent over MCP gets the same files and patch, or either zip:" }
                 div { class: "cmd", {mcp_cmd} }
+                div { class: "cmd", {mcp_zip_cmd} }
             }
         }
     }
 }
 
+/// What `theme export --into` checks before writing, said for the theme's kind.
+fn cli_note(store: bool) -> &'static str {
+    if store {
+        "Or let the CLI write the files. It refuses if the folder already holds files, so it never writes over another theme:"
+    } else {
+        "Or let the CLI write the files and remove deleted ones. It refuses if the folder isn\u{2019}t the export\u{2019}s base, so it never writes old versions over newer files:"
+    }
+}
+
+/// The two zips of live revision `n`: its `zipped` changed files (and `deleted`
+/// ones listed in the archive's comment), and the whole theme.
+#[component]
+fn zip_panel(id: String, n: u64, zipped: usize, deleted: usize) -> NodeHandle {
+    let at = At::Revision(n);
+    let changes_href = api::export_zip_path(&id, at, ZipScope::Changes);
+    let changes_name = api::export_zip_filename(&id, at, Some(n), ZipScope::Changes);
+    let theme_href = api::export_zip_path(&id, at, ZipScope::Theme);
+    let theme_name = api::export_zip_filename(&id, at, Some(n), ZipScope::Theme);
+    let changes_label = format!("Download {changes_name}");
+    let theme_label = format!("Download {theme_name}");
+    let changes_note = zip_changes_note(&id, zipped, deleted);
+    rsx! {
+        section { class: "panel",
+            h2 { class: "panel__title", "A zip" }
+            div { class: "zipchoice",
+                div { class: "zipchoice__row",
+                    a { class: "btn btn--ghost", href: changes_href, download: changes_name, {changes_label} }
+                    p { class: "small", {changes_note} }
+                }
+                div { class: "zipchoice__row",
+                    a { class: "btn btn--ghost", href: theme_href, download: theme_name, {theme_label} }
+                    p { class: "small", "The whole theme as it is live, every file. Another Ferropress site imports it from its theme list." }
+                }
+            }
+        }
+    }
+}
+
+/// What the changes zip holds.
+fn zip_changes_note(id: &str, zipped: usize, deleted: usize) -> String {
+    let files = match zipped {
+        1 => "The 1 changed file as it is live".to_owned(),
+        n => format!("The {n} changed files as they are live"),
+    };
+    let gone = match deleted {
+        0 => String::new(),
+        1 => " The deleted one is listed in the archive\u{2019}s comment.".to_owned(),
+        n => format!(" The {n} deleted ones are listed in the archive\u{2019}s comment."),
+    };
+    format!("{files}, in a {id}/ folder.{gone}")
+}
+
 /// Live is exactly its files.
 #[component]
 fn nothing_to_export(state: ExportState) -> NodeHandle {
-    let ctx = state.ctx;
+    let ExportState { live, ctx, .. } = state;
     let name = ctx.theme_name();
     let id = ctx.theme_id();
+    let n = live.get();
+    // A theme with a live revision can still be taken whole to another site.
+    let whole = (n > 0).then(|| {
+        let at = At::Revision(n);
+        let href = api::export_zip_path(&id, at, ZipScope::Theme);
+        let filename = api::export_zip_filename(&id, at, Some(n), ZipScope::Theme);
+        let label = format!("download all of it as {filename}");
+        rsx! {
+            p { class: "small", style: "margin-top:.75rem",
+                "To take the theme to another site, "
+                a { href: href, download: filename, {label} }
+                "."
+            }
+        }
+    });
     rsx! {
         div { class: "empty",
             h3 { "Nothing to export" }
@@ -291,6 +377,7 @@ fn nothing_to_export(state: ExportState) -> NodeHandle {
                 onclick: move || ctx.go(ThemeRoute::History(id.clone())),
                 "See the history"
             }
+            {whole}
         }
     }
 }
@@ -298,6 +385,19 @@ fn nothing_to_export(state: ExportState) -> NodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_store_owned_theme_is_exported_whole_not_against_files() {
+        let store = sub_text("Harbor", 1, None, true);
+        assert!(store.contains("no files on disk"), "{store}");
+        assert!(!store.contains("against its files"), "{store}");
+        assert_eq!(
+            sub_text("Minimal", 3, Some("ab12cd3"), false),
+            "Live revision 3 against its files (tree ab12cd3). Commit the result to your repo and deploy; once the files match, Minimal stops being customized."
+        );
+        assert!(cli_note(true).contains("already holds files"));
+        assert!(cli_note(false).contains("export\u{2019}s base"));
+    }
 
     #[test]
     fn the_preview_is_the_patch_s_first_lines() {
@@ -309,14 +409,27 @@ mod tests {
     }
 
     #[test]
-    fn the_size_note_says_what_the_patch_leaves_out() {
+    fn the_changes_zip_note_counts_its_files_and_the_deleted_ones() {
         assert_eq!(
-            size_note(Some(&"x".repeat(4200)), 0),
-            "4.1 KB \u{00B7} text files only."
+            zip_changes_note("bb", 4, 1),
+            "The 4 changed files as they are live, in a bb/ folder. The deleted one is listed in the archive\u{2019}s comment."
         );
         assert_eq!(
+            zip_changes_note("bb", 1, 0),
+            "The 1 changed file as it is live, in a bb/ folder."
+        );
+    }
+
+    #[test]
+    fn the_size_note_says_how_many_files_are_binary_patches() {
+        assert_eq!(size_note(Some(&"x".repeat(4200)), 0), "4.1 KB");
+        assert_eq!(
             size_note(None, 1),
-            "Reading the patch\u{2026} \u{00B7} 1 file not text: listed in it, not included. The CLI below writes those too."
+            "Reading the patch\u{2026} \u{00B7} includes 1 binary file, which git apply writes too."
+        );
+        assert_eq!(
+            size_note(Some("x"), 2),
+            "1 B \u{00B7} includes 2 binary files, which git apply writes too."
         );
     }
 }

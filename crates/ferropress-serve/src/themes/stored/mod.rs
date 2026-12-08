@@ -34,6 +34,16 @@
 //!   and a deploy's three-way rebase ([`rebase`], [`merge`]), published when clean (Q1) or
 //!   left pending ([`StoredThemes::pending_rebase`]); and the computed
 //!   [`StoredThemes::status`].
+//! - [`StoredThemes::conflict_sides`]: each conflicted file's base, ours and theirs, with
+//!   their bytes, from the draft's open conflicts and the waiting deploy's
+//!   ([`conflict_sides`]).
+//! - [`StoredThemes::fork`]: copy a revision, or the built-in, into a new store-owned
+//!   theme whose r1 records where it came from ([`fork`]); and
+//!   [`StoredThemes::lineage`] / [`StoredThemes::descendants`]: the themes it came from
+//!   and the themes forked from it, deleted ones included ([`lineage`]).
+//! - [`StoredThemes::import`]: a zip archive of a theme folder as a new store-owned theme,
+//!   validated, whose revision 1 has source `import` ([`import`]); and
+//!   [`StoredThemes::export_zip`]: the export's files form as a zip ([`export_zip`]).
 //! - [`StoredThemes::export`]: a tree's changes against its file base, as a git-style
 //!   patch and as files, which [`ThemeExport::write_into`] writes into a theme folder whose
 //!   tree hash ([`folder_hash`]) is the export's base ([`export`], [`export_folder`]).
@@ -53,17 +63,28 @@
 //! no editor: serving the live revision needs them too, so the routes and tools that show
 //! drafts and history to a person check `ManageThemes` themselves.
 
+mod active;
 mod bases;
+mod binary_patch;
 mod blobs;
 mod boot;
 mod commit;
+mod conflict_sides;
+mod delete;
 mod diff;
 mod draft;
 mod draft_rebase;
 mod error;
 mod export;
 mod export_folder;
+mod export_zip;
+mod fork;
+mod fork_manifest;
+mod import;
 mod limits;
+mod line_merge;
+mod lineage;
+mod markers;
 mod merge;
 mod publish;
 mod read;
@@ -74,7 +95,9 @@ mod resolutions;
 mod revert;
 mod revisions;
 mod serving;
+mod signature;
 mod status;
+mod store_owned;
 mod tree;
 
 #[cfg(test)]
@@ -85,16 +108,23 @@ use std::sync::Arc;
 use ferropress_core::ports::BlobStore;
 use ferropress_core::store::RhypeStore;
 
+pub use self::active::ACTIVE_THEME_KEY;
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
 pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
+pub use self::conflict_sides::{ConflictOrigin, ConflictSides};
 pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};
 pub use self::draft::FileChange;
 pub use self::draft_rebase::{DraftRebased, RebaseTarget};
 pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
-pub use self::limits::{MAX_FILES_PER_WRITE, TEXT_ASSET_EXTENSIONS};
-pub use self::merge::{FileConflict, Merge, older_versions, three_way};
+pub use self::export_zip::{ZipExport, ZipScope};
+pub use self::fork::{ForkRequest, ForkSource, Forked, MAX_THEME_NAME_CHARS};
+pub use self::import::Imported;
+pub use self::limits::MAX_FILES_PER_WRITE;
+pub use self::line_merge::{LineMerge, OURS_LABEL, THEIRS_LABEL, merge_lines};
+pub use self::lineage::{Ancestor, Descendant, ForkedFrom, Lineage};
+pub use self::merge::{ConflictSource, FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::rebase::{PendingRebase, RebaseOutcome, RebaseProblem};
@@ -102,11 +132,12 @@ pub use self::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
     RevertMode, Revision, STATE_TYPE, Source, ThemeBase, ThemeState, revision_key,
 };
-pub use self::resolutions::{ConflictResolution, Resolution};
+pub use self::resolutions::{Choice, ConflictResolution, Resolution};
 pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
 pub use self::status::{LineageStatus, LocalFiles, LocalThemes, LocalThemesHandle, ThemeStatus};
+pub use self::store_owned::check_new_theme_id;
 pub use self::tree::{Changes, Tree, TreeEntry, sha256_hex};
 
 /// The stored-theme service: records in the store, bytes in the blob store.

@@ -275,6 +275,11 @@ pub const ADMIN_PARITY: &[Entry] = &[
     ),
     e("GET", "/admin/api/themes/{id}/diff", Tools(&["diff_theme"])),
     e(
+        "GET",
+        "/admin/api/themes/{id}/conflicts",
+        Tools(&["get_theme_conflicts"]),
+    ),
+    e(
         "POST",
         "/admin/api/themes/{id}/revert",
         Tools(&["revert_theme"]),
@@ -288,6 +293,45 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "GET",
         "/admin/api/themes/{id}/export",
         Tools(&["export_theme_changes"]),
+    ),
+    e("POST", "/admin/api/themes/import", Tools(&["import_theme"])),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/fork",
+        Tools(&["fork_theme"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/lineage",
+        Tools(&["get_theme_lineage"]),
+    ),
+    e("DELETE", "/admin/api/themes/{id}", Tools(&["delete_theme"])),
+    // The fixed paths beside `{id}` match first, so they also take the delete of a theme
+    // whose id is `import` or `deleted`; MCP's `delete_theme` names the id as an argument.
+    e(
+        "DELETE",
+        "/admin/api/themes/import",
+        Tools(&["delete_theme"]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/themes/deleted",
+        Tools(&["delete_theme"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/themes/{id}/restore",
+        Tools(&["restore_theme"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/deleted",
+        Tools(&["list_deleted_themes"]),
+    ),
+    e(
+        "GET",
+        "/admin/theme-preview/{id}",
+        Tools(&["preview_theme"]),
     ),
 ];
 

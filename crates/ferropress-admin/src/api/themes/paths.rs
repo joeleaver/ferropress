@@ -70,6 +70,17 @@ pub fn file_path(theme: &str, path: &str, from: At) -> String {
     )
 }
 
+/// The admin's preview page for theme `theme` (opened in a new tab): its draft, or
+/// revision `rev`. Not an API route: the server answers it with the page that frames the
+/// sandboxed preview (theme-editing design, section 4.3).
+pub fn preview_page_path(theme: &str, rev: Option<u64>) -> String {
+    let page = format!("/admin/theme-preview/{}", encode_component(theme));
+    match rev {
+        Some(n) => format!("{page}?rev={n}"),
+        None => page,
+    }
+}
+
 /// `PUT …/draft`.
 pub fn draft_path(theme: &str) -> String {
     format!("{}/draft", theme_base(theme))
@@ -88,6 +99,11 @@ pub fn reset_path(theme: &str) -> String {
 /// `POST …/draft/resolve`.
 pub fn resolve_path(theme: &str) -> String {
     format!("{}/draft/resolve", theme_base(theme))
+}
+
+/// `GET …/conflicts`.
+pub fn conflicts_path(theme: &str) -> String {
+    format!("{}/conflicts", theme_base(theme))
 }
 
 /// `POST …/validate?from=`.
@@ -122,8 +138,46 @@ pub fn revision_path(theme: &str, number: u64) -> String {
     format!("{}/revisions/{number}", theme_base(theme))
 }
 
+/// One side of a diff: a state of the theme the diff is on, or (`theme` set) a
+/// revision of another theme, `<theme>@<n>` or `<theme>@live` (P3, to compare a fork
+/// with where it came from).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Side {
+    pub theme: Option<String>,
+    pub at: At,
+}
+
+impl Side {
+    /// A revision of another theme (`at` is `Live` or a revision).
+    pub fn of(theme: impl Into<String>, at: At) -> Self {
+        Side {
+            theme: Some(theme.into()),
+            at,
+        }
+    }
+
+    /// The query value.
+    pub fn query(&self) -> String {
+        match &self.theme {
+            Some(theme) => format!("{}@{}", encode_component(theme), self.at.query()),
+            None => self.at.query(),
+        }
+    }
+}
+
+impl From<At> for Side {
+    fn from(at: At) -> Self {
+        Side { theme: None, at }
+    }
+}
+
 /// `GET …/diff?from=&to=`.
 pub fn diff_path(theme: &str, from: At, to: At) -> String {
+    diff_sides_path(theme, &from.into(), &to.into())
+}
+
+/// `GET …/diff?from=&to=`, either side possibly another theme's.
+pub fn diff_sides_path(theme: &str, from: &Side, to: &Side) -> String {
     format!(
         "{}/diff?from={}&to={}",
         theme_base(theme),
@@ -131,6 +185,29 @@ pub fn diff_path(theme: &str, from: At, to: At) -> String {
         to.query()
     )
 }
+
+/// `POST …/fork`.
+pub fn fork_path(theme: &str) -> String {
+    format!("{}/fork", theme_base(theme))
+}
+
+/// `GET …/lineage`.
+pub fn lineage_path(theme: &str) -> String {
+    format!("{}/lineage", theme_base(theme))
+}
+
+/// `DELETE /admin/api/themes/{id}`.
+pub fn theme_path(theme: &str) -> String {
+    theme_base(theme)
+}
+
+/// `POST …/restore`.
+pub fn restore_path(theme: &str) -> String {
+    format!("{}/restore", theme_base(theme))
+}
+
+/// `GET /admin/api/themes/deleted`.
+pub const DELETED_THEMES_PATH: &str = "/admin/api/themes/deleted";
 
 /// `POST …/revert`.
 pub fn revert_path(theme: &str) -> String {
@@ -153,10 +230,76 @@ pub fn export_path(theme: &str, from: At) -> String {
     )
 }
 
-/// The file name the export route gives its download (its `patch_filename`), for the
-/// button's label. Characters other than ASCII letters, digits, `.`, `_` and `-` become
-/// `_`, as the route writes them.
+/// What a zip export holds (surface section 8.1, P3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZipScope {
+    /// The files changed against the base; the deleted ones are listed in the archive's
+    /// comment.
+    Changes,
+    /// Every file: a whole theme folder another site can import.
+    Theme,
+}
+
+impl ZipScope {
+    /// The query value.
+    pub fn query(self) -> &'static str {
+        match self {
+            ZipScope::Changes => "changes",
+            ZipScope::Theme => "theme",
+        }
+    }
+}
+
+/// `GET …/export?format=zip&scope=&from=`: like [`export_path`], a link the browser
+/// downloads.
+pub fn export_zip_path(theme: &str, from: At, scope: ZipScope) -> String {
+    format!(
+        "{}/export?format=zip&scope={}&from={}",
+        theme_base(theme),
+        scope.query(),
+        from.query()
+    )
+}
+
+/// The largest archive the import route takes: the server's `MAX_IMPORT_ARCHIVE_BYTES`
+/// (the largest archive an admissible theme can make: 64 MiB of assets, six text files of
+/// at most 1 MiB, and the zip records of the most entries an archive may list, each with the
+/// longest name), so the admin refuses a larger file before uploading it. The server's
+/// tests pin the two together.
+pub const MAX_IMPORT_ARCHIVE_BYTES: u64 = 102_326_278;
+
+/// `POST /admin/api/themes/import?message=`: the body is the zip archive.
+pub fn import_path(message: &str) -> String {
+    if message.is_empty() {
+        "/admin/api/themes/import".to_owned()
+    } else {
+        format!(
+            "/admin/api/themes/import?message={}",
+            encode_component(message)
+        )
+    }
+}
+
+/// The file name the export route gives its patch download (its `export_filename`),
+/// for the button's label. Characters other than ASCII letters, digits, `.`, `_` and
+/// `-` become `_`, as the route writes them.
 pub fn export_filename(theme: &str, from: At, live: Option<u64>) -> String {
+    format!("{}.patch", export_stem(theme, from, live))
+}
+
+/// The file name the export route gives a zip download: the patch's name with
+/// `-changes` for [`ZipScope::Changes`], and `.zip`.
+pub fn export_zip_filename(theme: &str, from: At, live: Option<u64>, scope: ZipScope) -> String {
+    let suffix = match scope {
+        ZipScope::Changes => "-changes",
+        ZipScope::Theme => "",
+    };
+    format!("{}{suffix}.zip", export_stem(theme, from, live))
+}
+
+/// An export download's name before its suffix and extension: `<theme>-live-r<n>`,
+/// `<theme>-draft` or `<theme>-r<n>`.
+fn export_stem(theme: &str, from: At, live: Option<u64>) -> String {
     let theme: String = theme
         .chars()
         .map(|c| {
@@ -168,11 +311,11 @@ pub fn export_filename(theme: &str, from: At, live: Option<u64>) -> String {
         })
         .collect();
     match from {
-        At::Draft => format!("{theme}-draft.patch"),
-        At::Revision(n) => format!("{theme}-r{n}.patch"),
+        At::Draft => format!("{theme}-draft"),
+        At::Revision(n) => format!("{theme}-r{n}"),
         At::Live | At::Base => match live {
-            Some(n) => format!("{theme}-live-r{n}.patch"),
-            None => format!("{theme}-live.patch"),
+            Some(n) => format!("{theme}-live-r{n}"),
+            None => format!("{theme}-live"),
         },
     }
 }

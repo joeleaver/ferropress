@@ -139,7 +139,11 @@ const FRONT_PAGE_2: &str = "/page/2";
 /// The issue for a sampled page the theme failed to render: a budget refusal is
 /// `render-budget`, anything else `real-page`, at the template and line the engine blames
 /// (else `fallback_template`, the template the page is known to use).
-fn theme_failure(error: &ThemeError, page: &SampledPage, fallback_template: Option<&str>) -> Issue {
+pub(crate) fn theme_failure(
+    error: &ThemeError,
+    page: &SampledPage,
+    fallback_template: Option<&str>,
+) -> Issue {
     let check = if error.is_budget() {
         "render-budget"
     } else {

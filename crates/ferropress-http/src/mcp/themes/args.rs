@@ -23,6 +23,14 @@ pub(super) struct ThemeFrom {
     pub from: Option<String>,
 }
 
+/// A theme alone.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ThemeOnly {
+    /// The theme's id, as list_themes gives it.
+    pub theme: String,
+}
+
 /// `read_theme_file` arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +41,20 @@ pub(super) struct ReadFile {
     pub path: String,
     /// Which state to read it from: "live" (the default), "draft", "base", or a revision
     /// number (the file as of that revision).
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
+/// `preview_theme` arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Preview {
+    /// The theme's id, as list_themes gives it.
+    pub theme: String,
+    /// The public URL path to render, e.g. "/" (the front page) or "/hello-world".
+    pub path: String,
+    /// What to render it with: "draft" (the default), "live", or a revision number ("3"
+    /// or "r3").
     #[serde(default)]
     pub from: Option<String>,
 }
@@ -60,8 +82,9 @@ pub(super) struct FileWrite {
     /// The file's whole new content, as UTF-8 text.
     #[serde(default)]
     pub content: Option<String>,
-    /// The file's whole new content, base64-encoded (it must still decode to UTF-8 text:
-    /// themes hold text files only for now).
+    /// The file's whole new content, base64-encoded: how an image or a font is written
+    /// (png jpg jpeg gif webp avif ico woff woff2 ttf otf, up to 16 MiB each, and it must
+    /// be the format its extension names). Text may be sent this way too.
     #[serde(default)]
     pub content_base64: Option<String>,
     /// Delete the file from the draft.
@@ -187,8 +210,9 @@ pub(super) struct GetRevision {
 pub(super) struct Diff {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
-    /// The old side: "live", "draft", "base" (the file base of the other side) or a
-    /// revision number.
+    /// The old side: "live", "draft", "base" (the file base of the other side), a
+    /// revision number, or another theme's revision as "<theme>@<number>" (or
+    /// "<theme>@live"), to compare a copy with the theme it was copied from.
     pub from: String,
     /// The new side, named the same way.
     pub to: String,
@@ -241,4 +265,39 @@ pub(super) struct Rebase {
     /// Those files become the newest base only when the draft is published.
     #[serde(default)]
     pub onto_disk_base: Option<String>,
+    /// true: rebase onto the live revision (and a waiting deploy's files) whatever this
+    /// server's files are. Not with `onto_disk_base`.
+    #[serde(default)]
+    pub onto_live: bool,
+}
+
+/// A theme's changes to export, and in which form.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Export {
+    /// The theme's id, as list_themes gives it.
+    pub theme: String,
+    /// Which state: "live" (the default), "draft", or a revision number ("3" or "r3").
+    #[serde(default)]
+    pub from: Option<String>,
+    /// "patch" (the default): a patch and the changed files as JSON. "zip": a zip archive,
+    /// base64-encoded in `zip_base64`.
+    #[serde(default)]
+    pub format: Option<String>,
+    /// With "zip" only: "changes" (the default; the changed files, deletions listed in
+    /// `deleted` and in the archive's comment) or "theme" (every file, a whole theme folder
+    /// that import_theme or another site can import).
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+/// A theme archive to import.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Import {
+    /// The zip archive, base64-encoded (standard alphabet, padded).
+    pub zip_base64: String,
+    /// The message for the new theme's revision 1 (default "Imported from a zip archive").
+    #[serde(default)]
+    pub message: Option<String>,
 }

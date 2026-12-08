@@ -1,12 +1,15 @@
 //! What the conflicts screen does: bring the new files into the draft, give a
-//! conflict a side (or change it), check an older version, validate, and hand
-//! the publish to the editor.
+//! conflict a side (or change it), use or edit the proposed merge, check an older
+//! version, validate, and hand the publish to the editor.
 
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::route::ThemeRoute;
+use ferropress_core::theme_conflict_markers::markers_left;
+
+use super::merge_view::{edit_start, with_line_endings};
 use super::model::Side;
-use super::{Checked, Choice, ConflictsState, OlderChoice};
+use super::{Checked, ConflictsState, OlderChoice};
 use crate::api::themes::{
     self as api, At, FileWrite, Keep, RebaseDraft, Resolution, ResolveConflicts, ThemeError,
     WriteFiles,
@@ -23,7 +26,11 @@ impl ConflictsState {
         let id = self.id();
         let generation = self.ctx.now();
         spawn_local(async move {
-            let result = api::rebase(&id, &RebaseDraft::default()).await;
+            let body = RebaseDraft {
+                onto_live: true,
+                ..RebaseDraft::default()
+            };
+            let result = api::rebase(&id, &body).await;
             if !self.ctx.current(generation) {
                 return;
             }
@@ -39,13 +46,24 @@ impl ConflictsState {
         });
     }
 
-    /// Give an open conflict a side.
+    /// Give a conflict a side, or change the side it has. The draft keeps an open
+    /// or resolved conflict's sides, so the server resolves it (again) exactly; a
+    /// conflict the draft doesn't hold (its rebase settled it) has that side's
+    /// version written instead.
     pub(super) fn resolve(self, path: String, keep: Keep) {
-        let choice = match keep {
-            Keep::Ours => Choice::Ours,
-            Keep::Theirs => Choice::Theirs,
+        let Some((kept, ours, theirs)) = self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .map(|c| (c.kept, c.ours.clone(), c.theirs.clone()))
+        }) else {
+            return;
         };
-        self.remember(path.clone(), choice);
+        if !kept {
+            let side = if keep == Keep::Theirs { theirs } else { ours };
+            let write = write_of(&path, &side);
+            self.act(path, move |id, version| write_one(id, version, write));
+            return;
+        }
         self.act(path.clone(), move |id, version| async move {
             let body = ResolveConflicts {
                 draft_version: version,
@@ -55,25 +73,75 @@ impl ConflictsState {
         });
     }
 
-    /// Change the side of a resolved conflict: the server has no conflict to
-    /// resolve any more, so the chosen side's version is written.
-    pub(super) fn change(self, path: String, choice: Choice) {
-        let Some((live, theirs)) = self.conflicts.with(|c| {
+    /// Write the proposed merge of `path` as it is (a clean one): the draft then
+    /// holds it, which resolves the file as edited.
+    pub(super) fn use_merge(self, path: String) {
+        let Some(text) = self.conflicts.with(|c| {
             c.iter()
                 .find(|c| c.path == path)
-                .map(|c| (c.live.clone(), c.theirs.clone()))
+                .and_then(|c| c.merged.as_ref())
+                .filter(|m| m.conflicts == 0)
+                .map(|m| m.content.clone())
         }) else {
             return;
         };
-        let side = if choice == Choice::Theirs {
-            theirs
-        } else {
-            live
+        let write = FileWrite::text(&path, text);
+        self.act(path, move |id, version| write_one(id, version, write));
+    }
+
+    /// Open the merge of `path` to edit (only one at a time): the version written for it
+    /// earlier, if the draft holds one, else the proposal.
+    pub(super) fn edit_merge(self, path: String) {
+        let text = self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .and_then(|c| Some(edit_start(&c.merged.as_ref()?.content, c.edited.as_deref())))
+        });
+        if let Some(text) = text {
+            self.notice.set(String::new());
+            self.merging.set(Some((path, text)));
+        }
+    }
+
+    /// Stop editing the merge, dropping the edit.
+    pub(super) fn cancel_merge(self) {
+        self.merging.set(None);
+    }
+
+    /// The marker lines the merge being edited still holds (empty when none is).
+    pub(super) fn merge_markers(self) -> Vec<usize> {
+        let Some((path, text)) = self.merging.get() else {
+            return Vec::new();
         };
-        let Some(write) = write_of(&path, &side) else {
+        self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .map_or_else(Vec::new, |c| {
+                    let side = |s: &Side| s.text_or_empty().unwrap_or("").to_owned();
+                    markers_left(&text, &side(&c.ours), &side(&c.theirs))
+                })
+        })
+    }
+
+    /// Write the edited merge to the draft, which resolves the file as edited.
+    /// Refused while it still holds conflict markers.
+    pub(super) fn save_merge(self) {
+        let Some((path, text)) = self.merging.get() else {
             return;
         };
-        self.remember(path.clone(), choice);
+        if !self.merge_markers().is_empty() {
+            self.notice
+                .set("Delete the conflict markers before saving the merge.".to_owned());
+            return;
+        }
+        let proposal = self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .and_then(|c| c.merged.as_ref())
+                .map(|m| m.content.clone())
+                .unwrap_or_default()
+        });
+        let write = FileWrite::text(&path, with_line_endings(&text, &proposal));
         self.act(path, move |id, version| write_one(id, version, write));
     }
 
@@ -104,9 +172,7 @@ impl ConflictsState {
                 return;
             }
         };
-        let Some(write) = write_of(&path, &side) else {
-            return;
-        };
+        let write = write_of(&path, &side);
         self.act(path, move |id, version| write_one(id, version, write));
     }
 
@@ -146,15 +212,6 @@ impl ConflictsState {
         self.ctx.go(ThemeRoute::Edit(self.id()));
     }
 
-    /// Remember the side chosen for `path` on this visit (the routes keep
-    /// only that it was resolved).
-    fn remember(self, path: String, choice: Choice) {
-        self.chosen.update(|c| {
-            c.retain(|(p, _)| *p != path);
-            c.push((path, choice));
-        });
-    }
-
     /// Run `call` with the draft's current version, then read everything
     /// again.
     fn act<F, Fut>(self, path: String, call: F)
@@ -182,7 +239,10 @@ impl ConflictsState {
             }
             self.busy.set(false);
             match result {
-                Ok(()) => self.reload(),
+                Ok(()) => {
+                    self.merging.set(None);
+                    self.reload();
+                }
                 Err(e) => self.refused(&e),
             }
         });
@@ -195,13 +255,13 @@ impl ConflictsState {
     }
 }
 
-/// The write that puts `side` at `path` in the draft; `None` for a file that
-/// isn't text.
-fn write_of(path: &str, side: &Side) -> Option<FileWrite> {
+/// The write that puts `side` at `path` in the draft (an image or a font as
+/// base64).
+fn write_of(path: &str, side: &Side) -> FileWrite {
     match side {
-        Side::Text(text) => Some(FileWrite::text(path, text.clone())),
-        Side::Absent => Some(FileWrite::delete(path)),
-        Side::Binary => None,
+        Side::Text(text) => FileWrite::text(path, text.clone()),
+        Side::Absent => FileWrite::delete(path),
+        Side::Binary { base64, .. } => FileWrite::base64(path, base64.clone()),
     }
 }
 
@@ -211,4 +271,27 @@ async fn write_one(id: String, version: u64, write: FileWrite) -> Result<(), The
         files: vec![write],
     };
     api::write_files(&id, &body).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_side_is_written_as_it_was_read() {
+        assert_eq!(
+            write_of("a.css", &Side::Text("b{}".into())),
+            FileWrite::text("a.css", "b{}")
+        );
+        assert_eq!(write_of("a.css", &Side::Absent), FileWrite::delete("a.css"));
+        let image = Side::Binary {
+            size: 4,
+            sha256: "s".into(),
+            base64: "iVBORw==".into(),
+        };
+        assert_eq!(
+            write_of("assets/img/a.png", &image),
+            FileWrite::base64("assets/img/a.png", "iVBORw==")
+        );
+    }
 }

@@ -27,7 +27,19 @@ mod preview;
 mod redirects;
 mod terms;
 mod themes;
+/// Images and fonts over MCP: base64 both ways, refusals, export.
+mod themes_assets;
+/// Deleting and restoring a store-owned theme over MCP.
+mod themes_delete;
+/// Forks, lineage and cross-theme diffs over MCP.
+mod themes_lineage;
+/// The admin's rules over MCP: the built-in's files read-only, conflict markers refused.
+mod themes_polish;
+mod themes_preview;
+mod themes_redeploy;
 mod themes_refusals;
+/// Themes as zip archives over MCP: import_theme, and the zip form of the export.
+mod themes_zip;
 mod transport;
 mod updates;
 mod users;

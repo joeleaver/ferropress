@@ -92,7 +92,7 @@ pub(super) async fn a_patch_applies_onto_the_base_folder_and_hashes_to_live(h: &
             ("home.html", FileStatus::Modified),
         ]
     );
-    assert!(export.files.iter().all(|f| f.in_patch));
+    assert!(export.files.iter().all(|f| !f.binary));
     assert!(
         export
             .patch
@@ -186,7 +186,7 @@ pub(super) async fn into_a_folder_off_the_base_writes_nothing(h: &Harness) {
     assert!(!missing.exists());
 }
 
-pub(super) async fn a_store_owned_theme_exports_whole_and_lists_its_binaries(h: &Harness) {
+pub(super) async fn a_store_owned_theme_exports_whole_with_its_binaries(h: &Harness) {
     let mut meta = RevisionMeta::system(Source::Import, "", "Imported");
     meta.deploy = None;
     let lineage = NewLineage {
@@ -202,16 +202,32 @@ pub(super) async fn a_store_owned_theme_exports_whole_and_lists_its_binaries(h: 
     assert_eq!(export.files.len(), v1().paths().count());
     assert!(export.files.iter().all(|f| f.status == FileStatus::Added));
     let logo = export.files.iter().find(|f| f.path == LOGO).unwrap();
-    assert!(!logo.in_patch);
+    assert!(logo.binary);
     assert_eq!(logo.content.as_deref(), Some(PNG));
     assert!(
         export.patch.contains(&format!(
-            "binary files, not in this patch (export them as files):\n  {LOGO} (added)\n"
-        )),
+            "diff --git a/{LOGO} b/{LOGO}\nnew file mode 100644\n"
+        )) && export.patch.contains("GIT binary patch\nliteral 10\n"),
         "{}",
         export.patch
     );
-    assert!(!export.patch.contains(&format!("b/{LOGO}")));
+
+    // The patch alone brings the whole theme, logo included, into an empty folder.
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q"]);
+    let patch = repo.path().join("out.patch");
+    std::fs::write(&patch, &export.patch).unwrap();
+    git(
+        repo.path(),
+        &[
+            "apply",
+            "--directory=themes/new-theme",
+            patch.to_str().unwrap(),
+        ],
+    );
+    let applied = repo.path().join("themes/new-theme");
+    assert_eq!(folder_hash(&applied).unwrap(), r1.tree_hash);
+    assert_eq!(std::fs::read(applied.join(LOGO)).unwrap(), PNG);
 
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("new-theme");
@@ -219,6 +235,81 @@ pub(super) async fn a_store_owned_theme_exports_whole_and_lists_its_binaries(h: 
         .write_into(&folder)
         .expect("an absent folder is empty");
     assert_eq!(folder_hash(&folder).unwrap(), r1.tree_hash);
+}
+
+/// A replaced image, an added font and a deleted image, each as an upload would write them.
+const NEW_LOGO: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\x01\xff\xfe\x00 new logo";
+const FONT: &str = "assets/fonts/body.woff2";
+const ICON: &str = "assets/img/old-icon.png";
+
+pub(super) async fn a_binary_change_applies_onto_the_base_with_git(h: &Harness) {
+    let mut base = v1().into_map();
+    base.insert(ICON.to_owned(), PNG.to_vec());
+    let base = ThemeFiles::new(base).unwrap();
+    h.boot(&base, None).await;
+    let font: Vec<u8> = b"wOF2\0\x01\0\0".iter().copied().chain(0..=255u8).collect();
+    let changes = [
+        FileChange::Write {
+            path: LOGO.to_owned(),
+            content: NEW_LOGO.to_vec(),
+        },
+        FileChange::Write {
+            path: FONT.to_owned(),
+            content: font.clone(),
+        },
+        FileChange::Delete {
+            path: ICON.to_owned(),
+        },
+    ];
+    h.themes
+        .write_files(&h.admin, THEME, 0, &changes)
+        .await
+        .expect("images and fonts are written");
+    let live = h.publish_draft().await.tree_hash;
+    let export = h.export_live().await;
+    let binaries: Vec<(&str, FileStatus, bool)> = export
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.status, f.binary))
+        .collect();
+    assert_eq!(
+        binaries,
+        [
+            (FONT, FileStatus::Added, true),
+            (LOGO, FileStatus::Modified, true),
+            (ICON, FileStatus::Deleted, true),
+        ]
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join(THEME);
+    materialize(&folder, &base);
+    git(&folder, &["init", "-q"]);
+    let patch = dir.path().join("out.patch");
+    std::fs::write(&patch, &export.patch).unwrap();
+    git(&folder, &["apply", "--check", patch.to_str().unwrap()]);
+    git(&folder, &["apply", patch.to_str().unwrap()]);
+    assert_eq!(folder_hash(&folder).unwrap(), live, "the folder is live");
+    assert_eq!(std::fs::read(folder.join(LOGO)).unwrap(), NEW_LOGO);
+    assert_eq!(std::fs::read(folder.join(FONT)).unwrap(), font);
+    assert!(!folder.join(ICON).exists());
+
+    // In reverse it restores the base, byte for byte.
+    git(&folder, &["apply", "-R", patch.to_str().unwrap()]);
+    assert_eq!(folder_hash(&folder).unwrap(), hash(&base));
+
+    // A logo that moved on since the base is refused, not overwritten.
+    std::fs::write(folder.join(LOGO), b"\x89PNG\r\n\x1a\n someone else's").unwrap();
+    let out = Command::new("git")
+        .args(["apply", patch.to_str().unwrap()])
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "a moved-on image is not patched");
+    assert_eq!(
+        std::fs::read(folder.join(LOGO)).unwrap(),
+        b"\x89PNG\r\n\x1a\n someone else's"
+    );
 }
 
 pub(super) async fn the_draft_and_a_revision_export_against_their_bases(h: &Harness) {
@@ -272,7 +363,7 @@ fn a_write_through_a_symlink_in_the_folder_is_refused() {
             path: "assets/js/x.js".to_owned(),
             status: FileStatus::Added,
             content: Some(b"1".to_vec()),
-            in_patch: true,
+            binary: false,
         }],
         patch: String::new(),
     };
@@ -291,7 +382,7 @@ fn a_path_outside_a_theme_tree_is_refused_before_anything_is_written() {
         path: path.to_owned(),
         status: FileStatus::Added,
         content: Some(b"x".to_vec()),
-        in_patch: true,
+        binary: false,
     };
     let export = ThemeExport {
         theme_id: THEME.to_owned(),
@@ -322,7 +413,7 @@ fn a_folder_where_a_file_goes_is_refused_before_anything_is_written() {
         path: path.to_owned(),
         status: FileStatus::Added,
         content: Some(b"x".to_vec()),
-        in_patch: true,
+        binary: false,
     };
     let export = ThemeExport {
         theme_id: THEME.to_owned(),
@@ -353,7 +444,7 @@ fn an_empty_folder_where_a_file_goes_is_cleared() {
             path: path.to_owned(),
             status: FileStatus::Added,
             content: Some(body.to_vec()),
-            in_patch: true,
+            binary: false,
         };
         let export = ThemeExport {
             theme_id: THEME.to_owned(),
@@ -393,13 +484,13 @@ fn a_folder_the_export_empties_can_become_a_file() {
                 path: "assets/x".to_owned(),
                 status: FileStatus::Added,
                 content: Some(b"now a file".to_vec()),
-                in_patch: true,
+                binary: false,
             },
             super::super::ExportedFile {
                 path: "assets/x/y.css".to_owned(),
                 status: FileStatus::Deleted,
                 content: None,
-                in_patch: true,
+                binary: false,
             },
         ],
         patch: String::new(),

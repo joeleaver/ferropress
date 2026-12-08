@@ -129,7 +129,7 @@ futures-util = "0.3"
 # --- HTTP / server stack -----------------------------------------------------
 axum = "0.8"
 tower = "0.5"
-tower-http = { version = "0.6", features = ["fs", "trace"] }
+tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
 # The outbound HTTP client: rustls, never native-tls (house invariant); kept
 # here so the pick is centralized. Blocking by design: its one user (the remote
 # store's schema check) runs it from the sync plugin ports as well as from async
@@ -149,6 +149,9 @@ rmcp = { version = "3.12.1", default-features = false, features = [
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
+# Rewrites a forked theme's `theme.toml` (its id and name) keeping its comments and layout.
+# 0.22 is the line `toml` 0.8 itself builds on, so it adds no second copy.
+toml_edit = { version = "0.22", default-features = false, features = ["parse", "display"] }
 
 # --- WASM plugin runtime -----------------------------------------------------
 # The embedded plugin runtime is the `extism` host SDK (it bundles wasmtime,
@@ -213,6 +216,16 @@ mime_guess = "2"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 # Unified text diffs between theme revisions (diff_theme, and the export patch).
 similar = "3"
+# The export patch's git binary patches (`themes::stored::binary_patch`): git blob ids are
+# SHA-1, and each literal hunk is zlib-deflated (flate2 is already in the graph).
+sha1 = "0.10"
+flate2 = "1"
+# Theme zip import and export (`themes::archive`, `themes::stored::{import, export_zip}`).
+# zip-rs (zip2) is the maintained,
+# widely used reader/writer; only stored and deflate entries are needed, so its default
+# codecs (bzip2, lzma, zstd, AES…) stay off and deflate goes through the flate2 already in
+# the graph.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # --- Auth / crypto (ferropress-auth) -----------------------------------------
 # Argon2id password verification + HMAC-SHA256 stateless session tokens. No cookie

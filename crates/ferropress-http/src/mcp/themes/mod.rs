@@ -4,11 +4,15 @@
 //! admin's theme routes run, as the token's user. Every one needs `ManageThemes`
 //! (Administrators), reads included, checked by the service from the user's current role.
 //!
-//! The tools split into reading and drafting (here) and gating, history and export
-//! ([`history`]).
+//! The tools split into reading and drafting (here), gating, history and export
+//! ([`history`]), forks and lineage ([`lineage`]), zip import ([`archive`]), and deleting and
+//! restoring a theme ([`delete`]).
 
+mod archive;
 mod args;
+mod delete;
 mod history;
+mod lineage;
 
 use axum::http::request::Parts;
 use rmcp::handler::server::wrapper::Parameters;
@@ -20,7 +24,7 @@ use crate::admin::themes::{service, wire};
 
 use super::FerropressMcp;
 use super::reply::{caller, reply};
-use args::{ReadFile, ResetFiles, ResolveConflicts, ThemeDraft, ThemeFrom, WriteFiles};
+use args::{ReadFile, ResetFiles, ResolveConflicts, ThemeDraft, ThemeFrom, ThemeOnly, WriteFiles};
 
 #[tool_router(router = themes_router, vis = "pub(super)")]
 impl FerropressMcp {
@@ -54,7 +58,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Read one file of a theme as of `from` (default \"live\"; or \"draft\", \"base\", a revision number for the file as it was then). Answers `path`, `sha256`, `size`, `encoding` (\"utf8\": `content` is the text; \"base64\": anything else) and `content`.",
+        description = "Read one file of a theme as of `from` (default \"live\"; or \"draft\", \"base\", a revision number for the file as it was then). Answers `path`, `sha256`, `size`, `encoding` (\"utf8\": `content` is the text; \"base64\": an image or a font, or any file that isn't UTF-8) and `content`.",
         annotations(read_only_hint = true)
     )]
     async fn read_theme_file(
@@ -67,7 +71,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Write and delete files in a theme's draft (the public site doesn't change until publish_theme). Pass the draft's current `draft_version` (0 starts a draft from live); a stale one is a conflict: read list_themes again. Each file is `{path, content}`, `{path, content_base64}` or `{path, delete: true}`; writing a conflicted path resolves it. Answers the new `draft_version` and a `quick_check` ({errors, warnings}: does the draft load, its templates compile, its sample pages render). The full gate runs on validate_theme and publish_theme."
+        description = "Write and delete files in a theme's draft (the public site doesn't change until publish_theme). Pass the draft's current `draft_version` (0 starts a draft from live); a stale one is a conflict: read list_themes again. Each file is `{path, content}` (text), `{path, content_base64}` (how an image or a font is written: png jpg jpeg gif webp avif ico woff woff2 ttf otf under `assets/`, up to 16 MiB each, its bytes the format its extension names) or `{path, delete: true}`; writing a conflicted path resolves it. One call's request may be at most 32 MiB, so send large images and fonts in separate calls. Answers the new `draft_version` and a `quick_check` ({errors, warnings}: does the draft load, its templates compile, its sample pages render). The full gate runs on validate_theme and publish_theme."
     )]
     async fn write_theme_files(
         &self,
@@ -115,7 +119,20 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Resolve conflicted files in a theme's draft after rebase_theme: for each `{path, keep}`, \"ours\" keeps the draft's version, \"theirs\" takes the incoming one (a deploy's files, or the newer live revision). To merge by hand instead, write the merged file with write_theme_files. Pass the draft's current `draft_version`. Answers the new `draft_version` and the `conflicts` still left; publish_theme is refused until none are."
+        description = "Read each conflicted file of a theme with its three versions, to decide or merge it: `files`, each `{path, origin, base, ours, theirs, resolved, merged}`, where a side is `{path, sha256, size, encoding, content}` (\"utf8\" text, or \"base64\") or null where that side lacks the file. `base` is the version both sides started from. `origin` \"draft\" is a conflict held in the draft after rebase_theme or a revert (ours is the draft's version); \"deploy\" is a waiting deploy's conflict with live that the draft does not hold yet (ours is live's). theirs is the incoming version. `resolved` is null while the conflict is open, else how the draft resolved it: \"ours\", \"theirs\" or \"edited\" (a file written that is neither); it stays listed, and can be resolved again, until the draft is published. `merged` is a proposed line-level merge for a text file both sides have, `{content, conflicts}`: with `conflicts` 0 it is clean, to write as it is with write_theme_files; otherwise `content` marks each clash git-style (`<<<<<<< ours`, our lines, `=======`, their lines, `>>>>>>> theirs`), to edit before writing. Null for images and fonts, which never merge, and where a side lacks the file. Resolve with resolve_theme_conflicts, or write a merge with write_theme_files.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_theme_conflicts(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ThemeOnly { theme }): Parameters<ThemeOnly>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::conflicts(&self.state, &who, &theme).await)
+    }
+
+    #[tool(
+        description = "Resolve conflicted files in a theme's draft after rebase_theme: for each `{path, keep}`, \"ours\" keeps the draft's version, \"theirs\" takes the incoming one (a deploy's files, or the newer live revision). A conflict already resolved, by either choice or by writing the file, can be resolved again: \"ours\" brings back the draft's own version exactly. A path get_theme_conflicts lists with `origin` \"deploy\" is refused: a newer deploy asks there, so rebase_theme first. To merge instead, write the merged file with write_theme_files (get_theme_conflicts proposes one). Pass the draft's current `draft_version`. Answers the new `draft_version` and the `conflicts` still left; publish_theme is refused until none are."
     )]
     async fn resolve_theme_conflicts(
         &self,

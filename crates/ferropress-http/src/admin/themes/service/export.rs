@@ -2,12 +2,10 @@
 //! 8.1): the one entry the admin's patch download and MCP's `export_theme_changes` share,
 //! over [`StoredThemes::export`](ferropress_serve::themes::stored::StoredThemes::export).
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-
 use ferropress_serve::themes::stored::{At, ExportedFile, ThemeExport};
 
 use super::super::wire::{ExportDto, ExportedFileDto};
+use super::encoding::encode_content;
 use super::{Refuse, StateRef, editor, stored};
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
@@ -32,7 +30,7 @@ pub async fn export(
 }
 
 /// The tree an export reads for `state`.
-fn export_state(state: StateRef) -> Result<At, AdminError> {
+pub(super) fn export_state(state: StateRef) -> Result<At, AdminError> {
     match state {
         StateRef::Live => Ok(At::Live),
         StateRef::Draft => Ok(At::Draft),
@@ -62,18 +60,23 @@ fn export_dto(export: ThemeExport) -> ExportDto {
     }
 }
 
-/// A changed file with its content: UTF-8 text as is, anything else base64.
+/// A changed file: its size, and a text file's content as is ([`encode_content`]). A binary
+/// file (an image, a font, or bytes that are not UTF-8) carries none, as the patch holds it
+/// whole ([`ExportedFileDto`]).
 fn file_dto(file: ExportedFile) -> ExportedFileDto {
+    let size = file.content.as_ref().map(|bytes| bytes.len() as u64);
     let (encoding, content) = match file.content {
-        None => (None, None),
-        Some(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => (Some("utf8"), Some(text)),
-            Err(e) => (Some("base64"), Some(STANDARD.encode(e.into_bytes()))),
-        },
+        Some(bytes) if !file.binary => {
+            let (encoding, content) = encode_content(bytes, false);
+            (Some(encoding), Some(content))
+        }
+        _ => (None, None),
     };
     ExportedFileDto {
         path: file.path,
         status: file.status.as_str(),
+        binary: file.binary,
+        size,
         encoding,
         content,
     }
@@ -98,28 +101,34 @@ mod tests {
         );
     }
 
+    /// Fails while a binary file's content is sent base64 beside its binary patch.
     #[test]
-    fn text_is_utf8_binary_base64_and_a_deletion_has_no_content() {
+    fn text_is_utf8_and_a_binary_or_a_deletion_has_no_content() {
         let file = |path: &str, status, content: Option<&[u8]>| ExportedFile {
             path: path.to_owned(),
             status,
             content: content.map(<[u8]>::to_vec),
-            in_patch: true,
+            binary: path.ends_with(".png"),
         };
         let text = file_dto(file("a.css", FileStatus::Added, Some(b"body{}")));
         assert_eq!(
-            (text.status, text.encoding, text.content.as_deref()),
-            ("added", Some("utf8"), Some("body{}"))
+            (text.status, text.binary, text.size),
+            ("added", false, Some(6))
+        );
+        assert_eq!(
+            (text.encoding, text.content.as_deref()),
+            (Some("utf8"), Some("body{}"))
         );
         let binary = file_dto(file("a.png", FileStatus::Modified, Some(&[0xff, 0x00])));
         assert_eq!(
-            (binary.encoding, binary.content.as_deref()),
-            (Some("base64"), Some("/wA="))
+            (binary.status, binary.binary, binary.size),
+            ("modified", true, Some(2))
         );
+        assert_eq!((binary.encoding, binary.content), (None, None));
         let gone = file_dto(file("old.html", FileStatus::Deleted, None));
         assert_eq!(
-            (gone.status, gone.encoding, gone.content),
-            ("deleted", None, None)
+            (gone.status, gone.size, gone.encoding, gone.content),
+            ("deleted", None, None, None)
         );
     }
 }

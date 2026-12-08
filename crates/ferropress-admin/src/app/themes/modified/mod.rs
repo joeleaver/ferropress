@@ -33,9 +33,9 @@ struct Row {
 #[derive(Clone, Debug, PartialEq)]
 struct Done {
     paths: Vec<String>,
-    /// The writes that put each path back as it was before the reset;
-    /// `None` when one of them wasn't text, so there is no undo.
-    undo: Option<Vec<FileWrite>>,
+    /// The writes that put each path back as it was before the reset (an
+    /// image or a font as base64).
+    undo: Vec<FileWrite>,
     /// The draft version the reset left.
     draft_version: u64,
 }

@@ -9,11 +9,11 @@ use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::txn::{Guard, GuardValue};
 use ferropress_core::value::ObjectId;
 
-use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
+use super::blobs::{Staged, ref_deltas_of, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::limits::{check_path, check_tree, check_write_count, check_written_file};
-use super::merge::{conflicts_from_json, conflicts_to_json};
+use super::markers::check_markers;
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::tree::{Tree, TreeEntry, sha256_hex};
 use super::{StoredThemes, now_ms};
@@ -21,7 +21,7 @@ use super::{StoredThemes, now_ms};
 /// One change a write makes to the draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileChange {
-    /// Create or replace `path` with `content` (UTF-8 text in P1).
+    /// Create or replace `path` with `content`: UTF-8 text, or an image's or a font's bytes.
     Write { path: String, content: Vec<u8> },
     /// Remove `path` from the draft.
     Delete { path: String },
@@ -46,7 +46,9 @@ impl StoredThemes {
     ///
     /// Every file is checked against the limits (section 4.5, the gate's
     /// [`check_file`](crate::themes::gate::check_file)) before anything is written, and the
-    /// write is refused with every file's problems listed.
+    /// write is refused with every file's problems listed. A write that settles a conflict
+    /// the draft holds is refused while it still holds that conflict's markers
+    /// ([`super::markers`]), each marker line listed.
     /// The write's `ThemeChange` audit rows (one for the files written, one for those
     /// deleted) commit with it. The bytes are stored after the draft's commit (section
     /// 11.8). If storing them fails, the draft has already moved to its new version: re-read
@@ -89,14 +91,15 @@ impl StoredThemes {
                 problems,
             });
         }
+        let texts = self.conflict_texts(theme_id, changes).await?;
         let edit = |_: &ThemeState, draft: &mut Draft| {
+            check_markers(theme_id, draft, changes, &texts)?;
             apply(&mut draft.tree, changes)?;
             check_tree(&draft.tree)?;
             // Writing or deleting a conflicted file resolves it with the content written
-            // (section 3.4, step 4: "keep ours, take theirs, or edit").
-            let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
-            conflicts.retain(|c| !seen.contains(c.path.as_str()));
-            draft.conflicts = conflicts_to_json(&conflicts);
+            // (section 3.4, step 4: "keep ours, take theirs, or edit"), and writing a
+            // resolved one changes its resolution.
+            draft.settle_written(seen.iter().copied())?;
             Ok(audit_changes(changes))
         };
         self.edit_draft(
@@ -161,7 +164,7 @@ impl StoredThemes {
                 }
                 (_, Some(d)) => d,
             };
-            let old_tree = next.tree.clone();
+            let old = next.clone();
             let old_from_revision = next.from_revision;
             let audit = edit(&state, &mut next)?;
             let old_version = next.version;
@@ -189,7 +192,7 @@ impl StoredThemes {
                     theme_audit::stage(tx, actor, &change, at);
                 }
             });
-            let deltas = ref_deltas(Some(&old_tree), Some(&next.tree));
+            let deltas = ref_deltas_of(old.blobs(), next.blobs());
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
             {
@@ -239,7 +242,7 @@ impl StoredThemes {
         let opened = self.fresh_draft(state).await?;
         let mut plan = Plan::new();
         plan.create(Role::Draft, DRAFT_TYPE, opened.fields());
-        let deltas = ref_deltas(None, Some(&opened.tree));
+        let deltas = ref_deltas_of(BTreeSet::new(), opened.blobs());
         if let Staged::Deleting(sha) = stage_refs(self.store.as_ref(), &mut plan, &deltas).await? {
             return Ok(Attempt::WaitForSweep(sha));
         }
@@ -266,7 +269,7 @@ impl StoredThemes {
             Guard::field_eq("version", GuardValue::U64(0))
                 .and_eq("from_revision", GuardValue::U64(opened.from_revision)),
         );
-        let deltas = ref_deltas(Some(&opened.tree), Some(&fresh.tree));
+        let deltas = ref_deltas_of(opened.blobs(), fresh.blobs());
         if let Staged::Deleting(sha) = stage_refs(self.store.as_ref(), &mut plan, &deltas).await? {
             return Ok(Attempt::WaitForSweep(sha));
         }
@@ -309,7 +312,7 @@ impl StoredThemes {
                 };
                 theme_audit::stage(tx, actor, &change, now_ms());
             });
-            let deltas = ref_deltas(Some(&draft.tree), None);
+            let deltas = ref_deltas_of(draft.blobs(), BTreeSet::new());
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
             {

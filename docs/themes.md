@@ -413,8 +413,8 @@ assets keep working: `url(../img/mark.svg)` in `css/site.css` resolves to the sa
   folder inside `assets/`; one that points elsewhere (outside the theme, at its templates or
   manifest, or at a hidden file), dangles or loops is skipped with a warning. Nothing outside
   `assets/` is ever served, and `assets/` itself must be a real folder, not a symlink.
-- **Limits.** 16 MiB per file, 64 MiB and 4096 files per theme. A theme over a limit doesn't
-  load.
+- **Limits.** 16 MiB per file, 64 MiB and 4096 files per theme, and 512 bytes per path
+  (`assets/` included). A theme over a limit doesn't load.
 - **Inactive themes.** The assets of every registered theme are served, active or not, so a
   page rendered just before a theme switch still loads its stylesheet. An unknown theme id is a
   404.
@@ -443,9 +443,14 @@ its first base. Each boot after that checks every folder against what the site h
   to a version an earlier deploy had (a revert, or an old image booting late), or a merge that
   fails the checks **waits for a person**. The previous revision keeps serving meanwhile, and
   the server logs a warning naming the files.
-- **Older files** (an old image restarting during a rolling deploy) change nothing. Someone can
-  still choose them from the admin of a server that has them, and they go live when that choice
-  is published.
+- **Older files** (an old image restarting during a rolling deploy, or a deploy of files the site
+  has already seen, such as a git revert) change nothing. Someone can still choose them from the
+  admin of a server that has them ("Bring in"), and they go live when that choice is published.
+  Over MCP or the admin API, a rebase with no target on a server whose files are older does
+  the same: `rebase_theme` (or `POST /admin/api/themes/{id}/rebase` with no body) puts those
+  files into the draft, and says so in its answer's `onto_disk_base`. On a server with the
+  newest files, or while a newer deploy waits for a person, it rebases onto the live revision
+  and the waiting deploy instead, as `onto_live: true` always does.
 
 If your deploys can boot out of order, pass the build time of the theme files with
 `--themes-built-at` (or `FERROPRESS_THEMES_BUILT_AT`), in RFC 3339 (`2026-12-04T15:00:00Z`).
@@ -495,6 +500,27 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   stored revisions shows only once it becomes the live revision (design section 3.8: the reload
   rebases the live revision onto the new files).
 
+## Previewing an edited theme
+
+The admin's Preview (and MCP's `preview_theme`) renders a page of the site's real content with
+the draft or a past revision, in a sandboxed frame at `/_fp/theme-preview/<token>/<path>`. The
+frame runs in an opaque origin, so a few things behave differently from the live site:
+
+- **No redirects.** The preview renders the path you give it and does not consult the site's
+  redirect table: an old URL that answers 301 on the live site is a 404 in the preview. Preview
+  the new URL.
+- **Link assets with `asset_url`.** In the preview, `asset_url` points at the preview's own copy
+  of the tree's assets, which any origin may load. A URL written out by hand to the live assets
+  (`/_fp/theme/<id>/<version>/…`), in a template or in a stylesheet, has no CORS header, so
+  what the browser fetches with CORS fails from the frame: module scripts
+  (`<script type="module">`) and fonts (`@font-face`). Stylesheets, images and classic scripts
+  still load. Relative `url()` references between assets work, because they stay inside the
+  preview's copy.
+- **Paths under `/_assets/`.** The frame serves the preview's assets at
+  `/_fp/theme-preview/<token>/_assets/<version>/<path>`, so a public path that starts with
+  `/_assets/` and has two or more segments after it (a grandchild of a page slugged `_assets`)
+  can't be previewed.
+
 ## Getting live edits back into git
 
 `ferropress-server theme …` reads a site's stored themes straight from the store, for an
@@ -523,8 +549,10 @@ MCP, which validate every change.
 
   The patch's header names the base it was made against. `git apply` checks each hunk's
   surrounding lines, not that hash, so compare the hash with `theme base-hash` first if the
-  folder may have moved on. Binary files are listed in the header but not in the patch: use
-  `--into` for them. With no changes the patch is only its header, which `git apply` refuses
+  folder may have moved on. An image or a font is in the patch as a git binary patch, which
+  `git apply` applies only to the exact file the export's base holds (it checks the file's
+  git blob id), so a binary file that has moved on is refused rather than overwritten. With no
+  changes the patch is only its header, which `git apply` refuses
   ("No valid patches"), and the command says so on standard error.
 - `theme export --theme <id> --into <dir>`: write the changed files into the theme folder
   `dir`, and remove the deleted ones. It first checks that the folder's tree hash equals the
@@ -538,9 +566,33 @@ MCP, which validate every change.
   the files the theme loader reads count (`theme.toml`, the templates and `assets/`), so a
   README or `.git` beside them does not change it.
 
+The admin's **Export** screen downloads the same patch, or a zip: of the changed files (the
+deleted ones listed in the archive's comment), or of the whole theme. MCP's
+`export_theme_changes` gives either with `format: "zip"`. A store-owned theme (an imported one,
+say) has no files, so its Export screen offers all of it, for a new theme folder in your repo.
+
 Once the exported files are committed and deployed, the deploy's rebase finds them equal to the
 live edits, and the theme is plain files again (`customized: no`). Exporting is never required:
 a theme can stay customized, at the price of the conflicts a later deploy may raise.
+
+## Importing a theme from a zip
+
+An Administrator can add a theme without touching the server's files: **Import a theme from a
+zip** on the admin's theme list (or MCP's `import_theme`) takes a zip of a theme folder and
+makes a new theme that lives in the site's store. Zip the folder itself or its contents:
+`theme.toml` must be at the top of the archive or inside one top-level folder, and that
+folder's name must not start with `.` (a hidden file or folder at the top is ignored). Only
+`theme.toml`, the templates and `assets/` are taken; anything else in the archive (a README,
+`.git`, `__MACOSX`) is left out and listed. The theme's id is the `id` in its `theme.toml`, and
+it must not be one the site already has.
+
+The archive goes through the same validation gate as a publish before anything is stored, and
+the limits above apply (1 MiB per text file, 16 MiB per image or font, 64 MiB and 4096 files of
+assets, 512 bytes per path), so the archive may be at most 102 326 278 bytes, which holds any
+theme within them. An archive that tries to write outside its folder, holds links or encrypted entries,
+names a file twice, or has two names that differ only in case is refused, with each problem at
+its path. The new theme is not active: choose it under Appearance (or set `appearance.theme`).
+A whole-theme zip from another site's Export screen imports as the very same files.
 
 ## Checking a theme against the contract
 

@@ -11,7 +11,7 @@ use crate::api::themes::FileEntry;
 /// Templates are MiniJinja: `.html` and `.htm` files get the Jinja grammar, whose
 /// text between tags is highlighted as HTML (rinch-ce's combined injection), so
 /// an HTML file with no tags looks exactly as under the HTML grammar. Source maps
-/// are JSON.
+/// are JSON. SVG images are XML, and editable as text like any other asset.
 pub(crate) fn language_for(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let (_, ext) = name.rsplit_once('.')?;
@@ -21,6 +21,7 @@ pub(crate) fn language_for(path: &str) -> Option<&'static str> {
         "js" | "mjs" => Some("javascript"),
         "json" | "map" => Some("json"),
         "toml" => Some("toml"),
+        "svg" | "xml" => Some("xml"),
         _ => None,
     }
 }
@@ -192,7 +193,10 @@ mod tests {
             ("assets/data.json", Some("json")),
             ("assets/app.js.map", Some("json")),
             ("theme.toml", Some("toml")),
-            ("assets/logo.svg", None),
+            ("assets/logo.svg", Some("xml")),
+            ("assets/ICON.SVG", Some("xml")),
+            ("feed.xml", Some("xml")),
+            ("assets/photo.png", None),
             ("LICENSE", None),
             ("static.d/README", None),
         ] {
@@ -206,7 +210,7 @@ mod tests {
     #[test]
     fn every_named_grammar_is_compiled_in() {
         // `html` is named by no extension, but Jinja injects it into templates.
-        for name in ["jinja", "html", "css", "javascript", "json", "toml"] {
+        for name in ["jinja", "html", "css", "javascript", "json", "toml", "xml"] {
             assert!(
                 languages::by_name(name).is_some(),
                 "{name} is not compiled in"

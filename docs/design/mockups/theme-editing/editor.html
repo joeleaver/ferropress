@@ -8,7 +8,7 @@
   Screen 2, the editor (theme-editing-surface.md 6.1, 6.3; theme-editing.md 4.1, 4.2).
   Left: the file tree, each file marked against the base (M, A, D, C) and, separately, with a dot
   when the draft changed it against live. Right: one tab per open file over rinch-ce's CodeEditor.
-  The bar says what the draft sits on; Validate, Preview (P2), Publish (asks for a message) and
+  The bar says what the draft sits on; Validate, Preview (opens a new tab), Publish (asks for a message) and
   Discard draft. Validation results list each problem with file:line; a click opens that file at
   that line (needs rinch-ce#2, moving the caret from the embedder).
   The code area is drawn as CodeEditor will draw it: gutter, current line, tree-sitter colours.
@@ -17,7 +17,7 @@
 -->
 <link rel="stylesheet" href="theme-editing.css">
 </head>
-<body class="wide" data-states="normal:Errors,validating:Validating,publish:Publish,published:Published,deploy:Deploy waiting,behind:Live moved on,nodraft:No draft,stale:Draft moved,loadfail:File failed,delete:File deleted,discard:Discard draft">
+<body class="wide" data-states="normal:Errors,validating:Validating,publish:Publish,published:Published,deploy:Deploy waiting,behind:Live moved on,nodraft:No draft,stale:Draft moved,loadfail:File failed,delete:File deleted,discard:Discard draft,builtin:Built-in">
 
 <header class="adminnav"><div class="adminnav__bar">
   <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
@@ -52,19 +52,24 @@
       <span><b>Published revision 37.</b> The site serves it now. No draft open.</span>
       <a class="linkbtn" href="history.html?state=published">See it in history</a>
     </div>
+    <div class="ed__status" data-state="builtin" hidden>
+      <span class="tag tag--builtin">Built-in</span>
+      <span>Viewing <b>Ferropress Default</b>. It comes with Ferropress, so it can’t be edited here: fork it to edit a copy.</span>
+    </div>
     <span class="ed__spacer"></span>
     <a class="btn btn--quiet btn--sm" href="#" data-go="discard" data-state="normal validating publish deploy behind stale loadfail delete discard">Discard draft…</a>
     <button class="btn btn--ghost btn--sm" type="button" data-state="normal publish published deploy behind nodraft stale loadfail delete discard">Validate</button>
     <button class="btn btn--ghost btn--sm" type="button" data-state="validating" hidden disabled><span class="spinner" aria-hidden="true"></span> Validating</button>
-    <button class="btn btn--ghost btn--sm" type="button" disabled title="Preview on real pages arrives in P2">Preview <span class="phase">P2</span></button>
+    <a class="btn btn--ghost btn--sm" href="preview.html" data-state="normal validating publish published deploy behind nodraft stale loadfail delete discard" target="_blank" rel="noopener" title="Opens the site with this theme in a new tab, without publishing">Preview</a>
     <span class="small muted" data-state="normal stale delete discard">Fix 2 errors to publish</span>
     <a class="btn btn--primary btn--sm" href="#" data-go="publish" data-state="publish loadfail">Publish…</a>
+    <a class="btn btn--primary btn--sm" href="fork.html" data-state="builtin" hidden title="Copy the built-in theme into a new theme you can edit">Fork…</a>
     <button class="btn btn--primary btn--sm" type="button" disabled data-state="normal validating deploy behind nodraft published stale delete discard" hidden>Publish…</button>
   </div>
 
   <!-- ── THE TREE ─────────────────────────────────────────────────── -->
   <aside class="ed__side" aria-label="Theme files">
-    <div class="tree__head"><span>big-and-bold</span><span><button class="btn btn--quiet btn--sm" type="button" title="New file">+ File</button><a class="btn btn--quiet btn--sm" href="#" data-go="delete" title="Delete the file selected in the tree from the draft">Delete</a></span></div>
+    <div class="tree__head"><span>big-and-bold</span><span data-state="normal validating publish published deploy behind nodraft stale loadfail delete discard"><button class="btn btn--quiet btn--sm" type="button" title="New file">+ File</button><a class="btn btn--quiet btn--sm" href="#" data-go="delete" title="Delete the file selected in the tree from the draft">Delete</a></span></div>
     <ul class="tree" role="tree">
       <li role="treeitem"><a class="tree__item" href="#"><span>theme.toml</span></a></li>
       <li role="treeitem"><a class="tree__item" href="#"><span>base.html</span></a></li>
@@ -94,7 +99,7 @@
       <li role="treeitem" aria-expanded="true"><span class="tree__item tree__item--dir">assets/img/</span>
         <ul role="group">
           <li role="treeitem"><a class="tree__item" href="#"><span>logo.svg</span></a></li>
-          <li role="treeitem"><a class="tree__item" href="#" title="Images open as a preview; replacing them arrives in P2"><span>hero.jpg</span><span class="phase">P2</span></a></li>
+          <li role="treeitem"><a class="tree__item" href="assets.html" title="Images and fonts open as a preview, with Replace (assets.html)"><span>hero.jpg</span></a></li>
         </ul>
       </li>
     </ul>
@@ -147,7 +152,7 @@
       <button class="btn btn--ghost btn--sm" type="button">Try again</button>
     </div>
 
-    <div class="code" role="textbox" aria-multiline="true" aria-label="partials/post-card.html" data-state="normal validating publish published deploy behind nodraft stale delete discard">
+    <div class="code" role="textbox" aria-multiline="true" aria-label="partials/post-card.html" data-state="normal validating publish published deploy behind nodraft stale delete discard builtin">
       <div class="code__ln"><b>1</b><span><span class="c">{# One post in a list: the front page, archives and search results. #}</span></span></div>
       <div class="code__ln"><b>2</b><span><span class="pu">&lt;</span><span class="t">article</span> <span class="at">class</span><span class="pu">=</span><span class="s">"card<span class="j">{% if</span> post.featured <span class="j">%}</span> card--featured<span class="j">{% endif %}</span>"</span> <span class="at">data-fp-post</span><span class="pu">=</span><span class="s">"<span class="j">{{</span> post.id <span class="j">}}</span>"</span><span class="pu">&gt;</span></span></div>
       <div class="code__ln"><b>3</b><span>  <span class="j">{% if</span> post.image <span class="j">%}</span></span></div>
@@ -167,7 +172,7 @@
       <div class="code__ln"><b>17</b><span>    <span class="pu">&lt;</span><span class="t">p</span> <span class="at">class</span><span class="pu">=</span><span class="s">"card__excerpt"</span><span class="pu">&gt;</span><span class="j">{{</span> post.excerpt | truncate(<span class="n">180</span>) <span class="j">}}</span><span class="pu">&lt;/</span><span class="t">p</span><span class="pu">&gt;</span></span></div>
       <div class="code__ln code__ln--err" data-state="normal stale deploy behind delete discard"><b>18</b><span>    <span class="j code__squiggle">{% endfor %}</span><i class="code__caret" aria-hidden="true"></i></span></div>
       <div class="code__inline-err" data-state="normal stale deploy behind delete discard">unexpected <code>endfor</code>, expected <code>endif</code> (the <code>if</code> opened on line 16)</div>
-      <div class="code__ln code__ln--cur" data-state="validating publish published nodraft" hidden><b>18</b><span>    <span class="j">{% endif %}</span><i class="code__caret" aria-hidden="true"></i></span></div>
+      <div class="code__ln code__ln--cur" data-state="validating publish published nodraft builtin" hidden><b>18</b><span>    <span class="j">{% endif %}</span><i class="code__caret" aria-hidden="true"></i></span></div>
       <div class="code__ln"><b>19</b><span>  <span class="pu">&lt;/</span><span class="t">div</span><span class="pu">&gt;</span></span></div>
       <div class="code__ln"><b>20</b><span><span class="pu">&lt;/</span><span class="t">article</span><span class="pu">&gt;</span></span></div>
       <div class="code__ln"><b>21</b><span></span></div>

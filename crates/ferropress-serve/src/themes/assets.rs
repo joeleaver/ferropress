@@ -26,6 +26,8 @@ use bytes::Bytes;
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use sha2::{Digest, Sha256};
 
+use super::files::MAX_PATH_BYTES;
+
 /// The URL prefix every theme asset is served under: `/_fp/theme/<id>/<version>/<path>`.
 pub const THEME_ASSET_URL_PREFIX: &str = "/_fp/theme/";
 
@@ -84,7 +86,8 @@ impl ThemeAssets {
 
     /// Build the asset set from `(relative path, bytes)` pairs: the source-agnostic
     /// constructor a disk folder or a store row both feed. Every path must be a valid asset
-    /// path ([`valid_asset_path`]) and the caps must hold, or the whole set is refused.
+    /// path ([`valid_asset_path`]) no longer than [`MAX_PATH_BYTES`] under `assets/`, and the
+    /// caps must hold, or the whole set is refused.
     pub fn from_files(files: BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         if files.len() > MAX_ASSET_FILES {
             return Err(format!(
@@ -98,6 +101,13 @@ impl ThemeAssets {
         for (path, bytes) in files {
             if !valid_asset_path(&path) {
                 return Err(format!("invalid asset path {path:?}"));
+            }
+            let tree_len = ASSETS_DIR.len() + 1 + path.len();
+            if tree_len > MAX_PATH_BYTES {
+                return Err(format!(
+                    "asset path {path:?} is {tree_len} bytes long with its {ASSETS_DIR}/ \
+                     folder; a theme path may be at most {MAX_PATH_BYTES}"
+                ));
             }
             let len = bytes.len() as u64;
             if len > MAX_ASSET_BYTES {
@@ -152,6 +162,14 @@ impl ThemeAssets {
             .map(|p| (p.to_owned(), asset_url(theme_id, &self.version, p)))
             .collect()
     }
+
+    /// [`url_map`](Self::url_map) with every URL under the prefix `base` instead of the
+    /// theme's public one ([`asset_url_under`]).
+    pub fn url_map_under(&self, base: &str) -> BTreeMap<String, String> {
+        self.paths()
+            .map(|p| (p.to_owned(), asset_url_under(base, &self.version, p)))
+            .collect()
+    }
 }
 
 /// Read the admitted files under `<theme_dir>/assets/` as `(path relative to assets/, bytes)`
@@ -195,7 +213,18 @@ pub(super) fn read_assets_dir(theme_dir: &Path) -> Result<BTreeMap<String, Vec<u
 /// percent-encoded, so an asset named `my font.woff2` still yields a valid URL, and the result
 /// holds no HTML-special character (theme ids are `[A-Za-z0-9_-]`, versions hex).
 pub fn asset_url(theme_id: &str, version: &str, path: &str) -> String {
-    let mut url = format!("{THEME_ASSET_URL_PREFIX}{theme_id}/{version}");
+    asset_url_under(
+        &format!("{THEME_ASSET_URL_PREFIX}{theme_id}"),
+        version,
+        path,
+    )
+}
+
+/// The URL of asset `path` at `version` under the URL prefix `base` (no trailing `/`):
+/// `{base}/{version}/{path}`, each path segment percent-encoded as in [`asset_url`]. The
+/// theme preview serves a draft's assets under its own, token-bearing prefix.
+pub fn asset_url_under(base: &str, version: &str, path: &str) -> String {
+    let mut url = format!("{base}/{version}");
     for segment in path.split('/') {
         url.push('/');
         url.extend(utf8_percent_encode(segment, SEGMENT));

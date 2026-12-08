@@ -6,15 +6,16 @@ use rinch::prelude::*;
 use rinch_code_editor::{CodeEditor, EditorDocument};
 
 use super::super::super::Load;
-use super::super::diff_view::size_text;
 use super::super::fit;
+use super::super::fork::fork_dialog;
 use super::super::route::ThemeRoute;
 use super::super::shared::{error_box, skeleton_rows, theme_masthead};
 use super::super::timeline;
 use super::dialogs::editor_dialogs;
 use super::model::{self, TreeRow};
+use super::upload::asset_panel;
 use super::{Dialog, EditorState};
-use crate::api::themes::{Issue, ThemeSummary};
+use crate::api::themes::{Issue, ThemeSummary, preview_page_path};
 
 /// `HH:MM` for an epoch-ms time, in the browser's zone.
 pub(in super::super) fn clock_at(ms: f64) -> String {
@@ -65,6 +66,7 @@ pub(in super::super) fn editor_view(state: EditorState) -> NodeHandle {
                 },
             }
             {editor_dialogs(__scope, state)}
+            {fork_dialog(__scope, state.fork)}
         }
     }
 }
@@ -99,7 +101,8 @@ fn status_of(summary: &Option<ThemeSummary>, published: Option<u64>, draft_versi
     }
 }
 
-/// The bar: the draft's state, then Discard, Validate and Publish.
+/// The bar: the draft's state, then Discard, Validate and Publish; for the built-in
+/// theme, which is only viewed, Fork instead.
 #[component]
 fn editor_bar(state: EditorState) -> NodeHandle {
     let EditorState {
@@ -130,6 +133,13 @@ fn editor_bar(state: EditorState) -> NodeHandle {
         })
     };
     let has_draft = move || matches!(status(), Status::Draft { .. });
+    // What Preview shows: the draft (`Some(None)`), the revision on screen, or nothing (the
+    // built-in theme, or a theme with no stored revision).
+    let preview_rev = move || match status() {
+        Status::Draft { .. } => Some(None),
+        Status::Published(n) | Status::Live(Some(n)) => Some(Some(n)),
+        Status::Live(None) | Status::BuiltIn => None,
+    };
     rsx! {
         div { class: "ed__bar",
             match status() {
@@ -161,10 +171,19 @@ fn editor_bar(state: EditorState) -> NodeHandle {
                 },
                 Status::BuiltIn => div { class: "ed__status",
                     span { class: "tag tag--builtin", "Built-in" }
-                    span { "Viewing " b { {ctx.theme_name()} } ". It comes with Ferropress, so it can\u{2019}t be edited here." }
+                    span { "Viewing " b { {ctx.theme_name()} } ". It comes with Ferropress, so it can\u{2019}t be edited here: fork it to edit a copy." }
                 },
             }
             span { class: "ed__spacer" }
+            match preview_rev() {
+                Some(rev) => a { class: "btn btn--ghost btn--sm",
+                    href: preview_page_path(&ctx.theme_id(), rev),
+                    target: "_blank", rel: "noopener",
+                    title: "Opens the site with this theme in a new tab, without publishing",
+                    "Preview"
+                },
+                None => "",
+            }
             if has_draft() {
                 button { class: "btn btn--quiet btn--sm", r#type: "button",
                     disabled: {move || busy.get()},
@@ -172,7 +191,13 @@ fn editor_bar(state: EditorState) -> NodeHandle {
                     "Discard draft\u{2026}"
                 }
             }
-            if validating.get() {
+            if matches!(status(), Status::BuiltIn) {
+                button { class: "btn btn--primary btn--sm", r#type: "button",
+                    title: "Copy the built-in theme into a new theme you can edit",
+                    onclick: move || state.fork_built_in(),
+                    "Fork\u{2026}"
+                }
+            } else if validating.get() {
                 button { class: "btn btn--ghost btn--sm", r#type: "button", disabled: true,
                     span { class: "spinner", aria-hidden: "true" }
                     " Validating"
@@ -222,12 +247,17 @@ fn file_tree(state: EditorState) -> NodeHandle {
                 span { {ctx.theme_id()} }
                 if editable {
                     span {
-                        button { class: "btn btn--quiet btn--sm", r#type: "button", title: "New file",
+                        button { class: "btn btn--quiet btn--sm", r#type: "button", title: "New text file",
                             onclick: move || {
                                 state.action_error.set(String::new());
                                 state.open_dialog(Dialog::NewFile);
                             },
                             "+ File"
+                        }
+                        button { class: "btn btn--quiet btn--sm", r#type: "button",
+                            title: "Upload an image or a font",
+                            onclick: move || state.open_upload(),
+                            "Upload"
                         }
                         button { class: "btn btn--quiet btn--sm", r#type: "button",
                             title: "Delete the file selected in the tree from the draft",
@@ -449,7 +479,7 @@ fn tab_button(state: EditorState, path: String) -> NodeHandle {
 fn code_area(state: EditorState) -> NodeHandle {
     let EditorState {
         tabs,
-        binary,
+        asset,
         open_error,
         handle,
         ctx,
@@ -484,11 +514,9 @@ fn code_area(state: EditorState) -> NodeHandle {
                         }
                     }
                 }
-            } else if let Some(file) = binary.get() {
+            } else if let Some(shown) = asset.get() {
                 div { class: "code__over",
-                    p { class: "code__note",
-                        {format!("{} isn\u{2019}t a text file ({}), so it can\u{2019}t be edited here.", file.path, size_text(file.size))}
-                    }
+                    {asset_panel(__scope, state, shown)}
                 }
             } else if tabs.with(|t| t.active.is_none()) {
                 p { class: "code__note", "Pick a file in the tree to open it." }

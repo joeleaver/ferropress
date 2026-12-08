@@ -17,19 +17,24 @@
 
 mod colors;
 mod conflicts;
+mod delete;
 mod diff_view;
 mod editor;
 mod export;
 mod files;
 mod fit;
+mod fork;
 mod history;
+mod import;
 mod list;
 mod list_model;
 mod modified;
 mod patch;
 mod route;
 mod shared;
+mod side_by_side;
 mod tabs;
+mod three_way;
 mod timeline;
 
 use rinch::prelude::*;

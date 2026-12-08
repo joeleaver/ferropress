@@ -1,5 +1,5 @@
 /*
-  Theme editing (P1): shared styles for the HTML-first mockups (CLAUDE.md §2).
+  Theme editing (P1, P2, P3): shared styles for the HTML-first mockups (CLAUDE.md §2).
 
   Same identity as the admin (crates/ferropress-admin/src/styles.rs): paper and ink, minium red
   for the one thing to act on, ochre for "not yet live", Zilla Slab for titles and numbers, IBM
@@ -203,6 +203,32 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .banner--ok { border-left-color: var(--green); background: var(--green-wash); }
 .banner--info { border-left-color: var(--blue); background: var(--blue-wash); }
 
+/* ── IMPORT SLIP: an archive's ticket, from upload to verdict ─────── */
+.slip {
+  border: 1px solid var(--rule-strong); border-left: 4px solid var(--steel); border-radius: var(--radius);
+  background: var(--paper-raise); margin-bottom: 1.25rem; overflow: hidden;
+}
+.slip--ok { border-left-color: var(--green); }
+.slip--refused { border-left-color: var(--minium); }
+.slip__file {
+  display: flex; align-items: baseline; gap: .75rem; padding: .55rem 1rem;
+  border-bottom: 1px dashed var(--rule-strong); font-size: .84rem;
+}
+.slip__name { font-family: var(--ff-mono); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.slip__status { margin: 0; padding: .75rem 1rem; font-size: .9rem; color: var(--ink-2); }
+.slip__body { padding: .75rem 1rem; }
+.slip__body > strong { color: var(--ink); font-family: var(--ff-display); font-size: 1.05rem; font-weight: 600; }
+.slip__body > p { margin: .2rem 0 0; font-size: .88rem; color: var(--steel); }
+.slip__ledger { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .8rem 0 0; font-size: .86rem; }
+.slip__ledger dt { color: var(--steel); }
+.slip__ledger dd { margin: 0; color: var(--ink-2); }
+.slip__acts { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .9rem; }
+.slip .problems { max-height: none; }
+.slip .problem__where { text-decoration: none; }
+.zipchoice { display: grid; gap: 1rem; margin: .2rem 0 0; }
+.zipchoice__row { display: grid; gap: .35rem; justify-items: start; }
+.zipchoice__row .small { margin: 0; }
+
 /* ── THEME LIST ────────────────────────────────────────────────────── */
 .themes { border-top: 0; }
 .trow {
@@ -215,7 +241,20 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .trow__rev { font-size: .85rem; color: var(--steel); }
 .trow__rev .plate--sm { margin-right: .35rem; }
 .trow__actions { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
-.trow--deleted { opacity: .6; }
+.trow--deleted { opacity: .72; }
+.trow--deleted .trow__name { color: var(--steel); }
+.deleted { margin-top: 2.25rem; border-top: 2px solid var(--ink); padding-top: .9rem; }
+.deleted__title { font-family: var(--ff-display); font-size: 1.15rem; font-weight: 600; color: var(--ink); margin: 0; }
+.deleted__sub { margin: .2rem 0 .6rem; font-size: .86rem; color: var(--steel); }
+.btn--danger-solid { background: var(--minium); color: var(--on-accent); border-color: var(--minium); }
+.btn--danger-solid:hover { background: var(--minium-hi); border-color: var(--minium-hi); }
+.btn--danger-solid:disabled { opacity: .6; cursor: progress; }
+.delconfirm__lead { margin: 0 0 1rem; color: var(--ink-2); font-size: .94rem; }
+.delconfirm__forks { padding: .75rem 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--ochre); border-radius: var(--radius); background: var(--paper); font-size: .88rem; color: var(--ink-2); }
+.delconfirm__forks strong { color: var(--ink); }
+.delconfirm__forks ul { margin: .5rem 0; padding-left: 1.1rem; }
+.delconfirm__forks li { margin: .15rem 0; }
+.delconfirm__forks p { margin: 0; color: var(--steel); }
 .trow__note { grid-column: 1 / -1; font-size: .85rem; color: var(--steel); margin: 0; }
 .trow__note--warn { color: var(--ink-2); border-left: 3px solid var(--ochre); padding-left: .6rem; }
 .trow__note--ok { color: var(--ink-2); border-left: 3px solid var(--green); padding-left: .6rem; }
@@ -321,7 +360,9 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .tree__item--deleted span:first-of-type { text-decoration: line-through; color: var(--steel); }
 .tree__item .fs { margin-left: auto; }
 .tree__dot { width: .45rem; height: .45rem; border-radius: 50%; background: var(--ochre); flex: none; }
-.tree__head { display: flex; justify-content: space-between; align-items: center; padding: .7rem .75rem .3rem; font-size: .8rem; color: var(--steel); font-weight: 600; }
+.tree__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .1rem .5rem; padding: .7rem .75rem .3rem; font-size: .8rem; color: var(--steel); font-weight: 600; }
+.tree__head > span:first-child { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree__head > span:last-child { margin-left: -.5rem; white-space: nowrap; }
 .legend { border-top: 1px solid var(--rule); padding: .6rem .75rem; display: grid; gap: .25rem; font-size: .76rem; color: var(--steel); }
 .legend span { display: flex; gap: .45rem; align-items: center; }
 
@@ -378,6 +419,89 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .dl--hunk { background: var(--blue-wash); color: var(--blue); } .dl--hunk > span { grid-column: 1 / -1; padding-left: .8rem; }
 .diff__binary { padding: .8rem; font-size: .85rem; color: var(--steel); font-family: var(--ff-mono); }
 
+/* ── P2: SIDE-BY-SIDE DIFF ─────────────────────────────────────────
+   The same patch as the unified view, paired: each run of removed lines sits beside the run
+   of added lines that replaced it, row by row; the longer run's extra lines face a hatched
+   blank (the press's "nothing set here"), so a pure addition reads as an addition. */
+.diffmode { margin-left: .2rem; }
+.comparebar .diffmode { border-color: #3A3D42; }
+.comparebar .diffmode button { color: var(--chrome-text); border-right-color: #3A3D42; padding: .25rem .65rem; font-size: .8rem; }
+.comparebar .diffmode button:hover { background: #26292E; }
+.comparebar .diffmode button[aria-pressed="true"] { background: var(--chrome-text); color: var(--chrome); }
+.sl { display: grid; grid-template-columns: 2.8rem minmax(0, 1fr) 2.8rem minmax(0, 1fr); }
+.sl > b { font-weight: 400; color: var(--code-ln); text-align: right; padding-right: .5rem; user-select: none; }
+.sl > span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: .8rem; }
+.sl > b:nth-of-type(2) { border-left: 1px solid var(--rule); }
+.sl .is-del { background: var(--diff-del); color: var(--diff-del-ink); }
+.sl .is-add { background: var(--diff-add); color: var(--diff-add-ink); }
+.sl .is-gap { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--rule) 5px 6px); }
+.sl--hunk { background: var(--blue-wash); color: var(--blue); } .sl--hunk > span { grid-column: 1 / -1; padding-left: .8rem; }
+
+/* ── P2: THREE PANES (conflicts) ───────────────────────────────────
+   Base, ours and theirs, aligned on the base: the lines all three share are set once per
+   row, plain, and long runs of them fold. Where a side moved off the base its cells take
+   that side's ink (ours ochre, theirs blue, as the labels above them); where both moved
+   differently the whole row is a conflict, ruled in minium down the left. */
+.tri { border: 1px solid var(--rule); border-radius: var(--radius); background: var(--code-bg); margin: .5rem 0 .9rem; overflow-x: auto; }
+.tri__inner { min-width: 54rem; }
+.tri__head, .t3 { display: grid; grid-template-columns: repeat(3, 2.6rem minmax(0, 1fr)); }
+.tri__head { background: var(--paper-sink); border-bottom: 1px solid var(--rule); }
+.tri__head > div { grid-column: span 2; padding: .5rem .8rem .45rem; border-left: 1px solid var(--rule); border-top: 3px solid var(--rule-strong); }
+.tri__head > div:first-child { border-left: 0; }
+.tri__head > .is-ours { border-top-color: var(--ochre); }
+.tri__head > .is-theirs { border-top-color: var(--blue); }
+.tri__head h4 { margin: 0; font-size: .85rem; color: var(--ink); }
+.tri__head p { margin: .05rem 0 0; font-size: .76rem; color: var(--steel); }
+.tri__body { font-family: var(--ff-mono); font-size: .76rem; line-height: 1.55; }
+.t3 > b { font-weight: 400; color: var(--code-ln); text-align: right; padding-right: .45rem; user-select: none; border-left: 1px solid var(--rule); }
+.t3 > b:first-child { border-left: 3px solid transparent; }
+.t3 > span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: .7rem; }
+.t3 .is-ours { background: var(--ochre-wash); color: var(--ink); }
+.t3 .is-theirs { background: var(--blue-wash); color: var(--ink); }
+.t3 .is-gap { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--rule) 5px 6px); }
+.t3--conflict > b:first-child { border-left-color: var(--minium); }
+.t3--conflict .is-ours, .t3--conflict .is-theirs { background: var(--minium-wash); }
+.t3--first { border-top: 1px solid var(--rule-strong); }
+.t3fold { display: flex; align-items: center; gap: .6rem; padding: .2rem .8rem; background: var(--paper-sink); color: var(--steel); font-family: var(--ff-ui); font-size: .78rem; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.t3fold button { background: none; border: 0; padding: 0; color: var(--blue); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.tri__binary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-family: var(--ff-mono); font-size: .8rem; color: var(--steel); }
+.tri__binary > div { padding: .7rem .8rem; border-left: 1px solid var(--rule); }
+.tri__binary > div:first-child { border-left: 0; }
+.trikey { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .78rem; color: var(--steel); margin: 0 0 .9rem; }
+.trikey i { display: inline-block; width: .8rem; height: .8rem; vertical-align: -1px; margin-right: .35rem; border: 1px solid var(--rule-strong); }
+.trikey .k-ours { background: var(--ochre-wash); } .trikey .k-theirs { background: var(--blue-wash); }
+.trikey .k-both { background: var(--minium-wash); border-left: 3px solid var(--minium); }
+.trikey .k-gap { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--rule-strong) 3px 4px); }
+
+/* The proposed merge (P3): one sheet under the three panes, the result of merging ours and
+   theirs line by line. Its top rule says the state: green when the merge is clean, minium
+   while it holds conflict markers. In the text, a marker line is set as a ruled band, our
+   lines between the markers take ours' ochre wash and theirs the blue, as in the panes above;
+   in a clean merge the lines it brings in from theirs take the blue. */
+.merge { border: 1px solid var(--rule); border-top: 3px solid var(--green); border-radius: var(--radius); background: var(--code-bg); margin: 0 0 .9rem; }
+.merge--marked { border-top-color: var(--minium); }
+.merge__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .8rem; padding: .5rem .8rem .45rem; background: var(--paper-sink); border-bottom: 1px solid var(--rule); }
+.merge__head h4 { margin: 0; font-size: .85rem; color: var(--ink); }
+.merge__head p { margin: 0; font-size: .76rem; color: var(--steel); }
+.merge__body { font-family: var(--ff-mono); font-size: .76rem; line-height: 1.55; overflow-x: auto; max-height: 24rem; overflow-y: auto; }
+.m1 { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); }
+.m1 > b { font-weight: 400; color: var(--code-ln); text-align: right; padding-right: .45rem; user-select: none; border-left: 3px solid transparent; }
+.m1 > span { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: .7rem; }
+.m1--theirs > span, .m1--theirs > b { background: var(--blue-wash); }
+.m1--ours > span, .m1--ours > b { background: var(--ochre-wash); }
+.m1--theirs.m1--in > b, .m1--ours.m1--in > b { border-left-color: var(--minium); }
+.m1--marker > b { border-left-color: var(--minium); background: var(--minium-wash); }
+.m1--marker > span { background: var(--minium-wash); color: var(--minium-deep); font-weight: 600; }
+.merge__edit { display: block; width: 100%; min-height: 16rem; margin: 0; padding: .5rem .8rem; border: 0; border-bottom: 1px solid var(--rule); background: var(--code-bg); color: var(--ink); font-family: var(--ff-mono); font-size: .76rem; line-height: 1.55; resize: vertical; tab-size: 2; }
+.merge__edit:focus-visible { outline: 2px solid var(--minium); outline-offset: -2px; }
+.merge__foot { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .9rem; padding: .55rem .8rem; border-top: 1px solid var(--rule); }
+.merge__left { flex: 1; min-width: 14rem; font-size: .8rem; color: var(--steel); margin: 0; }
+.merge__left strong { color: var(--minium-deep); }
+.merge__left--clean strong { color: var(--green); }
+.merge__marks { display: inline-flex; flex-wrap: wrap; gap: .3rem; margin-left: .3rem; vertical-align: 1px; }
+.merge__marks button { background: var(--minium-wash); border: 1px solid var(--rule-strong); border-left: 3px solid var(--minium); border-radius: var(--radius); padding: 0 .4rem; font-family: var(--ff-mono); font-size: .74rem; color: var(--minium-deep); cursor: pointer; }
+.merge__marks button:hover { border-color: var(--minium); }
+
 /* ── FILE LISTS (modified, conflicts, export) ─────────────────────── */
 .flist { border-top: 1px solid var(--rule); }
 .fitem { border-bottom: 1px solid var(--rule); }
@@ -394,10 +518,6 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .choice button:last-child { border-right: 0; }
 .choice button:hover { background: var(--paper-sink); }
 .choice button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-
-.sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
-.sides h4 { margin: 0 0 .1rem; font-size: .85rem; color: var(--ink); }
-.sides p { margin: 0; font-size: .8rem; color: var(--steel); }
 
 .steps { list-style: none; counter-reset: step; margin: 0 0 1.5rem; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
 .steps li { counter-increment: step; border-top: 3px solid var(--rule-strong); padding-top: .5rem; font-size: .85rem; color: var(--steel); }
@@ -428,6 +548,40 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .result .plate { grid-row: span 2; font-size: 2.6rem; color: var(--green); line-height: 1; }
 .result p { margin: 0; font-size: .88rem; color: var(--ink-2); }
 
+/* ── FORK AND LINEAGE (P3) ─────────────────────────────────────────── */
+/* A field's hint, and its refusal in the field's own words. */
+.field__hint { margin: .3rem 0 0; font-size: .8rem; color: var(--steel); }
+.field__err { margin: .3rem 0 0; font-size: .84rem; font-weight: 600; color: var(--minium-deep); }
+.input[aria-invalid="true"] { border-bottom-color: var(--minium); background: var(--minium-wash); }
+.input--id { font-family: var(--ff-mono); font-size: .88rem; }
+/* What a fork takes: the source's plate, then the facts. */
+.forkfrom { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; align-items: center; padding: .8rem 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--ochre); border-radius: var(--radius); background: var(--paper); margin-bottom: 1.1rem; }
+.forkfrom .plate { grid-row: span 2; font-size: 2.2rem; line-height: 1; }
+.forkfrom .tag { grid-row: span 2; }
+.forkfrom p { margin: 0; font-size: .88rem; color: var(--ink-2); }
+.forkfrom__src { font-weight: 600; color: var(--ink); }
+/* Lineage: the ancestry as one line, root first, ending at this theme; the forks hang below on
+   a spine like the timeline's, indented by their depth. */
+.lineage { padding: .9rem 1.1rem 1rem; }
+.lineage__head { display: flex; align-items: baseline; gap: .8rem; margin: 0 0 .7rem; }
+.lineage__head h2 { font-family: var(--ff-display); font-size: 1.1rem; font-weight: 600; color: var(--ink); margin: 0; }
+.lineage__chain { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 0; }
+.lineage__node { display: flex; align-items: center; gap: .55rem; padding: .35rem .7rem .35rem 0; }
+.lineage__node--joined::before { content: ""; width: 1.6rem; height: 2px; background: var(--rule-strong); margin-right: .2rem; }
+.lineage__node .plate { font-size: 1.25rem; }
+.lineage__name { display: block; font-weight: 600; color: var(--ink); line-height: 1.2; }
+.lineage__name a { color: inherit; }
+.lineage__meta { display: block; font-size: .78rem; color: var(--steel); }
+.lineage__node--here { border-bottom: 2px solid var(--ink); }
+.lineage__node--here .lineage__name { font-family: var(--ff-display); font-size: 1.05rem; }
+.lineage__node--gone .lineage__name { color: var(--steel); text-decoration: line-through; text-decoration-thickness: 1px; }
+.lineage__forks { list-style: none; margin: .9rem 0 0; padding: .7rem 0 0; border-top: 1px solid var(--rule); }
+.lineage__fork { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; padding: .3rem 0 .3rem calc(1.2rem + var(--depth, 0) * 1.4rem); position: relative; font-size: .9rem; }
+.lineage__fork::before { content: ""; position: absolute; left: calc(.3rem + var(--depth, 0) * 1.4rem); top: 0; height: 1.05rem; width: .6rem; border-left: 2px solid var(--rule-strong); border-bottom: 2px solid var(--rule-strong); }
+.lineage__forks .lineage__name { display: inline; }
+.lineage__forks .lineage__acts { margin-left: auto; display: flex; gap: .4rem; }
+.lineage__none { margin: .9rem 0 0; padding-top: .7rem; border-top: 1px solid var(--rule); font-size: .88rem; color: var(--steel); }
+
 /* ── EMPTY / LOADING / ERROR ───────────────────────────────────────── */
 .empty { text-align: center; padding: 3rem 1rem; color: var(--steel); }
 .empty h3 { font-family: var(--ff-display); font-weight: 600; color: var(--ink); font-size: 1.3rem; margin: 0 0 .4rem; }
@@ -455,7 +609,7 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
   .legend { display: none; }
   .tl__row { grid-template-columns: 1.6rem 3.5rem 1fr; }
   .tl__who, .tl__acts { grid-column: 3; padding-left: .75rem; justify-content: flex-start; }
-  .steps, .two, .sides { grid-template-columns: minmax(0, 1fr); }
+  .steps, .two { grid-template-columns: minmax(0, 1fr); }
   .problem { grid-template-columns: 1.2rem 1fr; }
   .problem__check, .problem > :last-child { grid-column: 2; }
   .hhead { grid-template-columns: auto 1fr; }
@@ -466,6 +620,24 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
   .plate--xl { font-size: 2.6rem; }
   .wrap { padding: 1.25rem 1rem 3rem; }
 }
+
+/* ── P2: an image or a font open in the editor ─────────────────────── */
+.asset { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--code-bg); }
+.asset__bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .55rem 1rem; border-bottom: 1px solid var(--rule); background: var(--paper-raise); }
+.asset__facts { display: flex; gap: .2rem .9rem; flex-wrap: wrap; align-items: baseline; font-size: .85rem; color: var(--steel); }
+.asset__facts b { font-family: var(--ff-mono); font-size: .82rem; font-weight: 600; color: var(--ink); }
+.asset__stage { flex: 1; min-height: 16rem; display: grid; place-items: center; padding: 1.5rem; overflow: auto; }
+.asset__stage--check { background-color: var(--code-bg); background-image: conic-gradient(var(--code-gutter) 25%, transparent 0 50%, var(--code-gutter) 0 75%, transparent 0); background-size: 20px 20px; }
+.asset__img { max-width: 100%; max-height: 60vh; box-shadow: 0 0 0 1px var(--rule); image-rendering: auto; }
+.asset__specimen { place-items: start; align-content: center; color: var(--ink); gap: .4rem; padding: 2rem 2.5rem; }
+.asset__specimen p { margin: 0; }
+.asset__big { font-size: 5.5rem; line-height: 1; }
+.asset__line { font-size: 1.7rem; line-height: 1.25; }
+.asset__glyphs { font-size: 1.05rem; line-height: 1.6; color: var(--ink-2); max-width: 46rem; }
+.asset__link { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .55rem 1rem; border-top: 1px solid var(--rule); background: var(--paper-raise); }
+.asset__link code { font-family: var(--ff-mono); font-size: .8rem; color: var(--ink-2); }
+.pick { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.mono { font-family: var(--ff-mono); }
 
 /* ── MOCKUP SCAFFOLDING (not ported) ───────────────────────────────── */
 .mock { background: repeating-linear-gradient(135deg, #2B2420 0 8px, #2F2723 8px 16px); color: #E9DDD0; font-size: .8rem; }

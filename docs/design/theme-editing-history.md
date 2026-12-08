@@ -71,7 +71,7 @@ type ThemeRevision {            # immutable once written
     revert_mode: String         # "exact" | "edits_only" (11.4); else ""
     deploy: Json                # source deploy: { base_hash, first_boot_at, merged: bool }; else null
     forked_from_theme: String @indexed   # r1 of a fork: the source theme id; else ""
-    forked_from: Json           # r1 of a fork: { theme_id, number, tree_hash, ferropress_version }
+    forked_from: Json           # r1 of a fork: { theme_id, name, number, tree_hash, ferropress_version }
     resolutions: Json           # the conflict resolutions in force: [{ path, choice: keep_ours |
                                 # take_theirs, base, sha256 }], each kept while the tree still
                                 # holds the version chosen (section 3.4, step 3); else null
@@ -204,7 +204,8 @@ would rebase it. So the test is the bases, not the sources of the revisions in b
     had changed keeps *r*'s version where the newest files did not change it, and a file *r* had
     changed that the newest files also changed is a conflict. Edits made after *r* are gone,
     which is the point of the revert. With conflicts, the result goes into the draft (with
-    `revert: {to, mode}`) to resolve, and its publish records the revert. No "older version"
+    `revert: {to, mode}`) to resolve, and its publish records the revert. Such a conflict stands
+    until a person resolves it, through any later rebase of the draft (section 3.4, step 4). No "older version"
     hold applies: every file not taken from *r* comes from the newest base.
   - **Exactly r32** (`exact`): the tree equals *r*'s, on *r*'s older base. Publishing it makes
     that base the newest again, in the same guarded transaction, as publishing a person's choice
@@ -261,7 +262,10 @@ revision, because nobody decided anything.
   the lineage of its forks stays readable and a delete can be undone. Its id stays reserved: a
   new fork or import cannot take it, and a folder with that id is skipped with a warning, as for
   a live store-owned theme (section 3.7). Its blobs stay referenced. Permanent deletion is
-  not part of this design (Q12).
+  not part of this design (Q12). The site can never name a deleted theme: a delete is
+  refused for the active theme and commits guarded on the `appearance.theme` setting it
+  read, and a settings save that makes a theme active refuses a deleted one and commits
+  guarded on its `ThemeState.rev`, so of a delete and a save racing, the second loses.
 - **Diff across themes:** `diff_theme` accepts `<theme>@<number>` on either side, so a fork can be
   compared with the revision it came from, or with that theme's live revision today.
 

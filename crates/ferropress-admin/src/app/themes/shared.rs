@@ -8,11 +8,12 @@ use rinch_code_editor::EditorTheme;
 
 use super::super::settings::SettingsScreen;
 use super::super::{AuthCtx, View, confirm, is_admin};
+use super::diff_view::binary_sizes;
 use super::files;
 use super::patch;
 use super::route::ThemeRoute;
 use crate::api::UserDto;
-use crate::api::themes::{self as api, ThemeError, ThemeErrorKind, ThemeSummary};
+use crate::api::themes::{self as api, BinaryDiff, ThemeError, ThemeErrorKind, ThemeSummary};
 
 /// The state every theme screen reads. All signals, so it is `Copy`.
 #[derive(Clone, Copy)]
@@ -61,6 +62,13 @@ impl Ctx {
             .with(|s| s.as_ref().map(|s| s.name.clone()))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| self.theme_id())
+    }
+
+    /// Whether the routed theme is store-owned: no folder, so its base is
+    /// empty and there are no files to compare it against.
+    pub(super) fn store_owned(self) -> bool {
+        self.summary
+            .with(|s| s.as_ref().is_some_and(|s| s.kind == "store"))
     }
 
     /// Move to `route`. Writing the fragment fires `hashchange`, whose handler
@@ -195,9 +203,13 @@ pub(super) fn theme_masthead(ctx: Ctx, here: &'static str, links: Vec<ThemeRoute
         .map(|route| {
             let label = route_label(&route);
             rsx! {
-                button { class: "btn btn--quiet", r#type: "button",
-                    onclick: move || ctx.go(route.clone()),
-                    {label}
+                span { class: "masthead__link",
+                    if offers_link(&route, ctx.store_owned()) {
+                        button { class: "btn btn--quiet", r#type: "button",
+                            onclick: { let route = route.clone(); move || ctx.go(route.clone()) },
+                            {label}
+                        }
+                    }
                 }
             }
         })
@@ -219,6 +231,12 @@ pub(super) fn theme_masthead(ctx: Ctx, here: &'static str, links: Vec<ThemeRoute
             }
         }
     }
+}
+
+/// Whether the masthead links to `route`: not to "Modified against files" on a
+/// store-owned theme, which has no files to be modified against.
+fn offers_link(route: &ThemeRoute, store_owned: bool) -> bool {
+    !(store_owned && matches!(route, ThemeRoute::Modified(_)))
 }
 
 /// What a masthead link to `route` says.
@@ -251,9 +269,10 @@ pub(super) fn change_letter(status: String) -> NodeHandle {
     rsx! { b { class: class, {letter} } }
 }
 
-/// A patch's `+N −M`, or "binary" for a file with no patch.
+/// A patch's `+N −M`, or for a file with no patch its sizes ("binary,
+/// 184.0 KB → 96.0 KB").
 #[component]
-pub(super) fn delta(patch_text: Option<String>) -> NodeHandle {
+pub(super) fn delta(patch_text: Option<String>, binary: Option<BinaryDiff>) -> NodeHandle {
     match patch_text {
         Some(p) => {
             let (add, del) = patch::delta_text(&p);
@@ -265,7 +284,10 @@ pub(super) fn delta(patch_text: Option<String>) -> NodeHandle {
                 }
             }
         }
-        None => rsx! { span { class: "delta muted", "binary" } },
+        None => {
+            let sizes = binary_sizes(binary.as_ref());
+            rsx! { span { class: "delta muted", {sizes} } }
+        }
     }
 }
 
@@ -312,7 +334,22 @@ pub(super) fn skeleton_rows(class: &'static str, label: &'static str) -> NodeHan
 
 #[cfg(test)]
 mod tests {
-    use super::keep_answer;
+    use super::super::route::ThemeRoute;
+    use super::{keep_answer, offers_link};
+
+    #[test]
+    fn a_store_owned_theme_has_no_link_to_modified_against_files() {
+        let id = || "t".to_owned();
+        assert!(!offers_link(&ThemeRoute::Modified(id()), true));
+        assert!(offers_link(&ThemeRoute::Modified(id()), false));
+        for route in [
+            ThemeRoute::Edit(id()),
+            ThemeRoute::History(id()),
+            ThemeRoute::Export(id()),
+        ] {
+            assert!(offers_link(&route, true), "{route:?}");
+        }
+    }
 
     #[test]
     fn only_a_newer_answer_for_the_routed_theme_is_kept() {
