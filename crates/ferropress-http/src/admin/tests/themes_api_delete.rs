@@ -177,3 +177,23 @@ async fn delete_refuses_each_theme_it_must_not_hide_saying_why() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {body}");
     }
 }
+
+/// A theme may take the id of a fixed path beside `{id}` (`import`, `deleted`): its
+/// delete still reaches it, rather than the fixed path answering 405.
+#[tokio::test]
+async fn a_theme_named_like_a_fixed_path_is_deleted_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    for id in ["import", "deleted"] {
+        fork(&site, DEFAULT_THEME, id).await;
+        let (status, body) = site
+            .call("DELETE", &format!("/admin/api/themes/{id}"), None)
+            .await;
+        assert_eq!((status, &body), (StatusCode::OK, &json!({})), "{id}");
+    }
+    assert_eq!(ids(&deleted(&site).await, "id").len(), 2);
+    let listed = listed(&site).await;
+    for id in ["import", "deleted"] {
+        assert!(!listed.contains(&id.to_owned()), "{id}");
+    }
+}

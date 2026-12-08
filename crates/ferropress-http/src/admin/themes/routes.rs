@@ -301,6 +301,24 @@ pub async fn delete(
     Ok(Json(service::delete_theme(&state, &who, &id).await?))
 }
 
+/// `DELETE /admin/api/themes/deleted`: the delete of a theme whose id is `deleted`. The
+/// router matches the fixed path before `{id}`, so without this it answered 405.
+pub async fn delete_theme_named_deleted(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::delete_theme(&state, &who, "deleted").await?))
+}
+
+/// `DELETE /admin/api/themes/import`: the delete of a theme whose id is `import` (see
+/// [`delete_theme_named_deleted`]).
+pub async fn delete_theme_named_import(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::delete_theme(&state, &who, "import").await?))
+}
+
 /// `POST /admin/api/themes/{id}/restore`: undo a delete.
 pub async fn restore(
     State(state): State<AppState>,
