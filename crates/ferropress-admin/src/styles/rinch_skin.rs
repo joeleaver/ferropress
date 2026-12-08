@@ -25,7 +25,7 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
   --rinch-color-filled: var(--paper-sink);
   --rinch-color-option-hover: var(--paper-sink);
   --rinch-color-option-selected: var(--paper-sink);
-  --rinch-color-focus-ring: rgba(194, 58, 24, .35);
+  --rinch-color-focus-ring: var(--focus-ring);
   --rinch-primary-color: var(--minium);
   --rinch-primary-color-contrast: var(--on-accent);
   --rinch-radius-default: var(--radius);

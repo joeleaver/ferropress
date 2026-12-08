@@ -36,6 +36,7 @@ mod content_list;
 mod content_rows;
 mod content_table;
 mod dom;
+mod drawer;
 mod editor_fields;
 mod editor_screen;
 mod editor_send;
@@ -413,7 +414,7 @@ pub fn app() -> NodeHandle {
         settings,
         themes,
         scheme,
-        drawer: Signal::new(false),
+        drawer: drawer::Drawer::install(),
     };
     install_hash_routing(nav);
     // A Memo, so the nav is built once per sign-in, not once per view change.
@@ -431,8 +432,8 @@ pub fn app() -> NodeHandle {
                     {admin_nav(__scope, nav)}
                     // A tap beside the open drawer closes it.
                     div {
-                        class: move || if drawer.get() { "scrim is-shown" } else { "scrim" },
-                        onclick: move || drawer.set(false),
+                        class: move || if drawer.is_open() { "scrim is-shown" } else { "scrim" },
+                        onclick: move || drawer.close(),
                     }
                     main { class: "main",
                         // Narrow windows: the strip that opens the sidebar drawer.
@@ -440,10 +441,11 @@ pub fn app() -> NodeHandle {
                             button {
                                 class: "iconbtn",
                                 r#type: "button",
-                                aria-label: "Open the menu",
-                                aria-controls: "fp-side",
-                                aria-expanded: move || if drawer.get() { "true" } else { "false" },
-                                onclick: move || drawer.set(true),
+                                id: drawer::MENU_ID,
+                                aria-label: "Menu",
+                                aria-controls: drawer::SIDE_ID,
+                                aria-expanded: move || if drawer.is_open() { "true" } else { "false" },
+                                onclick: move || drawer.toggle(),
                                 {icon(__scope, Icon::Menu)}
                             }
                             span { class: "brand__mark", aria-hidden: "true", "\u{2295}" }
