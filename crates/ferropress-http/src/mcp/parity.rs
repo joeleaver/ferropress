@@ -294,6 +294,7 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/themes/{id}/export",
         Tools(&["export_theme_changes"]),
     ),
+    e("POST", "/admin/api/themes/import", Tools(&["import_theme"])),
     e(
         "GET",
         "/admin/theme-preview/{id}",

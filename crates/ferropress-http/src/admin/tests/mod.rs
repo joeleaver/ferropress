@@ -145,6 +145,8 @@ mod themes_api_conflicts;
 mod themes_api_export;
 /// A reverted deploy ("older" files) and the default target of a rebase with none given.
 pub(crate) mod themes_api_redeploy;
+/// Themes as zip archives: import one as a store-owned theme, export one, the refusals.
+pub(crate) mod themes_api_zip;
 /// The theme preview: its page, tokens, frame sandbox and refusals.
 mod themes_preview;
 

@@ -7,6 +7,7 @@
 //! The tools split into reading and drafting (here) and gating, history and export
 //! ([`history`]).
 
+mod archive;
 mod args;
 mod history;
 
