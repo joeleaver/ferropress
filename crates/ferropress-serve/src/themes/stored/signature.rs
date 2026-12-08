@@ -170,8 +170,14 @@ mod tests {
         };
         assert!(ok("avif", &large(32, b"miafavif")));
         assert!(!ok("avif", &large(32, b"miafheic")), "no avif brand");
-        assert!(!ok("avif", &large(28, b"miafavif")), "avif lies past the box");
-        assert!(!ok("avif", b"\0\0\0\x01ftypmif1"), "a 64-bit size cut short");
+        assert!(
+            !ok("avif", &large(28, b"miafavif")),
+            "avif lies past the box"
+        );
+        assert!(
+            !ok("avif", b"\0\0\0\x01ftypmif1"),
+            "a 64-bit size cut short"
+        );
     }
 
     /// Fails while a collection gets only the generic "first bytes do not match" message.
@@ -179,7 +185,11 @@ mod tests {
     fn a_font_collection_is_refused_saying_what_it_is() {
         for ext in ["ttf", "otf"] {
             let issue = signature_issue("assets/fonts/a.ttf", ext, b"ttcf\0\x02\0\0").unwrap();
-            assert!(issue.message.contains("font collection"), "{}", issue.message);
+            assert!(
+                issue.message.contains("font collection"),
+                "{}",
+                issue.message
+            );
             assert!(issue.message.contains(".woff2"), "{}", issue.message);
         }
     }
