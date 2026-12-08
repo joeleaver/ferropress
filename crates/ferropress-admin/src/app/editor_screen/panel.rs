@@ -15,12 +15,14 @@ use super::super::meta_fields::{featured_field, page_meta_fields, slug_field, st
 use super::super::page_editor::PageMeta;
 use super::super::publish_date::publish_date_field;
 use super::super::taxonomy::{TaxonomyPanel, VocabLoad};
-use super::super::{EntityKind, Icon, api, editor_fields, icon};
+use super::super::{EntityKind, Icon, api, editor_fields, focus_field, icon};
 use super::EditorCtx;
 use editor_fields::EditorField;
 
 /// The panel's id (the Settings button's `aria-controls`).
 pub(in crate::app) const PANEL_ID: &str = "fp-editor-settings";
+/// The top bar's Settings toggle, which takes focus back when the panel closes.
+pub(super) const TOGGLE_ID: &str = "fp-editor-settings-toggle";
 
 /// Whether the panel starts open: when the window is wide enough to show it beside
 /// the sheet without covering the text (the stylesheet's 1100px breakpoint).
@@ -72,8 +74,20 @@ pub(super) fn settings_panel(
                     class: "iconbtn panelx__close",
                     r#type: "button",
                     aria-label: "Close settings",
-                    onclick: move || panel.set(false),
+                    // Closing hides the button itself: hand focus back to the
+                    // toggle rather than drop it on the page.
+                    onclick: move || {
+                        panel.set(false);
+                        focus_field(TOGGLE_ID);
+                    },
                     {icon(__scope, Icon::Close)}
+                }
+            }
+            // Seen, not announced: the banner is the alert, and the field's
+            // `aria-describedby` already points at it.
+            if editor_fields::panel_notice(invalid.get(), &notice.get()).is_some() {
+                p { class: "panelx__notice", aria-hidden: "true",
+                    {move || editor_fields::panel_notice(invalid.get(), &notice.get()).unwrap_or_default()}
                 }
             }
             section { class: "sect",

@@ -24,7 +24,7 @@ use super::toolbar::{change_tick, editor_toolbar};
 use super::{AuthCtx, EntityKind, Icon, Load, View, api, editor_send, icon};
 use crate::api::PostSummary;
 use doc_stats::doc_stats;
-use panel::{PANEL_ID, settings_panel};
+use panel::{PANEL_ID, TOGGLE_ID, settings_panel};
 
 /// The editor's per-document signals, shared by posts and pages, bundled so the
 /// open/new/save/preview functions take ONE parameter instead of a dozen loose
@@ -157,6 +157,7 @@ pub(super) fn editor_view(
                         }
                         button {
                             class: "btn btn--quiet ed__toggle",
+                            id: TOGGLE_ID,
                             aria-pressed: {move || if panel.get() { "true" } else { "false" }},
                             aria-controls: PANEL_ID,
                             title: {move || if panel.get() { "Hide settings" } else { "Show settings" }},

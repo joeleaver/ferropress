@@ -107,6 +107,16 @@ pub(super) fn is_invalid(
         .is_some_and(|i| i.field == field && i.message == notice.get())
 }
 
+/// The banner's message, repeated at the top of the settings panel, while it is
+/// about a field there: below 1100px the panel overlays the sheet and covers
+/// the banner itself. `None` while the message is about the document or there
+/// is none.
+pub(super) fn panel_notice(invalid: Option<Invalid>, notice: &str) -> Option<String> {
+    invalid
+        .filter(|i| i.field.in_settings_panel() && !notice.is_empty() && i.message == notice)
+        .map(|i| i.message)
+}
+
 /// The `class` for an element whose look marks `field` invalid: `base`, plus the
 /// BEM `base--invalid` modifier while the banner is about that field.
 pub(super) fn field_class(
@@ -274,6 +284,29 @@ mod tests {
         assert!(!is_invalid(invalid, notice, EditorField::Status));
         notice.set(String::new());
         assert!(!is_invalid(invalid, notice, EditorField::Status));
+    }
+
+    #[test]
+    fn the_panel_repeats_only_a_current_message_about_one_of_its_fields() {
+        let about = |field| {
+            Some(Invalid {
+                field,
+                message: "That slug is taken.".into(),
+            })
+        };
+        assert_eq!(
+            panel_notice(about(EditorField::Slug), "That slug is taken."),
+            Some("That slug is taken.".into())
+        );
+        // The document's own rejection stays on the sheet.
+        assert_eq!(
+            panel_notice(about(EditorField::Body), "That slug is taken."),
+            None
+        );
+        // A newer notice replaced the message the field was flagged for.
+        assert_eq!(panel_notice(about(EditorField::Slug), "Saved."), None);
+        assert_eq!(panel_notice(about(EditorField::Slug), ""), None);
+        assert_eq!(panel_notice(None, "That slug is taken."), None);
     }
 
     #[test]

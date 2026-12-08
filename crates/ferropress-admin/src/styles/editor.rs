@@ -54,11 +54,21 @@ pub(super) const EDITOR_CSS: &str = r#"
 .blocktype:hover { background-color: var(--paper-hover); }
 .blocktype option { background: var(--paper-raise); color: var(--ink); }
 
-/* The error banner: what the last save refused, above the text. */
-.editor__error {
+/* The error banner: what the last save refused. The menu and term editors
+   share the class and keep its plain look; the post editor boxes it above
+   the text. */
+.editor__error { max-width: calc(var(--measure) + 6rem); margin: 0 auto 1rem; color: var(--minium-deep); font-size: .88rem; text-align: center; }
+.ed .editor__error {
+  text-align: left;
   max-width: var(--ed-col); width: calc(100% - 3rem); margin: 1.25rem auto 0; padding: .6rem .8rem;
   border: 1px solid var(--minium-line); border-radius: var(--radius); background: var(--minium-wash);
   color: var(--minium-deep); font-size: .88rem;
+}
+
+/* The banner's message, repeated in the panel that may cover it. */
+.panelx__notice {
+  margin: .9rem 1.1rem 0; padding: .55rem .7rem; border: 1px solid var(--minium-line);
+  border-radius: var(--radius); background: var(--minium-wash); color: var(--minium-deep); font-size: .84rem;
 }
 
 /* ── The writing surface ──────────────────────────────────────────── */
@@ -152,15 +162,15 @@ pub(super) const EDITOR_CSS: &str = r#"
 .panelx .field:last-child { margin-bottom: 0; }
 .panelx .field-stack { display: grid; gap: .9rem; }
 .panelx .field-stack .field { margin: 0; }
-/* Labels inside a section: small, steel, sentence case (rinch's own too:
-   `.fp-admin` outranks the skin's uppercase label rule). A field that
-   follows the section's own heading is one of several, so its label is
-   small too, not a second heading. */
+/* Labels inside a section wear the admin's field label (sentence case,
+   .86rem, ink-2), raw ones and rinch's alike: `.fp-admin` outranks the
+   skin's older uppercase rule. A field that follows the section's own
+   heading is one of several, so its label is a label, not a second heading. */
 .panelx .field__label,
 .sect h3 ~ .field > .field__label,
 .fp-admin .panelx :is(.rinch-select__label, .rinch-number-input__label, .rinch-text-input__label) {
-  display: block; margin: 0 0 .3rem; font-size: .8rem; font-weight: 500;
-  letter-spacing: 0; text-transform: none; color: var(--steel);
+  display: block; margin: 0 0 .3rem; font-size: .86rem; font-weight: 500;
+  letter-spacing: 0; text-transform: none; color: var(--ink-2);
 }
 .ctl {
   width: 100%; height: 2.1rem; padding: 0 .6rem; border: 1px solid var(--rule-strong); border-radius: var(--radius);
@@ -285,7 +295,7 @@ pub(super) const EDITOR_CSS: &str = r#"
   padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--rule);
 }
 .metaitem { display: flex; align-items: center; gap: .55rem; }
-.metaitem > label { font-size: .7rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
+.metaitem > label { font-size: .86rem; font-weight: 500; color: var(--ink-2); }
 
 /* ── Narrower windows ─────────────────────────────────────────────── */
 @media (max-width: 1100px) {
@@ -307,7 +317,7 @@ pub(super) const EDITOR_CSS: &str = r#"
   .tb { position: relative; }
   .tb .rinch-popover { position: static; }
   .ed .tb .rinch-popover__dropdown { left: .5rem; right: .5rem; width: auto; }
-  .editor__error { width: calc(100% - 2rem); }
+  .ed .editor__error { width: calc(100% - 2rem); }
   .sheet { padding: 1.75rem 1rem 4rem; }
   .sheet__title { font-size: 1.85rem; margin-bottom: 1.25rem; }
   .sheet [data-pm-editor] { font-size: 1.08rem; }

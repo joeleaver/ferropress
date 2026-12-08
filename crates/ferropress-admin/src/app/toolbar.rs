@@ -82,6 +82,10 @@ fn block_value_now(handle: &EditorHandle) -> &'static str {
 /// keeps ONE callback of each kind, so the view registers them here once and shares
 /// the counter. Called while the editor view renders, so the callbacks belong to
 /// that view and stop when it unmounts.
+///
+/// Loading a document (`load_doc`) fires neither callback. Readers are right on
+/// first paint only because the entry is loaded before the view mounts; anything
+/// that loads a document into a view already showing must bump the counter itself.
 pub(super) fn change_tick(editor: Signal<EditorHandle>) -> Signal<u64> {
     let tick = Signal::new(0u64);
     let handle = editor.get();

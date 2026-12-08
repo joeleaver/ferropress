@@ -234,7 +234,12 @@ pub(super) fn publish_date_field(ectx: EditorCtx) -> NodeHandle {
     let not_allowed = "Your role can\u{2019}t choose the publish date";
     rsx! {
         div { class: {move || editor_fields::field_class(ectx.invalid, ectx.notice, EditorField::PublishDate, "field")},
-            label { class: "field__label", r#for: PUBLISH_DATE_ID, "Publish date" }
+            // It names the date input only: undated, the id is on the "Set
+            // date" button, which keeps its own name.
+            label { class: "field__label",
+                r#for: {move || if dated.get() { PUBLISH_DATE_ID } else { "" }},
+                "Publish date"
+            }
             if dated.get() {
                 input {
                     id: PUBLISH_DATE_ID,

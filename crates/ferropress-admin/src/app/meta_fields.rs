@@ -97,14 +97,14 @@ pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
     let no_role = "Your role can\u{2019}t add images";
     rsx! {
         div { class: {move || field_class(ectx, EditorField::FeaturedImage)},
-            // Native `if let`/`else` is reactive (tracks `featured`). The first
-            // button of each branch carries the field's id, so a rejection focuses
+            // Native `if let`/`else` is reactive (tracks `featured`). Each branch
+            // gives the field's id to a button every role can press (Remove, not
+            // Replace, which needs the media library), so a rejection focuses
             // whichever is showing.
             if let Some(f) = featured.get() {
                 img { class: "feat", src: f.url, alt: "Featured image" }
                 div { class: "feat__actions",
                     button {
-                        id: editor_fields::FEATURED_ID,
                         class: "btn btn--ghost", style: "width:auto",
                         disabled: {move || !picker.can_upload()},
                         title: {move || if picker.can_upload() { "" } else { no_role }},
@@ -112,6 +112,7 @@ pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
                         "Replace"
                     }
                     button {
+                        id: editor_fields::FEATURED_ID,
                         class: "btn btn--quiet btn--danger-text", style: "width:auto",
                         onclick: move || featured.set(None),
                         "Remove"
