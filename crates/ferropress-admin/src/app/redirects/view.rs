@@ -8,17 +8,13 @@ use super::super::Load;
 use super::super::users_model::{field_error, general_error};
 use super::model::{self, FIELDS};
 use super::{Busy, Pane, RedirectsScreen};
+use crate::api::RedirectRow;
 
 /// The whole Redirects view.
 #[component]
 pub(in super::super) fn redirects_view(screen: RedirectsScreen) -> NodeHandle {
     let RedirectsScreen {
-        list,
-        load,
-        pane,
-        busy,
-        done,
-        ..
+        pane, busy, done, ..
     } = screen;
     rsx! {
         div {
@@ -45,7 +41,7 @@ pub(in super::super) fn redirects_view(screen: RedirectsScreen) -> NodeHandle {
                         Pane::List => button {
                             class: "btn btn--primary", style: "width:auto",
                             onclick: move || screen.start_new(),
-                            "+ Add redirect"
+                            "Add redirect"
                         },
                         Pane::New => button {
                             class: "btn btn--primary", style: "width:auto",
@@ -53,39 +49,32 @@ pub(in super::super) fn redirects_view(screen: RedirectsScreen) -> NodeHandle {
                             onclick: move || screen.save(),
                             {move || if busy.get() == Busy::Saving { "Adding\u{2026}" } else { "Add redirect" }}
                         },
+                        // Offered only once the form differs from the redirect as saved.
                         Pane::Edit => button {
                             class: "btn btn--primary", style: "width:auto",
-                            disabled: {move || busy.get() != Busy::Idle},
+                            disabled: {move || busy.get() != Busy::Idle || !screen.is_dirty()},
                             onclick: move || screen.save(),
                             {move || if busy.get() == Busy::Saving { "Saving\u{2026}" } else { "Save changes" }}
                         },
                     }
                 }
             }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title",
-                        {move || match pane.get() {
-                            Pane::List => "Redirects",
-                            Pane::New => "Add a redirect",
-                            Pane::Edit => "Edit redirect",
-                        }}
+            match pane.get() {
+                Pane::List => div { class: "wrap",
+                    if !done.get().is_empty() {
+                        div { class: "galley__state", role: "status", {move || done.get()} }
                     }
-                    span { class: "galley__count",
-                        {move || match (pane.get(), load.get()) {
-                            (Pane::List, Load::Ready) => model::count_label(list.get().len()),
-                            _ => String::new(),
-                        }}
+                    {redirect_list(__scope, screen)}
+                },
+                Pane::New => div { class: "wrap formpage",
+                    {redirect_form(__scope, screen, false)}
+                },
+                Pane::Edit => div { class: "wrap formpage",
+                    if !done.get().is_empty() {
+                        div { class: "galley__state", role: "status", {move || done.get()} }
                     }
-                }
-                if !done.get().is_empty() {
-                    div { class: "galley__state", role: "status", {move || done.get()} }
-                }
-                match pane.get() {
-                    Pane::List => {redirect_list(__scope, screen)},
-                    Pane::New => {redirect_form(__scope, screen, false)},
-                    Pane::Edit => {redirect_form(__scope, screen, true)},
-                }
+                    {redirect_form(__scope, screen, true)}
+                },
             }
         }
     }
@@ -115,36 +104,82 @@ fn redirect_list(screen: RedirectsScreen) -> NodeHandle {
                     "No redirects yet. Add one to send an old address somewhere new."
                 }
             }
-            div { class: "galley__rows",
-                for row in list.get() {
-                    button {
-                        key: row.id,
-                        class: "row redir",
-                        onclick: { let r = row.clone(); move || screen.start_edit(r.clone()) },
-                        span { class: "redir__route",
-                            span { class: "redir__from", {row.from_path.clone()} }
-                            span { class: "redir__arrow", aria-label: "to", "\u{2192}" }
-                            span { class: "redir__to", {row.to_path.clone()} }
-                            if model::is_external(&row.to_path) {
-                                span { class: "redir__off", "other site" }
-                            }
+            if matches!(load.get(), Load::Ready) && !list.get().is_empty() {
+                p { class: "t-count", {move || model::count_label(list.get().len())} }
+                table { class: "table",
+                    thead {
+                        tr {
+                            th { "From \u{2192} to" }
+                            th { class: "t-wide", "Made by" }
+                            th { "Status" }
+                            th { class: "t-actions", span { class: "sr-only", "Actions" } }
                         }
-                        span {
-                            class: model::origin_class(row.origin),
-                            title: row.origin.description(),
-                            {row.origin.label()}
+                    }
+                    tbody {
+                        for row in list.get() {
+                            tr { key: row.id, {redirect_cells(__scope, screen, row.clone())} }
                         }
-                        span {
-                            class: model::stamp_class(row.status_code),
-                            title: model::stamp_title(row.status_code),
-                            {row.status_code.to_string()}
-                        }
-                        span { class: "row__edit", "Edit \u{2192}" }
                     }
                 }
             }
         }
     }
+}
+
+/// One redirect's cells: its route (opening the editor), who made it, its status,
+/// and Edit.
+#[component]
+fn redirect_cells(screen: RedirectsScreen, row: RedirectRow) -> NodeHandle {
+    let open = {
+        let r = row.clone();
+        move || screen.start_edit(r.clone())
+    };
+    let open_too = open.clone();
+    let off_site = model::is_external(&row.to_path)
+        .then(|| rsx! { span { class: "redir__off", "Other site" } });
+    let cells: Vec<NodeHandle> = vec![
+        rsx! {
+            td {
+                button { class: "redir__route", onclick: open,
+                    span { class: "redir__from", {row.from_path.clone()} }
+                    span { class: "redir__arrow", aria-label: "to", "\u{2192}" }
+                    span { class: "redir__to", {row.to_path.clone()} }
+                }
+                {off_site}
+            }
+        },
+        rsx! {
+            td { class: "t-wide",
+                span {
+                    class: model::origin_class(row.origin),
+                    title: row.origin.description(),
+                    {row.origin.label()}
+                }
+            }
+        },
+        rsx! {
+            td {
+                span {
+                    class: model::stamp_class(row.status_code),
+                    title: model::stamp_title(row.status_code),
+                    {row.status_code.to_string()}
+                }
+            }
+        },
+        rsx! {
+            td { class: "t-actions",
+                div { class: "t-row-actions",
+                    button {
+                        class: "btn btn--quiet",
+                        aria-label: format!("Edit the redirect from {}", row.from_path),
+                        onclick: open_too,
+                        "Edit"
+                    }
+                }
+            }
+        },
+    ];
+    rsx! { {cells} }
 }
 
 /// The From / To / Status form (new or edit), and, when editing, delete.
@@ -166,7 +201,7 @@ fn redirect_form(screen: RedirectsScreen, editing: bool) -> NodeHandle {
                     {move || general_error(&error.get(), &FIELDS)}
                 }
             }
-            div { class: "panel",
+            div { class: "panel panel--lead",
                 div { class: "setrow",
                     div { class: "setrow__label", aria-hidden: "true", "From" }
                     div { class: "setrow__control",
@@ -228,19 +263,20 @@ fn redirect_form(screen: RedirectsScreen, editing: bool) -> NodeHandle {
                 }
             }
             if editing {
-                div { class: "panel",
-                    h3 { class: "panel__title", "Delete redirect" }
+                section { class: "panel",
+                    h2 { class: "panel__title", "Delete redirect" }
                     p { class: "panel__note",
                         {move || screen.editing.with(|e| e.as_ref().map(|e| format!(
                             "Visitors to {} will no longer be sent on.", e.from_path
                         )).unwrap_or_default())}
                     }
-                    button {
-                        class: "btn btn--danger",
-                        style: "width:auto; margin:.6rem 0 1rem",
-                        disabled: {move || busy.get() != Busy::Idle},
-                        onclick: move || screen.delete(),
-                        {move || if busy.get() == Busy::Deleting { "Deleting\u{2026}" } else { "Delete redirect" }}
+                    div { class: "panel__actions",
+                        button {
+                            class: "btn btn--danger",
+                            disabled: {move || busy.get() != Busy::Idle},
+                            onclick: move || screen.delete(),
+                            {move || if busy.get() == Busy::Deleting { "Deleting\u{2026}" } else { "Delete redirect" }}
+                        }
                     }
                 }
             }
