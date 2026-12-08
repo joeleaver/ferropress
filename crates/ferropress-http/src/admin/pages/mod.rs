@@ -32,10 +32,12 @@ use crate::fields::{i32_field, str_field};
 
 mod create;
 pub(super) mod hierarchy;
+mod impact;
 mod relations;
 pub mod service;
 
 pub use create::{CreateRequest, CreateResponse};
+pub use impact::TrashImpact;
 
 pub(super) use relations::author_of;
 
@@ -67,6 +69,10 @@ pub struct PageSummary {
     pub publish: PublishDateDto,
     /// When the page was moved to the trash (epoch millis); `null` unless it is there.
     pub trashed_at: Option<i64>,
+    /// What trashing it would leave behind, for the admin's confirm (`is_front_page`,
+    /// `live_children`).
+    #[serde(flatten)]
+    pub trash_impact: TrashImpact,
 }
 
 /// One theme page-template option for the editor's Template `<select>`.
@@ -103,6 +109,9 @@ pub struct PageDetail {
     /// The publish date (see [`publish_date`](super::publish_date)).
     #[serde(flatten)]
     pub publish: PublishDateDto,
+    /// What trashing it would leave behind, for the editor's confirm.
+    #[serde(flatten)]
+    pub trash_impact: TrashImpact,
 }
 
 /// `GET /admin/api/pages` — see [`service::list`].
@@ -235,6 +244,7 @@ fn summary(
     featured: Option<FeaturedMediaDto>,
     author: Option<String>,
     publish: PublishDateDto,
+    trash_impact: TrashImpact,
 ) -> PageSummary {
     let path = str_field(obj, "path").unwrap_or_default();
     let depth = path.matches('/').count() as u32;
@@ -252,6 +262,7 @@ fn summary(
         author,
         publish,
         trashed_at: trashed_at(obj),
+        trash_impact,
     }
 }
 

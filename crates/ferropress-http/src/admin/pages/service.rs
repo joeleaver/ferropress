@@ -18,6 +18,7 @@ use super::super::publish_date::{self, PublishDateDto};
 use super::super::trash::{self, Kind, PurgeResponse, TrashResponse};
 use super::super::{AdminError, AuthedUser, OnField, content_ops, terms as term_ops};
 use super::hierarchy::{parent_of, recompute_descendants, resolve_parent_path, set_parent};
+use super::impact::{ImpactFacts, TrashImpact};
 use super::relations::{author_of, backfill_author, resolve_featured, set_featured};
 use super::{
     PageDetail, PageSummary, SaveRequest, SaveResponse, TemplateOption, summary, template_value,
@@ -122,18 +123,28 @@ async fn list_where(
     // author, from one batched link read and one user scan.
     let authored = Authored::scoped(state, who, PAGE_TYPE, objs).await?;
     let names = AuthorNames::load(state).await?;
+    // A page in the trash has already left the site: nothing to warn about.
+    let facts = match trashed {
+        false => Some(ImpactFacts::load(state).await?),
+        true => None,
+    };
 
     // Resolve parent + featured per row (small admin set, not a hot path).
     let mut pages = Vec::with_capacity(authored.rows.len());
     for (obj, authors) in &authored.rows {
         let featured = resolve_featured(state, obj.id).await?;
         let parent = parent_of(state, obj.id).await?.map(|p| p.0);
+        let trash_impact = match &facts {
+            Some(facts) => facts.of(state, obj.id).await?,
+            None => TrashImpact::default(),
+        };
         pages.push(summary(
             obj,
             parent,
             featured,
             names.of(authors),
             PublishDateDto::of(state, obj),
+            trash_impact,
         ));
     }
     Ok(pages)
@@ -169,6 +180,10 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PageDeta
         template: template_value(&obj),
         featured_media: resolve_featured(state, ObjectId(id)).await?,
         publish: PublishDateDto::of(state, &obj),
+        trash_impact: ImpactFacts::load(state)
+            .await?
+            .of(state, ObjectId(id))
+            .await?,
     })
 }
 

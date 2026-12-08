@@ -355,3 +355,77 @@ async fn a_restored_page_comes_back_as_a_draft() {
         Some("draft")
     );
 }
+
+async fn choose_front_page(state: &AppState, cookie: &str, page: u64) {
+    let values = serde_json::json!({
+        "reading.show_on_front": "page", "reading.page_on_front": page });
+    let (code, resp) = req(
+        state,
+        "PUT",
+        "/admin/api/settings",
+        cookie,
+        Some(serde_json::json!({ "values": values })),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{resp}");
+}
+
+async fn page_json(state: &AppState, cookie: &str, id: u64) -> serde_json::Value {
+    let (code, page) = req(
+        state,
+        "GET",
+        &format!("/admin/api/pages/{id}"),
+        cookie,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{page}");
+    page
+}
+
+#[tokio::test]
+async fn a_page_says_what_trashing_it_would_leave_behind() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let home = create_page(&state, &cookie, "home", None, "published").await;
+    let about = create_page(&state, &cookie, "about", None, "published").await;
+    create_page(&state, &cookie, "team", Some(about), "published").await;
+    create_page(&state, &cookie, "jobs", Some(about), "published").await;
+    let plans = create_page(&state, &cookie, "plans", Some(about), "draft").await;
+    choose_front_page(&state, &cookie, home).await;
+
+    // The editor's view, fetched fresh when Move to trash is clicked.
+    let page = page_json(&state, &cookie, home).await;
+    assert_eq!(page["is_front_page"], true);
+    assert_eq!(page["live_children"], 0);
+    let page = page_json(&state, &cookie, about).await;
+    assert_eq!(page["is_front_page"], false);
+    assert_eq!(page["live_children"], 2, "the draft child isn't live");
+
+    // The list's view, for its rows' Trash buttons.
+    let (_, list) = req(&state, "GET", "/admin/api/pages", &cookie, None).await;
+    let row = |id: u64| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(row(home)["is_front_page"], true);
+    assert_eq!(row(home)["live_children"], 0);
+    assert_eq!(row(about)["is_front_page"], false);
+    assert_eq!(row(about)["live_children"], 2);
+
+    // An unpublished homepage choice already shows the latest posts: no warning.
+    choose_front_page(&state, &cookie, plans).await;
+    assert_eq!(
+        page_json(&state, &cookie, plans).await["is_front_page"],
+        false
+    );
+    assert_eq!(
+        page_json(&state, &cookie, home).await["is_front_page"],
+        false
+    );
+}

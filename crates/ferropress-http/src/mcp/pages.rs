@@ -222,7 +222,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it.",
+        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it. get_page's is_front_page (it is the homepage: the site shows the latest posts once it is gone) and live_children (published child pages that stay live under its address) say what trashing it leaves behind.",
         annotations(destructive_hint = true)
     )]
     async fn delete_page(
@@ -263,7 +263,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Delete a page in the trash for good, with its comments and revisions. This can't be undone. Only a page already in the trash (delete_page) can be deleted. A page with child pages is refused until they are moved or deleted.",
+        description = "Delete a page in the trash for good, with its comments and revisions. This can't be undone. Only a page already in the trash (delete_page) can be deleted. A page with child pages is refused until they are moved or deleted, and so is one a menu item, a site or plugin setting or a widget still links to (the error lists where), since a later item could reuse its id. A page that was ever published needs publish rights over it.",
         annotations(destructive_hint = true)
     )]
     async fn delete_page_permanently(
