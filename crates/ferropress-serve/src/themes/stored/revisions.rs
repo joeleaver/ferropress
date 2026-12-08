@@ -93,7 +93,8 @@ impl RevisionMeta {
         match self.source {
             Source::Revert => ThemeAction::Revert,
             Source::Fork => ThemeAction::Fork,
-            Source::Deploy | Source::Admin | Source::Mcp | Source::Import => ThemeAction::Publish,
+            Source::Import => ThemeAction::Import,
+            Source::Deploy | Source::Admin | Source::Mcp => ThemeAction::Publish,
         }
     }
 

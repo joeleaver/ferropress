@@ -12,6 +12,7 @@ mod draft;
 mod export;
 mod fixtures;
 mod folders;
+mod import;
 mod interleave;
 mod interpose;
 mod lineage;
@@ -80,6 +81,12 @@ scenarios!(
     resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
     resolutions::a_choice_lasts_while_the_file_holds_it,
     resolutions::writing_a_chosen_file_ends_the_choice,
+    import::an_archive_becomes_a_store_owned_theme_with_an_import_r1,
+    import::an_import_must_take_a_free_id,
+    import::an_import_goes_through_the_whole_gate,
+    import::a_hostile_archive_stores_nothing,
+    import::a_whole_theme_zip_imports_back_to_the_same_tree,
+    import::a_changes_zip_holds_the_changed_files_and_lists_deletions,
     lineage::a_lineage_starts_at_r1_with_every_file_added,
     lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
     lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,
