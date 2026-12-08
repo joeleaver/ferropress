@@ -6,6 +6,8 @@ use serde_json::Value as JsonValue;
 
 use ferropress_serve::themes::gate::Issue;
 
+pub use super::wire_lineage::{AncestorDto, DescendantDto, ForkTheme, ForkedDto, LineageDto};
+
 // ---------------------------------------------------------------------------------------
 // Answers
 // ---------------------------------------------------------------------------------------
@@ -199,7 +201,7 @@ pub struct Rev {
     pub revert_mode: Option<&'static str>,
     /// For a deploy: `{base_hash, first_boot_at, merged}`.
     pub deploy: Option<JsonValue>,
-    /// For r1 of a fork: `{theme_id, number, tree_hash, ferropress_version}`.
+    /// For r1 of a fork: `{theme_id, name, number, tree_hash, ferropress_version}`.
     pub forked_from: Option<JsonValue>,
 }
 

@@ -140,6 +140,8 @@ pub async fn get_revision(
 /// The diff of theme `theme_id` from `from` to `to` (`diff_theme`): every changed path, a
 /// git-style unified diff for a text file, sizes and hashes otherwise. `base` on one side is
 /// the base the other side sits on; on both sides it names one base, so nothing differs.
+/// Either side may be another theme's revision (`<theme>@<number>`, `<theme>@live`), so a
+/// fork compares with the revision it came from or with that theme today.
 pub async fn diff(
     state: &AppState,
     who: &AuthedUser,
@@ -148,20 +150,34 @@ pub async fn diff(
     to: &str,
 ) -> Result<DiffDto, AdminError> {
     editor(who)?;
-    let from = StateRef::parse(from, "from")?;
-    let to = StateRef::parse(to, "to")?;
+    let (from_theme, from) = StateRef::parse_across(from, "from")?;
+    let (to_theme, to) = StateRef::parse_across(to, "to")?;
+    let from_theme = from_theme.as_deref().unwrap_or(theme_id);
+    let to_theme = to_theme.as_deref().unwrap_or(theme_id);
     let stored = stored(state);
+    // When both sides name other themes the path's theme is in neither, so it is checked
+    // here; otherwise reading a side checks it.
+    if from_theme != theme_id
+        && to_theme != theme_id
+        && stored.state(theme_id).await.refused()?.is_none()
+    {
+        return Err(AdminError::NotFoundBecause(format!(
+            "theme {theme_id} has no stored revisions"
+        )));
+    }
+    // `base` alone takes no theme: on one side it is the base the other side sits on, in
+    // that side's theme (`from=base&to=bold@3` is bold's base).
     let (from, to) = match (from.at(), to.at()) {
-        (Some(f), Some(t)) => (Side::Tree(f), Side::Tree(t)),
-        (None, Some(t)) => (Side::BaseOf(t), Side::Tree(t)),
-        (Some(f), None) => (Side::Tree(f), Side::BaseOf(f)),
+        (Some(f), Some(t)) => ((from_theme, Side::Tree(f)), (to_theme, Side::Tree(t))),
+        (None, Some(t)) => ((to_theme, Side::BaseOf(t)), (to_theme, Side::Tree(t))),
+        (Some(f), None) => ((from_theme, Side::Tree(f)), (from_theme, Side::BaseOf(f))),
         (None, None) => {
             // `base` on both sides names the one base: nothing differs.
             let side = side_alone(&stored, theme_id, StateRef::Base).await?;
-            (side, side)
+            ((theme_id, side), (theme_id, side))
         }
     };
-    let diff = stored.diff(theme_id, from, to).await.refused()?;
+    let diff = stored.diff_across(from, to).await.refused()?;
     Ok(DiffDto {
         files: diff
             .files

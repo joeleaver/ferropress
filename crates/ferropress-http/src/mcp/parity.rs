@@ -296,6 +296,16 @@ pub const ADMIN_PARITY: &[Entry] = &[
     ),
     e("POST", "/admin/api/themes/import", Tools(&["import_theme"])),
     e(
+        "POST",
+        "/admin/api/themes/{id}/fork",
+        Tools(&["fork_theme"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/themes/{id}/lineage",
+        Tools(&["get_theme_lineage"]),
+    ),
+    e(
         "GET",
         "/admin/theme-preview/{id}",
         Tools(&["preview_theme"]),

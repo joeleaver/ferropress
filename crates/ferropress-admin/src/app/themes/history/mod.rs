@@ -1,13 +1,16 @@
 //! History (`#themes/<id>/history`): the theme's numbered revisions, newest
 //! first, filtered by source; tick two to compare them, open one's files
-//! read-only (and copy a file into the draft), or revert to one.
+//! read-only (and copy a file into the draft), revert to one, or fork one into
+//! a new theme. Above the timeline, the theme's lineage across forks.
 //!
-//! Design: `docs/design/mockups/theme-editing/history.html`. The rules are in
-//! [`super::timeline`]; the markup in [`view`], the compare panel in
-//! [`compare`], the file viewer in [`viewer`] and the revert dialog in
-//! [`revert`].
+//! Design: `docs/design/mockups/theme-editing/history.html` and `fork.html`.
+//! The rules are in [`super::timeline`]; the markup in [`view`], the lineage
+//! panel in [`lineage`], the compare panel in [`compare`], the file viewer in
+//! [`viewer`] and the revert dialog in [`revert`]. The fork dialog is shared
+//! with the list ([`super::fork`]).
 
 mod compare;
+mod lineage;
 mod revert;
 mod view;
 mod viewer;
@@ -17,8 +20,11 @@ use rinch_code_editor::{EditorDocument, EditorHandle};
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::Load;
+use super::fork::{ForkFrom, ForkState};
 use super::shared::Ctx;
-use crate::api::themes::{self as api, At, FileDiff, PendingDeploy, Rev, TimelineTheme};
+use crate::api::themes::{
+    self as api, At, FileDiff, Lineage, PendingDeploy, Rev, Side, TimelineTheme,
+};
 pub(super) use revert::RevertDialog;
 pub(super) use view::history_view;
 pub(super) use viewer::Viewer;
@@ -26,11 +32,12 @@ pub(super) use viewer::Viewer;
 /// Revisions read per page.
 const PAGE: usize = 50;
 
-/// The compare panel: the two sides and the files that differ.
+/// The compare panel: the two sides (either possibly another theme's revision)
+/// and the files that differ.
 #[derive(Clone, Debug, PartialEq)]
 struct Comparison {
-    from: At,
-    to: At,
+    from: Side,
+    to: Side,
     files: Vec<FileDiff>,
 }
 
@@ -64,6 +71,10 @@ pub(super) struct HistoryState {
     done: Signal<String>,
     /// A refused action's message, over the timeline.
     notice: Signal<String>,
+    /// Where the theme came from and what was forked from it (`None` until read,
+    /// or if it didn't load: the panel is left out, the timeline still works).
+    lineage: Signal<Option<Lineage>>,
+    fork: ForkState,
     ctx: Ctx,
 }
 
@@ -89,6 +100,8 @@ impl HistoryState {
             revert: Signal::new(None),
             done: Signal::new(String::new()),
             notice: Signal::new(String::new()),
+            lineage: Signal::new(None),
+            fork: ForkState::new(ctx),
             ctx,
         }
     }
@@ -103,6 +116,8 @@ impl HistoryState {
         self.comparison.set(None);
         self.viewer.set(None);
         self.revert.set(None);
+        self.fork.close();
+        self.lineage.set(None);
         self.notice.set(String::new());
         // A read still in flight from an earlier visit answers into an older
         // generation and is dropped, so nothing would clear its flag.
@@ -142,7 +157,12 @@ impl HistoryState {
                     self.revisions.set(page.revisions);
                     self.load.set(Load::Ready);
                 }
-                Err(e) => self.failed(&e),
+                Err(e) => return self.failed(&e),
+            }
+            // The lineage is extra: if it doesn't load, the panel is left out.
+            let lineage = api::lineage(&id).await;
+            if self.ctx.current(generation) {
+                self.lineage.set(lineage.ok());
             }
         });
     }
@@ -195,8 +215,8 @@ impl HistoryState {
         }
     }
 
-    /// Compare two states of the theme.
-    fn compare(self, from: At, to: At) {
+    /// Compare two states of the theme, or one with another theme's revision.
+    fn compare(self, from: Side, to: Side) {
         self.viewer.set(None);
         self.comparing.set(true);
         self.comparison.set(None);
@@ -204,7 +224,7 @@ impl HistoryState {
         let id = self.id();
         let generation = self.ctx.now();
         spawn_local(async move {
-            let result = api::diff(&id, from, to).await;
+            let result = api::diff_sides(&id, &from, &to).await;
             if !self.ctx.current(generation) {
                 return;
             }
@@ -228,7 +248,7 @@ impl HistoryState {
     fn toggle(self, n: u64) {
         self.picked.update(|p| super::timeline::toggle_pick(p, n));
         if let Some((a, b)) = super::timeline::compare_pair(&self.picked.get()) {
-            self.compare(At::Revision(a), At::Revision(b));
+            self.compare(At::Revision(a).into(), At::Revision(b).into());
         }
     }
 
@@ -236,6 +256,18 @@ impl HistoryState {
     fn clear_compare(self) {
         self.comparison.set(None);
         self.picked.set(Vec::new());
+    }
+
+    /// Open the fork dialog for revision `rev` of this theme.
+    fn open_fork(self, rev: &Rev) {
+        self.fork.open(
+            self.id(),
+            self.ctx.theme_name(),
+            ForkFrom::Revision {
+                number: rev.number,
+                message: rev.message.clone(),
+            },
+        );
     }
 
     /// The live revision's number (0 before the first).

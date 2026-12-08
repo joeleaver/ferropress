@@ -535,6 +535,40 @@ code, kbd, .mono { font-family: var(--ff-mono); font-size: .86em; }
 .result .plate { grid-row: span 2; font-size: 2.6rem; color: var(--green); line-height: 1; }
 .result p { margin: 0; font-size: .88rem; color: var(--ink-2); }
 
+/* ── FORK AND LINEAGE (P3) ─────────────────────────────────────────── */
+/* A field's hint, and its refusal in the field's own words. */
+.field__hint { margin: .3rem 0 0; font-size: .8rem; color: var(--steel); }
+.field__err { margin: .3rem 0 0; font-size: .84rem; font-weight: 600; color: var(--minium-deep); }
+.input[aria-invalid="true"] { border-bottom-color: var(--minium); background: var(--minium-wash); }
+.input--id { font-family: var(--ff-mono); font-size: .88rem; }
+/* What a fork takes: the source's plate, then the facts. */
+.forkfrom { display: grid; grid-template-columns: auto 1fr; gap: .15rem 1rem; align-items: center; padding: .8rem 1rem; border: 1px solid var(--rule); border-left: 4px solid var(--ochre); border-radius: var(--radius); background: var(--paper); margin-bottom: 1.1rem; }
+.forkfrom .plate { grid-row: span 2; font-size: 2.2rem; line-height: 1; }
+.forkfrom .tag { grid-row: span 2; }
+.forkfrom p { margin: 0; font-size: .88rem; color: var(--ink-2); }
+.forkfrom__src { font-weight: 600; color: var(--ink); }
+/* Lineage: the ancestry as one line, root first, ending at this theme; the forks hang below on
+   a spine like the timeline's, indented by their depth. */
+.lineage { padding: .9rem 1.1rem 1rem; }
+.lineage__head { display: flex; align-items: baseline; gap: .8rem; margin: 0 0 .7rem; }
+.lineage__head h2 { font-family: var(--ff-display); font-size: 1.1rem; font-weight: 600; color: var(--ink); margin: 0; }
+.lineage__chain { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 0; }
+.lineage__node { display: flex; align-items: center; gap: .55rem; padding: .35rem .7rem .35rem 0; }
+.lineage__node--joined::before { content: ""; width: 1.6rem; height: 2px; background: var(--rule-strong); margin-right: .2rem; }
+.lineage__node .plate { font-size: 1.25rem; }
+.lineage__name { display: block; font-weight: 600; color: var(--ink); line-height: 1.2; }
+.lineage__name a { color: inherit; }
+.lineage__meta { display: block; font-size: .78rem; color: var(--steel); }
+.lineage__node--here { border-bottom: 2px solid var(--ink); }
+.lineage__node--here .lineage__name { font-family: var(--ff-display); font-size: 1.05rem; }
+.lineage__node--gone .lineage__name { color: var(--steel); text-decoration: line-through; text-decoration-thickness: 1px; }
+.lineage__forks { list-style: none; margin: .9rem 0 0; padding: .7rem 0 0; border-top: 1px solid var(--rule); }
+.lineage__fork { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; padding: .3rem 0 .3rem calc(1.2rem + var(--depth, 0) * 1.4rem); position: relative; font-size: .9rem; }
+.lineage__fork::before { content: ""; position: absolute; left: calc(.3rem + var(--depth, 0) * 1.4rem); top: 0; height: 1.05rem; width: .6rem; border-left: 2px solid var(--rule-strong); border-bottom: 2px solid var(--rule-strong); }
+.lineage__forks .lineage__name { display: inline; }
+.lineage__forks .lineage__acts { margin-left: auto; display: flex; gap: .4rem; }
+.lineage__none { margin: .9rem 0 0; padding-top: .7rem; border-top: 1px solid var(--rule); font-size: .88rem; color: var(--steel); }
+
 /* ── EMPTY / LOADING / ERROR ───────────────────────────────────────── */
 .empty { text-align: center; padding: 3rem 1rem; color: var(--steel); }
 .empty h3 { font-family: var(--ff-display); font-weight: 600; color: var(--ink); font-size: 1.3rem; margin: 0 0 .4rem; }

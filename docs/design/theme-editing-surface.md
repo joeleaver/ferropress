@@ -192,8 +192,9 @@ As built (P1): every route is `ManageThemes`, reads included, through one servic
 7.2. A failed gate on publish is a 400 whose `problems` are the gate's issues; `validate` answers
 200 with `ok: false` instead. `DELETE .../draft` takes `?draft_version=`; `publish` answers the
 `Rev` plus the gate's `warnings`. `from` alone may be `base`: the base the draft sits on if there
-is a draft, else the live revision's; in a diff, `base` is the base of the other side. Another
-theme's revision (`<theme>@<n>`) is refused until forks (P3). A draft write's body may be up to
+is a draft, else the live revision's; in a diff, `base` is the base of the other side. A diff
+side may name another theme's revision (`<theme>@<n>`, as built in P3 below); every other `from`
+refuses it. A draft write's body may be up to
 32 MiB, so the stored limits answer an oversized theme with their own `problems`. Its quick check
 is the load the registry does, which renders samples, so a failed sample render is reported too.
 The export route answers the patch itself (`text/x-diff`, as an attachment named
@@ -261,6 +262,23 @@ each side's changes take that side's ink, the lines both sides changed different
 conflict, and unchanged runs fold to three lines of context. A non-text file shows each side's
 size and hash.
 
+As built (P3, forks and lineage): `fork` takes `{revision?, new_id, name}` (`revision` refused
+for the built-in, which has none) and answers `{id, revision: Rev, warnings}`; it runs the full
+gate with the fork's own tree as both live and draft, so a finding the source already had only
+warns. `new_id` is refused on that field if it is malformed or taken by a theme folder, the
+built-in, or any stored theme, deleted ones included; two racing forks of one id make one theme.
+The fork's manifest is rewritten (id and name) keeping its comments, and the built-in forks from
+a generated folder (its five templates and a `theme.toml` naming its menus and widget areas). A
+fork of a deleted theme is refused. `forked_from` (history section 11) also records the source's
+label, `name`, so a built-in ancestor can be named without a stored theme. `lineage` answers 404
+for an id that is neither stored, registered, a folder, nor the built-in; its ancestors add
+`built_in` and `ferropress_version` (for the built-in root), and its descendants are transitive
+(each with `forked_from_theme` and `depth`, breadth-first, each level by id), so a delete can
+find every theme forked from one. A cross-theme diff side is `<theme>@<n>`, `<theme>@r<n>` or
+`<theme>@live` (that theme's live revision today, history 11.6); `base` on the other side means
+that side's own theme's base. The built-in can't be a diff side, having no stored revisions:
+compare with the fork's r1, which is the built-in's files under the fork's manifest.
+
 As built (P3, line merge and kept sides): a resolved conflict is now listed with origin
 `"draft"` and `resolved` (`"ours"`, `"theirs"` or `"edited"`), from the sides the draft keeps
 until it publishes, rather than as the deploy's; `"deploy"` is only a deploy's conflict not
@@ -301,8 +319,8 @@ forked_from}`.
 | `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it; a resolved path can be resolved again until publish, P3) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
 | `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused), `format?` (`"patch"`, the default, or `"zip"`, P3), `scope?` (with `"zip"` only: `"changes"`, the default, or `"theme"`) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null); with `"zip"`, `{theme, from, revision, scope, base_hash, tree_hash, paths, deleted, zip_base64}` |
 | `import_theme` | `zip_base64` (a zip of a theme folder), `message?` | `{id, name, revision: Rev, warnings, folder, ignored}` (P3; see 7.1's P3 note) |
-| `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
-| `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |
+| `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted, built_in, ferropress_version}], descendants: [{theme, name, forked_from_revision, deleted, forked_from_theme, depth}]}` (P3) |
+| `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev, warnings}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
 | `restore_theme` | `theme` | `{}` (P3) |
 

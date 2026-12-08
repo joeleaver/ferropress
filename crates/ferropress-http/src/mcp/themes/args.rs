@@ -210,8 +210,9 @@ pub(super) struct GetRevision {
 pub(super) struct Diff {
     /// The theme's id, as list_themes gives it.
     pub theme: String,
-    /// The old side: "live", "draft", "base" (the file base of the other side) or a
-    /// revision number.
+    /// The old side: "live", "draft", "base" (the file base of the other side), a
+    /// revision number, or another theme's revision as "<theme>@<number>" (or
+    /// "<theme>@live"), to compare a copy with the theme it was copied from.
     pub from: String,
     /// The new side, named the same way.
     pub to: String,

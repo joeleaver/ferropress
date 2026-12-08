@@ -48,6 +48,55 @@ fn states_spell_as_the_routes_take_them() {
 }
 
 #[test]
+fn a_diff_side_may_name_another_themes_revision() {
+    assert_eq!(
+        diff_sides_path(
+            "dark",
+            &Side::of("big-and-bold", At::Revision(30)),
+            &At::Live.into()
+        ),
+        "/admin/api/themes/dark/diff?from=big-and-bold@30&to=live"
+    );
+    assert_eq!(
+        diff_sides_path("bold", &At::Live.into(), &Side::of("dark", At::Live)),
+        "/admin/api/themes/bold/diff?from=live&to=dark@live"
+    );
+    assert_eq!(fork_path("a b"), "/admin/api/themes/a%20b/fork");
+    assert_eq!(lineage_path("bold"), "/admin/api/themes/bold/lineage");
+}
+
+#[test]
+fn a_fork_and_a_lineage_read_as_the_server_writes_them() {
+    let body = serde_json::to_value(ForkTheme {
+        revision: None,
+        new_id: "copy".into(),
+        name: "Copy".into(),
+    })
+    .unwrap();
+    assert_eq!(body, serde_json::json!({"new_id": "copy", "name": "Copy"}));
+    let lineage: Lineage = serde_json::from_str(
+        r#"{"ancestors":[{"theme":"letterpress","name":"Letterpress","revision":null,
+            "deleted":false,"built_in":true,"ferropress_version":"0.3.0"}],
+            "descendants":[{"theme":"night","name":"Night","forked_from_revision":2,
+            "deleted":true,"forked_from_theme":"dark","depth":1}]}"#,
+    )
+    .unwrap();
+    assert!(lineage.ancestors[0].built_in);
+    assert_eq!(lineage.ancestors[0].revision, None);
+    assert_eq!(
+        (lineage.descendants[0].depth, lineage.descendants[0].deleted),
+        (1, true)
+    );
+    let rev: Rev = serde_json::from_str(
+        r#"{"number":1,"source":"fork","forked_from":{"theme_id":"bold","name":"Big and Bold",
+            "number":30,"tree_hash":"ab","ferropress_version":"0.3.0"}}"#,
+    )
+    .unwrap();
+    let from = rev.forked_from.unwrap();
+    assert_eq!((from.label(), from.number), ("Big and Bold", 30));
+}
+
+#[test]
 fn the_timeline_query_carries_only_what_is_set() {
     assert_eq!(
         revisions_path("m", 50, None, None),

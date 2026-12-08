@@ -6,6 +6,7 @@
 //! - [`error`] reads a refusal: the status says the kind, the body
 //!   `{error, field?, problems?}` says the rest.
 //! - [`calls`] sends the requests.
+//! - [`lineage`] holds the fork and lineage shapes (P3).
 //!
 //! serde ignores fields the admin does not read, so a newer server's additions never
 //! break an older admin.
@@ -14,10 +15,12 @@ use serde::{Deserialize, Serialize};
 
 mod calls;
 mod error;
+mod lineage;
 mod paths;
 
 pub use calls::*;
 pub use error::{ThemeError, ThemeErrorKind};
+pub use lineage::*;
 pub use paths::*;
 
 // ── Answers ─────────────────────────────────────────────────────────────────────────
@@ -297,6 +300,9 @@ pub struct Rev {
     /// `{base_hash, first_boot_at, merged}`.
     #[serde(default)]
     pub deploy: Option<DeployInfo>,
+    /// For revision 1 of a fork, where it came from.
+    #[serde(default)]
+    pub forked_from: Option<ForkedFrom>,
 }
 
 /// A deploy revision's facts.

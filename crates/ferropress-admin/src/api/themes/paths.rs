@@ -138,14 +138,62 @@ pub fn revision_path(theme: &str, number: u64) -> String {
     format!("{}/revisions/{number}", theme_base(theme))
 }
 
+/// One side of a diff: a state of the theme the diff is on, or (`theme` set) a
+/// revision of another theme, `<theme>@<n>` or `<theme>@live` (P3, to compare a fork
+/// with where it came from).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Side {
+    pub theme: Option<String>,
+    pub at: At,
+}
+
+impl Side {
+    /// A revision of another theme (`at` is `Live` or a revision).
+    pub fn of(theme: impl Into<String>, at: At) -> Self {
+        Side {
+            theme: Some(theme.into()),
+            at,
+        }
+    }
+
+    /// The query value.
+    pub fn query(&self) -> String {
+        match &self.theme {
+            Some(theme) => format!("{}@{}", encode_component(theme), self.at.query()),
+            None => self.at.query(),
+        }
+    }
+}
+
+impl From<At> for Side {
+    fn from(at: At) -> Self {
+        Side { theme: None, at }
+    }
+}
+
 /// `GET …/diff?from=&to=`.
 pub fn diff_path(theme: &str, from: At, to: At) -> String {
+    diff_sides_path(theme, &from.into(), &to.into())
+}
+
+/// `GET …/diff?from=&to=`, either side possibly another theme's.
+pub fn diff_sides_path(theme: &str, from: &Side, to: &Side) -> String {
     format!(
         "{}/diff?from={}&to={}",
         theme_base(theme),
         from.query(),
         to.query()
     )
+}
+
+/// `POST …/fork`.
+pub fn fork_path(theme: &str) -> String {
+    format!("{}/fork", theme_base(theme))
+}
+
+/// `GET …/lineage`.
+pub fn lineage_path(theme: &str) -> String {
+    format!("{}/lineage", theme_base(theme))
 }
 
 /// `POST …/revert`.
