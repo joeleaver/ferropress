@@ -85,14 +85,6 @@ pub(super) fn empty_text(status: CommentStatus) -> &'static str {
     }
 }
 
-/// The heading's summary of the queue.
-pub(super) fn waiting_text(counts: &CommentCounts) -> String {
-    match counts.pending {
-        0 => "Nothing waiting".to_owned(),
-        n => format!("{n} waiting"),
-    }
-}
-
 /// How many pages `total` rows fill (at least one, so "Page 1 of 1" when empty).
 pub(super) fn page_count(total: usize) -> usize {
     total.div_ceil(PER_PAGE).max(1)
@@ -127,15 +119,9 @@ pub(super) fn is_web_url(url: &str) -> bool {
     lower.starts_with("https://") || lower.starts_with("http://")
 }
 
-/// The row's class: pending rows carry the "held" rule, and a row whose action is in
-/// flight is dimmed.
-pub(super) fn row_class(status: CommentStatus, busy: bool) -> &'static str {
-    match (status == CommentStatus::Pending, busy) {
-        (true, true) => "crow crow--pending is-busy",
-        (true, false) => "crow crow--pending",
-        (false, true) => "crow is-busy",
-        (false, false) => "crow",
-    }
+/// The row's class: a row whose action is in flight is dimmed.
+pub(super) fn row_class(busy: bool) -> &'static str {
+    if busy { "crow is-busy" } else { "crow" }
 }
 
 /// What a failed action says, prefixed with what was being done.
@@ -217,14 +203,12 @@ mod tests {
     }
 
     #[test]
-    fn the_queue_summary_and_tabs_mark_what_is_waiting() {
+    fn the_pending_tab_marks_what_is_waiting() {
         let none = CommentCounts::default();
         let some = CommentCounts {
             pending: 3,
             ..CommentCounts::default()
         };
-        assert_eq!(waiting_text(&none), "Nothing waiting");
-        assert_eq!(waiting_text(&some), "3 waiting");
         assert_eq!(
             tab_class(CommentStatus::Pending, &some),
             "cstatus__tab cstatus__tab--waiting"
@@ -257,16 +241,8 @@ mod tests {
     }
 
     #[test]
-    fn rows_mark_pending_and_busy() {
-        assert_eq!(
-            row_class(CommentStatus::Pending, false),
-            "crow crow--pending"
-        );
-        assert_eq!(
-            row_class(CommentStatus::Pending, true),
-            "crow crow--pending is-busy"
-        );
-        assert_eq!(row_class(CommentStatus::Trash, true), "crow is-busy");
-        assert_eq!(row_class(CommentStatus::Approved, false), "crow");
+    fn rows_dim_while_their_action_is_in_flight() {
+        assert_eq!(row_class(true), "crow is-busy");
+        assert_eq!(row_class(false), "crow");
     }
 }
