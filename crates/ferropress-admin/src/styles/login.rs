@@ -13,9 +13,6 @@ pub(super) const LOGIN_CSS: &str = r#"
 }
 .brand__sub { text-align: center; font-size: .92rem; color: var(--steel); margin: 0 0 1.5rem; }
 .login .card { padding: 1.6rem 1.6rem 1.4rem; }
-.fp-admin .login :is(.rinch-text-input__label, .rinch-password-input__label) {
-  font-size: .86rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-2);
-}
 .login .field:last-of-type { margin-bottom: 1.25rem; }
 .login .btn--primary { width: 100%; }
 .login__boot { margin: 0; font-size: .92rem; color: var(--steel); }

@@ -5,7 +5,7 @@
 //!    `.fp-admin`, so every component part that reads them (borders, text, focus
 //!    rings, the primary colour) speaks the admin palette.
 //! 2. Per-part rules where the admin's design differs from rinch's defaults in
-//!    shape, not just colour: the uppercase steel labels, the sunk field with its
+//!    shape, not just colour: the sentence-case field labels, the sunk field with its
 //!    heavier bottom rule, the compact mono `Select`, the composing-stick switch.
 //!
 //! Component `class:` props are additive and land on the component's root, so these
@@ -47,8 +47,7 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 /* ── field labels wear `.field > label` ─────────────────────────────── */
 .fp-admin :is(.rinch-text-input__label, .rinch-password-input__label, .rinch-textarea__label,
               .rinch-number-input__label, .rinch-select__label) {
-  display: block; font-size: .72rem; font-weight: 600; letter-spacing: .1em;
-  text-transform: uppercase; color: var(--steel); margin-bottom: .15rem;
+  display: block; font-size: .86rem; font-weight: 500; color: var(--ink-2); margin-bottom: .2rem;
 }
 
 /* ── text fields wear `.input` ─────────────────────────────────────── */

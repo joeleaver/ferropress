@@ -2,8 +2,16 @@
 //! sheet on the raised paper, a display-face title per row with its mono slug
 //! under it, quiet meta columns, and row actions that show on hover or focus.
 //! Used by every list screen (Users, Redirects, Plugins, API tokens, …).
+//!
+//! The base rules (the first block, verbatim from the mockup) belong to the
+//! Posts/Pages lists port, which carries them in `lists.rs`; this copy stands
+//! in until that port lands, and the merge that brings `lists.rs`'s `.table`
+//! in removes it here. The rules after it are this module's own: the parts the
+//! settings-area tables add (row count, warning line, button titles, the
+//! actions column, and the phone fallback).
 
 pub(super) const TABLE_CSS: &str = r#"
+/* ── base table (interim copy of lists.rs; see the module docs) ──── */
 .table {
   width: 100%; border-collapse: separate; border-spacing: 0;
   background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius-lg);
@@ -29,6 +37,7 @@ pub(super) const TABLE_CSS: &str = r#"
 .table tbody tr:hover .t-row-actions, .table tbody tr:focus-within .t-row-actions { opacity: 1; }
 .t-row-actions .btn { height: 1.8rem; padding: 0 .5rem; font-size: .8rem; }
 
+/* ── settings-area additions ─────────────────────────────────────── */
 /* The line over a table that counts its rows, and a cell's warning line. */
 .t-count { margin: 0 0 .6rem; font-size: .84rem; color: var(--steel); }
 .t-warn { display: block; color: var(--ochre); font-size: .78rem; }

@@ -9,10 +9,6 @@ pub(super) const FORMS_CSS: &str = r#"
    separated by whitespace and a hairline, not boxed (`.formpage`). */
 .wrap.formpage { max-width: 48rem; }
 .formpage__lede { margin: .1rem 0 1.1rem; font-size: .92rem; color: var(--steel); }
-.fp-admin .formpage :is(.rinch-text-input__label, .rinch-password-input__label, .rinch-textarea__label,
-                        .rinch-number-input__label, .rinch-select__label) {
-  font-size: .86rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-2);
-}
 
 /* A schema section (and each block of a form screen). Outside a form screen it
    keeps its card, until that screen is ported. */
