@@ -44,7 +44,8 @@ pub enum Choice {
     KeepOurs,
     /// Took theirs.
     TakeTheirs,
-    /// Wrote a version of their own (an edit, a merge, or a reset to the base): the draft's
+    /// Wrote a version that is neither side (an edit, a merge, or a reset to a base version
+    /// that differs from both; a write that equals a side records that side): the draft's
     /// record only, as a revision records only the choice of a side.
     Edited,
 }

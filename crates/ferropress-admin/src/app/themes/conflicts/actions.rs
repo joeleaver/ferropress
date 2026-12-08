@@ -5,7 +5,7 @@
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::route::ThemeRoute;
-use super::merge_view::markers_left;
+use super::merge_view::{markers_left, with_line_endings};
 use super::model::Side;
 use super::{Checked, ConflictsState, OlderChoice};
 use crate::api::themes::{
@@ -132,7 +132,14 @@ impl ConflictsState {
                 .set("Delete the conflict markers before saving the merge.".to_owned());
             return;
         }
-        let write = FileWrite::text(&path, text);
+        let proposal = self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .and_then(|c| c.merged.as_ref())
+                .map(|m| m.content.clone())
+                .unwrap_or_default()
+        });
+        let write = FileWrite::text(&path, with_line_endings(&text, &proposal));
         self.act(path, move |id, version| write_one(id, version, write));
     }
 

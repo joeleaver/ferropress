@@ -327,7 +327,9 @@ before rebasing, the next instance on N does it:
    (keep ours or take theirs; an edit is no choice, the tree holds it), never the sides.
    A conflict an `edits_only` revert raised (section 11.4) is held the same way: bringing in a
    later deploy re-asks it against the deploy's version of the file if the deploy changed it,
-   and otherwise leaves it standing, so the revert's version never wins without a person.
+   and otherwise leaves it standing. The revert's version is kept without asking only once
+   the newest files equal it or are back to the conflict's base, where the revert's edit
+   applies cleanly.
 5. **Files that are not the newest base** (an old image restarting during a rolling deploy, a
    deploy of exactly an earlier tree, or the newer image after an exact revert, section 11.4): that instance does nothing automatically, or two image versions
    could flip the site back and forth. The admin, answering from such an instance, shows "the

@@ -136,6 +136,17 @@ pub(super) fn line_start(text: &str, num: usize) -> usize {
         .sum()
 }
 
+/// `text` with its line endings made CRLF when `like` (the proposal) uses CRLF: a
+/// text area hands back LF line breaks whatever the file had, and a merge keeps the
+/// file's own endings. LF text is returned as it is.
+pub(super) fn with_line_endings(text: &str, like: &str) -> String {
+    if like.contains("\r\n") {
+        text.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        text.to_owned()
+    }
+}
+
 /// "1 conflict to settle by hand.", "2 conflicts to settle by hand."
 pub(super) fn conflicts_left_text(n: usize) -> String {
     if n == 1 {

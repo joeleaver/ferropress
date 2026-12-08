@@ -87,7 +87,9 @@ fn choosing_row(state: ConflictsState, c: Conflict) -> NodeHandle {
         "live\u{2019}s"
     };
     let panes = three_panes(__scope, c.clone());
-    let merge = merge_sheet(__scope, state, c.clone());
+    // Only a conflict the draft holds: a merge written for one it doesn't would be
+    // weighed again by the next rebase.
+    let merge = c.kept.then(|| merge_sheet(__scope, state, c.clone()));
     rsx! {
         div { class: "fitem",
             div { class: "fitem__row",

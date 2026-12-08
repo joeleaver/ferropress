@@ -106,3 +106,10 @@ fn a_lines_start_is_counted_in_utf16_units() {
     assert_eq!(line_start(text, 3), 7);
     assert_eq!(conflicts_left_text(2), "2 conflicts to settle by hand.");
 }
+
+#[test]
+fn an_edited_merge_keeps_the_files_crlf_endings() {
+    assert_eq!(with_line_endings("a\nb\n", "x\r\ny\r\n"), "a\r\nb\r\n");
+    assert_eq!(with_line_endings("a\r\nb", "x\r\n"), "a\r\nb");
+    assert_eq!(with_line_endings("a\nb\n", "x\ny\n"), "a\nb\n");
+}
