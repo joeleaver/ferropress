@@ -61,6 +61,12 @@ impl BoundForm {
             baseline,
         }
     }
+
+    /// Whether the live form differs from what the server sent: there is something
+    /// to save. An edit typed back to its loaded value is not a change.
+    pub(super) fn is_dirty(&self) -> bool {
+        self.values.snapshot() != self.baseline
+    }
 }
 
 /// A Save to send: the form's current values and the endpoint they were loaded from.
@@ -181,6 +187,26 @@ mod tests {
             &SettingsTarget::Site,
             Some(&site_form())
         ));
+    }
+
+    #[test]
+    fn a_form_is_dirty_only_while_it_differs_from_what_was_loaded() {
+        let form = site_form();
+        assert!(!form.is_dirty());
+        form.values.set("title", json!("Edited"));
+        assert!(form.is_dirty());
+        form.values.set("title", json!("My site"));
+        assert!(!form.is_dirty(), "typed back to the loaded value");
+    }
+
+    #[test]
+    fn a_theme_form_rebound_with_kept_edits_is_dirty() {
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "accent": "red", "width": 40 })),
+            map(json!({ "accent": "blue", "width": 40 })),
+        );
+        assert!(form.is_dirty());
     }
 
     #[test]
