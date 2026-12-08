@@ -6,9 +6,10 @@
 # passed on the tagged commit:
 #   * `guards`: the tag is `v<semver>` and equals the `ferropress-server` crate
 #     version (`xtask release-version-check`), and the tagged commit is reachable
-#     from `main`;
-#   * `ci`: the whole CI workflow (lints, clippy, the test suite, the remote
-#     conformance suite, the wasm crates), called as-is, so its commands live once;
+#     from `main` (which only ever moves by promotion from `develop`, docs/ci.md);
+#   * `ci`: the whole CI workflow at its landing tier (lints, clippy, the test
+#     suite, the remote conformance suite, the wasm crates), called as-is, so its
+#     commands live once;
 #   * `build`: the archive is built twice, the second time in a copy of the checkout
 #     at another path with another CARGO_HOME, toolchain path, HOME and target dir
 #     (`xtask dist-repro-check`), and the two must be byte-identical; the FIRST
@@ -70,9 +71,16 @@ jobs:
             exit 1
           fi
 
+  # The full landing tier (ci.yml) on the tagged commit. Its `ci-pass` job may
+  # post the `landing` commit status, so a caller must grant `statuses: write`;
+  # on a release run it posts nothing (only landing runs for `develop` or `main`
+  # do), and the other jobs stay read-only.
   ci:
     needs: guards
     uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      statuses: write
 
   # Built in a Debian bookworm container (glibc 2.36). The binary's newest glibc
   # symbol version is what users need; docs/releases.md documents 2.34, and the

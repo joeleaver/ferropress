@@ -5,38 +5,64 @@
 # real rhypedb-server, and a zero-upstream portability leg that proves
 # ferropress-core builds with no external upstream at all.
 #
-# Speed: wall time is the slowest job, and nearly all of it is compiling, so:
-# - every job's build cache is written only from `main` (`save-if`). PR runs read
-#   main's caches and never write their own, which kept the repo over GitHub's
-#   10 GB cache limit and evicted main's caches until every run built cold;
+# Speed: wall time is the slowest job plus the wait for a runner, and nearly all
+# of the job time is compiling, so:
+# - few, bigger jobs: runners are shared account-wide, and each job waits for a
+#   free one, so a run needs at most four. The cheap gates share one job and one
+#   cache; the three longer jobs run side by side;
+# - every job's build cache is written only from `develop`'s landing runs
+#   (`save-if`). PR runs read `develop`'s caches and never write their own, which
+#   kept the repo over GitHub's 10 GB cache limit and evicted the shared caches
+#   until every run built cold;
 # - each thing is built once: `clippy --all-targets` type-checks everything a
 #   separate `cargo check` did, and the plugin-loading tests run in `test` (after
 #   building the plugins there) instead of re-running whole crates' suites;
 # - debug info is line tables only: backtraces keep file:line, while builds,
 #   links and caches get much smaller;
 # - prebuilt binaries for CLI tools (nextest, wasm-bindgen) instead of compiling them.
+#
+# Every job says only `runs-on: ubuntu-latest`; to move them to other runners,
+# change those four lines.
 name: ci
 
-# Batched CI: work lands on a `batch/<name>` branch after local checks and one
-# review, and only the batch's PR into `main` runs this workflow. PRs into a
-# batch branch run nothing here. The release workflow (release.yml) also calls
-# this whole workflow on the tagged commit (`workflow_call`) and publishes only if
-# it passes, so these commands are written once.
+# Work lands on `develop`, and `main` only ever moves by promotion: a
+# fast-forward to a `develop` commit whose landing run passed (docs/ci.md).
+# Two tiers run here:
+#   * per PR, on pull requests into `develop`: `gates`, `test` and `admin-wasm`.
+#     Its required check is `ci-pass`.
+#   * landing, everything above plus `remote-conformance`, on every push to
+#     `develop`, on pull requests into `main` (an urgent fix, docs/ci.md), on a
+#     manual dispatch, and when release.yml calls this whole workflow on a tagged
+#     commit (`workflow_call`; it publishes only if this passes, so these commands
+#     are written once). A landing run on a push to `develop`, or on a pull
+#     request into `main`, posts the commit status `landing` on the commit it
+#     tested; `main`'s protection requires that status, from the GitHub Actions
+#     app, on every commit it takes. No job may be named `landing`: a check run
+#     of that name from this app would satisfy the protection too.
+# `main` itself runs nothing on push: a promoted commit was tested on `develop`.
 on:
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
-    branches: [main]
+    branches: [develop, main]
+  workflow_dispatch:
   workflow_call:
 
-# A newer run on the same ref cancels an older one. The group also names the
+# A newer run on the same ref cancels an older one, so while merges land on
+# `develop` quickly, each landing run covers several. The group also names the
 # workflow that started the run: when release.yml calls this one, the `github`
 # context is the caller's, so `github.workflow` is `release` there and `ci` here.
 # A release run (a tag, or a dry run dispatched on `main`) therefore never shares
-# a group with, and never cancels or is cancelled by, `main`'s own push CI.
+# a group with, and never cancels or is cancelled by, a run of `ci` itself.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+# Read-only, except `ci-pass`, which posts the `landing` status. (release.yml
+# grants its call of this workflow `statuses: write` for that reason, although
+# `ci-pass` posts nothing on a release run.)
+permissions:
+  contents: read
 
 # Third-party actions are pinned by full commit SHA (with the tag or branch they
 # were taken from), as in release.yml: this workflow gates release publishing.
@@ -47,18 +73,30 @@ env:
   CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
-  # The cheap structural gates, one runner and one small cache between them.
-  lints:
+  # The cheap gates, one runner and one cache between them: formatting and the
+  # structural lints, xtask, the portability leg, clippy over the host
+  # workspace, and the wasm32 crates outside it (the public-site islands and the
+  # reference plugins).
+  gates:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          workspaces: |
+            .
+            crates/ferropress-islands
+            plugins/callout
+            plugins/comment-mod
+            plugins/audit-log
+            plugins/wiki
+            plugins/backlink-index
       # Enforces: core depends on no rhypedb/rinch/jkbase; only
       # ferropress-store-embedded touches rhypedb-engine/-subscribe; only
       # ferropress-store-remote touches rhypedb-client/-wire; only
@@ -73,7 +111,7 @@ jobs:
       # One wasm-bindgen version everywhere: every Cargo.lock that locks it, and every
       # `wasm-bindgen@<version>` CLI pin below, must agree (bump them together).
       - run: cargo run --manifest-path xtask/Cargo.toml -- wasm-bindgen-version-lint
-      # xtask is outside the workspace, so the --workspace jobs never format-check,
+      # xtask is outside the workspace, so the --workspace steps never format-check,
       # lint or test it (its release packaging and tag guard included). Its tests
       # include building a tiny crate twice the way `dist-repro-check` builds the
       # archive, and proving that a leaked path fails the comparison.
@@ -84,18 +122,28 @@ jobs:
       # ZERO external upstream (no rhypedb, no rinch, no jkbase). Building just this
       # package — and nothing else in the workspace — proves the boundary holds.
       - run: cargo build -p ferropress-core
-
-  clippy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The crates EXCLUDED from the workspace that build for wasm32, so the
+      # --workspace steps never lint them: the public-site islands
+      # (ferropress-islands) and the reference plugins. Lint both for wasm32, then
+      # build the islands and run wasm-bindgen so they can't silently rot. (The
+      # plugins are built, and their wasm loaded, in `test`.) The wasm-bindgen CLI
+      # version MUST match the locked `wasm-bindgen` of every wasm crate — one
+      # version repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all
+      # lockfiles and pins together.
+      - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      # The islands' host tests: what their stylesheets inject into a page
+      # (src/styles/tests.rs). Pure CSS checks, so they run on the host.
+      - run: cargo test --manifest-path crates/ferropress-islands/Cargo.toml
+      - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/audit-log/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/wiki/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: wasm-bindgen@0.2.126
+      - run: cargo run --manifest-path xtask/Cargo.toml -- build-islands
 
   # The workspace suite, once. The reference WASM plugins (Extism PDK) are EXCLUDED
   # from the workspace, so they are built here first: the tests that LOAD the built
@@ -118,7 +166,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           workspaces: |
             .
             plugins/callout
@@ -132,19 +180,64 @@ jobs:
       - run: cargo run --manifest-path xtask/Cargo.toml -- build-plugins
       - run: cargo nextest run --workspace
 
-  # The RhypeStore conformance suite's remote half: every shared case plus the
-  # remote pins (restart/Resync, documented gaps, real vector search) against a
-  # rhypedb-server child built at the workspace's pinned rev, with its ONNX
-  # embedder. The `remote` feature makes a missing server binary a failure, not
-  # a skip. (The embedded half, on disk and in memory, runs in `test` above.)
+  # The admin SPA (ferropress-admin) and its form renderer (ferropress-form-view)
+  # are EXCLUDED from the host workspace: they are the admin wasm workspace,
+  # `crates/Cargo.toml`, so the --workspace steps above never touch them. (Its
+  # BlockTree⇄DocNode bridge, ferropress-editor-bridge, is a host workspace member,
+  # which the server uses for MCP's Markdown: the jobs above lint and test it, and
+  # the admin's wasm32 build below compiles it as a path dependency.) Lint the admin
+  # workspace for wasm32 and the host, host-test it, then build the wasm bundle.
+  # The wasm-bindgen CLI version MUST match the locked `wasm-bindgen` — one version
+  # repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all lockfiles and
+  # pins together.
+  #
+  # The release archive's reproducibility (`xtask dist-repro-check`, two cold
+  # release builds) is not checked here: it runs where a release is built
+  # (release.yml's `build`) and nightly on `develop` (repro.yml). The xtask unit
+  # tests in `gates` cover its comparison and remapping on a tiny crate.
+  admin-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          workspaces: |
+            .
+            crates
+      - run: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+      # The admin's code editor compiles C (tree-sitter grammars) for wasm32:
+      # clang, and the llvm-ar beside it. The runner image usually has both; the
+      # script checks, and installs them if not.
+      - run: .github/scripts/install-wasm-clang.sh
+      - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --target wasm32-unknown-unknown -- -D warnings
+      - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
+      - run: cargo test --manifest-path crates/Cargo.toml --workspace
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: wasm-bindgen@0.2.126
+      - run: cargo run --manifest-path xtask/Cargo.toml -- build-admin
+
+  # Landing tier only. The RhypeStore conformance suite's remote half: every
+  # shared case plus the remote pins (restart/Resync, documented gaps, real vector
+  # search) against a rhypedb-server child built at the workspace's pinned rev,
+  # with its ONNX embedder. The `remote` feature makes a missing server binary a
+  # failure, not a skip. (The embedded half, on disk and in memory, runs in `test`
+  # above, on every PR.) It stays a job of its own, beside the others, because
+  # building the server when its cache key changes takes minutes.
   remote-conformance:
+    if: ${{ !(github.event_name == 'pull_request' && github.base_ref == 'develop') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       # The server binary is keyed on the manifest (which holds the pinned rev);
       # the embedding model is fetched once on first use and kept.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -166,84 +259,77 @@ jobs:
       # on the remote store; the embedded half runs in `test` above.
       - run: cargo test -p ferropress-serve --features remote-store-tests --lib themes::stored
 
-  # The crates EXCLUDED from the workspace that build for wasm32, so the
-  # --workspace jobs above never lint them: the public-site islands
-  # (ferropress-islands) and the reference plugins. Lint both for wasm32, then build
-  # the islands and run wasm-bindgen so they can't silently rot. (The plugins are
-  # built, and their wasm loaded, in `test`.) The wasm-bindgen CLI version MUST
-  # match the locked `wasm-bindgen` of every wasm crate — one version repo-wide, enforced
-  # by `xtask wasm-bindgen-version-lint`; bump all lockfiles and pins together.
-  islands-plugins-wasm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          components: clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            crates/ferropress-islands
-            plugins/callout
-            plugins/comment-mod
-            plugins/audit-log
-            plugins/wiki
-            plugins/backlink-index
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
-        with:
-          tool: wasm-bindgen@0.2.126
-      - run: cargo clippy --manifest-path crates/ferropress-islands/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      # The islands' host tests: what their stylesheets inject into a page
-      # (src/styles/tests.rs). Pure CSS checks, so they run on the host.
-      - run: cargo test --manifest-path crates/ferropress-islands/Cargo.toml
-      - run: cargo clippy --manifest-path plugins/callout/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/comment-mod/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/audit-log/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/wiki/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path plugins/backlink-index/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo run --manifest-path xtask/Cargo.toml -- build-islands
-
-  # The admin SPA (ferropress-admin) and its form renderer (ferropress-form-view)
-  # are EXCLUDED from the host workspace: they are the admin wasm workspace,
-  # `crates/Cargo.toml`, so the --workspace jobs above never touch them. (Its
-  # BlockTree⇄DocNode bridge, ferropress-editor-bridge, is a host workspace member,
-  # which the server uses for MCP's Markdown: the jobs above lint and test it, and
-  # the admin's wasm32 build below compiles it as a path dependency.) Lint the admin
-  # workspace for wasm32 and the host, host-test it, then build the wasm bundle.
-  # The wasm-bindgen CLI version MUST match the locked `wasm-bindgen` — one version
-  # repo-wide, enforced by `xtask wasm-bindgen-version-lint`; bump all lockfiles and
-  # pins together.
+  # The one required check of each tier. It fails unless every job of the run's
+  # tier succeeded: GitHub counts a skipped check as passing, so it reads each
+  # result rather than relying on `needs` alone, and it runs even when a job
+  # failed or the run was cancelled (`always()`), so it is never itself skipped.
   #
-  # The release archive's reproducibility (`xtask dist-repro-check`, two cold
-  # release builds) is not checked here: it runs where a release is built
-  # (release.yml's `build`) and nightly on `main` (repro.yml). The xtask unit tests
-  # in `lints` cover its comparison and remapping on a tiny crate.
-  admin-wasm:
+  # On a landing run for `develop` (a push to it) or for `main` (a pull request
+  # into it) it then posts the commit status `landing` on the commit tested: the
+  # pushed commit, or the PR's head. `main` takes only commits carrying it. A
+  # failed landing run posts `failure`, so a red `develop` commit shows red; a
+  # cancelled one (superseded by a newer push) posts nothing.
+  ci-pass:
+    if: ${{ always() }}
+    needs: [gates, test, admin-wasm, remote-conformance]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write # the `landing` commit status
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          components: clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          workspaces: |
-            .
-            crates
-      - run: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
-      # The admin's code editor compiles C (tree-sitter grammars) for wasm32:
-      # clang, and the llvm-ar beside it. The runner image usually has both; the
-      # script checks, and installs them if not.
-      - run: .github/scripts/install-wasm-clang.sh
-      - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --target wasm32-unknown-unknown -- -D warnings
-      - run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
-      - run: cargo test --manifest-path crates/Cargo.toml --workspace
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
-        with:
-          tool: wasm-bindgen@0.2.126
-      - run: cargo run --manifest-path xtask/Cargo.toml -- build-admin
+      - name: Every job of this tier succeeded
+        id: result
+        env:
+          PER_PR: ${{ github.event_name == 'pull_request' && github.base_ref == 'develop' }}
+          GATES: ${{ needs.gates.result }}
+          TEST: ${{ needs.test.result }}
+          ADMIN_WASM: ${{ needs.admin-wasm.result }}
+          REMOTE_CONFORMANCE: ${{ needs.remote-conformance.result }}
+        run: |
+          results="gates=$GATES test=$TEST admin-wasm=$ADMIN_WASM"
+          if [ "$PER_PR" = true ]; then
+            echo "tier: per PR (remote-conformance runs on landing: $REMOTE_CONFORMANCE)"
+          else
+            echo "tier: landing"
+            results="$results remote-conformance=$REMOTE_CONFORMANCE"
+          fi
+          echo "results=$results" >> "$GITHUB_OUTPUT"
+          status=success
+          for r in $results; do
+            echo "$r"
+            case "${r#*=}" in
+              success) ;;
+              cancelled) [ "$status" = success ] && status=cancelled ;;
+              *) status=failure ;;
+            esac
+          done
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          [ "$status" = success ]
+      - name: Post the landing status
+        # Also after the step above failed, to post `failure`.
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.result.outputs.status }}
+          RESULTS: ${{ steps.result.outputs.results }}
+          # A landing run for `develop` (a push to it) or for `main` (a pull
+          # request into it, whose head commit `main` would take); nothing else.
+          SHA: >-
+            ${{ (github.event_name == 'push' && github.ref == 'refs/heads/develop') && github.sha
+             || (github.event_name == 'pull_request' && github.base_ref == 'main') && github.event.pull_request.head.sha
+             || '' }}
+        run: |
+          if [ -z "$SHA" ]; then
+            echo "not a landing run for develop or main: no landing status"
+            exit 0
+          fi
+          if [ "$STATUS" = cancelled ]; then
+            echo "cancelled: no landing status"
+            exit 0
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$STATUS" \
+            -f context=landing \
+            -f description="$(printf 'landing tier: %s' "$RESULTS" | cut -c1-140)" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "posted landing=$STATUS on $SHA"
