@@ -79,7 +79,7 @@ impl Ctx {
     /// empty and there are no files to compare it against.
     pub(super) fn store_owned(self) -> bool {
         self.summary
-            .with(|s| s.as_ref().is_some_and(|s| s.kind == "store"))
+            .with(|s| s.as_ref().is_some_and(ThemeSummary::store_owned))
     }
 
     /// Move to `route`. Writing the fragment fires `hashchange`, whose handler

@@ -588,8 +588,11 @@ it must not be one the site already has.
 
 The archive goes through the same validation gate as a publish before anything is stored, and
 the limits above apply (1 MiB per text file, 16 MiB per image or font, 64 MiB and 4096 files of
-assets, 512 bytes per path), so the archive may be at most 102 326 278 bytes, which holds any
-theme within them. An archive that tries to write outside its folder, holds links or encrypted entries,
+assets, 512 bytes per path), so the archive may be at most 151 439 271 bytes, which holds any
+theme within them however a zip tool packs it, with up to 33 816 576 bytes of other files beside
+it (Finder's `__MACOSX` resource forks, a README). A file the archive holds in more bytes than
+any zip tool would for its size is refused, and so are bytes outside the files (a prefix, padding)
+past what a zip tool writes. An archive that tries to write outside its folder, holds links or encrypted entries,
 names a file twice, or has two names that differ only in case is refused, with each problem at
 its path. The new theme is not active: choose it under Appearance (or set `appearance.theme`).
 A whole-theme zip from another site's Export screen imports as the very same files.

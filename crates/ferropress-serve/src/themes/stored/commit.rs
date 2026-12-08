@@ -13,21 +13,21 @@
 //!   still stands, so the service re-reads the counts and commits again, without surfacing
 //!   a conflict the caller cannot act on. If the caller's own rows moved meanwhile, the
 //!   retry fails their guard and reports that conflict instead.
-//! - **Setting:** the site's `appearance.theme` row a delete is guarded on moved (a settings
-//!   save made a theme active meanwhile, `super::active`). The caller's `conflict`, as for
-//!   its own rows: nothing was written, and it re-reads and decides again.
+//! - **Activation:** the activation token a delete is guarded on moved (a settings save made
+//!   the theme the site's meanwhile, `super::active`). The caller's `conflict`, as for its
+//!   own rows: nothing was written, and it re-reads and decides again.
 //! - **Audit:** an audit-trail operation (`ferropress_core::theme_audit`) lost: a draft's
 //!   rows were already tied to a revision, so another publish of the same draft won.
 
 use std::future::Future;
 use std::time::Duration;
 
-use ferropress_core::SETTING_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::txn::{Conflict, Guard, RowRef, Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, ObjectId};
 
+use super::active::ACTIVATION_TYPE;
 use super::error::{Result, StoredThemeError};
 use super::records::{BASE_TYPE, DRAFT_TYPE, OBJECT_TYPE, REVISION_TYPE, STATE_TYPE};
 
@@ -40,8 +40,8 @@ pub(super) enum Role {
     /// A `ThemeBase` row: a file base being recorded (section 3.3).
     Base,
     Object,
-    /// The site's `appearance.theme` `Setting` row (`super::active`).
-    Setting,
+    /// A theme's `ThemeActivation` token (`super::active`).
+    Activation,
     Audit,
 }
 
@@ -77,9 +77,15 @@ impl Plan {
     /// Stage audit-trail operations: `stage` adds them with `ferropress_core::theme_audit`'s
     /// helpers, which write to the transaction itself; each gets the [`Role::Audit`] role.
     pub(super) fn audit(&mut self, stage: impl FnOnce(&mut Transaction)) {
+        self.stage(Role::Audit, stage);
+    }
+
+    /// Stage operations that a helper writes to the transaction itself (`stage`), each with
+    /// the role `role`.
+    pub(super) fn stage(&mut self, role: Role, stage: impl FnOnce(&mut Transaction)) {
         stage(&mut self.txn);
         let added = self.txn.len() - self.roles.len();
-        self.roles.extend(std::iter::repeat_n(Role::Audit, added));
+        self.roles.extend(std::iter::repeat_n(role, added));
     }
 
     /// An unguarded update, for a row whose writers are all serialized by another
@@ -166,7 +172,7 @@ pub(super) async fn commit(store: &dyn RhypeStore, plan: Plan) -> Result<Outcome
                 DRAFT_TYPE => Ok(Outcome::Lost(Role::Draft)),
                 REVISION_TYPE => Ok(Outcome::Lost(Role::Revision)),
                 BASE_TYPE => Ok(Outcome::Lost(Role::Base)),
-                SETTING_TYPE => Ok(Outcome::Lost(Role::Setting)),
+                ACTIVATION_TYPE => Ok(Outcome::Lost(Role::Activation)),
                 _ => Err(StoredThemeError::corrupt(format!(
                     "unexpected unique conflict on {type_name}.{field}"
                 ))),

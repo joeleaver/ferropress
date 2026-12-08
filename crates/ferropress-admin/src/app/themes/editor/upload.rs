@@ -18,7 +18,7 @@ use super::super::super::media_upload::{file_bytes, open_file_picker};
 use super::asset::{self, ACCEPT, Asset, Kind, Replaced};
 use super::dialogs::dialog_error;
 use super::{Dialog, EditorState};
-use crate::api::themes::{self as api, At, FileContent, FileWrite};
+use crate::api::themes::{self as api, At, FileContent, FileEntry, FileWrite};
 
 /// A file picked for upload, read and encoded (shared, so reading the signal does not
 /// copy the bytes).
@@ -169,39 +169,51 @@ impl EditorState {
             };
             let encoded = asset::encode(&bytes);
             let write = FileWrite::base64_shared(path.clone(), encoded.clone());
-            self.write_now(vec![write], move |state| {
-                // The draft now holds exactly these bytes: show them, not a read of them back.
-                if state.showing(&path) {
-                    state.show_bytes(path.clone(), &bytes, encoded);
-                    state.check_replaced(path);
-                }
-            });
+            let compared = path.clone();
+            self.write_now_listed(
+                vec![write],
+                move |state| {
+                    // The draft now holds exactly these bytes: show them, not a read of them
+                    // back.
+                    if state.showing(&path) {
+                        state.show_bytes(path.clone(), &bytes, encoded);
+                        state.replaced.set(Some(Replaced {
+                            path,
+                            against_live: None,
+                        }));
+                    }
+                },
+                move |state, draft| state.check_replaced(compared, draft.to_vec()),
+            );
         });
     }
 
-    /// Show the Replace banner for `path`, then say in it whether the draft's file is now
-    /// the one the site serves (a replacement may put back exactly the live file).
-    fn check_replaced(self, path: String) {
-        self.replaced.set(Some(Replaced {
-            path: path.clone(),
-            same_as_live: None,
-        }));
+    /// Say in the Replace banner for `path` how the draft's file, as the `draft` listing
+    /// the write re-read has it, stands against the one the site serves: the same file (a
+    /// replacement may put back exactly the live file), another, or none (a file only the
+    /// draft has). Only live's listing is read for it.
+    fn check_replaced(self, path: String, draft: Vec<FileEntry>) {
+        if !self
+            .replaced
+            .with(|r| r.as_ref().is_some_and(|r| r.path == path))
+        {
+            return;
+        }
         let id = self.id();
         let generation = self.ctx.now();
         spawn_local(async move {
             let live = api::list_files(&id, At::Live).await;
-            let draft = api::list_files(&id, At::Draft).await;
             if !self.ctx.current(generation) {
                 return;
             }
-            // Unread listings leave the banner saying only what is certain.
-            let (Ok(live), Ok(draft)) = (live, draft) else {
+            // An unread listing leaves the banner saying only what is certain.
+            let Ok(live) = live else {
                 return;
             };
-            let same = asset::same_file(&live, &draft, &path);
+            let copy = asset::live_copy(&live, &draft, &path);
             self.replaced.update(|r| {
                 if let Some(r) = r.as_mut().filter(|r| r.path == path) {
-                    r.same_as_live = Some(same);
+                    r.against_live = Some(copy);
                 }
             });
         });
@@ -225,7 +237,7 @@ pub(super) fn asset_panel(state: EditorState, shown: Asset) -> NodeHandle {
             replaced.with(|r| {
                 r.as_ref()
                     .filter(|r| r.path == path)
-                    .map(|r| asset::replaced_note(r.same_as_live))
+                    .map(|r| asset::replaced_note(r.against_live))
             })
         })
     };

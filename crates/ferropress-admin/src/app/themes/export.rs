@@ -173,7 +173,7 @@ fn export_sub(state: ExportState) -> String {
             return String::new();
         };
         let tree = s.base.as_ref().map(|b| short_hash(&b.hash));
-        sub_text(&s.name, live.get(), tree.as_deref(), s.kind == "store")
+        sub_text(&s.name, live.get(), tree.as_deref(), s.store_owned())
     })
 }
 
