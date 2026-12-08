@@ -49,6 +49,13 @@ pub struct PostSummary {
     pub updated_at: Option<i64>,
     /// The post's featured image, if any (for the galley-row thumbnail).
     pub featured_media: Option<FeaturedMediaDto>,
+    /// The author's name (display name, else username); `null` when the post has
+    /// no author (a CLI-seeded or legacy post).
+    pub author: Option<String>,
+    /// The publish date (see [`publish_date`](super::publish_date)): when a
+    /// published post went out, or when a scheduled one will.
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// The full post the editor loads (body included).
@@ -249,7 +256,12 @@ pub(super) fn initial_status(raw: Option<&str>) -> Result<Status, AdminError> {
 }
 
 /// Build a list-row summary from a post object + its resolved featured image.
-pub(super) fn summary(obj: &Object, featured: Option<FeaturedMediaDto>) -> PostSummary {
+pub(super) fn summary(
+    obj: &Object,
+    featured: Option<FeaturedMediaDto>,
+    author: Option<String>,
+    publish: PublishDateDto,
+) -> PostSummary {
     PostSummary {
         id: obj.id.0,
         title: str_field(obj, "title").unwrap_or_default(),
@@ -257,6 +269,8 @@ pub(super) fn summary(obj: &Object, featured: Option<FeaturedMediaDto>) -> PostS
         status: str_field(obj, "status").unwrap_or_default(),
         updated_at: effective_time(obj),
         featured_media: featured,
+        author,
+        publish,
     }
 }
 

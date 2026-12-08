@@ -17,6 +17,7 @@ use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
+use super::super::authorship::{AuthorNames, Authored};
 use super::super::publish_date::{self, PublishDateDto};
 use super::super::{AdminError, AuthedUser, OnField, content_ops};
 use super::relations::{
@@ -48,32 +49,22 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PostSummary>
         .filter(|o| str_field(o, "status").as_deref() != Some(Status::Trashed.as_str()))
         .collect();
 
-    // Scope to authorship. Editor+ sees everything; a lower role sees only their own.
-    // `author` has no `@inverse` reverse edge, so ownership is resolved by ONE batched
-    // link read over the scanned ids (the id-only `get_links_many` fast path — a single
-    // store round-trip, not N+1). A null-author (legacy) post belongs to no one, so it
-    // is invisible to the own-only view until an Editor backfills it.
-    let objs: Vec<Object> = if who.can_edit_others() {
-        objs
-    } else {
-        let ids: Vec<ObjectId> = objs.iter().map(|o| o.id).collect();
-        let authors = state
-            .store
-            .get_links_many(&TypeName::from(POST_TYPE), &ids, "author")
-            .await?;
-        objs.into_iter()
-            .zip(authors)
-            .filter(|(_, authors)| authors.contains(&who.id))
-            .map(|(obj, _)| obj)
-            .collect()
-    };
+    // Scope to authorship (Editor+ sees everything; a lower role only their own) and
+    // name each row's author, from one batched link read and one user scan.
+    let authored = Authored::scoped(state, who, POST_TYPE, objs).await?;
+    let names = AuthorNames::load(state).await?;
 
     // Resolve each row's featured image (a to-one relation, so it's a per-row link
     // read — fine for the admin galley, which is small and not a hot path).
-    let mut posts = Vec::with_capacity(objs.len());
-    for obj in &objs {
+    let mut posts = Vec::with_capacity(authored.rows.len());
+    for (obj, authors) in &authored.rows {
         let featured = resolve_featured(state, obj.id).await?;
-        posts.push(summary(obj, featured));
+        posts.push(summary(
+            obj,
+            featured,
+            names.of(authors),
+            PublishDateDto::of(state, obj),
+        ));
     }
 
     // Most-recently-touched first (no server-side sort primitive; sort in Rust,
