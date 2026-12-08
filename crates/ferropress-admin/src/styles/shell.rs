@@ -152,9 +152,15 @@ pub(super) const SHELL_CSS: &str = r#"
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side {
     position: fixed; top: 0; bottom: 0; left: 0; width: min(17rem, 85vw); height: auto;
-    transform: translateX(-100%); transition: transform .22s cubic-bezier(.2,.8,.2,1);
+    transform: translateX(-100%); visibility: hidden;
+    /* Hidden only once it has slid away, so its links take no focus while closed. */
+    transition: transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s linear .22s;
   }
-  .side.is-open { transform: none; box-shadow: var(--shadow-lg); }
+  .side.is-open {
+    transform: none; visibility: visible; box-shadow: var(--shadow-lg);
+    transition: transform .22s cubic-bezier(.2,.8,.2,1);
+  }
+  .side:focus { outline: none; }
   .scrim { position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
   .scrim.is-shown { display: block; }
   .main { margin: 0; border-radius: 0; min-height: 100vh; }

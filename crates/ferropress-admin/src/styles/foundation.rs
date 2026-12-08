@@ -17,6 +17,7 @@ pub(super) const FOUNDATION_CSS: &str = r#"
   --ink: #17191C; --ink-2: #383B40; --steel: #6B6F76; --steel-2: #9CA0A6; --steel-tag: #566069;
   --rule: #D9DAD3; --rule-strong: #C6C7C0; --rule-ink: #2C2F34;
   --minium: #C23A18; --minium-hi: #D6431E; --minium-deep: #9A2E11;
+  --focus-ring: rgba(194, 58, 24, .35);
   --minium-wash: #F3E7E2; --minium-wash-2: #EAD2C8; --minium-line: #D8C4BC;
   --on-accent: #FCF6F2; --on-accent-dim: #F3D9CD;
   --ochre: #8A6412; --ochre-wash: #F1E9D3; --ochre-line: #C6B27A;
@@ -46,6 +47,7 @@ pub(super) const FOUNDATION_CSS: &str = r#"
     --ink: #ECEDE8; --ink-2: #C8CAC4; --steel: #8F939A; --steel-2: #6A6E75; --steel-tag: #9AA6B0;
     --rule: #2F3237; --rule-strong: #3A3E44; --rule-ink: #9CA0A6;
     --minium: #E0532E; --minium-hi: #EA6440; --minium-deep: #F08A68;
+    --focus-ring: rgba(224, 83, 46, .45);
     --minium-wash: #3A2219; --minium-wash-2: #4A2A20; --minium-line: #5A3226;
     --on-accent: #1B0D08; --on-accent-dim: #4A1E10;
     --ochre: #D3A64A; --ochre-wash: #352B16; --ochre-line: #6E5A2A;
@@ -68,6 +70,7 @@ pub(super) const FOUNDATION_CSS: &str = r#"
   --ink: #ECEDE8; --ink-2: #C8CAC4; --steel: #8F939A; --steel-2: #6A6E75; --steel-tag: #9AA6B0;
   --rule: #2F3237; --rule-strong: #3A3E44; --rule-ink: #9CA0A6;
   --minium: #E0532E; --minium-hi: #EA6440; --minium-deep: #F08A68;
+  --focus-ring: rgba(224, 83, 46, .45);
   --minium-wash: #3A2219; --minium-wash-2: #4A2A20; --minium-line: #5A3226;
   --on-accent: #1B0D08; --on-accent-dim: #4A1E10;
   --ochre: #D3A64A; --ochre-wash: #352B16; --ochre-line: #6E5A2A;
