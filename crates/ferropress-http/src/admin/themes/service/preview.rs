@@ -75,8 +75,9 @@ pub fn frame_url(token: &str, path: &str) -> String {
 }
 
 /// Mint a preview token for theme `theme_id`'s `target` for the caller (needs
-/// `ManageThemes`), bound to the credential the caller presented (module docs). The theme must have a stored lineage, and a revision target must exist;
-/// a draft target needs no draft yet (the frame says there is none).
+/// `ManageThemes`), bound to the credential the caller presented (module docs). The theme
+/// must have a stored lineage, and a revision target must exist; a draft target needs no
+/// draft yet (the frame says there is none).
 pub async fn mint(
     state: &AppState,
     who: &AuthedUser,

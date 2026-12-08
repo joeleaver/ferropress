@@ -180,7 +180,8 @@ when the draft is published. `export_theme_changes` answers the live edits as a 
 changed files and the base hash it applies to, so they can be committed to the theme's own repo.
 An image, a font or other binary file is in the patch whole, as a git binary patch, so one `git
 apply` brings everything; `files` names it with its size but no second copy (`read_theme_file`
-with the same `from` gives its bytes, base64). An answer over 32 MiB of JSON is refused;
+with the same `from` gives its bytes, base64; a draft or live can move between the two calls,
+so export a revision number for a fixed tree). An answer over 32 MiB of JSON is refused;
 the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch, at any
 size.
 
