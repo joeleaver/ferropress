@@ -7,6 +7,7 @@
 //!   `{error, field?, problems?}` says the rest.
 //! - [`calls`] sends the requests.
 //! - [`lineage`] holds the fork and lineage shapes (P3).
+//! - [`deleted`] holds the deleted themes' shape (P3).
 //!
 //! serde ignores fields the admin does not read, so a newer server's additions never
 //! break an older admin.
@@ -14,11 +15,14 @@
 use serde::{Deserialize, Serialize};
 
 mod calls;
+mod deleted;
 mod error;
 mod lineage;
 mod paths;
 
 pub use calls::*;
+pub use deleted::DeletedTheme;
+pub(crate) use deleted::DeletedThemeList;
 pub use error::{ThemeError, ThemeErrorKind};
 pub use lineage::*;
 pub use paths::*;

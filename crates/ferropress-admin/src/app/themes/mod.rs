@@ -17,6 +17,7 @@
 
 mod colors;
 mod conflicts;
+mod delete;
 mod diff_view;
 mod editor;
 mod export;

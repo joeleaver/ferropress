@@ -294,7 +294,12 @@ them. The deleted list needed a read the table lacked, `GET /admin/api/themes/de
 (`list_deleted_themes`), which adds who deleted each theme from its audit row. The lineage's
 descendants also carry `store_owned`. A folder that appears on disk under a deleted store-owned
 theme's id stays hidden while the theme is deleted, as it is while the theme is live
-(history 11.6).
+(history 11.6). In the admin, Delete shows only on a store-owned row the site doesn't use; the
+confirm reads the theme's lineage to name its forks. "Deleted themes" under the list has Restore
+but no History button: the history screen works on a theme in the list, so a deleted theme's
+revisions are read over the API or MCP until it is restored. The lineage panel tags each fork
+"Store-owned" or "Has files". A store-owned row says "no files" once, in its kind tag; the line
+beside it says "Forked from …" or "Imported from a zip".
 
 As built (P3, line merge and kept sides): a resolved conflict is now listed with origin
 `"draft"` and `resolved` (`"ours"`, `"theirs"` or `"edited"`), from the sides the draft keeps
