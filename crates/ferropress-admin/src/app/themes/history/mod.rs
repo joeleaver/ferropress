@@ -1,7 +1,8 @@
 //! History (`#themes/<id>/history`): the theme's numbered revisions, newest
 //! first, filtered by source; tick two to compare them, open one's files
 //! read-only (and copy a file into the draft), revert to one, or fork one into
-//! a new theme. Above the timeline, the theme's lineage across forks.
+//! a new theme. Above the timeline, the theme's lineage across forks. A deleted
+//! theme's history opens from the deleted themes list, read only ([`access`]).
 //!
 //! Design: `docs/design/mockups/theme-editing/history.html` and `fork.html`.
 //! The rules are in [`super::timeline`]; the markup in [`view`], the lineage
@@ -9,6 +10,7 @@
 //! [`viewer`] and the revert dialog in [`revert`]. The fork dialog is shared
 //! with the list ([`super::fork`]).
 
+mod access;
 mod compare;
 mod lineage;
 mod revert;
@@ -23,8 +25,9 @@ use super::super::Load;
 use super::fork::{ForkFrom, ForkState};
 use super::shared::Ctx;
 use crate::api::themes::{
-    self as api, At, FileDiff, Lineage, PendingDeploy, Rev, Side, TimelineTheme,
+    self as api, At, FileDiff, Lineage, PendingDeploy, Rev, Side, ThemeErrorKind, TimelineTheme,
 };
+use access::Access;
 pub(super) use revert::RevertDialog;
 pub(super) use view::history_view;
 pub(super) use viewer::Viewer;
@@ -131,7 +134,9 @@ impl HistoryState {
     }
 
     /// Read the first page again (after a filter change or a revert), and the
-    /// theme's summary (the revert dialog reads its newest files).
+    /// theme's summary (the revert dialog reads its newest files). A theme the
+    /// list doesn't have may be a deleted one, whose timeline still answers,
+    /// marked deleted: it is then shown read only.
     fn reload(self) {
         self.load.set(Load::Loading);
         let id = self.id();
@@ -142,22 +147,31 @@ impl HistoryState {
             if !self.ctx.current(generation) {
                 return;
             }
-            if let Err(e) = summary {
-                return self.failed(&e);
-            }
+            // Not in the list: kept to show if the theme isn't a deleted one either.
+            let unlisted = match summary {
+                Ok(_) => None,
+                Err(e) if e.kind == ThemeErrorKind::NotFound => Some(e),
+                Err(e) => return self.failed(&e),
+            };
             let result = api::list_revisions(&id, PAGE, None, source).await;
             if !self.ctx.current(generation) {
                 return;
             }
-            match result {
-                Ok(page) => {
+            match (result, unlisted) {
+                (Ok(page), Some(e)) if page.theme.deleted_at.is_none() => return self.failed(&e),
+                (Err(e), _) if e.is_unauthorized() => return self.failed(&e),
+                (Err(_), Some(e)) => return self.failed(&e),
+                (Ok(page), _) => {
+                    self.ctx
+                        .deleted
+                        .set(page.theme.deleted_at.map(|_| page.theme.name.clone()));
                     self.more.set(page.revisions.len() == PAGE);
                     self.info.set(page.theme);
                     self.pending.set(page.pending_deploy);
                     self.revisions.set(page.revisions);
                     self.load.set(Load::Ready);
                 }
-                Err(e) => return self.failed(&e),
+                (Err(e), None) => return self.failed(&e),
             }
             // The lineage is extra: if it doesn't load, the panel is left out.
             let lineage = api::lineage(&id).await;
@@ -270,8 +284,14 @@ impl HistoryState {
         );
     }
 
-    /// The live revision's number (0 before the first).
+    /// The live revision's number (0 before the first; for a deleted theme, the
+    /// one it served when it was deleted).
     fn live(self) -> u64 {
         self.info.with(|t| t.live)
+    }
+
+    /// Whether the history can be acted on, or only read (a deleted theme).
+    fn access(self) -> Access {
+        self.info.with(Access::of)
     }
 }

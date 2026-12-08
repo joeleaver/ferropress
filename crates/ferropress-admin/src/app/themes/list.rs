@@ -188,7 +188,7 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                             onclick: move || ctx.open_appearance(),
                             "Appearance"
                         }
-                        " / "
+                        span { class: "masthead__slash", aria-hidden: "true", " / " }
                         b { "Theme editor" }
                     }
                     span { class: "masthead__spacer" }
@@ -196,17 +196,12 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                         onclick: move || ctx.open_appearance(),
                         "Theme options"
                     }
+                    {import_button(__scope, import, on_imported)}
                 }
             }
             main { class: "wrap",
-                div { class: "galley__head",
-                    div {
-                        h1 { class: "galley__title", "Themes" }
-                        p { class: "galley__sub",
-                            "Edit a theme\u{2019}s files here or over MCP. Every publish is a numbered revision you can go back to."
-                        }
-                    }
-                    {import_button(__scope, import, on_imported)}
+                p { class: "te-lede",
+                    "Edit a theme\u{2019}s files here or over MCP. Every publish is a numbered revision you can go back to."
                 }
                 {import_slip(__scope, import)}
                 {restored_slip(__scope, state.delete)}
@@ -224,6 +219,7 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                             {waiting_banner(__scope, ctx, theme)}
                         }
                         div { class: "themes", role: "list",
+                            {list_head(__scope)}
                             for theme in themes.get() {
                                 div { key: theme.id.clone(), class: "trow", role: "listitem",
                                     {theme_row(__scope, state, theme.clone())}
@@ -246,6 +242,20 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
             }
             {fork_dialog(__scope, state.fork)}
             {delete_dialog(__scope, state.delete, on_deleted)}
+        }
+    }
+}
+
+/// The column headings over the rows (hidden from assistive tech: each row
+/// reads whole, as a list item).
+#[component]
+pub(super) fn list_head() -> NodeHandle {
+    rsx! {
+        div { class: "trow trow--head", aria-hidden: "true",
+            span { "Theme" }
+            span { "Source" }
+            span { "Live revision" }
+            span {}
         }
     }
 }

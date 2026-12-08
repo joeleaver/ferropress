@@ -64,7 +64,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "A theme's timeline, newest first: `theme` {id, name, live, head}, `pending_deploy` (a deploy waiting for its conflicts to be resolved, or null) and `revisions` (each with `number`, `source` \"deploy\"/\"admin\"/\"mcp\"/\"revert\"/\"fork\"/\"import\", `message`, `author`, `via_token`, `created_at`, `changes`, `reverted_to`, …). Page with `limit` (default 20) and `before`; filter with `source`.",
+        description = "A theme's timeline, newest first: `theme` {id, name, live, head, deleted_at (when it was deleted, epoch milliseconds, or null: a deleted theme's timeline stays readable)}, `pending_deploy` (a deploy waiting for its conflicts to be resolved, or null) and `revisions` (each with `number`, `source` \"deploy\"/\"admin\"/\"mcp\"/\"revert\"/\"fork\"/\"import\", `message`, `author`, `via_token`, `created_at`, `changes`, `reverted_to`, …). Page with `limit` (default 20) and `before`; filter with `source`.",
         annotations(read_only_hint = true)
     )]
     async fn list_theme_revisions(

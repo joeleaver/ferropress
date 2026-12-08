@@ -170,17 +170,15 @@ fn left_out_line(ignored: &[String]) -> Option<String> {
     })
 }
 
-/// The import button, for the list's heading.
+/// The import button, for the list's page bar.
 #[component]
 pub(super) fn import_button(state: ImportState, on_imported: Callback) -> NodeHandle {
     let import = state.import;
     rsx! {
-        div { class: "galley__actions",
-            button { class: "btn btn--ghost", r#type: "button",
-                disabled: {move || matches!(import.get(), Import::Importing { .. })},
-                onclick: move || state.pick(on_imported.clone()),
-                "Import a theme from a zip"
-            }
+        button { class: "btn btn--ghost", r#type: "button",
+            disabled: {move || matches!(import.get(), Import::Importing { .. })},
+            onclick: move || state.pick(on_imported.clone()),
+            "Import a theme from a zip"
         }
     }
 }

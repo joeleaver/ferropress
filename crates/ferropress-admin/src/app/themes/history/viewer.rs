@@ -208,25 +208,29 @@ pub(super) fn viewer_panel(state: HistoryState) -> NodeHandle {
                     div { class: "ro-strip",
                         span { b { {move || format!("Viewing r{}", number())} } {move || strip().unwrap_or_default()} }
                         span { class: "ed__spacer" }
-                        button { class: "btn btn--ghost btn--sm", r#type: "button",
-                            title: "Puts this file\u{2019}s content at this revision into the draft",
-                            disabled: {move || viewer.with(|v| v.as_ref().is_none_or(|v| v.copy.is_none()))},
-                            onclick: move || state.copy_to_draft(),
-                            "Copy to draft"
+                        if state.access().viewer_writes() {
+                            button { class: "btn btn--ghost btn--sm", r#type: "button",
+                                title: "Puts this file\u{2019}s content at this revision into the draft",
+                                disabled: {move || viewer.with(|v| v.as_ref().is_none_or(|v| v.copy.is_none()))},
+                                onclick: move || state.copy_to_draft(),
+                                "Copy to draft"
+                            }
                         }
-                        if state.live() > 0 {
+                        if state.access().compares_with_live(state.live()) {
                             button { class: "btn btn--ghost btn--sm", r#type: "button",
                                 onclick: move || state.compare(At::Revision(number()).into(), At::Live.into()),
                                 "Compare with live"
                             }
                         }
-                        button { class: "btn btn--ghost btn--sm", r#type: "button",
-                            onclick: move || {
-                                if let Some(rev) = viewer.with(|v| v.as_ref().map(|v| v.rev.clone())) {
-                                    state.open_revert(rev);
-                                }
-                            },
-                            "Revert to this"
+                        if state.access().viewer_writes() {
+                            button { class: "btn btn--ghost btn--sm", r#type: "button",
+                                onclick: move || {
+                                    if let Some(rev) = viewer.with(|v| v.as_ref().map(|v| v.rev.clone())) {
+                                        state.open_revert(rev);
+                                    }
+                                },
+                                "Revert to this"
+                            }
                         }
                         button { class: "btn btn--quiet btn--sm", r#type: "button",
                             onclick: move || viewer.set(None),

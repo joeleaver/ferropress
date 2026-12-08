@@ -63,7 +63,8 @@ pub(in super::super) fn modified_view(state: ModifiedState) -> NodeHandle {
     }
 }
 
-/// The heading, which files, and the Live/Draft choice.
+/// What differs and from which files (one summary line, the page bar already
+/// names the screen), and the Live/Draft choice.
 #[component]
 fn modified_head(state: ModifiedState) -> NodeHandle {
     let ModifiedState {
@@ -98,12 +99,13 @@ fn modified_head(state: ModifiedState) -> NodeHandle {
             .with(|s| s.as_ref().is_some_and(|s| s.draft.is_some()))
     };
     rsx! {
-        div { class: "galley__head",
-            div {
-                h1 { class: "galley__title", {move || title.get()} }
-                p { class: "galley__sub", {move || sub.get()} }
+        div { class: "te-head",
+            p { class: "te-lede",
+                strong { {move || title.get()} }
+                " "
+                {move || sub.get()}
             }
-            div { class: "galley__actions",
+            div { class: "te-head__actions",
                 // A store-owned theme has no files to compare live or a draft with.
                 if !ctx.store_owned() {
                     div { class: "choice", role: "group", aria-label: "Compare",

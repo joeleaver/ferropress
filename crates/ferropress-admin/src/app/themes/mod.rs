@@ -79,6 +79,7 @@ impl ThemesScreen {
             route: Signal::new(ThemeRoute::List),
             generation: Signal::new(0),
             summary: Signal::new(None),
+            deleted: Signal::new(None),
             summary_asked: Signal::new(0),
             summary_kept: Signal::new(0),
             unsaved: Signal::new(false),
@@ -108,6 +109,7 @@ impl ThemesScreen {
         ctx.generation.update(|g| *g += 1);
         if route.theme() != ctx.route.with(|r| r.theme().map(str::to_owned)).as_deref() {
             ctx.summary.set(None);
+            ctx.deleted.set(None);
         }
         ctx.route.set(route.clone());
         shared::set_hash(&route.to_hash());

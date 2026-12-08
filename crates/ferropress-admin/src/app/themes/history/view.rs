@@ -1,5 +1,7 @@
-//! History's markup: the theme and its live number, the source filters, the
+//! History's markup: the theme's live number and facts, the source filters, the
 //! timeline (a waiting deploy's marker, then one row per revision), the pager.
+//! A deleted theme's opens under a banner saying it is read only, its rows
+//! offering only what reads.
 
 use rinch::prelude::*;
 
@@ -8,10 +10,10 @@ use super::super::files::count_files;
 use super::super::fork::fork_dialog;
 use super::super::list_model::kind_phrase;
 use super::super::route::ThemeRoute;
-use super::super::shared::{change_letter, error_box, theme_masthead};
+use super::super::shared::{change_letter, error_box, theme_masthead_over};
 use super::super::timeline;
 use super::HistoryState;
-use super::compare::compare_panel;
+use super::compare::{compare_bar, compare_panel};
 use super::lineage::lineage_panel;
 use super::revert::revert_dialog;
 use super::viewer::viewer_panel;
@@ -66,22 +68,20 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
         ..
     } = state;
     let id = ctx.theme_id();
+    let bar = compare_bar(__scope, state);
     rsx! {
         div {
-            {theme_masthead(__scope, ctx, "History", vec![
+            {theme_masthead_over(__scope, ctx, "History", vec![
                 ThemeRoute::Edit(id.clone()),
                 ThemeRoute::Modified(id.clone()),
                 ThemeRoute::Export(id),
-            ])}
+            ], Some(bar))}
             main { class: "wrap",
                 match load.get() {
                     Load::Loading => div { aria-busy: "true",
                         div { class: "hhead",
                             span { class: "plate plate--xl", style: "color:var(--rule-strong)", i { "r" } "\u{00B7}\u{00B7}" }
-                            div {
-                                span { class: "skel", style: "width:14rem;height:1.6rem" }
-                                span { class: "skel", style: "width:24rem;margin-top:.6rem" }
-                            }
+                            span { class: "skel", style: "width:24rem;max-width:100%" }
                         }
                         p { class: "sr-only", role: "status", "Loading history" }
                     },
@@ -89,6 +89,9 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
                         {error_box(__scope, "The history didn\u{2019}t load.", error, Callback::new(move || state.reload()))}
                     },
                     Load::Ready => div {
+                        if state.access().read_only() {
+                            {deleted_banner(__scope, state)}
+                        }
                         {history_head(__scope, state)}
                         if !done.get().is_empty() {
                             div { class: "banner banner--ok", role: "status",
@@ -115,7 +118,8 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
     }
 }
 
-/// The theme, its live number and the facts beside it.
+/// The theme's live number and the facts beside it. The page bar names the
+/// theme, so this doesn't repeat it, nor the bar's link to the editor.
 #[component]
 fn history_head(state: HistoryState) -> NodeHandle {
     let HistoryState {
@@ -134,12 +138,14 @@ fn history_head(state: HistoryState) -> NodeHandle {
                 .map(|r| api::fmt_relative(Some(r.created_at)))
         });
         let head = info.with(|t| t.head);
+        let deleted = info.with(|t| t.deleted_at);
         let kind = ctx
             .summary
             .with(|s| s.as_ref().map(|s| kind_phrase(&s.kind).to_owned()));
         let mut parts = Vec::new();
-        if let Some(since) = since {
-            parts.push(format!("since {since}"));
+        match deleted {
+            Some(at) => parts.push(format!("deleted {}", api::fmt_relative(Some(at)))),
+            None => parts.extend(since.map(|since| format!("since {since}"))),
         }
         parts.push(if head == 1 {
             "1 revision".to_owned()
@@ -158,27 +164,37 @@ fn history_head(state: HistoryState) -> NodeHandle {
         }));
         parts
     };
-    let id = ctx.theme_id();
+    let read_only = state.access().read_only();
     rsx! {
         div { class: "hhead",
-            span { class: "plate plate--xl plate--live", aria-label: {move || format!("Revision {}", live())},
+            span { class: if read_only { "plate plate--xl" } else { "plate plate--xl plate--live" },
+                aria-label: {move || format!("Revision {}", live())},
                 i { "r" }
                 {move || live().to_string()}
             }
-            div {
-                h1 { class: "hhead__theme", {move || info.with(|t| if t.name.is_empty() { t.id.clone() } else { t.name.clone() })} }
-                p { class: "hhead__facts",
-                    span { b { "Live" } }
-                    for fact in facts() {
-                        span { key: fact.clone(), {fact.clone()} }
-                    }
+            p { class: "hhead__facts",
+                span { b { {if read_only { "Live when deleted" } else { "Live" }} } }
+                for fact in facts() {
+                    span { key: fact.clone(), {fact.clone()} }
                 }
             }
-            div { class: "hhead__actions",
-                button { class: "btn btn--ghost btn--sm", r#type: "button",
-                    onclick: move || ctx.go(ThemeRoute::Edit(id.clone())),
-                    "Edit"
-                }
+        }
+    }
+}
+
+/// Over a deleted theme's history: it is read only, and where to restore it.
+#[component]
+fn deleted_banner(state: HistoryState) -> NodeHandle {
+    let ctx = state.ctx;
+    rsx! {
+        div { class: "banner banner--info", role: "status",
+            div { class: "banner__body",
+                strong { "This theme is deleted, so its history is read only." }
+                p { "You can read its revisions, compare two and preview one. Restore it from the theme list to edit, revert or fork it again." }
+            }
+            button { class: "btn btn--ghost btn--sm", r#type: "button",
+                onclick: move || ctx.go(ThemeRoute::List),
+                "Back to the theme list"
             }
         }
     }
@@ -290,6 +306,8 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
     let n = rev.number;
     let live = state.live();
     let is_live = n == live;
+    let read_only = state.access().read_only();
+    let acts = state.access().row_actions(n, live);
     let preview = preview_page_path(&state.ctx.theme_id(), Some(n));
     let (src_label, src_class) = timeline::source_tag(&rev.source);
     let note: Option<NodeHandle> =
@@ -342,8 +360,11 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
             span { class: "tl__num", i { "r" } {n.to_string()} }
             div { class: "tl__main",
                 div { class: "tl__line1",
-                    if is_live {
+                    if is_live && !read_only {
                         span { class: "stamp stamp--live", "Live" }
+                    }
+                    if is_live && read_only {
+                        span { class: "stamp stamp--quiet", "Live when deleted" }
                     }
                     span { class: src_class, {src_label} {note.clone()} }
                 }
@@ -368,20 +389,24 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
                     title: "Opens the site with this revision in a new tab",
                     "Preview"
                 }
-                if !is_live && live > 0 {
+                if acts.compare_with_live {
                     button { class: "btn btn--quiet", r#type: "button",
                         onclick: move || state.compare(At::Revision(n).into(), At::Live.into()),
                         "Compare with live"
                     }
+                }
+                if acts.revert {
                     button { class: "btn btn--quiet", r#type: "button",
                         onclick: move || state.open_revert(reverting.clone()),
                         "Revert to this"
                     }
                 }
-                button { class: "btn btn--quiet", r#type: "button",
-                    title: format!("Copy r{n} into a new theme"),
-                    onclick: move || state.open_fork(&forking),
-                    "Fork"
+                if acts.fork {
+                    button { class: "btn btn--quiet", r#type: "button",
+                        title: format!("Copy r{n} into a new theme"),
+                        onclick: move || state.open_fork(&forking),
+                        "Fork"
+                    }
                 }
             }
         }

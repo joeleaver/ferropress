@@ -220,7 +220,8 @@ fork of it and of its forks, with its `depth`), deleted themes included and mark
 
 **Deleting.** `delete_theme` deletes a theme that lives only in the store (a fork or an import,
 `kind: "store"`) while the site doesn't use it. It is hidden, not erased: it stops being served
-and leaves `list_themes`, but its revisions stay readable (`list_theme_revisions`, `diff_theme`),
+and leaves `list_themes`, but its revisions stay readable (`list_theme_revisions`, whose `theme` then carries `deleted_at`;
+`diff_theme`),
 its draft and theme options are kept, and its id stays reserved. Themes forked from it are left
 alone; they keep working, and `get_theme_lineage` still names it with `deleted: true`, but it
 can't be forked again until it is restored. The built-in, a theme folder (`kind: "files"`:
