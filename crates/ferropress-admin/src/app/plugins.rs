@@ -1,5 +1,5 @@
-//! The Plugins view (the cabinet): the installed plugins, each opening its
-//! config in the Settings view when it has one.
+//! The Plugins view: the installed plugins in a table, each opening its config in
+//! the Settings view when it has one.
 
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -63,32 +63,8 @@ impl PluginsScreen {
     }
 }
 
-/// A plugin-cabinet row's presentation fields, precomputed so the reactive `for`
-/// body reads each once. `hint` is the trailing affordance (configurable vs not).
-#[derive(Clone, PartialEq)]
-struct PluginRowVm {
-    id: String,
-    name: String,
-    has_settings: bool,
-    hint: &'static str,
-}
-
-fn plugin_row_vms(list: &[api::PluginDescriptor]) -> Vec<PluginRowVm> {
-    list.iter()
-        .map(|p| PluginRowVm {
-            id: p.id.clone(),
-            name: p.name.clone(),
-            has_settings: p.has_settings,
-            hint: if p.has_settings {
-                "Configure \u{2192}"
-            } else {
-                "No settings"
-            },
-        })
-        .collect()
-}
-
-/// The Plugins view: one row per installed plugin.
+/// The Plugins view: one table row per installed plugin; a plugin with settings
+/// opens its config (the Settings view), one without says so and offers nothing.
 #[component]
 pub(super) fn plugins_view(screen: PluginsScreen) -> NodeHandle {
     let PluginsScreen {
@@ -108,54 +84,93 @@ pub(super) fn plugins_view(screen: PluginsScreen) -> NodeHandle {
                 }
             }
             div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title", "Plugins" }
-                    span { class: "galley__count",
-                        {move || match plugins_state.get() {
-                            Load::Ready => format!("{} installed", plugins_list.get().len()),
-                            _ => String::new(),
-                        }}
-                    }
-                }
                 if !notice.get().is_empty() {
-                    div { class: "galley__state err", {move || notice.get()} }
+                    div { class: "galley__state err", role: "alert", {move || notice.get()} }
                 }
                 if matches!(plugins_state.get(), Load::Loading) {
-                    div { class: "galley__state", "Opening the cabinet\u{2026}" }
+                    div { class: "galley__state", "Loading\u{2026}" }
                 }
                 if matches!(plugins_state.get(), Load::Error) {
                     div { class: "galley__state err", "Plugins are unavailable right now." }
                 }
-                for row in plugin_row_vms(&plugins_list.get()) {
-                    button {
-                        key: row.id.clone(),
-                        class: "row",
-                        onclick: {
-                            let id = row.id.clone();
-                            let name = row.name.clone();
-                            let configurable = row.has_settings;
-                            move || {
-                                if configurable {
-                                    settings.open_plugin(id.clone(), name.clone());
-                                } else {
-                                    notice.set(
-                                        "This plugin has no configurable settings.".to_owned(),
-                                    );
-                                }
-                            }
-                        },
-                        span { class: "row__mark", "\u{2295}" }
-                        span {
-                            span { class: "row__title", {row.name} }
-                            span { class: "row__slug", {row.id} }
-                        }
-                        span { class: "row__edit", {row.hint} }
-                    }
-                }
                 if matches!(plugins_state.get(), Load::Ready) && plugins_list.get().is_empty() {
                     div { class: "galley__state", "No plugins installed." }
                 }
+                if matches!(plugins_state.get(), Load::Ready) && !plugins_list.get().is_empty() {
+                    p { class: "t-count", {move || installed_label(plugins_list.with(Vec::len))} }
+                    table { class: "table",
+                        thead {
+                            tr {
+                                th { "Plugin" }
+                                th { "Settings" }
+                                th { class: "t-actions", span { class: "sr-only", "Actions" } }
+                            }
+                        }
+                        tbody {
+                            for plugin in plugins_list.get() {
+                                tr { key: plugin.id.clone(),
+                                    {plugin_cells(__scope, settings, plugin.clone())}
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/// One plugin's cells: its name (opening its settings when it has any) and id,
+/// whether it has settings, and Configure.
+#[component]
+fn plugin_cells(settings: SettingsScreen, plugin: api::PluginDescriptor) -> NodeHandle {
+    let open = {
+        let (id, name) = (plugin.id.clone(), plugin.name.clone());
+        move || settings.open_plugin(id.clone(), name.clone())
+    };
+    let title = if plugin.has_settings {
+        let open = open.clone();
+        rsx! { button { class: "t-title", onclick: open, {plugin.name.clone()} } }
+    } else {
+        rsx! { span { class: "t-title", {plugin.name.clone()} } }
+    };
+    let action = plugin.has_settings.then(|| {
+        rsx! {
+            div { class: "t-row-actions",
+                button {
+                    class: "btn btn--quiet",
+                    aria-label: format!("Configure {}", plugin.name),
+                    onclick: open,
+                    "Configure"
+                }
+            }
+        }
+    });
+    let cells: Vec<NodeHandle> = vec![
+        rsx! { td { {title} span { class: "t-slug", {plugin.id.clone()} } } },
+        rsx! { td { class: "t-meta", {if plugin.has_settings { "Configurable" } else { "None" }} } },
+        rsx! { td { class: "t-actions", {action} } },
+    ];
+    rsx! { {cells} }
+}
+
+/// "1 plugin installed" / "N plugins installed".
+fn installed_label(n: usize) -> String {
+    if n == 1 {
+        "1 plugin installed".to_owned()
+    } else {
+        format!("{n} plugins installed")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::installed_label;
+
+    #[test]
+    fn the_count_line_agrees_with_its_number() {
+        assert_eq!(installed_label(0), "0 plugins installed");
+        assert_eq!(installed_label(1), "1 plugin installed");
+        assert_eq!(installed_label(3), "3 plugins installed");
     }
 }
