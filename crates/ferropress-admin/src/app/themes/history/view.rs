@@ -5,12 +5,14 @@ use rinch::prelude::*;
 
 use super::super::super::Load;
 use super::super::files::count_files;
+use super::super::fork::fork_dialog;
 use super::super::list_model::kind_phrase;
 use super::super::route::ThemeRoute;
 use super::super::shared::{change_letter, error_box, theme_masthead};
 use super::super::timeline;
 use super::HistoryState;
 use super::compare::compare_panel;
+use super::lineage::lineage_panel;
 use super::revert::revert_dialog;
 use super::viewer::viewer_panel;
 use crate::api;
@@ -98,6 +100,7 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
                                 p { {move || notice.get()} }
                             }
                         }
+                        {lineage_panel(__scope, state)}
                         {compare_panel(__scope, state)}
                         {viewer_panel(__scope, state)}
                         {filters(__scope, state)}
@@ -106,6 +109,7 @@ pub(in super::super) fn history_view(state: HistoryState) -> NodeHandle {
                 }
             }
             {revert_dialog(__scope, state)}
+            {fork_dialog(__scope, state.fork)}
         }
     }
 }
@@ -116,6 +120,7 @@ fn history_head(state: HistoryState) -> NodeHandle {
     let HistoryState {
         info,
         revisions,
+        lineage,
         ctx,
         ..
     } = state;
@@ -141,6 +146,15 @@ fn history_head(state: HistoryState) -> NodeHandle {
             format!("{head} revisions")
         });
         parts.extend(kind);
+        // A fork names where it came from: the last ancestor.
+        parts.extend(lineage.with(|l| {
+            l.as_ref()
+                .and_then(|l| l.ancestors.last())
+                .map(|a| match a.revision {
+                    Some(n) => format!("forked from {} r{n}", a.name),
+                    None => format!("forked from {} (built in)", a.name),
+                })
+        }));
         parts
     };
     let id = ctx.theme_id();
@@ -315,6 +329,7 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
         rev.message.clone()
     };
     let reverting = rev.clone();
+    let forking = rev.clone();
     rsx! {
         div { style: "display:contents",
             span { class: "tl__check",
@@ -354,13 +369,18 @@ fn revision_row(state: HistoryState, rev: Rev) -> NodeHandle {
                 }
                 if !is_live && live > 0 {
                     button { class: "btn btn--quiet", r#type: "button",
-                        onclick: move || state.compare(At::Revision(n), At::Live),
+                        onclick: move || state.compare(At::Revision(n).into(), At::Live.into()),
                         "Compare with live"
                     }
                     button { class: "btn btn--quiet", r#type: "button",
                         onclick: move || state.open_revert(reverting.clone()),
                         "Revert to this"
                     }
+                }
+                button { class: "btn btn--quiet", r#type: "button",
+                    title: format!("Copy r{n} into a new theme"),
+                    onclick: move || state.open_fork(&forking),
+                    "Fork"
                 }
             }
         }

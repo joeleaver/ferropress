@@ -23,6 +23,7 @@ mod rinch_skin;
 mod themes;
 mod themes_diff;
 mod themes_editor;
+mod themes_fork;
 mod tokens;
 mod widgets;
 
@@ -45,7 +46,7 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{ADMIN_CSS}{}{}{}{}{}{}{}{}{}{}{}",
+        "{ADMIN_CSS}{}{}{}{}{}{}{}{}{}{}{}{}",
         media::MEDIA_CSS,
         menus::MENUS_CSS,
         widgets::WIDGETS_CSS,
@@ -55,6 +56,7 @@ fn append_style(doc: &Document) {
         themes_editor::THEMES_EDITOR_CSS,
         themes_editor::THEMES_PORT_CSS,
         themes_diff::THEMES_DIFF_CSS,
+        themes_fork::THEMES_FORK_CSS,
         tokens::TOKENS_CSS,
         rinch_skin::RINCH_SKIN_CSS
     )));

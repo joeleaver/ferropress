@@ -51,7 +51,9 @@ pub(super) fn files_unusable(theme: &ThemeSummary) -> bool {
 /// `differing` is how many files differ, once counted.
 pub(super) fn customized_line(theme: &ThemeSummary, differing: Option<usize>) -> Customized {
     match theme.kind.as_str() {
-        "built_in" => Customized::Muted("Comes with Ferropress. View only.".to_owned()),
+        "built_in" => {
+            Customized::Muted("Comes with Ferropress. Fork it to edit a copy.".to_owned())
+        }
         "store" => match &theme.forked_from {
             Some(from) => Customized::Muted(format!("Forked from {from}")),
             None => Customized::Muted("Store-owned, no files".to_owned()),
