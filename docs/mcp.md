@@ -177,7 +177,7 @@ line-level merge (`merged`: `{content, conflicts}`; with `conflicts` 0 it is cle
 images and fonts never merge). `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each,
 and writing the file (the merge, say) also resolves it; a write that still holds the conflict's
 markers is refused (`invalid_input` on the path, a `conflict-markers` problem per marker line),
-though marker-like lines a side holds of its own may stay. A resolved conflict stays listed, and can
+though marker-like lines a side holds of its own may stay, in that side's place. A resolved conflict stays listed, and can
 be resolved again, until the draft is published: `"ours"` brings back the draft's own version. The exception is a
 file a newer deploy changed again since: `get_theme_conflicts` lists it with `origin` `"deploy"`,
 and resolving it is refused (`invalid_input` on the path) until `rebase_theme` brings that deploy

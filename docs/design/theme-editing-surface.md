@@ -314,9 +314,10 @@ records the file as `"edited"`.
 As built (polish): a draft write that leaves a conflict's markers in the file it settles is
 refused, from the admin and over `write_theme_files` alike: `invalid_input` on the path, with a
 `conflict-markers` problem per marker line left. The one rule both share (`ferropress-core`'s
-`theme_conflict_markers::markers_left`) counts a marker line only when the file holds more lines
-of that marker than either side does, so a file holding such lines of its own (a Markdown
-sample, a test fixture) still saves; the rule applies only at a path the draft holds a
+`theme_conflict_markers::markers_left`) counts a marker line unless it is a side's own line in
+the side's own place (between the same lines, aligned by the file's other lines), so a file
+holding such lines of its own (a Markdown sample, a test fixture) still saves, and the merge's
+`=======` left where a side's own rule was deleted is still caught; the rule applies only at a path the draft holds a
 conflict for, open or resolved with its sides kept. "Edit the merge" on a file resolved as
 `"edited"` starts from that saved edit, not the proposal. A newer deploy's conflict at a path
 an older one was resolved at is listed (as `"deploy"`) over the old resolution; one asking the
