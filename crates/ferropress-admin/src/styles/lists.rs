@@ -1,6 +1,7 @@
 //! The list screens' styles (`design/revamp/screens.css`, Posts): the status
 //! tabs with their counts, the search, the dense content table (`.table`, with
-//! the `.t-*` cells and the row actions that show on hover or focus) and the
+//! the `.t-*` cells and the row actions that show on hover or focus, always
+//! on a touch or narrow screen, and on a line of their own at phone width) and the
 //! count line under it (`.tcount`). `.ltabs`, `.tools`, `.search`
 //! and `.table` (with `.t-num` counts and the `is-selected` row) are shared
 //! by every list screen: Posts, Pages, Terms, Menus. The tabs are
@@ -54,6 +55,9 @@ pub(super) const LISTS_CSS: &str = r#"
 .table tbody tr.is-selected td { background: var(--minium-wash); }
 .table .col-thumb { width: 3.25rem; padding-right: 0; }
 .table .col-actions { width: 1%; }
+/* The Posts/Pages title cell: a page sits under its parent, indented by its
+   tree depth (`--depth`, set on the cell). */
+.table td.t-indent { padding-left: calc(.75rem + var(--depth, 0) * 1.25rem); }
 .t-title {
   display: block; padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
   font: 600 1.02rem/1.3 var(--ff-display); color: var(--ink); overflow-wrap: anywhere;
@@ -74,7 +78,11 @@ button.t-title:focus-visible { outline: 2px solid var(--minium); outline-offset:
 .t-thumb--none { background: transparent; border: 1px dashed var(--rule); }
 .t-row-actions { opacity: 0; display: flex; gap: .15rem; justify-content: flex-end; }
 .table tbody tr:hover .t-row-actions, .table tbody tr:focus-within .t-row-actions { opacity: 1; }
+/* Nothing to hover with on a touch screen: the actions always show. */
+@media (hover: none) { .t-row-actions { opacity: 1; } }
 .t-row-actions .btn { min-height: 1.8rem; padding: 0 .5rem; font-size: .8rem; text-decoration: none; }
+/* A finger needs a full-size target wherever the screen is touched (tablets too). */
+@media (pointer: coarse) { .t-row-actions .btn { min-height: 2.75rem; padding: 0 .6rem; } }
 .tcount { margin: .9rem 0 0; color: var(--steel); font-size: .84rem; }
 .danger { color: var(--minium); }
 
@@ -113,18 +121,35 @@ button.t-title:focus-visible { outline: 2px solid var(--minium); outline-offset:
 .row__edit { font-size: .82rem; font-weight: 600; color: var(--steel); display: inline-flex; align-items: center; gap: .3rem; }
 .row:hover .row__edit { color: var(--minium-deep); }
 
-/* ── Narrow: the table keeps title, status ────────────────────────── */
+/* ── Narrow: the table keeps title, status and the actions ────────── */
 @media (max-width: 900px) {
   .ltabs { overflow-x: auto; scrollbar-width: none; }
   .tools { flex-wrap: wrap; }
   .search { width: auto; flex: 1; }
-  .col-thumb, .col-author, .col-date, .col-actions, .t-slug { display: none; }
-  /* In the trash, the actions stay, stacked beside the title. */
-  .table.is-trash .col-actions { display: table-cell; }
-  .table.is-trash .t-row-actions { flex-direction: column; align-items: flex-end; }
+  .col-thumb, .col-author, .col-date, .t-slug { display: none; }
+  /* No hover on most narrow screens: the actions always show. */
+  .t-row-actions { opacity: 1; }
   .table .t-num { width: 1%; }
 }
+/* Phone width: each Posts/Pages row is a card, the title beside its status
+   and the actions on a line of their own under them, each a full touch
+   target. The table's own columns can't fit three buttons beside a title. */
 @media (max-width: 640px) {
+  .ctable, .ctable tbody { display: block; }
+  .ctable thead { display: none; }
+  .ctable tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: .75rem;
+    padding: .7rem .75rem .45rem; border-bottom: 1px solid var(--rule);
+  }
+  .ctable tr:last-child { border-bottom: 0; }
+  .table.ctable tbody tr:hover td { background: none; }
+  .table.ctable td { display: block; padding: 0; border: 0; }
+  /* Left in each row: the title (with its status beside it), then the actions. */
+  .ctable td.col-thumb, .ctable td.col-author, .ctable td.col-date { display: none; }
+  .table.ctable td.t-indent { padding-left: calc(var(--depth, 0) * 1.25rem); }
+  .ctable td.col-actions { grid-column: 1 / -1; width: auto; margin-top: .3rem; }
+  .ctable .t-row-actions { justify-content: flex-start; flex-wrap: wrap; gap: .25rem; margin-left: -.6rem; }
+  .ctable .t-row-actions .btn { min-height: 2.75rem; padding: 0 .6rem; font-size: .88rem; }
   .row { grid-template-columns: 36px 1fr auto; }
   .row__time, .row__edit { display: none; }
 }

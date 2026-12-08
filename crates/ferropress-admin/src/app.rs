@@ -169,6 +169,9 @@ enum Load {
     Error,
 }
 
+/// The signed-in shell's content region: where "Skip to content" lands.
+const MAIN_ID: &str = "fp-main";
+
 #[component]
 pub fn app() -> NodeHandle {
     // The light/dark choice goes on first, so nothing paints in the wrong scheme.
@@ -447,13 +450,24 @@ pub fn app() -> NodeHandle {
                 div {
                     // The editor folds the sidebar to an icon rail.
                     class: move || if view.get() == View::Editor { "shell shell--rail" } else { "shell" },
+                    // The first stop for the keyboard: past the sidebar, into
+                    // the screen. Hidden until focused. A button, not an
+                    // `<a href="#…">`: the address's fragment is the theme
+                    // editor's route, and a fragment jump would leave it.
+                    button {
+                        class: "skip-link",
+                        r#type: "button",
+                        onclick: move || dom::focus_field(MAIN_ID),
+                        "Skip to content"
+                    }
                     {admin_nav(__scope, nav)}
                     // A tap beside the open drawer closes it.
                     div {
                         class: move || if drawer.is_open() { "scrim is-shown" } else { "scrim" },
                         onclick: move || drawer.close(),
                     }
-                    main { class: "main",
+                    // Focusable from script only (the skip link's target).
+                    main { class: "main", id: MAIN_ID, tabindex: "-1",
                         // Narrow windows: the strip that opens the sidebar drawer.
                         div { class: "shell__top",
                             button {

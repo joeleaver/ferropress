@@ -3,7 +3,8 @@
 //! them), the search, and a dense full-width table (thumbnail, title over its
 //! address, author, status, date, and Edit/View/Trash on hover). Pages keep
 //! their tree order, each indented by its depth. Below 900px the secondary
-//! columns fold away.
+//! columns fold away and the actions always show; at phone width each row
+//! becomes a card with its actions on a line of their own, sized for touch.
 //!
 //! Rows open in the editor. A row in the Trash tab can't be edited: it offers
 //! Restore and Delete permanently, always shown. A trash action's notice sits
@@ -282,8 +283,9 @@ fn content_row(
     let trash_label = format!("Move \u{201C}{title}\u{201D} to the trash");
     let raw_title = row.title.clone();
     let trash_warning = row.trash_warning.clone();
-    // A page sits under its parent: indent the title by its depth.
-    let indent = format!("padding-left: {:.2}rem", 0.75 + row.depth as f32 * 1.25);
+    // A page sits under its parent: the title cell indents by its depth
+    // (`.t-indent` in styles/lists.rs, which sets the step and the base).
+    let indent = format!("--depth: {}", row.depth);
     let thumb: NodeHandle = if row.thumb.is_empty() {
         rsx! { span { class: "t-thumb t-thumb--none", aria-hidden: "true" } }
     } else {
@@ -306,7 +308,7 @@ fn content_row(
     rsx! {
         tr {
             td { class: "col-thumb", {thumb} }
-            td { style: indent,
+            td { class: "t-indent", style: indent,
                 button { class: "t-title", r#type: "button", onclick: open, {title.clone()} }
                 span { class: "t-slug", {row.address.clone()} }
             }

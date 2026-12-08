@@ -98,6 +98,20 @@ pub(super) const SHELL_CSS: &str = r#"
   min-height: calc(100vh - 1rem);
 }
 .shell__top, .scrim { display: none; }
+/* Focused by "Skip to content": the region itself takes no ring. */
+.fp-admin .main:focus { outline: none; }
+
+/* "Skip to content": off screen until a keyboard reaches it, then a paper
+   slip over the dark sidebar's corner, ruled in minium. */
+.skip-link {
+  position: fixed; top: .75rem; left: .75rem; z-index: 300;
+  padding: .55rem .95rem; border: 0; border-left: 3px solid var(--minium); border-radius: var(--radius);
+  background: var(--paper-raise); color: var(--ink); box-shadow: var(--shadow-lg);
+  font: 600 .9rem/1.2 var(--ff-ui);
+  transform: translateY(calc(-100% - 1.5rem));
+}
+.skip-link:focus { transform: none; }
+.fp-admin .skip-link:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; }
 
 /* The page bar. */
 .masthead {
