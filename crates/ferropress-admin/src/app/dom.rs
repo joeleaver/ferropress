@@ -76,6 +76,24 @@ pub(super) fn focus_field(id: &str) {
     });
 }
 
+/// Focus the text area `id` and put the caret at `offset` (in UTF-16 units, as its
+/// selection counts them), on the next tick (as [`focus_field`]).
+pub(super) fn caret_at(id: &str, offset: usize) {
+    use wasm_bindgen::JsCast;
+    let id = id.to_owned();
+    let at = u32::try_from(offset).unwrap_or(u32::MAX);
+    spawn_local(async move {
+        TimeoutFuture::new(0).await;
+        if let Some(doc) = web_sys::window().and_then(|w| w.document())
+            && let Some(el) = doc.get_element_by_id(&id)
+            && let Ok(area) = el.dyn_into::<web_sys::HtmlTextAreaElement>()
+        {
+            let _ = area.focus();
+            let _ = area.set_selection_range(at, at);
+        }
+    });
+}
+
 /// Install a `beforeunload` guard so a tab close/reload while a menu edit is unsaved
 /// prompts the browser's leave-confirmation. Gated on being IN the menu editor (F8): a
 /// menu action that 401s routes to Login but leaves `dirty` set, and without the view

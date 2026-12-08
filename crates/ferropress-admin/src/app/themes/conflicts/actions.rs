@@ -1,12 +1,13 @@
 //! What the conflicts screen does: bring the new files into the draft, give a
-//! conflict a side (or change it), check an older version, validate, and hand
-//! the publish to the editor.
+//! conflict a side (or change it), use or edit the proposed merge, check an older
+//! version, validate, and hand the publish to the editor.
 
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::route::ThemeRoute;
+use super::merge_view::markers_left;
 use super::model::Side;
-use super::{Checked, Choice, ConflictsState, OlderChoice};
+use super::{Checked, ConflictsState, OlderChoice};
 use crate::api::themes::{
     self as api, At, FileWrite, Keep, RebaseDraft, Resolution, ResolveConflicts, ThemeError,
     WriteFiles,
@@ -43,13 +44,24 @@ impl ConflictsState {
         });
     }
 
-    /// Give an open conflict a side.
+    /// Give a conflict a side, or change the side it has. The draft keeps an open
+    /// or resolved conflict's sides, so the server resolves it (again) exactly; a
+    /// conflict the draft doesn't hold (its rebase settled it) has that side's
+    /// version written instead.
     pub(super) fn resolve(self, path: String, keep: Keep) {
-        let choice = match keep {
-            Keep::Ours => Choice::Ours,
-            Keep::Theirs => Choice::Theirs,
+        let Some((kept, ours, theirs)) = self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .map(|c| (c.kept, c.ours.clone(), c.theirs.clone()))
+        }) else {
+            return;
         };
-        self.remember(path.clone(), choice);
+        if !kept {
+            let side = if keep == Keep::Theirs { theirs } else { ours };
+            let write = write_of(&path, &side);
+            self.act(path, move |id, version| write_one(id, version, write));
+            return;
+        }
         self.act(path.clone(), move |id, version| async move {
             let body = ResolveConflicts {
                 draft_version: version,
@@ -59,23 +71,68 @@ impl ConflictsState {
         });
     }
 
-    /// Change the side of a resolved conflict: the server has no conflict to
-    /// resolve any more, so the chosen side's version is written.
-    pub(super) fn change(self, path: String, choice: Choice) {
-        let Some((ours, theirs)) = self.conflicts.with(|c| {
+    /// Write the proposed merge of `path` as it is (a clean one): the draft then
+    /// holds it, which resolves the file as edited.
+    pub(super) fn use_merge(self, path: String) {
+        let Some(text) = self.conflicts.with(|c| {
             c.iter()
                 .find(|c| c.path == path)
-                .map(|c| (c.ours.clone(), c.theirs.clone()))
+                .and_then(|c| c.merged.as_ref())
+                .filter(|m| m.conflicts == 0)
+                .map(|m| m.content.clone())
         }) else {
             return;
         };
-        let side = if choice == Choice::Theirs {
-            theirs
-        } else {
-            ours
+        let write = FileWrite::text(&path, text);
+        self.act(path, move |id, version| write_one(id, version, write));
+    }
+
+    /// Open the proposed merge of `path` to edit (only one at a time).
+    pub(super) fn edit_merge(self, path: String) {
+        let text = self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .and_then(|c| c.merged.as_ref())
+                .map(|m| m.content.clone())
+        });
+        if let Some(text) = text {
+            self.notice.set(String::new());
+            self.merging.set(Some((path, text)));
+        }
+    }
+
+    /// Stop editing the merge, dropping the edit.
+    pub(super) fn cancel_merge(self) {
+        self.merging.set(None);
+    }
+
+    /// The marker lines the merge being edited still holds (empty when none is).
+    pub(super) fn merge_markers(self) -> Vec<usize> {
+        let Some((path, text)) = self.merging.get() else {
+            return Vec::new();
         };
-        let write = write_of(&path, &side);
-        self.remember(path.clone(), choice);
+        self.conflicts.with(|c| {
+            c.iter()
+                .find(|c| c.path == path)
+                .map_or_else(Vec::new, |c| {
+                    let side = |s: &Side| s.text_or_empty().unwrap_or("").to_owned();
+                    markers_left(&text, &side(&c.ours), &side(&c.theirs))
+                })
+        })
+    }
+
+    /// Write the edited merge to the draft, which resolves the file as edited.
+    /// Refused while it still holds conflict markers.
+    pub(super) fn save_merge(self) {
+        let Some((path, text)) = self.merging.get() else {
+            return;
+        };
+        if !self.merge_markers().is_empty() {
+            self.notice
+                .set("Delete the conflict markers before saving the merge.".to_owned());
+            return;
+        }
+        let write = FileWrite::text(&path, text);
         self.act(path, move |id, version| write_one(id, version, write));
     }
 
@@ -146,15 +203,6 @@ impl ConflictsState {
         self.ctx.go(ThemeRoute::Edit(self.id()));
     }
 
-    /// Remember the side chosen for `path` on this visit (the routes keep
-    /// only that it was resolved).
-    fn remember(self, path: String, choice: Choice) {
-        self.chosen.update(|c| {
-            c.retain(|(p, _)| *p != path);
-            c.push((path, choice));
-        });
-    }
-
     /// Run `call` with the draft's current version, then read everything
     /// again.
     fn act<F, Fut>(self, path: String, call: F)
@@ -182,7 +230,10 @@ impl ConflictsState {
             }
             self.busy.set(false);
             match result {
-                Ok(()) => self.reload(),
+                Ok(()) => {
+                    self.merging.set(None);
+                    self.reload();
+                }
                 Err(e) => self.refused(&e),
             }
         });
