@@ -1,4 +1,4 @@
-//! The media library's styles: the Media screen (toolbar, proofs, pager, inspector)
+//! The media library's styles: the Media screen (search row, proofs, pager, inspector)
 //! and the media picker, ported from `design/media-mockup.html`. The picker reuses
 //! the `.media-modal` chrome in the main sheet and adds its tabs and footer here.
 //!
@@ -8,27 +8,34 @@
 
 pub(super) const MEDIA_CSS: &str = r#"
 /* ── the Media screen ─────────────────────────────────────────────── */
-.library__tools { display: flex; gap: .75rem; align-items: center; padding: 1rem 0; }
+/* Upload sits in the page bar; under it, the search row with the count at its right. */
+.library__tools { display: flex; gap: .75rem; align-items: center; padding: .25rem 0 1rem; }
 .library__tools--flush { padding-top: 0; }
 .library__search { max-width: 20rem; }
-.library__upload { width: auto; margin-left: auto; }
-.library { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1.5rem; align-items: start; }
+.library__count { margin-left: auto; color: var(--steel); font-size: .84rem; white-space: nowrap; }
+.library__upload { width: auto; }
+.library { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1.75rem; align-items: start; }
 .library--closed { grid-template-columns: minmax(0, 1fr); }
+.library__scrim { display: none; }
 
-.proofs { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 1.1rem;
+/* Proofs: the thumbnail is the object, no card around it. */
+.proofs { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: .9rem 1rem;
   margin: 0; padding: 0; list-style: none; }
-.proof { position: relative; display: flex; flex-direction: column; gap: .45rem; padding: .55rem; width: 100%;
-  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: 2px; text-align: left;
+.proof { position: relative; display: flex; flex-direction: column; gap: .4rem; padding: .4rem; width: 100%;
+  background: none; border: 0; border-radius: var(--radius); text-align: left;
   color: inherit; font: inherit; cursor: pointer; }
-.proof:hover { border-color: var(--steel-2); }
-.proof__img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--paper-sink); }
+.proof:hover { background: var(--paper-hover); }
+.proof__img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--paper-sink);
+  border: 1px solid var(--rule); border-radius: var(--radius); }
 .proof__name { font-family: var(--ff-mono); font-size: .72rem; color: var(--steel);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.proof__noalt { font-size: .72rem; color: var(--ochre); }
+.proof__noalt { font-size: .74rem; color: var(--ochre); }
 /* Crop marks: four L-shaped corner ticks drawn just outside the selected proof. */
-.proof[aria-pressed="true"] { border-color: var(--ink); }
+.proof[aria-pressed="true"] { background: var(--paper-hover); }
+.proof[aria-pressed="true"] .proof__img { border-color: var(--ink); }
+.proof[aria-pressed="true"] .proof__name { color: var(--ink); }
 .proof[aria-pressed="true"]::before, .proof[aria-pressed="true"]::after {
-  content: ""; position: absolute; inset: -9px; pointer-events: none; background-repeat: no-repeat; }
+  content: ""; position: absolute; inset: -6px; pointer-events: none; background-repeat: no-repeat; }
 .proof[aria-pressed="true"]::before {
   background:
     linear-gradient(var(--minium), var(--minium)) top left / 12px 2px no-repeat,
@@ -43,32 +50,31 @@ pub(super) const MEDIA_CSS: &str = r#"
     linear-gradient(var(--minium), var(--minium)) bottom right / 2px 12px no-repeat; }
 
 .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 1.5rem 0 0;
-  font-family: var(--ff-mono); font-size: .8rem; color: var(--steel); }
-.pager .btn { font-family: var(--ff-ui); }
+  font-size: .84rem; font-variant-numeric: tabular-nums; color: var(--steel); }
 .btn--ghost[disabled], .btn--danger[disabled] { color: var(--steel-2); border-color: var(--rule);
   background: none; cursor: not-allowed; }
 
 .media-empty { padding: 3rem 1rem; margin-bottom: 1rem; text-align: center;
-  border: 1px dashed var(--steel-2); border-radius: var(--radius); color: var(--steel); }
+  border: 1px dashed var(--rule-strong); border-radius: var(--radius-lg); color: var(--steel); }
 .media-empty p { margin: 0; }
 .media-empty__title { font-family: var(--ff-display); font-size: 1.25rem; color: var(--ink); margin: 0 0 .35rem !important; }
 
-/* ── the inspector ────────────────────────────────────────────────── */
-.inspector { position: sticky; top: 1rem; background: var(--paper-raise); border: 1px solid var(--rule);
-  border-radius: var(--radius); box-shadow: 0 1px 0 var(--rule), 0 12px 32px -20px rgba(23,25,28,.4); }
+/* ── the inspector: a calm panel beside the grid, held below the page bar ── */
+.inspector { position: sticky; top: 5rem; max-height: calc(100vh - 6rem); overflow-y: auto;
+  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius-lg); }
 .inspector__state { padding: 2rem 1rem; text-align: center; color: var(--steel); }
-.inspector__head { display: flex; align-items: center; justify-content: space-between;
-  padding: .7rem .6rem .7rem 1rem; border-bottom: 1px solid var(--rule); }
+.inspector__head { display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .6rem .5rem .6rem 1rem; }
 .inspector__title { font-family: var(--ff-display); font-weight: 600; font-size: 1.05rem; color: var(--ink);
   margin: 0; overflow-wrap: anywhere; }
 .inspector__preview { display: block; width: 100%; max-height: 14rem; object-fit: contain;
-  background: var(--paper-sink); border-bottom: 1px solid var(--rule); }
+  background: var(--paper-sink); }
 .inspector__body { padding: 1rem; display: grid; gap: 1.1rem; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0; font-size: .85rem; }
 .facts__row { display: contents; }
 .facts dt { color: var(--steel); }
-.facts dd { margin: 0; color: var(--ink); font-family: var(--ff-mono); font-size: .8rem; overflow-wrap: anywhere; }
-.media-label { display: block; font-size: .78rem; font-weight: 600; color: var(--ink-2); margin-bottom: .3rem; }
+.facts dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.media-label { display: block; font-size: .82rem; font-weight: 600; color: var(--ink-2); margin-bottom: .3rem; }
 .media-help { font-size: .78rem; color: var(--steel); margin: .3rem 0 0; }
 .inspector textarea.input { resize: vertical; font-family: var(--ff-ui); }
 .alt__row { display: flex; align-items: center; gap: .75rem; margin-top: .5rem; }
@@ -95,14 +101,15 @@ pub(super) const MEDIA_CSS: &str = r#"
 .drop__file { font-family: var(--ff-mono); font-size: .85rem; color: var(--ink); }
 .upload__alt { margin-top: 1rem; }
 
-@media (max-width: 56rem) {
+/* Narrow windows: the grid takes the width and the details open as a sheet. */
+@media (max-width: 899px) {
   .library { grid-template-columns: minmax(0, 1fr); }
-  .inspector { position: static; }
+  .library__scrim { display: block; position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
+  .inspector { position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 41; max-height: 85vh;
+    border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-lg); }
 }
 @media (max-width: 36rem) {
-  .library__tools { flex-wrap: wrap; }
-  .library__search { max-width: none; }
-  .library__upload { margin-left: 0; }
+  .library__search { max-width: none; flex: 1; min-width: 0; }
   .proofs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .picker__head { flex-direction: column; align-items: flex-start; gap: 0; }
 }

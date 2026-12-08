@@ -225,6 +225,51 @@ mod tests {
     }
 
     #[test]
+    fn a_form_has_edits_only_while_it_differs_from_what_was_loaded() {
+        let form = site_form();
+        assert!(!form.has_edits());
+        form.values.set("title", json!("Edited"));
+        assert!(form.has_edits());
+        form.values.set("title", json!("My site"));
+        assert!(!form.has_edits(), "typed back to the loaded value");
+    }
+
+    #[test]
+    fn a_number_typed_back_as_a_float_is_not_a_change() {
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "width": 40, "sizes": [1, 2] })),
+            map(json!({ "width": 40, "sizes": [1, 2] })),
+        );
+        form.values.set("width", json!(40.0));
+        form.values.set("sizes", json!([1.0, 2.0]));
+        assert!(!form.has_edits());
+        form.values.set("width", json!(40.5));
+        assert!(form.has_edits());
+    }
+
+    #[test]
+    fn whole_numbers_past_float_precision_still_differ() {
+        let big = 9_007_199_254_740_993_i64; // 2^53 + 1: the same f64 as 2^53
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "n": big })),
+            map(json!({ "n": big - 1 })),
+        );
+        assert!(form.has_edits());
+    }
+
+    #[test]
+    fn a_theme_form_rebound_with_kept_edits_has_edits() {
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "accent": "red", "width": 40 })),
+            map(json!({ "accent": "blue", "width": 40 })),
+        );
+        assert!(form.has_edits());
+    }
+
+    #[test]
     fn the_theme_label_arriving_does_not_unbind_the_theme_form() {
         let form = BoundForm::new(Endpoint::Theme, Map::new());
         form.values.set("accent", json!("#c33"));

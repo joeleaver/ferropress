@@ -27,6 +27,7 @@ mod site;
 mod terms;
 pub mod themes;
 mod tokens;
+mod trash;
 mod users;
 mod widgets;
 
@@ -39,6 +40,7 @@ pub use redirects::*;
 pub use site::*;
 pub use terms::*;
 pub use tokens::*;
+pub use trash::*;
 pub use users::*;
 pub use widgets::*;
 
@@ -333,16 +335,6 @@ pub fn status_label(api: &str) -> String {
         .find(|(v, _)| *v == api)
         .map(|(_, l)| (*l).to_owned())
         .unwrap_or_else(|| api.to_owned())
-}
-
-/// The inked-stamp CSS modifier for a status: published is solid green, draft is a
-/// dashed ochre, everything else is steel (per the design mockup).
-pub fn status_stamp_class(api: &str) -> &'static str {
-    match api {
-        "published" => "stamp stamp--published",
-        "draft" => "stamp stamp--draft",
-        _ => "stamp stamp--private",
-    }
 }
 
 /// A coarse relative time from an epoch-millis instant (no date lib in the bundle):

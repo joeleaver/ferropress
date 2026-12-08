@@ -1,18 +1,32 @@
-//! The menu editor's styles (`design/menus-mockup.html`): the item tree, its rows and
-//! drop gaps, and the bar above it. Scoped under `.menued` (the editor view's root), so
-//! the row controls don't restyle other screens.
+//! The Menus screens' styles. The cabinet (`.menuscreen`): the count over the shared
+//! menus `.table` (`table.rs`), then the Locations form at a readable width. The menu
+//! editor (`design/menus-mockup.html`, scoped under `.menued`, the editor view's root,
+//! so the row controls don't restyle other screens): the item tree, its rows and drop
+//! gaps, and the bar above it.
 //!
 //! The tree is a `role=list` of div rows. The drop gaps between rows are plain divs:
 //! spacing, plus an insertion line while a drag hovers one. A row's indent comes from the
 //! `--depth` it sets (narrower on a phone).
 
 pub(super) const MENUS_CSS: &str = r#"
+.menuscreen__count { margin: .5rem 0 .6rem; font-size: .86rem; color: var(--steel); min-height: 1.3em; }
+.menuscreen__state { margin: 0; padding: 1.2rem 0; color: var(--steel); }
+.menuscreen__state.err { color: var(--minium-deep); }
+.menutable .col-shows { width: 40%; }
+.menulocs { max-width: 44rem; margin-top: 2.25rem; }
+.menulocs__title { margin: 0; font: 600 1.15rem/1.25 var(--ff-display); color: var(--ink); }
+.menulocs__note { margin: .35rem 0 .4rem; font-size: .84rem; color: var(--steel); }
+.menulocs .setrow { grid-template-columns: 12rem minmax(0, 1fr); }
+@media (max-width: 900px) {
+  .menutable .col-shows { display: none; }
+}
+
 .menued .menucfg { margin: 1rem 0 .25rem; }
 /* A save refused because the menu changed elsewhere: the message, then its reload action. */
 .menued .menued__stale p { margin: 0 0 .5rem; }
 .menued .menubar {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  margin-top: 1rem; padding-bottom: .6rem; border-bottom: 2px solid var(--ink);
+  margin-top: 1rem; padding-bottom: .6rem; border-bottom: 1px solid var(--rule);
 }
 .menued .emptytree {
   margin-top: .9rem; padding: 1.6rem; text-align: center; color: var(--steel);
@@ -78,8 +92,8 @@ pub(super) const MENUS_CSS: &str = r#"
 .menued .menurow__urlinput:focus { outline: none; border-color: var(--steel); border-bottom-color: var(--minium); }
 
 .menued .tag {
-  font-family: var(--ff-mono); font-size: .62rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
-  padding: .1rem .4rem; border-radius: 2px; border: 1.5px solid currentColor; white-space: nowrap;
+  font-size: .74rem; font-weight: 500; line-height: 1.3;
+  padding: .05rem .45rem; border-radius: 3px; border: 1px solid currentColor; white-space: nowrap;
 }
 .menued .tag--page { color: var(--green); }
 .menued .tag--post { color: var(--steel-tag); }
@@ -103,17 +117,16 @@ pub(super) const MENUS_CSS: &str = r#"
   background: transparent; border: 1px solid transparent; border-radius: 2px;
   color: var(--steel); font-size: 1rem; cursor: pointer;
 }
-.menued .xbtn:hover { color: var(--minium-deep); border-color: #D8C4BC; background: #F3E7E2; }
+.menued .xbtn:hover { color: var(--minium-deep); border-color: var(--minium-line); background: var(--minium-wash); }
 
-/* The row's new-tab switch: the admin lever, small, with a mono caption. */
+/* The row's new-tab switch: the admin lever, small, with a quiet caption. */
 .fp-admin .menued .menurow__newtab { gap: .45rem; }
 .fp-admin .menued .menurow__newtab .rinch-switch__input,
 .fp-admin .menued .menurow__newtab .rinch-switch__track { width: 34px; height: 19px; }
 .fp-admin .menued .menurow__newtab .rinch-switch__thumb { width: 13px; height: 13px; }
 .fp-admin .menued .menurow__newtab.rinch-switch--checked .rinch-switch__thumb { transform: translateX(15px); }
 .fp-admin .menued .menurow__newtab .rinch-switch__label {
-  font-family: var(--ff-mono); font-size: .66rem; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--steel); white-space: nowrap;
+  font-size: .78rem; color: var(--steel); white-space: nowrap;
 }
 
 @media (max-width: 640px) {

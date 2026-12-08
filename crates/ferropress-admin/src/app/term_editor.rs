@@ -1,21 +1,25 @@
-//! The term editor (`View::TermEditor`): creating, editing and deleting one
-//! category, tag or custom-taxonomy term. Taxonomy MANAGEMENT, a separate
-//! surface from `TaxonomyPanel` (the post editor's assignment checklist and
-//! tags). SF14e: every visible string comes from `TaxonomyDto.label`, never
-//! the literal "Term"/"Terms".
+//! The term form (the left column of `View::Terms`): creating, editing and
+//! deleting one category, tag or custom-taxonomy term beside the term table.
+//! Taxonomy MANAGEMENT, a separate surface from `TaxonomyPanel` (the post
+//! editor's assignment checklist and tags). SF14e: every visible string comes
+//! from `TaxonomyDto.label`, never the literal "Term"/"Terms".
+//!
+//! The form is always on screen: it adds a new term until a row of the table is
+//! picked, then edits that term until it is saved, deleted or cancelled, when it
+//! goes back to adding. Each of those starts a new form visit
+//! ([`TermsViewCtx::begin_visit`]), so a save that resolves after the form moved
+//! on never touches the newer one.
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::term_form::{TERM_SLUG_FIELD_ID, term_fields};
-use super::terms_list::{TERMS_HEADING_ID, load_term_list, open_terms_view, taxonomy_label};
-use super::{
-    TermsViewCtx, View, api, confirm, focus_field, invalidate_vocab, load_vocab, singularize,
-};
+use super::term_form::{TERM_NAME_FIELD_ID, TERM_SLUG_FIELD_ID, term_fields};
+use super::terms_list::{load_term_list, taxonomy_label};
+use super::{TermsViewCtx, View, api, confirm, focus_field, refresh_vocab, singularize};
 
-/// Whether the taxonomy currently open in the editor is hierarchical — gates
-/// the Parent field (SF10: a flat taxonomy's terms have none).
+/// Whether the taxonomy the form belongs to is hierarchical — gates the Parent
+/// field (SF10: a flat taxonomy's terms have none).
 pub(super) fn term_editor_taxonomy_hierarchical(tv: TermsViewCtx) -> bool {
     let key = tv.edit_taxonomy.get();
     tv.terms
@@ -25,10 +29,43 @@ pub(super) fn term_editor_taxonomy_hierarchical(tv: TermsViewCtx) -> bool {
         .any(|t| t.key == key && t.hierarchical)
 }
 
-/// Open the create form for the currently active taxonomy (SF11: CREATE mode
-/// — an empty slug field with the "auto from name" placeholder).
-pub(super) fn new_term_editor(tv: TermsViewCtx) {
-    tv.notice.set(String::new());
+/// The singular noun for the form's taxonomy ("category", "tag"), or "item"
+/// while none resolves.
+fn form_noun(tv: TermsViewCtx) -> String {
+    let noun = singularize(&taxonomy_label(
+        &tv.terms.taxonomies.get(),
+        &tv.edit_taxonomy.get(),
+    ));
+    if noun.is_empty() {
+        "item".to_owned()
+    } else {
+        noun
+    }
+}
+
+/// The form's heading: what it is doing, to which kind of term.
+pub(super) fn form_heading(noun: &str, editing: bool) -> String {
+    if editing {
+        format!("Edit {noun}")
+    } else {
+        format!("Add a new {noun}")
+    }
+}
+
+/// The form's submit button text.
+pub(super) fn submit_label(noun: &str, editing: bool, saving: bool) -> String {
+    match (saving, editing) {
+        (true, _) => "Saving\u{2026}".to_owned(),
+        (false, true) => "Save changes".to_owned(),
+        (false, false) => format!("Add {noun}"),
+    }
+}
+
+/// Set the form to add a new term to the active taxonomy (SF11: CREATE mode —
+/// an empty slug field with the "auto from name" placeholder), as a new visit.
+/// Callers have already run [`term_editor_may_leave`] where the form could
+/// hold unsaved work.
+pub(super) fn start_new_term(tv: TermsViewCtx) {
     tv.edit_id.set(None);
     tv.edit_taxonomy.set(tv.active_taxonomy.get());
     tv.edit_name.set(String::new());
@@ -38,13 +75,19 @@ pub(super) fn new_term_editor(tv: TermsViewCtx) {
     tv.edit_rev.set(0);
     tv.dirty.set(false);
     tv.begin_visit();
-    tv.view.set(View::TermEditor);
 }
 
-/// Open the edit form for one existing term, looked up fresh from the loaded
-/// list by id (SF11: EDIT mode — the slug field is pre-filled + controlled,
-/// never re-derived from a changed name).
-pub(super) fn open_term_editor_by_id(tv: TermsViewCtx, id: u64) {
+/// Load one existing term into the form, looked up fresh from the loaded list
+/// by id (SF11: EDIT mode — the slug field is pre-filled + controlled, never
+/// re-derived from a changed name). Unsaved work in the form asks first.
+pub(super) fn edit_term(tv: TermsViewCtx, id: u64) {
+    if tv.edit_id.get() == Some(id) && !tv.saving.get() {
+        focus_field(TERM_NAME_FIELD_ID);
+        return;
+    }
+    if tv.saving.get() || !term_editor_may_leave(tv) {
+        return;
+    }
     let Some(term) = tv.list.get().into_iter().find(|t| t.id == id) else {
         return;
     };
@@ -58,32 +101,28 @@ pub(super) fn open_term_editor_by_id(tv: TermsViewCtx, id: u64) {
     tv.edit_rev.set(term.rev);
     tv.dirty.set(false);
     tv.begin_visit();
-    tv.view.set(View::TermEditor);
+    focus_field(TERM_NAME_FIELD_ID);
 }
 
-/// Leave the term editor, confirming first if there are unsaved changes
-/// (mirrors `leave_menu_editor`) — a full reload of the Categories cabinet.
-fn leave_term_editor(tv: TermsViewCtx) {
-    if term_editor_may_leave(tv) {
-        open_terms_view(tv);
+/// Stop editing a term and go back to adding one, confirming first if there
+/// are unsaved changes.
+fn cancel_term_edit(tv: TermsViewCtx) {
+    if tv.saving.get() || !term_editor_may_leave(tv) {
+        return;
     }
+    tv.notice.set(String::new());
+    start_new_term(tv);
+    focus_field(TERM_NAME_FIELD_ID);
 }
 
-/// The term editor's leave guard, shared by its back button and the nav: an
-/// unsaved term asks first. `true` (and the form no longer dirty) means leave.
+/// The term form's leave guard, shared by Cancel, picking another row and the
+/// nav: unsaved work asks first. `true` (and the form no longer dirty) means
+/// go ahead.
 pub(super) fn term_editor_may_leave(tv: TermsViewCtx) -> bool {
     if tv.dirty.get() {
         // SF14e: the noun names the taxonomy actually being edited (a Tag
         // form must not say "category").
-        let noun = singularize(&taxonomy_label(
-            &tv.terms.taxonomies.get(),
-            &tv.edit_taxonomy.get(),
-        ));
-        let noun = if noun.is_empty() {
-            "item".to_owned()
-        } else {
-            noun
-        };
+        let noun = form_noun(tv);
         if !confirm(&format!(
             "Leave without saving? Your changes to this {noun} will be lost."
         )) {
@@ -92,6 +131,23 @@ pub(super) fn term_editor_may_leave(tv: TermsViewCtx) -> bool {
     }
     tv.dirty.set(false);
     true
+}
+
+/// After a save or delete that the form is still showing: back to adding, the
+/// table reloaded, focus on the Name field for the next term, and the toast.
+async fn after_change(tv: TermsViewCtx) {
+    start_new_term(tv);
+    let visit = tv.visit.get();
+    let key = tv.active_taxonomy.get();
+    load_term_list(tv, key).await;
+    // Only if the form is still the fresh one: a row picked (or the screen
+    // left) while the list reloaded keeps its own focus.
+    if tv.on_visit(visit) {
+        focus_field(TERM_NAME_FIELD_ID);
+    }
+    tv.toast.set(true);
+    TimeoutFuture::new(1600).await;
+    tv.toast.set(false);
 }
 
 /// Save the create/edit form. SF11: CREATE derives the slug server-side when
@@ -151,31 +207,18 @@ fn save_term(tv: TermsViewCtx) {
         tv.saving.set(false);
         match result {
             Ok(_) => {
-                // `invalidate_vocab` blanks the SAME shared `taxonomies` cache
-                // the term screen and the nav read (Q2) — it exists so the
-                // post editor's checklist re-fetches on its NEXT open, but
-                // the screens showing now need it repopulated right away,
-                // not left empty until some unrelated code path happens to
-                // call `load_vocab`. `load_vocab` is the one function that
-                // refills both `taxonomies` and `hierarchical_terms`
-                // together (they share one fetch), so fire it immediately
-                // rather than duplicating its fetch.
-                invalidate_vocab(tv.terms);
-                load_vocab(tv.terms, tv.auth);
+                // The shared vocabulary (the nav's taxonomy entries, the
+                // post editor's checklist) changed: fetch it again WITHOUT
+                // blanking it first, so this screen keeps its taxonomy and
+                // form on screen while the fresh copy loads.
+                refresh_vocab(tv.terms, tv.auth);
                 if !tv.on_visit(visit) {
                     // The user left this form while it saved: stay where
                     // they went (refreshing the term list if that's it).
                     refresh_terms_if_showing(tv).await;
                     return;
                 }
-                tv.dirty.set(false);
-                tv.view.set(View::Terms);
-                let key = tv.active_taxonomy.get();
-                load_term_list(tv, key).await;
-                focus_field(TERMS_HEADING_ID);
-                tv.toast.set(true);
-                TimeoutFuture::new(1600).await;
-                tv.toast.set(false);
+                after_change(tv).await;
             }
             Err(api::ApiError::Unauthorized) => tv.auth.session_expired(),
             // A failure for a form the user has since left is dropped: its
@@ -193,8 +236,7 @@ fn save_term(tv: TermsViewCtx) {
                 // destination text) stays frozen at whatever `tv.list` was
                 // when the form opened, through any number of failed
                 // retries, silently inviting a re-pick of the same stale
-                // (now-invalid) option. Stays ON TermEditor — never the
-                // success path's `view.set(View::Terms)` navigation — a
+                // (now-invalid) option. The form keeps the user's edit — a
                 // background reload of the SAME taxonomy's list.
                 let key = tv.edit_taxonomy.get();
                 load_term_list(tv, key).await;
@@ -323,24 +365,14 @@ fn delete_term_clicked(tv: TermsViewCtx) {
                     m.remove(&id);
                 });
                 tv.terms.terms_gen.update(|g| *g += 1);
-                // See the identical comment in `save_term` — `invalidate_vocab`
-                // blanks the SAME `taxonomies` cache the term screen and the
-                // nav read, so refill it right away via `load_vocab`.
-                invalidate_vocab(tv.terms);
-                load_vocab(tv.terms, tv.auth);
+                // See the identical comment in `save_term`.
+                refresh_vocab(tv.terms, tv.auth);
                 if !tv.on_visit(visit) {
                     // Left while deleting (see `save_term`).
                     refresh_terms_if_showing(tv).await;
                     return;
                 }
-                tv.dirty.set(false);
-                tv.view.set(View::Terms);
-                let key = tv.active_taxonomy.get();
-                load_term_list(tv, key).await;
-                focus_field(TERMS_HEADING_ID);
-                tv.toast.set(true);
-                TimeoutFuture::new(1600).await;
-                tv.toast.set(false);
+                after_change(tv).await;
             }
             Err(api::ApiError::Unauthorized) => {
                 tv.saving.set(false);
@@ -366,58 +398,43 @@ async fn refresh_terms_if_showing(tv: TermsViewCtx) {
     }
 }
 
-/// The term editor view. `edit_id: None` = create (SF11: empty slug field,
-/// "auto from name" placeholder); `Some` = edit (slug pre-filled +
-/// controlled — an edit's empty slug means "keep the stored slug"
-/// server-side, so a cleared field blocks Save rather than silently lying
+/// The term form: a heading naming what it does, the fields, and its actions —
+/// the submit button, and while editing Cancel and Delete. `edit_id: None` =
+/// create (SF11: empty slug field, "auto from name" placeholder); `Some` = edit
+/// (slug pre-filled + controlled — an edit's empty slug means "keep the stored
+/// slug" server-side, so a cleared field blocks Save rather than silently lying
 /// about what it shows).
 #[component]
-pub(super) fn term_editor_view(terms_view: TermsViewCtx) -> NodeHandle {
+pub(super) fn term_form_panel(tv: TermsViewCtx) -> NodeHandle {
     rsx! {
-        div {
-            header { class: "masthead",
-                div { class: "ruler" }
-                div { class: "masthead__bar",
+        section { class: "termform", aria-labelledby: "term-form-heading",
+            h2 { id: "term-form-heading", class: "termform__title",
+                {move || form_heading(&form_noun(tv), tv.edit_id.get().is_some())}
+            }
+            {term_fields(__scope, tv)}
+            div { class: "termform__actions",
+                button {
+                    class: "btn btn--primary", style: "width:auto",
+                    disabled: {move || tv.saving.get()},
+                    onclick: move || save_term(tv),
+                    {move || submit_label(&form_noun(tv), tv.edit_id.get().is_some(), tv.saving.get())}
+                }
+                if tv.edit_id.get().is_some() {
                     button {
-                        class: "btn btn--quiet",
-                        onclick: move || leave_term_editor(terms_view),
-                        {move || format!(
-                            "\u{2190} {}",
-                            taxonomy_label(&terms_view.terms.taxonomies.get(), &terms_view.edit_taxonomy.get()),
-                        )}
+                        class: "btn btn--ghost", style: "width:auto",
+                        onclick: move || cancel_term_edit(tv),
+                        "Cancel"
                     }
-                    span { class: "masthead__sep", "\u{00B7}" }
-                    span { class: "masthead__here",
-                        {move || { let n = terms_view.edit_name.get(); if n.trim().is_empty() { "Untitled".to_owned() } else { n } }}
-                    }
-                    span { class: "masthead__spacer" }
+                    span { class: "termform__spacer" }
                     button {
-                        class: "btn btn--primary", style: "width:auto",
-                        onclick: move || save_term(terms_view),
-                        {move || if terms_view.saving.get() { "Saving\u{2026}" } else { "Save" }}
+                        class: "btn btn--danger", style: "width:auto",
+                        onclick: move || delete_term_clicked(tv),
+                        "Delete"
                     }
                 }
             }
-            div { class: "wrap",
-                if !terms_view.notice.get().is_empty() {
-                    div { class: "editor__error", role: "alert", {move || terms_view.notice.get()} }
-                }
-                {term_fields(__scope, terms_view)}
-                div { class: "savebar",
-                    if terms_view.edit_id.get().is_some() {
-                        button {
-                            class: "btn btn--danger",
-                            onclick: move || delete_term_clicked(terms_view),
-                            {move || format!(
-                                "Delete {}",
-                                singularize(&taxonomy_label(&terms_view.terms.taxonomies.get(), &terms_view.edit_taxonomy.get())),
-                            )}
-                        }
-                    }
-                    if terms_view.dirty.get() {
-                        span { class: "dirtydot", "\u{25CF} unsaved changes" }
-                    }
-                }
+            if tv.dirty.get() {
+                p { class: "dirtydot termform__dirty", "\u{25CF} Unsaved changes" }
             }
         }
     }
@@ -425,7 +442,17 @@ pub(super) fn term_editor_view(terms_view: TermsViewCtx) -> NodeHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::{api, resolve_delete_term_identity};
+    use super::{api, form_heading, resolve_delete_term_identity, submit_label};
+
+    #[test]
+    fn the_form_says_what_it_does_to_which_kind_of_term() {
+        assert_eq!(form_heading("category", false), "Add a new category");
+        assert_eq!(form_heading("tag", true), "Edit tag");
+        assert_eq!(submit_label("tag", false, false), "Add tag");
+        assert_eq!(submit_label("tag", true, false), "Save changes");
+        assert_eq!(submit_label("tag", true, true), "Saving\u{2026}");
+        assert_eq!(submit_label("tag", false, true), "Saving\u{2026}");
+    }
 
     fn term(id: u64, name: &str, parent: Option<u64>) -> api::TermDto {
         api::TermDto {

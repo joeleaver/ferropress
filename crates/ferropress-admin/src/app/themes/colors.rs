@@ -1,18 +1,17 @@
 //! The code editor's colours in the theme screens, light and dark, from the
 //! mockups' tokens (`docs/design/mockups/theme-editing/theme-editing.css`,
 //! `--code-*` and `--syn-*`; the find widget's from `find-replace.html`),
-//! and the signal that follows the system's colour scheme so the editor
+//! and the signal that follows the admin's colour scheme so the editor
 //! switches with the page.
 //!
-//! The page's own colours follow `prefers-color-scheme` in CSS; rinch-ce's token
-//! colours are a Rust [`EditorTheme`], so the same media query drives a signal
-//! the editor reads.
+//! The page's own colours are CSS tokens keyed on the scheme; rinch-ce's token
+//! colours are a Rust [`EditorTheme`], so the scheme's `dark` memo drives a
+//! signal the editor reads.
 
+use super::super::scheme::SchemeCtx;
 use rinch::prelude::*;
 use rinch_code_editor::{Chrome, EditorTheme, Rgba};
 use rinch_code_editor_model::{Style, Theme};
-use wasm_bindgen::JsCast;
-use wasm_bindgen::closure::Closure;
 
 /// The colours for one scheme, as `#rrggbb` (`#rrggbbaa` for the translucent
 /// match highlights, drawn over the selection).
@@ -182,26 +181,12 @@ pub(crate) fn theme_for(dark: bool) -> EditorTheme {
     editor_theme(if dark { &DARK } else { &LIGHT })
 }
 
-const DARK_QUERY: &str = "(prefers-color-scheme: dark)";
-
-/// A signal holding the editor theme for the system's colour scheme now, kept
-/// following it: the `change` listener writes the signal, and the editor
-/// repaints with no remount. The listener lives as long as the page (one per
-/// screen bundle, made once at sign-in).
-pub(crate) fn follow_system_scheme() -> Signal<EditorTheme> {
-    let query = web_sys::window().and_then(|w| w.match_media(DARK_QUERY).ok().flatten());
-    let dark = query.as_ref().is_some_and(|q| q.matches());
-    let theme = Signal::new(theme_for(dark));
-    if let Some(query) = query {
-        let on_change = Closure::<dyn FnMut(web_sys::MediaQueryListEvent)>::new(
-            move |event: web_sys::MediaQueryListEvent| theme.set(theme_for(event.matches())),
-        );
-        // A listener that cannot be added leaves the editor on the scheme it
-        // started with; the page's CSS still follows.
-        let _ =
-            query.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
-        on_change.forget();
-    }
+/// A signal holding the editor theme for the admin's colour scheme now, kept
+/// following it (the viewer's light/dark toggle, or the system's setting): the
+/// editor repaints with no remount. Made once per screen bundle, at sign-in.
+pub(crate) fn follow_scheme(scheme: SchemeCtx) -> Signal<EditorTheme> {
+    let theme = Signal::new(theme_for(scheme.dark.get()));
+    scheme.follow(move |dark| theme.set(theme_for(dark)));
     theme
 }
 

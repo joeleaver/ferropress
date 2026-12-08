@@ -269,12 +269,6 @@ async fn schedule_unpublish_and_delete_move_the_status() {
 
     let trashed = ok(&state, &token, "delete_post", json!({ "id": id })).await;
     assert_eq!(trashed["status"], "trashed");
-    let restored = ok(
-        &state,
-        &token,
-        "update_post",
-        json!({ "id": id, "status": "draft" }),
-    )
-    .await;
+    let restored = ok(&state, &token, "restore_post", json!({ "id": id })).await;
     assert_eq!(restored["status"], "draft");
 }

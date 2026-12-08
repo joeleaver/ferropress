@@ -39,6 +39,7 @@ mod timeline;
 
 use rinch::prelude::*;
 
+use super::scheme::SchemeCtx;
 use super::settings::SettingsScreen;
 use super::{AuthCtx, View};
 use crate::api::UserDto;
@@ -62,6 +63,11 @@ pub(super) struct ThemesScreen {
     modified: ModifiedState,
     conflicts: ConflictsState,
     export: ExportState,
+    /// The screen on display, which [`themes_view`] builds. It trails
+    /// `ctx.route`: [`ThemesScreen::show`] takes the outgoing screen down
+    /// before it opens the next one, and puts the next one up only once its
+    /// state is open (see there).
+    shown: Signal<Option<ThemeRoute>>,
     /// Where the section starts on the page, so it can fill the window below.
     top: Signal<f64>,
 }
@@ -72,15 +78,17 @@ impl ThemesScreen {
         me_user: Signal<Option<UserDto>>,
         auth: AuthCtx,
         settings: SettingsScreen,
+        scheme: SchemeCtx,
     ) -> Self {
         let ctx = Ctx {
             route: Signal::new(ThemeRoute::List),
             generation: Signal::new(0),
             summary: Signal::new(None),
+            deleted: Signal::new(None),
             summary_asked: Signal::new(0),
             summary_kept: Signal::new(0),
             unsaved: Signal::new(false),
-            scheme: colors::follow_system_scheme(),
+            scheme: colors::follow_scheme(scheme),
             view,
             me_user,
             auth,
@@ -95,17 +103,37 @@ impl ThemesScreen {
             modified: ModifiedState::new(ctx),
             conflicts: ConflictsState::new(ctx, editor),
             export: ExportState::new(ctx),
+            shown: Signal::new(None),
             top: fit::follow_top(fit::SECTION),
         }
     }
 
     /// Show `route`: the address follows, and the screen reads its data fresh.
     /// Someone who isn't an Administrator sees "not allowed" there instead.
+    ///
+    /// A move to another screen first takes the one on display down, so every
+    /// editor on it gives its document back, and builds the next one only
+    /// after its state is open. The screens share long-lived state (the
+    /// editor's documents, the history viewer's), and rinch disposes a keyed
+    /// row only after it has built its replacement: swapped in one step, the
+    /// incoming screen would be built from the outgoing one's state and mount
+    /// a `CodeEditor` with a document the outgoing editor still shows, which
+    /// rinch-code-editor refuses with a panic (a fork from the history viewer,
+    /// say: one theme's history to another's).
     pub(super) fn show(self, route: ThemeRoute) {
         let ctx = self.ctx;
+        let replaces = self.shown.with(|shown| route.replaces(shown.as_ref()));
+        if replaces {
+            self.shown.set(None);
+            // Inside a batch (a click handler, a polled future) the two writes to
+            // `shown` would merge into one reconcile, which builds before it disposes:
+            // run the take-down now, so the order holds wherever `show` is called from.
+            rinch_core::flush_pending_effects();
+        }
         ctx.generation.update(|g| *g += 1);
         if route.theme() != ctx.route.with(|r| r.theme().map(str::to_owned)).as_deref() {
             ctx.summary.set(None);
+            ctx.deleted.set(None);
         }
         ctx.route.set(route.clone());
         shared::set_hash(&route.to_hash());
@@ -113,16 +141,18 @@ impl ThemesScreen {
             ctx.view.set(View::Themes);
         }
         fit::measure_soon(fit::SECTION, self.top);
-        if !ctx.allowed() {
-            return;
+        if ctx.allowed() {
+            match route.clone() {
+                ThemeRoute::List => self.list.open(),
+                ThemeRoute::Edit(id) => self.editor.open(id),
+                ThemeRoute::History(id) => self.history.open(id),
+                ThemeRoute::Modified(id) => self.modified.open(id),
+                ThemeRoute::Conflicts(id) => self.conflicts.open(id),
+                ThemeRoute::Export(id) => self.export.open(id),
+            }
         }
-        match route {
-            ThemeRoute::List => self.list.open(),
-            ThemeRoute::Edit(id) => self.editor.open(id),
-            ThemeRoute::History(id) => self.history.open(id),
-            ThemeRoute::Modified(id) => self.modified.open(id),
-            ThemeRoute::Conflicts(id) => self.conflicts.open(id),
-            ThemeRoute::Export(id) => self.export.open(id),
+        if self.shown.with(|shown| shown.as_ref() != Some(&route)) {
+            self.shown.set(Some(route));
         }
     }
 
@@ -174,7 +204,7 @@ impl ThemesScreen {
 #[component]
 pub(super) fn themes_view(screen: ThemesScreen) -> NodeHandle {
     let ctx = screen.ctx;
-    let routes = Memo::new(move || vec![ctx.route.get()]);
+    let routes = Memo::new(move || screen.shown.get().into_iter().collect::<Vec<_>>());
     rsx! {
         // A press that misses the code editor takes the keyboard from it, so a
         // field clicked into gets what is typed (rinch-ce's documented remedy:

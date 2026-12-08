@@ -17,17 +17,18 @@ use rinch::prelude::*;
 use serde_json::Map;
 use wasm_bindgen_futures::spawn_local;
 
-use ferropress_form_view::{FieldAside, OnFormChange, OnPickMedia, SchemaForm};
+use ferropress_form_view::OnPickMedia;
 use ferropress_render_form::{FormSchema, SettingRefs};
 
-use super::session::is_admin;
-use super::themes::ThemeRoute;
 use super::{AuthCtx, Load, View, api, focus_field};
 use bound::{BoundForm, Endpoint, SaveRequest, can_reset, can_save, save_request};
+
+pub(super) use view::settings_view;
 
 mod bound;
 mod theme_line;
 mod theme_model;
+mod view;
 
 /// What the shared settings form is editing: the first-party site settings, or a
 /// specific plugin's config. The `Settings` view + its load/save switch on this, so
@@ -57,7 +58,8 @@ pub(super) struct SettingsScreen {
     load: Signal<Load>,
     schema: Signal<Option<FormSchema>>,
     /// The form on screen, with the endpoint it belongs to. `None` from the moment
-    /// another target is opened until its form arrives.
+    /// another target is opened until its form arrives. Set only through
+    /// [`bind`](SettingsScreen::bind).
     form: Signal<Option<BoundForm>>,
     saving: Signal<bool>,
     /// What the screen is showing (site, a plugin or the theme): its chrome and the
@@ -95,6 +97,12 @@ impl SettingsScreen {
         let _edits_so_far = self.edited.get();
         self.form
             .with(|f| can_save(self.load.get(), &self.target.get(), f.as_ref()))
+    }
+
+    /// Put `form` on screen (or none). [`can_save`](Self::can_save) reads it, so
+    /// whether it holds unsaved edits shows at once.
+    fn bind(self, form: Option<BoundForm>) {
+        self.form.set(form);
     }
 
     pub(super) fn new(
@@ -164,7 +172,6 @@ impl SettingsScreen {
         let SettingsScreen {
             load,
             schema,
-            form,
             refs,
             auth,
             target: current,
@@ -176,7 +183,7 @@ impl SettingsScreen {
         opened.update(|n| *n += 1);
         let this_load = opened.get();
         load.set(Load::Loading);
-        form.set(None);
+        self.bind(None);
         announce.set(String::new());
         spawn_local(async move {
             let endpoint = Endpoint::of(&target);
@@ -203,7 +210,7 @@ impl SettingsScreen {
                     // its picker options in place (the mount reads all three).
                     refs.set(dto.refs);
                     schema.set(Some(dto.schema));
-                    form.set(Some(BoundForm::new(endpoint, dto.values)));
+                    self.bind(Some(BoundForm::new(endpoint, dto.values)));
                     load.set(Load::Ready);
                 }
                 Err(api::ApiError::Unauthorized) => auth.session_expired(),
@@ -281,7 +288,7 @@ impl SettingsScreen {
                     // set refs before values so the re-mount has them. The answer is
                     // bound to the endpoint it was saved to, as the form it replaces was.
                     refs.set(dto.refs);
-                    form.set(Some(BoundForm::new(endpoint, dto.values)));
+                    self.bind(Some(BoundForm::new(endpoint, dto.values)));
                     toast.set(true);
                     TimeoutFuture::new(1600).await;
                     toast.set(false);
@@ -345,7 +352,7 @@ impl SettingsScreen {
                     );
                     saved.set(dto.saved);
                     refs.set(dto.settings.refs);
-                    form.set(Some(BoundForm::with_edits(
+                    self.bind(Some(BoundForm::with_edits(
                         Endpoint::Theme,
                         dto.settings.values,
                         merged,
@@ -362,150 +369,5 @@ impl SettingsScreen {
                 }
             }
         });
-    }
-}
-
-/// Open the theme editor's list, by its address.
-fn open_theme_editor() {
-    if let Some(window) = web_sys::window() {
-        let _ = window.location().set_hash(&ThemeRoute::List.to_hash());
-    }
-}
-
-/// The Settings view: masthead (back to Plugins for a plugin's form, Save),
-/// heading, and the schema-driven form once loaded.
-#[component]
-pub(super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
-    let SettingsScreen {
-        load: settings_load,
-        schema: settings_schema,
-        form: settings_form,
-        saving: settings_saving,
-        target: settings_target,
-        refs: settings_refs,
-        on_pick_media,
-        notice,
-        view,
-        announce,
-        auth,
-        ..
-    } = screen;
-    rsx! {
-        div {
-            header { class: "masthead",
-                div { class: "ruler" }
-                div { class: "masthead__bar",
-                    // A plugin's form is nested under Plugins: back to it.
-                    // Site settings is a top-level screen (the nav).
-                    if matches!(settings_target.get(), SettingsTarget::Plugin { .. }) {
-                        button {
-                            class: "btn btn--quiet",
-                            onclick: move || {
-                                notice.set(String::new());
-                                view.set(View::Plugins);
-                            },
-                            "\u{2190} Plugins"
-                        }
-                        span { class: "masthead__sep", "\u{00B7}" }
-                    }
-                    span { class: "masthead__here",
-                        {move || heading(&settings_target.get())}
-                    }
-                    span { class: "masthead__spacer" }
-                    // Appearance leads on to the theme editor, for Administrators
-                    // (the server's `ManageThemes`). Its address routes it
-                    // (`nav_bar::install_hash_routing`).
-                    if matches!(settings_target.get(), SettingsTarget::Theme { .. }) && is_admin(&auth.me_user.get()) {
-                        button {
-                            class: "btn btn--quiet",
-                            r#type: "button",
-                            onclick: open_theme_editor,
-                            "Theme editor"
-                        }
-                    }
-                    // Disabled until the target's own form has loaded (issue #92); `save`
-                    // checks the same itself, so a click that races the flag does nothing.
-                    button {
-                        class: "btn btn--primary",
-                        style: "width:auto",
-                        disabled: {move || settings_saving.get() || !screen.can_save()},
-                        onclick: move || screen.save(),
-                        {move || if settings_saving.get() { "Saving\u{2026}" } else { "Save changes" }}
-                    }
-                }
-            }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title",
-                        {move || heading(&settings_target.get())}
-                    }
-                    span { class: "galley__count",
-                        {move || match settings_target.get() {
-                            SettingsTarget::Site => "site configuration".to_owned(),
-                            SettingsTarget::Plugin { .. } => "plugin configuration".to_owned(),
-                            SettingsTarget::Theme { label } if label.is_empty() => {
-                                "theme options".to_owned()
-                            }
-                            SettingsTarget::Theme { label } => format!("options of {label}"),
-                        }}
-                    }
-                }
-                if !notice.get().is_empty() {
-                    div { class: "galley__state err", role: "alert", {move || notice.get()} }
-                }
-                if matches!(settings_load.get(), Load::Loading) {
-                    div { class: "galley__state", "Opening the forms drawer\u{2026}" }
-                }
-                if matches!(settings_load.get(), Load::Error) {
-                    div { class: "galley__state err", "Settings are unavailable right now." }
-                }
-                // Mount the schema-driven form once loaded. A bare reactive
-                // `match` (Rule 14) so it builds when the async GET resolves; the
-                // same `FormValues` handle is read back by Save.
-                match (
-                    settings_load.get(),
-                    settings_schema.get(),
-                    settings_form.get().map(|f| f.values),
-                ) {
-                    // A theme that declares no options: say so, and where themes are switched.
-                    (Load::Ready, Some(schema), Some(_)) if schema.sections.is_empty() => div {
-                        class: "galley__state",
-                        "This theme has no options of its own. Switch themes under Settings."
-                    },
-                    (Load::Ready, Some(schema), Some(values)) => SchemaForm {
-                        schema: schema,
-                        values: values,
-                        refs: settings_refs.get(),
-                        media_picker: on_pick_media.get(),
-                        // Every field write tells the screen to look again at
-                        // whether there is anything to save (Save stays off until
-                        // there is).
-                        notify: OnFormChange::new(move || screen.edited.update(|n| *n += 1)),
-                        // The theme's options get their saved-or-default line and Reset;
-                        // the site and plugin forms get nothing under their fields.
-                        aside: if matches!(settings_target.get(), SettingsTarget::Theme { .. }) {
-                            theme_line::theme_aside(screen)
-                        } else {
-                            FieldAside::default()
-                        },
-                    },
-                    _ => span {},
-                }
-                // What a reset just did, for assistive tech (the line it changed is
-                // visible already).
-                div { class: "sr-only", role: "status", aria-live: "polite",
-                    {move || announce.get()}
-                }
-            }
-        }
-    }
-}
-
-/// The screen's title for `target`.
-fn heading(target: &SettingsTarget) -> String {
-    match target {
-        SettingsTarget::Site => "Settings".to_owned(),
-        SettingsTarget::Plugin { name, .. } => name.clone(),
-        SettingsTarget::Theme { .. } => "Appearance".to_owned(),
     }
 }

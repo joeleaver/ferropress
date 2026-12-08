@@ -143,15 +143,8 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
                 ThemeRoute::History(id.clone()),
                 ThemeRoute::Modified(id),
             ])}
-            main { class: "wrap",
-                div { class: "galley__head",
-                    div {
-                        h1 { class: "galley__title",
-                            {move || if ctx.store_owned() { "Export to git" } else { "Export changes to git" }}
-                        }
-                        p { class: "galley__sub", {move || export_sub(state)} }
-                    }
-                }
+            div { class: "wrap",
+                p { class: "te-lede", {move || export_sub(state)} }
                 match load.get() {
                     Load::Loading => div {
                         {skeleton_rows(__scope, "fitem", "Reading the changes")}

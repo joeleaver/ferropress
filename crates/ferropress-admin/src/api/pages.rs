@@ -41,6 +41,23 @@ pub struct PageSummary {
     pub depth: u32,
     #[serde(default)]
     pub featured_media: Option<FeaturedMedia>,
+    /// The author's name (display name, else username); `None` for an entry
+    /// with no author (CLI-seeded or legacy).
+    #[serde(default)]
+    pub author: Option<String>,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`): when it went out, or when a scheduled one will.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// When it was moved to the trash (epoch millis); `None` unless it is there.
+    #[serde(default)]
+    pub trashed_at: Option<i64>,
+    /// It is the homepage the site shows now (trashing it brings back the latest posts).
+    #[serde(default)]
+    pub is_front_page: bool,
+    /// How many of its child pages are published (they stay live if it is trashed).
+    #[serde(default)]
+    pub live_children: u32,
 }
 
 /// `GET /admin/api/pages/{id}` — a page with its body + hierarchy meta, for the editor.
@@ -55,6 +72,15 @@ pub struct PageDetail {
     pub status: String,
     #[serde(default)]
     pub block_tree: serde_json::Value,
+    /// The hand-written summary listings and feeds show (empty: none).
+    #[serde(default)]
+    pub excerpt: String,
+    /// The root-relative public path (`/parent/child`).
+    #[serde(default)]
+    pub permalink: String,
+    /// When it was last saved (epoch millis).
+    #[serde(default)]
+    pub updated_at: Option<i64>,
     #[serde(default)]
     pub menu_order: i32,
     #[serde(default)]
@@ -71,6 +97,12 @@ pub struct PageDetail {
     /// The site time zone `publish_date` is in.
     #[serde(default)]
     pub timezone: String,
+    /// It is the homepage the site shows now (trashing it brings back the latest posts).
+    #[serde(default)]
+    pub is_front_page: bool,
+    /// How many of its child pages are published (they stay live if it is trashed).
+    #[serde(default)]
+    pub live_children: u32,
 }
 
 /// `PUT /admin/api/pages/{id}` body. Same hierarchy fields as [`CreatePageRequest`];
@@ -93,6 +125,9 @@ pub struct SavePageRequest {
     /// the author didn't touch the date, so the stored one is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publish_date: super::DateSend,
+    /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 
 /// `POST /admin/api/pages` body — create a new page.
@@ -110,6 +145,9 @@ pub struct CreatePageRequest {
     /// the author didn't touch the date, so the stored one is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publish_date: super::DateSend,
+    /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 
 /// One theme page-template option from `GET /admin/api/templates`, for the editor's
@@ -204,4 +242,11 @@ pub struct PageSaved {
     /// The site time zone `publish_date` is in.
     #[serde(default)]
     pub timezone: String,
+    /// The root-relative public path it is (or will be) served at.
+    #[serde(default)]
+    pub permalink: String,
+    /// When the server stored this save (epoch millis): what the editor's
+    /// "Saved …" reads. A create answers it as `created_at`.
+    #[serde(default, alias = "created_at")]
+    pub updated_at: Option<i64>,
 }

@@ -95,21 +95,23 @@ impl UsersScreen {
         me.is_some() && self.editing.with(|e| e.as_ref().map(|e| e.id)) == me
     }
 
+    /// Whether the edited account's fields differ from what the server has: Save
+    /// is offered only then (a new password is set with its own button).
+    pub(super) fn has_changes(self) -> bool {
+        self.editing
+            .with(|e| {
+                e.as_ref()
+                    .map(|e| !users_model::changes(e, &self.form.get()).is_empty())
+            })
+            .unwrap_or(false)
+    }
+
     /// Whether leaving now would drop typed edits.
     pub(super) fn is_dirty(self) -> bool {
         match self.pane.get() {
             Pane::List => false,
             Pane::New => users_model::new_form_touched(&self.form.get(), &self.password.get()),
-            Pane::Edit => {
-                let edits = self
-                    .editing
-                    .with(|e| {
-                        e.as_ref()
-                            .map(|e| !users_model::changes(e, &self.form.get()).is_empty())
-                    })
-                    .unwrap_or(false);
-                edits || !self.password.get().is_empty()
-            }
+            Pane::Edit => self.has_changes() || !self.password.get().is_empty(),
         }
     }
 

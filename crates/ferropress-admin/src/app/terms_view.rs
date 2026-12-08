@@ -1,12 +1,12 @@
-//! [`TermsViewCtx`]: the state of taxonomy management, the term list
-//! (`terms_list`) and the term editor (`term_editor`).
+//! [`TermsViewCtx`]: the state of taxonomy management, the term table
+//! (`terms_table`) and the term form beside it (`term_editor`).
 
 use rinch::prelude::*;
 
 use super::{AuthCtx, Load, TermsCtx, View, api};
 
-/// `View::Terms` (the taxonomy management list + switcher) and `View::TermEditor`
-/// (the create/edit form) — a separate bundle from `TermsCtx` (which is the post
+/// `View::Terms` (the taxonomy management table, and the create/edit form beside
+/// it) — a separate bundle from `TermsCtx` (which is the post
 /// editor's OWN vocabulary + assignment state): this is the taxonomy MANAGEMENT
 /// surface, with its own list (fetched WITH counts — `TermsCtx::hierarchical_terms`
 /// is deliberately the `?counts=0` cheap mode the post editor's checklist needs, a
@@ -16,7 +16,7 @@ use super::{AuthCtx, Load, TermsCtx, View, api};
 /// (`invalidate_vocab`) — this view never touches `terms`'s OWN assignment fields.
 #[derive(Clone, Copy)]
 pub(super) struct TermsViewCtx {
-    // View::Terms — the switcher + list.
+    // The term table.
     /// The active taxonomy's KEY (which tab is showing). Never a raw index: the
     /// server-sorted taxonomy list is the source of truth, and a key survives a
     /// vocabulary reload that a positional index wouldn't.
@@ -31,9 +31,9 @@ pub(super) struct TermsViewCtx {
     /// `tv.list` under the WRONG heading.
     pub(super) term_list_gen: Signal<u64>,
 
-    // View::TermEditor — the create/edit form. `edit_id: None` = create.
+    // The create/edit form. `edit_id: None` = create.
     pub(super) edit_id: Signal<Option<u64>>,
-    /// The taxonomy this term belongs to (fixed for the life of one editor visit —
+    /// The taxonomy this term belongs to (fixed for the life of one form visit —
     /// a term never moves taxonomies). Also determines the Parent field's presence
     /// (flat taxonomies have none).
     pub(super) edit_taxonomy: Signal<String>,
@@ -53,9 +53,10 @@ pub(super) struct TermsViewCtx {
     pub(super) saving: Signal<bool>,
     /// SF16: sibling to the menu editor's own `dirty`/beforeunload guard.
     pub(super) dirty: Signal<bool>,
-    /// One term-editor visit (both openers bump it). A save or delete that
-    /// resolves touches the form, or navigates, only if that same visit is
-    /// still showing ([`TermsViewCtx::on_visit`]) — see `MenuCtx::visit`.
+    /// One form visit: adding a term, or editing one (`start_new_term` and
+    /// `edit_term` bump it). A save or delete that resolves touches the form
+    /// only if that same visit is still showing ([`TermsViewCtx::on_visit`]) —
+    /// see `MenuCtx::visit`.
     pub(super) visit: Signal<u64>,
 
     pub(super) terms: TermsCtx,
@@ -97,14 +98,14 @@ impl TermsViewCtx {
         }
     }
 
-    /// Start a new term-editor visit; returns its generation.
+    /// Start a new form visit; returns its generation.
     pub(super) fn begin_visit(self) -> u64 {
         self.visit.update(|g| *g += 1);
         self.visit.get()
     }
 
-    /// Whether term-editor visit `visit` is still the one showing.
+    /// Whether form visit `visit` is still the one showing.
     pub(super) fn on_visit(self, visit: u64) -> bool {
-        self.view.get() == View::TermEditor && self.visit.get() == visit
+        self.view.get() == View::Terms && self.visit.get() == visit
     }
 }

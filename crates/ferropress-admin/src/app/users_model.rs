@@ -77,6 +77,15 @@ pub(super) fn heir_options(users: &[UserRow], deleting: u64) -> Vec<SelectOption
         .collect()
 }
 
+/// The name an account goes by: its display name, or its username without one.
+pub(super) fn person_name(user: &UserRow) -> String {
+    if user.display_name.trim().is_empty() {
+        user.username.clone()
+    } else {
+        user.display_name.clone()
+    }
+}
+
 /// "Display Name (username)", or just the username when they match.
 pub(super) fn person_label(user: &UserRow) -> String {
     if user.display_name.is_empty() || user.display_name == user.username {
@@ -86,15 +95,18 @@ pub(super) fn person_label(user: &UserRow) -> String {
     }
 }
 
-/// The row's second line: username and email, and a warning when the account
-/// has no password yet (it can't sign in).
-pub(super) fn account_line(user: &UserRow) -> String {
-    let line = format!("{} \u{00B7} {}", user.username, user.email);
-    if user.password_set {
-        line
+/// The list's Content cell: what they author, or "None".
+pub(super) fn content_cell(user: &UserRow) -> String {
+    if user.posts == 0 && user.pages == 0 {
+        "None".to_owned()
     } else {
-        format!("{line} \u{00B7} no password yet")
+        content_summary(user)
     }
+}
+
+/// The line under an account's name in its editor: username and role.
+pub(super) fn account_lede(user: &UserRow) -> String {
+    format!("{} \u{00B7} {}", user.username, api::role_label(&user.role))
 }
 
 /// "2 posts and 1 page" — what deleting `user` would hand on.
@@ -217,16 +229,23 @@ mod tests {
     }
 
     #[test]
-    fn the_account_line_warns_when_there_is_no_password() {
+    fn an_account_without_a_display_name_goes_by_its_username() {
+        assert_eq!(person_name(&row(1, "ann", "Ann Lee", "editor")), "Ann Lee");
+        assert_eq!(person_name(&row(1, "ann", " ", "editor")), "ann");
+    }
+
+    #[test]
+    fn the_content_cell_says_none_for_an_author_of_nothing() {
         let mut u = row(1, "ann", "Ann", "editor");
-        u.email = "ann@example.test".to_owned();
-        u.password_set = true;
-        assert_eq!(account_line(&u), "ann \u{00B7} ann@example.test");
-        u.password_set = false;
-        assert_eq!(
-            account_line(&u),
-            "ann \u{00B7} ann@example.test \u{00B7} no password yet"
-        );
+        assert_eq!(content_cell(&u), "None");
+        u.pages = 1;
+        assert_eq!(content_cell(&u), "1 page");
+    }
+
+    #[test]
+    fn the_editor_lede_names_the_username_and_role() {
+        let u = row(1, "ann", "Ann", "editor");
+        assert_eq!(account_lede(&u), "ann \u{00B7} Editor");
     }
 
     #[test]

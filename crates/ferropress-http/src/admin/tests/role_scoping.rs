@@ -342,3 +342,64 @@ async fn editor_edits_others_post_without_reassigning_the_author() {
         "editing an attributed post must not reassign its author"
     );
 }
+
+#[tokio::test]
+async fn list_rows_name_each_entrys_author() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let jane = seed_user(&store, "jane", "hunter2hunter2", "contributor").await;
+    seed_user(&store, "ed", "hunter2hunter2", "editor").await;
+    let hers = seed_post(&store, "hers", Status::Draft).await;
+    set_author(&store, hers, jane).await;
+    let orphan = seed_post(&store, "orphan", Status::Draft).await;
+
+    let (_, cookie, _) = do_login(&state, "ed", "hunter2hunter2").await;
+    let cookie = session_pair(&cookie.unwrap());
+    let (status, list) = do_list(&state, &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    let row = |id: ObjectId| {
+        list.as_array()
+            .expect("list is an array")
+            .iter()
+            .find(|p| p["id"].as_u64() == Some(id.0))
+            .cloned()
+            .unwrap_or_else(|| panic!("post {} listed: {list}", id.0))
+    };
+    // An editor sees another author's entry, with that author's display name.
+    assert_eq!(row(hers)["author"], "User jane");
+    assert!(row(orphan)["author"].is_null(), "no author, no name");
+}
+
+#[tokio::test]
+async fn list_rows_carry_the_publish_date() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let tree = one_paragraph("x");
+    // Posts and pages share one address space, so each gets its own slug.
+    for (list, slug) in [
+        ("/admin/api/posts", "out-now"),
+        ("/admin/api/pages", "out-today"),
+    ] {
+        let (status, made) = do_json(
+            &state,
+            "POST",
+            list,
+            &cookie,
+            Some(serde_json::json!({"title": "Out now", "slug": slug, "status": "published", "block_tree": tree})),
+        )
+        .await;
+        assert!(status.is_success(), "{list}: {status} {made}");
+        let (status, rows) = do_json(&state, "GET", list, &cookie, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let row = rows
+            .as_array()
+            .expect("list is an array")
+            .iter()
+            .find(|r| r["title"] == "Out now")
+            .unwrap_or_else(|| panic!("{list} lists it: {rows}"))
+            .clone();
+        assert!(row["publish_date"].is_string(), "{list}: {row}");
+        assert_eq!(row["author"], "User jane", "{list}: {row}");
+    }
+}

@@ -90,6 +90,15 @@ async fn a_fork_is_deleted_and_restored_whole() {
         .call("GET", "/admin/api/themes/press/revisions/1", None)
         .await;
     assert_eq!(status, StatusCode::OK);
+    let (status, timeline) = site
+        .call("GET", "/admin/api/themes/press/revisions", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{timeline}");
+    assert_eq!(
+        timeline["theme"]["deleted_at"], gone[0]["deleted_at"],
+        "the timeline says when it was deleted: {timeline}"
+    );
+    assert_eq!(timeline["revisions"][0]["number"], 1, "{timeline}");
     assert!(listed(&site).await.contains(&"press-2".to_owned()));
     let (_, lineage) = site
         .call("GET", "/admin/api/themes/press-2/lineage", None)
@@ -113,6 +122,10 @@ async fn a_fork_is_deleted_and_restored_whole() {
     );
     assert!(listed(&site).await.contains(&"press".to_owned()));
     assert!(deleted(&site).await.as_array().unwrap().is_empty());
+    let (_, timeline) = site
+        .call("GET", "/admin/api/themes/press/revisions", None)
+        .await;
+    assert_eq!(timeline["theme"]["deleted_at"], Json::Null, "{timeline}");
 }
 
 #[tokio::test]
@@ -255,4 +268,113 @@ async fn a_settings_save_refuses_a_deleted_theme_this_instance_still_offers() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["values"]["site.title"], "Renamed");
+}
+
+/// `press`'s `base.html` as of `from` (`live`, `draft`, …).
+async fn press_base(site: &Site, from: &str) -> String {
+    let (status, base) = site
+        .call(
+            "GET",
+            &format!("/admin/api/themes/press/files/base.html?from={from}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{base}");
+    base["content"].as_str().unwrap().to_owned()
+}
+
+/// Write `press`'s `base.html` into its draft at `version`; answers the new version.
+async fn write_press(site: &Site, version: u64, content: &str) -> u64 {
+    let (status, body) = site
+        .call(
+            "PUT",
+            "/admin/api/themes/press/draft",
+            Some(json!({"draft_version": version,
+                        "files": [{"path": "base.html", "content": content}]})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["draft_version"].as_u64().unwrap()
+}
+
+/// A deleted theme takes no write until it is restored: a draft save, a publish, a revert
+/// and a fork of it are each refused as not found, naming the delete, and none of them
+/// changes its history, its draft or the theme list.
+#[tokio::test]
+async fn every_write_to_a_deleted_theme_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    fork(&site, DEFAULT_THEME, "press").await;
+    // r2, so there is a revision to revert to; then an open draft to save and publish.
+    let live = press_base(&site, "live").await;
+    let version = write_press(&site, 0, &format!("{live}<!-- r2 -->\n")).await;
+    let (status, body) = site
+        .call(
+            "POST",
+            "/admin/api/themes/press/publish",
+            Some(json!({"draft_version": version, "message": "r2"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let drafted = format!("{live}<!-- the draft -->\n");
+    let version = write_press(&site, 0, &drafted).await;
+    let (status, body) = site.call("DELETE", "/admin/api/themes/press", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let writes = [
+        (
+            "PUT",
+            "/admin/api/themes/press/draft",
+            json!({"draft_version": version,
+                   "files": [{"path": "base.html", "content": "<!-- a save -->"}]}),
+        ),
+        (
+            "POST",
+            "/admin/api/themes/press/publish",
+            json!({"draft_version": version, "message": "r3"}),
+        ),
+        (
+            "POST",
+            "/admin/api/themes/press/revert",
+            json!({"to": 1, "message": "back"}),
+        ),
+        (
+            "POST",
+            "/admin/api/themes/press/fork",
+            json!({"new_id": "press-2", "name": "press-2 copy"}),
+        ),
+    ];
+    for (method, uri, body) in writes {
+        let (status, answer) = site.call(method, uri, Some(body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {uri}: {answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("press is deleted")),
+            "{method} {uri} names the delete: {answer}"
+        );
+    }
+
+    // Nothing changed: r2 is still live and the head, the draft is as it was, no fork.
+    let (status, timeline) = site
+        .call("GET", "/admin/api/themes/press/revisions", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{timeline}");
+    assert_eq!(timeline["revisions"][0]["number"], 2, "{timeline}");
+    let gone = deleted(&site).await;
+    assert_eq!(
+        (gone[0]["live_revision"].as_u64(), gone[0]["head"].as_u64()),
+        (Some(2), Some(2)),
+        "{gone}"
+    );
+    assert_eq!(
+        press_base(&site, "draft").await,
+        drafted,
+        "the draft is kept"
+    );
+    assert!(!listed(&site).await.contains(&"press-2".to_owned()));
+    let (status, body) = site
+        .call("GET", "/admin/api/themes/press-2/revisions", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "no fork was made: {body}");
 }

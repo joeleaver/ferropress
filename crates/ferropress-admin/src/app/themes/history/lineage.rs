@@ -111,6 +111,12 @@ fn lineage_view(state: HistoryState, lineage: Lineage) -> NodeHandle {
         rsx! { ul { class: "lineage__forks", aria-label: "Forked from this theme", {forks} } }
     };
     let live = info.with(|t| t.live);
+    // A deleted theme serves nothing, so its last live number isn't drawn live.
+    let (here_meta, here_plate) = if state.access().read_only() {
+        ("This theme, deleted", "plate plate--sm")
+    } else {
+        ("This theme, live", "plate plate--sm plate--live")
+    };
     rsx! {
         section { class: "panel lineage", aria-labelledby: "te-lin-title",
             div { class: "lineage__head",
@@ -120,10 +126,10 @@ fn lineage_view(state: HistoryState, lineage: Lineage) -> NodeHandle {
             ol { class: "lineage__chain", aria-label: "Ancestors, oldest first",
                 {chain}
                 li { class: here, aria-current: "true",
-                    {plate(__scope, live, "plate plate--sm plate--live")}
+                    {plate(__scope, live, here_plate)}
                     span {
                         span { class: "lineage__name", {ctx.theme_name()} }
-                        span { class: "lineage__meta", "This theme, live" }
+                        span { class: "lineage__meta", {here_meta} }
                     }
                 }
             }
@@ -132,8 +138,8 @@ fn lineage_view(state: HistoryState, lineage: Lineage) -> NodeHandle {
     }
 }
 
-/// A theme's name: a link to its history, or plain text for one with no
-/// history to open (the built-in, a deleted theme).
+/// A theme's name: a link to its history (a deleted theme's opens read only),
+/// or plain text for the built-in, which has none.
 #[component]
 fn theme_name(state: HistoryState, theme: String, name: String, open: bool) -> NodeHandle {
     let ctx = state.ctx;
@@ -160,10 +166,12 @@ fn ancestor_node(state: HistoryState, a: Ancestor, joined: bool) -> NodeHandle {
         Some(n) => plate(__scope, n, "plate plate--sm"),
         None => rsx! { span { class: "tag tag--builtin", "Built in" } },
     };
-    // The built-in has no history to open or revision to compare; a deleted
-    // theme's history is read from the deleted list.
-    let open = !a.built_in && !a.deleted;
-    let compare: Option<NodeHandle> = a.revision.filter(|_| open).map(|n| {
+    // The built-in has no history to open or revision to compare. A deleted
+    // theme's history opens read only; it isn't offered for comparing, nor is
+    // anything compared with a deleted theme's live revision.
+    let open = !a.built_in;
+    let comparable = open && !a.deleted && state.access().compares_with_live(state.live());
+    let compare: Option<NodeHandle> = a.revision.filter(|_| comparable).map(|n| {
         let theme = a.theme.clone();
         let sep = if meta.is_empty() { "" } else { " \u{00B7} " };
         let title = format!("Compare r{n} of {name} with this theme\u{2019}s live revision");
@@ -203,7 +211,8 @@ fn fork_row(state: HistoryState, d: Descendant, from: String) -> NodeHandle {
     let deleted: Option<NodeHandle> = d
         .deleted
         .then(|| rsx! { span { class: "stamp stamp--quiet", "Deleted" } });
-    let compare: Option<NodeHandle> = (!d.deleted).then(|| {
+    let comparable = !d.deleted && state.access().compares_with_live(state.live());
+    let compare: Option<NodeHandle> = comparable.then(|| {
         let theme = d.theme.clone();
         let title = format!("Compare this theme\u{2019}s live revision with {name}\u{2019}s");
         rsx! {
@@ -225,7 +234,7 @@ fn fork_row(state: HistoryState, d: Descendant, from: String) -> NodeHandle {
     rsx! {
         li { style: format!("--depth:{depth}"),
             class: class,
-            span { class: "lineage__name", {theme_name(__scope, state, d.theme.clone(), name.clone(), !d.deleted)} }
+            span { class: "lineage__name", {theme_name(__scope, state, d.theme.clone(), name.clone(), true)} }
             span { class: home_class, title: home_title, {home} }
             {deleted}
             span { class: "small muted", {from} }

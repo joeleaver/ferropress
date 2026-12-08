@@ -33,6 +33,7 @@ mod forest;
 mod model;
 pub mod service;
 mod store;
+mod targeting;
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
@@ -48,6 +49,7 @@ pub use model::{
     MenuItemNode, MenuLocationRow, MenuRef, MenuSummary, ResolvedTarget, SaveItemsRequest,
     UpdateMenuRequest,
 };
+pub(crate) use targeting::{TargetingItem, items_targeting};
 
 /// `GET /admin/api/menus` — every menu with its item count, name-sorted.
 pub async fn list(

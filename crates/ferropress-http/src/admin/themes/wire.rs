@@ -250,6 +250,9 @@ pub struct TimelineTheme {
     pub name: String,
     pub live: u64,
     pub head: u64,
+    /// When the theme was deleted (epoch milliseconds), or `None` while it isn't: a
+    /// deleted theme's history stays readable, and a reader shows it read-only.
+    pub deleted_at: Option<i64>,
 }
 
 /// A deploy waiting for its rebase.

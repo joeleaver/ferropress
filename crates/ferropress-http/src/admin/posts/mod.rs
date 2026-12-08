@@ -18,6 +18,7 @@ use ferropress_core::status::Status;
 use ferropress_core::value::Object;
 
 use super::publish_date::{DateEdit, PublishDateDto};
+use super::trash::{PurgeResponse, TrashResponse, trashed_at};
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 use crate::fields::{datetime_field, str_field};
@@ -49,6 +50,15 @@ pub struct PostSummary {
     pub updated_at: Option<i64>,
     /// The post's featured image, if any (for the galley-row thumbnail).
     pub featured_media: Option<FeaturedMediaDto>,
+    /// The author's name (display name, else username); `null` when the post has
+    /// no author (a CLI-seeded or legacy post).
+    pub author: Option<String>,
+    /// The publish date (see [`publish_date`](super::publish_date)): when a
+    /// published post went out, or when a scheduled one will.
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
+    /// When the post was moved to the trash (epoch millis); `null` unless it is there.
+    pub trashed_at: Option<i64>,
 }
 
 /// The full post the editor loads (body included).
@@ -57,7 +67,13 @@ pub struct PostDetail {
     pub id: u64,
     pub title: String,
     pub slug: String,
+    /// The post's public address, root-relative (`/hello-world`): where it is served
+    /// once published, or will be.
+    pub permalink: String,
     pub status: String,
+    /// The author's hand-written summary (plain text); empty when none was written,
+    /// and listings, feeds and the meta description then use the start of the body.
+    pub excerpt: String,
     /// The canonical block tree as JSON — the SPA converts it to the rinch editor
     /// model client-side.
     pub block_tree: serde_json::Value,
@@ -102,6 +118,43 @@ pub async fn list(
     service::list(&state, &who).await.map(Json)
 }
 
+/// `GET /admin/api/posts/trash` — see [`service::list_trash`].
+pub async fn list_trash(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Vec<PostSummary>>, AdminError> {
+    service::list_trash(&state, &who).await.map(Json)
+}
+
+/// `POST /admin/api/posts/{id}/trash` — see [`service::trash`].
+pub async fn trash(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+) -> Result<Json<TrashResponse>, AdminError> {
+    service::trash(&state, &who, id).await.map(Json)
+}
+
+/// `POST /admin/api/posts/{id}/restore` — see [`service::restore`].
+pub async fn restore(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+) -> Result<Json<TrashResponse>, AdminError> {
+    service::restore(&state, &who, id).await.map(Json)
+}
+
+/// `DELETE /admin/api/posts/{id}` — see [`service::delete_permanently`].
+pub async fn delete_permanently(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+) -> Result<Json<PurgeResponse>, AdminError> {
+    service::delete_permanently(&state, &who, id)
+        .await
+        .map(Json)
+}
+
 /// `GET /admin/api/posts/{id}` — see [`service::get`].
 pub async fn get_one(
     State(state): State<AppState>,
@@ -123,6 +176,10 @@ pub struct SaveRequest {
     /// The edited block tree as JSON (Ferropress's shape, converted from the rinch
     /// editor client-side).
     pub block_tree: serde_json::Value,
+    /// The excerpt (see [`PostDetail::excerpt`]). Absent leaves it as it is; `""`
+    /// clears it.
+    #[serde(default)]
+    pub excerpt: Option<String>,
     /// The featured image's Media id, or `null`/absent to clear it. The save
     /// reconciles the to-one `featured_media` relation to match.
     #[serde(default)]
@@ -152,6 +209,8 @@ pub struct SaveResponse {
     /// The slug the content was saved under — the client's own, or the one derived
     /// from the title when it sent none — so the editor shows what was stored.
     pub slug: String,
+    /// The public address it was saved under (see [`PostDetail::permalink`]).
+    pub permalink: String,
     pub updated_at: i64,
     /// The post's terms AFTER the save's reconcile — authoritative, so the editor
     /// re-seeds its assignment panel from this (inline-created tags gain real ids).
@@ -185,6 +244,9 @@ pub struct CreateRequest {
     pub status: Option<String>,
     /// The initial block tree as JSON (Ferropress's shape). Usually the empty tree.
     pub block_tree: serde_json::Value,
+    /// The excerpt (see [`PostDetail::excerpt`]); absent means none.
+    #[serde(default)]
+    pub excerpt: Option<String>,
     /// An optional featured image (Media id) to attach to the new post.
     #[serde(default)]
     pub featured_media: Option<u64>,
@@ -206,6 +268,8 @@ pub struct CreateResponse {
     /// The slug the content was saved under — the client's own, or the one derived
     /// from the title when it sent none — so the editor shows what was stored.
     pub slug: String,
+    /// The public address it was saved under (see [`PostDetail::permalink`]).
+    pub permalink: String,
     pub created_at: i64,
     /// The new post's terms after the reconcile — authoritative (inline-created
     /// tags carry their real ids).
@@ -249,7 +313,12 @@ pub(super) fn initial_status(raw: Option<&str>) -> Result<Status, AdminError> {
 }
 
 /// Build a list-row summary from a post object + its resolved featured image.
-pub(super) fn summary(obj: &Object, featured: Option<FeaturedMediaDto>) -> PostSummary {
+pub(super) fn summary(
+    obj: &Object,
+    featured: Option<FeaturedMediaDto>,
+    author: Option<String>,
+    publish: PublishDateDto,
+) -> PostSummary {
     PostSummary {
         id: obj.id.0,
         title: str_field(obj, "title").unwrap_or_default(),
@@ -257,6 +326,9 @@ pub(super) fn summary(obj: &Object, featured: Option<FeaturedMediaDto>) -> PostS
         status: str_field(obj, "status").unwrap_or_default(),
         updated_at: effective_time(obj),
         featured_media: featured,
+        author,
+        publish,
+        trashed_at: trashed_at(obj),
     }
 }
 

@@ -52,6 +52,17 @@ pub struct PostSummary {
     /// The featured image, for the galley-row thumbnail.
     #[serde(default)]
     pub featured_media: Option<FeaturedMedia>,
+    /// The author's name (display name, else username); `None` for an entry
+    /// with no author (CLI-seeded or legacy).
+    #[serde(default)]
+    pub author: Option<String>,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`): when it went out, or when a scheduled one will.
+    #[serde(default)]
+    pub publish_date: Option<String>,
+    /// When it was moved to the trash (epoch millis); `None` unless it is there.
+    #[serde(default)]
+    pub trashed_at: Option<i64>,
 }
 
 /// `GET /admin/api/posts/{id}` — a post with its body, for the editor to load.
@@ -67,6 +78,15 @@ pub struct PostDetail {
     /// The canonical Ferropress `BlockTree` JSON (the bridge converts it editor-side).
     #[serde(default)]
     pub block_tree: serde_json::Value,
+    /// The hand-written summary listings and feeds show (empty: none).
+    #[serde(default)]
+    pub excerpt: String,
+    /// The root-relative public path (`/slug`).
+    #[serde(default)]
+    pub permalink: String,
+    /// When it was last saved (epoch millis).
+    #[serde(default)]
+    pub updated_at: Option<i64>,
     /// The featured image, shown in the editor's featured-image control.
     #[serde(default)]
     pub featured_media: Option<FeaturedMedia>,
@@ -106,6 +126,9 @@ pub struct SaveRequest {
     /// the author didn't touch the date, so the stored one is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publish_date: super::DateSend,
+    /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 
 /// `POST /admin/api/posts` body — create a new post. Same shape as [`SaveRequest`]
@@ -127,13 +150,15 @@ pub struct CreateRequest {
     /// the author didn't touch the date, so the stored one is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publish_date: super::DateSend,
+    /// The excerpt: `Some("")` clears it; `None` leaves the stored one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 
 /// `PUT /admin/api/posts/{id}` response (SF4): the AUTHORITATIVE terms after the
 /// save's reconcile — an inline-created tag comes back with its real id, so the
 /// editor re-seeds its assignment panel from this rather than trusting what it sent.
-/// Mirrors `ferropress-http::admin::posts::SaveResponse`; `updated_at` is on the wire
-/// too but unread here (the module doc's "the client reads only what it renders").
+/// Mirrors `ferropress-http::admin::posts::SaveResponse`.
 #[derive(Deserialize)]
 pub struct PostSaveResponse {
     pub id: u64,
@@ -153,6 +178,13 @@ pub struct PostSaveResponse {
     /// The site time zone `publish_date` is in.
     #[serde(default)]
     pub timezone: String,
+    /// The root-relative public path it is (or will be) served at.
+    #[serde(default)]
+    pub permalink: String,
+    /// When the server stored this save (epoch millis): what the editor's
+    /// "Saved …" reads. A create answers it as `created_at`.
+    #[serde(default, alias = "created_at")]
+    pub updated_at: Option<i64>,
 }
 
 /// `POST /admin/api/posts` response (SF4): the newly assigned id + the AUTHORITATIVE
@@ -177,6 +209,13 @@ pub struct PostCreateResponse {
     /// The site time zone `publish_date` is in.
     #[serde(default)]
     pub timezone: String,
+    /// The root-relative public path it is (or will be) served at.
+    #[serde(default)]
+    pub permalink: String,
+    /// When the server stored this save (epoch millis): what the editor's
+    /// "Saved …" reads. A create answers it as `created_at`.
+    #[serde(default, alias = "created_at")]
+    pub updated_at: Option<i64>,
 }
 
 /// `GET /admin/api/posts` — every non-trashed post, most-recently-touched first.
@@ -249,6 +288,13 @@ mod tests {
     use super::{SaveRequest, dirty_terms};
 
     fn save_body(publish_date: super::super::DateSend) -> serde_json::Value {
+        save_body_with(publish_date, None)
+    }
+
+    fn save_body_with(
+        publish_date: super::super::DateSend,
+        excerpt: Option<String>,
+    ) -> serde_json::Value {
         serde_json::to_value(SaveRequest {
             title: "t".to_owned(),
             slug: "s".to_owned(),
@@ -258,8 +304,19 @@ mod tests {
             terms: None,
             new_terms: None,
             publish_date,
+            excerpt,
         })
         .expect("serialize")
+    }
+
+    #[test]
+    fn an_excerpt_is_sent_as_given_and_none_keeps_the_stored_one() {
+        assert!(save_body(None).get("excerpt").is_none());
+        assert_eq!(save_body_with(None, Some(String::new()))["excerpt"], "");
+        assert_eq!(
+            save_body_with(None, Some("A summary".to_owned()))["excerpt"],
+            "A summary"
+        );
     }
 
     #[test]

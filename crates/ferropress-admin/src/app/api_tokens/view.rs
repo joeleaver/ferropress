@@ -58,29 +58,23 @@ pub(in super::super) fn tokens_section(
     let secret = secret_panel(__scope, panel);
     let rows = token_rows(__scope, panel);
     rsx! {
-        div { class: "panel",
-            div { class: "panel__title tok__title",
-                h3 { class: "tok__heading", "Your API tokens" }
-                span { class: "galley__count",
-                    {move || match load.get() {
-                        Load::Ready => model::count_label(list.with(Vec::len)),
-                        _ => String::new(),
-                    }}
-                }
-            }
+        section { class: "panel",
+            h2 { class: "panel__title", "API tokens" }
             p { class: "panel__note",
                 "A token lets an AI agent or script use this site through MCP as you, with your role. Give each one its own token, so you can revoke it alone."
             }
             div { class: "setrow",
                 div { class: "setrow__label", aria-hidden: "true", "New token" }
-                div { class: "tok__make",
-                    div { {name_input} }
-                    button {
-                        class: "btn btn--primary",
-                        disabled: {move || busy.get() != Busy::Idle || fresh.with(Option::is_some)},
-                        title: {move || if fresh.with(Option::is_some) { model::CLOSE_FIRST } else { "" }},
-                        onclick: move || panel.create(),
-                        {move || if busy.get() == Busy::Creating { "Creating\u{2026}" } else { "Create token" }}
+                div { class: "setrow__control",
+                    div { class: "tok__make",
+                        div { {name_input} }
+                        button {
+                            class: "btn btn--ghost",
+                            disabled: {move || busy.get() != Busy::Idle || fresh.with(Option::is_some)},
+                            title: {move || if fresh.with(Option::is_some) { model::CLOSE_FIRST } else { "" }},
+                            onclick: move || panel.create(),
+                            {move || if busy.get() == Busy::Creating { "Creating\u{2026}" } else { "Create token" }}
+                        }
                     }
                 }
             }
@@ -166,19 +160,34 @@ fn token_rows(panel: TokensPanel) -> NodeHandle {
         list, confirming, ..
     } = panel;
     rsx! {
-        div { class: "tok__list",
-            for row in list.get() {
-                div {
-                    // Keyed by what the row shows, so a reload that brings back a
-                    // changed row (a newer "Last used") redraws it.
-                    key: model::row_key(row),
-                    class: { let id = row.id; move || if confirming.get() == Some(id) { "row tok tok--confirm" } else { "row tok" } },
-                    if confirming.get() == Some(row.id) {
-                        {revoke_ask(__scope, panel, row.clone())}
-                    } else {
-                        {token_row(__scope, panel, row.clone())}
+        div {
+            if !list.with(Vec::is_empty) {
+                table { class: "table tok__table",
+                    thead {
+                        tr {
+                            th { "Name" }
+                            th { class: "t-wide", "Created" }
+                            th { class: "t-wide", "Last used" }
+                            th { class: "t-actions", span { class: "sr-only", "Actions" } }
+                        }
+                    }
+                    tbody {
+                        for row in list.get() {
+                            tr {
+                                // Keyed by what the row shows, so a reload that brings back a
+                                // changed row (a newer "Last used") redraws it.
+                                key: model::row_key(row),
+                                class: { let id = row.id; move || if confirming.get() == Some(id) { "tok--confirm" } else { "" } },
+                                if confirming.get() == Some(row.id) {
+                                    {revoke_ask(__scope, panel, row.clone())}
+                                } else {
+                                    {token_row(__scope, panel, row.clone())}
+                                }
+                            }
+                        }
                     }
                 }
+                p { class: "tcount", {move || model::count_label(list.with(Vec::len))} }
             }
         }
     }
@@ -189,32 +198,39 @@ fn token_rows(panel: TokensPanel) -> NodeHandle {
 fn token_row(panel: TokensPanel, row: ApiTokenRow) -> NodeHandle {
     let busy = panel.busy;
     let id = row.id;
-    rsx! {
-        div { class: "tok__cells",
-            span {
+    let cells: Vec<NodeHandle> = vec![
+        rsx! {
+            td {
                 span { class: "tok__name", {row.name.clone()} }
-                span { class: "tok__hint", {row.hint.clone()} }
+                span { class: "t-slug", {row.hint.clone()} }
             }
-            span { class: "tok__when", title: full_date(row.created_at),
-                small { "Created" }
+        },
+        rsx! {
+            td { class: "t-wide t-date", title: full_date(row.created_at),
                 {api::fmt_relative(row.created_at)}
             }
-            span { class: "tok__when", title: full_date(row.last_used_at),
-                small { "Last used" }
+        },
+        rsx! {
+            td { class: "t-wide t-date", title: full_date(row.last_used_at),
                 span {
                     class: if row.last_used_at.is_some() { "" } else { "tok__never" },
                     {model::last_used_label(api::fmt_relative(row.last_used_at))}
                 }
             }
-            button {
-                class: "btn btn--danger",
-                aria-label: format!("Revoke {}", row.name),
-                disabled: {move || busy.get() != Busy::Idle},
-                onclick: move || panel.ask_revoke(id),
-                "Revoke"
+        },
+        rsx! {
+            td { class: "t-actions",
+                button {
+                    class: "btn btn--danger",
+                    aria-label: format!("Revoke {}", row.name),
+                    disabled: {move || busy.get() != Busy::Idle},
+                    onclick: move || panel.ask_revoke(id),
+                    "Revoke"
+                }
             }
-        }
-    }
+        },
+    ];
+    rsx! { {cells} }
 }
 
 /// The confirm a row shows in place of its cells.
@@ -223,19 +239,21 @@ fn revoke_ask(panel: TokensPanel, row: ApiTokenRow) -> NodeHandle {
     let busy = panel.busy;
     let id = row.id;
     rsx! {
-        div { class: "tok__ask", role: "group", aria-label: "Confirm revoke",
-            span { {model::revoke_question(&row.name)} }
-            button {
-                class: "btn btn--danger",
-                disabled: {move || busy.get() != Busy::Idle},
-                onclick: move || panel.revoke(id),
-                {move || if busy.get() == Busy::Revoking(id) { "Revoking\u{2026}" } else { "Revoke token" }}
-            }
-            button {
-                class: "btn btn--quiet",
-                disabled: {move || busy.get() != Busy::Idle},
-                onclick: move || panel.keep(),
-                "Keep it"
+        td { colspan: "4",
+            div { class: "tok__ask", role: "group", aria-label: "Confirm revoke",
+                span { {model::revoke_question(&row.name)} }
+                button {
+                    class: "btn btn--danger",
+                    disabled: {move || busy.get() != Busy::Idle},
+                    onclick: move || panel.revoke(id),
+                    {move || if busy.get() == Busy::Revoking(id) { "Revoking\u{2026}" } else { "Revoke token" }}
+                }
+                button {
+                    class: "btn btn--quiet",
+                    disabled: {move || busy.get() != Busy::Idle},
+                    onclick: move || panel.keep(),
+                    "Keep it"
+                }
             }
         }
     }

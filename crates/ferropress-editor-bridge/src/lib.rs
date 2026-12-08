@@ -78,12 +78,14 @@ mod from_doc;
 mod input_rules;
 #[cfg(feature = "markdown")]
 pub mod markdown;
+mod plain_text;
 #[cfg(test)]
 mod tests;
 mod to_doc;
 
 use from_doc::blocks_from_node;
 pub use input_rules::{MarkdownShortcuts, markdown_shortcuts};
+pub use plain_text::plain_text_to_block_tree;
 use to_doc::{block_to_doc, branch};
 
 // ── The `src` convention for images + the Embed/Custom sentinels ─────────────────

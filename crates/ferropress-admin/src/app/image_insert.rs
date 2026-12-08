@@ -28,7 +28,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::media_picker::{Chosen, Picker};
 use super::media_upload::{blob_of, upload_blob};
-use super::{AuthCtx, api, focus_field};
+use super::{AuthCtx, Icon, api, focus_field, icon};
 
 /// The alt-text field's element id, so opening can move the keyboard into it.
 const ALT_FIELD_ID: &str = "fp-image-alt";
@@ -131,6 +131,27 @@ fn place_chosen(
     }
 }
 
+/// Open the media picker for a picture to place where the selection is now (the
+/// toolbar's image button, and the block handle's "+" menu once it has opened an
+/// empty paragraph for it).
+pub(super) fn pick_image(
+    editor: Signal<EditorHandle>,
+    editor_session: Signal<u64>,
+    notice: Signal<String>,
+    picker: Picker,
+) {
+    // Aimed where the selection is now, before the picker takes focus.
+    let anchor = editor.get().anchor_selection();
+    let session = editor_session.get();
+    picker.open(
+        "Insert image",
+        "Insert image",
+        std::rc::Rc::new(move |chosen: Chosen| {
+            place_chosen(&chosen, &anchor, session, editor, editor_session, notice)
+        }),
+    );
+}
+
 /// The toolbar's "Insert image" button plus the alt-text popover, and the editor's
 /// paste/drop hook. Rendered inside the editor view, so the hook belongs to that view
 /// and stops when it unmounts.
@@ -188,18 +209,7 @@ pub(super) fn image_insert(
         None
     });
 
-    let pick = move || {
-        // Aimed where the selection is now, before the picker takes focus.
-        let anchor = editor.get().anchor_selection();
-        let session = editor_session.get();
-        picker.open(
-            "Insert image",
-            "Insert image",
-            std::rc::Rc::new(move |chosen: Chosen| {
-                place_chosen(&chosen, &anchor, session, editor, editor_session, notice)
-            }),
-        );
-    };
+    let pick = move || pick_image(editor, editor_session, notice, picker);
     let cancel = move || {
         take_head();
     };
@@ -232,7 +242,7 @@ pub(super) fn image_insert(
                     // Choosing an image needs the media library (Author+).
                     disabled: {move || !picker.can_upload()},
                     onclick: pick,
-                    "\u{25A6}"
+                    {icon(__scope, Icon::Media)}
                 }
             }
             PopoverDropdown {

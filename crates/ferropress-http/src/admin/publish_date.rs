@@ -158,3 +158,16 @@ pub(super) async fn sync_schedule(
     }
     Ok(())
 }
+
+/// After an entry leaves every publishable state for good (the trash): drop any scheduled
+/// publish it had, so it can't go live from the trash.
+pub(super) async fn disarm(
+    state: &AppState,
+    type_name: &'static str,
+    id: ObjectId,
+) -> Result<(), AdminError> {
+    if let Some(publisher) = &state.publisher {
+        publisher.sync(type_name, id, Status::Trashed, None).await?;
+    }
+    Ok(())
+}

@@ -107,7 +107,7 @@ pub(super) async fn recompute_descendants(
 }
 
 /// The direct children of `page_id` (via the `children` inverse edge).
-pub(super) async fn children_of(
+pub(in crate::admin) async fn children_of(
     state: &AppState,
     page_id: ObjectId,
 ) -> Result<Vec<ObjectId>, AdminError> {

@@ -31,6 +31,10 @@ pub(super) struct CreatePost {
     /// The body (absent: an empty post).
     #[serde(flatten)]
     pub content: ContentInput,
+    /// A hand-written summary, plain text (at most 1000 characters). Listings, feeds and
+    /// the meta description use it; without one they use the start of the body.
+    #[serde(default)]
+    pub excerpt: Option<String>,
     /// "draft" (the default), "pending" (submit for review), or "published".
     #[serde(default)]
     pub status: Option<String>,
@@ -64,8 +68,12 @@ pub(super) struct UpdatePost {
     /// A new body (replaces the whole body).
     #[serde(flatten)]
     pub content: ContentInput,
-    /// A new status: draft, pending, published, private, trashed. Prefer the
-    /// publish / schedule / unpublish / delete tools, which say what they do.
+    /// A new excerpt (plain text, at most 1000 characters); "" removes it.
+    #[serde(default)]
+    pub excerpt: Option<String>,
+    /// A new status: draft, pending, published or private. Prefer the publish /
+    /// schedule / unpublish tools, which say what they do; the trash has its own
+    /// tools (delete_post, restore_post, delete_post_permanently).
     #[serde(default)]
     pub status: Option<String>,
     /// A new publish date (wall-clock, site time zone, YYYY-MM-DDTHH:MM:SS).
@@ -194,7 +202,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Move a post to the trash (it leaves the site; restore it with update_post status \"draft\"). A published post needs publish rights over it.",
+        description = "Move a post to the trash: it leaves the site, and everything about it is kept. restore_post brings it back as a draft; delete_post_permanently removes it for good. A published, scheduled or private post needs publish rights over it.",
         annotations(destructive_hint = true)
     )]
     async fn delete_post(
@@ -203,7 +211,48 @@ impl FerropressMcp {
         Parameters(ById { id }): Parameters<ById>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        reply(update(&self.state, &who, status_edit(id, "trashed")).await)
+        reply(service::trash(&self.state, &who, id).await)
+    }
+
+    #[tool(
+        description = "List the posts in the trash that you can edit, the most recently trashed first: the same fields as list_posts, plus trashed_at.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_trashed_posts(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(
+            service::list_trash(&self.state, &who)
+                .await
+                .map(|posts| json!({ "posts": posts })),
+        )
+    }
+
+    #[tool(
+        description = "Bring a post back from the trash. It comes back as a draft, with its body, slug and settings as they were; publish it again to put it back on the site."
+    )]
+    async fn restore_post(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::restore(&self.state, &who, id).await)
+    }
+
+    #[tool(
+        description = "Delete a post in the trash for good, with its comments and revisions. This can't be undone. Only a post already in the trash (delete_post) can be deleted. One a menu item, a plugin setting or a widget still links to is refused until that link is removed (the error lists where). Its id is never given to anything else, so a link to it written later resolves to nothing. A post that was ever published needs publish rights over it.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_post_permanently(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::delete_permanently(&self.state, &who, id).await)
     }
 }
 
@@ -228,6 +277,7 @@ async fn create(
         slug: args.slug.unwrap_or_default(),
         status: args.status,
         block_tree,
+        excerpt: args.excerpt,
         featured_media: args.featured_media,
         terms: args.terms,
         new_terms: args
@@ -260,6 +310,7 @@ async fn update(
         slug: edit.slug.unwrap_or(current.slug),
         status: edit.status.unwrap_or(current.status),
         block_tree,
+        excerpt: edit.excerpt,
         featured_media,
         terms: edit.terms,
         new_terms: edit

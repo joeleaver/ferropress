@@ -6,7 +6,7 @@ use wasm_bindgen::JsValue;
 
 use super::model::{
     actions_for, empty_text, is_web_url, page_count, pager_text, row_class, site_label,
-    status_label, tab_class, waiting_text,
+    status_label, tab_class,
 };
 use super::{CommentsScreen, Load, api};
 use api::{CommentRow, CommentStatus};
@@ -20,7 +20,6 @@ pub(in super::super) fn comments_view(screen: CommentsScreen) -> NodeHandle {
         page,
         rows,
         total,
-        counts,
         notice,
         ..
     } = screen;
@@ -38,11 +37,7 @@ pub(in super::super) fn comments_view(screen: CommentsScreen) -> NodeHandle {
                 }
             }
             div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title", "Comments" }
-                    span { class: "galley__count", {move || waiting_text(&counts.get())} }
-                }
-                ul { class: "cstatus", role: "list", {tabs} }
+                ul { class: "cstatus", role: "list", aria-label: "Comment status", {tabs} }
                 if !notice.get().is_empty() {
                     div { class: "cnote", role: "alert", {move || notice.get()} }
                 }
@@ -62,7 +57,7 @@ pub(in super::super) fn comments_view(screen: CommentsScreen) -> NodeHandle {
                             let st = CommentStatus::parse(&c.status).unwrap_or_default();
                             li {
                                 key: format!("{id}:{}", st.as_str()),
-                                class: move || row_class(st, screen.busy.get() == Some(id)),
+                                class: move || row_class(screen.busy.get() == Some(id)),
                                 {comment_row(__scope, screen, c)}
                             }
                         }
@@ -148,7 +143,7 @@ fn comment_row(screen: CommentsScreen, c: CommentRow) -> NodeHandle {
     });
     let reply = c
         .parent_id
-        .map(|_| rsx! { span { class: "tag tag--reply", "Reply" } });
+        .map(|_| rsx! { span { class: "crow__reply", "Reply" } });
     let (when, when_full) = dates(&c.created_at);
     let id = c.id;
     let buttons: Vec<NodeHandle> = actions_for(status)

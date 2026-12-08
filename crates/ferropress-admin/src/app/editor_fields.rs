@@ -29,6 +29,8 @@ pub(super) const PARENT_ID: &str = "fp-page-parent";
 pub(super) const TEMPLATE_ID: &str = "fp-page-template";
 /// The publish date control (the date/time input, or "Set date" while it has none).
 pub(super) const PUBLISH_DATE_ID: &str = "fp-publish-date";
+/// The Excerpt textarea in the settings panel.
+pub(super) const EXCERPT_ID: &str = "fp-excerpt";
 /// The editor's error banner, which an invalid control names in `aria-describedby`.
 pub(super) const ERROR_BANNER_ID: &str = "fp-editor-error";
 
@@ -46,6 +48,8 @@ pub(super) enum EditorField {
     Template,
     /// The publish date (a malformed or nonexistent time, or a schedule without one).
     PublishDate,
+    /// The excerpt (too long).
+    Excerpt,
 }
 
 impl EditorField {
@@ -61,8 +65,15 @@ impl EditorField {
             "parent" => Self::Parent,
             "template" => Self::Template,
             "publish_date" => Self::PublishDate,
+            "excerpt" => Self::Excerpt,
             _ => return None,
         })
+    }
+
+    /// Whether the field's control is in the editor's settings panel (everything
+    /// but the document itself, which is the sheet).
+    pub(super) fn in_settings_panel(self) -> bool {
+        !matches!(self, Self::Body)
     }
 
     /// The id of the element to focus when this field is rejected. The document
@@ -76,6 +87,7 @@ impl EditorField {
             Self::Parent => Some(PARENT_ID),
             Self::Template => Some(TEMPLATE_ID),
             Self::PublishDate => Some(PUBLISH_DATE_ID),
+            Self::Excerpt => Some(EXCERPT_ID),
             Self::Body | Self::Terms => None,
         }
     }
@@ -99,6 +111,16 @@ pub(super) fn is_invalid(
     invalid
         .get()
         .is_some_and(|i| i.field == field && i.message == notice.get())
+}
+
+/// The banner's message, repeated at the top of the settings panel, while it is
+/// about a field there: below 1100px the panel overlays the sheet and covers
+/// the banner itself. `None` while the message is about the document or there
+/// is none.
+pub(super) fn panel_notice(invalid: Option<Invalid>, notice: &str) -> Option<String> {
+    invalid
+        .filter(|i| i.field.in_settings_panel() && !notice.is_empty() && i.message == notice)
+        .map(|i| i.message)
 }
 
 /// The `class` for an element whose look marks `field` invalid: `base`, plus the
@@ -153,13 +175,24 @@ pub(super) fn follows_title(status: &str, slug: &str, title: &str) -> bool {
     !is_publish_state(status) && slug == slug_for_title(title)
 }
 
-/// The title field changed: store it and, while the slug follows, re-derive it.
+/// A title as one line: each line break (a pasted one; Enter adds none) is a
+/// space, as a single-line field would have it.
+fn one_line(value: String) -> String {
+    if !value.contains(['\n', '\r']) {
+        return value;
+    }
+    value.replace("\r\n", " ").replace(['\n', '\r'], " ")
+}
+
+/// The title field changed: store it (as one line) and, while the slug
+/// follows, re-derive it.
 pub(super) fn retitle(
     title: Signal<String>,
     slug: Signal<String>,
     follows: Signal<bool>,
     value: String,
 ) {
+    let value = one_line(value);
     if follows.get() {
         slug.set(slug_for_title(&value));
     }
@@ -206,6 +239,7 @@ mod tests {
             ("parent", EditorField::Parent),
             ("template", EditorField::Template),
             ("publish_date", EditorField::PublishDate),
+            ("excerpt", EditorField::Excerpt),
         ];
         for (wire, field) in cases {
             assert_eq!(EditorField::from_wire(wire), Some(field), "{wire}");
@@ -241,8 +275,8 @@ mod tests {
             "tag clash".to_owned(),
         );
         assert_eq!(
-            field_class(invalid, notice, EditorField::Terms, "editor__below"),
-            "editor__below editor__below--invalid"
+            field_class(invalid, notice, EditorField::Terms, "panelx__terms"),
+            "panelx__terms panelx__terms--invalid"
         );
         assert_eq!(
             field_class(invalid, notice, EditorField::Body, "sheet"),
@@ -271,9 +305,58 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_repeats_only_a_current_message_about_one_of_its_fields() {
+        let about = |field| {
+            Some(Invalid {
+                field,
+                message: "That slug is taken.".into(),
+            })
+        };
+        assert_eq!(
+            panel_notice(about(EditorField::Slug), "That slug is taken."),
+            Some("That slug is taken.".into())
+        );
+        // The document's own rejection stays on the sheet.
+        assert_eq!(
+            panel_notice(about(EditorField::Body), "That slug is taken."),
+            None
+        );
+        // A newer notice replaced the message the field was flagged for.
+        assert_eq!(panel_notice(about(EditorField::Slug), "Saved."), None);
+        assert_eq!(panel_notice(about(EditorField::Slug), ""), None);
+        assert_eq!(panel_notice(None, "That slug is taken."), None);
+    }
+
+    #[test]
+    fn every_field_but_the_document_is_in_the_settings_panel() {
+        assert!(!EditorField::Body.in_settings_panel());
+        for field in [
+            EditorField::Slug,
+            EditorField::Status,
+            EditorField::FeaturedImage,
+            EditorField::Terms,
+            EditorField::Parent,
+            EditorField::Template,
+            EditorField::PublishDate,
+        ] {
+            assert!(field.in_settings_panel(), "{field:?}");
+        }
+    }
+
+    #[test]
     fn regions_are_outlined_not_focused() {
         assert_eq!(EditorField::Body.control_id(), None);
         assert_eq!(EditorField::Terms.control_id(), None);
+    }
+
+    #[test]
+    fn a_pasted_line_break_in_a_title_is_a_space() {
+        let title = Signal::new(String::new());
+        let slug = Signal::new(String::new());
+        let follows = Signal::new(true);
+        retitle(title, slug, follows, "One\ntwo\r\nthree\rfour".to_owned());
+        assert_eq!(title.get(), "One two three four");
+        assert_eq!(slug.get(), "one-two-three-four");
     }
 
     #[test]

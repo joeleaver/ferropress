@@ -98,6 +98,22 @@ impl ProfileScreen {
         self.show.set(false);
     }
 
+    /// Whether the typed display name differs from the saved one: Save name is
+    /// offered only then.
+    fn name_changed(self) -> bool {
+        let saved = self
+            .me_user
+            .with(|u| u.as_ref().map(|u| u.display_name.clone()))
+            .unwrap_or_default();
+        name_differs(&saved, &self.display_name.get())
+    }
+
+    /// Whether a password change has what it needs to be sent: the current
+    /// password and a new one (the server checks the rest).
+    fn password_ready(self) -> bool {
+        !self.current.get().is_empty() && !self.new.get().is_empty()
+    }
+
     /// Whether leaving would drop typed edits.
     fn is_dirty(self) -> bool {
         let saved = self
@@ -271,12 +287,9 @@ pub(super) fn profile_view(screen: ProfileScreen) -> NodeHandle {
                     span { class: "masthead__spacer" }
                 }
             }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title", "Profile" }
-                    span { class: "galley__count",
-                        {move || me_user.with(|u| u.as_ref().map(|u| format!("{} \u{00B7} {}", u.username, api::role_label(&u.role)))).unwrap_or_default()}
-                    }
+            div { class: "wrap formpage",
+                p { class: "formpage__lede",
+                    {move || me_user.with(|u| u.as_ref().map(|u| format!("{} \u{00B7} {}", u.username, api::role_label(&u.role)))).unwrap_or_default()}
                 }
                 if !done.get().is_empty() {
                     div { class: "galley__state", role: "status", {move || done.get()} }
@@ -284,26 +297,29 @@ pub(super) fn profile_view(screen: ProfileScreen) -> NodeHandle {
                 if !general_error(&error.get(), FIELDS).is_empty() {
                     div { class: "galley__state err", role: "alert", {move || general_error(&error.get(), FIELDS)} }
                 }
-                div { class: "panel",
-                    h3 { class: "panel__title", "Name" }
+                section { class: "panel panel--lead",
+                    h2 { class: "panel__title", "Name" }
                     div { class: "setrow",
                         div { class: "setrow__label", aria-hidden: "true", "Display name" }
                         div { class: "setrow__control", {name_input} }
                     }
-                    button {
-                        class: "btn btn--primary", style: "width:auto; margin-top:.6rem",
-                        onclick: move || screen.save_name(),
-                        {move || if busy.get() == Busy::Name { "Saving\u{2026}" } else { "Save name" }}
+                    div { class: "panel__actions",
+                        button {
+                            class: "btn btn--primary",
+                            disabled: {move || busy.get() != Busy::Idle || !screen.name_changed()},
+                            onclick: move || screen.save_name(),
+                            {move || if busy.get() == Busy::Name { "Saving\u{2026}" } else { "Save name" }}
+                        }
                     }
                 }
-                div { class: "panel",
-                    h3 { class: "panel__title", "Password" }
+                section { class: "panel",
+                    h2 { class: "panel__title", "Password" }
                     div { class: "setrow",
-                        div { class: "setrow__label", aria-hidden: "true", "Current" }
+                        div { class: "setrow__label", aria-hidden: "true", "Current password" }
                         div { class: "setrow__control", {current} }
                     }
                     div { class: "setrow",
-                        div { class: "setrow__label", aria-hidden: "true", "New" }
+                        div { class: "setrow__label", aria-hidden: "true", "New password" }
                         div { class: "setrow__control", {new} }
                     }
                     div { class: "setrow",
@@ -311,10 +327,13 @@ pub(super) fn profile_view(screen: ProfileScreen) -> NodeHandle {
                         div { class: "setrow__control", {repeat} }
                     }
                     p { class: "panel__note", "At least 8 characters. Your other sessions will be signed out." }
-                    button {
-                        class: "btn btn--primary", style: "width:auto; margin-top:.6rem",
-                        onclick: move || screen.change_password(),
-                        {move || if busy.get() == Busy::Password { "Changing\u{2026}" } else { "Change password" }}
+                    div { class: "panel__actions",
+                        button {
+                            class: "btn btn--ghost",
+                            disabled: {move || busy.get() != Busy::Idle || !screen.password_ready()},
+                            onclick: move || screen.change_password(),
+                            {move || if busy.get() == Busy::Password { "Changing\u{2026}" } else { "Change password" }}
+                        }
                     }
                 }
                 {tokens}
@@ -323,9 +342,23 @@ pub(super) fn profile_view(screen: ProfileScreen) -> NodeHandle {
     }
 }
 
+/// Whether `typed` would change the saved display name (compared trimmed, as the
+/// server stores it).
+fn name_differs(saved: &str, typed: &str) -> bool {
+    typed.trim() != saved
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_real_change_of_name_is_saved() {
+        assert!(!name_differs("Ann", "Ann"));
+        assert!(!name_differs("Ann", "  Ann "), "the server trims");
+        assert!(name_differs("Ann", "Anne"));
+        assert!(name_differs("Ann", ""));
+    }
 
     #[test]
     fn the_repeated_password_must_match_and_names_its_own_field() {

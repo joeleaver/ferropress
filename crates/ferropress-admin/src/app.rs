@@ -1,5 +1,5 @@
-//! The admin SPA: one whole-page rinch app driven by a `Signal<View>` (login → content
-//! list → editor, plus Settings/Plugins and the other screens) and a `Signal<EntityKind>`
+//! The admin SPA: one whole-page rinch app driven by a `Signal<View>` (login → home →
+//! content list → editor, plus Settings/Plugins and the other screens) and a `Signal<EntityKind>`
 //! axis that shares the list + editor between flat Posts and hierarchical Pages (nested
 //! `/parent/child` permalinks + a parent/menu_order/template). Ported from the
 //! letterpress "composing room" mockup (`design/mockup.html`).
@@ -33,10 +33,18 @@ use crate::api::{self, PostSummary, UserDto};
 mod api_tokens;
 mod comments;
 mod content_list;
+mod content_rows;
+mod content_table;
+mod content_trash;
 mod dom;
+mod drawer;
 mod editor_fields;
 mod editor_screen;
 mod editor_send;
+mod home;
+mod home_model;
+mod home_view;
+mod icons;
 mod image_insert;
 mod link_popover;
 mod login;
@@ -54,6 +62,7 @@ mod post_editor;
 mod profile;
 mod publish_date;
 mod redirects;
+mod scheme;
 mod select_options;
 mod session;
 mod settings;
@@ -61,6 +70,7 @@ mod taxonomy;
 mod term_editor;
 mod term_form;
 mod terms_list;
+mod terms_table;
 mod terms_view;
 mod themes;
 mod toolbar;
@@ -70,30 +80,33 @@ mod users_view;
 mod widgets;
 
 // Shared by the screen modules (as `super::…`).
-use content_list::{EntityKind, load_posts, open_pages_list, open_posts_list};
+use content_list::{EntityKind, open_pages_list, open_posts_list};
 use dom::{confirm, copy_text, focus_field, focus_first_modal_input, select_field};
-use editor_screen::{EditorCtx, set_featured_via_picker};
+use editor_screen::{EditorCtx, editor_may_leave, set_featured_via_picker};
 use menus::{MenuCtx, menu_editor_may_leave, open_menus};
 use session::{AuthCtx, avatar_initial, can_upload_media, display_name, is_admin, is_editor_plus};
 use settings::SettingsTarget;
 use taxonomy::{
-    StagedOrAssigned, StagedTag, TermsCtx, VocabLoad, before_leaving_editor,
-    commit_buffers_for_save, fetch_hierarchical_trees, invalidate_vocab, load_vocab,
-    mark_rejected_staged_tag, missing_term_id, multiple_cap_message, reseed_terms, seed_terms,
-    singularize,
+    StagedOrAssigned, StagedTag, TermsCtx, VocabLoad, commit_buffers_for_save,
+    fetch_hierarchical_trees, invalidate_vocab, load_vocab, mark_rejected_staged_tag,
+    missing_term_id, multiple_cap_message, refresh_vocab, reseed_terms, seed_terms, singularize,
 };
 use term_editor::{
-    new_term_editor, open_term_editor_by_id, term_editor_may_leave,
-    term_editor_taxonomy_hierarchical,
+    edit_term, start_new_term, term_editor_may_leave, term_editor_taxonomy_hierarchical,
+    term_form_panel,
 };
 use terms_view::TermsViewCtx;
 
 // The root's own: each screen's state and view.
 use comments::{CommentsScreen, comments_view};
-use content_list::content_list_view;
+use content_rows::StatusTab;
+use content_table::content_list_view;
 use dom::install_beforeunload_guard;
 use editor_fields::Invalid;
 use editor_screen::editor_view;
+use home::{HomeScreen, ListCtx};
+use home_view::home_view;
+use icons::{Icon, icon};
 use login::login_plate;
 use media_library::{MediaScreen, media_view};
 use media_picker::{Chosen, Picker, media_picker};
@@ -105,7 +118,6 @@ use profile::{ProfileScreen, profile_view};
 use publish_date::PublishDate;
 use redirects::{RedirectsScreen, redirects_view};
 use settings::{SettingsScreen, settings_view};
-use term_editor::term_editor_view;
 use terms_list::terms_list;
 use themes::{ThemesScreen, themes_view};
 use users::UsersScreen;
@@ -118,6 +130,9 @@ use widgets::{WidgetsScreen, widgets_view};
 enum View {
     Boot,
     Login,
+    /// The landing screen after sign-in: drafts to finish, what's scheduled,
+    /// comments waiting, a quick draft and the site's state.
+    Home,
     List,
     Editor,
     Settings,
@@ -126,11 +141,9 @@ enum View {
     Menus,
     /// Editing ONE menu's item tree (the reorderable forest + the add-item picker).
     MenuEditor,
-    /// The taxonomy "cabinet": a taxonomy switcher + the active taxonomy's flat-with-
-    /// depth term list (mirrors `View::Menus`).
+    /// One taxonomy's terms: the form that adds or edits a term (Name/Slug/
+    /// Description/Parent/Delete) beside the flat-with-depth term table.
     Terms,
-    /// Creating or editing ONE term (Name/Slug/Description/Parent/Delete).
-    TermEditor,
     /// The media library: browse, upload, alt text, delete (`media_library`).
     Media,
     /// The theme's widget areas: add, remove, reorder, edit (`widgets`, Editor+).
@@ -156,8 +169,13 @@ enum Load {
     Error,
 }
 
+/// The signed-in shell's content region: where "Skip to content" lands.
+const MAIN_ID: &str = "fp-main";
+
 #[component]
 pub fn app() -> NodeHandle {
+    // The light/dark choice goes on first, so nothing paints in the wrong scheme.
+    let scheme = scheme::SchemeCtx::install();
     let view = Signal::new(View::Boot);
     let me_user = Signal::new(Option::<UserDto>::None);
     // Which content type the List + Editor are on (posts vs pages). Boot/login land on
@@ -295,8 +313,19 @@ pub fn app() -> NodeHandle {
         auth,
         picker,
         publish: PublishDate::new(),
+        panel: Signal::new(editor_screen::panel_open_default()),
+        excerpt: Signal::new(String::new()),
+        save_state: editor_screen::SaveState::new(page_meta),
+        trash: content_trash::TrashCall {
+            trash: content_trash::Trash::new(),
+            notice,
+            auth,
+            posts,
+            pages: page_list,
+            state: list_state,
+        },
     };
-    // Taxonomy MANAGEMENT (View::Terms/TermEditor) — a separate bundle from
+    // Taxonomy MANAGEMENT (View::Terms) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
     // `TermsViewCtx`'s own doc comment.
     let terms_view = TermsViewCtx::new(terms, view, notice, toast, auth);
@@ -320,19 +349,43 @@ pub fn app() -> NodeHandle {
     let plugins = PluginsScreen::new(settings, notice, view, auth);
     let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
     let comments_screen = CommentsScreen::new(notice, view, auth);
-    let themes = ThemesScreen::new(view, me_user, auth, settings);
+    let themes = ThemesScreen::new(view, me_user, auth, settings, scheme);
+    // The Posts/Pages status tab, shared so Home's "All drafts" opens the list on
+    // its Drafts tab.
+    let list_tab = Signal::new((EntityKind::Post, StatusTab::All));
+    let home = HomeScreen::new(
+        editor_ctx,
+        ListCtx {
+            posts,
+            state: list_state,
+            tab: list_tab,
+            terms,
+        },
+        comments_screen,
+        me_user,
+        view,
+        auth,
+    );
 
     // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
     // widget editor (the in-app exit paths are guarded by a confirm; this catches the
     // ones the app can't intercept).
+    let themes_unsaved = themes.unsaved();
     install_beforeunload_guard(
         menu.view,
         vec![
-            (menu.dirty, View::MenuEditor),
-            (terms_view.dirty, View::TermEditor),
-            (widgets_screen.dirty, View::Widgets),
-            (profile_screen.secret_at_stake, View::Profile),
-            (themes.unsaved(), View::Themes),
+            (Box::new(move || menu.dirty.get()), View::MenuEditor),
+            (Box::new(move || terms_view.dirty.get()), View::Terms),
+            (Box::new(move || widgets_screen.dirty.get()), View::Widgets),
+            (
+                Box::new(move || profile_screen.secret_at_stake.get()),
+                View::Profile,
+            ),
+            (Box::new(move || themes_unsaved.get()), View::Themes),
+            (
+                Box::new(move || editor_screen::save_state::is_dirty(editor_ctx)),
+                View::Editor,
+            ),
         ],
     );
 
@@ -342,16 +395,11 @@ pub fn app() -> NodeHandle {
             api::Auth::User(session) => {
                 me_user.set(Some(session.user));
                 auth.site_timezone.set(session.timezone);
-                // Boot/login always land on the Post galley (the module contract). Reset
-                // `kind` explicitly so a re-login within the same app instance — after the
-                // user had switched to Pages before a logout/session-expiry — doesn't render
-                // the stale Pages surface while `load_posts` fills the hidden `posts` signal.
-                kind.set(EntityKind::Post);
-                load_posts(posts, list_state, auth);
+                // Boot and sign-in land on Home.
+                home.sign_in();
                 // The nav names one entry per taxonomy, so fetch the vocabulary
                 // now rather than on the first post opened.
                 load_vocab(terms, auth);
-                view.set(View::List);
                 // An address in the theme editor (a reload, a pasted link) opens
                 // that screen instead.
                 themes.land();
@@ -364,6 +412,7 @@ pub fn app() -> NodeHandle {
     let nav = NavCtx {
         view,
         kind,
+        editor: editor_ctx,
         editor_session,
         me_user,
         notice,
@@ -378,61 +427,109 @@ pub fn app() -> NodeHandle {
         media: media_screen,
         widgets: widgets_screen,
         comments: comments_screen,
+        home,
         users: users_screen,
         redirects: redirects_screen,
         profile: profile_screen,
         plugins,
         settings,
         themes,
+        scheme,
+        drawer: drawer::Drawer::install(),
     };
     install_hash_routing(nav);
     // A Memo, so the nav is built once per sign-in, not once per view change.
     let signed_in = Memo::new(move || !matches!(view.get(), View::Boot | View::Login));
 
+    // The sidebar folds to icons while writing, so the document gets the room.
+    let drawer = nav.drawer;
+
     rsx! {
         div { class: "fp-admin",
             if signed_in.get() {
-                {admin_nav(__scope, nav)}
-            }
-            match view.get() {
-                View::Boot => div { class: "login",
-                    div { class: "ruler" }
-                    div { class: "login__stage", p { class: "brand__sub", "loading the composing room" } }
-                },
-
-                // ── LOGIN ──────────────────────────────────────────────────────
-                View::Login => div { class: "login",
-                    div { class: "ruler" }
-                    div { class: "login__stage",
-                        div { class: "login__plate",
-                            div { class: "brand",
-                                span { class: "regmark", style: "font-size:1.7rem", "\u{2295}" }
-                                h1 { class: "brand__word", "Ferropress" }
+                div {
+                    // The editor folds the sidebar to an icon rail.
+                    class: move || if view.get() == View::Editor { "shell shell--rail" } else { "shell" },
+                    // The first stop for the keyboard: past the sidebar, into
+                    // the screen. Hidden until focused. A button, not an
+                    // `<a href="#…">`: the address's fragment is the theme
+                    // editor's route, and a fragment jump would leave it.
+                    button {
+                        class: "skip-link",
+                        r#type: "button",
+                        onclick: move || dom::focus_field(MAIN_ID),
+                        "Skip to content"
+                    }
+                    {admin_nav(__scope, nav)}
+                    // A tap beside the open drawer closes it.
+                    div {
+                        class: move || if drawer.is_open() { "scrim is-shown" } else { "scrim" },
+                        onclick: move || drawer.close(),
+                    }
+                    // Focusable from script only (the skip link's target).
+                    main { class: "main", id: MAIN_ID, tabindex: "-1",
+                        // Narrow windows: the strip that opens the sidebar drawer.
+                        div { class: "shell__top",
+                            button {
+                                class: "iconbtn",
+                                r#type: "button",
+                                id: drawer::MENU_ID,
+                                aria-label: "Menu",
+                                aria-controls: drawer::SIDE_ID,
+                                aria-expanded: move || if drawer.is_open() { "true" } else { "false" },
+                                onclick: move || drawer.toggle(),
+                                {icon(__scope, Icon::Menu)}
                             }
-                            p { class: "brand__sub", "composing room" }
-                            {login_plate(__scope, auth, kind, posts, list_state, terms, themes)}
+                            span { class: "brand__mark", aria-hidden: "true", "\u{2295}" }
+                            span { class: "brand__word", "Ferropress" }
+                        }
+                        match view.get() {
+                            // Each arm keeps the DOM it always had: these views return their own
+                            // root `div`; the screens below are wrapped in one here.
+                            View::Home => div { {home_view(__scope, home)} },
+                            View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, list_tab)},
+                            View::Editor => {editor_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, templates)},
+                            View::Settings => {settings_view(__scope, settings)},
+                            View::Plugins => {plugins_view(__scope, plugins)},
+                            View::Media => div { {media_view(__scope, media_screen)} },
+                            View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
+                            View::Comments => div { {comments_view(__scope, comments_screen)} },
+                            View::Users => div { {users_view(__scope, users_screen)} },
+                            View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
+                            View::Profile => div { {profile_view(__scope, profile_screen)} },
+                            View::Themes => div { {themes_view(__scope, themes)} },
+                            View::Menus => div { {menus_view(__scope, menu)} },
+                            View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
+                            View::Terms => div { {terms_list(__scope, terms_view)} },
+                            // Never shown here: `signed_in` is false on these.
+                            View::Boot | View::Login => "",
                         }
                     }
-                    p { class: "login__footer", "build proofs \u{00B7} press live" }
-                },
-
-                // Each arm keeps the DOM it always had: these views return their own
-                // root `div`; the screens below are wrapped in one here.
-                View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state)},
-                View::Editor => {editor_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, templates)},
-                View::Settings => {settings_view(__scope, settings)},
-                View::Plugins => {plugins_view(__scope, plugins)},
-                View::Media => div { {media_view(__scope, media_screen)} },
-                View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
-                View::Comments => div { {comments_view(__scope, comments_screen)} },
-                View::Users => div { {users_view(__scope, users_screen)} },
-                View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
-                View::Profile => div { {profile_view(__scope, profile_screen)} },
-                View::Themes => div { {themes_view(__scope, themes)} },
-                View::Menus => div { {menus_view(__scope, menu)} },
-                View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
-                View::Terms => div { {terms_list(__scope, terms_view)} },
-                View::TermEditor => {term_editor_view(__scope, terms_view)},
+                }
+            } else {
+                match view.get() {
+                    // ── LOGIN ──────────────────────────────────────────────────────
+                    View::Login => div { class: "login",
+                        div { class: "ruler" }
+                        div { class: "login__stage",
+                            div { class: "login__plate",
+                                div { class: "brand",
+                                    span { class: "regmark", style: "font-size:1.7rem", "\u{2295}" }
+                                    h1 { class: "brand__word", "Ferropress" }
+                                }
+                                p { class: "brand__sub", "Composing room" }
+                                {login_plate(__scope, auth, home, terms, themes)}
+                            }
+                        }
+                        p { class: "login__footer", "Build proofs \u{00B7} press live" }
+                    },
+                    _ => div { class: "login",
+                        div { class: "ruler" }
+                        div { class: "login__stage",
+                            p { class: "login__boot", role: "status", "Opening the composing room\u{2026}" }
+                        }
+                    },
+                }
             }
 
             // The media-library picker modal (a MediaPicker "Choose" button opens it).
