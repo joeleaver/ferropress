@@ -199,7 +199,7 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                     {import_button(__scope, import, on_imported)}
                 }
             }
-            main { class: "wrap",
+            div { class: "wrap",
                 p { class: "te-lede",
                     "Edit a theme\u{2019}s files here or over MCP. Every publish is a numbered revision you can go back to."
                 }

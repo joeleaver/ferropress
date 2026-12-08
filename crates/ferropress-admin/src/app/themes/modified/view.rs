@@ -30,7 +30,7 @@ pub(in super::super) fn modified_view(state: ModifiedState) -> NodeHandle {
                 ThemeRoute::History(id.clone()),
                 ThemeRoute::Export(id),
             ])}
-            main { class: "wrap",
+            div { class: "wrap",
                 {modified_head(__scope, state)}
                 match load.get() {
                     Load::Loading => div {

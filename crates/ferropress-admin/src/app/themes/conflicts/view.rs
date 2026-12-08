@@ -32,7 +32,7 @@ pub(in super::super) fn conflicts_view(state: ConflictsState) -> NodeHandle {
                 ThemeRoute::History(id.clone()),
                 ThemeRoute::Modified(id),
             ])}
-            main { class: "wrap",
+            div { class: "wrap",
                 match load.get() {
                     Load::Loading => div {
                         {skeleton_rows(__scope, "fitem", "Reading the waiting deploy")}
