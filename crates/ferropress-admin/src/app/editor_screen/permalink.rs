@@ -36,7 +36,7 @@ pub(super) fn address(kind: EntityKind, slug: &str, parent_path: Option<&str>) -
     }
 }
 
-/// The site's host as the browser reached the admin (`joeleaver.com`): the admin
+/// The site's host as the browser reached the admin (`example.com`): the admin
 /// is served by the site itself.
 fn site_host() -> String {
     web_sys::window()
