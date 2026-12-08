@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use super::super::Load;
 use super::SettingsTarget;
+use super::theme_model::edits;
 
 /// Which endpoint a settings form is read from and written to.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,19 +72,36 @@ pub(super) struct SaveRequest {
     pub(super) baseline: Map<String, Value>,
 }
 
-/// Whether the form on screen may be saved: it has loaded (`Ready`) and it belongs
-/// to the target on screen.
-pub(super) fn can_save(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
+impl BoundForm {
+    /// Whether the live form differs from the values the server last sent: there is
+    /// something to save. A field edited and put back is no edit.
+    pub(super) fn has_edits(&self) -> bool {
+        !edits(&self.baseline, &self.values.snapshot()).is_empty()
+    }
+}
+
+/// Whether the form on screen is the target's own, loaded (`Ready`): what a Save or a
+/// Reset needs before anything else.
+fn on_screen_form(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
     matches!(load, Load::Ready) && form.is_some_and(|f| f.endpoint == Endpoint::of(on_screen))
 }
 
-/// Whether a theme option may be reset now: Save could run, on the theme's own form.
+/// Whether the form on screen may be saved: it has loaded (`Ready`), it belongs to the
+/// target on screen, and it holds an edit (with none, Save would only write the values
+/// back).
+pub(super) fn can_save(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
+    on_screen_form(load, on_screen, form) && form.is_some_and(BoundForm::has_edits)
+}
+
+/// Whether a theme option may be reset now: the theme's own form is on screen, loaded.
+/// A saved option resets whether or not the form holds edits.
 pub(super) fn can_reset(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
-    can_save(load, on_screen, form) && form.is_some_and(|f| f.endpoint == Endpoint::Theme)
+    on_screen_form(load, on_screen, form) && form.is_some_and(|f| f.endpoint == Endpoint::Theme)
 }
 
 /// What a Save pressed now sends, or `None` when it must do nothing: while a form
-/// loads, after a load failed, or when the form showing isn't the target's.
+/// loads, after a load failed, when the form showing isn't the target's, or when it
+/// holds no edit.
 pub(super) fn save_request(
     load: Load,
     on_screen: &SettingsTarget,
@@ -156,8 +174,31 @@ mod tests {
     }
 
     #[test]
+    fn save_is_disabled_until_the_form_holds_an_edit() {
+        let site = SettingsTarget::Site;
+        let form = site_form();
+        assert!(!can_save(Load::Ready, &site, Some(&form)));
+        assert_eq!(save_request(Load::Ready, &site, Some(&form)), None);
+        form.values.set("title", json!("Edited"));
+        assert!(can_save(Load::Ready, &site, Some(&form)));
+        // Put back as it was, there is nothing to save again.
+        form.values.set("title", json!("My site"));
+        assert!(!can_save(Load::Ready, &site, Some(&form)));
+        // A number edited to an equal number (1 against 1.0) is no edit either.
+        let theme = SettingsTarget::Theme {
+            label: String::new(),
+        };
+        let form = BoundForm::new(Endpoint::Theme, map(json!({ "width": 1 })));
+        form.values.set("width", json!(1.0));
+        assert!(!can_save(Load::Ready, &theme, Some(&form)));
+        // A Reset needs no edit: it removes a saved value.
+        assert!(can_reset(Load::Ready, &theme, Some(&form)));
+    }
+
+    #[test]
     fn save_is_disabled_while_loading_after_an_error_and_with_no_form() {
         let form = site_form();
+        form.values.set("title", json!("Edited"));
         let site = SettingsTarget::Site;
         assert!(!can_save(Load::Loading, &site, Some(&form)));
         assert!(!can_save(Load::Error, &site, Some(&form)));
@@ -186,6 +227,7 @@ mod tests {
     #[test]
     fn the_theme_label_arriving_does_not_unbind_the_theme_form() {
         let form = BoundForm::new(Endpoint::Theme, Map::new());
+        form.values.set("accent", json!("#c33"));
         let named = SettingsTarget::Theme {
             label: "Fell".to_owned(),
         };
