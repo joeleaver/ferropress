@@ -59,6 +59,11 @@
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
 //!
+//! `IdFence` keeps the ids of deleted content from being handed out again
+//! (`ferropress_core::id_fence`). It is additive the same way: the embedded store's
+//! open-time reconcile adds it, and a remote rhypedb server needs it added before
+//! this build connects.
+//!
 //! One type is not content: `FeedHeartbeat` is plumbing for the networked
 //! store adapter's change-feed canary (see [`FEED_HEARTBEAT_TYPE`]). It is part
 //! of the canonical schema so every server Ferropress connects to accepts it, and
@@ -396,6 +401,10 @@ type ThemeObject {
     deleting: Bool
 }
 
+type IdFence {
+    retired: u64
+}
+
 type FeedHeartbeat {
     feed: String @unique
     beat: u64
@@ -437,9 +446,10 @@ mod tests {
         assert!(schema.get_type("ThemeChange").is_some());
         assert!(schema.get_type("ThemeRevision").is_some());
         assert!(schema.get_type("ThemeBase").is_some());
+        assert!(schema.get_type("IdFence").is_some());
         // 14 content types, the API tokens, the theme audit trail, the five stored-theme
-        // records and the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 22);
+        // records, the id fence and the feed heartbeat; single-site (no tenancy types).
+        assert_eq!(schema.types.len(), 23);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

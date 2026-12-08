@@ -27,6 +27,7 @@ pub mod bootstrap;
 pub mod entity;
 pub mod error;
 pub mod hook;
+pub mod id_fence;
 pub mod ids;
 pub mod input;
 pub mod plugin_caps;
