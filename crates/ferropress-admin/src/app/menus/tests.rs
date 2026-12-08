@@ -183,3 +183,38 @@ fn a_save_changes_only_the_settings_the_person_edited() {
         }
     );
 }
+
+fn location(key: &str, label: &str, menu: Option<u64>) -> api::MenuLocationRow {
+    api::MenuLocationRow {
+        location: key.to_owned(),
+        label: label.to_owned(),
+        menu: menu.map(|id| api::MenuRef {
+            id,
+            slug: String::new(),
+            name: String::new(),
+        }),
+        declared: true,
+    }
+}
+
+#[test]
+fn the_shows_in_column_names_every_location_a_menu_fills() {
+    use super::cabinet::filled_locations;
+    let rows = [
+        location("primary", "Primary navigation", Some(1)),
+        location("footer", "", Some(1)),
+        location("social", "Social links", Some(2)),
+        location("aside", "Aside", None),
+    ];
+    assert_eq!(filled_locations(&rows, 1), "Primary navigation, footer");
+    assert_eq!(filled_locations(&rows, 2), "Social links");
+    assert_eq!(filled_locations(&rows, 3), "");
+}
+
+#[test]
+fn item_counts_agree_in_number() {
+    use super::cabinet::item_count_text;
+    assert_eq!(item_count_text(0), "0 items");
+    assert_eq!(item_count_text(1), "1 item");
+    assert_eq!(item_count_text(7), "7 items");
+}
