@@ -35,6 +35,7 @@ mod comments;
 mod content_list;
 mod content_rows;
 mod content_table;
+mod content_trash;
 mod dom;
 mod drawer;
 mod editor_fields;
@@ -81,15 +82,14 @@ mod widgets;
 // Shared by the screen modules (as `super::…`).
 use content_list::{EntityKind, open_pages_list, open_posts_list};
 use dom::{confirm, copy_text, focus_field, focus_first_modal_input, select_field};
-use editor_screen::{EditorCtx, set_featured_via_picker};
+use editor_screen::{EditorCtx, editor_may_leave, set_featured_via_picker};
 use menus::{MenuCtx, menu_editor_may_leave, open_menus};
 use session::{AuthCtx, avatar_initial, can_upload_media, display_name, is_admin, is_editor_plus};
 use settings::SettingsTarget;
 use taxonomy::{
-    StagedOrAssigned, StagedTag, TermsCtx, VocabLoad, before_leaving_editor,
-    commit_buffers_for_save, fetch_hierarchical_trees, invalidate_vocab, load_vocab,
-    mark_rejected_staged_tag, missing_term_id, multiple_cap_message, refresh_vocab, reseed_terms,
-    seed_terms, singularize,
+    StagedOrAssigned, StagedTag, TermsCtx, VocabLoad, commit_buffers_for_save,
+    fetch_hierarchical_trees, invalidate_vocab, load_vocab, mark_rejected_staged_tag,
+    missing_term_id, multiple_cap_message, refresh_vocab, reseed_terms, seed_terms, singularize,
 };
 use term_editor::{
     edit_term, start_new_term, term_editor_may_leave, term_editor_taxonomy_hierarchical,
@@ -311,6 +311,16 @@ pub fn app() -> NodeHandle {
         picker,
         publish: PublishDate::new(),
         panel: Signal::new(editor_screen::panel_open_default()),
+        excerpt: Signal::new(String::new()),
+        save_state: editor_screen::SaveState::new(page_meta),
+        trash: content_trash::TrashCall {
+            trash: content_trash::Trash::new(),
+            notice,
+            auth,
+            posts,
+            pages: page_list,
+            state: list_state,
+        },
     };
     // Taxonomy MANAGEMENT (View::Terms) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
@@ -357,14 +367,22 @@ pub fn app() -> NodeHandle {
     // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
     // widget editor (the in-app exit paths are guarded by a confirm; this catches the
     // ones the app can't intercept).
+    let themes_unsaved = themes.unsaved();
     install_beforeunload_guard(
         menu.view,
         vec![
-            (menu.dirty, View::MenuEditor),
-            (terms_view.dirty, View::Terms),
-            (widgets_screen.dirty, View::Widgets),
-            (profile_screen.secret_at_stake, View::Profile),
-            (themes.unsaved(), View::Themes),
+            (Box::new(move || menu.dirty.get()), View::MenuEditor),
+            (Box::new(move || terms_view.dirty.get()), View::Terms),
+            (Box::new(move || widgets_screen.dirty.get()), View::Widgets),
+            (
+                Box::new(move || profile_screen.secret_at_stake.get()),
+                View::Profile,
+            ),
+            (Box::new(move || themes_unsaved.get()), View::Themes),
+            (
+                Box::new(move || editor_screen::save_state::is_dirty(editor_ctx)),
+                View::Editor,
+            ),
         ],
     );
 
@@ -391,6 +409,7 @@ pub fn app() -> NodeHandle {
     let nav = NavCtx {
         view,
         kind,
+        editor: editor_ctx,
         editor_session,
         me_user,
         notice,

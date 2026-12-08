@@ -1,17 +1,20 @@
 //! The Posts and Pages screens (`design/revamp/layout.html`): the page bar with
-//! "New post"/"New page", the status tabs with their counts, the search, and a
-//! dense full-width table (thumbnail, title over its address, author, status,
-//! date, and Edit/View on hover). Pages keep their tree order, each indented by
-//! its depth. Below 900px the secondary columns fold away.
+//! "New post"/"New page", the status tabs with their counts (the trash among
+//! them), the search, and a dense full-width table (thumbnail, title over its
+//! address, author, status, date, and Edit/View/Trash on hover). Pages keep
+//! their tree order, each indented by its depth. Below 900px the secondary
+//! columns fold away.
 //!
-//! Rows open in the editor. There are no bulk actions or trash here: the admin
-//! API has no bulk or delete route for posts and pages, so the table offers
-//! only what the server can do.
+//! Rows open in the editor. A row in the Trash tab can't be edited: it offers
+//! Restore and Delete permanently, always shown. A trash action's notice sits
+//! above the tabs, with Undo after a move to the trash. There are no bulk
+//! actions: the admin API has no bulk route for posts and pages.
 
 use rinch::prelude::*;
 
 use super::content_list::EntityKind;
-use super::content_rows::{Row, StatusTab, page_rows, post_rows, tabs};
+use super::content_rows::{Row, StatusTab, TRASHED, page_rows, post_rows, statuses, tabs};
+use super::content_trash::{TrashCall, trash_flash};
 use super::icons::{Icon, icon};
 use super::page_editor::{PageMeta, new_page, open_page};
 use super::post_editor::{new_post, open_post};
@@ -37,14 +40,41 @@ fn count_line(kind: EntityKind, shown: usize, total: usize) -> String {
     }
 }
 
-/// The empty-table line: nothing written yet, or nothing the filter lets through.
-fn empty_line(kind: EntityKind, total: usize) -> String {
+/// The empty-table line: nothing written yet (or nothing in the trash), or
+/// nothing the filter lets through.
+fn empty_line(kind: EntityKind, total: usize, trash: bool) -> String {
     let (_, many) = nouns(kind);
-    if total == 0 {
-        format!("No {many} yet.")
-    } else {
-        format!("No {many} match.")
+    match (total, trash) {
+        (0, true) => "The trash is empty.".to_owned(),
+        (0, false) => format!("No {many} yet."),
+        _ => format!("No {many} match."),
     }
+}
+
+/// The note above the Trash tab's table: what being in the trash means.
+fn trash_note(kind: EntityKind) -> String {
+    let (one, many) = nouns(kind);
+    let many = capitalized(many);
+    format!(
+        "{many} in the trash are off the site and can't be edited. Restore a {one} to bring it back as a draft."
+    )
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// How many entries the tab's universe holds: the trash's for the Trash tab,
+/// the site's for every other.
+fn universe(statuses: &[String], tab: StatusTab) -> usize {
+    statuses
+        .iter()
+        .filter(|s| (s.as_str() == TRASHED) == tab.is_trash())
+        .count()
 }
 
 /// A filter value that belongs to one kind: switching Posts ⇄ Pages starts the
@@ -69,24 +99,45 @@ pub(super) fn content_list_view(
     list_state: Signal<Load>,
     tab_pick: Signal<(EntityKind, StatusTab)>,
 ) -> NodeHandle {
-    let EditorCtx { kind, notice, .. } = editor_ctx;
+    let EditorCtx {
+        kind,
+        notice,
+        trash: call,
+        ..
+    } = editor_ctx;
+    let trash = call.trash;
     let query_pick = Signal::new((EntityKind::Post, String::new()));
     let tab = Memo::new(move || for_kind(tab_pick.get(), kind.get()));
     let query = Memo::new(move || for_kind(query_pick.get(), kind.get()));
 
     let statuses = Memo::new(move || -> Vec<String> {
         match kind.get() {
-            EntityKind::Post => posts.get().into_iter().map(|p| p.status).collect(),
-            EntityKind::Page => page_list.get().into_iter().map(|p| p.status).collect(),
+            EntityKind::Post => statuses(&posts.get(), &trash.posts.get(), |p| p.status.as_str()),
+            EntityKind::Page => {
+                statuses(&page_list.get(), &trash.pages.get(), |p| p.status.as_str())
+            }
         }
     });
     let rows = Memo::new(move || {
         let now = js_sys::Date::now() as i64;
         match kind.get() {
-            EntityKind::Post => post_rows(&posts.get(), tab.get(), &query.get(), now),
-            EntityKind::Page => page_rows(&page_list.get(), tab.get(), &query.get(), now),
+            EntityKind::Post => post_rows(
+                &posts.get(),
+                &trash.posts.get(),
+                tab.get(),
+                &query.get(),
+                now,
+            ),
+            EntityKind::Page => page_rows(
+                &page_list.get(),
+                &trash.pages.get(),
+                tab.get(),
+                &query.get(),
+                now,
+            ),
         }
     });
+    let total = Memo::new(move || universe(&statuses.get(), tab.get()));
     let tab_list = Memo::new(move || {
         let statuses = statuses.get();
         tabs(statuses.iter().map(String::as_str), tab.get())
@@ -123,6 +174,7 @@ pub(super) fn content_list_view(
                 if !notice.get().is_empty() {
                     div { class: "galley__state err", role: "alert", {move || notice.get()} }
                 }
+                {trash_flash(__scope, call)}
                 div { class: "ltabs", role: "tablist",
                     aria-label: move || match kind.get() {
                         EntityKind::Post => "Posts by status",
@@ -158,6 +210,9 @@ pub(super) fn content_list_view(
                         }
                     }
                 }
+                if tab.get().is_trash() {
+                    p { class: "trash-note", {move || trash_note(kind.get())} }
+                }
                 if matches!(list_state.get(), Load::Loading) {
                     div { class: "galley__state", "Loading\u{2026}" }
                 }
@@ -167,7 +222,7 @@ pub(super) fn content_list_view(
                     }
                 }
                 if ready() && !rows.get().is_empty() {
-                    table { class: "table ctable",
+                    table { class: {move || if tab.get().is_trash() { "table ctable is-trash" } else { "table ctable" }},
                         thead {
                             tr {
                                 th { class: "col-thumb", span { class: "sr-only", "Image" } }
@@ -183,22 +238,19 @@ pub(super) fn content_list_view(
                             // `Debug` key, as the body is the row's `tr`): a row
                             // whose data changed is drawn afresh.
                             for row in rows.get() {
-                                {content_row(__scope, row.clone(), kind.get(), editor_ctx, page_meta)}
+                                {content_row(__scope, row.clone(), kind.get(), editor_ctx, page_meta, call)}
                             }
                         }
                     }
                 }
                 if ready() && rows.get().is_empty() {
                     div { class: "galley__state",
-                        {move || {
-                            let total = statuses.get().len();
-                            empty_line(kind.get(), total)
-                        }}
+                        {move || empty_line(kind.get(), total.get(), tab.get().is_trash())}
                     }
                 }
-                if ready() && !statuses.get().is_empty() {
+                if ready() && total.get() > 0 {
                     div { class: "tcount",
-                        {move || count_line(kind.get(), rows.get().len(), statuses.get().len())}
+                        {move || count_line(kind.get(), rows.get().len(), total.get())}
                     }
                 }
             }
@@ -214,7 +266,11 @@ fn content_row(
     kind: EntityKind,
     editor_ctx: EditorCtx,
     page_meta: PageMeta,
+    call: TrashCall,
 ) -> NodeHandle {
+    if row.trashed {
+        return trashed_row(__scope, row, kind, call);
+    }
     let id = row.id;
     let open = move || match kind {
         EntityKind::Post => open_post(id, editor_ctx),
@@ -223,6 +279,8 @@ fn content_row(
     let title = row.shown_title();
     let edit_label = format!("Edit \u{201C}{title}\u{201D}");
     let view_label = format!("View \u{201C}{title}\u{201D}");
+    let trash_label = format!("Move \u{201C}{title}\u{201D} to the trash");
+    let raw_title = row.title.clone();
     // A page sits under its parent: indent the title by its depth.
     let indent = format!("padding-left: {:.2}rem", 0.75 + row.depth as f32 * 1.25);
     let thumb: NodeHandle = if row.thumb.is_empty() {
@@ -264,6 +322,60 @@ fn content_row(
                         "Edit"
                     }
                     {view}
+                    button {
+                        class: "btn btn--quiet danger",
+                        r#type: "button",
+                        aria-label: trash_label,
+                        onclick: move || call.move_to_trash(kind, id, raw_title.clone(), || {}),
+                        "Trash"
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A row in the Trash tab: its title isn't a link (a trashed entry can't be
+/// edited), and its actions are Restore and Delete permanently.
+#[component]
+fn trashed_row(row: Row, kind: EntityKind, call: TrashCall) -> NodeHandle {
+    let id = row.id;
+    let title = row.shown_title();
+    let restore_label = format!("Restore \u{201C}{title}\u{201D}");
+    let delete_label = format!("Delete \u{201C}{title}\u{201D} permanently");
+    let restore_title = row.title.clone();
+    let delete_title = row.title.clone();
+    let thumb: NodeHandle = if row.thumb.is_empty() {
+        rsx! { span { class: "t-thumb t-thumb--none", aria-hidden: "true" } }
+    } else {
+        rsx! { img { class: "t-thumb", src: row.thumb.clone(), alt: "" } }
+    };
+    rsx! {
+        tr {
+            td { class: "col-thumb", {thumb} }
+            td {
+                span { class: "t-title t-title--still", {title.clone()} }
+                span { class: "t-slug", {row.address.clone()} }
+            }
+            td { class: "col-author t-meta", {row.author.clone()} }
+            td { span { class: row.pill_class, {row.status_label.clone()} } }
+            td { class: "col-date t-date", {row.date.main.clone()} }
+            td { class: "col-actions",
+                div { class: "t-row-actions",
+                    button {
+                        class: "btn btn--quiet",
+                        r#type: "button",
+                        aria-label: restore_label,
+                        onclick: move || call.restore(kind, id, restore_title.clone()),
+                        "Restore"
+                    }
+                    button {
+                        class: "btn btn--quiet danger",
+                        r#type: "button",
+                        aria-label: delete_label,
+                        onclick: move || call.delete_forever(kind, id, delete_title.clone()),
+                        "Delete permanently"
+                    }
                 }
             }
         }
@@ -283,8 +395,29 @@ mod tests {
 
     #[test]
     fn the_empty_line_tells_nothing_yet_from_no_match() {
-        assert_eq!(empty_line(EntityKind::Page, 0), "No pages yet.");
-        assert_eq!(empty_line(EntityKind::Post, 4), "No posts match.");
+        assert_eq!(empty_line(EntityKind::Page, 0, false), "No pages yet.");
+        assert_eq!(empty_line(EntityKind::Post, 4, false), "No posts match.");
+        assert_eq!(empty_line(EntityKind::Post, 0, true), "The trash is empty.");
+        assert_eq!(empty_line(EntityKind::Post, 2, true), "No posts match.");
+    }
+
+    #[test]
+    fn counts_are_per_tab_universe() {
+        let s: Vec<String> = ["published", "draft", "trashed"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(universe(&s, StatusTab::All), 2);
+        assert_eq!(universe(&s, StatusTab::Drafts), 2);
+        assert_eq!(universe(&s, StatusTab::Trash), 1);
+    }
+
+    #[test]
+    fn the_trash_note_names_the_kind() {
+        assert_eq!(
+            trash_note(EntityKind::Page),
+            "Pages in the trash are off the site and can't be edited. Restore a page to bring it back as a draft."
+        );
     }
 
     #[test]

@@ -6,9 +6,10 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::editor_fields::EditorField;
+use super::editor_screen::save_state::{self, Snapshot};
 use super::editor_send::{
-    Common, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
-    rejection_or_login, seed_common, settle_slug, show_editor, show_rejection,
+    Common, Stored, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
+    rejection_or_login, saved, seed_common, settle_slug, show_loaded, show_new, show_rejection,
     show_server_rejection, slug_to_send, start_blank, start_sending, steer_preview,
 };
 use super::publish_date::{self, DateSaved, DateSent};
@@ -49,6 +50,7 @@ pub(super) fn open_page(id: u64, ectx: EditorCtx, meta: PageMeta) {
                         featured: detail.featured_media,
                         publish_date: detail.publish_date,
                         timezone: detail.timezone,
+                        excerpt: detail.excerpt,
                     },
                 );
                 meta.parent.set(detail.parent);
@@ -56,7 +58,13 @@ pub(super) fn open_page(id: u64, ectx: EditorCtx, meta: PageMeta) {
                 meta.template.set(detail.template.unwrap_or_default());
                 ectx.kind.set(EntityKind::Page);
                 load_document(ectx, &detail.block_tree, "page");
-                show_editor(ectx);
+                show_loaded(
+                    ectx,
+                    Stored {
+                        updated_at: detail.updated_at,
+                        permalink: detail.permalink,
+                    },
+                );
             }
             Err(api::ApiError::Unauthorized) => ectx.auth.session_expired(),
             Err(api::ApiError::Message(e)) => {
@@ -77,7 +85,7 @@ pub(super) fn new_page(ectx: EditorCtx, meta: PageMeta) {
     meta.menu_order.set("0".to_owned());
     meta.template.set(String::new());
     ectx.kind.set(EntityKind::Page);
-    show_editor(ectx);
+    show_new(ectx);
 }
 
 /// Everything one page save or preview sends, read from the editor in the click.
@@ -88,6 +96,8 @@ struct PageSend {
     /// The publish date and status it sent, to show what the server stored.
     date: DateSent,
     save_gen: u64,
+    /// The entry as sent, for the saved-state line.
+    sent: Snapshot,
 }
 
 fn begin_page_send(ectx: EditorCtx, meta: PageMeta) -> Option<PageSend> {
@@ -116,9 +126,11 @@ fn begin_page_send(ectx: EditorCtx, meta: PageMeta) -> Option<PageSend> {
             menu_order: parse_menu_order(&meta.menu_order.get()),
             template: template_arg(&meta.template.get()),
             publish_date: date.field.clone(),
+            excerpt: Some(ectx.excerpt.get()),
         },
         date,
         save_gen: ectx.editor_session.get(),
+        sent: save_state::snapshot(ectx),
     })
 }
 
@@ -140,6 +152,7 @@ async fn persist_page(
                 menu_order: req.menu_order,
                 template: req.template,
                 publish_date: req.publish_date,
+                excerpt: req.excerpt,
             })
             .await
         }
@@ -155,21 +168,31 @@ async fn send_page(ectx: EditorCtx, send: PageSend) -> Result<Option<u64>, Optio
     ectx.saving.set(false);
     match result {
         Ok(_) if stale => Ok(None),
-        Ok(saved) => {
+        Ok(landed) => {
+            let unchanged = save_state::snapshot(ectx) == send.sent;
             if send.existing.is_none() {
-                ectx.current_id.set(Some(saved.id));
+                ectx.current_id.set(Some(landed.id));
             }
-            settle_slug(ectx, &send.raw_slug, saved.slug, &status);
+            settle_slug(ectx, &send.raw_slug, landed.slug, &status);
             publish_date::settle(
                 ectx,
                 &send.date,
                 DateSaved {
-                    status: saved.status,
-                    publish_date: saved.publish_date,
-                    timezone: saved.timezone,
+                    status: landed.status,
+                    publish_date: landed.publish_date,
+                    timezone: landed.timezone,
                 },
             );
-            Ok(Some(saved.id))
+            saved(
+                ectx,
+                send.sent,
+                unchanged,
+                Stored {
+                    updated_at: landed.updated_at,
+                    permalink: landed.permalink,
+                },
+            );
+            Ok(Some(landed.id))
         }
         Err(api::SaveError::Unauthorized) => Err(Some(api::SaveError::Unauthorized)),
         Err(_) if stale => Err(None),

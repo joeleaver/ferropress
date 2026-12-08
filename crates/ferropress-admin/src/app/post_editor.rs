@@ -5,9 +5,10 @@
 use wasm_bindgen_futures::spawn_local;
 
 use super::editor_fields::EditorField;
+use super::editor_screen::save_state::{self, Snapshot};
 use super::editor_send::{
-    Common, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
-    rejection_or_login, seed_common, settle_slug, show_editor, show_rejection,
+    Common, Stored, flash_saved, load_document, open_preview_tab, preview_failed, read_sheet,
+    rejection_or_login, saved, seed_common, settle_slug, show_loaded, show_new, show_rejection,
     show_server_rejection, slug_to_send, start_blank, start_sending, steer_preview,
 };
 use super::publish_date::{self, DateSaved, DateSent};
@@ -56,11 +57,18 @@ pub(super) fn open_post(id: u64, ectx: EditorCtx) {
                         featured: detail.featured_media,
                         publish_date: detail.publish_date,
                         timezone: detail.timezone,
+                        excerpt: detail.excerpt,
                     },
                 );
                 seed_terms(terms, &detail.terms);
                 load_document(ectx, &detail.block_tree, "post");
-                show_editor(ectx);
+                show_loaded(
+                    ectx,
+                    Stored {
+                        updated_at: detail.updated_at,
+                        permalink: detail.permalink,
+                    },
+                );
             }
             Err(api::ApiError::Unauthorized) => auth.session_expired(),
             Err(api::ApiError::Message(e)) => {
@@ -78,7 +86,7 @@ pub(super) fn new_post(ectx: EditorCtx) {
     start_blank(ectx);
     load_vocab(ectx.terms, ectx.auth);
     seed_terms(ectx.terms, &[]);
-    show_editor(ectx);
+    show_new(ectx);
 }
 
 /// Everything one post save or preview sends, read from the editor in the click.
@@ -98,6 +106,8 @@ struct PostSend {
     /// assignment edit merges instead of overwriting.
     save_gen: u64,
     terms_gen: u64,
+    /// The entry as sent, for the saved-state line.
+    sent: Snapshot,
 }
 
 /// What a landed post save reports back.
@@ -106,6 +116,7 @@ struct PostSaved {
     slug: String,
     terms: Vec<api::TermRefDto>,
     date: DateSaved,
+    stored: Stored,
 }
 
 /// Read a post send from the editor, or show why it can't go (another send in
@@ -138,6 +149,8 @@ fn begin_post_send(ectx: EditorCtx) -> Option<PostSend> {
     // never clear (or even touch) a post's categories/tags on a body-only save.
     let current_ids: Vec<u64> = terms.selected_ids.get().into_iter().collect();
     let terms_arg = api::dirty_terms(&current_ids, &terms.terms_snapshot.get());
+    // Read after the buffers are committed, as the save sends them.
+    let sent = save_state::snapshot(ectx);
     let sent_staged = terms.staged.get();
     let new_terms = (!sent_staged.is_empty()).then(|| {
         sent_staged
@@ -160,11 +173,13 @@ fn begin_post_send(ectx: EditorCtx) -> Option<PostSend> {
             terms: terms_arg,
             new_terms,
             publish_date: date.field.clone(),
+            excerpt: Some(ectx.excerpt.get()),
         },
         date,
         sent_staged,
         save_gen: ectx.editor_session.get(),
         terms_gen: terms.terms_gen.get(),
+        sent,
     })
 }
 
@@ -183,6 +198,10 @@ async fn persist_post(
                 publish_date: r.publish_date,
                 timezone: r.timezone,
             },
+            stored: Stored {
+                updated_at: r.updated_at,
+                permalink: r.permalink,
+            },
         }),
         None => api::create_post(&api::CreateRequest {
             title: req.title,
@@ -193,6 +212,7 @@ async fn persist_post(
             terms: req.terms,
             new_terms: req.new_terms,
             publish_date: req.publish_date,
+            excerpt: req.excerpt,
         })
         .await
         .map(|r| PostSaved {
@@ -203,6 +223,10 @@ async fn persist_post(
                 status: r.status,
                 publish_date: r.publish_date,
                 timezone: r.timezone,
+            },
+            stored: Stored {
+                updated_at: r.updated_at,
+                permalink: r.permalink,
             },
         }),
     }
@@ -221,14 +245,21 @@ async fn send_post(ectx: EditorCtx, send: PostSend) -> Result<Option<u64>, Optio
     ectx.saving.set(false);
     match result {
         Ok(_) if stale => Ok(None),
-        Ok(saved) => {
+        Ok(landed) => {
+            let unchanged = save_state::snapshot(ectx) == send.sent;
             if send.existing.is_none() {
-                ectx.current_id.set(Some(saved.id));
+                ectx.current_id.set(Some(landed.id));
             }
-            settle_slug(ectx, &send.raw_slug, saved.slug, &status);
-            publish_date::settle(ectx, &send.date, saved.date);
-            reseed_terms(ectx.terms, terms_gen_moved, &send.sent_staged, &saved.terms);
-            Ok(Some(saved.id))
+            settle_slug(ectx, &send.raw_slug, landed.slug, &status);
+            publish_date::settle(ectx, &send.date, landed.date);
+            reseed_terms(
+                ectx.terms,
+                terms_gen_moved,
+                &send.sent_staged,
+                &landed.terms,
+            );
+            saved(ectx, send.sent, unchanged, landed.stored);
+            Ok(Some(landed.id))
         }
         // A 401 is auth-wide: it routes to login whichever document is open.
         Err(api::SaveError::Unauthorized) => Err(Some(api::SaveError::Unauthorized)),

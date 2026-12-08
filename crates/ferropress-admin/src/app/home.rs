@@ -250,6 +250,7 @@ impl HomeScreen {
             self.editor.kind,
             posts,
             state,
+            self.editor.trash.trash,
             terms,
             self.editor.notice,
             self.view,

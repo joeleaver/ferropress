@@ -4,8 +4,9 @@
 
 use crate::api::{self, PageSummary, PostSummary};
 
-/// A status tab above the table. All, Published, Drafts and Scheduled always
-/// show; Pending and Private only while something is in them.
+/// A status tab above the table. All, Published, Drafts, Scheduled and Trash
+/// always show; Pending and Private only while something is in them. All is
+/// everything on the site or on its way there: the trash is apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum StatusTab {
     #[default]
@@ -15,16 +16,21 @@ pub(super) enum StatusTab {
     Scheduled,
     Pending,
     Private,
+    Trash,
 }
 
+/// The status a trashed entry has.
+pub(super) const TRASHED: &str = "trashed";
+
 impl StatusTab {
-    const ORDER: [StatusTab; 6] = [
+    const ORDER: [StatusTab; 7] = [
         StatusTab::All,
         StatusTab::Published,
         StatusTab::Drafts,
         StatusTab::Scheduled,
         StatusTab::Pending,
         StatusTab::Private,
+        StatusTab::Trash,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -35,18 +41,20 @@ impl StatusTab {
             StatusTab::Scheduled => "Scheduled",
             StatusTab::Pending => "Pending",
             StatusTab::Private => "Private",
+            StatusTab::Trash => "Trash",
         }
     }
 
     /// Whether an entry with the API `status` belongs under this tab.
     pub(super) fn holds(self, status: &str) -> bool {
         match self {
-            StatusTab::All => true,
+            StatusTab::All => status != TRASHED,
             StatusTab::Published => status == "published",
             StatusTab::Drafts => status == "draft",
             StatusTab::Scheduled => status == "scheduled",
             StatusTab::Pending => status == "pending",
             StatusTab::Private => status == "private",
+            StatusTab::Trash => status == TRASHED,
         }
     }
 
@@ -54,8 +62,18 @@ impl StatusTab {
     fn always_shown(self) -> bool {
         matches!(
             self,
-            StatusTab::All | StatusTab::Published | StatusTab::Drafts | StatusTab::Scheduled
+            StatusTab::All
+                | StatusTab::Published
+                | StatusTab::Drafts
+                | StatusTab::Scheduled
+                | StatusTab::Trash
         )
+    }
+
+    /// Whether the tab shows the trash rather than the site's entries: its rows
+    /// can be restored or deleted, not edited.
+    pub(super) fn is_trash(self) -> bool {
+        self == StatusTab::Trash
     }
 }
 
@@ -89,7 +107,17 @@ pub(super) fn pill_class(status: &str) -> &'static str {
         "draft" => "pill pill--draft",
         "scheduled" => "pill pill--scheduled",
         "pending" => "pill pill--pending",
+        TRASHED => "pill pill--trashed",
         _ => "pill pill--private",
+    }
+}
+
+/// The status pill's words (the API's statuses, plus the trash's own).
+fn status_words(status: &str) -> String {
+    if status == TRASHED {
+        "Trashed".to_owned()
+    } else {
+        api::status_label(status)
     }
 }
 
@@ -99,6 +127,19 @@ pub(super) fn pill_class(status: &str) -> &'static str {
 pub(super) struct DateCell {
     pub(super) main: String,
     pub(super) sub: String,
+}
+
+/// The Date cell of a trashed entry: when it went to the trash.
+pub(super) fn trashed_cell(trashed_at: Option<i64>, now: i64) -> DateCell {
+    let when = api::fmt_relative_from(trashed_at, now);
+    DateCell {
+        main: if when.is_empty() {
+            "Trashed".to_owned()
+        } else {
+            format!("Trashed {when}")
+        },
+        sub: String::new(),
+    }
 }
 
 /// The Date cell of an entry: `publish_date` is the site wall-clock
@@ -168,6 +209,8 @@ pub(super) struct Row {
     pub(super) view_url: Option<String>,
     /// A page's tree depth (0 for posts and top-level pages), for the indent.
     pub(super) depth: u32,
+    /// In the trash: the row offers Restore and Delete permanently, not Edit.
+    pub(super) trashed: bool,
 }
 
 impl Row {
@@ -189,30 +232,58 @@ struct Fields<'a> {
     author: Option<&'a str>,
     publish_date: Option<&'a str>,
     updated_at: Option<i64>,
+    trashed_at: Option<i64>,
     thumb: Option<&'a str>,
     depth: u32,
 }
 
 fn row(f: Fields<'_>, now: i64) -> Row {
+    let trashed = f.status == TRASHED;
     Row {
         id: f.id,
         title: f.title.to_owned(),
         view_url: (f.status == "published").then(|| f.address.clone()),
         address: f.address,
         pill_class: pill_class(f.status),
-        status_label: api::status_label(f.status),
+        status_label: status_words(f.status),
         author: f.author.unwrap_or_default().to_owned(),
-        date: date_cell(f.status, f.publish_date, f.updated_at, now),
+        date: if trashed {
+            trashed_cell(f.trashed_at, now)
+        } else {
+            date_cell(f.status, f.publish_date, f.updated_at, now)
+        },
         thumb: f.thumb.unwrap_or_default().to_owned(),
         depth: f.depth,
+        trashed,
     }
 }
 
+/// The statuses of every entry of a kind, on the site and in the trash, for the
+/// tab counts.
+pub(super) fn statuses<'a, T: 'a>(
+    live: &'a [T],
+    trashed: &'a [T],
+    status: impl Fn(&T) -> &str + 'a,
+) -> Vec<String> {
+    live.iter()
+        .chain(trashed)
+        .map(|e| status(e).to_owned())
+        .collect()
+}
+
 /// The post rows the tab and search let through, in the server's order (most
-/// recently touched first).
-pub(super) fn post_rows(posts: &[PostSummary], tab: StatusTab, query: &str, now: i64) -> Vec<Row> {
+/// recently touched first; the trash, most recently trashed first). `posts` is
+/// the site's posts and `trashed` the trash's.
+pub(super) fn post_rows(
+    posts: &[PostSummary],
+    trashed: &[PostSummary],
+    tab: StatusTab,
+    query: &str,
+    now: i64,
+) -> Vec<Row> {
     posts
         .iter()
+        .chain(trashed)
         .filter(|p| tab.holds(&p.status))
         .map(|p| Fields {
             id: p.id,
@@ -222,6 +293,7 @@ pub(super) fn post_rows(posts: &[PostSummary], tab: StatusTab, query: &str, now:
             author: p.author.as_deref(),
             publish_date: p.publish_date.as_deref(),
             updated_at: p.updated_at,
+            trashed_at: p.trashed_at,
             thumb: p.featured_media.as_ref().map(|m| m.url.as_str()),
             depth: 0,
         })
@@ -233,11 +305,19 @@ pub(super) fn post_rows(posts: &[PostSummary], tab: StatusTab, query: &str, now:
 /// The page rows the tab and search let through, in tree order (the server
 /// sorts each child under its parent). Rows are indented by depth only when
 /// nothing is filtered out: a filter can drop a parent, and a lone indented
-/// child would read as nested under the row above it.
-pub(super) fn page_rows(pages: &[PageSummary], tab: StatusTab, query: &str, now: i64) -> Vec<Row> {
+/// child would read as nested under the row above it. `trashed` is the trash's
+/// pages, most recently trashed first.
+pub(super) fn page_rows(
+    pages: &[PageSummary],
+    trashed: &[PageSummary],
+    tab: StatusTab,
+    query: &str,
+    now: i64,
+) -> Vec<Row> {
     let nested = tab == StatusTab::All && query.trim().is_empty();
     pages
         .iter()
+        .chain(trashed)
         .filter(|p| tab.holds(&p.status))
         .map(|p| Fields {
             id: p.id,
@@ -247,6 +327,7 @@ pub(super) fn page_rows(pages: &[PageSummary], tab: StatusTab, query: &str, now:
             author: p.author.as_deref(),
             publish_date: p.publish_date.as_deref(),
             updated_at: p.updated_at,
+            trashed_at: p.trashed_at,
             thumb: p.featured_media.as_ref().map(|m| m.url.as_str()),
             depth: if nested { p.depth } else { 0 },
         })
