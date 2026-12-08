@@ -26,6 +26,7 @@ mod menus;
 mod redirects;
 mod rinch_skin;
 mod shell;
+mod table;
 mod themes;
 mod themes_diff;
 mod themes_editor;
@@ -51,10 +52,11 @@ fn append_style(doc: &Document) {
     };
     let _ = style.set_attribute("id", STYLE_ID);
     style.set_text_content(Some(&format!(
-        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         foundation::FOUNDATION_CSS,
         shell::SHELL_CSS,
         login::LOGIN_CSS,
+        table::TABLE_CSS,
         lists::LISTS_CSS,
         editor::EDITOR_CSS,
         forms::FORMS_CSS,

@@ -1,10 +1,21 @@
-//! The schema-driven settings forms ("the forms drawer": titled panels of
-//! label-left, control-right rows, with a theme option's provenance line), the
-//! MediaPicker control, and the media and link pickers' modal.
+//! The form screens (`.formpage`: Settings, Appearance, Profile, a user's and a
+//! redirect's editor) and the schema-driven form's parts (sections of label-left,
+//! control-right rows, with a theme option's provenance line), the MediaPicker
+//! control, and the media and link pickers' modal.
 
 pub(super) const FORMS_CSS: &str = r#"
-/* ── SETTINGS ("the forms drawer") — the schema-driven edit UI ─────── */
-/* A schema section = a titled proof panel. */
+/* ── Form screens (Settings, Appearance, Profile, a user, a redirect) ── */
+/* A form reads at a comfortable width, left-aligned in the panel: sections are
+   separated by whitespace and a hairline, not boxed (`.formpage`). */
+.wrap.formpage { max-width: 48rem; }
+.formpage__lede { margin: .1rem 0 1.1rem; font-size: .92rem; color: var(--steel); }
+.fp-admin .formpage :is(.rinch-text-input__label, .rinch-password-input__label, .rinch-textarea__label,
+                        .rinch-number-input__label, .rinch-select__label) {
+  font-size: .86rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-2);
+}
+
+/* A schema section (and each block of a form screen). Outside a form screen it
+   keeps its card, until that screen is ported. */
 .panel {
   background: var(--paper-raise); border: 1px solid var(--rule);
   border-radius: var(--radius); box-shadow: var(--shadow);
@@ -16,23 +27,42 @@ pub(super) const FORMS_CSS: &str = r#"
   border-bottom: 2px solid var(--ink);
 }
 .panel__note { margin: .6rem 0 0; font-size: .85rem; color: var(--steel); }
+.formpage .panel {
+  background: none; border: 0; border-top: 1px solid var(--rule); border-radius: 0;
+  box-shadow: none; padding: 1.4rem 0 .6rem; margin: 0;
+}
+/* The untitled block that opens a form (a user's name, email and role). */
+.formpage .panel--lead { border-top: 0; padding-top: .2rem; }
+.formpage .panel__title { font-size: 1.15rem; border-bottom: 0; padding-bottom: 0; margin: 0 0 .35rem; }
+.formpage .panel__note { margin: .2rem 0 .6rem; max-width: 40rem; line-height: 1.45; }
+/* A section's own action (Save name, Set password, Delete…). */
+.formpage .panel__actions { display: flex; align-items: center; gap: .6rem; margin: .5rem 0 .4rem; }
+.formpage .panel__actions .btn { width: auto; }
 
-/* One field = a two-column set line: label/help left, control right. */
+/* One field = a set line: label left, control (and its help) right. */
 .setrow {
-  display: grid; grid-template-columns: 13rem 1fr; gap: .4rem 1.6rem;
-  align-items: start; padding: 1rem 0; border-bottom: 1px solid var(--rule);
+  display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: .3rem 1.5rem;
+  align-items: start; padding: .7rem 0;
 }
-.setrow:last-child { border-bottom: 0; }
 .setrow.is-hidden { display: none; }
-.setrow__label {
-  font-size: .78rem; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--steel); padding-top: .5rem;
-}
+.setrow__label { font-size: .9rem; font-weight: 500; color: var(--ink-2); padding-top: .55rem; }
 .setrow__control { min-width: 0; }
+/* The set line's left column names the field, so the control's own label is for
+   assistive tech only (`rinch_skin` hides the others the same way). */
+.fp-admin .setrow__control .rinch-password-input__label {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.setrow__control .rinch-password-input { max-width: 28rem; }
+/* rinch puts a password field's help above its input; a form screen reads help
+   under the control, as every other field has it. */
+.formpage .rinch-password-input__description { order: 2; }
+.formpage .rinch-password-input__error { order: 3; }
 .setrow__help {
-  grid-column: 2; margin: .45rem 0 0; font-size: .82rem; line-height: 1.4;
+  grid-column: 2; margin: .1rem 0 0; font-size: .82rem; line-height: 1.45;
   color: var(--steel); max-width: 34rem;
 }
+.setrow__value { margin: 0; padding-top: .55rem; font-family: var(--ff-mono); font-size: .88rem; color: var(--ink); }
 /* A theme option's provenance line (design/appearance-reset-mockup.html): the theme's
    default or the owner's saved value, an unsaved edit in ochre, and Reset. */
 .setstate {
@@ -106,8 +136,8 @@ pub(super) const FORMS_CSS: &str = r#"
 .pickerfield { margin-bottom: .9rem; }
 
 @media (max-width: 640px) {
-  .setrow { grid-template-columns: 1fr; gap: .3rem; }
-  .setrow__label { padding-top: 0; }
+  .setrow { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+  .setrow__label, .setrow__value { padding-top: 0; }
   .setrow__help, .setstate { grid-column: 1; }
 }
 "#;
