@@ -175,13 +175,24 @@ pub(super) fn follows_title(status: &str, slug: &str, title: &str) -> bool {
     !is_publish_state(status) && slug == slug_for_title(title)
 }
 
-/// The title field changed: store it and, while the slug follows, re-derive it.
+/// A title as one line: each line break (a pasted one; Enter adds none) is a
+/// space, as a single-line field would have it.
+fn one_line(value: String) -> String {
+    if !value.contains(['\n', '\r']) {
+        return value;
+    }
+    value.replace("\r\n", " ").replace(['\n', '\r'], " ")
+}
+
+/// The title field changed: store it (as one line) and, while the slug
+/// follows, re-derive it.
 pub(super) fn retitle(
     title: Signal<String>,
     slug: Signal<String>,
     follows: Signal<bool>,
     value: String,
 ) {
+    let value = one_line(value);
     if follows.get() {
         slug.set(slug_for_title(&value));
     }
@@ -336,6 +347,16 @@ mod tests {
     fn regions_are_outlined_not_focused() {
         assert_eq!(EditorField::Body.control_id(), None);
         assert_eq!(EditorField::Terms.control_id(), None);
+    }
+
+    #[test]
+    fn a_pasted_line_break_in_a_title_is_a_space() {
+        let title = Signal::new(String::new());
+        let slug = Signal::new(String::new());
+        let follows = Signal::new(true);
+        retitle(title, slug, follows, "One\ntwo\r\nthree\rfour".to_owned());
+        assert_eq!(title.get(), "One two three four");
+        assert_eq!(slug.get(), "one-two-three-four");
     }
 
     #[test]

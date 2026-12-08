@@ -234,17 +234,26 @@ pub(super) fn editor_view(
                     onmousemove: move || hover.track(),
                     onmouseleave: move || hover.leave(),
                     div { class: "sheet__col",
-                        // The sheet's headline, not a form field: a plain input
-                        // set as the title. Controlled: the reactive `value`
-                        // reflects an open or new entry and stays caret-safe
-                        // (rinch writes the property only on a real change).
-                        input {
-                            class: "sheet__title",
-                            aria-label: "Title",
-                            value: {move || title.get()},
-                            placeholder: "Untitled",
-                            spellcheck: "false",
-                            oninput: move |v: String| editor_fields::retitle(title, slug, slug_follows, v),
+                        // The sheet's headline, not a form field: a one-row
+                        // textarea set as the title, so a long title wraps. Its
+                        // box grows with it: the wrapper's `data-value` mirrors
+                        // the text into a hidden twin in the same grid cell
+                        // (`.sheet__title-wrap` in styles/editor.rs). Controlled:
+                        // the reactive `value` reflects an open or new entry and
+                        // stays caret-safe (rinch writes the property only on a
+                        // real change). A title is one line: Enter adds no break,
+                        // and `retitle` folds a pasted one into a space.
+                        div { class: "sheet__title-wrap", data-value: {move || title.get()},
+                            textarea {
+                                class: "sheet__title",
+                                rows: "1",
+                                aria-label: "Title",
+                                value: {move || title.get()},
+                                placeholder: "Untitled",
+                                spellcheck: "false",
+                                oninput: move |v: String| editor_fields::retitle(title, slug, slug_follows, v),
+                                onkeydown: move |k: &KeyEventData| k.key == "Enter",
+                            }
                         }
                         {permalink_line(__scope, editor_ctx, page_meta, page_list)}
                         Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables,

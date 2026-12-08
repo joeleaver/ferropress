@@ -76,10 +76,18 @@ pub(super) const EDITOR_CSS: &str = r#"
 .sheet__col { max-width: var(--ed-col); margin: 0 auto; }
 /* The document, when the last failed save named it. */
 .sheet--invalid .sheet__col { outline: 2px solid var(--minium); outline-offset: 1rem; border-radius: var(--radius); }
-.sheet__title {
-  display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0;
-  font: 700 2.5rem/1.12 var(--ff-display); letter-spacing: -.005em; color: var(--ink);
+/* The title: a one-row textarea that wraps a long title and grows with it.
+   Its wrapper mirrors the text (`data-value`) into an invisible twin in the
+   same grid cell; the twin sets the cell's height, so the field is always as
+   tall as its lines. Both are set alike, so they wrap at the same places. */
+.sheet__title-wrap { display: grid; grid-template-columns: minmax(0, 1fr); }
+.sheet__title-wrap::after { content: attr(data-value) " "; visibility: hidden; }
+.sheet__title, .sheet__title-wrap::after {
+  grid-area: 1 / 1; display: block; width: 100%; border: 0; padding: 0; margin: 0;
+  font: 700 2.5rem/1.12 var(--ff-display); letter-spacing: -.005em;
+  white-space: pre-wrap; overflow-wrap: break-word;
 }
+.sheet__title { background: transparent; color: var(--ink); resize: none; overflow: hidden; }
 .sheet__title::placeholder { color: var(--steel-2); }
 .sheet__title:focus { outline: none; }
 
@@ -356,7 +364,7 @@ pub(super) const EDITOR_CSS: &str = r#"
   .ed .tb .rinch-popover__dropdown { left: .5rem; right: .5rem; width: auto; }
   .ed .editor__error { width: calc(100% - 2rem); }
   .sheet { padding: 1.75rem 1rem 4rem; }
-  .sheet__title { font-size: 1.85rem; }
+  .sheet__title, .sheet__title-wrap::after { font-size: 1.85rem; }
   .permalink { margin: .5rem 0 1.5rem; }
   /* Only the dot: the words are its accessible name. */
   .savestate { font-size: 0; gap: 0; }
