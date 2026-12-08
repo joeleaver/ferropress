@@ -147,6 +147,9 @@ pub(super) const SHELL_CSS: &str = r#"
   .shell--rail .side__me { flex: none; padding: .25rem; }
 }
 
+/* The sidebar takes focus only so the drawer can move focus into it. */
+.side:focus { outline: none; }
+
 /* ── Narrow windows: the sidebar becomes a drawer ────────────────── */
 @media (max-width: 899px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
@@ -160,7 +163,6 @@ pub(super) const SHELL_CSS: &str = r#"
     transform: none; visibility: visible; box-shadow: var(--shadow-lg);
     transition: transform .22s cubic-bezier(.2,.8,.2,1);
   }
-  .side:focus { outline: none; }
   .scrim { position: fixed; inset: 0; z-index: 45; background: var(--scrim); }
   .scrim.is-shown { display: block; }
   .main { margin: 0; border-radius: 0; min-height: 100vh; }
