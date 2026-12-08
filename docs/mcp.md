@@ -125,7 +125,9 @@ out of `update_*` to keep it; `""` clears it. `get_post` and `get_page` also ans
 but keeps its body, slug and settings, and its slug stays taken until it is deleted for good.
 Nothing can edit a trashed entry, and `update_*` can't move one there: `restore_*` brings it back
 as a draft, and `delete_*_permanently` removes it with its comments and revisions, which can't be
-undone.
+undone. That is refused while a menu item, a site or plugin setting or a widget still links to
+the entry (the error lists where). A deleted entry's id is never given to another entry: an id
+you kept for it answers not found from then on, and a link to it saved later resolves to nothing.
 
 ## Menus
 

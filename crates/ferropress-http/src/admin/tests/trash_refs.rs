@@ -1,26 +1,10 @@
 //! Deleting a post or page for good: what it takes with it (comments, revisions), who may
-//! do it, and the guard that keeps anything from linking to its id once it is gone, since
-//! the store hands a deleted id to the next object created after a restart.
+//! do it, the check that refuses it while anything links to it, and the retired id that
+//! keeps a link to it, even one written afterwards, from ever reaching another entry.
 
 use super::*;
 
 use ferropress_core::{COMMENT_TYPE, MENU_ITEM_TYPE, REVISION_TYPE};
-
-/// An app over an on-disk store in `dir/db`, so a test can close it and open it again.
-fn boot_on_disk(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
-    let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open(dir.join("db")).expect("open the on-disk store"));
-    let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
-    let theme = ferropress_serve::default_theme_handle().expect("theme");
-    let admin = AdminConfig {
-        signing_key: Arc::new(SigningKey::derive_from_secret(SECRET)),
-        bundle_dir: None,
-        cookie_secure: false,
-        session_ttl_ms: TTL_MS,
-    };
-    let state = AppState::new(Arc::clone(&store), blobs, theme).with_admin(admin);
-    (store, state)
-}
 
 async fn put_settings(state: &AppState, cookie: &str, values: serde_json::Value) {
     let (code, body) = req(
@@ -67,8 +51,8 @@ async fn menu_targets(store: &Arc<dyn RhypeStore>) -> Vec<serde_json::Value> {
 /// Scenario: "About" is the static homepage and has a menu item. Deleting it for good is
 /// refused while either still points at it (the homepage choice even while the site shows
 /// its latest posts, since switching back would restore it). Once both are gone it
-/// deletes, and after a restart the next page created takes About's id: neither the
-/// homepage nor any menu resolves to it.
+/// deletes, and after a restart the next page created gets a new id: neither the homepage
+/// nor any menu resolves to it.
 #[tokio::test]
 async fn a_linked_page_is_kept_until_unlinked_and_its_reused_id_inherits_nothing() {
     let tmp = tempfile::tempdir().unwrap();
@@ -158,9 +142,7 @@ async fn a_linked_page_is_kept_until_unlinked_and_its_reused_id_inherits_nothing
     )
     .await;
     let pricing = create_page(&state, &cookie, "pricing", None, "published").await;
-    // The store gives the deleted id to the next object: exactly what makes a link left
-    // behind dangerous. (Once ids are never reused, this line goes; the rest still holds.)
-    assert_eq!(pricing, about, "the store reuses the deleted id");
+    assert_ne!(pricing, about, "a deleted id is never handed out again");
 
     let settings = ferropress_serve::load_site_settings(&store)
         .await
@@ -325,5 +307,117 @@ async fn deleting_for_good_takes_the_comments_and_revisions_along() {
         count(&store, REVISION_TYPE).await,
         1,
         "only kept's revision is left"
+    );
+}
+
+/// GET a public path through the real router: status and body text.
+async fn public_get(state: &AppState, path: &str) -> (StatusCode, String) {
+    let resp = router(state.clone())
+        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Scenario: "About" is the newest object and is deleted for good with nothing linking
+/// to it. Then links to its id are written anyway, as a menu editor whose picker was
+/// loaded before the delete would save one, and as the homepage choice a stale settings
+/// form would send. Neither write checks that the page exists, and neither has to: after a
+/// restart the next page created gets a new id, so the homepage and the menu item resolve
+/// to nothing, and About's id stays a 404.
+#[tokio::test]
+async fn links_written_after_a_purge_never_reach_the_next_page() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot_on_disk(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    // The menu item and the homepage setting exist before About, so the stale writes
+    // below only change them: About is still the newest object when the store reopens,
+    // which is when a reused id would be handed out.
+    let (code, menu) = req(
+        &state,
+        "POST",
+        "/admin/api/menus",
+        &cookie,
+        Some(serde_json::json!({ "name": "Main" })),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{menu}");
+    let menu = menu["id"].as_u64().unwrap();
+    put_items(
+        &state,
+        &cookie,
+        menu,
+        serde_json::json!([{ "client_id": "a", "label": "Blog",
+                             "target": { "kind": "custom", "url": "/blog" } }]),
+    )
+    .await;
+    let welcome = create_page(&state, &cookie, "welcome", None, "published").await;
+    put_settings(
+        &state,
+        &cookie,
+        serde_json::json!({ "reading.show_on_front": "page", "reading.page_on_front": welcome }),
+    )
+    .await;
+    let about = create_page(&state, &cookie, "about", None, "published").await;
+    let base = format!("/admin/api/pages/{about}");
+    let (code, _) = req(&state, "POST", &format!("{base}/trash"), &cookie, None).await;
+    assert_eq!(code, StatusCode::OK);
+    let (code, resp) = req(&state, "DELETE", &base, &cookie, None).await;
+    assert_eq!(code, StatusCode::OK, "{resp}");
+
+    // The stale writes, after the delete.
+    let menu_uri = format!("/admin/api/menus/{menu}");
+    let (_, detail) = req(&state, "GET", &menu_uri, &cookie, None).await;
+    let mut item = detail["items"][0].clone();
+    item["target"] = serde_json::json!({ "kind": "page", "id": about });
+    put_items(&state, &cookie, menu, serde_json::json!([item])).await;
+    put_settings(
+        &state,
+        &cookie,
+        serde_json::json!({ "reading.page_on_front": about }),
+    )
+    .await;
+
+    drop(state);
+    drop(store);
+    let (store, state) = boot_on_disk(tmp.path());
+    let (_, cookie, _) = do_login(&state, "jane", "hunter2hunter2").await;
+    let cookie = session_pair(&cookie.expect("login"));
+    let pricing = create_page(&state, &cookie, "pricing", None, "published").await;
+    assert_ne!(pricing, about, "a deleted id is never handed out again");
+
+    let (code, _) = req(&state, "GET", &base, &cookie, None).await;
+    assert_eq!(code, StatusCode::NOT_FOUND, "About's id names nothing");
+    let (_, detail) = req(&state, "GET", &menu_uri, &cookie, None).await;
+    let items = detail["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{detail}");
+    assert_eq!(items[0]["target"]["id"], about, "{detail}");
+    let resolved = &items[0]["resolved"];
+    assert!(
+        resolved["title"].as_str().unwrap().ends_with("(deleted)") && resolved["href"].is_null(),
+        "the menu item resolves to nothing, not to Pricing: {detail}"
+    );
+    let settings = ferropress_serve::load_site_settings(&store)
+        .await
+        .expect("settings");
+    assert_eq!(
+        settings.front_page_id,
+        Some(about),
+        "the stale choice is stored"
+    );
+    let (code, home) = public_get(&state, "/").await;
+    assert_eq!(code, StatusCode::OK, "{home}");
+    assert!(
+        !home.contains("Page pricing"),
+        "Pricing must not be the homepage: {home}"
+    );
+    let (_, own) = public_get(&state, "/pricing").await;
+    assert!(
+        own.contains("Page pricing"),
+        "Pricing is live at its own path"
     );
 }

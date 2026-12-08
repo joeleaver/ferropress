@@ -1,13 +1,21 @@
-//! What still points at a post or page by its bare object id: the guard
+//! What still points at a post or page by its bare object id: the check
 //! [`purge`](super::purge) runs before it deletes one for good.
 //!
-//! ## Why a dangling id is dangerous
+//! ## What this check is for, and what it is not
 //!
-//! The store hands out ids as one past the highest id it holds, computed when it opens.
-//! So once the newest entry is deleted and the server restarts, the next create takes
-//! the deleted entry's id, and any bare-id reference left behind silently points at the
-//! new object: a purged "About" that was the static homepage would make the next page
-//! created the homepage, and an "About" menu item would come back linking to it.
+//! A permanent delete retires the entry's id
+//! ([`delete_retiring_id`](ferropress_core::id_fence::delete_retiring_id)): the store
+//! never gives it to a new object, even after a restart. So a reference to a deleted entry
+//! can only ever resolve to nothing: a menu drops the item, the homepage falls back to the
+//! latest posts, the admin and MCP answer not found. That holds by construction for every
+//! reference, including one written after the delete (a menu editor that loaded its picker
+//! before, an id an agent cached), so no write path has to check it.
+//!
+//! This check is the courtesy on top: while a menu, a setting or a widget still links to
+//! the entry, the delete is refused with a list of those places, so whoever deletes it
+//! doesn't leave a hole in the site's menus or homepage without knowing. It is not
+//! serialized with menu and settings saves, and need not be: a link that lands between the
+//! check and the delete is a broken link, never one to another entry.
 //!
 //! ## Where an entry's id is held as plain data
 //!
@@ -19,6 +27,10 @@
 //!   the field is hidden: switching back to a static page would bring the value back;
 //! * a **plugin setting** whose form widget is such an `EntityRef`;
 //! * a **widget** whose kind's config schema has such an `EntityRef` field.
+//!
+//! Data a plugin keeps in its own storage, rather than in its declared settings, is outside
+//! core's view and is not checked; an id held there resolves to nothing once the entry is
+//! gone, like any other.
 //!
 //! Everything else that refers to an entry goes with it or is guarded elsewhere: its
 //! comments and revisions are cascaded by the schema, a page with child pages is refused
@@ -107,7 +119,7 @@ pub(super) fn refusal(noun: &str, refs: &[String]) -> String {
     let n = refs.len();
     format!(
         "this {noun} is still linked from {n} place{s}: {list}. Remove {them} first, \
-         so nothing points at the next {noun} that would reuse its id",
+         so the site isn't left linking to a {noun} that no longer exists",
         s = if n == 1 { "" } else { "s" },
         list = refs.join("; "),
         them = if n == 1 { "that link" } else { "those links" },

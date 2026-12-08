@@ -263,7 +263,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Delete a page in the trash for good, with its comments and revisions. This can't be undone. Only a page already in the trash (delete_page) can be deleted. A page with child pages is refused until they are moved or deleted, and so is one a menu item, a site or plugin setting or a widget still links to (the error lists where), since a later item could reuse its id. A page that was ever published needs publish rights over it.",
+        description = "Delete a page in the trash for good, with its comments and revisions. This can't be undone. Only a page already in the trash (delete_page) can be deleted. A page with child pages is refused until they are moved or deleted, and so is one a menu item, a site or plugin setting or a widget still links to (the error lists where). Its id is never given to anything else, so a link to it written later resolves to nothing. A page that was ever published needs publish rights over it.",
         annotations(destructive_hint = true)
     )]
     async fn delete_page_permanently(

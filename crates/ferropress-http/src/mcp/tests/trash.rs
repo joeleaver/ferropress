@@ -2,6 +2,9 @@
 //! rules (a trashed entry can't be edited, delete for good only from the trash).
 
 use super::*;
+use crate::admin::tests::boot_on_disk;
+use ferropress_core::PAGE_TYPE;
+use ferropress_core::value::{ObjectId, TypeName};
 
 fn ids(answer: &Value, key: &str) -> Vec<u64> {
     answer[key]
@@ -165,4 +168,126 @@ async fn the_excerpt_is_set_kept_and_cleared_over_mcp() {
     .await;
     let post = ok(&state, &token, "get_post", json!({ "id": id })).await;
     assert_eq!(post["excerpt"], "");
+}
+
+/// Scenario: an agent keeps the ids of a post and a page it deleted for good, then writes
+/// them back: the post as a menu link (a whole-tree replace), the page as the homepage.
+/// After a restart it creates a post and a page. They get new ids, so the menu item and
+/// the homepage resolve to nothing, and the old ids stay not found.
+#[tokio::test]
+async fn ids_an_agent_kept_after_deleting_for_good_never_reach_new_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot_on_disk(dir.path());
+    let token = token_for(&store, "ada", "administrator").await;
+    // The menu item and the homepage setting exist first, so the stale writes below only
+    // change them: the deleted page is still the newest object when the store reopens.
+    let menu = ok(&state, &token, "create_menu", json!({ "name": "Main" })).await["id"]
+        .as_u64()
+        .unwrap();
+    ok(
+        &state,
+        &token,
+        "add_menu_item",
+        json!({ "menu_id": menu, "label": "Blog", "target": { "kind": "custom", "url": "/blog" } }),
+    )
+    .await;
+    let welcome = ok(&state, &token, "create_page", json!({ "title": "Welcome" })).await["id"]
+        .as_u64()
+        .unwrap();
+    ok(
+        &state,
+        &token,
+        "update_settings",
+        json!({ "values": { "reading.show_on_front": "page", "reading.page_on_front": welcome } }),
+    )
+    .await;
+    let news = ok(&state, &token, "create_post", json!({ "title": "News" })).await["id"]
+        .as_u64()
+        .unwrap();
+    let about = ok(&state, &token, "create_page", json!({ "title": "About" })).await["id"]
+        .as_u64()
+        .unwrap();
+    for (trash, purge, id) in [
+        ("delete_post", "delete_post_permanently", news),
+        ("delete_page", "delete_page_permanently", about),
+    ] {
+        ok(&state, &token, trash, json!({ "id": id })).await;
+        ok(&state, &token, purge, json!({ "id": id })).await;
+    }
+
+    let read = ok(&state, &token, "get_menu", json!({ "id": menu })).await;
+    let mut item = read["items"][0].clone();
+    item["target"] = json!({ "kind": "post", "id": news });
+    ok(
+        &state,
+        &token,
+        "replace_menu_items",
+        json!({ "id": menu, "rev": read["rev"], "items": [item] }),
+    )
+    .await;
+    ok(
+        &state,
+        &token,
+        "update_settings",
+        json!({ "values": { "reading.page_on_front": about } }),
+    )
+    .await;
+
+    drop(state);
+    drop(store);
+    let (store, state) = boot_on_disk(dir.path());
+    let post = ok(
+        &state,
+        &token,
+        "create_post",
+        json!({ "title": "Fresh post" }),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let page = ok(
+        &state,
+        &token,
+        "create_page",
+        json!({ "title": "Fresh page" }),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    assert!(
+        post != news && post != about && page != news && page != about,
+        "deleted ids are never handed out again: {news}, {about} -> {post}, {page}"
+    );
+    assert_eq!(
+        refused(&state, &token, "get_post", json!({ "id": news })).await,
+        "not_found"
+    );
+    assert_eq!(
+        refused(&state, &token, "get_page", json!({ "id": about })).await,
+        "not_found"
+    );
+    let menu = ok(&state, &token, "get_menu", json!({ "id": menu })).await;
+    let items = menu["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{menu}");
+    assert_eq!(items[0]["target"]["id"], news, "{menu}");
+    let resolved = &items[0]["resolved"];
+    assert!(
+        resolved["title"].as_str().unwrap().ends_with("(deleted)") && resolved["href"].is_null(),
+        "the menu item resolves to nothing: {menu}"
+    );
+    let settings = ferropress_serve::load_site_settings(&store)
+        .await
+        .expect("settings");
+    assert_eq!(
+        settings.front_page_id,
+        Some(about),
+        "the stale choice is stored"
+    );
+    assert!(
+        store
+            .get(&TypeName::from(PAGE_TYPE), ObjectId(about))
+            .await
+            .is_err(),
+        "the homepage choice names no page"
+    );
 }

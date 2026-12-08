@@ -22,6 +22,22 @@ pub(crate) fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
     (store, state)
 }
 
+/// An app over an on-disk store in `dir/db`, so a test can close it and open it again.
+pub(crate) fn boot_on_disk(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+    let store: Arc<dyn RhypeStore> =
+        Arc::new(EmbeddedStore::open(dir.join("db")).expect("open the on-disk store"));
+    let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
+    let theme = ferropress_serve::default_theme_handle().expect("theme");
+    let admin = AdminConfig {
+        signing_key: Arc::new(SigningKey::derive_from_secret(SECRET)),
+        bundle_dir: None,
+        cookie_secure: false,
+        session_ttl_ms: TTL_MS,
+    };
+    let state = AppState::new(Arc::clone(&store), blobs, theme).with_admin(admin);
+    (store, state)
+}
+
 /// POST /admin/api/posts (create) with the given cookie + JSON body; return
 /// (status, body json).
 pub(super) async fn do_create(
