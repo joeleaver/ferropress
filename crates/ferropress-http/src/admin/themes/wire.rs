@@ -6,6 +6,7 @@ use serde_json::Value as JsonValue;
 
 use ferropress_serve::themes::gate::Issue;
 
+pub use super::wire_delete::{DeletedThemeDto, DeletedThemeList};
 pub use super::wire_lineage::{AncestorDto, DescendantDto, ForkTheme, ForkedDto, LineageDto};
 
 // ---------------------------------------------------------------------------------------

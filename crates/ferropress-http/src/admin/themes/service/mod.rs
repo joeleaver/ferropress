@@ -33,6 +33,7 @@ use crate::AppState;
 
 mod archive;
 mod conflicts;
+mod delete;
 mod draft;
 mod export;
 mod files;
@@ -44,6 +45,7 @@ mod publish;
 
 pub use self::archive::{export_zip, import, parse_scope, zip_dto};
 pub use self::conflicts::conflicts;
+pub use self::delete::{delete_theme, deleted_themes, restore_theme};
 pub use self::draft::{discard_draft, rebase, reset_files, resolve_conflicts, write_files};
 pub use self::export::export;
 pub use self::files::{list_files, read_file};

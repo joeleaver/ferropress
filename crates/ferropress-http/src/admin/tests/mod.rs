@@ -143,6 +143,8 @@ mod themes_api_assets;
 mod themes_api_conflict_sides;
 /// Theme editing's refusals: stale drafts, a pending deploy, the gate, bad values.
 mod themes_api_conflicts;
+/// Deleting and restoring a store-owned theme, and the refusals.
+mod themes_api_delete;
 /// Theme editing's export download: the patch, its headers, and its refusals.
 mod themes_api_export;
 /// Forks of the built-in and of a file theme, their lineage, and diffs across themes.

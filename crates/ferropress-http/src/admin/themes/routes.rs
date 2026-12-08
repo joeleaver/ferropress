@@ -15,10 +15,10 @@ use serde::Deserialize;
 use super::service;
 use super::wire::ImportedDto;
 use super::wire::{
-    ConflictFilesDto, DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList, ForkTheme,
-    ForkedDto, LineageDto, PublishDraft, PublishedRev, RebaseDraft, RebaseDto, ResetFiles,
-    ResolveConflicts, ResolvedDto, RevertDto, RevertTo, RevisionDetail, RevisionPage, ThemeSummary,
-    Validation, WriteFiles,
+    ConflictFilesDto, DeletedThemeList, DiffDto, DraftVersion, DraftWritten, Empty, FileContent,
+    FileList, ForkTheme, ForkedDto, LineageDto, PublishDraft, PublishedRev, RebaseDraft, RebaseDto,
+    ResetFiles, ResolveConflicts, ResolvedDto, RevertDto, RevertTo, RevisionDetail, RevisionPage,
+    ThemeSummary, Validation, WriteFiles,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
@@ -289,6 +289,35 @@ pub async fn lineage(
     Path(id): Path<String>,
 ) -> Result<Json<LineageDto>, AdminError> {
     Ok(Json(service::lineage(&state, &who, &id).await?))
+}
+
+/// `DELETE /admin/api/themes/{id}`: delete a store-owned, inactive theme, keeping its
+/// history.
+pub async fn delete(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::delete_theme(&state, &who, &id).await?))
+}
+
+/// `POST /admin/api/themes/{id}/restore`: undo a delete.
+pub async fn restore(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<Empty>, AdminError> {
+    Ok(Json(service::restore_theme(&state, &who, &id).await?))
+}
+
+/// `GET /admin/api/themes/deleted`: the deleted themes, to restore.
+pub async fn deleted(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<DeletedThemeList>, AdminError> {
+    Ok(Json(DeletedThemeList {
+        themes: service::deleted_themes(&state, &who).await?,
+    }))
 }
 
 /// `?format=&scope=&from=` of an export.

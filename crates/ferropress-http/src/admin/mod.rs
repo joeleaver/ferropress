@@ -538,6 +538,15 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/themes/{id}/lineage",
             get(themes::routes::lineage),
         )
+        .route(
+            "/admin/api/themes/{id}",
+            axum::routing::delete(themes::routes::delete),
+        )
+        .route(
+            "/admin/api/themes/{id}/restore",
+            post(themes::routes::restore),
+        )
+        .route("/admin/api/themes/deleted", get(themes::routes::deleted))
         // A theme import's body is a whole zip archive, so it lifts the limit to the
         // largest archive that can hold an admissible theme.
         .route(
