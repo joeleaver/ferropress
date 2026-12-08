@@ -16,7 +16,20 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::media_browse::{Browser, count_label, media_search, proof_grid, proof_name};
 use super::media_upload::{ImageFile, human_size, open_image_picker, upload};
-use super::{AuthCtx, Load, View, api, confirm};
+use super::{AuthCtx, Load, View, api, confirm, focus_field};
+
+/// The inspector's Close button, focused when the details open as a sheet.
+const CLOSE_ID: &str = "fp-media-close";
+
+/// Below this the details open as a sheet over the grid (`styles/media.rs`).
+const SHEET_QUERY: &str = "(max-width: 899px)";
+
+/// Whether the details show as a sheet covering the grid (a narrow window).
+fn shows_as_sheet() -> bool {
+    web_sys::window()
+        .and_then(|w| w.match_media(SHEET_QUERY).ok().flatten())
+        .is_some_and(|q| q.matches())
+}
 
 /// Where the alt-text edit stands.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -81,6 +94,11 @@ impl MediaScreen {
         self.detail.set(None);
         self.detail_load.set(Load::Loading);
         self.alt_state.set(AltState::Idle);
+        // As a sheet the details cover the grid, so focus moves into them (Close,
+        // which Escape also does) rather than staying on a proof underneath.
+        if shows_as_sheet() {
+            focus_field(CLOSE_ID);
+        }
         spawn_local(async move {
             let result = api::get_media(id).await;
             if !self.detail.is_alive() || self.detail_generation.get() != generation {
@@ -304,6 +322,11 @@ pub(super) fn uploaded_line(when: &str, by: Option<&str>) -> String {
     }
 }
 
+/// The inspector's heading: the image's name, or a plain label before it is known.
+pub(super) fn inspector_title(name: Option<String>) -> String {
+    name.unwrap_or_else(|| "Image details".to_owned())
+}
+
 /// The upload button's text while uploads are in flight.
 pub(super) fn upload_label(in_flight: usize) -> String {
     match in_flight {
@@ -382,7 +405,34 @@ pub(super) fn media_view(screen: MediaScreen) -> NodeHandle {
                             aria-hidden: "true",
                             onclick: move || screen.close_detail(),
                         }
-                        aside { class: "inspector", aria-label: "Image details",
+                        // The head (and its Close) shows in every state, so the
+                        // details can be closed while loading or after a failure;
+                        // Escape from anywhere inside closes them too.
+                        aside {
+                            class: "inspector",
+                            aria-label: "Image details",
+                            onkeydown: move |k: &KeyEventData| {
+                                if k.key != "Escape" {
+                                    return false;
+                                }
+                                screen.close_detail();
+                                true
+                            },
+                            div { class: "inspector__head",
+                                h3 { class: "inspector__title",
+                                    {move || inspector_title(
+                                        detail.with(|d| d.as_ref().map(|d| proof_name(&d.summary)))
+                                            .or_else(|| browser.selected_item().map(|m| proof_name(&m))),
+                                    )}
+                                }
+                                button {
+                                    id: CLOSE_ID,
+                                    class: "btn btn--quiet",
+                                    aria-label: "Close details",
+                                    onclick: move || screen.close_detail(),
+                                    "Close"
+                                }
+                            }
                             if let Some(d) = detail.get() {
                                 {inspector(__scope, screen, d)}
                             } else {
@@ -410,7 +460,6 @@ fn inspector(screen: MediaScreen, d: api::MediaDetail) -> NodeHandle {
         deleting,
         ..
     } = screen;
-    let name = proof_name(&d.summary);
     let uses = d.usage.len();
     let in_use = uses > 0;
     let reason = delete_blocked_reason(uses);
@@ -450,15 +499,6 @@ fn inspector(screen: MediaScreen, d: api::MediaDetail) -> NodeHandle {
     let preview = d.summary.url.clone();
     rsx! {
         div {
-            div { class: "inspector__head",
-                h3 { class: "inspector__title", {name} }
-                button {
-                    class: "btn btn--quiet",
-                    aria-label: "Close details",
-                    onclick: move || screen.close_detail(),
-                    "Close"
-                }
-            }
             img { class: "inspector__preview", src: preview, alt: "" }
             div { class: "inspector__body",
                 dl { class: "facts", {rows} }
@@ -554,6 +594,8 @@ mod tests {
         assert_eq!(uploaded_line("3d ago", Some("Ada")), "3d ago by Ada");
         assert_eq!(uploaded_line("3d ago", None), "3d ago");
         assert_eq!(uploaded_line("", Some(" ")), "\u{2014}");
+        assert_eq!(inspector_title(Some("cat.png".to_owned())), "cat.png");
+        assert_eq!(inspector_title(None), "Image details");
         assert_eq!(upload_label(0), "Upload images");
         assert_eq!(upload_label(2), "Uploading 2 images\u{2026}");
     }
