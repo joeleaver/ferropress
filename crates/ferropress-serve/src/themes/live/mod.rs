@@ -74,6 +74,13 @@ pub(in crate::themes) struct ServedTheme {
     pub(in crate::themes) fallback: Option<FallbackSources>,
     /// Why the live revision is not served, when it is not.
     pub(in crate::themes) load_error: Option<String>,
+    /// Whether a folder of the theme's id must stay hidden when no stored revision is
+    /// served: a store-owned theme's id is its own, deleted or not (section 3.7, history
+    /// section 11.6), so a folder that shares it never shows through in its place.
+    pub(in crate::themes) hides_folder: bool,
+    /// A deleted store-owned theme: nothing of it is served, and it hides any folder of its
+    /// id ([`ServedTheme::deleted`]).
+    pub(in crate::themes) deleted: bool,
 }
 
 /// A fallback revision's sources.
@@ -98,6 +105,29 @@ pub struct LiveStatus {
 }
 
 impl ServedTheme {
+    /// What a deleted store-owned theme leaves served: no revision, and its id withheld
+    /// from any folder that has it, until it is restored.
+    pub(in crate::themes) fn deleted(live: u64) -> Self {
+        Self {
+            live,
+            served: None,
+            sources: None,
+            fallback: None,
+            load_error: None,
+            hides_folder: true,
+            deleted: true,
+        }
+    }
+
+    /// Whether this already serves `state`'s live revision as it should, so loading it
+    /// again would change nothing.
+    fn serves_live_of(&self, state: &super::stored::ThemeState) -> bool {
+        !self.deleted
+            && state.deleted_at.is_none()
+            && self.live == state.live
+            && self.load_error.is_none()
+    }
+
     pub(in crate::themes) fn status(&self) -> LiveStatus {
         LiveStatus {
             live: self.live,
@@ -215,7 +245,7 @@ impl LiveThemes {
             && self
                 .handle
                 .served_theme(theme_id)
-                .is_some_and(|t| t.live == state.live && t.load_error.is_none())
+                .is_some_and(|t| t.serves_live_of(&state))
         {
             // A change already brought this revision in while the retry waited.
             tracing::debug!(theme = %theme_id, retry, "theme revision already served");
@@ -230,22 +260,19 @@ impl LiveThemes {
         Ok(())
     }
 
-    /// What to serve for `state`: `Some` to serve (the live revision, or what replaces it),
-    /// `None` for a deleted theme, or to keep serving what is served and try again when the
-    /// live revision is missing bytes and `give_up` is false. A live revision this instance
-    /// already serves is not loaded again (a `ThemeState` change that leaves `live` alone,
-    /// such as a runtime-failure report, costs one read).
+    /// What to serve for `state`: `Some` to serve (the live revision, or what replaces it;
+    /// for a deleted store-owned theme, [`ServedTheme::deleted`]), `None` for any other
+    /// deleted theme, or to keep serving what is served and try again when the live revision
+    /// is missing bytes and `give_up` is false. A live revision this instance already serves
+    /// is not loaded again (a `ThemeState` change that leaves `live` alone, such as a
+    /// runtime-failure report, costs one read).
     async fn load_one(
         &self,
         state: &super::stored::ThemeState,
         give_up: bool,
     ) -> CoreResult<Option<ServedTheme>> {
-        if state.deleted_at.is_some() {
-            return Ok(None);
-        }
         if let Some(current) = self.handle.served_theme(&state.theme_id)
-            && current.live == state.live
-            && current.load_error.is_none()
+            && current.serves_live_of(state)
         {
             return Ok(Some(current));
         }

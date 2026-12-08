@@ -6,6 +6,7 @@ mod audit;
 mod bases;
 mod blobs;
 mod conflict_sides;
+mod delete;
 mod deploy;
 mod diff;
 mod draft;
@@ -167,4 +168,8 @@ scenarios!(
     fork::a_fork_diffs_against_its_source,
     fork::a_fork_that_cannot_take_its_id_writes_nothing,
     fork::two_forks_racing_for_one_id_make_one_theme,
+    delete::a_deleted_theme_keeps_its_history_and_restores_whole,
+    delete::delete_refuses_what_it_must_not_hide,
+    delete::forks_of_a_deleted_theme_are_left_alone,
+    delete::a_delete_racing_a_publish_loses_its_guard,
 );
