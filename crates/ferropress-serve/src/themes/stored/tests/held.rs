@@ -4,7 +4,8 @@
 //! draft publishes, so the choice can be changed back exactly.
 
 use super::super::{
-    BootAction, RebaseOutcome, RebaseTarget, RevertMode, RevertRequest, Reverted, TreeEntry,
+    BootAction, Choice, Draft, RebaseOutcome, RebaseTarget, Resolution, RevertMode, RevertRequest,
+    Reverted, TreeEntry,
 };
 use super::folders::{changed, edit, original, v1};
 use super::*;
@@ -139,4 +140,128 @@ pub(super) async fn a_reverts_held_conflict_follows_a_deploy_that_moves_it(h: &H
         entry(&edit("home.html", 4)),
         "the newest files' version"
     );
+}
+
+/// The draft edits `home.html` (edit 5), then v2 changes it too (edit 1) and goes live on
+/// its own (live was unedited). Bringing v2 into the draft conflicts on `home.html`: the
+/// draft's edit against the files'. Returns the draft's version after the rebase.
+async fn draft_edit_conflicting_with_a_deploy(h: &Harness) -> u64 {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    h.draft_write("home.html", &edit("home.html", 5)).await;
+    let v2 = changed(&v1, &[("home.html", Some(&edit("home.html", 1)))]);
+    let report = h.boot(&v2, None).await;
+    assert!(
+        matches!(
+            report.action,
+            BootAction::Rebased(RebaseOutcome::Published { .. })
+        ),
+        "{report:?}"
+    );
+    let rebased = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    assert_eq!(rebased.conflicts.len(), 1);
+    assert_eq!(rebased.conflicts[0].ours, entry(&edit("home.html", 5)));
+    assert_eq!(rebased.conflicts[0].theirs, entry(&edit("home.html", 1)));
+    rebased.draft.version
+}
+
+async fn resolve(h: &Harness, version: u64, keep: Resolution) -> Draft {
+    h.themes
+        .resolve_conflicts(&h.admin, THEME, version, &[("home.html".to_owned(), keep)])
+        .await
+        .expect("resolve home.html")
+}
+
+pub(super) async fn changing_a_choice_back_to_ours_restores_the_drafts_own_edit(h: &Harness) {
+    let version = draft_edit_conflicting_with_a_deploy(h).await;
+    let mine = edit("home.html", 5);
+    let took = resolve(h, version, Resolution::TakeTheirs).await;
+    assert_eq!(
+        took.tree.get("home.html"),
+        entry(&edit("home.html", 1)).as_ref()
+    );
+    assert!(!took.has_conflicts());
+    assert_eq!(
+        h.refs(mine.as_bytes()).await,
+        Some(1),
+        "the draft keeps its own version's blob while it keeps the sides"
+    );
+    // Listed from the draft, with its own edit as ours and how it was resolved.
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides.len(), 1);
+    assert_eq!(sides[0].resolved, Some(Choice::TakeTheirs));
+    assert_eq!(
+        sides[0].ours.as_ref().map(|f| f.bytes.clone()),
+        Some(mine.clone().into_bytes())
+    );
+
+    // Change → Keep ours: the draft's own edit comes back, not live's version.
+    let kept = resolve(h, took.version, Resolution::KeepOurs).await;
+    assert_eq!(kept.tree.get("home.html"), entry(&mine).as_ref());
+    assert_eq!(kept.resolutions.len(), 1);
+    assert_eq!(kept.resolutions[0].choice, Choice::KeepOurs);
+
+    // An edit of the resolved file keeps the sides too, and Keep ours still restores it.
+    let other = edit("home.html", 6);
+    let edited = h.draft_write("home.html", &other).await;
+    assert_eq!(edited.resolutions[0].choice, Choice::Edited);
+    assert_eq!(h.refs(mine.as_bytes()).await, Some(1));
+    let kept = resolve(h, edited.version, Resolution::KeepOurs).await;
+    assert_eq!(kept.tree.get("home.html"), entry(&mine).as_ref());
+    assert_eq!(
+        h.refs(other.as_bytes()).await,
+        Some(0),
+        "nothing names the abandoned edit"
+    );
+
+    // Publishing records the side chosen, without the sides, and drops the draft's names.
+    let revision = h.publish_draft().await;
+    assert_eq!(revision.tree.get("home.html"), entry(&mine).as_ref());
+    assert_eq!(revision.resolutions.len(), 1);
+    assert_eq!(revision.resolutions[0].choice, Choice::KeepOurs);
+    assert_eq!(revision.resolutions[0].conflict, None);
+    assert_eq!(h.refs(mine.as_bytes()).await, Some(1), "the revision's");
+    assert_eq!(h.themes.conflict_sides(THEME).await.unwrap(), Vec::new());
+}
+
+pub(super) async fn an_edit_of_a_conflict_is_not_a_choice_in_the_revision(h: &Harness) {
+    let version = draft_edit_conflicting_with_a_deploy(h).await;
+    let draft = h.themes.draft(THEME).await.unwrap().unwrap();
+    assert_eq!(draft.version, version);
+    // Writing the conflicted file resolves it as an edit, keeping the sides to choose again.
+    let merged = edit("home.html", 7);
+    let edited = h.draft_write("home.html", &merged).await;
+    assert!(!edited.has_conflicts());
+    assert_eq!(edited.resolutions.len(), 1);
+    assert_eq!(edited.resolutions[0].choice, Choice::Edited);
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides[0].resolved, Some(Choice::Edited));
+    let revision = h.publish_draft().await;
+    assert_eq!(revision.tree.get("home.html"), entry(&merged).as_ref());
+    assert!(
+        revision.resolutions.is_empty(),
+        "{:?}",
+        revision.resolutions
+    );
+    assert_eq!(
+        h.refs(edit("home.html", 5).as_bytes()).await,
+        Some(0),
+        "the kept sides go with the draft"
+    );
+}
+
+pub(super) async fn discarding_a_draft_drops_the_sides_it_kept(h: &Harness) {
+    let version = draft_edit_conflicting_with_a_deploy(h).await;
+    let took = resolve(h, version, Resolution::TakeTheirs).await;
+    let mine = edit("home.html", 5);
+    assert_eq!(h.refs(mine.as_bytes()).await, Some(1));
+    h.themes
+        .discard_draft(&h.admin, THEME, took.version)
+        .await
+        .unwrap();
+    assert_eq!(h.refs(mine.as_bytes()).await, Some(0));
 }

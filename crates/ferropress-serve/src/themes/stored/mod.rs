@@ -109,7 +109,7 @@ pub use self::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
     RevertMode, Revision, STATE_TYPE, Source, ThemeBase, ThemeState, revision_key,
 };
-pub use self::resolutions::{ConflictResolution, Resolution};
+pub use self::resolutions::{Choice, ConflictResolution, Resolution};
 pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};

@@ -24,7 +24,7 @@ use ferropress_core::theme_audit::{self, ChangeTarget, ThemeAction, ThemeChange}
 use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::txn::{Guard, GuardValue};
 
-use super::blobs::{Staged, ref_deltas, stage_refs};
+use super::blobs::{Staged, ref_deltas_of, stage_refs};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::draft::{gone, moved, stale};
 use super::error::{Result, StoredThemeError};
@@ -137,8 +137,10 @@ impl StoredThemes {
             } else {
                 String::new()
             };
-            // A choice the rebase changed the file under is no longer the draft's.
-            next.resolutions.retain(|r| r.holds_in(&tree));
+            // A choice the rebase changed the file under, or whose file conflicts again, is
+            // no longer the draft's.
+            next.resolutions
+                .retain(|r| r.holds_in(&tree) && !conflicts.iter().any(|c| c.path == r.path));
             next.tree = tree;
             next.conflicts = conflicts_to_json(&conflicts);
             let mut plan = Plan::new();
@@ -161,7 +163,7 @@ impl StoredThemes {
                 };
                 theme_audit::stage(tx, actor, &change, now_ms());
             });
-            let deltas = ref_deltas(Some(&row.tree), Some(&next.tree));
+            let deltas = ref_deltas_of(row.blobs(), next.blobs());
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
             {
@@ -185,10 +187,12 @@ impl StoredThemes {
 
     /// Resolve conflicted files of the draft at `draft_version`, as `editor`: each path
     /// keeps our version or takes theirs, and leaves the conflict list. The draft records
-    /// each choice ([`ConflictResolution`]), and publishing it records them in the revision,
-    /// so a later deploy that takes a chosen file back to an older version waits for a
-    /// person. A path that is not a conflict is refused with `invalid_input`; a stale version
-    /// with `conflict`.
+    /// each choice ([`ConflictResolution`]) with the conflict's sides, and publishing it
+    /// records the choices in the revision, so a later deploy that takes a chosen file back
+    /// to an older version waits for a person. A path resolved already (by a choice or a
+    /// write) is resolved again from the sides the draft kept, so a choice can be changed
+    /// back exactly until the draft publishes. A path that is neither is refused with
+    /// `invalid_input`; a stale version with `conflict`.
     pub async fn resolve_conflicts(
         &self,
         editor: &ThemeEditor,
@@ -209,16 +213,16 @@ impl StoredThemes {
             let mut next = draft.clone();
             let mut paths = Vec::new();
             for (path, resolution) in resolutions {
-                let at = conflicts
-                    .iter()
-                    .position(|c| &c.path == path)
-                    .ok_or_else(|| {
+                let conflict = match conflicts.iter().position(|c| &c.path == path) {
+                    Some(at) => conflicts.remove(at),
+                    // Resolved already: choose again from the sides the draft kept.
+                    None => next.resolved_conflict(path).cloned().ok_or_else(|| {
                         StoredThemeError::invalid_path(
                             path,
                             format!("{path} is not a conflict in the draft of {theme_id}"),
                         )
-                    })?;
-                let conflict = conflicts.remove(at);
+                    })?,
+                };
                 let chosen = ConflictResolution::of(&conflict, *resolution, draft.publish_base());
                 next.resolutions.retain(|r| &r.path != path);
                 next.resolutions.push(chosen);
@@ -253,7 +257,7 @@ impl StoredThemes {
                 };
                 theme_audit::stage(tx, actor, &change, now_ms());
             });
-            let deltas = ref_deltas(Some(&draft.tree), Some(&next.tree));
+            let deltas = ref_deltas_of(draft.blobs(), next.blobs());
             if let Staged::Deleting(sha) =
                 stage_refs(self.store.as_ref(), &mut plan, &deltas).await?
             {

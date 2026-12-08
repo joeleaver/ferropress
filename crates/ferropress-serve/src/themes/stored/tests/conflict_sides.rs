@@ -1,8 +1,10 @@
 //! Each conflicted file's three versions (`StoredThemes::conflict_sides`): the waiting
 //! deploy's against live, the draft's own once it is rebased (ours is then the draft's
-//! version), and a resolved conflict listed again from the deploy while it waits.
+//! version), and a resolved conflict listed from the draft, with how, until it publishes.
 
-use super::super::{ConflictOrigin, ConflictSides, RebaseOutcome, RebaseTarget, Resolution};
+use super::super::{
+    Choice, ConflictOrigin, ConflictSides, RebaseOutcome, RebaseTarget, Resolution,
+};
 use super::folders::{changed, edit, original, v1};
 use super::*;
 use crate::themes::stored::BootAction;
@@ -61,8 +63,10 @@ pub(super) async fn every_side_of_a_conflict_comes_with_its_bytes(h: &Harness) {
     assert_eq!(texts(&sides[0])[1], Some(edit("home.html", 3)));
     assert_eq!(texts(&sides[0])[2], Some(edit("home.html", 1)));
 
-    // Resolved in the draft: the deploy still waits, so the path is listed from it again,
-    // with live as ours.
+    assert_eq!(sides[0].resolved, None, "open");
+
+    // Resolved in the draft: still listed from the draft, with the draft's version as ours
+    // and how it was resolved, so the choice can be changed back.
     h.themes
         .resolve_conflicts(
             &h.admin,
@@ -74,8 +78,16 @@ pub(super) async fn every_side_of_a_conflict_comes_with_its_bytes(h: &Harness) {
         .unwrap();
     let sides = h.themes.conflict_sides(THEME).await.unwrap();
     assert_eq!(sides.len(), 1);
-    assert_eq!(sides[0].origin, ConflictOrigin::Deploy);
-    assert_eq!(texts(&sides[0])[1], Some(edit("home.html", 2)));
+    assert_eq!(sides[0].origin, ConflictOrigin::Draft);
+    assert_eq!(sides[0].resolved, Some(Choice::TakeTheirs));
+    assert_eq!(
+        texts(&sides[0]),
+        [
+            Some(original("home.html")),
+            Some(edit("home.html", 3)),
+            Some(edit("home.html", 1)),
+        ]
+    );
 
     // Published: nothing waits, nothing conflicts.
     h.publish_draft().await;
