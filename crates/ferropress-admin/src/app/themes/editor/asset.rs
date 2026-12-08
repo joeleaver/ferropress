@@ -10,11 +10,14 @@
 //! through here can still be refused, and the dialog then shows the server's
 //! reasons. Checking first spares sending 16 MiB only to be told no.
 
+use std::rc::Rc;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
 use super::super::diff_view::size_text;
 use super::model;
+use crate::api::themes::FileEntry;
 
 /// The most an image or a font may be.
 pub(super) const MAX_ASSET_BYTES: u64 = 16 * 1024 * 1024;
@@ -108,8 +111,9 @@ pub(super) struct Asset {
     pub(super) path: String,
     pub(super) size: u64,
     pub(super) kind: Kind,
-    /// The bytes, base64 (as the server sent them).
-    pub(super) encoded: String,
+    /// The bytes, base64 (as the server sent them, or as a Replace sends them), shared so
+    /// reading the signal does not copy them.
+    pub(super) encoded: Rc<String>,
     /// An image's width and height, read from its header.
     pub(super) dimensions: Option<(usize, usize)>,
     /// The family a font was loaded under for its specimen.
@@ -118,7 +122,7 @@ pub(super) struct Asset {
 
 impl Asset {
     /// The asset at `path`, whose bytes are `bytes` (`encoded` in base64).
-    pub(super) fn new(path: String, bytes: &[u8], encoded: String) -> Asset {
+    pub(super) fn new(path: String, bytes: &[u8], encoded: Rc<String>) -> Asset {
         let kind = kind_of(&path);
         let dimensions = match kind {
             Kind::Image => imagesize::blob_size(bytes)
@@ -160,8 +164,8 @@ pub(super) fn decode(encoded: &str) -> Result<Vec<u8>, String> {
 }
 
 /// `bytes` as the draft write sends them.
-pub(super) fn encode(bytes: &[u8]) -> String {
-    STANDARD.encode(bytes)
+pub(super) fn encode(bytes: &[u8]) -> Rc<String> {
+    Rc::new(STANDARD.encode(bytes))
 }
 
 /// Whether a picked file named `name`, `size` bytes, may be uploaded.
@@ -192,6 +196,44 @@ pub(super) fn check_replacement(path: &str, name: &str) -> Result<(), String> {
         "{name} isn\u{2019}t the same type as {shown} ({}). Pick a file of the same type, or upload {name} under its own name.",
         type_label(path)
     ))
+}
+
+/// The asset a Replace just wrote, for its banner (shown until another file opens).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Replaced {
+    pub(super) path: String,
+    /// Whether the draft's file is now the very file the site serves; `None` until the
+    /// listings say, or if they could not be read.
+    pub(super) same_as_live: Option<bool>,
+}
+
+/// Whether `path` is the same file in the `draft` listing as in the `live` one (by its
+/// hash): a Replace that put back what the site already serves.
+pub(super) fn same_file(live: &[FileEntry], draft: &[FileEntry], path: &str) -> bool {
+    let sha = |files: &[FileEntry]| {
+        files
+            .iter()
+            .find(|f| f.path == path && f.status != "deleted")
+            .map(|f| f.sha256.clone())
+            .filter(|sha| !sha.is_empty())
+    };
+    matches!((sha(live), sha(draft)), (Some(l), Some(d)) if l == d)
+}
+
+/// The Replace banner's heading, and what it adds once it is known whether the draft's
+/// file is the one the site serves.
+pub(super) fn replaced_note(same_as_live: Option<bool>) -> (&'static str, Option<&'static str>) {
+    match same_as_live {
+        Some(false) => (
+            "Replaced in the draft.",
+            Some("The site keeps serving the old file until the draft is published."),
+        ),
+        Some(true) => (
+            "Replaced in the draft, with the file the site already serves.",
+            Some("Publishing leaves this file as it is."),
+        ),
+        None => ("Replaced in the draft.", None),
+    }
 }
 
 /// Where an upload of a file named `name` into `folder` goes. Images and fonts
@@ -267,6 +309,33 @@ mod tests {
         let jpg = Asset::new("assets/img/a.jpg".into(), b"\xff\xd8", encode(b"\xff\xd8"));
         assert_eq!(jpg.facts(), "JPEG image \u{00B7} 2 B");
         assert!(decode("not base64!").is_err());
+    }
+
+    /// Fails while the banner says the site serves the old file whatever was put back.
+    #[test]
+    fn a_replacement_equal_to_live_is_said_to_be_the_file_the_site_serves() {
+        let entry = |path: &str, sha: &str, status: &str| FileEntry {
+            path: path.to_owned(),
+            size: 1,
+            sha256: sha.to_owned(),
+            kind: "asset".to_owned(),
+            status: status.to_owned(),
+        };
+        let live = [entry("assets/a.png", "aa", "unchanged")];
+        let same = [entry("assets/a.png", "aa", "unchanged")];
+        let other = [entry("assets/a.png", "bb", "modified")];
+        assert!(same_file(&live, &same, "assets/a.png"));
+        assert!(!same_file(&live, &other, "assets/a.png"));
+        assert!(!same_file(&[], &same, "assets/a.png"), "new in the draft");
+        assert!(!same_file(&live, &same, "assets/b.png"), "another path");
+        let unhashed = [entry("assets/a.png", "", "unchanged")];
+        assert!(!same_file(&unhashed, &unhashed, "assets/a.png"));
+
+        assert!(replaced_note(Some(false)).1.unwrap().contains("old file"));
+        let (title, detail) = replaced_note(Some(true));
+        assert!(title.contains("already serves"), "{title}");
+        assert!(!detail.unwrap().contains("old file"));
+        assert_eq!(replaced_note(None).1, None);
     }
 
     #[test]
