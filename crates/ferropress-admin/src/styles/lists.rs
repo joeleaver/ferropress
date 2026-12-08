@@ -81,6 +81,8 @@ button.t-title:focus-visible { outline: 2px solid var(--minium); outline-offset:
 /* Nothing to hover with on a touch screen: the actions always show. */
 @media (hover: none) { .t-row-actions { opacity: 1; } }
 .t-row-actions .btn { min-height: 1.8rem; padding: 0 .5rem; font-size: .8rem; text-decoration: none; }
+/* A finger needs a full-size target wherever the screen is touched (tablets too). */
+@media (pointer: coarse) { .t-row-actions .btn { min-height: 2.75rem; padding: 0 .6rem; } }
 .tcount { margin: .9rem 0 0; color: var(--steel); font-size: .84rem; }
 .danger { color: var(--minium); }
 
