@@ -460,15 +460,17 @@ pub fn app() -> NodeHandle {
                                     span { class: "regmark", style: "font-size:1.7rem", "\u{2295}" }
                                     h1 { class: "brand__word", "Ferropress" }
                                 }
-                                p { class: "brand__sub", "composing room" }
+                                p { class: "brand__sub", "Composing room" }
                                 {login_plate(__scope, auth, kind, posts, list_state, terms, themes)}
                             }
                         }
-                        p { class: "login__footer", "build proofs \u{00B7} press live" }
+                        p { class: "login__footer", "Build proofs \u{00B7} press live" }
                     },
                     _ => div { class: "login",
                         div { class: "ruler" }
-                        div { class: "login__stage", p { class: "brand__sub", "loading the composing room" } }
+                        div { class: "login__stage",
+                            p { class: "login__boot", role: "status", "Opening the composing room\u{2026}" }
+                        }
                     },
                 }
             }
