@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · fork and lineage (mockup)</title>
+<!--
+  Screen 8, forks and lineage (theme-editing.md 3.7 and 9 P3; theme-editing-history.md 11;
+  theme-editing-surface.md 6.2 "Lineage", 7.1 and 7.2).
+
+  Fork copies one revision of a theme, or the built-in, into a new theme kept only in the site's
+  store: no folder, so no deploy ever changes it. It is reached from the theme list (the live
+  revision, or the built-in) and from a revision in history (that revision). The dialog asks two
+  things, the label and the id; the id is the URL-safe name, and can't be changed later.
+
+  The story: Big and Bold is a file theme at r36. Jane forks its r30 into Big and Bold Dark, which
+  is now at r3 and has a fork of its own (Night Reader, from r2), and a fork that was deleted.
+  Letterpress is the built-in, Ferropress 0.3.0.
+
+  Lineage sits above the timeline: the ancestry on one line, root first, ending at this theme,
+  then every theme forked from it or from its forks, indented by depth. Every node opens that
+  theme's history; "Compare" diffs this theme's live against that revision of the other.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+</head>
+<body data-states="list:Fork from the list,builtin:Fork the built-in,revision:Fork r30 from history,taken:Id taken,lineage:Lineage of a fork,root:Lineage of a file theme,alone:No forks yet">
+
+<header class="adminnav"><div class="adminnav__bar">
+  <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
+  <nav class="adminnav__entries" aria-label="Admin">
+    <a class="adminnav__item" href="#">Posts</a><a class="adminnav__item" href="#">Pages</a>
+    <a class="adminnav__item is-active" href="themes.html" aria-current="page">Appearance</a><a class="adminnav__item" href="#">Settings</a>
+  </nav>
+</div></header>
+
+<!-- ── THE LIST, with Fork on every row ─────────────────────────────── -->
+<header class="masthead" data-state="list builtin"><div class="masthead__bar">
+  <span class="masthead__here"><b>Theme editor</b></span>
+</div></header>
+<main class="wrap" data-state="list builtin">
+  <div class="galley__head"><div><h1 class="galley__title">Themes</h1></div></div>
+  <div class="themes" role="list">
+    <div class="trow" role="listitem">
+      <div><div class="trow__name">Big and Bold <span class="stamp stamp--live">Active</span></div><span class="trow__id">big-and-bold</span></div>
+      <div class="trow__meta"><span class="tag tag--file">File theme <small>themes/big-and-bold</small></span><span>Customized: 5 files differ from the files</span></div>
+      <div class="trow__meta"><span class="trow__rev"><span class="plate plate--sm"><i>r</i>36</span> 2 hours ago · jane</span></div>
+      <div class="trow__actions">
+        <a class="btn btn--ghost btn--sm" href="editor.html">Edit</a>
+        <a class="btn btn--ghost btn--sm" href="#" data-go="root">History</a>
+        <a class="btn btn--quiet btn--sm" href="export.html">Export</a>
+        <a class="btn btn--quiet btn--sm" href="#" data-go="list">Fork</a>
+      </div>
+    </div>
+    <div class="trow" role="listitem">
+      <div><div class="trow__name">Big and Bold Dark</div><span class="trow__id">big-and-bold-dark</span></div>
+      <div class="trow__meta"><span class="tag tag--store">Store-owned <small>no files</small></span><span class="muted">Forked from <a href="#" data-go="root">Big and Bold r30</a></span></div>
+      <div class="trow__meta"><span class="trow__rev"><span class="plate plate--sm"><i>r</i>3</span> 1 Dec · jane</span></div>
+      <div class="trow__actions">
+        <a class="btn btn--ghost btn--sm" href="editor.html">Edit</a>
+        <a class="btn btn--ghost btn--sm" href="#" data-go="lineage">History</a>
+        <a class="btn btn--quiet btn--sm" href="export.html">Export</a>
+        <a class="btn btn--quiet btn--sm" href="#">Fork</a>
+      </div>
+    </div>
+    <div class="trow" role="listitem">
+      <div><div class="trow__name">Letterpress</div><span class="trow__id">letterpress</span></div>
+      <div class="trow__meta"><span class="tag tag--builtin">Built in <small>Ferropress 0.3.0</small></span><span class="muted">Comes with Ferropress. Fork it to edit a copy.</span></div>
+      <div class="trow__meta"><span class="trow__rev">No revisions</span></div>
+      <div class="trow__actions">
+        <a class="btn btn--ghost btn--sm" href="#">View files</a>
+        <a class="btn btn--ghost btn--sm" href="#" data-go="builtin">Fork</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ── HISTORY: a fork's header, the lineage panel, the timeline ────── -->
+<header class="masthead" data-state="revision taken lineage root alone" hidden><div class="masthead__bar">
+  <span class="masthead__here"><a href="#" data-go="list">Theme editor</a> / <b data-state="revision taken root">Big and Bold</b><b data-state="lineage alone" hidden>Big and Bold Dark</b> / History</span>
+  <span class="masthead__spacer"></span>
+  <a class="btn btn--quiet" href="editor.html">Edit</a>
+  <a class="btn btn--quiet" href="export.html">Export</a>
+</div></header>
+
+<main class="wrap" data-state="revision taken lineage root alone" hidden>
+  <div class="hhead" data-state="revision taken root">
+    <span class="plate plate--xl plate--live" aria-label="Revision 36"><i>r</i>36</span>
+    <div>
+      <h1 class="hhead__theme">Big and Bold</h1>
+      <p class="hhead__facts"><span><b>Live</b> since 2 hours ago</span><span>36 revisions</span><span>File theme, on the files deployed 2 December</span><span>2 forks</span></p>
+    </div>
+    <div class="hhead__actions"><a class="btn btn--ghost btn--sm" href="editor.html">Edit</a></div>
+  </div>
+  <div class="hhead" data-state="lineage alone" hidden>
+    <span class="plate plate--xl plate--live" aria-label="Revision 3"><i>r</i>3</span>
+    <div>
+      <h1 class="hhead__theme">Big and Bold Dark</h1>
+      <p class="hhead__facts"><span><b>Live</b> since 1 December</span><span>3 revisions</span><span data-state="lineage">Store-owned, forked from <a href="#" data-go="root">Big and Bold r30</a></span><span data-state="alone" hidden>Store-owned, forked from Letterpress (built-in, Ferropress 0.3.0)</span></p>
+    </div>
+    <div class="hhead__actions"><a class="btn btn--ghost btn--sm" href="editor.html">Edit</a></div>
+  </div>
+
+  <!-- Lineage of a fork: up to the file theme, down to its forks. -->
+  <section class="panel lineage" aria-labelledby="lin-a" data-state="lineage" hidden>
+    <div class="lineage__head"><h2 id="lin-a">Lineage</h2><span class="small muted">Where this theme came from, and what was forked from it</span></div>
+    <ol class="lineage__chain" aria-label="Ancestors, oldest first">
+      <li class="lineage__node">
+        <span class="plate plate--sm"><i>r</i>30</span>
+        <span><span class="lineage__name"><a href="#" data-go="root">Big and Bold</a></span><span class="lineage__meta">File theme · <button class="linkbtn" type="button">Compare</button></span></span>
+      </li>
+      <li class="lineage__node lineage__node--here" aria-current="true">
+        <span class="plate plate--sm plate--live"><i>r</i>3</span>
+        <span><span class="lineage__name">Big and Bold Dark</span><span class="lineage__meta">This theme, live</span></span>
+      </li>
+    </ol>
+    <ul class="lineage__forks" aria-label="Forked from this theme">
+      <li style="--depth:0">
+        <span class="lineage__name"><a href="#">Night Reader</a></span>
+        <span class="small muted">forked from r2 · store-owned</span>
+        <span class="lineage__acts"><button class="btn btn--quiet btn--sm" type="button">Compare with live</button></span>
+      </li>
+      <li style="--depth:1">
+        <span class="lineage__name"><a href="#">Night Reader Large</a></span>
+        <span class="small muted">forked from Night Reader r4</span>
+      </li>
+      <li style="--depth:0" class="lineage__node--gone">
+        <span class="lineage__name">Dark Test</span>
+        <span class="stamp stamp--quiet">Deleted</span>
+        <span class="small muted">forked from r1</span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- Lineage of the file theme: it starts at its folder; its forks below. -->
+  <section class="panel lineage" aria-labelledby="lin-b" data-state="revision taken root">
+    <div class="lineage__head"><h2 id="lin-b">Lineage</h2><span class="small muted">Where this theme came from, and what was forked from it</span></div>
+    <ol class="lineage__chain" aria-label="Ancestors, oldest first">
+      <li class="lineage__node lineage__node--here" aria-current="true">
+        <span class="plate plate--sm plate--live"><i>r</i>36</span>
+        <span><span class="lineage__name">Big and Bold</span><span class="lineage__meta">This theme, from the folder themes/big-and-bold</span></span>
+      </li>
+    </ol>
+    <ul class="lineage__forks" aria-label="Forked from this theme">
+      <li style="--depth:0">
+        <span class="lineage__name"><a href="#" data-go="lineage">Big and Bold Dark</a></span>
+        <span class="small muted">forked from r30 · store-owned</span>
+        <span class="lineage__acts"><button class="btn btn--quiet btn--sm" type="button">Compare with live</button></span>
+      </li>
+      <li style="--depth:1">
+        <span class="lineage__name"><a href="#">Night Reader</a></span>
+        <span class="small muted">forked from Big and Bold Dark r2</span>
+      </li>
+      <li style="--depth:2">
+        <span class="lineage__name"><a href="#">Night Reader Large</a></span>
+        <span class="small muted">forked from Night Reader r4</span>
+      </li>
+    </ul>
+  </section>
+
+  <!-- A fork of the built-in, with no forks of its own. -->
+  <section class="panel lineage" aria-labelledby="lin-c" data-state="alone" hidden>
+    <div class="lineage__head"><h2 id="lin-c">Lineage</h2><span class="small muted">Where this theme came from, and what was forked from it</span></div>
+    <ol class="lineage__chain" aria-label="Ancestors, oldest first">
+      <li class="lineage__node">
+        <span class="tag tag--builtin">Built in</span>
+        <span><span class="lineage__name">Letterpress</span><span class="lineage__meta">Ferropress 0.3.0</span></span>
+      </li>
+      <li class="lineage__node lineage__node--here" aria-current="true">
+        <span class="plate plate--sm plate--live"><i>r</i>3</span>
+        <span><span class="lineage__name">Big and Bold Dark</span><span class="lineage__meta">This theme, live</span></span>
+      </li>
+    </ol>
+    <p class="lineage__none">No theme has been forked from this one. Fork a revision below to start one.</p>
+  </section>
+
+  <ol class="tl" aria-label="Revisions, newest first">
+    <li class="tl__row" data-state="revision taken root">
+      <span class="tl__check"><input type="checkbox" aria-label="Select r31"></span>
+      <span class="tl__num"><i>r</i>31</span>
+      <div class="tl__main"><div class="tl__line1"><span class="tag src--mcp">MCP</span></div><p class="tl__msg">Card meta: show the category chip</p></div>
+      <div class="tl__who">jane<time class="tl__when">29 Nov</time></div>
+      <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button><button class="btn btn--quiet" type="button">Fork</button></div>
+    </li>
+    <li class="tl__row" data-state="revision taken root">
+      <span class="tl__check"><input type="checkbox" aria-label="Select r30"></span>
+      <span class="tl__num"><i>r</i>30</span>
+      <div class="tl__main"><div class="tl__line1"><span class="tag src--deploy">Deploy <small>merged with live edits</small></span><span class="small muted">Forked into <a href="#" data-go="lineage">Big and Bold Dark</a></span></div><p class="tl__msg">Deploy of 28 November, merged with live edits</p></div>
+      <div class="tl__who">System<time class="tl__when">28 Nov</time></div>
+      <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button><a class="btn btn--quiet" href="#" data-go="revision">Fork</a></div>
+    </li>
+    <li class="tl__row" data-state="lineage alone" hidden>
+      <span class="tl__check"><input type="checkbox" aria-label="Select r1"></span>
+      <span class="tl__num"><i>r</i>1</span>
+      <div class="tl__main">
+        <div class="tl__line1"><span class="tag src--fork" data-state="lineage">Fork <small>of Big and Bold r30</small></span><span class="tag src--fork" data-state="alone" hidden>Fork <small>of Letterpress, Ferropress 0.3.0</small></span></div>
+        <p class="tl__msg" data-state="lineage">Forked from Big and Bold r30</p>
+        <p class="tl__msg" data-state="alone" hidden>Forked from Letterpress (built-in, Ferropress 0.3.0)</p>
+      </div>
+      <div class="tl__who">jane<time class="tl__when">28 Nov</time></div>
+      <div class="tl__acts"><button class="btn btn--quiet" type="button">View files</button><button class="btn btn--quiet" type="button">Compare with live</button><button class="btn btn--quiet" type="button">Revert to this</button><button class="btn btn--quiet" type="button">Fork</button></div>
+    </li>
+  </ol>
+</main>
+
+<!-- ── THE FORK DIALOG ──────────────────────────────────────────────── -->
+<div class="scrim" data-state="list" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fk-a" style="width:min(36rem,100%)">
+    <div class="dialog__head"><h2 class="dialog__title" id="fk-a">Fork Big and Bold</h2></div>
+    <div class="dialog__body">
+      <div class="forkfrom">
+        <span class="plate"><i>r</i>36</span>
+        <p class="forkfrom__src">Big and Bold, live revision 36</p>
+        <p>Its 23 files are copied into a new theme kept in this site's store. It has no folder, so a deploy never changes it.</p>
+      </div>
+      <div class="field"><label for="fk-a-name">Name</label><input class="input" id="fk-a-name" value="Big and Bold copy"></div>
+      <div class="field"><label for="fk-a-id">Id</label><input class="input input--id" id="fk-a-id" value="big-and-bold-copy">
+        <p class="field__hint">Lowercase letters, digits and hyphens. It can't be changed later.</p></div>
+    </div>
+    <div class="dialog__foot">
+      <span class="muted">The fork is not active until you activate it.</span>
+      <a class="btn btn--ghost" href="#" data-go="root">Cancel</a>
+      <a class="btn btn--primary" href="#" data-go="lineage">Fork</a>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" data-state="builtin" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fk-b" style="width:min(36rem,100%)">
+    <div class="dialog__head"><h2 class="dialog__title" id="fk-b">Fork Letterpress</h2></div>
+    <div class="dialog__body">
+      <div class="forkfrom">
+        <span class="tag tag--builtin">Built in</span>
+        <p class="forkfrom__src">Letterpress, as Ferropress 0.3.0 ships it</p>
+        <p>Its templates are copied into a new theme kept in this site's store, which you can edit here. Ferropress updates don't change the copy.</p>
+      </div>
+      <div class="field"><label for="fk-b-name">Name</label><input class="input" id="fk-b-name" value="Letterpress copy"></div>
+      <div class="field"><label for="fk-b-id">Id</label><input class="input input--id" id="fk-b-id" value="letterpress-copy">
+        <p class="field__hint">Lowercase letters, digits and hyphens. It can't be changed later.</p></div>
+    </div>
+    <div class="dialog__foot">
+      <span class="muted">The fork is not active until you activate it.</span>
+      <a class="btn btn--ghost" href="#" data-go="list">Cancel</a>
+      <a class="btn btn--primary" href="#" data-go="alone">Fork</a>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" data-state="revision taken" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fk-c" style="width:min(36rem,100%)">
+    <div class="dialog__head"><h2 class="dialog__title" id="fk-c">Fork revision 30 of Big and Bold</h2></div>
+    <div class="dialog__body">
+      <div class="forkfrom">
+        <span class="plate"><i>r</i>30</span>
+        <p class="forkfrom__src">Deploy of 28 November, merged with live edits</p>
+        <p>Its 22 files are copied into a new theme kept in this site's store. Big and Bold is not changed.</p>
+      </div>
+      <div class="field"><label for="fk-c-name">Name</label><input class="input" id="fk-c-name" value="Big and Bold Dark"></div>
+      <div class="field" data-state="revision"><label for="fk-c-id">Id</label><input class="input input--id" id="fk-c-id" value="big-and-bold-dark-2">
+        <p class="field__hint">Lowercase letters, digits and hyphens. It can't be changed later.</p></div>
+      <div class="field" data-state="taken" hidden><label for="fk-c-id2">Id</label><input class="input input--id" id="fk-c-id2" value="big-and-bold-dark" aria-invalid="true" aria-describedby="fk-c-err">
+        <p class="field__err" id="fk-c-err">The id big-and-bold-dark is already used by a theme on this site. Pick another.</p></div>
+    </div>
+    <div class="dialog__foot">
+      <span class="muted">The fork is not active until you activate it.</span>
+      <a class="btn btn--ghost" href="#" data-go="root">Cancel</a>
+      <a class="btn btn--primary" href="#" data-go="taken" data-state="revision">Fork</a>
+      <a class="btn btn--primary" href="#" data-go="lineage" data-state="taken" hidden>Fork</a>
+    </div>
+  </div>
+</div>
+<script src="mockup.js"></script>
+</body>
+</html>
