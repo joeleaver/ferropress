@@ -65,6 +65,12 @@ impl EditorField {
         })
     }
 
+    /// Whether the field's control is in the editor's settings panel (everything
+    /// but the document itself, which is the sheet).
+    pub(super) fn in_settings_panel(self) -> bool {
+        !matches!(self, Self::Body)
+    }
+
     /// The id of the element to focus when this field is rejected. The document
     /// body and the taxonomy panels are regions, not one control, so they are only
     /// outlined.
@@ -241,8 +247,8 @@ mod tests {
             "tag clash".to_owned(),
         );
         assert_eq!(
-            field_class(invalid, notice, EditorField::Terms, "editor__below"),
-            "editor__below editor__below--invalid"
+            field_class(invalid, notice, EditorField::Terms, "panelx__terms"),
+            "panelx__terms panelx__terms--invalid"
         );
         assert_eq!(
             field_class(invalid, notice, EditorField::Body, "sheet"),
@@ -268,6 +274,22 @@ mod tests {
         assert!(!is_invalid(invalid, notice, EditorField::Status));
         notice.set(String::new());
         assert!(!is_invalid(invalid, notice, EditorField::Status));
+    }
+
+    #[test]
+    fn every_field_but_the_document_is_in_the_settings_panel() {
+        assert!(!EditorField::Body.in_settings_panel());
+        for field in [
+            EditorField::Slug,
+            EditorField::Status,
+            EditorField::FeaturedImage,
+            EditorField::Terms,
+            EditorField::Parent,
+            EditorField::Template,
+            EditorField::PublishDate,
+        ] {
+            assert!(field.in_settings_panel(), "{field:?}");
+        }
     }
 
     #[test]

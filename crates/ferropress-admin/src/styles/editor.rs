@@ -1,172 +1,318 @@
-//! The post and page editor: the meta line, the toolbar, the sheet with the
-//! title and the document, and the taxonomy panels (Categories/Tags) beside or
-//! below it.
+//! The post and page editor (`design/revamp/editor.css`), inside the shell with
+//! the sidebar folded to a rail: the top bar and the formatting toolbar (sticky
+//! together), the writing sheet — no card, the text column at a reading measure
+//! in the display serif — its word-count foot line, and the settings panel at the
+//! right. Below 1100px the panel slides over the sheet; below 900px the bar drops
+//! its button words and the toolbar wraps.
+//!
+//! Also the old one-line meta strip (`.editor__meta`, `.metaitem`), which the menu
+//! editor still uses.
 
 pub(super) const EDITOR_CSS: &str = r#"
-.editor__meta {
-  display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;
-  padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--rule);
-}
-.metaitem { display: flex; align-items: center; gap: .55rem; }
-.metaitem > label { font-size: .7rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
-.featured { display: inline-flex; align-items: center; gap: .5rem; }
-.featured__thumb { width: 56px; height: 56px; object-fit: cover; display: block; border: 1px solid var(--rule); border-radius: 2px; }
-.slugbox {
-  display: inline-flex; align-items: center; background: var(--paper-sink);
-  border: 1px solid var(--rule); border-radius: var(--radius); padding: .3rem .5rem;
-  font-family: var(--ff-mono); font-size: .85rem; color: var(--ink);
-}
-.slugbox__host { color: var(--steel-2); }
-.slugbox input { border: 0; background: transparent; font: inherit; color: var(--ink); width: 16ch; padding: 0; }
-.slugbox input:focus { outline: none; }
-.slugbox--invalid { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
-/* The publish date: a date/time control in the slug box's frame, then the site zone. */
-.pubdate {
-  display: inline-flex; align-items: center; gap: .5rem; background: var(--paper-sink);
-  border: 1px solid var(--rule); border-radius: var(--radius); padding: .2rem .5rem;
-  font-family: var(--ff-mono); font-size: .85rem; color: var(--ink);
-}
-.pubdate input { border: 0; background: transparent; font: inherit; color: var(--ink); padding: 0; }
-.pubdate input:focus { outline: none; }
-.pubdate__zone { color: var(--steel-2); font-size: .75rem; }
-.pubdate__now { font-size: .85rem; color: var(--ink); }
-.metaitem--invalid .pubdate { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium); }
+/* ── Layout: the work column and the settings panel ──────────────── */
+.ed { --ed-col: 42rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: calc(100vh - 1rem); }
+.ed__work { min-width: 0; display: flex; flex-direction: column; }
 
-.toolbar {
-  display: flex; align-items: center; gap: .15rem; flex-wrap: wrap;
-  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius);
-  padding: .3rem; margin: 0 auto 1rem; max-width: calc(var(--measure) + 4rem);
-  position: sticky; top: .75rem; z-index: 5; box-shadow: var(--shadow);
+/* The top bar and the toolbar stick together at the top of the panel. */
+.ed__top {
+  position: sticky; top: 0; z-index: 20; background: var(--paper);
+  border-radius: var(--radius-lg) 0 0 0;
 }
+.ed__top .masthead { position: static; background: transparent; }
+.ed .masthead__bar {
+  flex-wrap: nowrap; gap: .5rem; min-height: 3.5rem; padding: .55rem 1.25rem .55rem 1.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+.ed .masthead__bar .btn { width: auto; }
+.ed__toggle[aria-pressed="true"] { background: var(--paper-hover); color: var(--ink); }
+
+/* ── Toolbar: one quiet row, grouped, aligned to the text column ──── */
+.tb { display: flex; justify-content: center; padding: .35rem 1.5rem; border-bottom: 1px solid var(--rule); }
+.tb__row { display: flex; align-items: center; gap: .1rem; width: 100%; max-width: var(--ed-col); }
+.tb__sep { width: 1px; height: 1.2rem; margin: 0 .35rem; background: var(--rule-strong); flex: none; }
+.tb__right { margin-left: auto; display: flex; align-items: center; gap: .1rem; }
 .tool {
-  min-width: 32px; height: 32px; padding: 0 .5rem; display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
-  background: transparent; border: 1px solid transparent; border-radius: 2px; color: var(--ink-2); font-size: .85rem; font-weight: 600;
+  display: inline-grid; place-items: center; min-width: 2rem; height: 2rem; padding: 0 .4rem; flex: none;
+  border: 0; border-radius: var(--radius); background: transparent; color: var(--ink-2);
+  font-family: var(--ff-ui); font-size: .92rem; line-height: 1;
 }
-.tool:hover { background: var(--paper-sink); }
-.tool--label { font-family: var(--ff-mono); font-size: .78rem; }
-.tool--i b { font-weight: 700; }
-.tool--i i { font-style: italic; font-family: var(--ff-display); }
-.toolbar__sep { width: 1px; height: 20px; background: var(--rule); margin: 0 .3rem; }
-.toolbar__spacer { flex: 1; }
-.toolbar__measure { font-family: var(--ff-mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: var(--steel-2); padding-right: .4rem; display: inline-flex; align-items: center; gap: .35rem; }
-
-.sheet {
-  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius);
-  box-shadow: var(--shadow); padding: 3rem; max-width: calc(var(--measure) + 6rem); margin: 0 auto;
+.tool:hover { background: var(--paper-hover); color: var(--ink); }
+.tool:disabled { color: var(--steel-2); background: transparent; cursor: default; }
+.tb .tool.is-on { background: var(--paper-sink); color: var(--minium); }
+.tool b { font-weight: 700; }
+.tool--italic i { font-family: var(--ff-display); font-size: 1rem; }
+.tool--mono { font-family: var(--ff-mono); font-size: .8rem; font-weight: 600; }
+.tool .icon { width: 16px; height: 16px; stroke-width: 1.8; }
+.blocktype {
+  height: 2rem; padding: 0 1.6rem 0 .55rem; flex: none; border: 1px solid transparent; border-radius: var(--radius);
+  background: transparent; color: var(--ink); font: inherit; font-size: .86rem; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--steel) 50%), linear-gradient(135deg, var(--steel) 50%, transparent 50%);
+  background-position: right .75rem top 55%, right .5rem top 55%;
+  background-size: .25rem .25rem; background-repeat: no-repeat;
 }
-.sheet__inner { max-width: var(--measure); margin: 0 auto; }
-.editor__error { max-width: calc(var(--measure) + 6rem); margin: 0 auto 1rem; color: var(--minium-deep); font-size: .88rem; text-align: center; }
-/* The document or the taxonomy panels, when the last failed save named them. */
-.sheet--invalid { border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium), var(--shadow); }
-.editor__below--invalid { outline: 1px solid var(--minium); outline-offset: .75rem; border-radius: var(--radius); }
+.blocktype:hover { background-color: var(--paper-hover); }
+.blocktype option { background: var(--paper-raise); color: var(--ink); }
 
-/* ── TAXONOMY PANELS (Categories/Tags, Post-only) ────────────────────
-   SF5: ONE copy of the panel markup, always in the same DOM position
-   (right after .sheet) — repositioned into a sticky right-hand rail at
-   >=1280px by CSS Grid alone (grid-column/row placement), never a second
-   copy of the markup and never a JS-tracked viewport signal. .editor__body
-   is the sheet+panels' shared grid parent; below 1280px it stays a plain
-   block flow (the panels render in normal DOM order, below the sheet). */
-.editor__body { display: block; }
-.editor__below { max-width: calc(var(--measure) + 6rem); margin: 1.5rem auto 0; }
-@media (min-width: 1280px) {
-  .editor__body {
-    display: grid; grid-template-columns: 1fr 19rem; gap: 1.75rem; align-items: start;
-    max-width: calc(var(--measure) + 6rem + 19rem + 1.75rem); margin: 0 auto;
-  }
-  .editor__body .sheet { grid-column: 1; grid-row: 1; max-width: none; margin: 0; }
-  .editor__body .editor__below {
-    grid-column: 2; grid-row: 1; max-width: none; margin: 0;
-    position: sticky; top: 1rem;
-  }
+/* The error banner: what the last save refused, above the text. */
+.editor__error {
+  max-width: var(--ed-col); width: calc(100% - 3rem); margin: 1.25rem auto 0; padding: .6rem .8rem;
+  border: 1px solid var(--minium-line); border-radius: var(--radius); background: var(--minium-wash);
+  color: var(--minium-deep); font-size: .88rem;
 }
 
-.chipline { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .7rem; min-height: 1.9rem; }
+/* ── The writing surface ──────────────────────────────────────────── */
+.sheet { flex: 1; padding: 3rem 1.5rem 6rem; }
+.sheet__col { max-width: var(--ed-col); margin: 0 auto; }
+/* The document, when the last failed save named it. */
+.sheet--invalid .sheet__col { outline: 2px solid var(--minium); outline-offset: 1rem; border-radius: var(--radius); }
+.sheet__title {
+  display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0 0 1.75rem;
+  font: 700 2.5rem/1.12 var(--ff-display); letter-spacing: -.005em; color: var(--ink);
+}
+.sheet__title::placeholder { color: var(--steel-2); }
+.sheet__title:focus { outline: none; }
+
+/* The editor's own content (rinch-editor-view's `[data-pm-editor]`): set in the
+   reading serif on the page itself. Scoped under .sheet so these out-specify the
+   editor's injected defaults, every colour of which is replaced by a token here. */
+.sheet [data-pm-editor] {
+  --rinch-editor-bg: transparent;
+  --rinch-editor-caret-color: var(--ink);
+  --rinch-editor-selection-bg: var(--minium-wash);
+  --rinch-editor-node-selection-bg: var(--minium-wash);
+  --rinch-editor-node-outline: var(--minium);
+  --rinch-editor-placeholder-color: var(--steel-2);
+  --rinch-editor-drop-caret-color: var(--minium);
+  --rinch-editor-preedit-bg: var(--paper-sink);
+  --rinch-editor-preedit-underline: var(--ink-2);
+  font-family: var(--ff-display); font-size: 1.15rem; line-height: 1.7; color: var(--ink-2);
+  min-height: 14rem; padding: 0; border: 0; border-radius: 0; box-shadow: none; outline: none;
+}
+.sheet [data-pm-editor] p { margin: 0 0 1.15rem; }
+.sheet [data-pm-editor] :is(h1, h2, h3, h4) { color: var(--ink); line-height: 1.2; }
+.sheet [data-pm-editor] h1 { font-size: 2rem; font-weight: 700; margin: 2.2rem 0 .8rem; }
+.sheet [data-pm-editor] h2 { font-size: 1.5rem; font-weight: 600; margin: 2.2rem 0 .7rem; }
+.sheet [data-pm-editor] h3 { font-size: 1.25rem; font-weight: 600; margin: 1.8rem 0 .6rem; }
+.sheet [data-pm-editor] h4 { font-size: 1.1rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
+.sheet [data-pm-editor] :is(h5, h6) { color: var(--steel); font-size: 1rem; }
+.sheet [data-pm-editor] a { color: var(--minium); text-underline-offset: 3px; }
+.sheet [data-pm-editor] blockquote {
+  margin: 1.8rem 0; padding: .1rem 0 .1rem 1.3rem; border-left: 3px solid var(--minium);
+  font-size: 1.28rem; font-style: italic; color: var(--ink);
+}
+.sheet [data-pm-editor] blockquote p { margin: 0; }
+.sheet [data-pm-editor] :is(ul, ol) { margin: 0 0 1.15rem; padding-left: 1.3rem; }
+.sheet [data-pm-editor] li { margin-bottom: .3rem; }
+.sheet [data-pm-editor] li p { margin: 0; }
+.sheet [data-pm-editor] code {
+  font-family: var(--ff-mono); font-size: .86em; padding: .1em .35em; border-radius: 3px;
+  background: var(--paper-sink); color: var(--ink);
+}
+.sheet [data-pm-editor] pre {
+  margin: 1.4rem 0; padding: 1rem 1.1rem; border-radius: var(--radius-lg); background: var(--paper-sink);
+  font: .86rem/1.6 var(--ff-mono); color: var(--ink); overflow-x: auto;
+}
+.sheet [data-pm-editor] pre code { padding: 0; background: none; font-size: inherit; }
+.sheet [data-pm-editor] mark { background: var(--ochre-wash); color: var(--ink); }
+.sheet [data-pm-editor] hr { border-top-color: var(--rule-strong); }
+.sheet [data-pm-editor] :is(table, th, td) { border-color: var(--rule-strong); }
+.sheet [data-pm-editor] th { background: var(--paper-sink); color: var(--ink); }
+.sheet [data-pm-editor] [data-pm-type="embed"]:empty { border-color: var(--rule-strong); }
+.sheet [data-pm-placeholder] { color: var(--steel-2); }
+/* An inserted image keeps its stored size, but never draws wider than the column
+   (a 1600px photo otherwise pushes the whole admin sideways). */
+.sheet [data-pm-editor] img { max-width: 100%; height: auto; border-radius: var(--radius); }
+
+/* The foot line: how long the text is. */
+.ed__foot {
+  position: sticky; bottom: 0; display: flex; justify-content: center; gap: 1.25rem;
+  padding: .45rem 1.5rem; border-top: 1px solid var(--rule); background: var(--paper);
+  color: var(--steel); font-size: .8rem; font-variant-numeric: tabular-nums;
+}
+
+/* ── Settings panel ───────────────────────────────────────────────── */
+.panelx {
+  align-self: start; position: sticky; top: .5rem; width: 20rem; height: calc(100vh - 1rem); overflow-y: auto;
+  border-left: 1px solid var(--rule); background: var(--paper-raise); color: var(--ink-2);
+}
+.panelx__head {
+  display: flex; align-items: center; justify-content: space-between; min-height: 3.5rem;
+  padding: .55rem .75rem .55rem 1.1rem; border-bottom: 1px solid var(--rule);
+}
+.panelx__head h2 { margin: 0; font: 600 1.05rem var(--ff-display); color: var(--ink); }
+.fp-admin .panelx__close { color: var(--steel); }
+.fp-admin .panelx__close:hover { background: var(--paper-hover); color: var(--ink); }
+.sect { padding: 1rem 1.1rem 1.1rem; border-bottom: 1px solid var(--rule); }
+.sect h3, .sect > .field > .field__label, .panelx .termcheck__legend {
+  display: block; margin: 0 0 .7rem; padding: 0; font: 600 .86rem var(--ff-ui);
+  letter-spacing: 0; text-transform: none; color: var(--ink);
+}
+.panelx .field { margin: 0 0 .9rem; }
+.panelx .field:last-child { margin-bottom: 0; }
+.panelx .field-stack { display: grid; gap: .9rem; }
+.panelx .field-stack .field { margin: 0; }
+/* Labels inside a section: small, steel, sentence case (rinch's own too:
+   `.fp-admin` outranks the skin's uppercase label rule). A field that
+   follows the section's own heading is one of several, so its label is
+   small too, not a second heading. */
+.panelx .field__label,
+.sect h3 ~ .field > .field__label,
+.fp-admin .panelx :is(.rinch-select__label, .rinch-number-input__label, .rinch-text-input__label) {
+  display: block; margin: 0 0 .3rem; font-size: .8rem; font-weight: 500;
+  letter-spacing: 0; text-transform: none; color: var(--steel);
+}
+.ctl {
+  width: 100%; height: 2.1rem; padding: 0 .6rem; border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); color: var(--ink); font: inherit; font-size: .86rem;
+  color-scheme: light dark;
+}
+.ctl:focus { outline: none; border-color: var(--minium); }
+.ctl::placeholder { color: var(--steel-2); }
+.ctl:disabled { color: var(--steel); background: var(--paper-sink); }
+.ctl--mono { font-family: var(--ff-mono); font-size: .8rem; }
+.fp-admin .panelx .rinch-select__input {
+  width: 100%; height: 2.1rem; padding: 0 .6rem; font-family: var(--ff-ui); font-size: .86rem;
+  background: var(--paper); border-color: var(--rule-strong);
+}
+.fp-admin .panelx .rinch-select__option { font-family: var(--ff-ui); font-size: .86rem; }
+.fp-admin .panelx .rinch-number-input__input { width: 6rem; text-align: left; border-bottom-width: 1px; padding: .4rem .6rem; background: var(--paper); }
+.hint { margin: .45rem 0 0; font-size: .78rem; line-height: 1.45; color: var(--steel); }
+.pubdate { display: flex; align-items: center; gap: .75rem; min-height: 2.1rem; }
+.pubdate__now { font-size: .88rem; color: var(--ink); }
+.linkbtn {
+  border: 0; background: none; padding: .2rem 0; color: var(--minium); font: inherit;
+  font-size: .84rem; font-weight: 500;
+}
+.linkbtn:hover { color: var(--minium-deep); text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:disabled { color: var(--steel-2); text-decoration: none; cursor: default; }
+.field > .linkbtn { margin-top: .35rem; }
+/* A field the last failed save named: its label and control in minium. */
+.panelx .field--invalid > .field__label, .panelx .sect h3 ~ .field--invalid > .field__label,
+.panelx .field--invalid :is(.rinch-select__label, .rinch-number-input__label) { color: var(--minium-deep); }
+.panelx .field--invalid .ctl,
+.fp-admin .panelx .field--invalid :is(.rinch-select__input, .btn) {
+  border-color: var(--minium); box-shadow: 0 0 0 1px var(--minium);
+}
+.panelx__terms--invalid { outline: 2px solid var(--minium); outline-offset: -2px; }
+
+/* Featured image. */
+.feat { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); background: var(--paper-sink); }
+.feat__actions { display: flex; gap: .4rem; margin-top: .55rem; }
+.feat__actions .btn, .feat__set { padding: .35rem .7rem; font-size: .82rem; }
+.btn--danger-text { color: var(--minium-deep); }
+.btn--danger-text:hover { color: var(--minium-deep); background: var(--minium-wash); }
+
+/* ── Taxonomy panels (Categories/Tags, posts only) in the settings panel ─ */
+.panelx .panel { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; }
+.termcheck { border: 0; margin: 0; padding: 0; min-width: 0; }
+.termcheck__legend { font-weight: 600; color: var(--ink); margin: 0 0 .7rem; padding: 0; }
+.termcheck__search { margin-bottom: .4rem; }
+.panelx .termcheck__search .input, .panelx .tokenfield__input {
+  height: 2.1rem; padding: 0 .6rem; border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper); font-family: var(--ff-ui); font-size: .86rem;
+}
+.panelx .termcheck__search .input:focus, .panelx .tokenfield__input:focus { border-color: var(--minium); }
+.termcheck__scroll { max-height: 12rem; overflow-y: auto; display: grid; gap: .05rem; }
+.termcheck__row {
+  display: flex; align-items: center; gap: .55rem; padding: .3rem .25rem; border-radius: 3px;
+  cursor: pointer; font-size: .88rem; color: var(--ink-2);
+}
+.termcheck__row:hover { background: var(--paper-hover); }
+.termcheck__row:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; }
+.termcheck__row--ctx { color: var(--steel); }
+.termcheck__box { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; cursor: pointer; }
+.termcheck__name { white-space: normal; }
+.termcheck__row--ctx .termcheck__name { font-style: italic; color: var(--steel); }
+.termcheck__row--match .termcheck__name { color: var(--ink); }
+.panelx .panel__note { margin: .45rem 0 0; font-size: .78rem; line-height: 1.45; color: var(--steel); }
+
+.chipline { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 .5rem; }
+.chipline:empty { display: none; }
 .chip {
-  display: inline-flex; align-items: center; gap: .4rem; padding: .28rem .35rem .28rem .7rem;
-  background: var(--paper-sink); border: 1px solid var(--rule); border-radius: 999px;
-  font-family: var(--ff-ui); font-size: .88rem; color: var(--ink-2); line-height: 1.2; max-width: 100%;
+  display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; padding: .15rem .3rem .15rem .55rem;
+  border: 1px solid transparent; border-radius: 99px; background: var(--paper-sink);
+  font-family: var(--ff-ui); font-size: .82rem; line-height: 1.3; color: var(--ink);
 }
-.chip small { font-family: var(--ff-mono); font-size: .64rem; letter-spacing: .03em; color: var(--steel); white-space: nowrap; }
+.chip small { font-size: .72rem; color: var(--steel); white-space: nowrap; }
 .chip--new { border-style: dashed; border-color: var(--ochre-line); color: var(--ochre); background: transparent; }
 .chip--new small { color: var(--ochre); }
 .chip--oov { border-style: dashed; border-color: var(--steel-2); color: var(--steel); background: transparent; }
 .chip--oov small { color: var(--steel-2); }
 .chip--rejected { border-color: var(--minium); color: var(--minium-deep); background: var(--minium-wash); }
 .chip--rejected small { color: var(--minium-deep); }
+.chip--pending-remove { border-color: var(--minium); }
 .chip__x {
-  width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center;
-  border: 0; background: transparent; border-radius: 50%; color: var(--steel); font-size: .82rem; line-height: 1; padding: 0;
+  display: grid; place-items: center; width: 1.1rem; height: 1.1rem; flex: none; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--steel); font-size: .7rem; line-height: 1;
 }
-.chip__x:hover { background: var(--paper); color: var(--minium-deep); }
+.chip__x:hover { background: var(--rule-strong); color: var(--ink); }
 .chip--rejected .chip__x:hover { background: var(--minium-wash-2); }
 
-.termcheck { border: 0; margin: 0; padding: 0; }
-.termcheck__legend { font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--steel); padding: 0; margin: 0 0 .7rem; }
-.termcheck__search { margin-bottom: .7rem; }
-.termcheck__scroll { max-height: 16rem; overflow-y: auto; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); padding: .35rem; }
-.termcheck__row { display: flex; align-items: center; gap: .55rem; padding: .42rem .5rem; border-radius: 2px; cursor: pointer; font-size: .92rem; color: var(--ink-2); }
-.termcheck__row:hover { background: var(--paper-raise); }
-.termcheck__row:has(input:focus-visible) { outline: 2px solid var(--minium); outline-offset: -2px; background: var(--paper-raise); }
-.termcheck__row--ctx { color: var(--steel); font-style: italic; }
-.termcheck__box { accent-color: var(--minium); width: 1rem; height: 1rem; margin: 0; flex: none; cursor: pointer; }
-.termcheck__name { white-space: normal; }
-.termcheck__row--ctx .termcheck__name { font-style: italic; color: var(--steel); }
-.termcheck__row--match .termcheck__name { font-weight: 500; color: var(--ink); }
-/* "+ New category" under the checklist, and the small form it opens. */
-.newterm { margin: .6rem 0 .9rem; }
-.newterm__open { padding-left: 0; padding-right: 0; }
-.newterm__form { display: grid; gap: .6rem; padding: .8rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-sink); }
+/* "New category" under the checklist, and the small form it opens. */
+.newterm { margin: .4rem 0 0; }
+.panelx .newterm__open {
+  padding: .2rem 0; background: none; color: var(--minium); font-size: .84rem; font-weight: 500;
+}
+.panelx .newterm__open:hover { background: none; color: var(--minium-deep); text-decoration: underline; text-underline-offset: 3px; }
+.newterm__form { display: grid; gap: .6rem; padding: .75rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); }
 .newterm__actions { display: flex; gap: .4rem; align-items: center; }
 .newterm__actions .btn { width: auto; }
 
-.tokenfield { border: 1px solid transparent; border-radius: var(--radius); padding: .25rem; margin: 0 -.25rem; position: relative; }
-.tokenfield:focus-within { outline: 2px solid var(--minium); outline-offset: 1px; }
-.tokenfield__input { max-width: 100%; }
-.combobox__list { list-style: none; margin: .35rem 0 0; padding: .3rem; background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); max-height: 13rem; overflow-y: auto; }
-.combobox__opt { padding: .42rem .6rem; border-radius: 2px; font-size: .9rem; color: var(--ink-2); cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.tokenfield { position: relative; }
+.tokenfield__input { width: 100%; max-width: 100%; }
+.combobox__list {
+  list-style: none; margin: .35rem 0 0; padding: .3rem; max-height: 13rem; overflow-y: auto;
+  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.combobox__opt {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .4rem .55rem;
+  border-radius: 3px; font-size: .86rem; color: var(--ink-2); cursor: pointer;
+}
 .combobox__opt.is-active { background: var(--minium); color: var(--on-accent); }
 .combobox__opt.is-active .combobox__hint { color: var(--on-accent-dim); }
-.combobox__hint { font-family: var(--ff-mono); font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: var(--steel); }
+.combobox__hint { font-size: .74rem; color: var(--steel); }
 
-.panelstate { padding: .9rem .2rem; color: var(--steel); font-family: var(--ff-mono); font-size: .8rem; letter-spacing: .03em; }
-.panelerror { padding: .65rem .75rem; margin: 0; color: var(--minium-deep); background: var(--minium-wash); border: 1px solid var(--minium-line); border-radius: var(--radius); font-size: .85rem; line-height: 1.5; }
-
-/* The title is the headline on the sheet — a borderless input set in the display
-   serif, matching the editor's own h1 so it reads as one continuous proof. */
-.sheet__title {
-  width: 100%; border: 0; background: transparent; padding: 0; margin: 0 0 1.25rem;
-  font-family: var(--ff-display); font-weight: 700; font-size: 2.1rem; line-height: 1.12;
-  letter-spacing: .005em; color: var(--ink);
+.panelstate { margin: 0; padding: .3rem 0; color: var(--steel); font-size: .84rem; }
+.panelerror {
+  margin: 0; padding: .6rem .7rem; color: var(--minium-deep); background: var(--minium-wash);
+  border: 1px solid var(--minium-line); border-radius: var(--radius); font-size: .84rem; line-height: 1.5;
 }
-.sheet__title::placeholder { color: var(--steel-2); font-weight: 700; }
-.sheet__title:focus { outline: none; }
 
-/* editor content — set in the reading serif, like a proof on paper. Scoped under
-   .sheet so these out-specify rinch-editor-view's own injected defaults (its white
-   page among them: the sheet is the page here, in both schemes). */
-.sheet [data-pm-editor] { font-family: var(--ff-display); color: var(--ink); outline: none; min-height: 12rem; background: transparent; border-color: transparent; box-shadow: none; }
-.sheet [data-pm-editor] h1 { font-size: 2.1rem; font-weight: 700; line-height: 1.12; margin: 0 0 1rem; }
-.sheet [data-pm-editor] h2 { font-size: 1.4rem; font-weight: 600; margin: 2rem 0 .6rem; }
-.sheet [data-pm-editor] h3 { font-size: 1.15rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
-.sheet [data-pm-editor] p { font-size: 1.12rem; line-height: 1.62; margin: 0 0 1.1rem; color: var(--ink-2); }
-.sheet [data-pm-editor] a { color: var(--minium-deep); text-underline-offset: 2px; }
-.sheet [data-pm-editor] blockquote {
-  margin: 1.6rem 0; padding: .2rem 0 .2rem 1.3rem; border-left: 3px solid var(--minium);
-  font-size: 1.22rem; font-style: italic; color: var(--ink);
+/* ── The old one-line meta strip (still the menu editor's) ─────────── */
+.editor__meta {
+  display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;
+  padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--rule);
 }
-.sheet [data-pm-editor] ul, .sheet [data-pm-editor] ol { margin: 0 0 1.1rem; padding-left: 1.3rem; }
-.sheet [data-pm-editor] li { font-size: 1.12rem; line-height: 1.55; margin-bottom: .3rem; }
-.sheet [data-pm-editor] code { font-family: var(--ff-mono); font-size: .88em; background: var(--paper-sink); padding: .1em .35em; border-radius: 2px; }
-.sheet [data-pm-editor] pre { background: var(--paper-sink); padding: 1rem; border-radius: var(--radius); overflow: auto; }
-.sheet [data-pm-editor] pre code { background: transparent; padding: 0; }
-/* An inserted image keeps its stored size, but never draws wider than the column
-   (a 1600px photo otherwise pushes the whole admin sideways). */
-.sheet [data-pm-editor] img { max-width: 100%; height: auto; }
+.metaitem { display: flex; align-items: center; gap: .55rem; }
+.metaitem > label { font-size: .7rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--steel); }
 
-@media (max-width: 640px) {
-  .sheet { padding: 1.5rem; }
-  .sheet__title { font-size: 1.7rem; }
+/* ── Narrower windows ─────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .panelx {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; height: auto;
+    box-shadow: var(--shadow-lg);
+  }
+}
+@media (max-width: 899px) {
+  .ed__top { border-radius: 0; }
+  .ed .masthead__bar { padding: .5rem .75rem; }
+  .ed .masthead__bar .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .tb { padding: .3rem .5rem; }
+  .tb__row { flex-wrap: wrap; row-gap: .15rem; }
+  .tb__right { margin-left: 0; }
+  /* A tool's popover (link, image) spans the toolbar instead of hanging
+     off its button: anchored to a button near the right edge, its 22rem
+     would run past the screen, and even closed it widens the page. */
+  .tb { position: relative; }
+  .tb .rinch-popover { position: static; }
+  .ed .tb .rinch-popover__dropdown { left: .5rem; right: .5rem; width: auto; }
+  .editor__error { width: calc(100% - 2rem); }
+  .sheet { padding: 1.75rem 1rem 4rem; }
+  .sheet__title { font-size: 1.85rem; margin-bottom: 1.25rem; }
+  .sheet [data-pm-editor] { font-size: 1.08rem; }
   .sheet [data-pm-editor] h1 { font-size: 1.7rem; }
+  .ed__foot span + span { display: none; }
+  .panelx { width: min(22rem, 100vw); }
 }
 "#;

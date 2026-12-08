@@ -1,9 +1,10 @@
-//! The post/page editor's meta strip: Slug, Status and Featured image (every
-//! entry), and the page-only Parent, Template and Order. `.metaitem` lays label and
-//! control out on one line.
+//! The post/page editor's settings fields, shown in the right-hand settings panel
+//! (`editor_screen::panel`): Slug, Status and Featured image (every entry), and the
+//! page-only Parent, Template and Order. Each is a `.field`: a sentence-case label
+//! over its control.
 //!
-//! A field a failed save names is outlined (`metaitem--invalid`, `slugbox--invalid`)
-//! for as long as the banner shows that save's message; see [`editor_fields`].
+//! A field a failed save names is outlined (`field--invalid`) for as long as the
+//! banner shows that save's message; see [`editor_fields`].
 //!
 //! The option lists are [`Memo`]s, so a `Select` is rebuilt only when its *list*
 //! changes (the pages or templates loading, another page opened) — not on every pick,
@@ -20,10 +21,13 @@ use super::select_options::{
 };
 use super::{EditorCtx, api, set_featured_via_picker};
 
-/// The `class` of a `.metaitem` holding `field`'s control.
-fn metaitem_class(ectx: EditorCtx, field: EditorField) -> String {
-    editor_fields::field_class(ectx.invalid, ectx.notice, field, "metaitem")
+/// The `class` of a `.field` holding `field`'s control.
+pub(super) fn field_class(ectx: EditorCtx, field: EditorField) -> String {
+    editor_fields::field_class(ectx.invalid, ectx.notice, field, "field")
 }
+
+/// The slug hint's id (the slug input names it in `aria-describedby`).
+const SLUG_HINT_ID: &str = "fp-post-slug-hint";
 
 /// The Slug field. While the slug follows the title it fills in as the title is
 /// typed; typing here takes it over. Empty is allowed: the server then derives the
@@ -40,23 +44,27 @@ pub(super) fn slug_field(ectx: EditorCtx) -> NodeHandle {
     } = ectx;
     let is_invalid = move || editor_fields::is_invalid(invalid, notice, EditorField::Slug);
     rsx! {
-        div { class: "metaitem",
-            label { r#for: editor_fields::SLUG_INPUT_ID, "Slug" }
-            span { class: {move || editor_fields::field_class(invalid, notice, EditorField::Slug, "slugbox")},
-                span { class: "slugbox__host", "/" }
-                // A plain input, not a rinch `TextInput`: the "/" prefix sits inside
-                // the field's box, which `TextInput` has no slot for. Controlled: the
-                // reactive `value` reflects a load or the title it follows, and is
-                // caret-safe (rinch writes the DOM property only when it differs).
-                input {
-                    id: editor_fields::SLUG_INPUT_ID,
-                    value: {move || slug.get()},
-                    placeholder: {move || editor_fields::slug_for_title(&title.get())},
-                    spellcheck: "false",
-                    aria-invalid: {move || if is_invalid() { "true" } else { "false" }},
-                    aria-describedby: {move || if is_invalid() { editor_fields::ERROR_BANNER_ID } else { "" }},
-                    oninput: move |v: String| editor_fields::edit_slug(slug, slug_follows, v),
-                }
+        div { class: {move || editor_fields::field_class(invalid, notice, EditorField::Slug, "field")},
+            label { class: "field__label", r#for: editor_fields::SLUG_INPUT_ID, "Slug" }
+            // Controlled: the reactive `value` reflects a load or the title it
+            // follows, and is caret-safe (rinch writes the DOM property only when it
+            // differs).
+            input {
+                id: editor_fields::SLUG_INPUT_ID,
+                class: "ctl ctl--mono",
+                value: {move || slug.get()},
+                placeholder: {move || editor_fields::slug_for_title(&title.get())},
+                spellcheck: "false",
+                aria-invalid: {move || if is_invalid() { "true" } else { "false" }},
+                aria-describedby: {move || if is_invalid() { editor_fields::ERROR_BANNER_ID } else { SLUG_HINT_ID }},
+                oninput: move |v: String| editor_fields::edit_slug(slug, slug_follows, v),
+            }
+            p { class: "hint", id: SLUG_HINT_ID,
+                {move || if slug_follows.get() {
+                    "Follows the title until you change it."
+                } else {
+                    "Changing it leaves a redirect from the old address."
+                }}
             }
         }
     }
@@ -67,7 +75,7 @@ pub(super) fn slug_field(ectx: EditorCtx) -> NodeHandle {
 pub(super) fn status_field(ectx: EditorCtx) -> NodeHandle {
     let status = ectx.status;
     rsx! {
-        div { class: {move || metaitem_class(ectx, EditorField::Status)},
+        div { class: {move || field_class(ectx, EditorField::Status)},
             Select {
                 label: "Status",
                 id: editor_fields::STATUS_ID,
@@ -79,22 +87,32 @@ pub(super) fn status_field(ectx: EditorCtx) -> NodeHandle {
     }
 }
 
-/// The featured image: its thumbnail and Remove when set, else the picker button.
-/// No public display yet (no theme) — stored for it.
+/// The featured image: the picture with Replace and Remove when set, else the
+/// picker button. The section heading is its label.
 #[component]
 pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
     let featured = ectx.featured;
+    let picker = ectx.picker;
+    // Choosing an image needs the media library (Author+).
+    let no_role = "Your role can\u{2019}t add images";
     rsx! {
-        div { class: {move || metaitem_class(ectx, EditorField::FeaturedImage)},
-            label { "Featured image" }
-            // Native `if let`/`else` is reactive (tracks `featured`). Both buttons
-            // carry the field's id, so a rejection focuses whichever is showing.
+        div { class: {move || field_class(ectx, EditorField::FeaturedImage)},
+            // Native `if let`/`else` is reactive (tracks `featured`). The first
+            // button of each branch carries the field's id, so a rejection focuses
+            // whichever is showing.
             if let Some(f) = featured.get() {
-                div { class: "featured",
-                    img { class: "featured__thumb", src: f.url, alt: "" }
+                img { class: "feat", src: f.url, alt: "Featured image" }
+                div { class: "feat__actions",
                     button {
                         id: editor_fields::FEATURED_ID,
-                        class: "btn btn--quiet", style: "width:auto",
+                        class: "btn btn--ghost", style: "width:auto",
+                        disabled: {move || !picker.can_upload()},
+                        title: {move || if picker.can_upload() { "" } else { no_role }},
+                        onclick: move || set_featured_via_picker(ectx),
+                        "Replace"
+                    }
+                    button {
+                        class: "btn btn--quiet btn--danger-text", style: "width:auto",
                         onclick: move || featured.set(None),
                         "Remove"
                     }
@@ -102,10 +120,9 @@ pub(super) fn featured_field(ectx: EditorCtx) -> NodeHandle {
             } else {
                 button {
                     id: editor_fields::FEATURED_ID,
-                    class: "btn btn--quiet", style: "width:auto",
-                    // Choosing an image needs the media library (Author+).
-                    disabled: {move || !ectx.picker.can_upload()},
-                    title: {move || if ectx.picker.can_upload() { "" } else { "Your role can\u{2019}t add images" }},
+                    class: "btn btn--ghost feat__set", style: "width:auto",
+                    disabled: {move || !picker.can_upload()},
+                    title: {move || if picker.can_upload() { "" } else { no_role }},
                     onclick: move || set_featured_via_picker(ectx),
                     "Set featured image"
                 }
@@ -136,8 +153,8 @@ pub(super) fn page_meta_fields(
     let template_list = Memo::new(move || template_options(&templates.get()));
 
     rsx! {
-        div { class: "editor__metagroup",
-            div { class: {move || metaitem_class(ectx, EditorField::Parent)},
+        div { class: "field-stack",
+            div { class: {move || field_class(ectx, EditorField::Parent)},
                 Select {
                     label: "Parent",
                     id: editor_fields::PARENT_ID,
@@ -147,7 +164,7 @@ pub(super) fn page_meta_fields(
                     onchange: move |v: String| parent.set(opt_id(&v)),
                 }
             }
-            div { class: {move || metaitem_class(ectx, EditorField::Template)},
+            div { class: {move || field_class(ectx, EditorField::Template)},
                 Select {
                     label: "Template",
                     id: editor_fields::TEMPLATE_ID,
@@ -159,7 +176,7 @@ pub(super) fn page_meta_fields(
             }
             // Held as a String (what the author typed); parsed to i32 on save. No
             // stepper buttons: the field's own arrow keys step it, as before.
-            div { class: "metaitem",
+            div { class: "field",
                 NumberInput {
                     label: "Order",
                     class: "metaitem__number",

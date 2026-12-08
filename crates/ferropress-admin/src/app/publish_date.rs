@@ -218,8 +218,9 @@ fn in_zone(date: &js_sys::Date, zone: &str) -> Option<String> {
     from_sv_locale(&printed.as_string()?)
 }
 
-/// The Publish field: "Immediately" with a Set date button, or the date/time control
-/// with the site zone and (before the entry is live) "Publish immediately".
+/// The Publish date field: "Immediately" with a Set date button, or the date/time
+/// control (before the entry is live, with "Publish immediately"), then a line
+/// naming the site zone and what a future date does.
 #[component]
 pub(super) fn publish_date_field(ectx: EditorCtx) -> NodeHandle {
     let date = ectx.publish;
@@ -232,44 +233,54 @@ pub(super) fn publish_date_field(ectx: EditorCtx) -> NodeHandle {
     let reset = Memo::new(move || offers_immediately(&status.get()) && allowed());
     let not_allowed = "Your role can\u{2019}t choose the publish date";
     rsx! {
-        div { class: {move || editor_fields::field_class(ectx.invalid, ectx.notice, EditorField::PublishDate, "metaitem")},
-            label { r#for: PUBLISH_DATE_ID, "Publish" }
+        div { class: {move || editor_fields::field_class(ectx.invalid, ectx.notice, EditorField::PublishDate, "field")},
+            label { class: "field__label", r#for: PUBLISH_DATE_ID, "Publish date" }
             if dated.get() {
-                span { class: "pubdate",
-                    input {
-                        id: PUBLISH_DATE_ID,
-                        r#type: "datetime-local",
-                        value: {move || input_value(date.chosen.get())},
-                        disabled: {move || !allowed()},
-                        title: {move || if allowed() { "" } else { not_allowed }},
-                        oninput: move |v: String| date.edit(Some(v)),
-                    }
-                    span { class: "pubdate__zone", {move || auth.site_timezone.get()} }
+                input {
+                    id: PUBLISH_DATE_ID,
+                    class: "ctl",
+                    r#type: "datetime-local",
+                    value: {move || input_value(date.chosen.get())},
+                    disabled: {move || !allowed()},
+                    title: {move || if allowed() { "" } else { not_allowed }},
+                    oninput: move |v: String| date.edit(Some(v)),
                 }
                 if reset.get() {
                     button {
-                        class: "btn btn--quiet", style: "width:auto",
+                        class: "linkbtn",
                         onclick: move || date.edit(None),
                         "Publish immediately"
                     }
                 }
             } else {
-                span { class: "pubdate__now", "Immediately" }
-                button {
-                    id: PUBLISH_DATE_ID,
-                    class: "btn btn--quiet", style: "width:auto",
-                    disabled: {move || !allowed()},
-                    title: {move || if allowed() { "" } else { not_allowed }},
-                    onclick: move || {
-                        let now = now_in_zone(&auth.site_timezone.get());
-                        date.edit(Some(input_value(Some(now))));
-                        focus_field(PUBLISH_DATE_ID);
-                    },
-                    "Set date"
+                div { class: "pubdate",
+                    span { class: "pubdate__now", "Immediately" }
+                    button {
+                        id: PUBLISH_DATE_ID,
+                        class: "linkbtn",
+                        disabled: {move || !allowed()},
+                        title: {move || if allowed() { "" } else { not_allowed }},
+                        onclick: move || {
+                            let now = now_in_zone(&auth.site_timezone.get());
+                            date.edit(Some(input_value(Some(now))));
+                            focus_field(PUBLISH_DATE_ID);
+                        },
+                        "Set date"
+                    }
                 }
             }
+            p { class: "hint", {move || zone_hint(&auth.site_timezone.get())} }
         }
     }
+}
+
+/// The line under the publish date: which zone its times are in, and how to
+/// schedule the entry.
+fn zone_hint(zone: &str) -> String {
+    let zone = if zone.is_empty() { "UTC" } else { zone };
+    format!(
+        "Times are in {zone}, the site\u{2019}s time zone. Publish with a future date to schedule it."
+    )
 }
 
 #[cfg(test)]
@@ -347,6 +358,16 @@ mod tests {
         }
         assert!(!can_choose_date(Some("contributor")));
         assert!(!can_choose_date(None));
+    }
+
+    #[test]
+    fn the_hint_names_the_site_zone() {
+        assert_eq!(
+            zone_hint("Europe/London"),
+            "Times are in Europe/London, the site\u{2019}s time zone. Publish with a future date to schedule it."
+        );
+        // No zone known yet: the server treats that as UTC.
+        assert!(zone_hint("").starts_with("Times are in UTC,"));
     }
 
     #[test]
