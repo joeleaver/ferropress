@@ -10,7 +10,10 @@ use crate::themes::assets::{ASSETS_DIR, MAX_ASSET_BYTES, MAX_ASSET_FILES, MAX_TH
 use crate::themes::files::{MANIFEST, TREE_FILES, ThemeFiles};
 use crate::themes::gate::{Issue, MAX_TEXT_FILE_BYTES};
 
-use super::limits::{MACOS_FORKS, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_NAME_BYTES};
+use super::limits::{
+    END_RECORD_BYTES, ENTRY_RECORD_BYTES, IGNORED_BYTES, MACOS_FORKS, MAX_ARCHIVE_ENTRIES,
+    MAX_ARCHIVE_NAME_BYTES, compressed_allowance,
+};
 
 /// A theme tree read from an archive.
 #[derive(Debug, Clone)]
@@ -54,6 +57,14 @@ struct Entry {
     index: usize,
     name: String,
     size: u64,
+    /// What it takes in the archive, as stored or compressed.
+    compressed: u64,
+}
+
+/// An archive's file entries, and what its folder entries take in it.
+struct Listing {
+    files: Vec<Entry>,
+    folder_bytes: u64,
 }
 
 /// Read `archive`, a zip of a theme folder, into its theme tree (module docs of [`super`]).
@@ -86,18 +97,24 @@ pub fn unpack_theme(archive: &[u8]) -> Result<Unpacked, ArchiveRefusal> {
         ));
     }
 
-    let entries = list_files(&mut zip)?;
+    let Listing {
+        files: entries,
+        folder_bytes,
+    } = list_files(&mut zip)?;
+    check_records(archive.len(), zip.len(), &entries, folder_bytes)?;
     let folder = tree_folder(&entries)?;
     let prefix = folder.as_ref().map(|f| format!("{f}/")).unwrap_or_default();
 
     let mut tree = Vec::new();
-    let mut ignored = Vec::new();
+    let mut beside = Vec::new();
     for entry in entries {
         match entry.name.strip_prefix(&prefix).and_then(tree_path) {
             Some(path) => tree.push((path, entry)),
-            None => ignored.push(entry.name),
+            None => beside.push(entry),
         }
     }
+    check_ignored(&beside, folder_bytes)?;
+    let ignored = beside.into_iter().map(|e| e.name).collect();
     check_collisions(&tree)?;
     let assets = tree.iter().filter(|(p, _)| is_asset(p)).count();
     if assets > MAX_ASSET_FILES {
@@ -127,9 +144,10 @@ pub fn unpack_theme(archive: &[u8]) -> Result<Unpacked, ArchiveRefusal> {
 }
 
 /// Every file entry, in archive order, after refusing unsafe paths, symlinks and encrypted
-/// entries. Folder entries are dropped: a tree is its files.
-fn list_files(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<Entry>, ArchiveRefusal> {
+/// entries. Folder entries are dropped, but for what they take: a tree is its files.
+fn list_files(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Listing, ArchiveRefusal> {
     let mut entries = Vec::new();
+    let mut folder_bytes: u64 = 0;
     for index in 0..zip.len() {
         let file = zip.by_index_raw(index).map_err(|e| {
             ArchiveRefusal::one(
@@ -183,15 +201,80 @@ fn list_files(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<Entry>, Archive
             ));
         }
         if file.is_dir() {
+            folder_bytes = folder_bytes.saturating_add(file.compressed_size());
             continue;
         }
         entries.push(Entry {
             index,
             size: file.size(),
+            compressed: file.compressed_size(),
             name,
         });
     }
-    Ok(entries)
+    Ok(Listing {
+        files: entries,
+        folder_bytes,
+    })
+}
+
+/// Refuse an archive whose own records (everything but its entries' stored or compressed
+/// bytes) take more than [`ENTRY_RECORD_BYTES`] for each of its `listed` entries and
+/// [`END_RECORD_BYTES`] for the archive (`super::limits`).
+fn check_records(
+    len: usize,
+    listed: usize,
+    files: &[Entry],
+    folder_bytes: u64,
+) -> Result<(), ArchiveRefusal> {
+    let data = files
+        .iter()
+        .fold(folder_bytes, |sum, e| sum.saturating_add(e.compressed));
+    let records = (len as u64).saturating_sub(data);
+    let allowed = (listed * ENTRY_RECORD_BYTES + END_RECORD_BYTES) as u64;
+    if records > allowed {
+        return Err(ArchiveRefusal::one(
+            "zip-records",
+            None,
+            format!(
+                "the archive's headers and other bytes outside its files come to {records}                  bytes; for {listed} entries a zip tool writes at most {allowed}"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse files beside the theme (`beside`, and folder entries taking `folder_bytes`) that
+/// take more than [`IGNORED_BYTES`] in the archive in all (`super::limits`), naming the
+/// largest.
+fn check_ignored(beside: &[Entry], folder_bytes: u64) -> Result<(), ArchiveRefusal> {
+    let total = beside
+        .iter()
+        .fold(folder_bytes, |sum, e| sum.saturating_add(e.compressed));
+    if total <= IGNORED_BYTES as u64 {
+        return Ok(());
+    }
+    let mut largest: Vec<&Entry> = beside.iter().collect();
+    largest.sort_by(|a, b| b.compressed.cmp(&a.compressed).then(a.name.cmp(&b.name)));
+    let problems = largest
+        .iter()
+        .take(5)
+        .map(|e| {
+            Issue::error(
+                "zip-extras",
+                format!(
+                    "{} is not part of the theme and takes {} bytes in the archive",
+                    e.name, e.compressed
+                ),
+            )
+            .in_file(e.name.clone(), None)
+        })
+        .collect();
+    Err(ArchiveRefusal::many(
+        format!(
+            "the files beside the theme take {total} bytes in the archive, more than the              {IGNORED_BYTES} an import ignores; zip the theme folder without them"
+        ),
+        problems,
+    ))
 }
 
 /// Why archive path `name` is unsafe, or `None` when it stays inside the folder it is
@@ -394,6 +477,17 @@ fn read_capped(
     };
     if asset && entry.size > room {
         return Err(total_exceeded());
+    }
+    let allowed = compressed_allowance(entry.size);
+    if entry.compressed > allowed {
+        return Err(ArchiveRefusal::one(
+            "zip-compression",
+            Some(path),
+            format!(
+                "{path} takes {} bytes in the archive for {} bytes of file, where a zip tool                  takes at most {allowed}; zip the theme again",
+                entry.compressed, entry.size
+            ),
+        ));
     }
     let limit = if asset { cap.min(room) } else { cap };
     let file = zip

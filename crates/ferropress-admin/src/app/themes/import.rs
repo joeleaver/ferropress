@@ -384,6 +384,6 @@ mod tests {
 
     #[test]
     fn an_archive_past_the_limit_is_refused_by_size() {
-        assert!(too_large(MAX_IMPORT_ARCHIVE_BYTES + 1).contains("at most 97.6 MB"));
+        assert!(too_large(MAX_IMPORT_ARCHIVE_BYTES + 1).contains("at most 144.4 MB"));
     }
 }

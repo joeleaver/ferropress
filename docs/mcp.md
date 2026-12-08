@@ -197,8 +197,8 @@ so export a revision number for a fixed tree). The admin's
 `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch. With
 `format: "zip"` it answers a zip instead (`zip_base64`): `scope: "changes"` (the default) holds
 the changed files, the deleted ones listed in `deleted`; `scope: "theme"` holds every file, a
-whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 102 326 278 bytes
-decoded, the largest archive an admissible theme can make) and makes a new theme that lives only in the store, its revision 1 with source `import`, after the
+whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 151 439 271 bytes
+decoded, the largest archive the import admits) and makes a new theme that lives only in the store, its revision 1 with source `import`, after the
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.
