@@ -183,4 +183,8 @@ scenarios!(
     delete::a_delete_racing_a_publish_loses_its_guard,
     active::a_delete_loses_to_a_save_that_makes_the_theme_active,
     active::a_save_loses_to_a_delete_of_its_theme,
+    active::a_save_of_a_theme_with_no_lineage_loses_to_its_delete,
+    active::a_delete_writes_nothing_to_the_sites_theme,
+    active::a_corrupt_theme_setting_stops_no_delete,
+    active::a_delete_commits_beside_a_save_of_another_theme,
 );
