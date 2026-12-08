@@ -337,6 +337,11 @@ async fn an_editor_may_neither_import_nor_export_a_zip() {
 
     let (status, body) = import_as(&site.state, &editor, "", theme_zip("harbor", None)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    // Refused from the request's head, before its body is read: past the body limit, an
+    // Editor still gets 403, never the 413 that reading the body would answer.
+    let oversized = vec![0u8; crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES + 1];
+    let (status, body) = import_as(&site.state, &editor, "", oversized).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     let (status, _, _) = download(
         &site.state,
         &editor,

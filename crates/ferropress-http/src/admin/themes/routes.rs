@@ -6,7 +6,8 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Path, Query, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -388,18 +389,37 @@ pub struct ImportQuery {
     pub message: Option<String>,
 }
 
+/// A caller who may manage themes, checked from the request's head. A route taking a
+/// large body extracts this before the body, so a caller who may not (an Editor) is refused
+/// before the server reads up to [`MAX_IMPORT_ARCHIVE_BYTES`] of it.
+pub struct ThemeManager(AuthedUser);
+
+impl FromRequestParts<AppState> for ThemeManager {
+    type Rejection = AdminError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let who = AuthedUser::from_request_parts(parts, state).await?;
+        who.theme_editor()?;
+        Ok(Self(who))
+    }
+}
+
 /// `POST /admin/api/themes/import?message=`: the body is a zip archive of a theme folder,
-/// imported as a new store-owned theme (see [`service::import`]).
+/// imported as a new store-owned theme (see [`service::import`]). Extractor order matters:
+/// [`ThemeManager`] refuses a caller before the body-consuming `Bytes`.
 pub async fn import(
     State(state): State<AppState>,
-    who: AuthedUser,
+    ThemeManager(who): ThemeManager,
     query: Result<Query<ImportQuery>, QueryRejection>,
     body: Bytes,
 ) -> Result<Json<ImportedDto>, AdminError> {
     let q = parse_query(query)?;
     let message = q.message.unwrap_or_default();
     Ok(Json(
-        service::import(&state, &who, body.to_vec(), &message).await?,
+        service::import(&state, &who, Vec::from(body), &message).await?,
     ))
 }
 
