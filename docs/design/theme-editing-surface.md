@@ -304,7 +304,9 @@ beside it says "Forked from …" or "Imported from a zip".
 As built (P3, line merge and kept sides): a resolved conflict is now listed with origin
 `"draft"` and `resolved` (`"ours"`, `"theirs"` or `"edited"`), from the sides the draft keeps
 until it publishes, rather than as the deploy's; `"deploy"` is only a deploy's conflict not
-brought in yet. `POST .../draft/resolve` accepts a resolved path again. Each text file both sides
+brought in yet: with a draft, what bringing it in would ask, so a deploy that changes a file only
+the draft edited, or one the draft chose a side of against an older deploy, is listed before the
+rebase as after it. `POST .../draft/resolve` accepts a resolved path again. Each text file both sides
 have carries `merged: {content, conflicts}`, the line-level three-way merge (diff3 over lines:
 changes that touch conflict, as in git; a conflict is trimmed of the lines both sides share;
 markers `<<<<<<< ours`, `=======`, `>>>>>>> theirs` on lines of their own, in the files' own line
@@ -314,9 +316,10 @@ records the file as `"edited"`.
 As built (polish): a draft write that leaves a conflict's markers in the file it settles is
 refused, from the admin and over `write_theme_files` alike: `invalid_input` on the path, with a
 `conflict-markers` problem per marker line left. The one rule both share (`ferropress-core`'s
-`theme_conflict_markers::markers_left`) counts a marker line only when the file holds more lines
-of that marker than either side does, so a file holding such lines of its own (a Markdown
-sample, a test fixture) still saves; the rule applies only at a path the draft holds a
+`theme_conflict_markers::markers_left`) counts a marker line unless it is a side's own line in
+the side's own place (between the same lines, aligned by the file's other lines), so a file
+holding such lines of its own (a Markdown sample, a test fixture) still saves, and the merge's
+`=======` left where a side's own rule was deleted is still caught; the rule applies only at a path the draft holds a
 conflict for, open or resolved with its sides kept. "Edit the merge" on a file resolved as
 `"edited"` starts from that saved edit, not the proposal. A newer deploy's conflict at a path
 an older one was resolved at is listed (as `"deploy"`) over the old resolution; one asking the
@@ -342,11 +345,11 @@ forked_from}`.
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
 | `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
-| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs, resolved, merged}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version, `"deploy"`'s is live's (P2); `resolved` is `"ours"`/`"theirs"`/`"edited"` for a conflict the draft resolved, null while open; `merged` is `{content, conflicts}`, the proposed line merge of a text file both sides have (markers where `conflicts` > 0), or null (P3) |
+| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs, resolved, merged}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version; `"deploy"` is what `rebase_theme` would ask when bringing the waiting deploy in, ours being the draft's version, or live's with no draft (P2); `resolved` is `"ours"`/`"theirs"`/`"edited"` for a conflict the draft resolved, null while open; `merged` is `{content, conflicts}`, the proposed line merge of a text file both sides have (markers where `conflicts` > 0), or null (P3) |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; `live`, or a revision number previews that revision) | `{status, html, problems}` (P2; `status` 200, 404 with the theme's not-found page, or 500 with `html` null) |
 | `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |
-| `list_theme_revisions` | `theme`, `limit?` (default 20), `before?`, `source?` | `{theme: {id, name, live, head}, pending_deploy: {onto, conflicts} or null, revisions: [Rev]}` |
+| `list_theme_revisions` | `theme`, `limit?` (default 20), `before?`, `source?` | `{theme: {id, name, live, head, deleted_at}, pending_deploy: {onto, conflicts} or null, revisions: [Rev]}` |
 | `get_theme_revision` | `theme`, `revision` | `Rev` plus `files: [{path, size, sha256}]` and `audit: [{author, via_token, action, paths, at}]` |
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
@@ -385,7 +388,7 @@ those files → the customization dissolves. Three ways to export, all giving th
 - **MCP `export_theme_changes`** returns a patch, and the changed files with their status and
   size: a text file's content as is, a binary file none, since the patch holds it whole as a git
   binary patch (`read_theme_file` with the same `from` gives its bytes base64). An answer larger
-  than the largest MCP request (about 96 MiB of JSON) is refused, pointing at the admin's download.
+  than the largest MCP request (about 193 MiB of JSON) is refused, pointing at the admin's download.
 - **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3, as built;
   the deleted paths are in the archive's comment), or the whole theme as a zip another site's
   theme list imports.

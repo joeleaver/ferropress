@@ -14,8 +14,11 @@
 //!   `@on_delete(cascade)`); the regen loop evicts its permalink off the Delete event. A
 //!   page with child pages is refused: deleting it would strand their nested `/parent/child`
 //!   permalinks, so its children are moved or deleted first. So is an entry that a menu,
-//!   a setting or a widget still links to by id: the store reuses a deleted id, so the
-//!   link would come to point at whatever is created next ([`refs`] has the details).
+//!   a setting or a widget still links to by id, which would be left as a broken link
+//!   ([`refs`] has the details). The delete retires the entry's id
+//!   ([`delete_retiring_id`]): the store never gives it to a new object, so a link to it
+//!   that is written later (a stale editor, an id an agent cached) resolves to nothing,
+//!   never to whatever is created next.
 //!
 //! A trashed entry keeps its slug: restoring it never has to rename it. A new entry wanting
 //! that slug is told the slug is held by an entry in the trash (see
@@ -37,6 +40,7 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use ferropress_core::PAGE_TYPE;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::publish::published_at;
 use ferropress_core::query::Edge;
 use ferropress_core::status::Status;
@@ -205,8 +209,9 @@ pub(super) async fn restore(
     })
 }
 
-/// Delete a trashed entry for good. One not in the trash is a 409 (trash it first), and so
-/// is a page that still has child pages, and an entry anything still links to by id.
+/// Delete a trashed entry for good, retiring its id. One not in the trash is a 409 (trash
+/// it first), and so is a page that still has child pages, and an entry anything still
+/// links to by id.
 pub(super) async fn purge(
     state: &AppState,
     who: &AuthedUser,
@@ -230,24 +235,22 @@ pub(super) async fn purge(
     if !linked.is_empty() {
         return Err(AdminError::Conflict(refs::refusal(kind.noun, &linked)));
     }
-    if kind.type_name == PAGE_TYPE {
-        // Held so no page can be re-parented under this one between the check and the
-        // delete (page saves take the same lock).
-        let _hierarchy = state.hierarchy_lock.lock().await;
+    // Held so no page can be re-parented under this one between the check and the delete
+    // (page saves take the same lock).
+    let _hierarchy = if kind.type_name == PAGE_TYPE {
+        let held = state.hierarchy_lock.lock().await;
         ensure_childless(state, ObjectId(id)).await?;
-        delete(state, kind, id).await?;
+        Some(held)
     } else {
-        delete(state, kind, id).await?;
-    }
+        None
+    };
+    delete_retiring_id(
+        state.store.as_ref(),
+        &TypeName::from(kind.type_name),
+        ObjectId(id),
+    )
+    .await?;
     Ok(PurgeResponse { id, deleted: true })
-}
-
-async fn delete(state: &AppState, kind: Kind, id: u64) -> Result<(), AdminError> {
-    state
-        .store
-        .delete(&TypeName::from(kind.type_name), ObjectId(id))
-        .await?;
-    Ok(())
 }
 
 /// Refuse to delete a page while any page (in any status, the trash included) names it as

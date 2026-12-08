@@ -1,5 +1,5 @@
 //! Each conflicted file's three versions (`StoredThemes::conflict_sides`): the waiting
-//! deploy's against live, the draft's own once it is rebased (ours is then the draft's
+//! deploy's (against live with no draft), the draft's own once it is rebased (ours is then the draft's
 //! version), and a resolved conflict listed from the draft, with how, until it publishes.
 
 use super::super::{

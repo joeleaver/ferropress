@@ -62,6 +62,12 @@ pub struct ThemeSummary {
 }
 
 impl ThemeSummary {
+    /// Whether the theme is kept only in the site's store (a fork or a zip import), with no
+    /// files on the server to compare it with.
+    pub fn store_owned(&self) -> bool {
+        self.kind == "store"
+    }
+
     /// Whether a deploy is waiting and the draft doesn't hold its files yet: no
     /// draft, or one still on the older files. A draft that has been rebased onto
     /// the deploy, or one whose files a person chose, holds them, and publishing
@@ -408,6 +414,10 @@ pub struct TimelineTheme {
     pub live: u64,
     #[serde(default)]
     pub head: u64,
+    /// When the theme was deleted (epoch milliseconds), or `None` while it isn't:
+    /// a deleted theme's history is shown read-only.
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
 }
 
 /// A deploy waiting for its rebase.

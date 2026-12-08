@@ -148,6 +148,44 @@ async fn a_draft_token_shows_each_draft_write_until_the_draft_is_published() {
     assert_sandboxed(&headers);
 }
 
+/// However a template writes an asset URL (escaped as HTML, its `/` encoded by hand with
+/// `|replace`, upper-cased), the frame's page holds exactly what the token's own URL gives
+/// there: the tree is compiled once for every token, and each render's `asset_url` gives that
+/// response's real URLs, with nothing substituted in the page afterwards.
+#[tokio::test]
+async fn an_asset_url_is_exact_however_a_template_transforms_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let probes = "<title>Probes</title>\n<template id=\"probes\">\
+        R[{{ asset_url('css/site.css')|replace('/', '%2F') }}]\
+        E[{{ (asset_url('css/site.css') ~ '')|e }}]\
+        U[{{ asset_url('css/site.css')|upper }}]</template>";
+    site.write_base(0, &site.base_with_title(probes).await)
+        .await;
+    let frame = open_preview(&site, "").await;
+    let html = frame_page(&site, &frame).await;
+    let url = attribute(
+        &html[html.find(r#"<link rel="stylesheet""#).unwrap()..],
+        "link",
+        "href",
+    );
+    assert!(url.starts_with(&format!("{frame}_assets/")), "{url}");
+    assert!(
+        html.contains(&format!("R[{}]", url.replace('/', "%2F"))),
+        "{html}"
+    );
+    // HTML escaping writes every `/` as `&#x2f;`, the prefix's included (`|upper`'s result is
+    // escaped too).
+    assert!(
+        html.contains(&format!("E[{}]", url.replace('/', "&#x2f;"))),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!("U[{}]", url.to_uppercase().replace('/', "&#x2f;"))),
+        "{html}"
+    );
+}
+
 #[tokio::test]
 async fn a_revision_token_shows_that_revision_after_live_moved_on() {
     let dir = tempfile::tempdir().unwrap();

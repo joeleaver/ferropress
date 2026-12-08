@@ -202,35 +202,55 @@ pub(super) fn check_replacement(path: &str, name: &str) -> Result<(), String> {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Replaced {
     pub(super) path: String,
-    /// Whether the draft's file is now the very file the site serves; `None` until the
-    /// listings say, or if they could not be read.
-    pub(super) same_as_live: Option<bool>,
+    /// How the draft's file now stands against the one the site serves at that path;
+    /// `None` until the listings say, or if they could not be read.
+    pub(super) against_live: Option<LiveCopy>,
 }
 
-/// Whether `path` is the same file in the `draft` listing as in the `live` one (by its
-/// hash): a Replace that put back what the site already serves.
-pub(super) fn same_file(live: &[FileEntry], draft: &[FileEntry], path: &str) -> bool {
-    let sha = |files: &[FileEntry]| {
+/// How a draft's file stands against the site's live file at the same path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LiveCopy {
+    /// The site serves the very same file (by hash).
+    Same,
+    /// The site serves another file at this path (or one whose hash isn't known).
+    Different,
+    /// The site serves no file at this path: it exists only in the draft.
+    Absent,
+}
+
+/// How `path` in the `draft` listing stands against the `live` one, by hash: a Replace
+/// may put back what the site already serves, or replace a file that only the draft has.
+pub(super) fn live_copy(live: &[FileEntry], draft: &[FileEntry], path: &str) -> LiveCopy {
+    let entry = |files: &[FileEntry]| {
         files
             .iter()
             .find(|f| f.path == path && f.status != "deleted")
             .map(|f| f.sha256.clone())
-            .filter(|sha| !sha.is_empty())
     };
-    matches!((sha(live), sha(draft)), (Some(l), Some(d)) if l == d)
+    match (entry(live), entry(draft)) {
+        (None, _) => LiveCopy::Absent,
+        (Some(l), Some(d)) if !l.is_empty() && l == d => LiveCopy::Same,
+        _ => LiveCopy::Different,
+    }
 }
 
-/// The Replace banner's heading, and what it adds once it is known whether the draft's
-/// file is the one the site serves.
-pub(super) fn replaced_note(same_as_live: Option<bool>) -> (&'static str, Option<&'static str>) {
-    match same_as_live {
-        Some(false) => (
+/// The Replace banner's heading, and what it adds once it is known how the draft's
+/// file stands against the one the site serves.
+pub(super) fn replaced_note(
+    against_live: Option<LiveCopy>,
+) -> (&'static str, Option<&'static str>) {
+    match against_live {
+        Some(LiveCopy::Different) => (
             "Replaced in the draft.",
             Some("The site keeps serving the old file until the draft is published."),
         ),
-        Some(true) => (
+        Some(LiveCopy::Same) => (
             "Replaced in the draft, with the file the site already serves.",
             Some("Publishing leaves this file as it is."),
+        ),
+        Some(LiveCopy::Absent) => (
+            "Replaced in the draft.",
+            Some("This file is only in the draft; the site serves it once the draft is published."),
         ),
         None => ("Replaced in the draft.", None),
     }
@@ -311,9 +331,10 @@ mod tests {
         assert!(decode("not base64!").is_err());
     }
 
-    /// Fails while the banner says the site serves the old file whatever was put back.
+    /// Fails while the banner says the site serves the old file whatever was put back, or
+    /// when the site has no file at that path at all.
     #[test]
-    fn a_replacement_equal_to_live_is_said_to_be_the_file_the_site_serves() {
+    fn the_replace_banner_says_how_the_draft_file_stands_against_live() {
         let entry = |path: &str, sha: &str, status: &str| FileEntry {
             path: path.to_owned(),
             size: 1,
@@ -324,17 +345,44 @@ mod tests {
         let live = [entry("assets/a.png", "aa", "unchanged")];
         let same = [entry("assets/a.png", "aa", "unchanged")];
         let other = [entry("assets/a.png", "bb", "modified")];
-        assert!(same_file(&live, &same, "assets/a.png"));
-        assert!(!same_file(&live, &other, "assets/a.png"));
-        assert!(!same_file(&[], &same, "assets/a.png"), "new in the draft");
-        assert!(!same_file(&live, &same, "assets/b.png"), "another path");
+        assert_eq!(live_copy(&live, &same, "assets/a.png"), LiveCopy::Same);
+        assert_eq!(
+            live_copy(&live, &other, "assets/a.png"),
+            LiveCopy::Different
+        );
+        assert_eq!(
+            live_copy(&[], &same, "assets/a.png"),
+            LiveCopy::Absent,
+            "new in the draft"
+        );
+        assert_eq!(
+            live_copy(&live, &same, "assets/b.png"),
+            LiveCopy::Absent,
+            "another path"
+        );
+        let gone = [entry("assets/a.png", "aa", "deleted")];
+        assert_eq!(
+            live_copy(&gone, &same, "assets/a.png"),
+            LiveCopy::Absent,
+            "deleted live"
+        );
         let unhashed = [entry("assets/a.png", "", "unchanged")];
-        assert!(!same_file(&unhashed, &unhashed, "assets/a.png"));
+        assert_eq!(
+            live_copy(&unhashed, &unhashed, "assets/a.png"),
+            LiveCopy::Different
+        );
 
-        assert!(replaced_note(Some(false)).1.unwrap().contains("old file"));
-        let (title, detail) = replaced_note(Some(true));
+        let different = replaced_note(Some(LiveCopy::Different)).1.unwrap();
+        assert!(different.contains("old file"));
+        let (title, detail) = replaced_note(Some(LiveCopy::Same));
         assert!(title.contains("already serves"), "{title}");
         assert!(!detail.unwrap().contains("old file"));
+        // A file only the draft has: there is no old file on the site to speak of.
+        let absent = replaced_note(Some(LiveCopy::Absent)).1.unwrap();
+        assert!(
+            !absent.contains("old file") && absent.contains("only in the draft"),
+            "{absent}"
+        );
         assert_eq!(replaced_note(None).1, None);
     }
 

@@ -4,10 +4,9 @@
 //! is here, never in a handler.
 //!
 //! A save is one store transaction: every changed key, or none. When it makes a theme the
-//! site's (`appearance.theme`), the transaction is guarded on that theme not being deleted
-//! meanwhile, and a delete is guarded on the setting, so a save and a delete racing can't
-//! leave the site naming a deleted theme (`ferropress_serve::themes::stored`'s `active`
-//! module).
+//! site's (`appearance.theme`), it bumps that theme's activation token, guarded, and so does
+//! a delete of the theme, so a save and a delete racing can't leave the site naming a deleted
+//! theme (`ferropress_serve::themes::stored`'s `active` module).
 
 use std::collections::HashMap;
 
@@ -29,7 +28,8 @@ use super::SettingsDto;
 use crate::AppState;
 
 /// How many times a save reads again and retries after another write moved what it was
-/// guarded on (another save, a theme's publish or delete) before answering `conflict`.
+/// guarded on (another save, or a delete of the theme it makes the site's) before answering
+/// `conflict`.
 const SAVE_ATTEMPTS: usize = 8;
 
 /// The settings schema + current values.
@@ -74,7 +74,7 @@ pub async fn put(
 
 /// Store `clean` (validated values) in one transaction (module docs): a key whose stored
 /// value already equals its new one is left alone; any other is updated or created. A
-/// theme made the site's is guarded on not being deleted, and refused with `400` on
+/// theme made the site's is guarded against being deleted meanwhile, and refused with `400` on
 /// `appearance.theme` when it is. A transaction that lost a race is read again and retried.
 /// Nothing is written unless the whole save is.
 async fn save(

@@ -76,6 +76,8 @@ mod role_scoping;
 
 /// Site settings (GET/PUT /admin/api/settings — ManageSettings).
 mod settings;
+/// The settings save's retry loop, raced against a delete and another save.
+mod settings_race;
 
 /// Theme options (GET/PUT /admin/api/appearance/settings and /admin/api/themes/{id}/settings).
 pub(crate) mod theme_settings;
@@ -92,7 +94,7 @@ mod pages;
 
 /// The trash: trash, restore, delete permanently, and save's refusals around it.
 mod trash;
-/// Deleting for good: what goes along, who may, and the guard against reused ids.
+/// Deleting for good: what goes along, who may, the link check and the retired id.
 mod trash_refs;
 
 /// The excerpt and the reported permalink.

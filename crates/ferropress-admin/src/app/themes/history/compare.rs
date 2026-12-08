@@ -1,6 +1,8 @@
 //! The compare panel: two states of the theme (two ticked revisions, or one
 //! against live), each file that differs with its `+N −M`, and its diff,
-//! unified or side by side.
+//! unified or side by side. Its bar (what is compared, the layout, Swap and
+//! Clear) sits in the page's sticky header, directly under the page bar, so it
+//! stays on screen while the diffs and the timeline scroll under it.
 
 use rinch::prelude::*;
 
@@ -25,16 +27,16 @@ pub(super) fn side_name(side: &Side) -> String {
     }
 }
 
-/// The compare panel, while a comparison is open or loading.
+/// The compare bar, while a comparison is open or loading (in the header).
 #[component]
-pub(super) fn compare_panel(state: HistoryState) -> NodeHandle {
+pub(super) fn compare_bar(state: HistoryState) -> NodeHandle {
     let HistoryState {
         comparison,
         comparing,
         ..
     } = state;
     rsx! {
-        div {
+        div { class: "comparebar__slot",
             if comparing.get() {
                 div { class: "comparebar", role: "status",
                     span { class: "spinner", aria-hidden: "true" }
@@ -42,19 +44,66 @@ pub(super) fn compare_panel(state: HistoryState) -> NodeHandle {
                 }
             }
             if let Some(c) = comparison.get() {
-                {comparison_view(__scope, state, c.clone())}
+                {comparison_bar(__scope, state, c.clone())}
             }
         }
     }
 }
 
-/// One comparison.
+/// The bar of one comparison: the two sides, the layout, Swap and Clear.
 #[component]
-fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
+fn comparison_bar(state: HistoryState, c: Comparison) -> NodeHandle {
     let Comparison { from, to, files } = c;
     let side_by_side = state.side_by_side;
     let (from_name, to_name) = (side_name(&from), side_name(&to));
     let count = count_files(files.len());
+    rsx! {
+        div { class: "comparebar", role: "region", aria-label: "Compare",
+            span { class: "comparebar__what", {format!("Comparing {from_name} \u{2192} {to_name} \u{00B7} {count}")} }
+            div { class: "choice diffmode", role: "group", aria-label: "Diff layout",
+                button { r#type: "button",
+                    aria-pressed: {move || (!side_by_side.get()).to_string()},
+                    onclick: move || side_by_side.set(false),
+                    "Unified"
+                }
+                button { r#type: "button",
+                    aria-pressed: {move || side_by_side.get().to_string()},
+                    onclick: move || side_by_side.set(true),
+                    "Side by side"
+                }
+            }
+            span { class: "comparebar__spacer" }
+            button { class: "btn btn--ghost btn--sm", r#type: "button",
+                onclick: move || state.compare(to.clone(), from.clone()),
+                "Swap"
+            }
+            button { class: "btn btn--quiet btn--sm", r#type: "button",
+                onclick: move || state.clear_compare(),
+                "Clear"
+            }
+        }
+    }
+}
+
+/// The compared files, while a comparison is open (under the header).
+#[component]
+pub(super) fn compare_panel(state: HistoryState) -> NodeHandle {
+    let comparison = state.comparison;
+    rsx! {
+        div {
+            if let Some(c) = comparison.get() {
+                {comparison_files(__scope, state, c.clone())}
+            }
+        }
+    }
+}
+
+/// One comparison's files, each with its diff.
+#[component]
+fn comparison_files(state: HistoryState, c: Comparison) -> NodeHandle {
+    let Comparison { from, to, files } = c;
+    let side_by_side = state.side_by_side;
+    let (from_name, to_name) = (side_name(&from), side_name(&to));
     let rows: Vec<NodeHandle> = files
         .into_iter()
         .enumerate()
@@ -71,37 +120,11 @@ fn comparison_view(state: HistoryState, c: Comparison) -> NodeHandle {
         .collect();
     let empty = rows.is_empty();
     rsx! {
-        div {
-            div { class: "comparebar", role: "region", aria-label: "Compare",
-                span { {format!("Comparing {from_name} \u{2192} {to_name} \u{00B7} {count}")} }
-                div { class: "choice diffmode", role: "group", aria-label: "Diff layout",
-                    button { r#type: "button",
-                        aria-pressed: {move || (!side_by_side.get()).to_string()},
-                        onclick: move || side_by_side.set(false),
-                        "Unified"
-                    }
-                    button { r#type: "button",
-                        aria-pressed: {move || side_by_side.get().to_string()},
-                        onclick: move || side_by_side.set(true),
-                        "Side by side"
-                    }
-                }
-                span { class: "comparebar__spacer" }
-                button { class: "btn btn--ghost btn--sm", r#type: "button",
-                    onclick: move || state.compare(to.clone(), from.clone()),
-                    "Swap"
-                }
-                button { class: "btn btn--quiet btn--sm", r#type: "button",
-                    onclick: move || state.clear_compare(),
-                    "Clear"
-                }
+        div { class: "panel cmpfiles",
+            if empty {
+                p { class: "muted", style: "margin:0", "The two are the same: no file differs." }
             }
-            div { class: "panel",
-                if empty {
-                    p { class: "muted", style: "margin:0", "The two are the same: no file differs." }
-                }
-                {rows}
-            }
+            {rows}
         }
     }
 }

@@ -66,3 +66,5 @@ pub const REDIRECT_TYPE: &str = "Redirect";
 pub const WIDGET_TYPE: &str = "Widget";
 pub const API_TOKEN_TYPE: &str = "ApiToken";
 pub const THEME_CHANGE_TYPE: &str = "ThemeChange";
+/// The rows that keep deleted ids from coming back ([`crate::id_fence`]).
+pub const ID_FENCE_TYPE: &str = "IdFence";

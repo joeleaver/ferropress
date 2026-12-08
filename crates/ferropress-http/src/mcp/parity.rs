@@ -402,4 +402,4 @@ pub fn not_yet_sentence(table: &[Entry]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

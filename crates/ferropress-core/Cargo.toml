@@ -20,3 +20,6 @@ time = { workspace = true }
 uuid = { workspace = true }
 ammonia = { workspace = true }
 percent-encoding = { workspace = true }
+# Line alignment for `theme_conflict_markers` (which marker lines a side has of its own);
+# the same crate and major version the server and admin diff theme files with.
+similar = { workspace = true }

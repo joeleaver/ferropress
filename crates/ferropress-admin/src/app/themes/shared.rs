@@ -26,6 +26,10 @@ pub(super) struct Ctx {
     /// The routed theme as the list last described it (`None` on the list, or
     /// before it has loaded).
     pub(super) summary: Signal<Option<ThemeSummary>>,
+    /// The routed theme's name while it is a deleted theme (which the list no
+    /// longer has, so [`Ctx::summary`] stays `None`): its history is shown read
+    /// only, and the masthead links to no screen that edits it.
+    pub(super) deleted: Signal<Option<String>>,
     /// How many summary reads have been asked for, and the newest one that
     /// was kept: an answer older than one already kept is dropped, so a slow
     /// read can't put back what a later one replaced.
@@ -56,19 +60,26 @@ impl Ctx {
             .with(|r| r.theme().unwrap_or_default().to_owned())
     }
 
-    /// The routed theme's name, or its id until the list has loaded.
+    /// The routed theme's name (a deleted theme's too), or its id until the
+    /// name has loaded.
     pub(super) fn theme_name(self) -> String {
         self.summary
             .with(|s| s.as_ref().map(|s| s.name.clone()))
+            .or_else(|| self.deleted.get())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| self.theme_id())
+    }
+
+    /// Whether the routed theme is a deleted one.
+    pub(super) fn is_deleted(self) -> bool {
+        self.deleted.with(Option::is_some)
     }
 
     /// Whether the routed theme is store-owned: no folder, so its base is
     /// empty and there are no files to compare it against.
     pub(super) fn store_owned(self) -> bool {
         self.summary
-            .with(|s| s.as_ref().is_some_and(|s| s.kind == "store"))
+            .with(|s| s.as_ref().is_some_and(ThemeSummary::store_owned))
     }
 
     /// Move to `route`. Writing the fragment fires `hashchange`, whose handler
@@ -194,17 +205,30 @@ pub(crate) fn forget_address() {
     }
 }
 
-/// The masthead every theme screen opens with: the trail back to the list,
-/// where this screen is, and the links to the theme's other screens.
+/// The masthead every theme screen opens with: the trail back to Appearance
+/// and the list, where this screen is, and the links to the theme's other
+/// screens.
 #[component]
 pub(super) fn theme_masthead(ctx: Ctx, here: &'static str, links: Vec<ThemeRoute>) -> NodeHandle {
+    theme_masthead_over(__scope, ctx, here, links, None)
+}
+
+/// [`theme_masthead`] with a strip under its bar, inside the sticky header, so
+/// the strip stays on screen directly under the bar (history's compare bar).
+#[component]
+pub(super) fn theme_masthead_over(
+    ctx: Ctx,
+    here: &'static str,
+    links: Vec<ThemeRoute>,
+    below: Option<NodeHandle>,
+) -> NodeHandle {
     let link_buttons: Vec<NodeHandle> = links
         .into_iter()
         .map(|route| {
             let label = route_label(&route);
             rsx! {
                 span { class: "masthead__link",
-                    if offers_link(&route, ctx.store_owned()) {
+                    if offers_link(&route, ctx.store_owned(), ctx.is_deleted()) {
                         button { class: "btn btn--quiet", r#type: "button",
                             onclick: { let route = route.clone(); move || ctx.go(route.clone()) },
                             {label}
@@ -219,24 +243,33 @@ pub(super) fn theme_masthead(ctx: Ctx, here: &'static str, links: Vec<ThemeRoute
             div { class: "masthead__bar",
                 span { class: "masthead__here",
                     button { class: "masthead__crumb", r#type: "button",
+                        onclick: move || ctx.open_appearance(),
+                        "Appearance"
+                    }
+                    span { class: "masthead__slash", aria-hidden: "true", " / " }
+                    button { class: "masthead__crumb", r#type: "button",
                         onclick: move || ctx.go(ThemeRoute::List),
                         "Theme editor"
                     }
-                    " / "
-                    b { {move || ctx.theme_name()} }
-                    {format!(" / {here}")}
+                    span { class: "masthead__slash", aria-hidden: "true", " / " }
+                    span { class: "masthead__crumb masthead__crumb--theme", {move || ctx.theme_name()} }
+                    span { class: "masthead__slash", aria-hidden: "true", " / " }
+                    b { {here} }
                 }
                 span { class: "masthead__spacer" }
                 {link_buttons}
             }
+            {below}
         }
     }
 }
 
-/// Whether the masthead links to `route`: not to "Modified against files" on a
-/// store-owned theme, which has no files to be modified against.
-fn offers_link(route: &ThemeRoute, store_owned: bool) -> bool {
-    !(store_owned && matches!(route, ThemeRoute::Modified(_)))
+/// Whether the masthead links to `route`: to nothing on a deleted theme (its
+/// history is read only, and every other screen edits it or reads its draft),
+/// and not to "Modified against files" on a store-owned theme, which has no
+/// files to be modified against.
+fn offers_link(route: &ThemeRoute, store_owned: bool, deleted: bool) -> bool {
+    !deleted && !(store_owned && matches!(route, ThemeRoute::Modified(_)))
 }
 
 /// What a masthead link to `route` says.
@@ -340,14 +373,26 @@ mod tests {
     #[test]
     fn a_store_owned_theme_has_no_link_to_modified_against_files() {
         let id = || "t".to_owned();
-        assert!(!offers_link(&ThemeRoute::Modified(id()), true));
-        assert!(offers_link(&ThemeRoute::Modified(id()), false));
+        assert!(!offers_link(&ThemeRoute::Modified(id()), true, false));
+        assert!(offers_link(&ThemeRoute::Modified(id()), false, false));
         for route in [
             ThemeRoute::Edit(id()),
             ThemeRoute::History(id()),
             ThemeRoute::Export(id()),
         ] {
-            assert!(offers_link(&route, true), "{route:?}");
+            assert!(offers_link(&route, true, false), "{route:?}");
+        }
+    }
+
+    #[test]
+    fn a_deleted_theme_links_to_no_other_screen() {
+        let id = || "t".to_owned();
+        for route in [
+            ThemeRoute::Edit(id()),
+            ThemeRoute::Modified(id()),
+            ThemeRoute::Export(id()),
+        ] {
+            assert!(!offers_link(&route, true, true), "{route:?}");
         }
     }
 

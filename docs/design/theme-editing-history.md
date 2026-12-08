@@ -124,6 +124,11 @@ type ThemeObject {              # one per stored file body (section 11.8)
     deleting: Bool
 }
 
+type ThemeActivation {          # a theme id's activation token (section 11.6)
+    theme_id: String @unique
+    n: u64
+}
+
 type ThemeChange {              # the audit trail (section 5.4)
     theme_id: String @indexed
     at: DateTime @indexed
@@ -262,10 +267,13 @@ revision, because nobody decided anything.
   the lineage of its forks stays readable and a delete can be undone. Its id stays reserved: a
   new fork or import cannot take it, and a folder with that id is skipped with a warning, as for
   a live store-owned theme (section 3.7). Its blobs stay referenced. Permanent deletion is
-  not part of this design (Q12). The site can never name a deleted theme: a delete is
-  refused for the active theme and commits guarded on the `appearance.theme` setting it
-  read, and a settings save that makes a theme active refuses a deleted one and commits
-  guarded on its `ThemeState.rev`, so of a delete and a save racing, the second loses.
+  not part of this design (Q12). The site can never name a deleted theme. Each theme id has
+  an activation token (a `ThemeActivation` row: the id, unique, and a count). A delete reads
+  the token, then refuses the active theme; a settings save that makes a theme active reads
+  its token, then refuses a deleted one. Each commits with the token bumped, guarded on the
+  count it read (or creates it, which only one writer can), so of a delete and a save of the
+  same theme racing, the second loses. A delete writes nothing to `appearance.theme`, and
+  loses to no save of another theme; the token covers a theme with no `ThemeState` too.
 - **Diff across themes:** `diff_theme` accepts `<theme>@<number>` on either side, so a fork can be
   compared with the revision it came from, or with that theme's live revision today.
 
