@@ -65,6 +65,12 @@ impl EditorField {
         })
     }
 
+    /// Whether the field's control is in the editor's settings panel (everything
+    /// but the document itself, which is the sheet).
+    pub(super) fn in_settings_panel(self) -> bool {
+        !matches!(self, Self::Body)
+    }
+
     /// The id of the element to focus when this field is rejected. The document
     /// body and the taxonomy panels are regions, not one control, so they are only
     /// outlined.
@@ -99,6 +105,16 @@ pub(super) fn is_invalid(
     invalid
         .get()
         .is_some_and(|i| i.field == field && i.message == notice.get())
+}
+
+/// The banner's message, repeated at the top of the settings panel, while it is
+/// about a field there: below 1100px the panel overlays the sheet and covers
+/// the banner itself. `None` while the message is about the document or there
+/// is none.
+pub(super) fn panel_notice(invalid: Option<Invalid>, notice: &str) -> Option<String> {
+    invalid
+        .filter(|i| i.field.in_settings_panel() && !notice.is_empty() && i.message == notice)
+        .map(|i| i.message)
 }
 
 /// The `class` for an element whose look marks `field` invalid: `base`, plus the
@@ -241,8 +257,8 @@ mod tests {
             "tag clash".to_owned(),
         );
         assert_eq!(
-            field_class(invalid, notice, EditorField::Terms, "editor__below"),
-            "editor__below editor__below--invalid"
+            field_class(invalid, notice, EditorField::Terms, "panelx__terms"),
+            "panelx__terms panelx__terms--invalid"
         );
         assert_eq!(
             field_class(invalid, notice, EditorField::Body, "sheet"),
@@ -268,6 +284,45 @@ mod tests {
         assert!(!is_invalid(invalid, notice, EditorField::Status));
         notice.set(String::new());
         assert!(!is_invalid(invalid, notice, EditorField::Status));
+    }
+
+    #[test]
+    fn the_panel_repeats_only_a_current_message_about_one_of_its_fields() {
+        let about = |field| {
+            Some(Invalid {
+                field,
+                message: "That slug is taken.".into(),
+            })
+        };
+        assert_eq!(
+            panel_notice(about(EditorField::Slug), "That slug is taken."),
+            Some("That slug is taken.".into())
+        );
+        // The document's own rejection stays on the sheet.
+        assert_eq!(
+            panel_notice(about(EditorField::Body), "That slug is taken."),
+            None
+        );
+        // A newer notice replaced the message the field was flagged for.
+        assert_eq!(panel_notice(about(EditorField::Slug), "Saved."), None);
+        assert_eq!(panel_notice(about(EditorField::Slug), ""), None);
+        assert_eq!(panel_notice(None, "That slug is taken."), None);
+    }
+
+    #[test]
+    fn every_field_but_the_document_is_in_the_settings_panel() {
+        assert!(!EditorField::Body.in_settings_panel());
+        for field in [
+            EditorField::Slug,
+            EditorField::Status,
+            EditorField::FeaturedImage,
+            EditorField::Terms,
+            EditorField::Parent,
+            EditorField::Template,
+            EditorField::PublishDate,
+        ] {
+            assert!(field.in_settings_panel(), "{field:?}");
+        }
     }
 
     #[test]

@@ -172,7 +172,7 @@ pub(in crate::app) struct TermsCtx {
 
     /// C15/B7/Q5: the shared taxonomy-panel live region's current text (an
     /// `aria-live="polite"` `.sr-only` div, rendered ONCE per post editor —
-    /// see `editor__below`). Every chip mutation (checkbox toggle, chip `×`
+    /// see `panelx__terms`). Every chip mutation (checkbox toggle, chip `×`
     /// removal, a suggestion accepted, a new tag staged, the C12 two-step
     /// Backspace) sets this so assistive tech hears the outcome; a purely
     /// visual confirmation was the ONE thing every one of these actions

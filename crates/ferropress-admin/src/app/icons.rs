@@ -25,6 +25,17 @@ pub(super) enum Icon {
     Widgets,
     Code,
     Tag,
+    // The post editor's top bar and formatting toolbar.
+    Back,
+    Eye,
+    Panel,
+    Close,
+    Link,
+    BulletList,
+    NumberedList,
+    Quote,
+    Undo,
+    Redo,
 }
 
 impl Icon {
@@ -59,6 +70,26 @@ impl Icon {
             Icon::Widgets => "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
             Icon::Code => "M8 7l-5 5 5 5 M16 7l5 5-5 5",
             Icon::Tag => "M3 3h8l10 10-8 8L3 11z M7 7h.01",
+            Icon::Back => "M19 12H5 M11 6l-6 6 6 6",
+            Icon::Eye => {
+                "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0"
+            }
+            Icon::Panel => {
+                "M4.5 4h15A1.5 1.5 0 0 1 21 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-13A1.5 1.5 0 0 1 4.5 4z M15 4v16"
+            }
+            Icon::Close => "M6 6l12 12 M18 6L6 18",
+            Icon::Link => {
+                "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"
+            }
+            Icon::BulletList => "M9 6h11M9 12h11M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01",
+            Icon::NumberedList => {
+                "M10 6h10M10 12h10M10 18h10 M4 5h1.5v3 M4 11.5h2l-2 2.5h2 M4 17h2v3H4"
+            }
+            Icon::Quote => {
+                "M5 18c2-1 3-3 3-6H5V6h5v6c0 4-2 6-5 7z M14 18c2-1 3-3 3-6h-3V6h5v6c0 4-2 6-5 7z"
+            }
+            Icon::Undo => "M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3",
+            Icon::Redo => "M15 14l5-5-5-5 M20 9H10a6 6 0 0 0 0 12h3",
         }
     }
 }
