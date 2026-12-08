@@ -1,5 +1,5 @@
-//! The admin SPA: one whole-page rinch app driven by a `Signal<View>` (login → content
-//! list → editor, plus Settings/Plugins and the other screens) and a `Signal<EntityKind>`
+//! The admin SPA: one whole-page rinch app driven by a `Signal<View>` (login → home →
+//! content list → editor, plus Settings/Plugins and the other screens) and a `Signal<EntityKind>`
 //! axis that shares the list + editor between flat Posts and hierarchical Pages (nested
 //! `/parent/child` permalinks + a parent/menu_order/template). Ported from the
 //! letterpress "composing room" mockup (`design/mockup.html`).
@@ -33,11 +33,16 @@ use crate::api::{self, PostSummary, UserDto};
 mod api_tokens;
 mod comments;
 mod content_list;
+mod content_rows;
+mod content_table;
 mod dom;
 mod drawer;
 mod editor_fields;
 mod editor_screen;
 mod editor_send;
+mod home;
+mod home_model;
+mod home_view;
 mod icons;
 mod image_insert;
 mod link_popover;
@@ -74,7 +79,7 @@ mod users_view;
 mod widgets;
 
 // Shared by the screen modules (as `super::…`).
-use content_list::{EntityKind, load_posts, open_pages_list, open_posts_list};
+use content_list::{EntityKind, open_pages_list, open_posts_list};
 use dom::{confirm, copy_text, focus_field, focus_first_modal_input, select_field};
 use editor_screen::{EditorCtx, set_featured_via_picker};
 use menus::{MenuCtx, menu_editor_may_leave, open_menus};
@@ -94,10 +99,13 @@ use terms_view::TermsViewCtx;
 
 // The root's own: each screen's state and view.
 use comments::{CommentsScreen, comments_view};
-use content_list::content_list_view;
+use content_rows::StatusTab;
+use content_table::content_list_view;
 use dom::install_beforeunload_guard;
 use editor_fields::Invalid;
 use editor_screen::editor_view;
+use home::{HomeScreen, ListCtx};
+use home_view::home_view;
 use icons::{Icon, icon};
 use login::login_plate;
 use media_library::{MediaScreen, media_view};
@@ -122,6 +130,9 @@ use widgets::{WidgetsScreen, widgets_view};
 enum View {
     Boot,
     Login,
+    /// The landing screen after sign-in: drafts to finish, what's scheduled,
+    /// comments waiting, a quick draft and the site's state.
+    Home,
     List,
     Editor,
     Settings,
@@ -326,6 +337,22 @@ pub fn app() -> NodeHandle {
     let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
     let comments_screen = CommentsScreen::new(notice, view, auth);
     let themes = ThemesScreen::new(view, me_user, auth, settings, scheme);
+    // The Posts/Pages status tab, shared so Home's "All drafts" opens the list on
+    // its Drafts tab.
+    let list_tab = Signal::new((EntityKind::Post, StatusTab::All));
+    let home = HomeScreen::new(
+        editor_ctx,
+        ListCtx {
+            posts,
+            state: list_state,
+            tab: list_tab,
+            terms,
+        },
+        comments_screen,
+        me_user,
+        view,
+        auth,
+    );
 
     // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
     // widget editor (the in-app exit paths are guarded by a confirm; this catches the
@@ -347,16 +374,11 @@ pub fn app() -> NodeHandle {
             api::Auth::User(session) => {
                 me_user.set(Some(session.user));
                 auth.site_timezone.set(session.timezone);
-                // Boot/login always land on the Post galley (the module contract). Reset
-                // `kind` explicitly so a re-login within the same app instance — after the
-                // user had switched to Pages before a logout/session-expiry — doesn't render
-                // the stale Pages surface while `load_posts` fills the hidden `posts` signal.
-                kind.set(EntityKind::Post);
-                load_posts(posts, list_state, auth);
+                // Boot and sign-in land on Home.
+                home.sign_in();
                 // The nav names one entry per taxonomy, so fetch the vocabulary
                 // now rather than on the first post opened.
                 load_vocab(terms, auth);
-                view.set(View::List);
                 // An address in the theme editor (a reload, a pasted link) opens
                 // that screen instead.
                 themes.land();
@@ -383,6 +405,7 @@ pub fn app() -> NodeHandle {
         media: media_screen,
         widgets: widgets_screen,
         comments: comments_screen,
+        home,
         users: users_screen,
         redirects: redirects_screen,
         profile: profile_screen,
@@ -430,7 +453,8 @@ pub fn app() -> NodeHandle {
                         match view.get() {
                             // Each arm keeps the DOM it always had: these views return their own
                             // root `div`; the screens below are wrapped in one here.
-                            View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state)},
+                            View::Home => div { {home_view(__scope, home)} },
+                            View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, list_tab)},
                             View::Editor => {editor_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, templates)},
                             View::Settings => {settings_view(__scope, settings)},
                             View::Plugins => {plugins_view(__scope, plugins)},
@@ -461,7 +485,7 @@ pub fn app() -> NodeHandle {
                                     h1 { class: "brand__word", "Ferropress" }
                                 }
                                 p { class: "brand__sub", "composing room" }
-                                {login_plate(__scope, auth, kind, posts, list_state, terms, themes)}
+                                {login_plate(__scope, auth, home, terms, themes)}
                             }
                         }
                         p { class: "login__footer", "build proofs \u{00B7} press live" }

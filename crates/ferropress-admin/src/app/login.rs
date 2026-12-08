@@ -4,23 +4,21 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::home::HomeScreen;
 use super::themes::ThemesScreen;
-use super::{AuthCtx, EntityKind, Load, TermsCtx, View, api, load_posts, load_vocab};
-use crate::api::PostSummary;
+use super::{AuthCtx, TermsCtx, api, load_vocab};
 
 /// Why sign-in can't be sent yet, or `None` when both fields are filled.
 pub(super) fn missing_credentials(username: &str, password: &str) -> Option<&'static str> {
     (username.trim().is_empty() || password.is_empty()).then_some("Enter a username and password.")
 }
 
-/// The login view's plate. `kind`, `posts` and `list_state` are the galley's, which a
-/// successful sign-in lands on; `terms` is the taxonomy vocabulary the nav names.
+/// The login view's plate. A successful sign-in lands on `home`; `terms` is the
+/// taxonomy vocabulary the nav names.
 #[component]
 pub(super) fn login_plate(
     auth: AuthCtx,
-    kind: Signal<EntityKind>,
-    posts: Signal<Vec<PostSummary>>,
-    list_state: Signal<Load>,
+    home: HomeScreen,
     terms: TermsCtx,
     themes: ThemesScreen,
 ) -> NodeHandle {
@@ -47,13 +45,8 @@ pub(super) fn login_plate(
                 api::Auth::User(session) => {
                     auth.me_user.set(Some(session.user));
                     auth.site_timezone.set(session.timezone);
-                    // Land on the Post galley; reset `kind` so a re-login after
-                    // visiting Pages doesn't strand the user on a stale Pages surface
-                    // (see the boot handler in `app`).
-                    kind.set(EntityKind::Post);
-                    load_posts(posts, list_state, auth);
+                    home.sign_in();
                     load_vocab(terms, auth);
-                    auth.view.set(View::List);
                     // Signed in at an address in the theme editor: open it.
                     themes.land();
                 }

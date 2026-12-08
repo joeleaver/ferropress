@@ -41,6 +41,14 @@ pub struct PageSummary {
     pub depth: u32,
     #[serde(default)]
     pub featured_media: Option<FeaturedMedia>,
+    /// The author's name (display name, else username); `None` for an entry
+    /// with no author (CLI-seeded or legacy).
+    #[serde(default)]
+    pub author: Option<String>,
+    /// The publish date as a wall-clock in the site's time zone
+    /// (`YYYY-MM-DDTHH:MM:SS`): when it went out, or when a scheduled one will.
+    #[serde(default)]
+    pub publish_date: Option<String>,
 }
 
 /// `GET /admin/api/pages/{id}` — a page with its body + hierarchy meta, for the editor.

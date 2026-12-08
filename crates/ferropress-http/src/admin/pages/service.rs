@@ -12,6 +12,7 @@ use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_serve::join_page_path;
 use ferropress_serve::templates::page_templates;
 
+use super::super::authorship::{AuthorNames, Authored};
 use super::super::posts::{effective_time, ensure_media_exists, parse_status};
 use super::super::publish_date::{self, PublishDateDto};
 use super::super::{AdminError, AuthedUser, OnField, content_ops, terms as term_ops};
@@ -53,28 +54,23 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PageSummary>
         .filter(|o| str_field(o, "status").as_deref() != Some(Status::Trashed.as_str()))
         .collect();
 
-    // Author-scope (Editor+ sees all; a lower role only their own) via ONE batched link read.
-    let objs: Vec<Object> = if who.can_edit_others() {
-        objs
-    } else {
-        let ids: Vec<ObjectId> = objs.iter().map(|o| o.id).collect();
-        let authors = state
-            .store
-            .get_links_many(&TypeName::from(PAGE_TYPE), &ids, "author")
-            .await?;
-        objs.into_iter()
-            .zip(authors)
-            .filter(|(_, authors)| authors.contains(&who.id))
-            .map(|(obj, _)| obj)
-            .collect()
-    };
+    // Author-scope (Editor+ sees all; a lower role only their own) and name each row's
+    // author, from one batched link read and one user scan.
+    let authored = Authored::scoped(state, who, PAGE_TYPE, objs).await?;
+    let names = AuthorNames::load(state).await?;
 
     // Resolve parent + featured per row (small admin set, not a hot path).
-    let mut pages = Vec::with_capacity(objs.len());
-    for obj in &objs {
+    let mut pages = Vec::with_capacity(authored.rows.len());
+    for (obj, authors) in &authored.rows {
         let featured = resolve_featured(state, obj.id).await?;
         let parent = parent_of(state, obj.id).await?.map(|p| p.0);
-        pages.push(summary(obj, parent, featured));
+        pages.push(summary(
+            obj,
+            parent,
+            featured,
+            names.of(authors),
+            PublishDateDto::of(state, obj),
+        ));
     }
 
     // Tree order: sort by the materialized `path` — a parent's path is a prefix of its children,

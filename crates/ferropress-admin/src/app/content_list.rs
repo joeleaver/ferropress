@@ -1,14 +1,12 @@
-//! The List view (the galley): the Posts or Pages list, whichever
-//! [`EntityKind`] is showing, plus how each list is loaded and opened. The
-//! Page list doubles as the editor's Parent picker, and the theme's page
-//! templates load with it for the editor's Template picker.
+//! The List view: the Posts or Pages table, whichever [`EntityKind`] is
+//! showing, plus how each list is loaded and opened. The Page list doubles as
+//! the editor's Parent picker, and the theme's page templates load with it for
+//! the editor's Template picker. The table itself is `content_table`.
 
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-use super::page_editor::{PageMeta, new_page, open_page};
-use super::post_editor::{new_post, open_post};
-use super::{AuthCtx, EditorCtx, Load, TermsCtx, View, api, load_vocab};
+use super::{AuthCtx, Load, TermsCtx, View, api, load_vocab};
 use crate::api::PostSummary;
 
 /// Which content type the shared List + Editor views are working on. Posts are flat
@@ -21,79 +19,6 @@ use crate::api::PostSummary;
 pub(super) enum EntityKind {
     Post,
     Page,
-}
-
-/// A galley row's presentation fields, precomputed so the reactive `for` body reads
-/// each one exactly once (each `{…}` child moves its value; a shared `post.status`
-/// used for both the stamp class and label would double-move).
-#[derive(Clone, PartialEq)]
-struct RowVm {
-    id: u64,
-    title: String,
-    slug_path: String,
-    stamp_class: &'static str,
-    stamp_label: String,
-    time: String,
-    /// Featured-image thumbnail URL, if the post has one.
-    featured_url: Option<String>,
-}
-
-fn row_vms(posts: &[PostSummary]) -> Vec<RowVm> {
-    posts
-        .iter()
-        .map(|p| RowVm {
-            id: p.id,
-            title: p.title.clone(),
-            slug_path: format!("/{}", p.slug),
-            stamp_class: api::status_stamp_class(&p.status),
-            stamp_label: api::status_label(&p.status),
-            time: api::fmt_relative(p.updated_at),
-            featured_url: p.featured_media.as_ref().map(|f| f.url.clone()),
-        })
-        .collect()
-}
-
-/// A page-galley row's presentation fields (mirrors [`RowVm`], plus the tree
-/// `indent`). `path_disp` is the full nested permalink; `indent` is an inline
-/// `padding-left` derived from the page's depth so nesting reads at a glance.
-#[derive(Clone, PartialEq)]
-struct PageRowVm {
-    id: u64,
-    title: String,
-    path_disp: String,
-    stamp_class: &'static str,
-    stamp_label: String,
-    time: String,
-    featured_url: Option<String>,
-    indent: String,
-}
-
-fn page_row_vms(pages: &[api::PageSummary]) -> Vec<PageRowVm> {
-    pages
-        .iter()
-        .map(|p| PageRowVm {
-            id: p.id,
-            title: p.title.clone(),
-            path_disp: format!("/{}", p.path),
-            stamp_class: api::status_stamp_class(&p.status),
-            stamp_label: api::status_label(&p.status),
-            time: api::fmt_relative(p.updated_at),
-            featured_url: p.featured_media.as_ref().map(|f| f.url.clone()),
-            indent: format!("padding-left: {:.2}rem", 0.25 + p.depth as f32 * 1.25),
-        })
-        .collect()
-}
-
-/// The galley-row leading cell (shared by the post and page lists): the featured-image
-/// thumbnail when `url` is non-empty, else the registration crosshair. A one-shot
-/// choice — a keyed row is rebuilt, not patched, when its data changes.
-#[component]
-fn RowLead(url: String) -> NodeHandle {
-    if url.is_empty() {
-        rsx! { span { class: "row__mark", "\u{2295}" } }
-    } else {
-        rsx! { img { class: "row__thumb", src: url, alt: "" } }
-    }
 }
 
 /// Fetch the post list into `posts`, tracking `state`. A 401 routes back to login
@@ -183,130 +108,4 @@ pub(super) fn open_pages_list(
     view.set(View::List);
     load_pages(pages, state, auth);
     load_templates(templates, auth);
-}
-
-/// The List view: the masthead with "+ New", then the galley rows of the
-/// entity showing. `editor_ctx.kind` picks posts or pages; a row opens its
-/// entry in the editor.
-#[component]
-pub(super) fn content_list_view(
-    editor_ctx: EditorCtx,
-    page_meta: PageMeta,
-    posts: Signal<Vec<PostSummary>>,
-    page_list: Signal<Vec<api::PageSummary>>,
-    list_state: Signal<Load>,
-) -> NodeHandle {
-    let EditorCtx { kind, notice, .. } = editor_ctx;
-    rsx! {
-        div {
-            header { class: "masthead",
-                div { class: "ruler" }
-                div { class: "masthead__bar",
-                    span { class: "masthead__here",
-                        {move || match kind.get() {
-                            EntityKind::Post => "Posts",
-                            EntityKind::Page => "Pages",
-                        }}
-                    }
-                    span { class: "masthead__spacer" }
-                    button {
-                        class: "btn btn--primary",
-                        style: "width:auto",
-                        onclick: move || match kind.get() {
-                            EntityKind::Post => new_post(editor_ctx),
-                            EntityKind::Page => new_page(editor_ctx, page_meta),
-                        },
-                        {move || match kind.get() {
-                            EntityKind::Post => "\u{002B} New post",
-                            EntityKind::Page => "\u{002B} New page",
-                        }}
-                    }
-                }
-            }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title",
-                        {move || match kind.get() {
-                            EntityKind::Post => "Posts",
-                            EntityKind::Page => "Pages",
-                        }}
-                    }
-                    span { class: "galley__count",
-                        {move || match (list_state.get(), kind.get()) {
-                            (Load::Ready, EntityKind::Post) => {
-                                format!("{} in the galley", posts.get().len())
-                            }
-                            (Load::Ready, EntityKind::Page) => {
-                                format!("{} in the tree", page_list.get().len())
-                            }
-                            _ => String::new(),
-                        }}
-                    }
-                }
-                if !notice.get().is_empty() {
-                    div { class: "galley__state err", {move || notice.get()} }
-                }
-                if matches!(list_state.get(), Load::Loading) {
-                    div { class: "galley__state", "Setting the galley\u{2026}" }
-                }
-                if matches!(list_state.get(), Load::Error) {
-                    div { class: "galley__state err", "The galley is unavailable right now." }
-                }
-                // Rows for the current entity. The Post galley is flat; the Page
-                // galley is the tree — rows indented by `depth`, server-sorted so a
-                // parent always precedes its children.
-                match kind.get() {
-                    EntityKind::Post => div { class: "galley__rows",
-                        for row in row_vms(&posts.get()) {
-                            button {
-                                key: row.id,
-                                class: "row",
-                                onclick: {
-                                    let id = row.id;
-                                    move || open_post(id, editor_ctx)
-                                },
-                                RowLead { url: row.featured_url.clone().unwrap_or_default() }
-                                span {
-                                    span { class: "row__title", {row.title} }
-                                    span { class: "row__slug", {row.slug_path} }
-                                }
-                                span { class: row.stamp_class, {row.stamp_label} }
-                                span { class: "row__time", {row.time} }
-                                span { class: "row__edit", "Edit \u{2192}" }
-                            }
-                        }
-                        if matches!(list_state.get(), Load::Ready) && posts.get().is_empty() {
-                            div { class: "galley__state", "No posts yet." }
-                        }
-                    },
-                    EntityKind::Page => div { class: "galley__rows",
-                        for row in page_row_vms(&page_list.get()) {
-                            button {
-                                key: row.id,
-                                class: "row",
-                                // Indent by tree depth (inline, overriding the row's
-                                // left padding) so nesting reads at a glance.
-                                style: row.indent,
-                                onclick: {
-                                    let id = row.id;
-                                    move || open_page(id, editor_ctx, page_meta)
-                                },
-                                RowLead { url: row.featured_url.clone().unwrap_or_default() }
-                                span {
-                                    span { class: "row__title", {row.title} }
-                                    span { class: "row__slug", {row.path_disp} }
-                                }
-                                span { class: row.stamp_class, {row.stamp_label} }
-                                span { class: "row__time", {row.time} }
-                                span { class: "row__edit", "Edit \u{2192}" }
-                            }
-                        }
-                        if matches!(list_state.get(), Load::Ready) && page_list.get().is_empty() {
-                            div { class: "galley__state", "No pages yet." }
-                        }
-                    },
-                }
-            }
-        }
-    }
 }

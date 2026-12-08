@@ -58,6 +58,12 @@ pub struct PageSummary {
     /// Ancestor count (0 = top-level), derived from `path` for the tree indent.
     pub depth: u32,
     pub featured_media: Option<FeaturedMediaDto>,
+    /// The author's name (display name, else username); `null` when the page has
+    /// no author (a CLI-seeded or legacy page).
+    pub author: Option<String>,
+    /// The publish date (see [`publish_date`](super::publish_date)).
+    #[serde(flatten)]
+    pub publish: PublishDateDto,
 }
 
 /// One theme page-template option for the editor's Template `<select>`.
@@ -173,7 +179,13 @@ pub async fn create(
 
 /// Build a page list-row summary. `depth` is derived from the materialized `path` (the number of
 /// `/` separators = ancestor count).
-fn summary(obj: &Object, parent: Option<u64>, featured: Option<FeaturedMediaDto>) -> PageSummary {
+fn summary(
+    obj: &Object,
+    parent: Option<u64>,
+    featured: Option<FeaturedMediaDto>,
+    author: Option<String>,
+    publish: PublishDateDto,
+) -> PageSummary {
     let path = str_field(obj, "path").unwrap_or_default();
     let depth = path.matches('/').count() as u32;
     PageSummary {
@@ -187,6 +199,8 @@ fn summary(obj: &Object, parent: Option<u64>, featured: Option<FeaturedMediaDto>
         parent,
         depth,
         featured_media: featured,
+        author,
+        publish,
     }
 }
 
