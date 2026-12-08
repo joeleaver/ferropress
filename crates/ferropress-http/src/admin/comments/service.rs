@@ -3,6 +3,7 @@
 //! tools) with the caller's [`AuthedUser`]. The capability check
 //! ([`Capability::CommentModerate`], Editor and up) is here, not in a handler.
 
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{COMMENT_TYPE, CommentStatus, Edge, PAGE_TYPE, POST_TYPE};
@@ -137,7 +138,9 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
     for reply in replies_of(state, &obj).await? {
         reconcile_to_one(&state.store, &edge(reply, "parent"), grandparent).await?;
     }
-    state.store.delete(&comment_type, obj.id).await?;
+    // Retired, never reused: a reply form or an agent that still names this comment can't
+    // come to mean the next one (`ferropress_core::id_fence`).
+    delete_retiring_id(state.store.as_ref(), &comment_type, obj.id).await?;
     Ok(())
 }
 

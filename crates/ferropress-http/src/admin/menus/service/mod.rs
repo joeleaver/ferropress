@@ -18,6 +18,7 @@ mod items;
 mod locations;
 
 use ferropress_core::MENU_TYPE;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
 
@@ -184,9 +185,12 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         .store
         .get(&TypeName::from(MENU_TYPE), ObjectId(id))
         .await?;
-    state
-        .store
-        .delete(&TypeName::from(MENU_TYPE), ObjectId(id))
-        .await?;
+    // Retired with its cascaded items, never reused (`ferropress_core::id_fence`).
+    delete_retiring_id(
+        state.store.as_ref(),
+        &TypeName::from(MENU_TYPE),
+        ObjectId(id),
+    )
+    .await?;
     Ok(())
 }

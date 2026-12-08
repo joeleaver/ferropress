@@ -2,7 +2,7 @@
 //! path (NotFound, UniqueViolation, TypeMismatch), and deletes that retire their id.
 
 use ferropress_core::error::CoreError;
-use ferropress_core::id_fence::delete_retiring_id;
+use ferropress_core::id_fence::{delete_all_retiring_ids, delete_retiring_id};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{ID_FENCE_TYPE, POST_TYPE, TAXONOMY_TYPE};
@@ -245,4 +245,47 @@ pub async fn retired_ids_stay_retired(store: &dyn RhypeStore) {
         fences[0].id.0 > next.0,
         "the new fence replaced the old one"
     );
+}
+
+/// [`delete_all_retiring_ids`] deletes every listed object behind one fence that ends above
+/// all of them, skips an id that is already gone, and leaves one fence row.
+pub async fn retired_batches_stay_retired(store: &dyn RhypeStore) {
+    let fence_type = TypeName::from(ID_FENCE_TYPE);
+    let mut ids = Vec::new();
+    for slug in ["batch-a", "batch-b", "batch-c"] {
+        ids.push(
+            store
+                .create(&post(), fields([("slug", s(slug))]))
+                .await
+                .expect("create"),
+        );
+    }
+    // One is already gone, as a cascade earlier in the batch would leave it.
+    store
+        .delete(&post(), ids[1])
+        .await
+        .expect("delete one first");
+
+    delete_all_retiring_ids(store, &post(), &ids)
+        .await
+        .expect("retire the batch");
+    for id in &ids {
+        assert!(matches!(
+            store.get(&post(), *id).await,
+            Err(CoreError::NotFound { .. })
+        ));
+    }
+    let fences = store.scan(&fence_type).await.expect("scan fences");
+    assert_eq!(fences.len(), 1, "one fence row: {fences:?}");
+    assert!(
+        ids.iter().all(|id| fences[0].id.0 > id.0),
+        "the fence is above every deleted id"
+    );
+
+    delete_all_retiring_ids(store, &post(), &[])
+        .await
+        .expect("an empty batch is a no-op");
+    let after = store.scan(&fence_type).await.expect("scan fences");
+    assert_eq!(after.len(), 1, "an empty batch raises no fence: {after:?}");
+    assert_eq!(after[0].id, fences[0].id, "an empty batch raises no fence");
 }

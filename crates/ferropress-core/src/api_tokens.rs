@@ -20,6 +20,7 @@ use std::collections::HashMap;
 
 use crate::API_TOKEN_TYPE;
 use crate::error::{CoreError, Result};
+use crate::id_fence::delete_retiring_id;
 use crate::query::{Compare, Edge, FilterSpec};
 use crate::store::RhypeStore;
 use crate::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -126,7 +127,7 @@ async fn create(
     if let Err(e) = store.link(&user_edge(id), user, FieldMap::new()).await {
         // An unlinked row can never authenticate anyone (see `find_by_digest`), so a
         // failed removal leaves dead data, not a credential; say so in the error.
-        return Err(match store.delete(&token_type(), id).await {
+        return Err(match delete_retiring_id(store, &token_type(), id).await {
             Ok(()) => e,
             Err(rollback) => CoreError::Store(format!(
                 "{e} (and removing the unlinked token {} failed: {rollback})",
@@ -171,9 +172,11 @@ pub async fn owner_of(store: &dyn RhypeStore, id: ObjectId) -> Result<Option<Obj
         .map(|(user, _)| *user))
 }
 
-/// Delete token `id`. `NotFound` if there is no such token.
+/// Delete token `id`, retiring its id ([`crate::id_fence`]): a revoke sent later from a
+/// list read before this one can never take a token minted since. `NotFound` if there is
+/// no such token.
 pub async fn revoke(store: &dyn RhypeStore, id: ObjectId) -> Result<()> {
-    store.delete(&token_type(), id).await
+    delete_retiring_id(store, &token_type(), id).await
 }
 
 /// The token whose digest is `digest`, with its owner. `None` when no token has that

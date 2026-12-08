@@ -47,6 +47,7 @@ shared_cases!(
     crud::unique_violation,
     crud::type_mismatch,
     crud::retired_ids_stay_retired,
+    crud::retired_batches_stay_retired,
     links::undeclared_edge_field_is_refused,
     seed::fresh_store_is_seeded_once,
     seed::deleted_or_rekeyed_default_stays_gone,

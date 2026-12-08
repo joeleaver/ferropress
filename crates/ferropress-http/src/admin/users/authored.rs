@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 
 use ferropress_core::error::CoreError;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
@@ -87,7 +88,9 @@ pub async fn delete(
         }
     }
 
-    match state.store.delete(&user_type, id).await {
+    // Retired, never reused (`ferropress_core::id_fence`). A session cookie names its user
+    // by id, so a reused id would let this user's cookies in as whoever got it next.
+    match delete_retiring_id(state.store.as_ref(), &user_type, id).await {
         Ok(()) => Ok(()),
         Err(CoreError::NotFound { .. }) => Err(AdminError::NotFound),
         Err(err) => {

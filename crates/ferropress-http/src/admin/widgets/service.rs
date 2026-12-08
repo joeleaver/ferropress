@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::Value as JsonValue;
 
 use ferropress_core::WIDGET_TYPE;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_serve::widget_specs;
@@ -220,10 +221,13 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         .store
         .get(&TypeName::from(WIDGET_TYPE), ObjectId(id))
         .await?;
-    state
-        .store
-        .delete(&TypeName::from(WIDGET_TYPE), ObjectId(id))
-        .await?;
+    // Retired, never reused (`ferropress_core::id_fence`).
+    delete_retiring_id(
+        state.store.as_ref(),
+        &TypeName::from(WIDGET_TYPE),
+        ObjectId(id),
+    )
+    .await?;
     Ok(())
 }
 
