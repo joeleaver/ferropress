@@ -15,6 +15,7 @@ use rinch::reactive::{Effect, untracked};
 use wasm_bindgen_futures::spawn_local;
 
 use super::comments::CommentsScreen;
+use super::drawer::{Drawer, SIDE_ID};
 use super::icons::{Icon, icon};
 use super::media_library::MediaScreen;
 use super::nav::{self, NavEntry, NavTarget, Route};
@@ -63,7 +64,7 @@ pub(super) struct NavCtx {
     pub(super) themes: ThemesScreen,
     pub(super) scheme: SchemeCtx,
     /// Whether the sidebar is open as a drawer (narrow windows only).
-    pub(super) drawer: Signal<bool>,
+    pub(super) drawer: Drawer,
 }
 
 /// Run the showing view's leave guard. `false` means the user chose to stay.
@@ -86,7 +87,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
 
 /// Leave the showing view for your profile (your name at the foot).
 fn open_profile(ctx: NavCtx) {
-    ctx.drawer.set(false);
+    ctx.drawer.close();
     if ctx.view.get() == View::Profile || !leave_current_view(ctx) {
         return;
     }
@@ -97,7 +98,7 @@ fn open_profile(ctx: NavCtx) {
 
 /// Open `target`, after the showing view agrees to be left.
 fn go(ctx: NavCtx, target: NavTarget) {
-    ctx.drawer.set(false);
+    ctx.drawer.close();
     if !leave_current_view(ctx) {
         return;
     }
@@ -192,7 +193,7 @@ pub(super) fn install_hash_routing(ctx: NavCtx) {
 /// Sign out, claiming it only if the server really cleared the (HttpOnly)
 /// cookie: JS can't clear it, so a failed logout must not fake it.
 fn sign_out(ctx: NavCtx) {
-    ctx.drawer.set(false);
+    ctx.drawer.close();
     spawn_local(async move {
         match api::logout().await {
             Ok(()) => {
@@ -313,8 +314,11 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
     let on_profile = move || ctx.view.get() == View::Profile;
     rsx! {
         aside {
-            class: move || if ctx.drawer.get() { "side is-open" } else { "side" },
-            id: "fp-side",
+            class: move || if ctx.drawer.is_open() { "side is-open" } else { "side" },
+            id: SIDE_ID,
+            // Focusable so opening the drawer can move focus here; Escape closes it.
+            tabindex: "-1",
+            onkeydown: move |k: &KeyEventData| ctx.drawer.escape(&k.key),
             div { class: "brand",
                 span { class: "brand__mark", aria-hidden: "true", "\u{2295}" }
                 span { class: "brand__word", "Ferropress" }
