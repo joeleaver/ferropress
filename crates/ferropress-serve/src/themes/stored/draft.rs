@@ -13,6 +13,7 @@ use super::blobs::{Staged, ref_deltas_of, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::limits::{check_path, check_tree, check_write_count, check_written_file};
+use super::markers::check_markers;
 use super::records::{DRAFT_TYPE, Draft, ThemeState};
 use super::tree::{Tree, TreeEntry, sha256_hex};
 use super::{StoredThemes, now_ms};
@@ -45,7 +46,9 @@ impl StoredThemes {
     ///
     /// Every file is checked against the limits (section 4.5, the gate's
     /// [`check_file`](crate::themes::gate::check_file)) before anything is written, and the
-    /// write is refused with every file's problems listed.
+    /// write is refused with every file's problems listed. A write that settles a conflict
+    /// the draft holds is refused while it still holds that conflict's markers
+    /// ([`super::markers`]), each marker line listed.
     /// The write's `ThemeChange` audit rows (one for the files written, one for those
     /// deleted) commit with it. The bytes are stored after the draft's commit (section
     /// 11.8). If storing them fails, the draft has already moved to its new version: re-read
@@ -88,7 +91,9 @@ impl StoredThemes {
                 problems,
             });
         }
+        let texts = self.conflict_texts(theme_id, changes).await?;
         let edit = |_: &ThemeState, draft: &mut Draft| {
+            check_markers(theme_id, draft, changes, &texts)?;
             apply(&mut draft.tree, changes)?;
             check_tree(&draft.tree)?;
             // Writing or deleting a conflicted file resolves it with the content written
