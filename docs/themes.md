@@ -500,6 +500,27 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   stored revisions shows only once it becomes the live revision (design section 3.8: the reload
   rebases the live revision onto the new files).
 
+## Previewing an edited theme
+
+The admin's Preview (and MCP's `preview_theme`) renders a page of the site's real content with
+the draft or a past revision, in a sandboxed frame at `/_fp/theme-preview/<token>/<path>`. The
+frame runs in an opaque origin, so a few things behave differently from the live site:
+
+- **No redirects.** The preview renders the path you give it and does not consult the site's
+  redirect table: an old URL that answers 301 on the live site is a 404 in the preview. Preview
+  the new URL.
+- **Link assets with `asset_url`.** In the preview, `asset_url` points at the preview's own copy
+  of the tree's assets, which any origin may load. A URL written out by hand to the live assets
+  (`/_fp/theme/<id>/<version>/…`), in a template or in a stylesheet, has no CORS header, so
+  what the browser fetches with CORS fails from the frame: module scripts
+  (`<script type="module">`) and fonts (`@font-face`). Stylesheets, images and classic scripts
+  still load. Relative `url()` references between assets work, because they stay inside the
+  preview's copy.
+- **Paths under `/_assets/`.** The frame serves the preview's assets at
+  `/_fp/theme-preview/<token>/_assets/<version>/<path>`, so a public path that starts with
+  `/_assets/` and has two or more segments after it (a grandchild of a page slugged `_assets`)
+  can't be previewed.
+
 ## Getting live edits back into git
 
 `ferropress-server theme …` reads a site's stored themes straight from the store, for an
