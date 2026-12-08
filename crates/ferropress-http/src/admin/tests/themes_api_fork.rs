@@ -307,6 +307,15 @@ async fn a_file_theme_forks_at_an_old_revision_and_its_lineage_and_diff_follow()
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // Both sides in other themes: the path still has to name a theme.
+    let (status, _) = site
+        .call(
+            "GET",
+            &format!("/admin/api/themes/nope/diff?from={THEME}@1&to=minimal-old@live"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

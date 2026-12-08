@@ -155,8 +155,18 @@ pub async fn diff(
     let from_theme = from_theme.as_deref().unwrap_or(theme_id);
     let to_theme = to_theme.as_deref().unwrap_or(theme_id);
     let stored = stored(state);
-    // `base` only ever names this theme's (another theme's side is a revision or live), and
-    // on one side it is the base of the other side, in that side's theme.
+    // When both sides name other themes the path's theme is in neither, so it is checked
+    // here; otherwise reading a side checks it.
+    if from_theme != theme_id
+        && to_theme != theme_id
+        && stored.state(theme_id).await.refused()?.is_none()
+    {
+        return Err(AdminError::NotFoundBecause(format!(
+            "theme {theme_id} has no stored revisions"
+        )));
+    }
+    // `base` alone takes no theme: on one side it is the base the other side sits on, in
+    // that side's theme (`from=base&to=bold@3` is bold's base).
     let (from, to) = match (from.at(), to.at()) {
         (Some(f), Some(t)) => ((from_theme, Side::Tree(f)), (to_theme, Side::Tree(t))),
         (None, Some(t)) => ((to_theme, Side::BaseOf(t)), (to_theme, Side::Tree(t))),

@@ -369,7 +369,7 @@ and the customization dissolves. Section 8.1 has the formats and the safety chec
 "Duplicate" copies a revision of a theme (its live revision unless another is named), or the
 built-in's sources with a `theme.toml` generated for them, into a new store-owned theme with a
 new id and name. The fork's `theme.toml` gets the new id. Its theme options start empty, since
-they are stored per theme id. A fork never rebases. Its lineage starts with revision 1, of source
+they are stored per theme id (an id that still holds options from a theme that is gone is refused). A fork never rebases. Its lineage starts with revision 1, of source
 `fork`, which records the theme and revision it came from, so "big-and-bold r36, forked from
 letterpress r12" can always be shown and followed (section 11.6).
 

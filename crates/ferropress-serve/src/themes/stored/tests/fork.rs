@@ -1,8 +1,9 @@
 //! Forks, lineage across themes and diffs across themes (theme-editing design, section 3.7;
 //! history, sections 11.5 and 11.6).
 
+use ferropress_core::SETTING_TYPE;
 use ferropress_core::theme_audit::{self, ThemeAction};
-use ferropress_core::value::{FieldMap, Value};
+use ferropress_core::value::{FieldMap, TypeName, Value};
 use ferropress_render_form::DEFAULT_THEME;
 
 use super::super::{
@@ -303,8 +304,23 @@ pub(super) async fn a_fork_that_cannot_take_its_id_writes_nothing(h: &Harness) {
         FieldMap::from([("deleted_at".to_owned(), Value::DateTime(1))]),
     )
     .await;
+    // Options left under an id by a theme that is gone would not start the fork empty.
+    h.store
+        .create(
+            &TypeName::from(SETTING_TYPE),
+            FieldMap::from([
+                (
+                    "key".to_owned(),
+                    Value::String("theme.gone.accent".to_owned()),
+                ),
+                ("value".to_owned(), Value::String("\"#c33\"".to_owned())),
+                ("autoload".to_owned(), Value::Bool(true)),
+            ]),
+        )
+        .await
+        .unwrap();
     let before = h.themes.states().await.unwrap().states.len();
-    for taken in [THEME, "bold-2", DEFAULT_THEME, "not.an.id"] {
+    for taken in [THEME, "bold-2", DEFAULT_THEME, "not.an.id", "gone"] {
         match fork(h, of(THEME, None), taken).await {
             Err(StoredThemeError::InvalidInput { field, .. }) => {
                 assert_eq!(field.as_deref(), Some("new_id"), "{taken}")

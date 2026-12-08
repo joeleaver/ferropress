@@ -120,10 +120,6 @@ pub struct Lineage {
     pub descendants: Vec<Descendant>,
 }
 
-/// How far the chain is followed: ids are unique and never reused, so a real chain cannot
-/// loop; a corrupt one stops here rather than running on.
-const MAX_DEPTH: usize = 1024;
-
 impl StoredThemes {
     /// The lineage of `theme_id` (module docs). A theme with no stored lineage (the
     /// built-in, or a file theme not yet booted with storage) has no ancestors and may still
@@ -147,7 +143,9 @@ impl StoredThemes {
             let Some(source) = self.revision(&current, 1).await?.fork_source()? else {
                 break;
             };
-            if !seen.insert(source.theme_id.clone()) || chain.len() >= MAX_DEPTH {
+            // Ids are unique and never reused, so a real chain can't come back to a
+            // theme it has passed; a corrupt one is refused there rather than run on.
+            if !seen.insert(source.theme_id.clone()) {
                 return Err(StoredThemeError::corrupt(format!(
                     "the fork chain of {theme_id} loops back to {}",
                     source.theme_id
@@ -223,7 +221,8 @@ impl StoredThemes {
         let mut queue = VecDeque::from([(theme_id.to_owned(), 0u32)]);
         while let Some((parent, depth)) = queue.pop_front() {
             for mut fork in self.forks_of(&parent).await? {
-                if !seen.insert(fork.theme_id.clone()) || out.len() >= MAX_DEPTH {
+                // As in `ancestors`: only a corrupt record can name a theme twice.
+                if !seen.insert(fork.theme_id.clone()) {
                     return Err(StoredThemeError::corrupt(format!(
                         "the forks of {theme_id} loop back to {}",
                         fork.theme_id
