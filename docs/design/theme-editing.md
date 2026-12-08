@@ -514,9 +514,10 @@ or the API token's id for MCP's `preview_theme`. Every frame request checks that
 exists and still holds `ManageThemes`, and that the credential still stands, so a demotion,
 logging out (an admin preview) or revoking the API token (an MCP preview) ends the preview at
 once. The loaded tree is cached per tree hash (a draft save is a new hash) and the site's option
-values, a few at a time (`ferropress-http::theme_preview`). Its asset URLs are loaded under a
-placeholder that each response replaces with its own token's prefix, so a reload or another MCP
-call with a new token reuses the loaded tree. The frame also carries `frame-ancestors 'self'`,
+values, a few at a time (`ferropress-http::theme_preview`), so a reload or another MCP call
+with a new token reuses the compiled tree; each render runs on a copy of its engine whose
+`asset_url` gives that response's own token's URLs, so the page holds the real URLs however a
+template escapes or transforms them. The frame also carries `frame-ancestors 'self'`,
 `nosniff` and `X-Robots-Tag: noindex, nofollow`, and the preview page frames it with a
 `sandbox` attribute matching the CSP, so either alone confines it. The page itself is served
 HTML, not the SPA, so it can set that attribute and its own `frame-ancestors 'none'`; the

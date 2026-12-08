@@ -5,9 +5,11 @@
 //! validating loader as a folder or a live revision, with the site's own option values, and
 //! with its `asset_url`s under a prefix the caller chooses per response: the preview serves
 //! those assets itself, behind the preview token, because a draft's assets are never public
-//! (section 2.4). The tree is loaded once with its asset URLs under a placeholder, and each
-//! rendered page has the placeholder replaced by the caller's prefix, so one loaded tree serves
-//! every token that shows it.
+//! (section 2.4). The tree is loaded and compiled once, whatever token shows it, and each
+//! render runs on a copy of its engine whose `asset_url` gives that response's own URLs
+//! ([`ThemeEngine::with_asset_urls`], which shares the compiled templates). Nothing is
+//! substituted in the rendered page, so it holds the real URLs however a template escapes or
+//! transforms them.
 //! [`PreviewTheme::render`] renders one public URL with it through the uncached read path
 //! ([`content::resolve_path`]), so a preview reads the store and writes nothing: no cache
 //! entry, no row, nothing a visitor could ever be served.
@@ -17,9 +19,7 @@
 //! stylesheet warnings. A tree that does not load renders nothing; its load error is the
 //! problem.
 
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use ferropress_core::store::RhypeStore;
 use ferropress_render::CustomBlockRenderer;
@@ -36,21 +36,6 @@ use super::register_engine;
 use crate::content::{
     self, Chrome, ResolveError, Resolved, not_found_fallback, render_theme_not_found,
 };
-
-/// The stand-in for the asset URL prefix in a loaded tree's asset URLs, replaced with each
-/// response's own prefix as the page is rendered: `fp-preview-assets-` and 128 random bits,
-/// drawn once per process. It is only letters, digits and `-`, so HTML escaping, URL encoding
-/// and JSON escaping all leave it as it is, wherever a template puts an asset URL; and being
-/// random, site content does not contain it by chance.
-fn asset_base_placeholder() -> &'static str {
-    static PLACEHOLDER: OnceLock<String> = OnceLock::new();
-    PLACEHOLDER.get_or_init(|| {
-        // Each `RandomState` is seeded from the OS's randomness (the standard library's
-        // HashDoS protection); two of them give 128 bits.
-        let half = || RandomState::new().hash_one(0_u8);
-        format!("fp-preview-assets-{:016x}{:016x}", half(), half())
-    })
-}
 
 /// A theme tree ready to render previews: its engine and its assets.
 pub struct PreviewTheme {
@@ -101,14 +86,8 @@ impl PreviewTheme {
         let warnings = css_url_warnings(&files);
         let loaded = load_theme_detailed(files).map_err(|e| load_issue(&e))?;
         let values = loaded.sources.settings.resolve(theme_id, theme_values);
-        let mut engine = register_engine(theme_id, &loaded.sources, &values)
+        let engine = register_engine(theme_id, &loaded.sources, &values)
             .map_err(|e| Issue::error("compile", format!("building the preview engine: {e}")))?;
-        engine.set_asset_urls(
-            loaded
-                .sources
-                .assets
-                .url_map_under(asset_base_placeholder()),
-        );
         Ok(Self {
             engine: Arc::new(engine),
             assets: loaded.sources.assets.clone(),
@@ -140,11 +119,15 @@ impl PreviewTheme {
             label: "the previewed page".to_owned(),
             url: path.to_owned(),
         };
+        let engine = Arc::new(
+            self.engine
+                .with_asset_urls(self.assets.url_map_under(asset_base)),
+        );
         let (status, html, mut problems) =
-            match content::resolve_path(store, &self.engine, custom, chrome, path).await {
+            match content::resolve_path(store, &engine, custom, chrome, path).await {
                 Resolved::Found(html) => (200, Some(html), Vec::new()),
                 Resolved::NotFound => {
-                    match render_theme_not_found(&self.engine, chrome, path).await {
+                    match render_theme_not_found(&engine, chrome, path).await {
                         // No `404.html`: core's own page answers a miss, as on the live site.
                         None => (404, Some(not_found_fallback(chrome.settings)), Vec::new()),
                         Some(Ok(html)) => (404, Some(html), Vec::new()),
@@ -168,7 +151,6 @@ impl PreviewTheme {
                     ],
                 ),
             };
-        let html = html.map(|html| html.replace(asset_base_placeholder(), asset_base));
         if let Some(html) = &html
             && html.len() > OUTPUT_WARN_BYTES
         {
