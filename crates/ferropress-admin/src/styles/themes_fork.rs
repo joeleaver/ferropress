@@ -23,7 +23,7 @@ pub(super) const THEMES_FORK_CSS: &str = r#"
 .te .lineage__name{display:block;font-weight:600;color:var(--ink);line-height:1.2}
 .te .lineage__name .linkbtn{color:inherit}
 .te .lineage__meta{display:block;font-size:.78rem;color:var(--steel)}
-.te .lineage__node--here{border-bottom:2px solid var(--ink)}
+.te .lineage__node--here{background:var(--minium-wash);border-radius:var(--radius);padding-left:.7rem}
 .te .lineage__node--here .lineage__name{font-family:var(--ff-display);font-size:1.05rem}
 .te .lineage__node--gone .lineage__name{color:var(--steel);text-decoration:line-through;text-decoration-thickness:1px}
 .te .lineage__forks{list-style:none;margin:.9rem 0 0;padding:.7rem 0 0;border-top:1px solid var(--rule)}

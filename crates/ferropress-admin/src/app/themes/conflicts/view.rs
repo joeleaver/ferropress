@@ -82,11 +82,10 @@ fn heading(state: ConflictsState) -> NodeHandle {
         .unwrap_or_default()
     });
     rsx! {
-        div { class: "galley__head",
-            div {
-                h1 { class: "galley__title", "A deploy is waiting" }
-                p { class: "galley__sub", {move || sub.get()} }
-            }
+        p { class: "te-lede",
+            strong { "A deploy is waiting." }
+            " "
+            {move || sub.get()}
         }
     }
 }
