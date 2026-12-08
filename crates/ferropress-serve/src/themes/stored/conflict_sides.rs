@@ -11,16 +11,23 @@
 //!   draft's own version included (`super::resolutions`).
 //! - **The pending deploy's conflicts** the draft does not hold (not brought in yet), where
 //!   ours is live's version.
+//!
+//! For a text file both sides have, each comes with a proposed resolution: the line-level
+//! three-way merge of ours and theirs from the base bytes (`super::line_merge`), clean or
+//! holding conflict markers. A binary file is never merged, and neither is a file one side
+//! deleted (that question is the whole file, kept or gone).
 
 use std::collections::BTreeSet;
 
 use super::StoredThemes;
 use super::blobs::read_entry;
 use super::error::Result;
+use super::line_merge::{LineMerge, merge_lines};
 use super::merge::FileConflict;
 use super::read::FileAt;
 use super::resolutions::Choice;
 use super::tree::TreeEntry;
+use crate::themes::gate::is_binary_asset;
 
 /// Where a conflict comes from (module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +57,9 @@ pub struct ConflictSides {
     pub theirs: Option<FileAt>,
     /// How the draft resolved it; `None` while it is open (or the deploy's).
     pub resolved: Option<Choice>,
+    /// The proposed line merge of ours and theirs (module docs); `None` for a binary file
+    /// or one a side lacks.
+    pub merged: Option<LineMerge>,
 }
 
 impl StoredThemes {
@@ -89,6 +99,12 @@ impl StoredThemes {
             let ours = self.side(&conflict.path, conflict.ours.as_ref()).await?;
             let theirs = self.side(&conflict.path, conflict.theirs.as_ref()).await?;
             out.push(ConflictSides {
+                merged: proposal(
+                    &conflict.path,
+                    base.as_ref(),
+                    ours.as_ref(),
+                    theirs.as_ref(),
+                ),
                 base,
                 ours,
                 theirs,
@@ -112,4 +128,24 @@ impl StoredThemes {
             bytes: read_entry(self.blobs.as_ref(), path, entry).await?,
         }))
     }
+}
+
+/// The line merge of a conflict's sides, for a text file both sides have (module docs): not
+/// an image or a font, and every side present valid UTF-8. An absent base (both sides added
+/// the file) merges from the empty text.
+fn proposal(
+    path: &str,
+    base: Option<&FileAt>,
+    ours: Option<&FileAt>,
+    theirs: Option<&FileAt>,
+) -> Option<LineMerge> {
+    if is_binary_asset(path) {
+        return None;
+    }
+    let text = |f: &FileAt| std::str::from_utf8(&f.bytes).ok().map(str::to_owned);
+    let base = match base {
+        Some(f) => text(f)?,
+        None => String::new(),
+    };
+    Some(merge_lines(&base, &text(ours?)?, &text(theirs?)?))
 }

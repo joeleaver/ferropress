@@ -66,6 +66,8 @@ scenarios!(
     deploy::a_folder_shadowing_a_store_owned_theme_is_skipped,
     conflict_sides::every_side_of_a_conflict_comes_with_its_bytes,
     conflict_sides::a_side_that_lacks_the_file_is_absent,
+    conflict_sides::a_text_conflict_comes_with_a_proposed_merge,
+    conflict_sides::a_binary_conflict_has_no_proposal,
     rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
     rebasing::the_drafts_own_changes_join_the_rebase,
     rebasing::writing_a_conflicted_file_resolves_it,
