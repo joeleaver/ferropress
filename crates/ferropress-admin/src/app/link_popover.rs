@@ -12,7 +12,7 @@ use rinch::prelude::*;
 use rinch_editor_core::Selection;
 use rinch_web::EditorHandle;
 
-use super::select_field;
+use super::{Icon, icon, select_field};
 
 /// The URL field's element id, so opening can move the keyboard into it.
 const HREF_FIELD_ID: &str = "fp-link-href";
@@ -147,10 +147,11 @@ pub(super) fn link_popover(
                         if editor.get().is_mark_active("link") { "tool is-on" } else { "tool" }
                     }},
                     title: "Link",
+                    aria-label: "Link",
                     aria-haspopup: "dialog",
                     aria-expanded: {move || if open.get() { "true" } else { "false" }},
                     onclick: open_it,
-                    "\u{1F517}"
+                    {icon(__scope, Icon::Link)}
                 }
             }
             PopoverDropdown {

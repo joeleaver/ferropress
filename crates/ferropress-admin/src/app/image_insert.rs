@@ -28,7 +28,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::media_picker::{Chosen, Picker};
 use super::media_upload::{blob_of, upload_blob};
-use super::{AuthCtx, api, focus_field};
+use super::{AuthCtx, Icon, api, focus_field, icon};
 
 /// The alt-text field's element id, so opening can move the keyboard into it.
 const ALT_FIELD_ID: &str = "fp-image-alt";
@@ -232,7 +232,7 @@ pub(super) fn image_insert(
                     // Choosing an image needs the media library (Author+).
                     disabled: {move || !picker.can_upload()},
                     onclick: pick,
-                    "\u{25A6}"
+                    {icon(__scope, Icon::Media)}
                 }
             }
             PopoverDropdown {

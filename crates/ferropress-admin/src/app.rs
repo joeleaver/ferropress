@@ -301,6 +301,7 @@ pub fn app() -> NodeHandle {
         auth,
         picker,
         publish: PublishDate::new(),
+        panel: Signal::new(editor_screen::panel_open_default()),
     };
     // Taxonomy MANAGEMENT (View::Terms/TermEditor) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
