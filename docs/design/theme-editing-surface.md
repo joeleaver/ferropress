@@ -304,7 +304,9 @@ beside it says "Forked from …" or "Imported from a zip".
 As built (P3, line merge and kept sides): a resolved conflict is now listed with origin
 `"draft"` and `resolved` (`"ours"`, `"theirs"` or `"edited"`), from the sides the draft keeps
 until it publishes, rather than as the deploy's; `"deploy"` is only a deploy's conflict not
-brought in yet. `POST .../draft/resolve` accepts a resolved path again. Each text file both sides
+brought in yet: with a draft, what bringing it in would ask, so a deploy that changes a file only
+the draft edited, or one the draft chose a side of against an older deploy, is listed before the
+rebase as after it. `POST .../draft/resolve` accepts a resolved path again. Each text file both sides
 have carries `merged: {content, conflicts}`, the line-level three-way merge (diff3 over lines:
 changes that touch conflict, as in git; a conflict is trimmed of the lines both sides share;
 markers `<<<<<<< ours`, `=======`, `>>>>>>> theirs` on lines of their own, in the files' own line
@@ -343,7 +345,7 @@ forked_from}`.
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
 | `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
-| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs, resolved, merged}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version, `"deploy"`'s is live's (P2); `resolved` is `"ours"`/`"theirs"`/`"edited"` for a conflict the draft resolved, null while open; `merged` is `{content, conflicts}`, the proposed line merge of a text file both sides have (markers where `conflicts` > 0), or null (P3) |
+| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs, resolved, merged}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version; `"deploy"` is what `rebase_theme` would ask when bringing the waiting deploy in, ours being the draft's version, or live's with no draft (P2); `resolved` is `"ours"`/`"theirs"`/`"edited"` for a conflict the draft resolved, null while open; `merged` is `{content, conflicts}`, the proposed line merge of a text file both sides have (markers where `conflicts` > 0), or null (P3) |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; `live`, or a revision number previews that revision) | `{status, html, problems}` (P2; `status` 200, 404 with the theme's not-found page, or 500 with `html` null) |
 | `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |
