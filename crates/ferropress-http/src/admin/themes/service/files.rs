@@ -1,14 +1,12 @@
 //! A theme's files as of a state: the list, each with its status against the base, and one
 //! file's content.
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-
 use ferropress_serve::themes::gate::is_binary_asset;
 use ferropress_serve::themes::stored::{At, FileAt, Side, Tree};
 
 use super::super::wire::{FileContent, FileEntry, FileList};
 use super::builtin::{builtin_file, builtin_tree};
+use super::encoding::encode_content;
 use super::{Refuse, StateRef, editor, side_alone, stored};
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
@@ -134,27 +132,16 @@ pub async fn read_file(
 }
 
 /// A stored file as the wire carries it: UTF-8 text as is; an image, a font or
-/// bytes that are not UTF-8 as base64 (see [`encode`]).
+/// bytes that are not UTF-8 as base64 ([`encode_content`]).
 pub(super) fn content_of(file: FileAt) -> FileContent {
-    let (encoding, content) = encode(&file.path, file.bytes);
+    let binary = is_binary_asset(&file.path);
+    let (encoding, content) = encode_content(file.bytes, binary);
     FileContent {
         path: file.path,
         sha256: file.sha256,
         size: file.size,
         encoding,
         content,
-    }
-}
-
-/// A file's bytes as JSON carries them: `("utf8", text)` for a text file, `("base64", …)`
-/// for an image or a font (whatever its bytes) and for bytes that are not UTF-8.
-fn encode(path: &str, bytes: Vec<u8>) -> (&'static str, String) {
-    if is_binary_asset(path) {
-        return ("base64", STANDARD.encode(bytes));
-    }
-    match String::from_utf8(bytes) {
-        Ok(text) => ("utf8", text),
-        Err(e) => ("base64", STANDARD.encode(e.into_bytes())),
     }
 }
 
@@ -203,20 +190,23 @@ mod tests {
     }
 
     #[test]
-    fn images_and_fonts_are_base64_and_text_is_utf8() {
+    fn an_image_or_a_font_is_base64_by_its_path_and_text_is_utf8() {
+        let at = |path: &str, bytes: &[u8]| {
+            let file = content_of(FileAt {
+                path: path.to_owned(),
+                sha256: String::new(),
+                size: bytes.len() as u64,
+                bytes: bytes.to_vec(),
+            });
+            (file.encoding, file.content)
+        };
+        assert_eq!(at("assets/css/a.css", b"a{}"), ("utf8", "a{}".to_owned()));
         assert_eq!(
-            encode("assets/css/a.css", b"a{}".to_vec()),
-            ("utf8", "a{}".to_owned())
-        );
-        assert_eq!(
-            encode("assets/img/dot.gif", b"GIF89a".to_vec()),
+            at("assets/img/dot.gif", b"GIF89a"),
             ("base64", "R0lGODlh".to_owned()),
             "an image is base64 even when its bytes happen to be UTF-8"
         );
-        assert_eq!(encode("assets/fonts/a.WOFF2", b"wOF2".to_vec()).0, "base64");
-        assert_eq!(
-            encode("assets/x.txt", vec![0xff]),
-            ("base64", "/w==".to_owned())
-        );
+        assert_eq!(at("assets/fonts/a.WOFF2", b"wOF2").0, "base64");
+        assert_eq!(at("assets/x.txt", &[0xff]), ("base64", "/w==".to_owned()));
     }
 }

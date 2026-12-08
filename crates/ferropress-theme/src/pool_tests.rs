@@ -120,6 +120,64 @@ async fn dropping_the_future_abandons_the_render() {
     assert!(stops_ticking(&ticks), "the abandoned render kept running");
 }
 
+/// `renders_awaited` counts a render from the call until its caller stops waiting: while a
+/// future is pending, once it resolves, and when it is dropped mid-render; and while a blocking
+/// caller waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renders_awaited_counts_callers_still_waiting() {
+    let (engine, ticks) = runaway_engine(Duration::from_secs(30));
+    let engine = Arc::new(engine);
+    assert_eq!(engine.render_async("ok", &X { x: "a" }).await.unwrap(), "a");
+    assert_eq!(
+        engine.renders_awaited(),
+        0,
+        "a finished render no longer counts"
+    );
+
+    let first = engine.render_async("t", &Empty {});
+    let second = engine.render_async("t", &Empty {});
+    assert_eq!(
+        engine.renders_awaited(),
+        2,
+        "counted from the call, before any poll"
+    );
+    drop(first);
+    assert_eq!(
+        engine.renders_awaited(),
+        1,
+        "a dropped future no longer counts"
+    );
+    drop(second);
+    assert_eq!(engine.renders_awaited(), 0);
+
+    assert!(stops_ticking(&ticks), "the dropped renders stopped");
+
+    // A blocking caller, on an engine whose renders time out soon.
+    let (engine, ticks) = runaway_engine(Duration::from_secs(2));
+    let engine = Arc::new(engine);
+    let blocking = {
+        let engine = Arc::clone(&engine);
+        thread::spawn(move || engine.render("t", &Empty {}))
+    };
+    while ticks.load(Ordering::Relaxed) == 0 {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        engine.renders_awaited(),
+        1,
+        "a blocking caller counts while it waits"
+    );
+    assert!(matches!(
+        blocking.join().expect("blocking caller"),
+        Err(ThemeError::Timeout { .. })
+    ));
+    assert_eq!(
+        engine.renders_awaited(),
+        0,
+        "a caller that returned no longer counts"
+    );
+}
+
 /// A future dropped before it is ever polled abandons its queued render too.
 #[test]
 fn a_future_dropped_unpolled_abandons_its_render() {

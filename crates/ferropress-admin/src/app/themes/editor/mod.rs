@@ -67,7 +67,7 @@ pub(super) struct EditorState {
     /// The image or font picked in the tree, shown over the code area.
     asset: Signal<Option<Asset>>,
     /// The asset just replaced (its banner shows until another file opens).
-    replaced: Signal<Option<String>>,
+    replaced: Signal<Option<asset::Replaced>>,
     /// The Upload dialog's folder and picked file.
     upload_folder: Signal<String>,
     picked: Signal<Option<Picked>>,

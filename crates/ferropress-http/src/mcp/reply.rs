@@ -65,3 +65,45 @@ pub(super) fn refused(error: AdminError) -> CallToolResult {
     }
     CallToolResult::structured_error(body)
 }
+
+/// Whether `answer`, encoded as JSON, is at most `limit` bytes. The encoding stops as soon
+/// as it passes the limit, so an answer far over it costs no more than the limit to measure.
+/// An answer that fails to encode counts as fitting: [`reply`] then reports that fault.
+pub(super) fn fits_in<T: Serialize>(answer: &T, limit: usize) -> bool {
+    /// Counts what is written, refusing the write that passes the limit.
+    struct Counter {
+        bytes: usize,
+        limit: usize,
+    }
+    impl std::io::Write for Counter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.bytes += buf.len();
+            if self.bytes > self.limit {
+                return Err(std::io::Error::other("over the limit"));
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter { bytes: 0, limit };
+    // The only error that matters here is the limit's, which `bytes` already says.
+    let _ = serde_json::to_writer(&mut counter, answer);
+    counter.bytes <= limit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_fits_up_to_its_encoded_length_and_not_past_it() {
+        let answer = json!({ "patch": "a\"b" });
+        let encoded = serde_json::to_vec(&answer).unwrap().len();
+        assert_eq!(encoded, r#"{"patch":"a\"b"}"#.len());
+        assert!(fits_in(&answer, encoded));
+        assert!(!fits_in(&answer, encoded - 1));
+        assert!(!fits_in(&answer, 0));
+    }
+}

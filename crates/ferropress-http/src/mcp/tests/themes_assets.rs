@@ -1,7 +1,7 @@
 //! Images and fonts over MCP (`docs/design/theme-editing-surface.md`, section 7.2): written
 //! as `content_base64`, read back as `encoding: "base64"` byte for byte, refused when
-//! oversized, disallowed or mislabelled, and exported as files and as a git binary patch
-//! that `git apply` takes onto the theme's own folder.
+//! oversized, disallowed or mislabelled, and exported once, as a git binary patch that `git
+//! apply` takes onto the theme's own folder (the export's `files` names them, with no copy).
 
 use std::process::Command;
 
@@ -83,7 +83,7 @@ async fn an_image_and_a_font_round_trip_as_base64() {
         ttf
     );
 
-    // The diff shows each as sizes; the export carries each, base64, and in its patch.
+    // The diff shows each as sizes; the export carries each once, in its patch.
     let diff = ok(
         state,
         &admin,
@@ -99,8 +99,19 @@ async fn an_image_and_a_font_round_trip_as_base64() {
         .unwrap();
     assert_eq!(logo["binary"]["new_size"], png.len(), "{logo}");
     let export = ok(state, &admin, "export_theme_changes", json!({"theme": t})).await;
+    // Each is in the patch whole, so `files` names it with its size but carries no copy.
     for file in export["files"].as_array().unwrap() {
-        assert_eq!(file["encoding"], "base64", "{file}");
+        let size = if file["path"] == LOGO {
+            png.len()
+        } else {
+            ttf.len()
+        };
+        assert_eq!(file["binary"], true, "{file}");
+        assert_eq!(file["size"], size, "{file}");
+        assert!(
+            file["content"].is_null() && file["encoding"].is_null(),
+            "{file}"
+        );
     }
 
     let scratch = tempfile::tempdir().unwrap();
