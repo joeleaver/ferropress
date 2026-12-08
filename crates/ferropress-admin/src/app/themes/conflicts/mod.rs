@@ -79,6 +79,9 @@ struct Conflict {
     kept: bool,
     /// The server's proposed line merge, for a text file both sides have.
     merged: Option<MergedProposal>,
+    /// The text the draft holds for a conflict it resolved as edited (a merge saved
+    /// earlier, or a hand edit): where editing the merge carries on from.
+    edited: Option<String>,
 }
 
 /// What a person made of a file the deploy takes back to an older version.
@@ -234,9 +237,20 @@ impl ConflictsState {
             for file in api::conflicts(id).await? {
                 let open = open_conflicts.contains(&file.path);
                 let ours_is_draft = file.origin == "draft";
+                let choice = Choice::of(open, file.resolved.as_deref());
+                let kept = ours_is_draft && (open || file.resolved.is_some());
+                let edited = match (choice, kept, &file.merged) {
+                    (Choice::Edited, true, Some(_)) => match side(id, &file.path, At::Draft).await?
+                    {
+                        Side::Text(text) => Some(text),
+                        _ => None,
+                    },
+                    _ => None,
+                };
                 conflicts.push(Conflict {
-                    choice: Choice::of(open, file.resolved.as_deref()),
-                    kept: ours_is_draft && (open || file.resolved.is_some()),
+                    choice,
+                    kept,
+                    edited,
                     ours_is_draft,
                     base: Side::of(file.base),
                     ours: Side::of(file.ours),

@@ -1,6 +1,8 @@
 //! The proposed merge's pure rules (mockup `conflicts-merge.html`): how each line
-//! of the server's line merge is set, and which marker lines an edited merge still
-//! holds.
+//! of the server's line merge is set. Which marker lines an edited merge still holds
+//! is the server's own rule, shared with it
+//! (`ferropress_core::theme_conflict_markers::markers_left`), so a merge this screen
+//! lets through is one the draft write takes.
 //!
 //! The server marks a clash git-style, each marker a line of its own:
 //! `<<<<<<< ours`, our lines, `=======`, their lines, `>>>>>>> theirs`. Between the
@@ -10,14 +12,9 @@
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
-use super::super::three_way::{self, Piece};
+use ferropress_core::theme_conflict_markers::{OURS_MARKER, SEPARATOR, THEIRS_MARKER, bare_lines};
 
-/// The marker opening a clash, then our lines.
-pub(super) const OURS_MARKER: &str = "<<<<<<< ours";
-/// The marker between our lines and theirs.
-pub(super) const SEPARATOR: &str = "=======";
-/// The marker closing a clash, after their lines.
-pub(super) const THEIRS_MARKER: &str = ">>>>>>> theirs";
+use super::super::three_way::{self, Piece};
 
 /// How one line of the merge is set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,17 +38,6 @@ pub(super) struct MergeLine {
     pub(super) num: usize,
     pub(super) text: String,
     pub(super) kind: Kind,
-}
-
-/// A line's text without its ending.
-fn bare(line: &str) -> &str {
-    let line = line.strip_suffix('\n').unwrap_or(line);
-    line.strip_suffix('\r').unwrap_or(line)
-}
-
-/// The lines of `text`, each without its ending.
-fn bare_lines(text: &str) -> Vec<&str> {
-    text.split_inclusive('\n').map(bare).collect()
 }
 
 /// Each line of `merged` set against `ours` (module docs).
@@ -108,24 +94,6 @@ pub(super) fn pieces(merged: &str, ours: &str) -> Vec<Piece<MergeLine>> {
     three_way::fold_by(lines(merged, ours), |l| l.kind == Kind::Plain)
 }
 
-/// The numbers (from 1) of the marker lines `text` still holds. An opening or
-/// closing marker always counts. A bare `=======` line counts only when there are
-/// more of them than either side has of its own (a Markdown heading rule, say), so
-/// a file that holds one legitimately can still be saved once the clashes are gone.
-pub(super) fn markers_left(text: &str, ours: &str, theirs: &str) -> Vec<usize> {
-    let count = |t: &str| bare_lines(t).iter().filter(|l| **l == SEPARATOR).count();
-    let separators_allowed = count(ours).max(count(theirs));
-    let separators_counted = count(text) > separators_allowed;
-    bare_lines(text)
-        .iter()
-        .enumerate()
-        .filter(|(_, l)| {
-            **l == OURS_MARKER || **l == THEIRS_MARKER || (separators_counted && **l == SEPARATOR)
-        })
-        .map(|(i, _)| i + 1)
-        .collect()
-}
-
 /// The offset at which line `num` (from 1) of `text` starts, in UTF-16 units as a
 /// text field's selection counts them, for putting the caret there; the end of the
 /// text past its last line.
@@ -145,6 +113,13 @@ pub(super) fn with_line_endings(text: &str, like: &str) -> String {
     } else {
         text.to_owned()
     }
+}
+
+/// The text "Edit the merge" opens with: the version the draft already holds when the
+/// person wrote one for this file (a merge saved earlier, or an edit), so reopening
+/// carries on from it rather than throwing it away; otherwise the server's proposal.
+pub(super) fn edit_start(proposal: &str, saved_edit: Option<&str>) -> String {
+    saved_edit.unwrap_or(proposal).to_owned()
 }
 
 /// "1 conflict to settle by hand.", "2 conflicts to settle by hand."
