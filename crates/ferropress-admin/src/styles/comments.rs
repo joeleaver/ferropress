@@ -4,7 +4,7 @@
 pub(super) const COMMENTS_CSS: &str = r#"
 /* The nav's pending badge: a small minium slug, only when something waits. */
 .adminnav__badge{display:inline-block;min-width:1.25rem;margin-left:.35rem;padding:0 .3rem;border-radius:2px;
-  background:var(--minium);color:#FCF6F2;font-family:var(--ff-mono);font-size:.7rem;font-weight:500;line-height:1.25rem;text-align:center}
+  background:var(--minium);color:var(--on-accent);font-family:var(--ff-mono);font-size:.7rem;font-weight:500;line-height:1.25rem;text-align:center}
 
 /* Status strip: the four queues, each with its count. */
 .cstatus{display:flex;flex-wrap:wrap;gap:0;margin:0 0 1.1rem;padding:0;list-style:none;border-bottom:1px solid var(--rule)}
@@ -37,9 +37,9 @@ pub(super) const COMMENTS_CSS: &str = r#"
 .crow__act{background:transparent;border:0;padding:.25rem .5rem;font:inherit;font-size:.84rem;font-weight:600;color:var(--steel);border-radius:2px}
 .crow__act:hover{color:var(--ink);background:var(--paper-sink)}
 .crow__act--go{color:var(--green)}
-.crow__act--go:hover{color:var(--green);background:#E3ECE6}
+.crow__act--go:hover{color:var(--green);background:var(--green-wash)}
 .crow__act--danger{color:var(--minium-deep)}
-.crow__act--danger:hover{color:var(--minium-deep);background:#F3E7E2}
+.crow__act--danger:hover{color:var(--minium-deep);background:var(--minium-wash)}
 .crow__act[disabled]{opacity:.45;cursor:default}
 
 .cempty{padding:2rem 1.6rem;text-align:center;color:var(--steel);border:1px dashed var(--rule);border-radius:var(--radius)}

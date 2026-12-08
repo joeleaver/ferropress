@@ -55,7 +55,7 @@ pub(super) const MEDIA_CSS: &str = r#"
 
 /* ── the inspector ────────────────────────────────────────────────── */
 .inspector { position: sticky; top: 1rem; background: var(--paper-raise); border: 1px solid var(--rule);
-  border-radius: var(--radius); box-shadow: 0 1px 0 var(--rule), 0 12px 32px -20px rgba(23,25,28,.4); }
+  border-radius: var(--radius); box-shadow: var(--shadow); }
 .inspector__state { padding: 2rem 1rem; text-align: center; color: var(--steel); }
 .inspector__head { display: flex; align-items: center; justify-content: space-between;
   padding: .7rem .6rem .7rem 1rem; border-bottom: 1px solid var(--rule); }

@@ -103,7 +103,7 @@ pub(super) const MENUS_CSS: &str = r#"
   background: transparent; border: 1px solid transparent; border-radius: 2px;
   color: var(--steel); font-size: 1rem; cursor: pointer;
 }
-.menued .xbtn:hover { color: var(--minium-deep); border-color: #D8C4BC; background: #F3E7E2; }
+.menued .xbtn:hover { color: var(--minium-deep); border-color: var(--minium-line); background: var(--minium-wash); }
 
 /* The row's new-tab switch: the admin lever, small, with a mono caption. */
 .fp-admin .menued .menurow__newtab { gap: .45rem; }

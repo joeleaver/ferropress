@@ -57,7 +57,7 @@ pub(super) const WIDGETS_CSS: &str = r#"
 .wlayout .rbtn:hover:not(.is-off) { background: var(--paper-sink); border-color: var(--steel-2); }
 .wlayout .rbtn.is-off { color: var(--steel-2); border-color: transparent; opacity: .4; cursor: default; }
 .wlayout .xbtn { border: 1px solid transparent; color: var(--steel); font-size: 1rem; }
-.wlayout .xbtn:hover:not(:disabled) { color: var(--minium-deep); border-color: #D8C4BC; background: #F3E7E2; }
+.wlayout .xbtn:hover:not(:disabled) { color: var(--minium-deep); border-color: var(--minium-line); background: var(--minium-wash); }
 
 .wlayout .wedit {
   border-top: 1px solid var(--rule); padding: 1rem 1.1rem 1.1rem;
