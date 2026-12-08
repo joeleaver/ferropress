@@ -137,6 +137,19 @@ impl ConflictResolution {
         tree.get(&self.path).map(|e: &TreeEntry| e.sha256.as_str()) == self.sha256.as_deref()
     }
 
+    /// Whether this choice already answers `conflict`: the draft kept the sides it chose
+    /// between, and they ask the same question at the same path, the same base against the
+    /// same theirs. A newer deploy that leaves a resolved file as the deploy before it had it
+    /// asks nothing new (`super::draft_rebase`, `super::conflict_sides`); one that moves the
+    /// file on asks again. A choice recorded before the sides were kept answers nothing.
+    pub fn answers(&self, conflict: &FileConflict) -> bool {
+        self.path == conflict.path
+            && self.conflict.as_ref().is_some_and(|kept| {
+                same(kept.base.as_ref(), conflict.base.as_ref())
+                    && same(kept.theirs.as_ref(), conflict.theirs.as_ref())
+            })
+    }
+
     /// What a revision published from the draft records of this choice: a side chosen,
     /// without the sides; nothing for an edit.
     pub(super) fn for_revision(&self) -> Option<Self> {

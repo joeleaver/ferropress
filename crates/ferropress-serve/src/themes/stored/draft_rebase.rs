@@ -380,12 +380,17 @@ fn merge_draft(
         .into_iter()
         .map(|c| (c.path.clone(), c))
         .collect();
-    // An upstream conflict the draft already settled on the files' version (a resolution
-    // carried over from an earlier rebase) is not asked again.
-    let unsettled = upstream
-        .conflicts
-        .iter()
-        .filter(|c| !same(tree.get(&c.path), c.theirs.as_ref()));
+    // An upstream conflict the draft already settled is not asked again: on the files'
+    // version (a resolution carried over from an earlier rebase), or by a choice the draft
+    // made between these very sides that its tree still holds (an earlier deploy asked the
+    // same question, and this newer one left the file as that one had it).
+    let unsettled = upstream.conflicts.iter().filter(|c| {
+        !same(tree.get(&c.path), c.theirs.as_ref())
+            && !draft
+                .resolutions
+                .iter()
+                .any(|r| r.answers(c) && r.holds_in(&tree))
+    });
     for c in unsettled {
         conflicts
             .entry(c.path.clone())
