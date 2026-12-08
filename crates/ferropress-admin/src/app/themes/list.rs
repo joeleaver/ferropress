@@ -2,7 +2,8 @@
 //! customized, its base status, its live revision with when and by whom, a draft
 //! marker, and the notes this server's own files call for. A banner leads to the
 //! conflicts screen for each theme a deploy is waiting on. Every theme with a
-//! live revision, and the built-in, can be forked into a new theme.
+//! live revision, and the built-in, can be forked into a new theme, and a theme
+//! can be imported from a zip here ([`super::import`]).
 //!
 //! Design: `docs/design/mockups/theme-editing/themes.html` and `fork.html`. The
 //! rules are in [`super::list_model`].
@@ -14,6 +15,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::Load;
 use super::fork::{ForkFrom, ForkState, fork_dialog};
+use super::import::{ImportState, import_button, import_slip};
 use super::list_model::{self as model, Customized, Note};
 use super::route::ThemeRoute;
 use super::shared::{Ctx, error_box, plate, skeleton_rows};
@@ -35,6 +37,8 @@ pub(super) struct ListState {
     /// A refused action's message, over the list.
     notice: Signal<String>,
     fork: ForkState,
+    /// An import from a zip, and its slip.
+    import: ImportState,
     ctx: Ctx,
 }
 
@@ -49,14 +53,21 @@ impl ListState {
             rebasing: Signal::new(None),
             notice: Signal::new(String::new()),
             fork: ForkState::new(ctx),
+            import: ImportState::new(ctx),
             ctx,
         }
     }
 
-    /// Read the list fresh, then each theme's live revision and changed files.
+    /// Open the list: clear what an earlier visit left on it, and read it fresh.
     pub(super) fn open(self) {
-        self.load.set(Load::Loading);
         self.notice.set(String::new());
+        self.import.reset();
+        self.reload();
+    }
+
+    /// Read the list fresh, then each theme's live revision and changed files.
+    fn reload(self) {
+        self.load.set(Load::Loading);
         self.rebasing.set(None);
         self.fork.close();
         let generation = self.ctx.now();
@@ -152,9 +163,11 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
         load,
         error,
         notice,
+        import,
         ctx,
         ..
     } = state;
+    let on_imported = Callback::new(move || state.reload());
     rsx! {
         div {
             header { class: "masthead",
@@ -183,7 +196,9 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                             "Edit a theme\u{2019}s files here or over MCP. Every publish is a numbered revision you can go back to."
                         }
                     }
+                    {import_button(__scope, import, on_imported)}
                 }
+                {import_slip(__scope, import)}
                 if !notice.get().is_empty() {
                     div { class: "errorbox", role: "alert",
                         strong { "That didn\u{2019}t work." }
@@ -276,7 +291,7 @@ fn theme_row(state: ListState, theme: ThemeSummary) -> NodeHandle {
         .collect();
     let unusable = model::files_unusable(&theme);
     let built_in = theme.kind == "built_in";
-    let exportable = model::is_file_theme(&theme) && theme.customized;
+    let exportable = model::exportable(&theme);
     let live = theme.live_revision;
     let customized_theme = theme.clone();
     let line = Memo::new(move || {

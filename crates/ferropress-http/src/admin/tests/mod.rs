@@ -27,6 +27,8 @@ use crate::admin::AdminConfig;
 use crate::{AppState, router};
 
 /// Bug #5: slug-from-title derivation and field-attributed errors.
+mod seed_terms;
+pub(crate) use seed_terms::{seed_taxonomy, seed_term};
 mod slug_and_fields;
 
 /// Media: upload, serving, and the library (list, detail + usage, alt edit, delete).
@@ -147,6 +149,8 @@ mod themes_api_export;
 mod themes_api_fork;
 /// A reverted deploy ("older" files) and the default target of a rebase with none given.
 pub(crate) mod themes_api_redeploy;
+/// Themes as zip archives: import one as a store-owned theme, export one, the refusals.
+pub(crate) mod themes_api_zip;
 /// The theme preview: its page, tokens, frame sandbox and refusals.
 mod themes_preview;
 
@@ -577,80 +581,6 @@ pub(crate) async fn send(
         .unwrap();
     let status = resp.status();
     (status, to_json(resp).await)
-}
-
-// ---------------------------------------------------------------------------
-// Shared: taxonomies + terms
-// ---------------------------------------------------------------------------
-
-/// Seed a taxonomy row (the migrate tool's shape). Returns the new id.
-pub(crate) async fn seed_taxonomy(
-    store: &Arc<dyn RhypeStore>,
-    key: &str,
-    hierarchical: bool,
-    multiple: bool,
-) -> ObjectId {
-    let mut f: FieldMap = HashMap::new();
-    f.insert("key".to_owned(), Value::String(key.to_owned()));
-    f.insert("label".to_owned(), Value::String(key.to_owned()));
-    f.insert("hierarchical".to_owned(), Value::Bool(hierarchical));
-    f.insert("multiple".to_owned(), Value::Bool(multiple));
-    f.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
-    store
-        .create(&TypeName::from("Taxonomy"), f)
-        .await
-        .expect("seed taxonomy")
-}
-
-/// Seed a Term row DIRECTLY (bypassing the admin handlers' own validation) linked
-/// to `taxonomy_id` and, optionally, a parent term — for tests that need term
-/// fixtures without exercising `create`'s own guards. `meta` starts empty (rev 0
-/// — a genuinely never-touched term, matching what a migrate-tool-seeded row
-/// looks like before its first admin edit).
-pub(crate) async fn seed_term(
-    store: &Arc<dyn RhypeStore>,
-    taxonomy_id: ObjectId,
-    slug: &str,
-    name: &str,
-    parent: Option<ObjectId>,
-) -> ObjectId {
-    let mut f: FieldMap = HashMap::new();
-    f.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    f.insert("name".to_owned(), Value::String(name.to_owned()));
-    f.insert("description".to_owned(), Value::String(String::new()));
-    f.insert("plaintext".to_owned(), Value::String(name.to_owned()));
-    f.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
-    let id = store
-        .create(&TypeName::from("Term"), f)
-        .await
-        .expect("seed term");
-    store
-        .link(
-            &Edge {
-                type_name: TypeName::from("Term"),
-                id,
-                field: "taxonomy".to_owned(),
-            },
-            taxonomy_id,
-            HashMap::new(),
-        )
-        .await
-        .expect("link term taxonomy");
-    if let Some(p) = parent {
-        store
-            .link(
-                &Edge {
-                    type_name: TypeName::from("Term"),
-                    id,
-                    field: "parent".to_owned(),
-                },
-                p,
-                HashMap::new(),
-            )
-            .await
-            .expect("link term parent");
-    }
-    id
 }
 
 /// Log a seeded user in and return the ready-to-send `Cookie` header value.

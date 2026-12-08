@@ -173,6 +173,10 @@ fn every_route() -> Vec<(&'static str, String, Option<Json>)> {
             Some(json!({"new_id": "minimal-copy", "name": "Copy"})),
         ),
         ("GET", format!("{t}/lineage"), None),
+        ("GET", format!("{t}/export?format=zip&scope=theme"), None),
+        // The import's body is an archive, not JSON: refused before it is read, and
+        // `themes_api_zip` sends an Editor a real one.
+        ("POST", "/admin/api/themes/import".to_owned(), None),
     ]
 }
 

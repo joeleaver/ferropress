@@ -6,12 +6,14 @@
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Path, Query, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use super::service;
+use super::wire::ImportedDto;
 use super::wire::{
     ConflictFilesDto, DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList, ForkTheme,
     ForkedDto, LineageDto, PublishDraft, PublishedRev, RebaseDraft, RebaseDto, ResetFiles,
@@ -20,6 +22,9 @@ use super::wire::{
 };
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
+use ferropress_serve::themes::assets::MAX_THEME_ASSET_BYTES;
+use ferropress_serve::themes::gate::MAX_TEXT_FILE_BYTES;
+use ferropress_serve::themes::stored::{At, ZipScope};
 
 /// The most a draft write's body may be. The stored service's own limits (a text file at most
 /// 1 MiB, an image or a font at most 16 MiB, 200 files a write) refuse a file past them with a
@@ -286,19 +291,21 @@ pub async fn lineage(
     Ok(Json(service::lineage(&state, &who, &id).await?))
 }
 
-/// `?format=&from=` of an export.
+/// `?format=&scope=&from=` of an export.
 #[derive(Debug, Deserialize)]
 pub struct ExportQuery {
     pub format: Option<String>,
+    pub scope: Option<String>,
     pub from: Option<String>,
 }
 
-/// `GET /admin/api/themes/{id}/export?format=patch&from=`: the changes of `from` (default
-/// `live`) against its base, downloaded as a git-style patch (section 8.1). `format`
-/// defaults to `patch`, the one format offered; the changed files themselves come with
-/// MCP's `export_theme_changes` (and the CLI's `--into`). The patch is served as an
-/// attachment of type `text/x-diff`, never rendered, so theme code in it never runs under
-/// `/admin`.
+/// `GET /admin/api/themes/{id}/export?format=&scope=&from=`: the changes of `from` (default
+/// `live`) against its base, downloaded (section 8.1). `format` is `patch` (the default), a
+/// git-style patch served as `text/x-diff`; or `zip`, the files form, an archive of `scope`
+/// `changes` (the default: the changed files, deletions listed in the archive's comment)
+/// or `theme` (every file, a whole theme folder another site can import), served as
+/// `application/zip`. `scope` is refused with the patch, which is always the changes.
+/// Either is an attachment, never rendered, so theme code in it never runs under `/admin`.
 pub async fn export(
     State(state): State<AppState>,
     who: AuthedUser,
@@ -306,27 +313,53 @@ pub async fn export(
     query: Result<Query<ExportQuery>, QueryRejection>,
 ) -> Result<Response, AdminError> {
     let q = parse_query(query)?;
-    match q.format.as_deref().map(str::trim) {
-        None | Some("patch") => {}
+    let (body, content_type, filename) = match q.format.as_deref().map(str::trim) {
+        None | Some("patch") => {
+            if q.scope.is_some() {
+                return Err(AdminError::BadRequest(
+                    "a patch is always the changes against the base; scope is for format=zip"
+                        .to_owned(),
+                )
+                .on_field("scope"));
+            }
+            let export = service::export(&state, &who, &id, q.from.as_deref()).await?;
+            let name = export_filename(&export.theme, export.from, export.revision, "", "patch");
+            (
+                export.patch.into_bytes(),
+                "text/x-diff; charset=utf-8",
+                name,
+            )
+        }
+        Some("zip") => {
+            let export =
+                service::export_zip(&state, &who, &id, q.from.as_deref(), q.scope.as_deref())
+                    .await?;
+            let from = match export.from {
+                At::Live => "live",
+                At::Draft => "draft",
+                At::Revision(_) => "revision",
+            };
+            let suffix = match export.scope {
+                ZipScope::Changes => "-changes",
+                ZipScope::Theme => "",
+            };
+            let name = export_filename(&export.theme_id, from, export.revision, suffix, "zip");
+            (export.bytes, "application/zip", name)
+        }
         Some(other) => {
             return Err(AdminError::BadRequest(format!(
-                "format {other:?} is not offered: use patch"
+                "format {other:?} is not offered: use patch or zip"
             ))
             .on_field("format"));
         }
-    }
-    let export = service::export(&state, &who, &id, q.from.as_deref()).await?;
-    let filename = patch_filename(&export.theme, export.from, export.revision);
+    };
     Ok((
         [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/x-diff; charset=utf-8"),
-            ),
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
             (
                 header::CONTENT_DISPOSITION,
                 HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
-                    .expect("a patch file name is plain ASCII (patch_filename)"),
+                    .expect("an export file name is plain ASCII (export_filename)"),
             ),
             (
                 header::X_CONTENT_TYPE_OPTIONS,
@@ -334,15 +367,21 @@ pub async fn export(
             ),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
-        export.patch,
+        body,
     )
         .into_response())
 }
 
-/// The download's file name: `<theme>-live-r<n>.patch`, `<theme>-draft.patch` or
-/// `<theme>-r<n>.patch`, with any character outside `[A-Za-z0-9._-]` of the theme id
-/// replaced by `_`, so the name is always a valid, plain header value.
-fn patch_filename(theme: &str, from: &str, revision: Option<u64>) -> String {
+/// The download's file name: `<theme>-live-r<n>`, `<theme>-draft` or `<theme>-r<n>`, then
+/// `suffix` and `.<extension>`, with any character outside `[A-Za-z0-9._-]` of the theme
+/// id replaced by `_`, so the name is always a valid, plain header value.
+fn export_filename(
+    theme: &str,
+    from: &str,
+    revision: Option<u64>,
+    suffix: &str,
+    extension: &str,
+) -> String {
     let theme: String = theme
         .chars()
         .map(|c| {
@@ -358,7 +397,53 @@ fn patch_filename(theme: &str, from: &str, revision: Option<u64>) -> String {
         ("revision", Some(n)) => format!("r{n}"),
         (other, _) => other.to_owned(),
     };
-    format!("{theme}-{state}.patch")
+    format!("{theme}-{state}{suffix}.{extension}")
+}
+
+/// The most an import's body may be: an archive holding the largest theme the limits admit
+/// (64 MiB of assets, stored as they are, and six text files of at most 1 MiB), with room
+/// for the archive's own headers. A larger archive cannot hold an admissible theme.
+pub const MAX_IMPORT_ARCHIVE_BYTES: usize =
+    MAX_THEME_ASSET_BYTES as usize + 6 * MAX_TEXT_FILE_BYTES + (2 << 20);
+
+/// `?message=` of an import.
+#[derive(Debug, Deserialize)]
+pub struct ImportQuery {
+    pub message: Option<String>,
+}
+
+/// A caller who may manage themes, checked from the request's head. A route taking a
+/// large body extracts this before the body, so a caller who may not (an Editor) is refused
+/// before the server reads up to [`MAX_IMPORT_ARCHIVE_BYTES`] of it.
+pub struct ThemeManager(AuthedUser);
+
+impl FromRequestParts<AppState> for ThemeManager {
+    type Rejection = AdminError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let who = AuthedUser::from_request_parts(parts, state).await?;
+        who.theme_editor()?;
+        Ok(Self(who))
+    }
+}
+
+/// `POST /admin/api/themes/import?message=`: the body is a zip archive of a theme folder,
+/// imported as a new store-owned theme (see [`service::import`]). Extractor order matters:
+/// [`ThemeManager`] refuses a caller before the body-consuming `Bytes`.
+pub async fn import(
+    State(state): State<AppState>,
+    ThemeManager(who): ThemeManager,
+    query: Result<Query<ImportQuery>, QueryRejection>,
+    body: Bytes,
+) -> Result<Json<ImportedDto>, AdminError> {
+    let q = parse_query(query)?;
+    let message = q.message.unwrap_or_default();
+    Ok(Json(
+        service::import(&state, &who, Vec::from(body), &message).await?,
+    ))
 }
 
 /// The query string as `T` (every field text), or 400.

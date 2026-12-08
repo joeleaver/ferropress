@@ -7,7 +7,8 @@
 <!--
   Screen 6, export (theme-editing-surface.md 6.1, 8, 8.1). Gets live edits back into git:
   edit live → export → commit → deploy → the rebase sees L = N → the customization dissolves.
-  The admin downloads the patch now; the changed files as a zip are P3. The CLI and MCP
+  The admin downloads the patch, or (P3) a zip: the changed files (deletions listed in the
+  archive's comment), or the whole theme, a folder another site can import. The CLI and MCP
   equivalents are shown beside it. Exports the live revision, never the draft.
 -->
 <link rel="stylesheet" href="theme-editing.css">
@@ -49,13 +50,20 @@
         <h2 class="panel__title">A patch</h2>
         <p class="small">A git-style diff of the 5 changed files, with paths inside the theme folder. Apply it from your repo's root.</p>
         <a class="btn btn--primary" href="#" download>Download big-and-bold-r36.patch</a>
-        <p class="small muted" style="margin:.5rem 0 0">4.1 KB · text files only. Binary files are listed in it, not included: use the files export for those.</p>
+        <p class="small muted" style="margin:.5rem 0 0">4.1 KB</p>
       </section>
       <section class="panel">
-        <h2 class="panel__title">The changed files <span class="phase">P3</span></h2>
-        <p class="small">A zip with the changed files as they are live, and a list of the deleted ones.</p>
-        <button class="btn btn--ghost" type="button" disabled>Download a zip</button>
-        <p class="small muted" style="margin:.5rem 0 0">Until then, the CLI writes them straight into your theme folder (below).</p>
+        <h2 class="panel__title">A zip</h2>
+        <div class="zipchoice">
+          <div class="zipchoice__row">
+            <a class="btn btn--ghost" href="#" download>Download big-and-bold-r36-changes.zip</a>
+            <p class="small">The 4 changed files as they are live, in a <code>big-and-bold/</code> folder. The deleted one is listed in the archive's comment.</p>
+          </div>
+          <div class="zipchoice__row">
+            <a class="btn btn--ghost" href="#" download>Download big-and-bold-r36.zip</a>
+            <p class="small">The whole theme as it is live, every file. Another Ferropress site imports it from its theme list.</p>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -89,8 +97,9 @@ diff --git a/assets/css/site.css b/assets/css/site.css
       <div class="cmd">git apply --directory=themes/big-and-bold big-and-bold-r36.patch</div>
       <p class="small">Or let the CLI write the files and remove deleted ones. It refuses if the folder isn't the export's base, so it never writes old versions over newer files:</p>
       <div class="cmd">ferropress-server theme export --theme big-and-bold --into ./themes/big-and-bold</div>
-      <p class="small">An agent over MCP gets the same files and patch:</p>
+      <p class="small">An agent over MCP gets the same files and patch, or either zip:</p>
       <div class="cmd">export_theme_changes { "theme": "big-and-bold" }</div>
+      <div class="cmd">export_theme_changes { "theme": "big-and-bold", "format": "zip", "scope": "theme" }</div>
     </section>
   </div>
 
@@ -98,6 +107,7 @@ diff --git a/assets/css/site.css b/assets/css/site.css
     <h3>Nothing to export</h3>
     <p>Big and Bold's live revision is exactly its files, so git already has everything. Exporting is never required: a theme can stay customized, it just risks conflicts when a deploy changes the same files.</p>
     <a class="btn btn--ghost" href="history.html">See the history</a>
+    <p class="small" style="margin-top:.75rem">To take the theme to another site, <a href="#" download>download all of it as big-and-bold-r36.zip</a>.</p>
   </div>
 </main>
 <script src="mockup.js"></script>

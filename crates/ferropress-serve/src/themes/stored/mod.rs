@@ -41,6 +41,9 @@
 //!   theme whose r1 records where it came from ([`fork`]); and
 //!   [`StoredThemes::lineage`] / [`StoredThemes::descendants`]: the themes it came from
 //!   and the themes forked from it, deleted ones included ([`lineage`]).
+//! - [`StoredThemes::import`]: a zip archive of a theme folder as a new store-owned theme,
+//!   validated, whose revision 1 has source `import` ([`import`]); and
+//!   [`StoredThemes::export_zip`]: the export's files form as a zip ([`export_zip`]).
 //! - [`StoredThemes::export`]: a tree's changes against its file base, as a git-style
 //!   patch and as files, which [`ThemeExport::write_into`] writes into a theme folder whose
 //!   tree hash ([`folder_hash`]) is the export's base ([`export`], [`export_folder`]).
@@ -72,8 +75,10 @@ mod draft_rebase;
 mod error;
 mod export;
 mod export_folder;
+mod export_zip;
 mod fork;
 mod fork_manifest;
+mod import;
 mod limits;
 mod line_merge;
 mod lineage;
@@ -109,7 +114,9 @@ pub use self::draft_rebase::{DraftRebased, RebaseTarget};
 pub use self::error::{Result, StoredThemeError};
 pub use self::export::{ExportedFile, ThemeExport};
 pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
+pub use self::export_zip::{ZipExport, ZipScope};
 pub use self::fork::{ForkRequest, ForkSource, Forked, MAX_THEME_NAME_CHARS};
+pub use self::import::Imported;
 pub use self::limits::MAX_FILES_PER_WRITE;
 pub use self::line_merge::{LineMerge, OURS_LABEL, THEIRS_LABEL, merge_lines};
 pub use self::lineage::{Ancestor, Descendant, ForkedFrom, Lineage};

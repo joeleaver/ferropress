@@ -7,6 +7,7 @@
 //! The tools split into reading and drafting (here), gating, history and export
 //! ([`history`]), and forks and lineage ([`lineage`]).
 
+mod archive;
 mod args;
 mod history;
 mod lineage;

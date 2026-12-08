@@ -33,6 +33,8 @@ mod themes_assets;
 mod themes_lineage;
 mod themes_redeploy;
 mod themes_refusals;
+/// Themes as zip archives over MCP: import_theme, and the zip form of the export.
+mod themes_zip;
 mod transport;
 mod updates;
 mod users;

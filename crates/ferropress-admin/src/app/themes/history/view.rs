@@ -19,13 +19,14 @@ use crate::api;
 use crate::api::themes::{At, Rev, preview_page_path};
 
 /// The source filters: label and wire value.
-const SOURCES: [(&str, Option<&str>); 6] = [
+const SOURCES: [(&str, Option<&str>); 7] = [
     ("All", None),
     ("Admin", Some("admin")),
     ("MCP", Some("mcp")),
     ("Deploy", Some("deploy")),
     ("Revert", Some("revert")),
     ("Fork", Some("fork")),
+    ("Import", Some("import")),
 ];
 
 /// A timeline row's classes: reverts stand out, and picked rows show it.

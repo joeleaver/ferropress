@@ -217,10 +217,74 @@ pub fn export_path(theme: &str, from: At) -> String {
     )
 }
 
-/// The file name the export route gives its download (its `patch_filename`), for the
-/// button's label. Characters other than ASCII letters, digits, `.`, `_` and `-` become
-/// `_`, as the route writes them.
+/// What a zip export holds (surface section 8.1, P3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZipScope {
+    /// The files changed against the base; the deleted ones are listed in the archive's
+    /// comment.
+    Changes,
+    /// Every file: a whole theme folder another site can import.
+    Theme,
+}
+
+impl ZipScope {
+    /// The query value.
+    pub fn query(self) -> &'static str {
+        match self {
+            ZipScope::Changes => "changes",
+            ZipScope::Theme => "theme",
+        }
+    }
+}
+
+/// `GET …/export?format=zip&scope=&from=`: like [`export_path`], a link the browser
+/// downloads.
+pub fn export_zip_path(theme: &str, from: At, scope: ZipScope) -> String {
+    format!(
+        "{}/export?format=zip&scope={}&from={}",
+        theme_base(theme),
+        scope.query(),
+        from.query()
+    )
+}
+
+/// The largest archive the import route takes: the server's `MAX_IMPORT_ARCHIVE_BYTES`
+/// (64 MiB of assets, six text files of at most 1 MiB, and 2 MiB for the archive's own
+/// headers), so the admin refuses a larger file before uploading it.
+pub const MAX_IMPORT_ARCHIVE_BYTES: u64 = (64 + 6 + 2) << 20;
+
+/// `POST /admin/api/themes/import?message=`: the body is the zip archive.
+pub fn import_path(message: &str) -> String {
+    if message.is_empty() {
+        "/admin/api/themes/import".to_owned()
+    } else {
+        format!(
+            "/admin/api/themes/import?message={}",
+            encode_component(message)
+        )
+    }
+}
+
+/// The file name the export route gives its patch download (its `export_filename`),
+/// for the button's label. Characters other than ASCII letters, digits, `.`, `_` and
+/// `-` become `_`, as the route writes them.
 pub fn export_filename(theme: &str, from: At, live: Option<u64>) -> String {
+    format!("{}.patch", export_stem(theme, from, live))
+}
+
+/// The file name the export route gives a zip download: the patch's name with
+/// `-changes` for [`ZipScope::Changes`], and `.zip`.
+pub fn export_zip_filename(theme: &str, from: At, live: Option<u64>, scope: ZipScope) -> String {
+    let suffix = match scope {
+        ZipScope::Changes => "-changes",
+        ZipScope::Theme => "",
+    };
+    format!("{}{suffix}.zip", export_stem(theme, from, live))
+}
+
+/// An export download's name before its suffix and extension: `<theme>-live-r<n>`,
+/// `<theme>-draft` or `<theme>-r<n>`.
+fn export_stem(theme: &str, from: At, live: Option<u64>) -> String {
     let theme: String = theme
         .chars()
         .map(|c| {
@@ -232,11 +296,11 @@ pub fn export_filename(theme: &str, from: At, live: Option<u64>) -> String {
         })
         .collect();
     match from {
-        At::Draft => format!("{theme}-draft.patch"),
-        At::Revision(n) => format!("{theme}-r{n}.patch"),
+        At::Draft => format!("{theme}-draft"),
+        At::Revision(n) => format!("{theme}-r{n}"),
         At::Live | At::Base => match live {
-            Some(n) => format!("{theme}-live-r{n}.patch"),
-            None => format!("{theme}-live.patch"),
+            Some(n) => format!("{theme}-live-r{n}"),
+            None => format!("{theme}-live"),
         },
     }
 }

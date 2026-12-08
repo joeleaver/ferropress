@@ -69,6 +69,7 @@ similar = { workspace = true }
 # zlib-deflated literal hunks (`themes::stored::binary_patch`).
 sha1 = { workspace = true }
 flate2 = { workspace = true }
+zip = { workspace = true }
 # The stored-theme service's `ValidationGate` seam is an async trait object.
 async-trait = { workspace = true }
 

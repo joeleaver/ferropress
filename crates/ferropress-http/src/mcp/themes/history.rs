@@ -6,11 +6,14 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 
+use crate::admin::AdminError;
 use crate::admin::themes::{service, wire};
 
 use super::super::FerropressMcp;
-use super::super::reply::{caller, reply};
-use super::args::{Diff, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom};
+use super::super::reply::{caller, refused, reply};
+use super::args::{
+    Diff, Export, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom,
+};
 
 #[tool_router(router = theme_history_router, vis = "pub(in crate::mcp)")]
 impl FerropressMcp {
@@ -141,15 +144,42 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image or a font is in it as a git binary patch) and `files` ({path, status, encoding \"utf8\" for text or \"base64\" for an image or a font, content}; a deleted file has no content). Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image or a font is in it as a git binary patch) and `files` ({path, status, encoding \"utf8\" for text or \"base64\" for an image or a font, content}; a deleted file has no content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(ThemeFrom { theme, from }): Parameters<ThemeFrom>,
+        Parameters(Export {
+            theme,
+            from,
+            format,
+            scope,
+        }): Parameters<Export>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        reply(service::export(&self.state, &who, &theme, from.as_deref()).await)
+        match format.as_deref().map(str::trim) {
+            None | Some("patch") => match scope {
+                Some(_) => Ok(refused(
+                    AdminError::BadRequest(
+                        "a patch is always the changes against the base; scope is for format \"zip\""
+                            .to_owned(),
+                    )
+                    .on_field("scope"),
+                )),
+                None => reply(service::export(&self.state, &who, &theme, from.as_deref()).await),
+            },
+            Some("zip") => reply(
+                service::export_zip(&self.state, &who, &theme, from.as_deref(), scope.as_deref())
+                    .await
+                    .map(service::zip_dto),
+            ),
+            Some(other) => Ok(refused(
+                AdminError::BadRequest(format!(
+                    "format {other:?} is not offered: use patch or zip"
+                ))
+                .on_field("format"),
+            )),
+        }
     }
 }
