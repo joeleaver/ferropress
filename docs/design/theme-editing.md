@@ -318,6 +318,18 @@ before rebasing, the next instance on N does it:
    merged onto the merged tree with the same file-level rule, and any new conflicts join the list.
    They resolve each file (keep ours, take theirs, or edit), check the files marked "older
    version", and publish; the draft then sits on N, so the publish clears the pending rebase.
+   For a text file both sides have, the conflict comes with a proposed resolution: a line-level
+   three-way merge of ours and theirs from the stored base bytes, clean or with git-style
+   conflict markers where both changed the same lines, to accept or edit (an image or a font
+   never merges). A resolved conflict keeps its three sides on the draft until the draft
+   publishes (or is discarded), so a person can change their mind: going back to "keep ours"
+   restores the draft's own version exactly, not live's. The revision records only the choice
+   (keep ours or take theirs; an edit is no choice, the tree holds it), never the sides.
+   A conflict an `edits_only` revert raised (section 11.4) is held the same way: bringing in a
+   later deploy re-asks it against the deploy's version of the file if the deploy changed it,
+   and otherwise leaves it standing. The revert's version is kept without asking only once
+   the newest files equal it or are back to the conflict's base, where the revert's edit
+   applies cleanly.
 5. **Files that are not the newest base** (an old image restarting during a rolling deploy, a
    deploy of exactly an earlier tree, or the newer image after an exact revert, section 11.4): that instance does nothing automatically, or two image versions
    could flip the site back and forth. The admin, answering from such an instance, shows "the
@@ -369,7 +381,7 @@ and the customization dissolves. Section 8.1 has the formats and the safety chec
 "Duplicate" copies a revision of a theme (its live revision unless another is named), or the
 built-in's sources with a `theme.toml` generated for them, into a new store-owned theme with a
 new id and name. The fork's `theme.toml` gets the new id. Its theme options start empty, since
-they are stored per theme id. A fork never rebases. Its lineage starts with revision 1, of source
+they are stored per theme id (an id that still holds options from a theme that is gone is refused). A fork never rebases. Its lineage starts with revision 1, of source
 `fork`, which records the theme and revision it came from, so "big-and-bold r36, forked from
 letterpress r12" can always be shown and followed (section 11.6).
 
@@ -496,12 +508,15 @@ Neither limit bounds memory; section 5.1 says why that is accepted.
 
 As built (P2): the token has the session token's format, signed under a key derived from the
 server's key for this purpose alone, so a preview token is never a session and a session token
-never a preview (`ferropress-auth::preview_token`). It carries the user, their session
-generation, the theme and the target; every frame request checks that the user still exists,
-has not logged out since, and still holds `ManageThemes`, so logging out or a demotion ends the
-preview at once. The loaded tree is cached per tree hash (a draft save is a new hash), the
-token's asset prefix and the site's option values, a few at a time
-(`ferropress-http::theme_preview`). The frame also carries `frame-ancestors 'self'`,
+never a preview (`ferropress-auth::preview_token`). It carries the user, the theme, the target
+and the credential that minted it: the user's session generation for the admin's preview page,
+or the API token's id for MCP's `preview_theme`. Every frame request checks that the user still
+exists and still holds `ManageThemes`, and that the credential still stands, so a demotion,
+logging out (an admin preview) or revoking the API token (an MCP preview) ends the preview at
+once. The loaded tree is cached per tree hash (a draft save is a new hash) and the site's option
+values, a few at a time (`ferropress-http::theme_preview`). Its asset URLs are loaded under a
+placeholder that each response replaces with its own token's prefix, so a reload or another MCP
+call with a new token reuses the loaded tree. The frame also carries `frame-ancestors 'self'`,
 `nosniff` and `X-Robots-Tag: noindex, nofollow`, and the preview page frames it with a
 `sandbox` attribute matching the CSP, so either alone confines it. The page itself is served
 HTML, not the SPA, so it can set that attribute and its own `frame-ancestors 'none'`; the
@@ -534,11 +549,12 @@ store error). For a theme with stored revisions:
 
 | Limit | Value | Reason |
 | --- | --- | --- |
-| Paths | the template names, `theme.toml`, and `assets/<path>` with the existing `valid_asset_path` rules | Only what the loader reads can be stored |
+| Paths | the template names, `theme.toml`, and `assets/<path>` with the existing `valid_asset_path` rules; at most 512 bytes each | Only what the loader reads can be stored; a filesystem holds no longer name, and the bound gives an archive of any admissible theme a known largest size |
+| Import archive | at most 102 326 278 bytes: the theme's largest file bytes, and the zip records of the most entries an archive may list (8 256), each with the longest name packing a theme makes (779 bytes, Finder's `__MACOSX` twin of a 512-byte path in a 255-byte folder) | Every admissible theme fits, stored or deflated by a writer that stores what it cannot shrink (zlib and the common zip tools do); a larger upload cannot hold one |
 | Text files | UTF-8; templates and `theme.toml` at most 1 MiB each | Generous for templates; refuses accidents |
 | Asset size | 16 MiB a file, 64 MiB and 4096 files a theme | The existing loader limits, unchanged |
 | Asset types (stored files) | `css js mjs map json txt svg png jpg jpeg gif webp avif ico woff woff2 ttf otf` | An `.html` or `.xml` asset would be a page on the site's own origin; no theme needs one (Q6) |
-| Binary contents (stored files) | an image or a font starts with its format's signature (PNG, JPEG, GIF, WebP, AVIF's `ftyp` brand, ICO, WOFF, WOFF2, sfnt for `ttf`/`otf`); checked on write | A file named `.png` that is something else would be served as an image and silently not work |
+| Binary contents (stored files) | an image or a font starts with its format's signature (PNG, JPEG, GIF, WebP, AVIF's `ftyp` brand, ICO, WOFF, WOFF2, sfnt for `ttf`/`otf`, refusing a `ttcf` font collection with its own message, as browsers load one font per file); checked on write | A file named `.png` that is something else would be served as an image and silently not work |
 | One write call | at most 200 files, and the transport's own request cap (admin: the media upload limit; MCP: its request limit) | Bounded work per request |
 | Drafts | one per theme | Section 4.1 |
 

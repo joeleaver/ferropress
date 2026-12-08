@@ -16,6 +16,19 @@ use serde_json::{Value as Json, json};
 
 use super::tree::{Tree, TreeEntry};
 
+/// What raised a conflict, which decides how it stands against a later rebase of the draft
+/// holding it (`super::draft_rebase`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ConflictSource {
+    /// A rebase: ours against an upstream tree (a deploy's files, or the live revision).
+    #[default]
+    Rebase,
+    /// An `edits_only` revert (section 11.4): the reverted revision's edit (ours) against
+    /// the newest files (theirs). The tree the draft sits on, the live revision it started
+    /// from, plays no part in it.
+    Revert,
+}
+
 /// One path both sides changed differently: its version on the base, on our side and on
 /// theirs (`None` where the path is absent).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,22 +37,28 @@ pub struct FileConflict {
     pub base: Option<TreeEntry>,
     pub ours: Option<TreeEntry>,
     pub theirs: Option<TreeEntry>,
+    pub source: ConflictSource,
 }
 
 impl FileConflict {
     /// The record's JSON (a draft's `conflicts` entry): the path and each side's SHA-256,
-    /// `null` where absent.
+    /// `null` where absent, and `"source": "revert"` for a revert's conflict (absent for a
+    /// rebase's, as records written before the field have it).
     pub fn to_json(&self) -> Json {
         let side = |e: &Option<TreeEntry>| match e {
             Some(e) => json!({ "sha256": e.sha256, "size": e.size }),
             None => Json::Null,
         };
-        json!({
+        let mut record = json!({
             "path": self.path,
             "base": side(&self.base),
             "ours": side(&self.ours),
             "theirs": side(&self.theirs),
-        })
+        });
+        if self.source == ConflictSource::Revert {
+            record["source"] = json!("revert");
+        }
+        record
     }
 
     /// Read a draft's `conflicts` entry back.
@@ -53,11 +72,17 @@ impl FileConflict {
                 })),
             }
         };
+        let source = match value.get("source") {
+            None => ConflictSource::Rebase,
+            Some(Json::String(s)) if s == "revert" => ConflictSource::Revert,
+            Some(_) => return None,
+        };
         Some(Self {
             path: value.get("path")?.as_str()?.to_owned(),
             base: side("base")?,
             ours: side("ours")?,
             theirs: side("theirs")?,
+            source,
         })
     }
 }
@@ -145,6 +170,7 @@ pub fn three_way(base: &Tree, ours: &Tree, theirs: &Tree) -> Merge {
                 base: b.cloned(),
                 ours: o.cloned(),
                 theirs: t.cloned(),
+                source: ConflictSource::Rebase,
             });
             o
         };
@@ -240,6 +266,11 @@ mod tests {
         assert_eq!(m.conflicts[2].theirs, None);
         let back = FileConflict::from_json(&m.conflicts[1].to_json()).unwrap();
         assert_eq!(back, m.conflicts[1]);
+        let revert = FileConflict {
+            source: ConflictSource::Revert,
+            ..m.conflicts[0].clone()
+        };
+        assert_eq!(FileConflict::from_json(&revert.to_json()).unwrap(), revert);
     }
 
     #[test]

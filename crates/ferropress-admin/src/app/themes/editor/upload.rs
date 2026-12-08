@@ -7,6 +7,7 @@
 //! Design: `docs/design/mockups/theme-editing/assets.html`.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rinch::prelude::*;
@@ -14,17 +15,18 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::super::copy_text;
 use super::super::super::media_upload::{file_bytes, open_file_picker};
-use super::asset::{self, ACCEPT, Asset, Kind};
+use super::asset::{self, ACCEPT, Asset, Kind, Replaced};
 use super::dialogs::dialog_error;
 use super::{Dialog, EditorState};
-use crate::api::themes::{FileContent, FileWrite};
+use crate::api::themes::{self as api, At, FileContent, FileWrite};
 
-/// A file picked for upload, read and encoded.
+/// A file picked for upload, read and encoded (shared, so reading the signal does not
+/// copy the bytes).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Picked {
     name: String,
     size: u64,
-    encoded: String,
+    encoded: Rc<String>,
 }
 
 thread_local! {
@@ -67,15 +69,24 @@ impl EditorState {
     /// Show `file`, which isn't text, over the code area.
     pub(super) fn show_asset(self, path: String, file: FileContent) {
         match asset::decode(&file.content) {
-            Ok(bytes) => {
-                let mut shown = Asset::new(path, &bytes, file.content);
-                if shown.kind == Kind::Font {
-                    shown.family = load_font(&bytes);
-                }
-                self.asset.set(Some(shown));
-            }
+            Ok(bytes) => self.show_bytes(path, &bytes, Rc::new(file.content)),
             Err(message) => self.open_error.set(Some((path, message))),
         }
+    }
+
+    /// Show the image or font at `path` whose bytes are `bytes` (`encoded` in base64).
+    fn show_bytes(self, path: String, bytes: &[u8], encoded: Rc<String>) {
+        let mut shown = Asset::new(path, bytes, encoded);
+        if shown.kind == Kind::Font {
+            shown.family = load_font(bytes);
+        }
+        self.asset.set(Some(shown));
+    }
+
+    /// Whether the asset shown is the one at `path`.
+    fn showing(self, path: &str) -> bool {
+        self.asset
+            .with(|a| a.as_ref().is_some_and(|a| a.path == path))
     }
 
     /// Open the Upload dialog, starting in the picked file's folder.
@@ -127,7 +138,7 @@ impl EditorState {
             Ok(path) => {
                 let open = path.clone();
                 self.write_now(
-                    vec![FileWrite::base64(path, picked.encoded)],
+                    vec![FileWrite::base64_shared(path, picked.encoded)],
                     move |state| {
                         state.dialog.set(Dialog::None);
                         state.picked.set(None);
@@ -141,7 +152,7 @@ impl EditorState {
     /// Replace the shown asset's bytes with a picked file of the same type.
     fn replace_asset(self, path: String) {
         pick_asset(move |read| {
-            if self.asset.with(|a| a.as_ref().map(|a| a.path.clone())) != Some(path.clone()) {
+            if !self.showing(&path) {
                 return;
             }
             let checked = read.and_then(|(name, bytes)| {
@@ -156,14 +167,43 @@ impl EditorState {
                     return;
                 }
             };
-            let reopen = path.clone();
-            self.write_now(
-                vec![FileWrite::base64(path.clone(), asset::encode(&bytes))],
-                move |state| {
-                    state.open_file(reopen.clone(), None);
-                    state.replaced.set(Some(reopen));
-                },
-            );
+            let encoded = asset::encode(&bytes);
+            let write = FileWrite::base64_shared(path.clone(), encoded.clone());
+            self.write_now(vec![write], move |state| {
+                // The draft now holds exactly these bytes: show them, not a read of them back.
+                if state.showing(&path) {
+                    state.show_bytes(path.clone(), &bytes, encoded);
+                    state.check_replaced(path);
+                }
+            });
+        });
+    }
+
+    /// Show the Replace banner for `path`, then say in it whether the draft's file is now
+    /// the one the site serves (a replacement may put back exactly the live file).
+    fn check_replaced(self, path: String) {
+        self.replaced.set(Some(Replaced {
+            path: path.clone(),
+            same_as_live: None,
+        }));
+        let id = self.id();
+        let generation = self.ctx.now();
+        spawn_local(async move {
+            let live = api::list_files(&id, At::Live).await;
+            let draft = api::list_files(&id, At::Draft).await;
+            if !self.ctx.current(generation) {
+                return;
+            }
+            // Unread listings leave the banner saying only what is certain.
+            let (Ok(live), Ok(draft)) = (live, draft) else {
+                return;
+            };
+            let same = asset::same_file(&live, &draft, &path);
+            self.replaced.update(|r| {
+                if let Some(r) = r.as_mut().filter(|r| r.path == path) {
+                    r.same_as_live = Some(same);
+                }
+            });
         });
     }
 }
@@ -179,9 +219,15 @@ pub(super) fn asset_panel(state: EditorState, shown: Asset) -> NodeHandle {
     let kind = shown.kind;
     let alt = shown.path.clone();
     let src = shown.data_url();
-    let was_replaced = {
+    let note = {
         let path = shown.path.clone();
-        move || replaced.with(|r| r.as_deref() == Some(path.as_str()))
+        Memo::new(move || {
+            replaced.with(|r| {
+                r.as_ref()
+                    .filter(|r| r.path == path)
+                    .map(|r| asset::replaced_note(r.same_as_live))
+            })
+        })
     };
     let stage = match (kind, shown.family.clone()) {
         (Kind::Image, _) => rsx! {
@@ -247,11 +293,13 @@ pub(super) fn asset_panel(state: EditorState, shown: Asset) -> NodeHandle {
                     }
                 }
             }
-            if was_replaced() {
+            if let Some((title, detail)) = note.get() {
                 div { class: "banner banner--ok", role: "status", style: "margin:0;border-radius:0;border-width:0 0 1px 4px",
                     div { class: "banner__body",
-                        strong { "Replaced in the draft." }
-                        p { "The site keeps serving the old file until the draft is published." }
+                        strong { {title} }
+                        if let Some(detail) = detail {
+                            p { {detail} }
+                        }
                     }
                 }
             }
@@ -274,8 +322,19 @@ pub(super) fn upload_dialog(state: EditorState) -> NodeHandle {
     } = state;
     let saved_as = move || {
         picked
-            .get()
-            .and_then(|p| asset::upload_path(&upload_folder.get(), &p.name).ok())
+            .with(|p| p.as_ref().map(|p| p.name.clone()))
+            .and_then(|name| asset::upload_path(&upload_folder.get(), &name).ok())
+    };
+    let picked_label = move || {
+        picked.with(|p| {
+            p.as_ref().map(|p| {
+                format!(
+                    "{} \u{00B7} {}",
+                    p.name,
+                    super::super::diff_view::size_text(p.size)
+                )
+            })
+        })
     };
     rsx! {
         div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-up-title", style: "width:min(34rem,100%)",
@@ -290,10 +349,8 @@ pub(super) fn upload_dialog(state: EditorState) -> NodeHandle {
                             onclick: move || state.choose_upload(),
                             "Choose a file\u{2026}"
                         }
-                        if let Some(file) = picked.get() {
-                            span { class: "mono small",
-                                {format!("{} \u{00B7} {}", file.name, super::super::diff_view::size_text(file.size))}
-                            }
+                        if let Some(label) = picked_label() {
+                            span { class: "mono small", {label} }
                         }
                     }
                 }

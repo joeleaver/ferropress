@@ -43,6 +43,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use minijinja::Environment;
@@ -125,6 +126,9 @@ pub struct ThemeEngine {
     /// running an earlier render keeps the environment it started with.
     env: Arc<Environment<'static>>,
     limits: SandboxLimits,
+    /// Renders of this engine whose callers are still waiting for them (see
+    /// [`renders_awaited`](Self::renders_awaited)).
+    awaited: Arc<AtomicUsize>,
 }
 
 impl ThemeEngine {
@@ -132,7 +136,24 @@ impl ThemeEngine {
     /// [`sandbox`] allow-list, with the in-engine guards applied.
     pub fn new(limits: SandboxLimits) -> Self {
         let env = Arc::new(sandbox::sandboxed_environment(&limits));
-        Self { env, limits }
+        Self {
+            env,
+            limits,
+            awaited: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    /// How many renders of this engine are submitted and still awaited by their callers:
+    /// queued or running on the render pool, counted from the call to [`render`](Self::render)
+    /// or [`render_async`](Self::render_async) until it returns, or until the future resolves
+    /// or is dropped. A render a caller gave up on (a timeout, a dropped future) no longer
+    /// counts, even while its pool thread winds down.
+    ///
+    /// Because a render is awaited without holding the caller's thread, this can exceed the
+    /// number of threads serving requests; a reading taken by a task while it is more than
+    /// that proves no render holds a runtime worker.
+    pub fn renders_awaited(&self) -> usize {
+        self.awaited.load(Ordering::Relaxed)
     }
 
     /// The limits this engine renders under.
@@ -217,6 +238,7 @@ impl ThemeEngine {
         // An unknown template fails here, on the caller, without using the pool.
         self.env.get_template(template)?;
         let ctx = minijinja::Value::from_serialize(ctx);
+        let _awaiting = Awaiting::start(&self.awaited);
         budget::render_blocking(&self.env, template, ctx, &self.limits)
     }
 
@@ -239,7 +261,29 @@ impl ThemeEngine {
         let ctx = minijinja::Value::from_serialize(ctx);
         let rendering =
             checked.map(|()| budget::render_async(&self.env, template, ctx, &self.limits));
-        async move { rendering?.await }
+        // Counted from now, not from the first poll, as the render is queued now.
+        let awaiting = Awaiting::start(&self.awaited);
+        async move {
+            let _awaiting = awaiting;
+            rendering?.await
+        }
+    }
+}
+
+/// One caller waiting on a render, counted in [`ThemeEngine::renders_awaited`] from
+/// [`start`](Self::start) until dropped.
+struct Awaiting(Arc<AtomicUsize>);
+
+impl Awaiting {
+    fn start(awaited: &Arc<AtomicUsize>) -> Self {
+        awaited.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::clone(awaited))
+    }
+}
+
+impl Drop for Awaiting {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 

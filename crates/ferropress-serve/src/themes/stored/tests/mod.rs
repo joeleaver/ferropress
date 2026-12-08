@@ -2,19 +2,26 @@
 //! the embedded store, and, with the `remote-store-tests` feature (which CI's
 //! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
 
+mod active;
 mod audit;
 mod bases;
 mod blobs;
 mod conflict_sides;
+mod delete;
 mod deploy;
 mod diff;
 mod draft;
 mod export;
 mod fixtures;
 mod folders;
+mod fork;
+mod held;
+mod import;
 mod interleave;
 mod interpose;
 mod lineage;
+mod markers;
+mod newer_deploy;
 mod publish;
 mod race;
 mod rebasing;
@@ -65,6 +72,8 @@ scenarios!(
     deploy::a_folder_shadowing_a_store_owned_theme_is_skipped,
     conflict_sides::every_side_of_a_conflict_comes_with_its_bytes,
     conflict_sides::a_side_that_lacks_the_file_is_absent,
+    conflict_sides::a_text_conflict_comes_with_a_proposed_merge,
+    conflict_sides::a_binary_conflict_has_no_proposal,
     rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
     rebasing::the_drafts_own_changes_join_the_rebase,
     rebasing::writing_a_conflicted_file_resolves_it,
@@ -77,9 +86,26 @@ scenarios!(
     rebasing::a_hold_the_gate_alone_caused_publishes_once_the_gate_passes,
     rebasing::an_unresolved_conflict_stands_when_its_files_go_live,
     rebasing::a_conflict_whose_files_go_back_keeps_the_drafts_edit,
+    held::a_reverts_held_conflict_survives_an_unrelated_deploy,
+    held::a_reverts_held_conflict_follows_a_deploy_that_moves_it,
+    held::changing_a_choice_back_to_ours_restores_the_drafts_own_edit,
+    held::an_edit_of_a_conflict_is_not_a_choice_in_the_revision,
+    held::discarding_a_draft_drops_the_sides_it_kept,
+    newer_deploy::a_newer_deploys_conflict_shows_over_an_older_resolution,
+    newer_deploy::a_newer_deploy_asking_the_same_question_keeps_the_answer,
+    newer_deploy::a_deploy_passed_over_by_a_chosen_base_keeps_the_choice_shown,
+    markers::a_write_with_the_conflicts_markers_is_refused,
+    markers::marker_lines_a_side_has_of_its_own_are_written,
     resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
     resolutions::a_choice_lasts_while_the_file_holds_it,
     resolutions::writing_a_chosen_file_ends_the_choice,
+    import::an_archive_becomes_a_store_owned_theme_with_an_import_r1,
+    import::an_import_must_take_a_free_id,
+    import::an_import_refuses_an_id_still_holding_theme_options,
+    import::an_import_goes_through_the_whole_gate,
+    import::a_hostile_archive_stores_nothing,
+    import::a_whole_theme_zip_imports_back_to_the_same_tree,
+    import::a_changes_zip_holds_the_changed_files_and_lists_deletions,
     lineage::a_lineage_starts_at_r1_with_every_file_added,
     lineage::a_second_lineage_for_the_same_theme_is_a_conflict,
     lineage::reads_answer_for_every_tree_and_refuse_what_is_missing,
@@ -144,4 +170,17 @@ scenarios!(
     export::a_store_owned_theme_exports_whole_with_its_binaries,
     export::a_binary_change_applies_onto_the_base_with_git,
     export::the_draft_and_a_revision_export_against_their_bases,
+    fork::forking_the_built_in_starts_a_store_owned_lineage,
+    fork::forking_a_file_theme_at_an_old_revision_copies_that_revision,
+    fork::a_fork_edits_and_publishes_with_no_base,
+    fork::lineage_follows_forks_up_and_down,
+    fork::a_fork_diffs_against_its_source,
+    fork::a_fork_that_cannot_take_its_id_writes_nothing,
+    fork::two_forks_racing_for_one_id_make_one_theme,
+    delete::a_deleted_theme_keeps_its_history_and_restores_whole,
+    delete::delete_refuses_what_it_must_not_hide,
+    delete::forks_of_a_deleted_theme_are_left_alone,
+    delete::a_delete_racing_a_publish_loses_its_guard,
+    active::a_delete_loses_to_a_save_that_makes_the_theme_active,
+    active::a_save_loses_to_a_delete_of_its_theme,
 );

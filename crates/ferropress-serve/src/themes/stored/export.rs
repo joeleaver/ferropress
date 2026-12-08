@@ -126,7 +126,11 @@ impl StoredThemes {
 
     /// The tree as of `at`, the revision it is (`None` for the draft), and the recorded
     /// base it sits on, from one read of the row that holds them.
-    async fn tree_and_base(&self, theme_id: &str, at: At) -> Result<(Option<u64>, Tree, String)> {
+    pub(super) async fn tree_and_base(
+        &self,
+        theme_id: &str,
+        at: At,
+    ) -> Result<(Option<u64>, Tree, String)> {
         let number = match at {
             At::Draft => {
                 let draft = self.draft(theme_id).await?.ok_or_else(|| {

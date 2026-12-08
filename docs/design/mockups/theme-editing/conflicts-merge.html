@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theme editor · proposed merge of a conflict (mockup)</title>
+<!--
+  Screen 5b, the proposed merge (theme-editing-surface.md 6.1; theme-editing.md 3.4 step 4, P3).
+  Under a text conflict's three panes, the server's line-level three-way merge of ours and
+  theirs from the stored base: one sheet, its top rule green when the merge is clean and minium
+  while it holds conflict markers.
+  - Clean: both sides changed different lines, so the merge holds both. The lines it brings in
+    from theirs take theirs' blue, against ours. "Use the merged version" writes it to the draft,
+    which resolves the file as edited. "Edit the merge" opens it to change first.
+  - Marked: both changed the same lines. The merge marks each clash git-style; between the
+    markers, our lines take ours' ochre and theirs the blue, as in the panes above. Only "Edit the
+    merge": it can't be used with markers in it.
+  - Editing: the merge as text to change. The line under it lists the markers left, each a button
+    that puts the caret on that line; "Save the merge" is off until none remain.
+  - Resolved: the row says how, and Change reopens it; changing it back to Keep ours restores
+    the draft's own version exactly (the draft keeps each conflict's sides until it publishes).
+  An image or a font has no proposed merge: its row is as in conflicts.html.
+-->
+<link rel="stylesheet" href="theme-editing.css">
+</head>
+<body data-states="marked:Merge with markers,clean:Clean merge,editing:Editing the merge,resolved:Resolved">
+
+<header class="adminnav"><div class="adminnav__bar">
+  <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
+  <nav class="adminnav__entries" aria-label="Admin">
+    <a class="adminnav__item" href="#">Posts</a><a class="adminnav__item" href="#">Pages</a>
+    <a class="adminnav__item is-active" href="themes.html" aria-current="page">Appearance</a><a class="adminnav__item" href="#">Settings</a>
+  </nav>
+</div></header>
+<header class="masthead"><div class="masthead__bar">
+  <span class="masthead__here"><a href="themes.html">Theme editor</a> / <b>Big and Bold</b> / Deploy of 4 December</span>
+  <span class="masthead__spacer"></span>
+  <a class="btn btn--quiet" href="editor.html?state=deploy">Edit</a>
+  <a class="btn btn--quiet" href="history.html?state=deploy">History</a>
+</div></header>
+
+<main class="wrap">
+  <div class="galley__head">
+    <div>
+      <h1 class="galley__title">The deploy of 4 December is waiting</h1>
+      <p class="galley__sub">New files, tree <code>91d2…</code>, arrived 13:05. One of them conflicts with live edits. Revision 36 keeps serving until you publish.</p>
+    </div>
+  </div>
+
+  <ol class="steps" aria-label="Progress" data-state="marked clean editing">
+    <li class="is-done">Bring into the draft</li><li class="is-now">Resolve conflicts · 1 of 1</li><li>Check older versions</li><li>Validate and publish</li>
+  </ol>
+  <ol class="steps" aria-label="Progress" data-state="resolved" hidden>
+    <li class="is-done">Bring into the draft</li><li class="is-done">Resolve conflicts</li><li class="is-done">Check older versions</li><li class="is-now">Validate and publish</li>
+  </ol>
+
+  <section>
+    <h2 class="panel__title">Both sides changed these</h2>
+    <div class="flist">
+
+      <!-- Marked and editing: post-card.html, both changed line 11. -->
+      <div class="fitem" data-state="marked editing">
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>partials/post-card.html</span>
+          <span class="fitem__what">Ours changed line 11. New files: changed line 11 and added line 18.</span>
+          <div class="fitem__acts">
+            <div class="choice" role="group" aria-label="Resolve partials/post-card.html">
+              <button type="button" aria-pressed="false">Keep ours</button>
+              <button type="button" aria-pressed="false">Take theirs</button>
+              <button type="button">Edit</button>
+            </div>
+          </div>
+        </div>
+        <div class="fitem__body">
+          <div class="tri" role="group" aria-label="partials/post-card.html: base, ours and theirs">
+            <div class="tri__inner">
+              <div class="tri__head">
+                <div><h4>Base</h4><p>the files live sits on</p></div>
+                <div class="is-ours"><h4>Ours: the draft</h4><p>live's edits and the draft's own</p></div>
+                <div class="is-theirs"><h4>Theirs: new files</h4><p>the files of 4 December</p></div>
+              </div>
+              <div class="tri__body">
+                <div class="t3fold">10 unchanged lines <button type="button">Show</button></div>
+                <div class="t3 t3--conflict"><b>11</b><span>&lt;article class="card"&gt;</span><b class="is-ours">11</b><span class="is-ours">&lt;article class="card{% if post.featured %} card--featured{% endif %}"&gt;</span><b class="is-theirs">11</b><span class="is-theirs">&lt;article class="card" data-fp-post="{{ post.id }}"&gt;</span></div>
+                <div class="t3fold">6 unchanged lines <button type="button">Show</button></div>
+                <div class="t3"><b class="is-gap"></b><span class="is-gap"></span><b class="is-gap"></b><span class="is-gap"></span><b class="is-theirs">18</b><span class="is-theirs">    &lt;span class="card__kicker"&gt;{{ post.kicker }}&lt;/span&gt;</span></div>
+                <div class="t3fold">3 unchanged lines <button type="button">Show</button></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- The proposed merge, with markers. -->
+          <div class="merge merge--marked" data-state="marked" role="group" aria-label="Proposed merge of partials/post-card.html">
+            <div class="merge__head">
+              <h4>Proposed merge</h4>
+              <p>Both sides' changes, line by line. Where both changed the same lines, it shows both, between markers.</p>
+            </div>
+            <div class="merge__body">
+              <div class="t3fold">10 lines as both have them <button type="button">Show</button></div>
+              <div class="m1 m1--marker"><b>11</b><span>&lt;&lt;&lt;&lt;&lt;&lt;&lt; ours</span></div>
+              <div class="m1 m1--ours m1--in"><b>12</b><span>&lt;article class="card{% if post.featured %} card--featured{% endif %}"&gt;</span></div>
+              <div class="m1 m1--marker"><b>13</b><span>=======</span></div>
+              <div class="m1 m1--theirs m1--in"><b>14</b><span>&lt;article class="card" data-fp-post="{{ post.id }}"&gt;</span></div>
+              <div class="m1 m1--marker"><b>15</b><span>&gt;&gt;&gt;&gt;&gt;&gt;&gt; theirs</span></div>
+              <div class="m1"><b>16</b><span>  {% if post.image %}</span></div>
+              <div class="m1"><b>17</b><span>    &lt;img class="card__img" src="{{ post.image }}" alt=""&gt;</span></div>
+              <div class="m1"><b>18</b><span>  {% endif %}</span></div>
+              <div class="t3fold">3 lines as both have them <button type="button">Show</button></div>
+              <div class="m1 m1--theirs"><b>22</b><span>    &lt;span class="card__kicker"&gt;{{ post.kicker }}&lt;/span&gt;</span></div>
+              <div class="t3fold">3 lines as both have them <button type="button">Show</button></div>
+            </div>
+            <div class="merge__foot">
+              <p class="merge__left"><strong>1 conflict to settle by hand.</strong> Keep the lines you want from each side and delete the markers.</p>
+              <button class="btn btn--ghost btn--sm" type="button" data-go="editing">Edit the merge</button>
+            </div>
+          </div>
+
+          <!-- Editing the merge. -->
+          <div class="merge merge--marked" data-state="editing" hidden role="group" aria-label="Edit the merge of partials/post-card.html">
+            <div class="merge__head">
+              <h4>Editing the merge</h4>
+              <p>Saving writes it to the draft, which resolves the file.</p>
+            </div>
+<textarea class="merge__edit" spellcheck="false" aria-label="The merged partials/post-card.html">{% import "partials/macros.html" as m %}
+
+{# A post in a list #}
+&lt;article class="card{% if post.featured %} card--featured{% endif %}" data-fp-post="{{ post.id }}"&gt;
+=======
+&lt;article class="card" data-fp-post="{{ post.id }}"&gt;
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; theirs
+  {% if post.image %}
+    &lt;img class="card__img" src="{{ post.image }}" alt=""&gt;
+  {% endif %}
+  &lt;div class="card__body"&gt;
+    &lt;h2 class="card__title"&gt;&lt;a href="{{ post.url }}"&gt;{{ post.title }}&lt;/a&gt;&lt;/h2&gt;
+    &lt;p class="card__meta"&gt;{{ post.date | date }}&lt;/p&gt;
+    &lt;span class="card__kicker"&gt;{{ post.kicker }}&lt;/span&gt;
+    &lt;p class="card__excerpt"&gt;{{ post.excerpt }}&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/article&gt;
+</textarea>
+            <div class="merge__foot" style="border-top:0">
+              <p class="merge__left"><strong>2 marker lines left:</strong><span class="merge__marks"><button type="button">line 5</button><button type="button">line 7</button></span></p>
+              <button class="btn btn--quiet btn--sm" type="button" data-go="marked">Cancel</button>
+              <button class="btn btn--primary btn--sm" type="button" disabled title="Delete the marker lines first">Save the merge</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Clean: site.css, live changed .card's padding, the new files added a rule at the end. -->
+      <div class="fitem" data-state="clean" hidden>
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>assets/css/site.css</span>
+          <span class="fitem__what">Ours changed line 42. New files: changed line 43.</span>
+          <div class="fitem__acts">
+            <div class="choice" role="group" aria-label="Resolve assets/css/site.css">
+              <button type="button" aria-pressed="false">Keep ours</button>
+              <button type="button" aria-pressed="false">Take theirs</button>
+              <button type="button">Edit</button>
+            </div>
+          </div>
+        </div>
+        <div class="fitem__body">
+          <div class="tri" role="group" aria-label="assets/css/site.css: base, ours and theirs">
+            <div class="tri__inner">
+              <div class="tri__head">
+                <div><h4>Base</h4><p>the files live sits on</p></div>
+                <div class="is-ours"><h4>Ours: the draft</h4><p>live's edits and the draft's own</p></div>
+                <div class="is-theirs"><h4>Theirs: new files</h4><p>the files of 4 December</p></div>
+              </div>
+              <div class="tri__body">
+                <div class="t3fold">40 unchanged lines <button type="button">Show</button></div>
+                <div class="t3"><b>41</b><span>.card {</span><b>41</b><span>.card {</span><b>41</b><span>.card {</span></div>
+                <div class="t3"><b>42</b><span>  padding: 1rem;</span><b class="is-ours">42</b><span class="is-ours">  padding: 1.25rem 1.5rem;</span><b>42</b><span>  padding: 1rem;</span></div>
+                <div class="t3"><b>43</b><span>  border: 1px solid #ddd;</span><b>43</b><span>  border: 1px solid #ddd;</span><b class="is-theirs">43</b><span class="is-theirs">  border: 1px solid var(--rule);</span></div>
+                <div class="t3"><b>44</b><span>}</span><b>44</b><span>}</span><b>44</b><span>}</span></div>
+                <div class="t3fold">58 unchanged lines <button type="button">Show</button></div>
+              </div>
+            </div>
+          </div>
+          <p class="trikey"><span><i class="k-ours"></i>ours changed it</span><span><i class="k-theirs"></i>the new files changed it</span><span><i class="k-both"></i>both changed it differently: the conflict</span></p>
+
+          <div class="merge" role="group" aria-label="Proposed merge of assets/css/site.css">
+            <div class="merge__head">
+              <h4>Proposed merge</h4>
+              <p>Ours, with the new files' changes brought in. They changed different lines, so nothing clashes.</p>
+            </div>
+            <div class="merge__body">
+              <div class="t3fold">41 lines as ours has them <button type="button">Show</button></div>
+              <div class="m1"><b>42</b><span>  padding: 1.25rem 1.5rem;</span></div>
+              <div class="m1 m1--theirs"><b>43</b><span>  border: 1px solid var(--rule);</span></div>
+              <div class="m1"><b>44</b><span>}</span></div>
+              <div class="t3fold">58 lines as ours has them <button type="button">Show</button></div>
+            </div>
+            <div class="merge__foot">
+              <p class="merge__left merge__left--clean"><strong>Merged cleanly.</strong> Lines in blue come from the new files.</p>
+              <button class="btn btn--quiet btn--sm" type="button" data-go="editing">Edit the merge</button>
+              <button class="btn btn--primary btn--sm" type="button" data-go="resolved">Use the merged version</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Resolved: the row says how; Change reopens the panes and the merge. -->
+      <div class="fitem fitem--done" data-state="resolved" hidden>
+        <div class="fitem__row">
+          <span class="fileline"><b class="fs fs--c">C</b>assets/css/site.css</span>
+          <span class="fitem__what"><span class="fitem__done">Edited</span> · the draft holds a merge of both sides. Changing it back to Keep ours brings back the draft's own version.</span>
+          <div class="fitem__acts"><button class="btn btn--quiet btn--sm" type="button" data-go="clean">Change</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="banner" data-state="marked clean editing" style="margin-top:1.5rem">
+      <div class="banner__body"><strong>1 conflict left.</strong><p>Publishing waits until each has a choice.</p></div>
+      <button class="btn btn--ghost btn--sm" type="button">Validate</button>
+      <button class="btn btn--primary btn--sm" type="button" disabled>Publish</button>
+    </div>
+    <div class="banner banner--ok" data-state="resolved" hidden style="margin-top:1.5rem">
+      <div class="banner__body"><strong>Every file has a choice.</strong><p>Validate, then publish: that makes revision 37 on the 4 December files.</p></div>
+      <button class="btn btn--ghost btn--sm" type="button">Validate</button>
+      <a class="btn btn--primary btn--sm" href="editor.html?state=publish">Publish…</a>
+    </div>
+  </section>
+</main>
+<script src="mockup.js"></script>
+</body>
+</html>

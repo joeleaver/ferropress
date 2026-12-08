@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use super::super::Load;
 use super::SettingsTarget;
+use super::theme_model::edits;
 
 /// Which endpoint a settings form is read from and written to.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,37 +62,6 @@ impl BoundForm {
             baseline,
         }
     }
-
-    /// Whether the live form differs from what the server sent: there is something
-    /// to save. An edit typed back to its loaded value is not a change.
-    pub(super) fn is_dirty(&self) -> bool {
-        let live = self.values.snapshot();
-        live.len() != self.baseline.len()
-            || live
-                .iter()
-                .any(|(k, v)| self.baseline.get(k).is_none_or(|b| !same_value(v, b)))
-    }
-}
-
-/// Whether two form values say the same thing. JSON keeps `40` and `40.0` apart,
-/// but a number field writes back a float for the integer the server sent, so
-/// numbers compare by value; everything else compares as JSON does.
-fn same_value(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        // Two whole numbers compare exactly; only a float compares by value.
-        (Value::Number(x), Value::Number(y)) => {
-            x == y || ((x.is_f64() || y.is_f64()) && x.as_f64() == y.as_f64())
-        }
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y))
-        }
-        (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len()
-                && x.iter()
-                    .all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
-        }
-        _ => a == b,
-    }
 }
 
 /// A Save to send: the form's current values and the endpoint they were loaded from.
@@ -102,19 +72,36 @@ pub(super) struct SaveRequest {
     pub(super) baseline: Map<String, Value>,
 }
 
-/// Whether the form on screen may be saved: it has loaded (`Ready`) and it belongs
-/// to the target on screen.
-pub(super) fn can_save(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
+impl BoundForm {
+    /// Whether the live form differs from the values the server last sent: there is
+    /// something to save. A field edited and put back is no edit.
+    pub(super) fn has_edits(&self) -> bool {
+        !edits(&self.baseline, &self.values.snapshot()).is_empty()
+    }
+}
+
+/// Whether the form on screen is the target's own, loaded (`Ready`): what a Save or a
+/// Reset needs before anything else.
+fn on_screen_form(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
     matches!(load, Load::Ready) && form.is_some_and(|f| f.endpoint == Endpoint::of(on_screen))
 }
 
-/// Whether a theme option may be reset now: Save could run, on the theme's own form.
+/// Whether the form on screen may be saved: it has loaded (`Ready`), it belongs to the
+/// target on screen, and it holds an edit (with none, Save would only write the values
+/// back).
+pub(super) fn can_save(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
+    on_screen_form(load, on_screen, form) && form.is_some_and(BoundForm::has_edits)
+}
+
+/// Whether a theme option may be reset now: the theme's own form is on screen, loaded.
+/// A saved option resets whether or not the form holds edits.
 pub(super) fn can_reset(load: Load, on_screen: &SettingsTarget, form: Option<&BoundForm>) -> bool {
-    can_save(load, on_screen, form) && form.is_some_and(|f| f.endpoint == Endpoint::Theme)
+    on_screen_form(load, on_screen, form) && form.is_some_and(|f| f.endpoint == Endpoint::Theme)
 }
 
 /// What a Save pressed now sends, or `None` when it must do nothing: while a form
-/// loads, after a load failed, or when the form showing isn't the target's.
+/// loads, after a load failed, when the form showing isn't the target's, or when it
+/// holds no edit.
 pub(super) fn save_request(
     load: Load,
     on_screen: &SettingsTarget,
@@ -187,8 +174,31 @@ mod tests {
     }
 
     #[test]
+    fn save_is_disabled_until_the_form_holds_an_edit() {
+        let site = SettingsTarget::Site;
+        let form = site_form();
+        assert!(!can_save(Load::Ready, &site, Some(&form)));
+        assert_eq!(save_request(Load::Ready, &site, Some(&form)), None);
+        form.values.set("title", json!("Edited"));
+        assert!(can_save(Load::Ready, &site, Some(&form)));
+        // Put back as it was, there is nothing to save again.
+        form.values.set("title", json!("My site"));
+        assert!(!can_save(Load::Ready, &site, Some(&form)));
+        // A number edited to an equal number (1 against 1.0) is no edit either.
+        let theme = SettingsTarget::Theme {
+            label: String::new(),
+        };
+        let form = BoundForm::new(Endpoint::Theme, map(json!({ "width": 1 })));
+        form.values.set("width", json!(1.0));
+        assert!(!can_save(Load::Ready, &theme, Some(&form)));
+        // A Reset needs no edit: it removes a saved value.
+        assert!(can_reset(Load::Ready, &theme, Some(&form)));
+    }
+
+    #[test]
     fn save_is_disabled_while_loading_after_an_error_and_with_no_form() {
         let form = site_form();
+        form.values.set("title", json!("Edited"));
         let site = SettingsTarget::Site;
         assert!(!can_save(Load::Loading, &site, Some(&form)));
         assert!(!can_save(Load::Error, &site, Some(&form)));
@@ -215,13 +225,13 @@ mod tests {
     }
 
     #[test]
-    fn a_form_is_dirty_only_while_it_differs_from_what_was_loaded() {
+    fn a_form_has_edits_only_while_it_differs_from_what_was_loaded() {
         let form = site_form();
-        assert!(!form.is_dirty());
+        assert!(!form.has_edits());
         form.values.set("title", json!("Edited"));
-        assert!(form.is_dirty());
+        assert!(form.has_edits());
         form.values.set("title", json!("My site"));
-        assert!(!form.is_dirty(), "typed back to the loaded value");
+        assert!(!form.has_edits(), "typed back to the loaded value");
     }
 
     #[test]
@@ -233,9 +243,9 @@ mod tests {
         );
         form.values.set("width", json!(40.0));
         form.values.set("sizes", json!([1.0, 2.0]));
-        assert!(!form.is_dirty());
+        assert!(!form.has_edits());
         form.values.set("width", json!(40.5));
-        assert!(form.is_dirty());
+        assert!(form.has_edits());
     }
 
     #[test]
@@ -246,22 +256,23 @@ mod tests {
             map(json!({ "n": big })),
             map(json!({ "n": big - 1 })),
         );
-        assert!(form.is_dirty());
+        assert!(form.has_edits());
     }
 
     #[test]
-    fn a_theme_form_rebound_with_kept_edits_is_dirty() {
+    fn a_theme_form_rebound_with_kept_edits_has_edits() {
         let form = BoundForm::with_edits(
             Endpoint::Theme,
             map(json!({ "accent": "red", "width": 40 })),
             map(json!({ "accent": "blue", "width": 40 })),
         );
-        assert!(form.is_dirty());
+        assert!(form.has_edits());
     }
 
     #[test]
     fn the_theme_label_arriving_does_not_unbind_the_theme_form() {
         let form = BoundForm::new(Endpoint::Theme, Map::new());
+        form.values.set("accent", json!("#c33"));
         let named = SettingsTarget::Theme {
             label: "Fell".to_owned(),
         };

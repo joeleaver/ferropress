@@ -59,11 +59,8 @@ pub(super) struct SettingsScreen {
     schema: Signal<Option<FormSchema>>,
     /// The form on screen, with the endpoint it belongs to. `None` from the moment
     /// another target is opened until its form arrives. Set only through
-    /// [`bind`](SettingsScreen::bind), which keeps [`dirty`](Self::dirty) in step.
+    /// [`bind`](SettingsScreen::bind).
     form: Signal<Option<BoundForm>>,
-    /// Whether the form on screen differs from what the server sent: Save is
-    /// offered only then. Re-read on every field write (the form's `notify`).
-    dirty: Signal<bool>,
     saving: Signal<bool>,
     /// What the screen is showing (site, a plugin or the theme): its chrome and the
     /// load follow it. The nav reads it to mark its entry. A Save never writes to it
@@ -87,30 +84,25 @@ pub(super) struct SettingsScreen {
     /// load happened meanwhile (the owner left, maybe came back): the answer belongs to
     /// a form that is gone, and the fresh load is already the server's state.
     opened: Signal<u64>,
+    /// Bumped by every field write (the form's [`OnFormChange`]): the form's values are
+    /// not reactive, so whatever shows whether there is anything to save reads this to
+    /// look again.
+    edited: Signal<u64>,
 }
 
 impl SettingsScreen {
-    /// Whether Save may run now: the target on screen has its own form, loaded.
+    /// Whether Save may run now: the target on screen has its own form, loaded, and it
+    /// holds an edit. Reactive on every field write as well as on the form itself.
     fn can_save(self) -> bool {
+        let _edits_so_far = self.edited.get();
         self.form
             .with(|f| can_save(self.load.get(), &self.target.get(), f.as_ref()))
     }
 
-    /// Put `form` on screen (or none) and say whether it holds unsaved edits.
+    /// Put `form` on screen (or none). [`can_save`](Self::can_save) reads it, so
+    /// whether it holds unsaved edits shows at once.
     fn bind(self, form: Option<BoundForm>) {
-        self.dirty
-            .set(form.as_ref().is_some_and(BoundForm::is_dirty));
         self.form.set(form);
-    }
-
-    /// Re-read whether the form on screen holds unsaved edits (after a field write).
-    fn recheck_dirty(self) {
-        let dirty = self
-            .form
-            .with(|f| f.as_ref().is_some_and(BoundForm::is_dirty));
-        if dirty != self.dirty.get() {
-            self.dirty.set(dirty);
-        }
     }
 
     pub(super) fn new(
@@ -124,7 +116,6 @@ impl SettingsScreen {
             load: Signal::new(Load::Loading),
             schema: Signal::new(None),
             form: Signal::new(None),
-            dirty: Signal::new(false),
             saving: Signal::new(false),
             target: Signal::new(SettingsTarget::Site),
             refs: Signal::new(SettingRefs::default()),
@@ -136,6 +127,7 @@ impl SettingsScreen {
             saved: Signal::new(Vec::new()),
             announce: Signal::new(String::new()),
             opened: Signal::new(0),
+            edited: Signal::new(0),
         }
     }
 

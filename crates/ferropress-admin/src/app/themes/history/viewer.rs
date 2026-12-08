@@ -216,7 +216,7 @@ pub(super) fn viewer_panel(state: HistoryState) -> NodeHandle {
                         }
                         if state.live() > 0 {
                             button { class: "btn btn--ghost btn--sm", r#type: "button",
-                                onclick: move || state.compare(At::Revision(number()), At::Live),
+                                onclick: move || state.compare(At::Revision(number()).into(), At::Live.into()),
                                 "Compare with live"
                             }
                         }

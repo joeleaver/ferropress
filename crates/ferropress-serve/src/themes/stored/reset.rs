@@ -11,7 +11,7 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::StoredThemes;
 use super::error::{Result, StoredThemeError};
 use super::limits::{check_path, check_tree, check_write_count};
-use super::merge::{conflicts_from_json, conflicts_to_json};
+use super::merge::conflicts_from_json;
 use super::read::At;
 use super::records::{Draft, ThemeState};
 
@@ -87,17 +87,25 @@ impl StoredThemes {
                 }
             }
             check_tree(&draft.tree)?;
-            let mut conflicts = conflicts_from_json(draft.conflicts.as_ref())?;
-            let held = conflicts.len();
-            conflicts.retain(|c| paths.is_some_and(|p| !p.contains(&c.path)));
+            let held = conflicts_from_json(draft.conflicts.as_ref())?;
+            let settled: Vec<String> = match paths {
+                Some(paths) => paths.to_vec(),
+                // Resetting everything settles every conflict, open or resolved.
+                None => held
+                    .iter()
+                    .map(|c| c.path.clone())
+                    .chain(draft.resolutions.iter().map(|r| r.path.clone()))
+                    .collect(),
+            };
             let changed = draft.tree.changes_from(&before).paths();
-            if changed.is_empty() && conflicts.len() == held {
+            let resolves = held.iter().any(|c| settled.contains(&c.path));
+            if changed.is_empty() && !resolves {
                 return Err(StoredThemeError::invalid(format!(
                     "the draft of {theme_id} already has its base's version of every file \
                      named: there is nothing to reset"
                 )));
             }
-            draft.conflicts = conflicts_to_json(&conflicts);
+            draft.settle_written(settled.iter().map(String::as_str))?;
             Ok(vec![(ThemeAction::Reset, changed)])
         };
         self.edit_draft(

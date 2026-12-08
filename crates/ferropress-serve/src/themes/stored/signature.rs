@@ -41,25 +41,57 @@ fn is_sfnt(b: &[u8]) -> bool {
 
 /// An ISO-BMFF `ftyp` box first, naming the `avif` or `avis` brand as its major brand or
 /// among its compatible ones.
+///
+/// A box starts with its 32-bit size and its type. Size 1 means a 64-bit size follows the
+/// type, and size 0 that the box runs to the end of the file (ISO/IEC 14496-12, 4.2); both
+/// are valid for `ftyp`, if rare.
 fn is_avif(b: &[u8]) -> bool {
-    if b.len() < 16 || &b[4..8] != b"ftyp" {
+    if b.len() < 8 || &b[4..8] != b"ftyp" {
         return false;
     }
-    let size = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+    let (header, size) = match u32::from_be_bytes([b[0], b[1], b[2], b[3]]) {
+        0 => (8, b.len()),
+        1 => {
+            let Some(large) = b.get(8..16) else {
+                return false;
+            };
+            let large = u64::from_be_bytes(large.try_into().expect("eight bytes"));
+            (16, usize::try_from(large).unwrap_or(usize::MAX))
+        }
+        n => (8, n as usize),
+    };
+    // The major brand and the minor version follow the header, then the compatible brands
+    // run to the end of the box.
+    let brands = header + 8;
+    if size < brands || b.len() < brands {
+        return false;
+    }
     let end = size.min(b.len());
-    if size < 16 {
-        return false;
-    }
-    // The major brand at 8..12, the minor version at 12..16, then compatible brands.
-    std::iter::once(&b[8..12])
+    std::iter::once(&b[header..header + 4])
         .chain(
-            b[16..end]
+            b[brands..end]
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .map(<[u8; 4]>::as_slice),
         )
         .any(|brand| brand == b"avif" || brand == b"avis")
+}
+
+/// Why bytes that are not of their extension's format can't be used, when they are a near
+/// miss that "its first bytes do not match" would not explain: a TrueType or OpenType
+/// **collection** (`ttcf`, several fonts in one file, usually a `.ttc`) saved as `.ttf` or
+/// `.otf`. A browser loads a web font from one font, not from a collection, so it is refused,
+/// saying how to get a single font out of it.
+fn near_miss(ext: &str, b: &[u8]) -> Option<&'static str> {
+    match ext {
+        "ttf" | "otf" if b.starts_with(b"ttcf") => Some(
+            "is a font collection (several fonts in one file, a .ttc), which browsers do not \
+             load as a web font: save the one font you need from it as its own .ttf, .otf or \
+             .woff2 file",
+        ),
+        _ => None,
+    }
 }
 
 /// Why binary asset `path` (extension `ext`, lowercase) holds bytes of another format, if it
@@ -69,16 +101,14 @@ pub(super) fn signature_issue(path: &str, ext: &str, bytes: &[u8]) -> Option<Iss
     if matches(bytes) {
         return None;
     }
-    Some(
-        Issue::error(
-            "asset-content",
-            format!(
-                "{path} is not {format}: its first bytes do not match the .{ext} format, so \
-                 browsers could not use it"
-            ),
-        )
-        .in_file(path, None),
-    )
+    let message = match near_miss(ext, bytes) {
+        Some(why) => format!("{path} {why}"),
+        None => format!(
+            "{path} is not {format}: its first bytes do not match the .{ext} format, so \
+             browsers could not use it"
+        ),
+    };
+    Some(Issue::error("asset-content", message).in_file(path, None))
 }
 
 #[cfg(test)]
@@ -123,6 +153,45 @@ mod tests {
         // A brand past the box's own size is not one of its brands.
         let short = b"\0\0\0\x10ftypmif1\0\0\0\0avif";
         assert!(!ok("avif", short));
+    }
+
+    /// Size 0 (the box runs to the end of the file) and size 1 (a 64-bit size follows the
+    /// type) are valid `ftyp` sizes. Fails if either is refused, or read as a 32-bit size.
+    #[test]
+    fn an_avif_ftyp_box_may_run_to_the_end_or_give_a_64_bit_size() {
+        assert!(ok("avif", b"\0\0\0\0ftypmif1\0\0\0\0miafavif"));
+        assert!(!ok("avif", b"\0\0\0\0ftypmif1\0\0\0\0miafheic"));
+        let large = |size: u8, brands: &[u8]| {
+            let mut b = b"\0\0\0\x01ftyp\0\0\0\0\0\0\0".to_vec();
+            b.push(size);
+            b.extend_from_slice(b"mif1\0\0\0\0");
+            b.extend_from_slice(brands);
+            b
+        };
+        assert!(ok("avif", &large(32, b"miafavif")));
+        assert!(!ok("avif", &large(32, b"miafheic")), "no avif brand");
+        assert!(
+            !ok("avif", &large(28, b"miafavif")),
+            "avif lies past the box"
+        );
+        assert!(
+            !ok("avif", b"\0\0\0\x01ftypmif1"),
+            "a 64-bit size cut short"
+        );
+    }
+
+    /// Fails while a collection gets only the generic "first bytes do not match" message.
+    #[test]
+    fn a_font_collection_is_refused_saying_what_it_is() {
+        for ext in ["ttf", "otf"] {
+            let issue = signature_issue("assets/fonts/a.ttf", ext, b"ttcf\0\x02\0\0").unwrap();
+            assert!(
+                issue.message.contains("font collection"),
+                "{}",
+                issue.message
+            );
+            assert!(issue.message.contains(".woff2"), "{}", issue.message);
+        }
     }
 
     #[test]

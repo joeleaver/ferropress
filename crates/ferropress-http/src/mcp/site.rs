@@ -51,7 +51,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Change site settings: give only the keys to change. Each value is checked against the schema; answers the settings as saved."
+        description = "Change site settings: give only the keys to change. Each value is checked against the schema, and every change is saved together or not at all; answers the settings as saved. `appearance.theme` can't name a deleted theme (restore_theme it first)."
     )]
     async fn update_settings(
         &self,

@@ -11,7 +11,7 @@ use ferropress_core::txn::{Guard, GuardValue, RowRef};
 use ferropress_core::value::{FieldMap, ObjectId, Value};
 use serde_json::Value as Json;
 
-use super::blobs::{Staged, ref_deltas, stage_refs, write_missing};
+use super::blobs::{Staged, ref_deltas, ref_deltas_of, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
 use super::records::{
@@ -93,7 +93,8 @@ impl RevisionMeta {
         match self.source {
             Source::Revert => ThemeAction::Revert,
             Source::Fork => ThemeAction::Fork,
-            Source::Deploy | Source::Admin | Source::Mcp | Source::Import => ThemeAction::Publish,
+            Source::Import => ThemeAction::Import,
+            Source::Deploy | Source::Admin | Source::Mcp => ThemeAction::Publish,
         }
     }
 
@@ -313,7 +314,10 @@ impl StoredThemes {
         revision.resolutions = self
             .resolutions_for(state, &tree, &parent, meta, consume_draft)
             .await?;
-        let deltas = ref_deltas(consume_draft.map(|d| &d.tree), Some(&tree));
+        let deltas = ref_deltas_of(
+            consume_draft.map(Draft::blobs).unwrap_or_default(),
+            tree.blobs(),
+        );
         let chosen_base = match &change.newest_base {
             Some(hash) => match self.base(hash).await? {
                 Some(base) if base.theme_id == state.theme_id => Some(base),
@@ -425,12 +429,21 @@ impl StoredThemes {
             n => Some(self.revision(&state.theme_id, n).await?),
         };
         let none: &[ConflictResolution] = &[];
+        // A draft's choices of a side, without the sides it kept to change them.
+        let drafts: Vec<ConflictResolution> = draft
+            .map(|d| {
+                d.resolutions
+                    .iter()
+                    .filter_map(ConflictResolution::for_revision)
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(in_force(
             tree,
             &[
                 &parent.resolutions,
                 reverted_to.as_ref().map_or(none, |r| &r.resolutions),
-                draft.map_or(none, |d| &d.resolutions),
+                &drafts,
             ],
         ))
     }
@@ -474,7 +487,7 @@ fn lost(state: &ThemeState, draft: Option<&Draft>, number: u64, role: Role) -> S
         Role::Audit => format!(
             "the draft of {theme} was already published by another writer; re-read the theme"
         ),
-        Role::State | Role::Base | Role::Object => format!(
+        Role::State | Role::Base | Role::Object | Role::Setting => format!(
             "{theme} moved since it was read at r{} (another publish, revert or deploy \
              committed first); re-read and try again",
             state.live

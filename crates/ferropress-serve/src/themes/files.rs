@@ -9,8 +9,9 @@
 //!
 //! **What a tree may hold.** Exactly what the loader reads, and nothing else: `theme.toml`, the
 //! fixed template names, and `assets/<path>` where `<path>` is a valid asset path
-//! ([`valid_asset_path`]). Anything else is refused with an error naming the path, so a map
-//! built from untrusted input (an upload, a store row) can never smuggle in a path that escapes
+//! ([`valid_asset_path`]), each at most [`MAX_PATH_BYTES`] long. Anything else is refused
+//! with an error naming the path, so a map built from untrusted input (an upload, a store
+//! row) can never smuggle in a path that escapes
 //! the theme root (`../x`, `/etc/x`, `assets/../theme.toml`) or a file the loader would
 //! silently ignore. A folder may hold more (a README, a `.git`); reading it takes only the tree.
 
@@ -34,6 +35,12 @@ pub const TREE_FILES: [&str; 6] = [
     PAGE_WIDE_TEMPLATE,
     NOT_FOUND_TEMPLATE,
 ];
+
+/// The longest path a tree may hold, in bytes (`assets/` included). A filesystem refuses a
+/// single name over 255 bytes and some systems a whole path over 260, so no theme folder
+/// needs more; the bound is what lets an archive of any admissible theme have a known
+/// largest size (`archive::MAX_ARCHIVE_BYTES`).
+pub const MAX_PATH_BYTES: usize = 512;
 
 /// A theme tree in memory: every path is one the loader reads (see the module docs). Build it
 /// with [`new`](Self::new) from any `path → bytes` map, or [`read_dir`](Self::read_dir) from a
@@ -109,6 +116,13 @@ pub(crate) fn check_tree_path(path: &str) -> Result<(), String> {
         path.starts_with('/') || path.contains('\\') || path.split('/').any(|c| c == "..");
     if escapes {
         return Err(format!("theme file path {path:?} escapes the theme root"));
+    }
+    if path.len() > MAX_PATH_BYTES {
+        return Err(format!(
+            "theme file path {path:?} is {} bytes long; a theme path may be at most \
+             {MAX_PATH_BYTES}",
+            path.len()
+        ));
     }
     if TREE_FILES.contains(&path) {
         return Ok(());

@@ -34,7 +34,6 @@ pub(in super::super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
         view,
         announce,
         auth,
-        dirty,
         ..
     } = screen;
     rsx! {
@@ -76,7 +75,7 @@ pub(in super::super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                     button {
                         class: "btn btn--primary",
                         style: "width:auto",
-                        disabled: {move || settings_saving.get() || !dirty.get() || !screen.can_save()},
+                        disabled: {move || settings_saving.get() || !screen.can_save()},
                         onclick: move || screen.save(),
                         {move || if settings_saving.get() { "Saving\u{2026}" } else { "Save changes" }}
                     }
@@ -115,7 +114,7 @@ pub(in super::super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                         refs: settings_refs.get(),
                         media_picker: on_pick_media.get(),
                         // Every field write re-reads whether there is anything to save.
-                        notify: OnFormChange::new(move || screen.recheck_dirty()),
+                        notify: OnFormChange::new(move || screen.edited.update(|n| *n += 1)),
                         // The theme's options get their saved-or-default line and Reset;
                         // the site and plugin forms get nothing under their fields.
                         aside: if matches!(settings_target.get(), SettingsTarget::Theme { .. }) {

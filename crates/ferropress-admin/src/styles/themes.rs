@@ -10,14 +10,16 @@
 //! file marks, the editor, diffs, file lists, dialogs, and what the port adds.
 //!
 //! This part: the page bar's breadcrumb, buttons, headings and
-//! panels, stamps and tags, banners, the theme list, the revision plate and the
-//! history timeline.
+//! panels, stamps and tags, banners, the import slip and the export's zip choice,
+//! the theme list, the revision plate and the history timeline.
 
 pub(super) const THEMES_CSS: &str = r#"
 .te .masthead__here{font-size:1.25rem}
 .te .masthead__here a{color:var(--steel);text-decoration:none}
 .te .masthead__here a:hover{color:var(--ink);text-decoration:underline}
 .te .masthead__here b{color:var(--ink);font-weight:600}
+/* A link's slot: no box of its own, so a link hidden on this theme leaves no gap. */
+.te .masthead__link{display:contents}
 .te .btn{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;padding:.55rem 1rem;border:1px solid transparent;border-radius:var(--radius);font-weight:600;font-size:.9rem;letter-spacing:.01em;text-decoration:none;white-space:nowrap;transition:background .15s, border-color .15s, color .15s}
 .te .btn--primary{background:var(--minium);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 var(--minium-deep)}
 .te .btn--primary:hover{background:var(--minium-hi)}
@@ -67,6 +69,24 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .banner--warn{border-left-color:var(--ochre);background:var(--ochre-wash)}
 .te .banner--ok{border-left-color:var(--green);background:var(--green-wash)}
 .te .banner--info{border-left-color:var(--blue);background:var(--blue-wash)}
+.te .slip{border:1px solid var(--rule-strong);border-left:4px solid var(--steel);border-radius:var(--radius);background:var(--paper-raise);margin-bottom:1.25rem;overflow:hidden}
+.te .slip--ok{border-left-color:var(--green)}
+.te .slip--refused{border-left-color:var(--minium)}
+.te .slip__file{display:flex;align-items:baseline;gap:.75rem;padding:.55rem 1rem;border-bottom:1px dashed var(--rule-strong);font-size:.84rem}
+.te .slip__name{font-family:var(--ff-mono);font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.te .slip__status{margin:0;padding:.75rem 1rem;font-size:.9rem;color:var(--ink-2)}
+.te .slip__body{padding:.75rem 1rem}
+.te .slip__body > strong{color:var(--ink);font-family:var(--ff-display);font-size:1.05rem;font-weight:600}
+.te .slip__body > p{margin:.2rem 0 0;font-size:.88rem;color:var(--steel)}
+.te .slip__ledger{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1rem;margin:.8rem 0 0;font-size:.86rem}
+.te .slip__ledger dt{color:var(--steel)}
+.te .slip__ledger dd{margin:0;color:var(--ink-2)}
+.te .slip__acts{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.9rem}
+.te .slip .problems{max-height:none}
+.te .slip .problem__where{text-decoration:none}
+.te .zipchoice{display:grid;gap:1rem;margin:.2rem 0 0}
+.te .zipchoice__row{display:grid;gap:.35rem;justify-items:start}
+.te .zipchoice__row .small{margin:0}
 .te .themes{border-top:0}
 .te .trow{display:grid;grid-template-columns:minmax(12rem, 1.3fr) minmax(11rem, 1fr) minmax(12rem, 1.1fr) 16rem;gap:.4rem 1.5rem;align-items:start;padding:1.05rem .25rem;border-bottom:1px solid var(--rule)}
 .te .trow__name{font-family:var(--ff-display);font-weight:500;font-size:1.2rem;color:var(--ink);line-height:1.2;display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}
@@ -75,7 +95,20 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .trow__rev{font-size:.85rem;color:var(--steel)}
 .te .trow__rev .plate--sm{margin-right:.35rem}
 .te .trow__actions{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}
-.te .trow--deleted{opacity:.6}
+.te .trow--deleted{opacity:.72}
+.te .trow--deleted .trow__name{color:var(--steel)}
+.te .deleted{margin-top:2.25rem;border-top:2px solid var(--ink);padding-top:.9rem}
+.te .deleted__title{font-family:var(--ff-display);font-size:1.15rem;font-weight:600;color:var(--ink);margin:0}
+.te .deleted__sub{margin:.2rem 0 .6rem;font-size:.86rem;color:var(--steel)}
+.te .btn--danger-solid{background:var(--minium);color:var(--on-accent);border-color:var(--minium)}
+.te .btn--danger-solid:hover{background:var(--minium-hi);border-color:var(--minium-hi)}
+.te .btn--danger-solid:disabled{opacity:.6;cursor:progress}
+.te .delconfirm__lead{margin:0 0 1rem;color:var(--ink-2);font-size:.94rem}
+.te .delconfirm__forks{padding:.75rem 1rem;border:1px solid var(--rule);border-left:4px solid var(--ochre);border-radius:var(--radius);background:var(--paper);font-size:.88rem;color:var(--ink-2)}
+.te .delconfirm__forks strong{color:var(--ink)}
+.te .delconfirm__forks ul{margin:.5rem 0;padding-left:1.1rem}
+.te .delconfirm__forks li{margin:.15rem 0}
+.te .delconfirm__forks p{margin:0;color:var(--steel)}
 .te .trow__note{grid-column:1 / -1;font-size:.85rem;color:var(--steel);margin:0}
 .te .trow__note--warn{color:var(--ink-2);border-left:3px solid var(--ochre);padding-left:.6rem}
 .te .trow__note--ok{color:var(--ink-2);border-left:3px solid var(--green);padding-left:.6rem}

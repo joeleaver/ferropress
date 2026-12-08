@@ -9,7 +9,7 @@ use ferropress_core::ports::BlobStore;
 
 /// The fixture's manifest naming theme `id` instead: a tree that loads, but as another
 /// theme, so serving it as [`THEME`] is refused.
-fn manifest_naming(id: &str) -> Vec<u8> {
+pub(super) fn manifest_naming(id: &str) -> Vec<u8> {
     let manifest = String::from_utf8(
         theme_files(THEME)
             .get("theme.toml")

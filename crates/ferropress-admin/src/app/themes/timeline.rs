@@ -11,6 +11,7 @@ pub(crate) fn source_tag(source: &str) -> (&'static str, &'static str) {
         "deploy" => ("Deploy", "tag src--deploy"),
         "revert" => ("Revert", "tag src--revert"),
         "fork" => ("Fork", "tag src--fork"),
+        "import" => ("Import", "tag src--import"),
         _ => ("Admin", "tag src--admin"),
     }
 }
@@ -25,6 +26,10 @@ pub(crate) fn source_note(rev: &Rev) -> Option<String> {
             Some("edits_only") => format!("to r{to}, kept newer files"),
             Some("exact") => format!("to exactly r{to}"),
             _ => format!("to r{to}"),
+        }),
+        "fork" => rev.forked_from.as_ref().map(|from| match from.number {
+            0 => format!("of {}, built in", from.label()),
+            n => format!("of {} r{n}", from.label()),
         }),
         _ => None,
     }
@@ -222,7 +227,7 @@ pub(crate) fn problem_where(issue: &Issue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::themes::{Changes, DeployInfo, TokenRef};
+    use crate::api::themes::{Changes, DeployInfo, ForkedFrom, TokenRef};
 
     #[test]
     fn what_a_revert_keeps_in_history_reads_for_one_and_for_many() {
@@ -274,6 +279,7 @@ mod tests {
         assert_eq!(source_tag("admin"), ("Admin", "tag src--admin"));
         assert_eq!(source_tag("mcp").0, "MCP");
         assert_eq!(source_tag("deploy").1, "tag src--deploy");
+        assert_eq!(source_tag("import"), ("Import", "tag src--import"));
         let mut r = rev(5, "revert");
         r.reverted_to = Some(2);
         r.revert_mode = Some("edits_only".into());
@@ -289,6 +295,23 @@ mod tests {
             who(&d),
             ("System".into(), Some("files tree c07a\u{2026}".into()))
         );
+    }
+
+    #[test]
+    fn a_forks_first_revision_names_where_it_came_from() {
+        let mut r = rev(1, "fork");
+        r.forked_from = Some(ForkedFrom {
+            theme_id: "big-and-bold".into(),
+            name: "Big and Bold".into(),
+            number: 30,
+            ..ForkedFrom::default()
+        });
+        assert_eq!(source_note(&r).as_deref(), Some("of Big and Bold r30"));
+        r.forked_from = Some(ForkedFrom {
+            theme_id: "letterpress".into(),
+            ..ForkedFrom::default()
+        });
+        assert_eq!(source_note(&r).as_deref(), Some("of letterpress, built in"));
     }
 
     #[test]
