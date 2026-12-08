@@ -1,7 +1,68 @@
-//! The list rows the content and term screens share (`.row`): a thumbnail or
-//! mark, the title over its slug, the status and the time.
+//! The list screens' styles (`design/revamp/screens.css`, Posts): the status
+//! tabs with their counts, the search, the dense content table (`.table`, with
+//! the `.t-*` cells and the row actions that show on hover or focus) and the
+//! count line under it. `.tabs`, `.tools`, `.search`, `.table` and `.pager` are
+//! written to be shared by any list screen. The older `.row` list rows are kept
+//! for the screens still built on them (terms, redirects, menus, plugins).
 
 pub(super) const LISTS_CSS: &str = r#"
+/* A primary button that sizes to its label (`.btn--primary` fills its box). */
+.btn--inline { width: auto; }
+
+/* ── Status tabs: each with its count ─────────────────────────────── */
+.tabs { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--rule); margin-bottom: .9rem; }
+.tabs button {
+  padding: .5rem 0 .6rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  background: none; color: var(--steel); font: inherit; font-size: .88rem; white-space: nowrap; cursor: pointer;
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--minium); font-weight: 500; }
+.tabs .n { margin-left: .3rem; color: var(--steel-2); font-variant-numeric: tabular-nums; }
+
+/* ── Tools: the search field ──────────────────────────────────────── */
+.tools { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.search {
+  display: flex; align-items: center; gap: .45rem; width: 20rem; height: 2.15rem; padding: 0 .65rem;
+  border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--paper-raise); color: var(--steel);
+}
+.search:focus-within { border-color: var(--steel); }
+.search .icon { width: 15px; height: 15px; flex: none; }
+.search input {
+  flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
+  color: var(--ink); font: inherit; font-size: .88rem;
+}
+.search input::placeholder { color: var(--steel-2); }
+
+/* ── The table ────────────────────────────────────────────────────── */
+.table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius-lg);
+}
+.table th {
+  padding: .55rem .75rem; text-align: left; font-size: .78rem; font-weight: 500; color: var(--steel);
+  border-bottom: 1px solid var(--rule);
+}
+.table td { padding: .6rem .75rem; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+.table tr:last-child td { border-bottom: 0; }
+.table tbody tr:hover td { background: var(--paper-hover); }
+.table .col-thumb { width: 3.25rem; padding-right: 0; }
+.table .col-actions { width: 1%; }
+.t-title {
+  display: block; padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
+  font: 600 1.02rem/1.3 var(--ff-display); color: var(--ink); overflow-wrap: anywhere;
+}
+.t-title:hover { color: var(--minium); }
+.t-slug { display: block; font: .76rem var(--ff-mono); color: var(--steel); overflow-wrap: anywhere; }
+.t-meta { color: var(--ink-2); font-size: .86rem; }
+.t-date { white-space: nowrap; color: var(--ink-2); font-size: .86rem; font-variant-numeric: tabular-nums; }
+.t-date small { display: block; color: var(--steel); font-size: .78rem; }
+.t-thumb { width: 3.25rem; height: 2.25rem; border-radius: 3px; object-fit: cover; display: block; background: var(--paper-sink); }
+.t-row-actions { opacity: 0; display: flex; gap: .15rem; justify-content: flex-end; }
+.table tbody tr:hover .t-row-actions, .table tbody tr:focus-within .t-row-actions { opacity: 1; }
+.t-row-actions .btn { min-height: 1.8rem; padding: 0 .5rem; font-size: .8rem; text-decoration: none; }
+.pager { display: flex; align-items: center; justify-content: space-between; margin-top: .9rem; color: var(--steel); font-size: .84rem; }
+
+/* ── The older list rows ──────────────────────────────────────────── */
 .row {
   display: grid; grid-template-columns: 36px 1fr auto auto auto; align-items: center; gap: 1rem;
   padding: .85rem .5rem .85rem .25rem; border-bottom: 1px solid var(--rule);
@@ -18,7 +79,13 @@ pub(super) const LISTS_CSS: &str = r#"
 .row__edit { font-size: .82rem; font-weight: 600; color: var(--steel); display: inline-flex; align-items: center; gap: .3rem; }
 .row:hover .row__edit { color: var(--minium-deep); }
 
-
+/* ── Narrow: the table keeps title, status ────────────────────────── */
+@media (max-width: 900px) {
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tools { flex-wrap: wrap; }
+  .search { width: auto; flex: 1; }
+  .col-thumb, .col-author, .col-date, .col-actions, .t-slug { display: none; }
+}
 @media (max-width: 640px) {
   .row { grid-template-columns: 36px 1fr auto; }
   .row__time, .row__edit { display: none; }

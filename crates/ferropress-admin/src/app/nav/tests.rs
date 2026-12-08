@@ -41,6 +41,7 @@ fn an_administrator_sees_every_screen_and_every_taxonomy() {
     assert_eq!(
         labels(&entries),
         [
+            "Home",
             "Posts",
             "Categories",
             "Tags",
@@ -59,7 +60,7 @@ fn an_administrator_sees_every_screen_and_every_taxonomy() {
         ],
     );
     assert_eq!(
-        entries[2].target,
+        entries[3].target,
         NavTarget::Taxonomy("tag".to_owned()),
         "Tags opens the tag taxonomy, not whichever one the term screen last showed",
     );
@@ -71,6 +72,7 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
     assert_eq!(
         labels(&entries),
         [
+            "Home",
             "Posts",
             "Categories",
             "Tags",
@@ -87,14 +89,14 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
 #[test]
 fn an_author_sees_posts_pages_and_media() {
     let entries = nav_entries(&user("author"), VocabLoad::Ready, &vocab());
-    assert_eq!(labels(&entries), ["Posts", "Pages", "Media"]);
+    assert_eq!(labels(&entries), ["Home", "Posts", "Pages", "Media"]);
 }
 
 #[test]
 fn a_contributor_sees_only_posts_and_pages() {
     // A contributor can't upload (`UploadMedia` is Author+), so no Media.
     let entries = nav_entries(&user("contributor"), VocabLoad::Ready, &vocab());
-    assert_eq!(labels(&entries), ["Posts", "Pages"]);
+    assert_eq!(labels(&entries), ["Home", "Posts", "Pages"]);
 }
 
 #[test]
@@ -110,6 +112,7 @@ fn an_unloaded_vocabulary_shows_one_taxonomies_entry() {
         assert_eq!(
             labels(&entries),
             [
+                "Home",
                 "Posts",
                 "Taxonomies",
                 "Pages",
@@ -120,7 +123,7 @@ fn an_unloaded_vocabulary_shows_one_taxonomies_entry() {
             ],
             "{load:?}"
         );
-        assert_eq!(entries[1].target, NavTarget::Taxonomies);
+        assert_eq!(entries[2].target, NavTarget::Taxonomies);
     }
 }
 
@@ -129,20 +132,22 @@ fn a_site_without_taxonomies_has_no_taxonomy_entries() {
     let entries = nav_entries(&user("editor"), VocabLoad::Ready, &[]);
     assert_eq!(
         labels(&entries),
-        ["Posts", "Pages", "Media", "Comments", "Menus", "Widgets"]
+        [
+            "Home", "Posts", "Pages", "Media", "Comments", "Menus", "Widgets"
+        ]
     );
 }
 
 #[test]
 fn a_blank_taxonomy_label_falls_back_to_its_key() {
     let entries = nav_entries(&user("editor"), VocabLoad::Ready, &[tax("topic", "  ")]);
-    assert_eq!(entries[1].label, "topic");
+    assert_eq!(entries[2].label, "topic");
 }
 
 #[test]
 fn a_renamed_taxonomy_gets_a_new_entry_key() {
-    let before = &nav_entries(&user("editor"), VocabLoad::Ready, &[tax("tag", "Tags")])[1];
-    let after = &nav_entries(&user("editor"), VocabLoad::Ready, &[tax("tag", "Labels")])[1];
+    let before = &nav_entries(&user("editor"), VocabLoad::Ready, &[tax("tag", "Tags")])[2];
+    let after = &nav_entries(&user("editor"), VocabLoad::Ready, &[tax("tag", "Labels")])[2];
     assert_eq!(before.target, after.target);
     assert_ne!(before.key(), after.key());
 }
@@ -174,6 +179,7 @@ fn route(view: View) -> Route<'static> {
 fn every_signed_in_view_marks_its_screen() {
     let taxonomy = |k: &str| Some(NavTarget::Taxonomy(k.to_owned()));
     let cases = [
+        (View::Home, Some(NavTarget::Home)),
         (View::List, Some(NavTarget::Posts)),
         (View::Editor, Some(NavTarget::Posts)),
         (View::Terms, taxonomy("tag")),
@@ -237,6 +243,7 @@ fn the_theme_options_form_marks_appearance() {
 fn exactly_one_entry_is_active_on_every_screen() {
     let entries = nav_entries(&user("administrator"), VocabLoad::Ready, &vocab());
     for view in [
+        View::Home,
         View::List,
         View::Editor,
         View::Terms,
@@ -296,6 +303,7 @@ fn a_session_end_makes_the_next_session_refetch_the_vocabulary() {
         assert_eq!(
             labels(&entries),
             [
+                "Home",
                 "Posts",
                 "Taxonomies",
                 "Pages",
@@ -343,6 +351,7 @@ fn an_administrators_sidebar_groups_content_site_and_admin() {
     assert_eq!(
         section_shape(&nav_sections(&entries)),
         [
+            (NavGroup::Home, vec![("Home", vec![])]),
             (
                 NavGroup::Content,
                 vec![
@@ -374,6 +383,7 @@ fn an_editor_without_appearance_gets_menus_and_widgets_at_the_top_of_site() {
     assert_eq!(
         section_shape(&nav_sections(&entries)),
         [
+            (NavGroup::Home, vec![("Home", vec![])]),
             (
                 NavGroup::Content,
                 vec![
@@ -389,14 +399,17 @@ fn an_editor_without_appearance_gets_menus_and_widgets_at_the_top_of_site() {
 }
 
 #[test]
-fn a_contributors_sidebar_has_only_the_content_group() {
+fn a_contributors_sidebar_has_home_and_the_content_group() {
     let entries = nav_entries(&user("contributor"), VocabLoad::Ready, &vocab());
     assert_eq!(
         section_shape(&nav_sections(&entries)),
-        [(
-            NavGroup::Content,
-            vec![("Posts", vec![]), ("Pages", vec![])]
-        )]
+        [
+            (NavGroup::Home, vec![("Home", vec![])]),
+            (
+                NavGroup::Content,
+                vec![("Posts", vec![]), ("Pages", vec![])]
+            ),
+        ]
     );
 }
 
@@ -405,7 +418,7 @@ fn the_taxonomies_stand_in_is_listed_under_posts() {
     let entries = nav_entries(&user("editor"), VocabLoad::Loading, &vocab());
     let sections = nav_sections(&entries);
     assert_eq!(
-        sections[0].items[0].children[0].target,
+        sections[1].items[0].children[0].target,
         NavTarget::Taxonomies
     );
 }
@@ -414,9 +427,9 @@ fn the_taxonomies_stand_in_is_listed_under_posts() {
 fn a_sub_list_opens_only_on_its_entry_or_one_of_its_children() {
     let entries = nav_entries(&user("administrator"), VocabLoad::Ready, &vocab());
     let sections = nav_sections(&entries);
-    let posts = &sections[0].items[0];
-    let pages = &sections[0].items[1];
-    let appearance = &sections[1].items[0];
+    let posts = &sections[1].items[0];
+    let pages = &sections[1].items[1];
+    let appearance = &sections[2].items[0];
     let open_on = |item: &NavItem, view: View| item.is_open(&active_target(&route(view)));
     assert!(open_on(posts, View::List));
     assert!(
@@ -437,7 +450,24 @@ fn a_sub_list_opens_only_on_its_entry_or_one_of_its_children() {
 fn item_keys_change_when_the_sub_list_does() {
     let ready = nav_entries(&user("editor"), VocabLoad::Ready, &vocab());
     let loading = nav_entries(&user("editor"), VocabLoad::Loading, &vocab());
-    let posts_ready = &nav_sections(&ready)[0].items[0];
-    let posts_loading = &nav_sections(&loading)[0].items[0];
+    let posts_ready = &nav_sections(&ready)[1].items[0];
+    let posts_loading = &nav_sections(&loading)[1].items[0];
     assert_ne!(posts_ready.key(), posts_loading.key());
+}
+
+#[test]
+fn everyone_signed_in_starts_the_sidebar_with_home_under_no_heading() {
+    for role in [
+        "subscriber",
+        "contributor",
+        "author",
+        "editor",
+        "administrator",
+    ] {
+        let entries = nav_entries(&user(role), VocabLoad::Ready, &vocab());
+        let sections = nav_sections(&entries);
+        assert_eq!(sections[0].group, NavGroup::Home, "{role}");
+        assert_eq!(sections[0].items[0].entry.target, NavTarget::Home, "{role}");
+        assert_eq!(NavGroup::Home.heading(), "", "Home stands above the groups");
+    }
 }

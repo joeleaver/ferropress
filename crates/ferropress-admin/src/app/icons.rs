@@ -8,6 +8,9 @@ use rinch::prelude::*;
 /// One icon.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Icon {
+    Home,
+    Plus,
+    Search,
     Post,
     Page,
     Media,
@@ -32,6 +35,9 @@ impl Icon {
     /// sub-path starts with an absolute move, so the outlines join into one `d`.
     fn path(self) -> &'static str {
         match self {
+            Icon::Home => "M3 10.5 12 3l9 7.5V21H3z M9.5 21v-6h5v6",
+            Icon::Plus => "M12 5v14M5 12h14",
+            Icon::Search => "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0 M20 20l-4-4",
             Icon::Post => "M5 3h10l4 4v14H5z M8.5 11h7M8.5 15h7M8.5 7h3",
             Icon::Page => {
                 "M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M8 8h8M8 12h8"
