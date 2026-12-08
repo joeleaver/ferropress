@@ -15,6 +15,7 @@ use ferropress_serve::templates::page_templates;
 use super::super::authorship::{AuthorNames, Authored};
 use super::super::posts::{effective_time, ensure_media_exists, parse_status};
 use super::super::publish_date::{self, PublishDateDto};
+use super::super::trash::{self, Kind, PurgeResponse, TrashResponse};
 use super::super::{AdminError, AuthedUser, OnField, content_ops, terms as term_ops};
 use super::hierarchy::{parent_of, recompute_descendants, resolve_parent_path, set_parent};
 use super::relations::{author_of, backfill_author, resolve_featured, set_featured};
@@ -26,6 +27,12 @@ use crate::AppState;
 use crate::fields::{i32_field, json_field, str_field};
 
 pub use super::create::create;
+
+/// The Pages service's view of the trash ([`trash`](super::super::trash)).
+const KIND: Kind = Kind {
+    type_name: PAGE_TYPE,
+    noun: "page",
+};
 
 /// `GET /admin/api/templates` — the theme's page templates (value + label) for the editor's
 /// Template `<select>`. Any editing role may read them (they are theme metadata, not content).
@@ -44,6 +51,63 @@ pub fn templates(who: &AuthedUser) -> Result<Vec<TemplateOption>, AdminError> {
 /// sees every page; a Contributor/Author sees only the pages they authored (same scoping as
 /// posts).
 pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PageSummary>, AdminError> {
+    let mut pages = list_where(state, who, false).await?;
+    // Tree order: sort by the materialized `path` — a parent's path is a prefix of its children,
+    // so children sort directly under their parent; `menu_order` then `title` break ties.
+    pages.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then(a.menu_order.cmp(&b.menu_order))
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    Ok(pages)
+}
+
+/// `GET /admin/api/pages/trash` — the trashed pages this user may edit (the same scoping as
+/// [`list`]), the most recently trashed first.
+pub async fn list_trash(
+    state: &AppState,
+    who: &AuthedUser,
+) -> Result<Vec<PageSummary>, AdminError> {
+    let mut pages = list_where(state, who, true).await?;
+    pages.sort_by_key(|p| std::cmp::Reverse(p.trashed_at));
+    Ok(pages)
+}
+
+/// `POST /admin/api/pages/{id}/trash` — see [`trash::trash`]. Its child pages stay where
+/// they are (and stay live): only this page leaves the site.
+pub async fn trash(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+) -> Result<TrashResponse, AdminError> {
+    trash::trash(state, who, KIND, id).await
+}
+
+/// `POST /admin/api/pages/{id}/restore` — see [`trash::restore`].
+pub async fn restore(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+) -> Result<TrashResponse, AdminError> {
+    trash::restore(state, who, KIND, id).await
+}
+
+/// `DELETE /admin/api/pages/{id}` — see [`trash::purge`].
+pub async fn delete_permanently(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+) -> Result<PurgeResponse, AdminError> {
+    trash::purge(state, who, KIND, id).await
+}
+
+/// The pages this user may edit that are in the trash (`trashed`) or not.
+async fn list_where(
+    state: &AppState,
+    who: &AuthedUser,
+    trashed: bool,
+) -> Result<Vec<PageSummary>, AdminError> {
     who.require(Capability::EditOwnContent)?;
 
     let objs: Vec<Object> = state
@@ -51,7 +115,7 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PageSummary>
         .scan(&TypeName::from(PAGE_TYPE))
         .await?
         .into_iter()
-        .filter(|o| str_field(o, "status").as_deref() != Some(Status::Trashed.as_str()))
+        .filter(|o| (trash::status_of(o) == Status::Trashed) == trashed)
         .collect();
 
     // Author-scope (Editor+ sees all; a lower role only their own) and name each row's
@@ -72,15 +136,6 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PageSummary>
             PublishDateDto::of(state, obj),
         ));
     }
-
-    // Tree order: sort by the materialized `path` — a parent's path is a prefix of its children,
-    // so children sort directly under their parent; `menu_order` then `title` break ties.
-    pages.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then(a.menu_order.cmp(&b.menu_order))
-            .then_with(|| a.title.cmp(&b.title))
-    });
     Ok(pages)
 }
 
@@ -94,12 +149,15 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PageDeta
     who.require_post_access(author)?;
     backfill_author(state, ObjectId(id), who, author).await;
 
+    let path = str_field(&obj, "path").unwrap_or_default();
     Ok(PageDetail {
         id,
         title: str_field(&obj, "title").unwrap_or_default(),
         slug: str_field(&obj, "slug").unwrap_or_default(),
-        path: str_field(&obj, "path").unwrap_or_default(),
+        permalink: content_ops::permalink(PAGE_TYPE, &path),
+        path,
         status: str_field(&obj, "status").unwrap_or_default(),
+        excerpt: str_field(&obj, "excerpt").unwrap_or_default(),
         block_tree: json_field(&obj, "block_tree").unwrap_or_else(|| {
             BlockTree::from_blocks(Vec::new())
                 .to_json_value()
@@ -131,6 +189,12 @@ pub async fn save(
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
     let template = validate_template(body.template.as_deref()).on_field("template")?;
+    let excerpt = body
+        .excerpt
+        .as_deref()
+        .map(content_ops::validate_excerpt)
+        .transpose()
+        .on_field("excerpt")?;
     let date_choice = publish_date::parse_choice(state, &body.publish_date)?;
 
     // Held to the end of the save (outside every other lock): a scheduled publish of
@@ -145,6 +209,7 @@ pub async fn save(
         parse_status(&str_field(&current, "status").unwrap_or_default()).unwrap_or(Status::Draft);
     let author = author_of(state, ObjectId(id)).await?;
     who.require_post_access(author)?;
+    trash::ensure_editable(KIND, current_status, new_status)?;
     // The status the save stores follows the publish date (a future one schedules);
     // choosing a date is itself a publish act.
     let now = state.clock.now_millis();
@@ -226,18 +291,11 @@ pub async fn save(
     // moving subtree's own ids, BEFORE any write — a single collision aborts the whole move.
     let mut subtree: Vec<ObjectId> = vec![ObjectId(id)];
     subtree.extend(descendants.iter().map(|(cid, _, _)| *cid));
-    if content_ops::is_taken(state, &new_path, &subtree).await? {
-        return Err(
-            AdminError::Conflict(format!("the path {new_path:?} is already in use"))
-                .on_field(path_field),
-        );
-    }
-    for (_, _, dnew) in &descendants {
-        if content_ops::is_taken(state, dnew, &subtree).await? {
-            return Err(
-                AdminError::Conflict(format!("the path {dnew:?} is already in use"))
-                    .on_field(path_field),
-            );
+    for path in std::iter::once(&new_path).chain(descendants.iter().map(|(_, _, d)| d)) {
+        if content_ops::is_taken(state, path, &subtree).await? {
+            return Err(content_ops::in_use(state, "path", path, &subtree)
+                .await?
+                .on_field(path_field));
         }
     }
 
@@ -276,6 +334,9 @@ pub async fn save(
     publish.write_into(&mut patch);
     patch.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
+    if let Some(excerpt) = excerpt {
+        patch.insert("excerpt".to_owned(), Value::String(excerpt));
+    }
     patch.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     patch.insert("template".to_owned(), Value::String(template));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
@@ -327,6 +388,7 @@ pub async fn save(
         id,
         slug,
         updated_at: now,
+        permalink: content_ops::permalink(PAGE_TYPE, &new_path),
         path: new_path,
         status: new_status.as_str().to_owned(),
         publish: PublishDateDto::new(state, publish.published_at),

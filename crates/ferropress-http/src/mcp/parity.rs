@@ -74,6 +74,11 @@ pub const ADMIN_PARITY: &[Entry] = &[
     e("PUT", "/admin/api/users/{id}/password", CREDENTIALS),
     e("GET", "/admin/api/posts", Tools(&["list_posts"])),
     e("POST", "/admin/api/posts", Tools(&["create_post"])),
+    e(
+        "GET",
+        "/admin/api/posts/trash",
+        Tools(&["list_trashed_posts"]),
+    ),
     e("GET", "/admin/api/posts/{id}", Tools(&["get_post"])),
     e(
         "PUT",
@@ -83,11 +88,30 @@ pub const ADMIN_PARITY: &[Entry] = &[
             "publish_post",
             "schedule_post",
             "unpublish_post",
-            "delete_post",
         ]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/posts/{id}",
+        Tools(&["delete_post_permanently"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/posts/{id}/trash",
+        Tools(&["delete_post"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/posts/{id}/restore",
+        Tools(&["restore_post"]),
     ),
     e("GET", "/admin/api/pages", Tools(&["list_pages"])),
     e("POST", "/admin/api/pages", Tools(&["create_page"])),
+    e(
+        "GET",
+        "/admin/api/pages/trash",
+        Tools(&["list_trashed_pages"]),
+    ),
     e("GET", "/admin/api/pages/{id}", Tools(&["get_page"])),
     e(
         "PUT",
@@ -97,8 +121,22 @@ pub const ADMIN_PARITY: &[Entry] = &[
             "publish_page",
             "schedule_page",
             "unpublish_page",
-            "delete_page",
         ]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/pages/{id}",
+        Tools(&["delete_page_permanently"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/pages/{id}/trash",
+        Tools(&["delete_page"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/pages/{id}/restore",
+        Tools(&["restore_page"]),
     ),
     e(
         "GET",

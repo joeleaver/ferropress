@@ -90,6 +90,12 @@ pub(crate) mod plugin_config;
 /// Pages: hierarchy, cascade + redirects, cross-entity uniqueness, preview.
 mod pages;
 
+/// The trash: trash, restore, delete permanently, and save's refusals around it.
+mod trash;
+
+/// The excerpt and the reported permalink.
+mod excerpt_permalink;
+
 /// Nav menus: CRUD + whole-tree reconcile, guards, link candidates, resolved sidecar.
 mod menus;
 

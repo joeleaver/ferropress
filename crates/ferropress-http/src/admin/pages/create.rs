@@ -28,6 +28,9 @@ pub struct CreateRequest {
     #[serde(default)]
     pub status: Option<String>,
     pub block_tree: serde_json::Value,
+    /// The excerpt (see [`super::PageDetail::excerpt`]); absent means none.
+    #[serde(default)]
+    pub excerpt: Option<String>,
     #[serde(default)]
     pub featured_media: Option<u64>,
     #[serde(default)]
@@ -49,6 +52,8 @@ pub struct CreateResponse {
     pub slug: String,
     pub created_at: i64,
     pub path: String,
+    /// The public address it was saved under (see [`super::PageDetail::permalink`]).
+    pub permalink: String,
     /// The status stored: a publish with a future date is `scheduled`.
     pub status: String,
     #[serde(flatten)]
@@ -79,6 +84,8 @@ pub async fn create(
     let tree = BlockTree::from_json_value(body.block_tree.clone())
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
+    let excerpt = content_ops::validate_excerpt(body.excerpt.as_deref().unwrap_or_default())
+        .on_field("excerpt")?;
     let template = validate_template(body.template.as_deref()).on_field("template")?;
     if let Some(mid) = body.featured_media {
         ensure_media_exists(state, mid)
@@ -106,9 +113,9 @@ pub async fn create(
     // A ROOT page must not occupy a reserved URL base (`page`/`feed`).
     content_ops::ensure_unreserved_root(&path).on_field("slug")?;
     if content_ops::is_taken(state, &path, &[]).await? {
-        return Err(
-            AdminError::Conflict(format!("the path {path:?} is already in use")).on_field("slug"),
-        );
+        return Err(content_ops::in_use(state, "path", &path, &[])
+            .await?
+            .on_field("slug"));
     }
     // The reverse archive-path guard (see `save`): a new page must not land on a
     // live term's archive path — the same collision the term side 409s in the
@@ -138,6 +145,7 @@ pub async fn create(
     publish.write_into(&mut fields);
     fields.insert("block_tree".to_owned(), Value::Json(body.block_tree));
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
+    fields.insert("excerpt".to_owned(), Value::String(excerpt));
     fields.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     fields.insert("template".to_owned(), Value::String(template));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
@@ -195,6 +203,7 @@ pub async fn create(
         id: id.0,
         slug,
         created_at: now,
+        permalink: content_ops::permalink(PAGE_TYPE, &path),
         path,
         status: status.as_str().to_owned(),
         publish: PublishDateDto::new(state, publish.published_at),

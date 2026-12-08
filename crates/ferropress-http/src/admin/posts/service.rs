@@ -19,6 +19,7 @@ use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use super::super::authorship::{AuthorNames, Authored};
 use super::super::publish_date::{self, PublishDateDto};
+use super::super::trash::{self, Kind, PurgeResponse, TrashResponse};
 use super::super::{AdminError, AuthedUser, OnField, content_ops};
 use super::relations::{
     author_of, backfill_author, ensure_media_exists, featured_edge, resolve_featured, set_featured,
@@ -32,10 +33,67 @@ use super::{
 use crate::AppState;
 use crate::fields::{json_field, str_field};
 
+/// The Posts service's view of the trash ([`trash`](super::super::trash)).
+const KIND: Kind = Kind {
+    type_name: POST_TYPE,
+    noun: "post",
+};
+
 /// `GET /admin/api/posts` — the non-trashed posts this user may edit, most-recently-
 /// touched first. Editor+ (`EditOthersContent`) sees every post; a Contributor/Author
 /// sees only the posts they authored.
 pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PostSummary>, AdminError> {
+    let mut posts = list_where(state, who, false).await?;
+    // Most-recently-touched first (no server-side sort primitive; sort in Rust,
+    // exactly like the comments island). Untimed rows (`None`) sink to the bottom.
+    posts.sort_by_key(|p| std::cmp::Reverse(p.updated_at));
+    Ok(posts)
+}
+
+/// `GET /admin/api/posts/trash` — the trashed posts this user may edit (the same scoping
+/// as [`list`]), the most recently trashed first.
+pub async fn list_trash(
+    state: &AppState,
+    who: &AuthedUser,
+) -> Result<Vec<PostSummary>, AdminError> {
+    let mut posts = list_where(state, who, true).await?;
+    posts.sort_by_key(|p| std::cmp::Reverse(p.trashed_at));
+    Ok(posts)
+}
+
+/// `POST /admin/api/posts/{id}/trash` — see [`trash::trash`].
+pub async fn trash(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+) -> Result<TrashResponse, AdminError> {
+    trash::trash(state, who, KIND, id).await
+}
+
+/// `POST /admin/api/posts/{id}/restore` — see [`trash::restore`].
+pub async fn restore(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+) -> Result<TrashResponse, AdminError> {
+    trash::restore(state, who, KIND, id).await
+}
+
+/// `DELETE /admin/api/posts/{id}` — see [`trash::purge`].
+pub async fn delete_permanently(
+    state: &AppState,
+    who: &AuthedUser,
+    id: u64,
+) -> Result<PurgeResponse, AdminError> {
+    trash::purge(state, who, KIND, id).await
+}
+
+/// The posts this user may edit that are in the trash (`trashed`) or not.
+async fn list_where(
+    state: &AppState,
+    who: &AuthedUser,
+    trashed: bool,
+) -> Result<Vec<PostSummary>, AdminError> {
     // The minimum bar for any editing surface (a Subscriber → 403). `EditOthersContent`
     // implies `EditOwnContent` (the ladder is cumulative), so this admits Contributor+
     // and we branch on scope next.
@@ -46,7 +104,7 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PostSummary>
         .scan(&TypeName::from(POST_TYPE))
         .await?
         .into_iter()
-        .filter(|o| str_field(o, "status").as_deref() != Some(Status::Trashed.as_str()))
+        .filter(|o| (trash::status_of(o) == Status::Trashed) == trashed)
         .collect();
 
     // Scope to authorship (Editor+ sees everything; a lower role only their own) and
@@ -66,10 +124,6 @@ pub async fn list(state: &AppState, who: &AuthedUser) -> Result<Vec<PostSummary>
             PublishDateDto::of(state, obj),
         ));
     }
-
-    // Most-recently-touched first (no server-side sort primitive; sort in Rust,
-    // exactly like the comments island). Untimed rows (`None`) sink to the bottom.
-    posts.sort_by_key(|p| std::cmp::Reverse(p.updated_at));
     Ok(posts)
 }
 
@@ -89,11 +143,14 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PostDeta
     // (backfill-on-touch). Best-effort: never fail the read on a link hiccup.
     backfill_author(state, ObjectId(id), who, author).await;
 
+    let slug = str_field(&obj, "slug").unwrap_or_default();
     Ok(PostDetail {
         id,
         title: str_field(&obj, "title").unwrap_or_default(),
-        slug: str_field(&obj, "slug").unwrap_or_default(),
+        permalink: content_ops::permalink(POST_TYPE, &slug),
+        slug,
         status: str_field(&obj, "status").unwrap_or_default(),
+        excerpt: str_field(&obj, "excerpt").unwrap_or_default(),
         block_tree: json_field(&obj, "block_tree").unwrap_or_else(|| {
             // A post with no body yet: hand back a valid empty tree so the editor
             // always loads a well-formed document.
@@ -127,6 +184,12 @@ pub async fn save(
     let tree = BlockTree::from_json_value(body.block_tree.clone())
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
+    let excerpt = body
+        .excerpt
+        .as_deref()
+        .map(content_ops::validate_excerpt)
+        .transpose()
+        .on_field("excerpt")?;
     let date_choice = publish_date::parse_choice(state, &body.publish_date)?;
 
     // Held to the end of the save: a scheduled publish of this post can't fire
@@ -148,6 +211,7 @@ pub async fn save(
     // post they may not edit from a missing id (and can't probe the slug/media checks
     // below). See [`AuthedUser::require_post_access`].
     who.require_post_access(author)?;
+    trash::ensure_editable(KIND, current_status, new_status)?;
     // The status the save stores follows the publish date (a future one schedules);
     // choosing a date is itself a publish act.
     let now = state.clock.now_millis();
@@ -186,9 +250,9 @@ pub async fn save(
     // Reject a slug already held in the permalink namespace by ANOTHER entity — a different
     // post OR a page at the same path (cross-entity: both share one cache key + resolver slot).
     if content_ops::is_taken(state, &slug, &[ObjectId(id)]).await? {
-        return Err(
-            AdminError::Conflict(format!("the slug {slug:?} is already in use")).on_field("slug"),
-        );
+        return Err(content_ops::in_use(state, "slug", &slug, &[ObjectId(id)])
+            .await?
+            .on_field("slug"));
     }
 
     // A NEW slug must not be the source of an administrator's redirect (an automatic one is
@@ -248,6 +312,9 @@ pub async fn save(
     // never moves that date unless the editor chose another).
     publish.write_into(&mut patch);
     patch.insert("block_tree".to_owned(), Value::Json(body.block_tree));
+    if let Some(excerpt) = excerpt {
+        patch.insert("excerpt".to_owned(), Value::String(excerpt));
+    }
     // Refresh the @vectorize source so search tracks the edit.
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
@@ -270,6 +337,7 @@ pub async fn save(
 
     Ok(SaveResponse {
         id,
+        permalink: content_ops::permalink(POST_TYPE, &slug),
         slug,
         updated_at: now,
         terms: resolve_terms(state, ObjectId(id)).await?,
@@ -311,6 +379,8 @@ pub async fn create(
     let tree = BlockTree::from_json_value(body.block_tree.clone())
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
+    let excerpt = content_ops::validate_excerpt(body.excerpt.as_deref().unwrap_or_default())
+        .on_field("excerpt")?;
 
     // Validate a chosen featured image before creating anything.
     if let Some(mid) = body.featured_media {
@@ -324,9 +394,9 @@ pub async fn create(
 
     // No self to exclude on create: ANY post OR page already at this slug/path is a clash.
     if content_ops::is_taken(state, &slug, &[]).await? {
-        return Err(
-            AdminError::Conflict(format!("the slug {slug:?} is already in use")).on_field("slug"),
-        );
+        return Err(content_ops::in_use(state, "slug", &slug, &[])
+            .await?
+            .on_field("slug"));
     }
     // Nor may it be the source of an administrator's redirect (an automatic one is retired
     // below). Held from this check until that shadow-guard, so such a redirect can't be
@@ -345,6 +415,7 @@ pub async fn create(
     publish.write_into(&mut fields);
     fields.insert("post_type".to_owned(), Value::String("post".to_owned()));
     fields.insert("block_tree".to_owned(), Value::Json(body.block_tree));
+    fields.insert("excerpt".to_owned(), Value::String(excerpt));
     // Derive the @vectorize source so a new post is immediately searchable.
     fields.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
@@ -428,6 +499,7 @@ pub async fn create(
 
     Ok(CreateResponse {
         id: id.0,
+        permalink: content_ops::permalink(POST_TYPE, &slug),
         slug,
         created_at: now,
         terms: resolve_terms(state, id).await?,
