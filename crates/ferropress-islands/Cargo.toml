@@ -32,9 +32,9 @@ crate-type = ["cdylib"]
 # rinch — UPSTREAM, pinned git rev (rinch-web islands #53 + CE-serde #50 landed
 # at this rev). default-features=false drops the desktop/wgpu stack; the web DOM
 # backend is rinch-web.
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", default-features = false, features = ["components", "theme"] }
-rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["theme"] }
-rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e" }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", default-features = false, features = ["components", "theme"] }
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", features = ["theme"] }
+rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989" }
 
 # WASM glue.
 wasm-bindgen = "0.2"
