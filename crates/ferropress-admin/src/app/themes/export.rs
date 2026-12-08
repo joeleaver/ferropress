@@ -1,6 +1,8 @@
 //! Export changes to git (`#themes/<id>/export`): the live revision's changes
 //! against its files, as a patch to download, the files in it, and how to
-//! apply it in a repo (or write it with the CLI, or fetch it over MCP).
+//! apply it in a repo (or write it with the CLI, or fetch it over MCP); and
+//! (P3) a zip of the changed files, or of the whole theme for another site to
+//! import.
 //!
 //! Design: `docs/design/mockups/theme-editing/export.html`. The download is of
 //! the live revision by number, so a revision published while the page is open
@@ -15,7 +17,7 @@ use super::files::count_files;
 use super::route::ThemeRoute;
 use super::shared::{Ctx, change_letter, delta, error_box, skeleton_rows, theme_masthead};
 use super::timeline::short_hash;
-use crate::api::themes::{self as api, At, FileDiff, ThemeError};
+use crate::api::themes::{self as api, At, FileDiff, ThemeError, ZipScope};
 
 /// Lines of the patch shown under "Show the patch's first lines".
 const PREVIEW_LINES: usize = 12;
@@ -213,6 +215,11 @@ fn export_body(state: ExportState) -> NodeHandle {
     let base_cmd = format!("ferropress-server theme base-hash {folder}   ");
     let into_cmd = format!("ferropress-server theme export --theme {id} --into ./{folder}");
     let mcp_cmd = format!("export_theme_changes {{ \"theme\": \"{id}\" }}");
+    let mcp_zip_cmd = format!(
+        "export_theme_changes {{ \"theme\": \"{id}\", \"format\": \"zip\", \"scope\": \"theme\" }}"
+    );
+    let deleted = files.with(|f| f.iter().filter(|f| f.status == "deleted").count());
+    let zipped = files.with(Vec::len) - deleted;
     let intro = format!(
         "A git-style diff of the {count} changed, with paths inside the theme folder. Apply it from your repo\u{2019}s root."
     );
@@ -246,10 +253,7 @@ fn export_body(state: ExportState) -> NodeHandle {
                         {move || patch.with(|p| size_note(p.as_deref(), binaries))}
                     }
                 }
-                section { class: "panel",
-                    h2 { class: "panel__title", "The changed files" }
-                    p { class: "small", "The CLI writes the changed files as they are live straight into your theme folder, and removes the deleted ones (below)." }
-                }
+                {zip_panel(__scope, id.clone(), n, zipped, deleted)}
             }
             section { class: "panel",
                 h2 { class: "panel__title", "In the patch" }
@@ -268,19 +272,78 @@ fn export_body(state: ExportState) -> NodeHandle {
                 div { class: "cmd", {apply_cmd} }
                 p { class: "small", "Or let the CLI write the files and remove deleted ones. It refuses if the folder isn\u{2019}t the export\u{2019}s base, so it never writes old versions over newer files:" }
                 div { class: "cmd", {into_cmd} }
-                p { class: "small", "An agent over MCP gets the same files and patch:" }
+                p { class: "small", "An agent over MCP gets the same files and patch, or either zip:" }
                 div { class: "cmd", {mcp_cmd} }
+                div { class: "cmd", {mcp_zip_cmd} }
             }
         }
     }
 }
 
+/// The two zips of live revision `n`: its `zipped` changed files (and `deleted`
+/// ones listed in the archive's comment), and the whole theme.
+#[component]
+fn zip_panel(id: String, n: u64, zipped: usize, deleted: usize) -> NodeHandle {
+    let at = At::Revision(n);
+    let changes_href = api::export_zip_path(&id, at, ZipScope::Changes);
+    let changes_name = api::export_zip_filename(&id, at, Some(n), ZipScope::Changes);
+    let theme_href = api::export_zip_path(&id, at, ZipScope::Theme);
+    let theme_name = api::export_zip_filename(&id, at, Some(n), ZipScope::Theme);
+    let changes_label = format!("Download {changes_name}");
+    let theme_label = format!("Download {theme_name}");
+    let changes_note = zip_changes_note(&id, zipped, deleted);
+    rsx! {
+        section { class: "panel",
+            h2 { class: "panel__title", "A zip" }
+            div { class: "zipchoice",
+                div { class: "zipchoice__row",
+                    a { class: "btn btn--ghost", href: changes_href, download: changes_name, {changes_label} }
+                    p { class: "small", {changes_note} }
+                }
+                div { class: "zipchoice__row",
+                    a { class: "btn btn--ghost", href: theme_href, download: theme_name, {theme_label} }
+                    p { class: "small", "The whole theme as it is live, every file. Another Ferropress site imports it from its theme list." }
+                }
+            }
+        }
+    }
+}
+
+/// What the changes zip holds.
+fn zip_changes_note(id: &str, zipped: usize, deleted: usize) -> String {
+    let files = match zipped {
+        1 => "The 1 changed file as it is live".to_owned(),
+        n => format!("The {n} changed files as they are live"),
+    };
+    let gone = match deleted {
+        0 => String::new(),
+        1 => " The deleted one is listed in the archive\u{2019}s comment.".to_owned(),
+        n => format!(" The {n} deleted ones are listed in the archive\u{2019}s comment."),
+    };
+    format!("{files}, in a {id}/ folder.{gone}")
+}
+
 /// Live is exactly its files.
 #[component]
 fn nothing_to_export(state: ExportState) -> NodeHandle {
-    let ctx = state.ctx;
+    let ExportState { live, ctx, .. } = state;
     let name = ctx.theme_name();
     let id = ctx.theme_id();
+    let n = live.get();
+    // A theme with a live revision can still be taken whole to another site.
+    let whole = (n > 0).then(|| {
+        let at = At::Revision(n);
+        let href = api::export_zip_path(&id, at, ZipScope::Theme);
+        let filename = api::export_zip_filename(&id, at, Some(n), ZipScope::Theme);
+        let label = format!("download all of it as {filename}");
+        rsx! {
+            p { class: "small", style: "margin-top:.75rem",
+                "To take the theme to another site, "
+                a { href: href, download: filename, {label} }
+                "."
+            }
+        }
+    });
     rsx! {
         div { class: "empty",
             h3 { "Nothing to export" }
@@ -289,6 +352,7 @@ fn nothing_to_export(state: ExportState) -> NodeHandle {
                 onclick: move || ctx.go(ThemeRoute::History(id.clone())),
                 "See the history"
             }
+            {whole}
         }
     }
 }
@@ -304,6 +368,18 @@ mod tests {
         assert_eq!(shown.lines().count(), PREVIEW_LINES);
         assert!(shown.starts_with("line 1\n"));
         assert!(shown.ends_with("line 12"));
+    }
+
+    #[test]
+    fn the_changes_zip_note_counts_its_files_and_the_deleted_ones() {
+        assert_eq!(
+            zip_changes_note("bb", 4, 1),
+            "The 4 changed files as they are live, in a bb/ folder. The deleted one is listed in the archive\u{2019}s comment."
+        );
+        assert_eq!(
+            zip_changes_note("bb", 1, 0),
+            "The 1 changed file as it is live, in a bb/ folder."
+        );
     }
 
     #[test]

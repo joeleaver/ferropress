@@ -357,6 +357,25 @@ pub struct PublishedRev {
     pub warnings: Vec<Issue>,
 }
 
+/// A theme just imported from a zip (`POST /admin/api/themes/import`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct ImportedTheme {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Its revision 1, source `import`.
+    pub revision: Rev,
+    /// The gate's warnings (an import with errors is refused).
+    #[serde(default)]
+    pub warnings: Vec<Issue>,
+    /// The archive's top-level folder the theme was in, if it was in one.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Paths in the archive that are no part of a theme, left out.
+    #[serde(default)]
+    pub ignored: Vec<String>,
+}
+
 /// A page of the timeline.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct RevisionPage {
