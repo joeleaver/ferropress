@@ -170,9 +170,10 @@ every pull request):
 
 - **Every release** (`release.yml`, the `build` job), which publishes only if it
   passes.
-- **Every night on `main`** (`repro.yml`, also runnable by hand on any branch with
+- **Every night on `develop`** (`repro.yml`, also runnable by hand on any branch with
   `gh workflow run repro.yml --ref <branch>`), so a dependency bump or a new
-  stable Rust that leaks a path is caught within a day, not at the next release.
+  stable Rust that leaks a path is caught within a day, before it is promoted to
+  `main`, not at the next release.
   GitHub mails a failed scheduled run to whoever last changed the workflow's
   schedule.
 
@@ -352,8 +353,9 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
 1. **Set the version.** The release version is the workspace version in the root
    `Cargo.toml` (`[workspace.package] version`), which `ferropress-server`
    inherits. If it is not already the version you are releasing, bump it in a
-   PR and land it on `main` the usual way (refresh `Cargo.lock` with
-   `cargo check --workspace`).
+   PR into `develop` the usual way (refresh `Cargo.lock` with
+   `cargo check --workspace`), then promote it to `main` once its landing run
+   has passed ([ci.md](ci.md): `git push origin <sha>:main`).
 2. **Optionally, do a dry run.** Run the `release` workflow by hand on `main`
    (Actions → release → Run workflow, or `gh workflow run release.yml --ref main`).
    It runs the full CI, builds and verifies the archive, and attaches it to the
@@ -371,8 +373,8 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
      version (`cargo run --manifest-path xtask/Cargo.toml -- release-version-check <tag>`),
      and the tagged commit is reachable from `main`.
    - **`ci`:** the whole CI workflow (`ci.yml`, called with `workflow_call`)
-     passes on the tagged commit: lints, clippy, the test suite, the remote
-     conformance suite and the wasm crates.
+     passes on the tagged commit at its landing tier ([ci.md](ci.md)): lints,
+     clippy, the test suite, the remote conformance suite and the wasm crates.
    - **`build`:** `cargo run --manifest-path xtask/Cargo.toml -- dist-repro-check
      --out release-assets` builds the archive and its checksums in a
      `rust:1-bookworm` container, builds it again elsewhere and requires the two to
@@ -388,8 +390,9 @@ Pass the secrets (`FERROPRESS_ADMIN_SECRET` and so on) at run time, not as build
      was moved meanwhile, the job fails and takes down the release it made (the
      release is created as a draft and made public only once that holds).
 
-   If a guard fails, nothing is published. Fix the problem on `main`, delete the
-   tag (`git push origin :v0.1.0` and `git tag -d v0.1.0`), and tag again.
+   If a guard fails, nothing is published. Fix the problem on `develop`, promote
+   the fix to `main` ([ci.md](ci.md)), delete the tag (`git push origin :v0.1.0`
+   and `git tag -d v0.1.0`), and tag again.
 
 ### Building an archive locally
 

@@ -67,3 +67,12 @@ A consumer theme project's OWN specific assertions (its eyebrow copy, empty-stat
 class names, script byte-parity against the built-in theme, or anything else specific to that
 project's own markup) belong entirely in that project, run from there — never in this repo.
 Ferropress's own CI never checks out a consumer theme project.
+
+## 5. How work lands: PRs into `develop`, promotion to `main`
+
+`develop` is the default branch. Every change goes through a reviewed PR into `develop`, which
+merges once its per-PR checks (`ci-pass`) are green; each push to `develop` runs the full landing
+tier, which posts the `landing` status. `main` moves only by promotion, a fast-forward to a
+`develop` commit carrying `landing` (`git push origin <sha>:main`), and releases are tagged on
+`main`. Which check runs in which tier, what to run locally before pushing, who watches `develop`
+and promotes, and what to do when `develop` goes red: [`docs/ci.md`](docs/ci.md).

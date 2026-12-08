@@ -6,8 +6,10 @@
 # A release runs the same check before it publishes (release.yml's `build`), but
 # releases are rare. A dependency bump, or a new stable Rust, that leaks a build
 # path into the output would otherwise go unseen until a release failed. Run every
-# night on `main` (the default branch, which is what `schedule` runs on), it is
-# caught within a day. It is too slow (two cold release builds) to gate every PR.
+# night on `develop` (the default branch, which is what `schedule` runs on), it is
+# caught within a day, before the commit is promoted to `main` and released. It is
+# part of the release tier (docs/ci.md): too slow (two cold release builds) to
+# gate every PR or every landing.
 # Run it by hand on any branch with `gh workflow run repro.yml --ref <branch>`.
 #
 # The job runs in the release's container, so it checks what a release would build.
