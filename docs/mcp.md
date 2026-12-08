@@ -225,7 +225,10 @@ its draft and theme options are kept, and its id stays reserved. Themes forked f
 alone; they keep working, and `get_theme_lineage` still names it with `deleted: true`, but it
 can't be forked again until it is restored. The built-in, a theme folder (`kind: "files"`:
 remove its folder from the site's files instead), the active theme (`appearance.theme`) and a
-theme already deleted are refused with `invalid_input`, the message saying why.
+theme already deleted are refused with `invalid_input`, the message saying why. If the site's
+theme changes while the delete is under way, the delete answers `conflict`: look again and retry.
+Likewise `update_settings` refuses to set `appearance.theme` to a deleted theme (`invalid_input`
+on `appearance.theme`; `restore_theme` it first), so the site never names a deleted theme.
 `list_deleted_themes` lists the deleted themes, the latest first, with who deleted them
 (`deleted_by`, and `via_token` for a token), and `restore_theme` brings one back as it was.
 
