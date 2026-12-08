@@ -289,6 +289,19 @@ markers `<<<<<<< ours`, `=======`, `>>>>>>> theirs` on lines of their own, in th
 ending). No route or tool was added: accepting a merge is a draft write of `content`, which
 records the file as `"edited"`.
 
+As built (polish): a draft write that leaves a conflict's markers in the file it settles is
+refused, from the admin and over `write_theme_files` alike: `invalid_input` on the path, with a
+`conflict-markers` problem per marker line left. The one rule both share (`ferropress-core`'s
+`theme_conflict_markers::markers_left`) counts a marker line only when the file holds more lines
+of that marker than either side does, so a file holding such lines of its own (a Markdown
+sample, a test fixture) still saves; the rule applies only at a path the draft holds a
+conflict for, open or resolved with its sides kept. "Edit the merge" on a file resolved as
+`"edited"` starts from that saved edit, not the proposal. A newer deploy's conflict at a path
+an older one was resolved at is listed (as `"deploy"`) over the old resolution; one asking the
+same question (same base and theirs) keeps the answer given. The built-in theme's files list
+and read (`from=live` only; any other `from` is `not_found`, saying to fork it), with every
+entry `unchanged`, so the editor shows them read-only with a Fork button.
+
 ### 7.2 MCP tools
 
 Every tool needs `ManageThemes`, checked by the service from the token's user's current role;

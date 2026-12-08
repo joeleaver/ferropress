@@ -413,8 +413,8 @@ assets keep working: `url(../img/mark.svg)` in `css/site.css` resolves to the sa
   folder inside `assets/`; one that points elsewhere (outside the theme, at its templates or
   manifest, or at a hidden file), dangles or loops is skipped with a warning. Nothing outside
   `assets/` is ever served, and `assets/` itself must be a real folder, not a symlink.
-- **Limits.** 16 MiB per file, 64 MiB and 4096 files per theme. A theme over a limit doesn't
-  load.
+- **Limits.** 16 MiB per file, 64 MiB and 4096 files per theme, and 512 bytes per path
+  (`assets/` included). A theme over a limit doesn't load.
 - **Inactive themes.** The assets of every registered theme are served, active or not, so a
   page rendered just before a theme switch still loads its stylesheet. An unknown theme id is a
   404.
@@ -559,14 +559,16 @@ a theme can stay customized, at the price of the conflicts a later deploy may ra
 An Administrator can add a theme without touching the server's files: **Import a theme from a
 zip** on the admin's theme list (or MCP's `import_theme`) takes a zip of a theme folder and
 makes a new theme that lives in the site's store. Zip the folder itself or its contents:
-`theme.toml` must be at the top of the archive or inside one top-level folder. Only
+`theme.toml` must be at the top of the archive or inside one top-level folder, and that
+folder's name must not start with `.` (a hidden file or folder at the top is ignored). Only
 `theme.toml`, the templates and `assets/` are taken; anything else in the archive (a README,
 `.git`, `__MACOSX`) is left out and listed. The theme's id is the `id` in its `theme.toml`, and
 it must not be one the site already has.
 
 The archive goes through the same validation gate as a publish before anything is stored, and
 the limits above apply (1 MiB per text file, 16 MiB per image or font, 64 MiB and 4096 files of
-assets). An archive that tries to write outside its folder, holds links or encrypted entries,
+assets, 512 bytes per path), so the archive may be at most 102 326 278 bytes, which holds any
+theme within them. An archive that tries to write outside its folder, holds links or encrypted entries,
 names a file twice, or has two names that differ only in case is refused, with each problem at
 its path. The new theme is not active: choose it under Appearance (or set `appearance.theme`).
 A whole-theme zip from another site's Export screen imports as the very same files.

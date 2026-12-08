@@ -546,7 +546,8 @@ store error). For a theme with stored revisions:
 
 | Limit | Value | Reason |
 | --- | --- | --- |
-| Paths | the template names, `theme.toml`, and `assets/<path>` with the existing `valid_asset_path` rules | Only what the loader reads can be stored |
+| Paths | the template names, `theme.toml`, and `assets/<path>` with the existing `valid_asset_path` rules; at most 512 bytes each | Only what the loader reads can be stored; a filesystem holds no longer name, and the bound gives an archive of any admissible theme a known largest size |
+| Import archive | at most 102 326 278 bytes: the theme's largest file bytes, and the zip records of the most entries an archive may list (8 256), each with the longest name packing a theme makes (779 bytes, Finder's `__MACOSX` twin of a 512-byte path in a 255-byte folder) | Every admissible theme fits however it was zipped; a larger upload cannot hold one |
 | Text files | UTF-8; templates and `theme.toml` at most 1 MiB each | Generous for templates; refuses accidents |
 | Asset size | 16 MiB a file, 64 MiB and 4096 files a theme | The existing loader limits, unchanged |
 | Asset types (stored files) | `css js mjs map json txt svg png jpg jpeg gif webp avif ico woff woff2 ttf otf` | An `.html` or `.xml` asset would be a page on the site's own origin; no theme needs one (Q6) |
