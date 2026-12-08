@@ -26,8 +26,9 @@
 //!
 //! The steps need no lock and no transaction. A crash after the fence is created leaves an
 //! extra fence row, and so does a delete that fails, or a failure to remove the older
-//! fence rows after the delete (harmless each time; the next call removes them). Two calls at once each remove only fence rows older than their own, so the
-//! newer of their two fences survives.
+//! fence rows after the delete (harmless each time; the next call removes them). Two
+//! calls at once each remove only fence rows older than their own, so the newer of their
+//! two fences survives.
 //!
 //! ## Which deletes go through it
 //!
