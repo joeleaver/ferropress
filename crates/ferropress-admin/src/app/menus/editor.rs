@@ -50,7 +50,7 @@ pub(in super::super) fn menu_editor_view(menu: MenuCtx, terms: TermsCtx) -> Node
                     }
                     div { class: "metaitem",
                         TextInput {
-                            label: "Slug", class: "field__mono", style: "width:12rem",
+                            label: "Slug", class: "field__mono", style: "width:16rem",
                             spellcheck: false,
                             value_fn: move || menu.slug.get(),
                             oninput: move |v: String| { if menu.saving.get() { return; } menu.slug.set(v); menu.dirty.set(true); },

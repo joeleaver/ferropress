@@ -70,8 +70,30 @@ fn MenuLocationView(row: api::MenuLocationRow, lc: LocCtx) -> NodeHandle {
     }
 }
 
-/// The Menus screen (`View::Menus`, "the cabinet"): the theme's locations, each bound to a
-/// menu, above the list of menus.
+/// The labels of the theme locations `menu_id` fills, in the theme's order: the
+/// Menus table's "Shows in" column.
+pub(super) fn filled_locations(locations: &[api::MenuLocationRow], menu_id: u64) -> String {
+    locations
+        .iter()
+        .filter(|r| r.menu.as_ref().is_some_and(|m| m.id == menu_id))
+        .map(|r| {
+            if r.label.trim().is_empty() {
+                r.location.clone()
+            } else {
+                r.label.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// "3 items", "1 item".
+pub(super) fn item_count_text(n: usize) -> String {
+    format!("{n} item{}", if n == 1 { "" } else { "s" })
+}
+
+/// The Menus screen (`View::Menus`, "the cabinet"): the full-width table of menus,
+/// then the theme's locations, each bound to a menu, as a readable-width form.
 #[component]
 pub(in super::super) fn menus_view(menu: MenuCtx) -> NodeHandle {
     rsx! {
@@ -84,52 +106,68 @@ pub(in super::super) fn menus_view(menu: MenuCtx) -> NodeHandle {
                     {new_menu_button(__scope, menu)}
                 }
             }
-            div { class: "wrap",
+            div { class: "wrap menuscreen",
+                if !menu.notice.get().is_empty() {
+                    div { class: "galley__state err", role: "alert", {move || menu.notice.get()} }
+                }
+                p { class: "menuscreen__count",
+                    {move || match menu.list_state.get() {
+                        Load::Ready => {
+                            let n = menu.list.get().len();
+                            format!("{n} menu{}", if n == 1 { "" } else { "s" })
+                        }
+                        Load::Loading => "Loading menus\u{2026}".to_owned(),
+                        Load::Error => String::new(),
+                    }}
+                }
+                if matches!(menu.list_state.get(), Load::Error) {
+                    p { class: "menuscreen__state err", "Menus are unavailable right now." }
+                }
+                if matches!(menu.list_state.get(), Load::Ready) && menu.list.get().is_empty() {
+                    p { class: "menuscreen__state", "No menus yet. Create one to get started." }
+                }
+                if !menu.list.get().is_empty() {
+                    table { class: "table menutable",
+                        thead {
+                            tr {
+                                th { scope: "col", "Name" }
+                                th { scope: "col", class: "col-shows", "Shows in" }
+                                th { scope: "col", class: "t-num", "Items" }
+                            }
+                        }
+                        tbody {
+                            // The id rides beside the row so the reactive "Shows in"
+                            // cell can capture it on its own.
+                            for (id, m) in menu.list.get().into_iter().map(|m| (m.id, m)) {
+                                tr { key: id,
+                                    td {
+                                        button {
+                                            r#type: "button",
+                                            class: "t-title menutable__name",
+                                            onclick: move || open_menu_editor(id, menu),
+                                            {m.name.clone()}
+                                        }
+                                        span { class: "t-slug", {m.slug.clone()} }
+                                    }
+                                    td { class: "col-shows t-meta",
+                                        {move || filled_locations(&menu.locations.get(), id)}
+                                    }
+                                    td { class: "t-num", {item_count_text(m.item_count)} }
+                                }
+                            }
+                        }
+                    }
+                }
                 // Location assignment (each theme location → a bound menu).
-                div { class: "panel",
-                    h2 { class: "panel__title", "Locations" }
+                section { class: "menulocs", aria-labelledby: "menu-locations-heading",
+                    h2 { id: "menu-locations-heading", class: "menulocs__title", "Locations" }
+                    p { class: "menulocs__note", "A location shows one menu; a menu can fill many locations. Clearing a location falls back to the theme default." }
                     for row in menu.locations.get() {
                         MenuLocationView { key: row.location.clone(), row: row, lc: LocCtx { list: menu.list, locations: menu.locations, notice: menu.notice, auth: menu.auth } }
                     }
                     if matches!(menu.list_state.get(), Load::Ready) && menu.locations.get().is_empty() {
-                        p { class: "panel__note", "This theme declares no menu locations." }
+                        p { class: "menulocs__note", "This theme declares no menu locations." }
                     }
-                    p { class: "panel__note", "A location shows one menu; a menu can fill many locations. Clearing a location falls back to the theme default." }
-                }
-                div { class: "galley__head",
-                    h2 { class: "galley__title", "Menus" }
-                    span { class: "galley__count",
-                        {move || match menu.list_state.get() {
-                            Load::Ready => format!("{} menus", menu.list.get().len()),
-                            _ => String::new(),
-                        }}
-                    }
-                }
-                if !menu.notice.get().is_empty() {
-                    div { class: "galley__state err", {move || menu.notice.get()} }
-                }
-                if matches!(menu.list_state.get(), Load::Loading) {
-                    div { class: "galley__state", "Opening the cabinet\u{2026}" }
-                }
-                if matches!(menu.list_state.get(), Load::Error) {
-                    div { class: "galley__state err", "Menus are unavailable right now." }
-                }
-                for m in menu.list.get() {
-                    button {
-                        key: m.id,
-                        class: "row", style: "grid-template-columns: 24px 1fr auto auto",
-                        onclick: { let id = m.id; move || open_menu_editor(id, menu) },
-                        span { class: "row__mark", "\u{2295}" }
-                        span {
-                            span { class: "row__title", {m.name.clone()} }
-                            span { class: "row__slug", {m.slug.clone()} }
-                        }
-                        span { class: "row__time", {format!("{} item{}", m.item_count, if m.item_count == 1 { "" } else { "s" })} }
-                        span { class: "row__edit", "Edit \u{2192}" }
-                    }
-                }
-                if matches!(menu.list_state.get(), Load::Ready) && menu.list.get().is_empty() {
-                    div { class: "galley__state", "No menus yet. Create one to get started." }
                 }
             }
         }
