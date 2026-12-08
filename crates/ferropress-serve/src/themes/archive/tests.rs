@@ -38,6 +38,15 @@ impl Raw {
         }
     }
 
+    /// A deflated entry of `data` whose deflated bytes are `deflated`, as given.
+    pub(super) fn deflated_as(name: &str, data: &[u8], deflated: Vec<u8>) -> Self {
+        Self {
+            data: deflated,
+            method: 8,
+            ..Self::file(name, data)
+        }
+    }
+
     /// A deflated entry whose headers claim `claimed` bytes, whatever `data` inflates to.
     fn deflated_claiming(name: &str, data: &[u8], claimed: u32) -> Self {
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
@@ -260,13 +269,21 @@ fn more_assets_than_a_theme_may_hold_are_refused() {
 
 #[test]
 fn a_bomb_is_stopped_at_its_cap_whatever_its_header_claims() {
-    // 17 MiB of zeros deflate to a few KiB. Claiming 10 bytes, inflation stops past the
-    // claim (the zip reader holds an entry to its declared size, and the cap backs it up).
+    // 17 MiB of zeros deflate to a few KiB. Claiming 1 MiB (whose allowance holds those
+    // few KiB), inflation stops past the claim (the zip reader holds an entry to its declared
+    // size, and the cap backs it up).
     let zeros = vec![0u8; (MAX_ASSET_BYTES + (1 << 20)) as usize];
+    let mut entries = minimal("");
+    entries.push(Raw::deflated_claiming("assets/bomb.txt", &zeros, 1 << 20));
+    let r = refusal(&raw_zip(&entries));
+    assert_eq!(checks(&r), ["zip-read"], "{}", r.message);
+
+    // Claiming 10 bytes, its few KiB in the archive are more than any writer takes for 10
+    // bytes: refused before inflating.
     let mut entries = minimal("");
     entries.push(Raw::deflated_claiming("assets/bomb.txt", &zeros, 10));
     let r = refusal(&raw_zip(&entries));
-    assert_eq!(checks(&r), ["zip-read"], "{}", r.message);
+    assert_eq!(checks(&r), ["zip-compression"], "{}", r.message);
 
     // Claiming its true size, it is refused from its header, before inflating.
     let mut entries = minimal("");

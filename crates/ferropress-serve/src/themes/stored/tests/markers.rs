@@ -136,10 +136,14 @@ pub(super) async fn marker_lines_a_side_has_of_its_own_are_written(h: &Harness) 
         .await
         .expect("the file's own marker lines are written");
     assert_eq!(written.open_conflicts().unwrap(), Vec::new());
-    // One more of a marker than the sides have is a clash left.
-    let refused = try_write(h, "home.html", &format!("{merged}=======\n")).await;
+    // A marker line no side has in that place is a clash left, and only that line is
+    // listed: the file's own separator stays its own.
+    let clashing = format!("{merged}=======\n");
+    let last = clashing.lines().count();
+    let refused = try_write(h, "home.html", &clashing).await;
     assert!(
-        matches!(&refused, Err(StoredThemeError::InvalidInput { problems, .. }) if problems.len() == 2),
-        "both separators are listed: {refused:?}"
+        matches!(&refused, Err(StoredThemeError::InvalidInput { problems, .. })
+            if problems.iter().map(|p| p.line).collect::<Vec<_>>() == [Some(last)]),
+        "the added separator alone is listed: {refused:?}"
     );
 }

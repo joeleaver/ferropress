@@ -1,7 +1,9 @@
 //! A delete racing a settings save that makes the same theme the site's
 //! (`super::super::active`): whichever commits second loses its guard, so the site never
 //! names a deleted theme, with the `appearance.theme` row absent (the site never saved its
-//! theme) or present.
+//! theme) or present, the theme's activation token absent or present, and for a theme with
+//! no stored lineage. A delete writes nothing to `appearance.theme`, is not stopped by a
+//! corrupt one, and commits beside a save of another theme.
 
 use std::sync::Arc;
 
@@ -9,7 +11,7 @@ use ferropress_core::SETTING_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::txn::{Conflict, Transaction};
-use ferropress_core::value::{FieldMap, TypeName, Value};
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_render_form::DEFAULT_THEME;
 
 use super::super::{
@@ -19,7 +21,12 @@ use super::*;
 
 /// Fork the built-in as `id`, a store-owned theme the site does not use.
 async fn store_owned(h: &Harness, id: &str) {
-    h.themes
+    fork_through(h, &h.themes, id).await;
+}
+
+/// [`store_owned`] through `themes`.
+async fn fork_through(h: &Harness, themes: &StoredThemes, id: &str) {
+    themes
         .fork(
             &h.admin,
             ForkRequest {
@@ -34,14 +41,25 @@ async fn store_owned(h: &Harness, id: &str) {
         .expect("fork");
 }
 
-/// The `appearance.theme` row's stored value, if there is a row.
-async fn stored_setting(store: &Arc<dyn RhypeStore>) -> Option<String> {
+/// The `appearance.theme` row, if there is one.
+async fn setting_object(store: &Arc<dyn RhypeStore>) -> Option<Object> {
     store
         .scan(&TypeName::from(SETTING_TYPE))
         .await
         .unwrap()
         .into_iter()
         .find(|row| row.get("key") == Some(&Value::String(ACTIVE_THEME_KEY.to_owned())))
+}
+
+/// The `appearance.theme` row's id, if there is a row.
+async fn setting_row(store: &Arc<dyn RhypeStore>) -> Option<ObjectId> {
+    setting_object(store).await.map(|row| row.id)
+}
+
+/// The `appearance.theme` row's stored value, if there is a row.
+async fn stored_setting(store: &Arc<dyn RhypeStore>) -> Option<String> {
+    setting_object(store)
+        .await
         .and_then(|row| match row.get("value") {
             Some(Value::String(raw)) => Some(raw.clone()),
             _ => None,
@@ -144,11 +162,13 @@ pub(super) async fn a_save_loses_to_a_delete_of_its_theme(h: &Harness) {
             .expect("the delete lands first");
         held.resume();
     });
+    // The theme had no activation token when the save read it, so the delete created it
+    // first and the save's create of it collides.
     assert!(
         matches!(
             saved,
             Err(StoredThemeError::Store(CoreError::Conflict(
-                Conflict::Guard { .. }
+                Conflict::Unique { .. }
             )))
         ),
         "{saved:?}"
@@ -169,4 +189,139 @@ pub(super) async fn a_save_loses_to_a_delete_of_its_theme(h: &Harness) {
     h.themes.restore_theme(&h.admin, "press").await.unwrap();
     activate(&h.themes, &h.store, "press").await.unwrap();
     assert_eq!(stored_setting(&h.store).await, Some("\"press\"".to_owned()));
+
+    // Now the token exists: a delete landing between the save's reads and its commit bumps
+    // it, so the save's guard on it fails.
+    activate(&h.direct(), &h.store, DEFAULT_THEME)
+        .await
+        .unwrap();
+    let mut held = h.interposer.hold_next_transaction();
+    let (saved, ()) = tokio::join!(activate(&h.themes, &interposed, "press"), async {
+        held.reached().await;
+        h.direct()
+            .delete_theme(&h.admin, "press", &LocalThemes::default())
+            .await
+            .expect("the delete lands first");
+        held.resume();
+    });
+    assert!(
+        matches!(
+            saved,
+            Err(StoredThemeError::Store(CoreError::Conflict(
+                Conflict::Guard { .. }
+            )))
+        ),
+        "{saved:?}"
+    );
+    assert_eq!(
+        stored_setting(&h.store).await,
+        Some(format!("\"{DEFAULT_THEME}\""))
+    );
+}
+
+/// A theme with no stored lineage on this instance (a folder here whose id another
+/// instance, without that folder, gave a store-owned theme): a save making it the site's
+/// loses to that theme being created and deleted between the save's reads and its commit.
+pub(super) async fn a_save_of_a_theme_with_no_lineage_loses_to_its_delete(h: &Harness) {
+    assert!(h.themes.state("harbor").await.unwrap().is_none());
+    let interposed: Arc<dyn RhypeStore> = h.interposer.clone();
+    let mut held = h.interposer.hold_next_transaction();
+    let (saved, ()) = tokio::join!(activate(&h.themes, &interposed, "harbor"), async {
+        held.reached().await;
+        let other = h.direct();
+        fork_through(h, &other, "harbor").await;
+        other
+            .delete_theme(&h.admin, "harbor", &LocalThemes::default())
+            .await
+            .expect("the other instance deletes it");
+        held.resume();
+    });
+    assert!(
+        matches!(saved, Err(StoredThemeError::Store(CoreError::Conflict(_)))),
+        "{saved:?}"
+    );
+    assert_eq!(
+        stored_setting(&h.store).await,
+        None,
+        "the site names nothing"
+    );
+    let again = activate(&h.themes, &h.store, "harbor").await;
+    assert!(
+        matches!(&again, Err(StoredThemeError::InvalidInput { message, .. })
+            if message.contains("deleted")),
+        "{again:?}"
+    );
+}
+
+/// A site that never saved its theme keeps no `appearance.theme` row through a delete, so
+/// it goes on following the default, whatever the default becomes.
+pub(super) async fn a_delete_writes_nothing_to_the_sites_theme(h: &Harness) {
+    store_owned(h, "press").await;
+    assert_eq!(stored_setting(&h.store).await, None);
+    h.themes
+        .delete_theme(&h.admin, "press", &LocalThemes::default())
+        .await
+        .expect("delete");
+    assert_eq!(stored_setting(&h.store).await, None);
+}
+
+/// An `appearance.theme` row with no usable value reads, as the renderer reads it, as the
+/// built-in, so it stops no delete.
+pub(super) async fn a_corrupt_theme_setting_stops_no_delete(h: &Harness) {
+    store_owned(h, "press").await;
+    store_owned(h, "folio").await;
+    // A row with no value at all.
+    h.store
+        .create(
+            &TypeName::from(SETTING_TYPE),
+            FieldMap::from([
+                ("key".to_owned(), Value::String(ACTIVE_THEME_KEY.to_owned())),
+                ("autoload".to_owned(), Value::Bool(true)),
+            ]),
+        )
+        .await
+        .unwrap();
+    h.themes
+        .delete_theme(&h.admin, "press", &LocalThemes::default())
+        .await
+        .expect("delete beside a row with no value");
+    // A value that is JSON but names no theme.
+    activate(&h.direct(), &h.store, DEFAULT_THEME)
+        .await
+        .unwrap();
+    let row = setting_row(&h.store).await.expect("the row");
+    h.store
+        .update(
+            &TypeName::from(SETTING_TYPE),
+            row,
+            FieldMap::from([("value".to_owned(), Value::String("5".to_owned()))]),
+        )
+        .await
+        .unwrap();
+    h.themes
+        .delete_theme(&h.admin, "folio", &LocalThemes::default())
+        .await
+        .expect("delete beside a value that names no theme");
+}
+
+/// A save that switches the site between two other themes, landing between a delete's
+/// reads and its commit, does not stop the delete.
+pub(super) async fn a_delete_commits_beside_a_save_of_another_theme(h: &Harness) {
+    store_owned(h, "press").await;
+    store_owned(h, "folio").await;
+    activate(&h.direct(), &h.store, DEFAULT_THEME)
+        .await
+        .unwrap();
+    let local = LocalThemes::default();
+    let mut held = h.interposer.hold_next_transaction();
+    let (deleted, ()) = tokio::join!(h.themes.delete_theme(&h.admin, "press", &local), async {
+        held.reached().await;
+        activate(&h.direct(), &h.store, "folio")
+            .await
+            .expect("the save lands first");
+        held.resume();
+    });
+    deleted.expect("the delete commits");
+    assert!(h.state("press").await.deleted_at.is_some());
+    assert_eq!(stored_setting(&h.store).await, Some("\"folio\"".to_owned()));
 }

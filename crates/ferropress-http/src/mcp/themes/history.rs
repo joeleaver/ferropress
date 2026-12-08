@@ -6,10 +6,11 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 
-use crate::admin::AdminError;
+use crate::AppState;
 use crate::admin::themes::{service, wire};
+use crate::admin::{AdminError, AuthedUser};
 
-use super::super::reply::{caller, fits_in, refused, reply};
+use super::super::reply::{caller, fits_in, reply};
 use super::super::{FerropressMcp, MAX_REQUEST_BYTES};
 use super::args::{
     Diff, Export, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom,
@@ -144,7 +145,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. An answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused: download the patch or the zip from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. An answer larger than the largest request MCP accepts (about 193 MiB of JSON) is refused: download the patch or the zip from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(
@@ -158,34 +159,60 @@ impl FerropressMcp {
         }): Parameters<Export>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        match format.as_deref().map(str::trim) {
-            None | Some("patch") => match scope {
-                Some(_) => Ok(refused(
-                    AdminError::BadRequest(
-                        "a patch is always the changes against the base; scope is for format \"zip\""
-                            .to_owned(),
-                    )
-                    .on_field("scope"),
-                )),
-                None => {
-                    let export = service::export(&self.state, &who, &theme, from.as_deref()).await;
-                    reply(export.and_then(|e| bounded(e, &theme, MAX_EXPORT_ANSWER_BYTES)))
-                }
-            },
-            Some("zip") => {
-                let zip =
-                    service::export_zip(&self.state, &who, &theme, from.as_deref(), scope.as_deref())
-                        .await
-                        .map(service::zip_dto);
-                reply(zip.and_then(|z| bounded(z, &theme, MAX_EXPORT_ANSWER_BYTES)))
+        reply(
+            export_answer(
+                &self.state,
+                &who,
+                &theme,
+                from.as_deref(),
+                format.as_deref(),
+                scope.as_deref(),
+                MAX_EXPORT_ANSWER_BYTES,
+            )
+            .await,
+        )
+    }
+}
+
+/// What `export_theme_changes` answers: a patch or a zip.
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+pub(in crate::mcp) enum ExportAnswer {
+    Patch(wire::ExportDto),
+    Zip(wire::ZipExportDto),
+}
+
+/// The export `export_theme_changes` answers for `theme` in `format`, refused when it is over
+/// `limit` bytes as JSON (the tool's limit is [`MAX_EXPORT_ANSWER_BYTES`]).
+pub(in crate::mcp) async fn export_answer(
+    state: &AppState,
+    who: &AuthedUser,
+    theme: &str,
+    from: Option<&str>,
+    format: Option<&str>,
+    scope: Option<&str>,
+    limit: usize,
+) -> Result<ExportAnswer, AdminError> {
+    match format.map(str::trim) {
+        None | Some("patch") => match scope {
+            Some(_) => Err(AdminError::BadRequest(
+                "a patch is always the changes against the base; scope is for format \"zip\""
+                    .to_owned(),
+            )
+            .on_field("scope")),
+            None => {
+                let export = service::export(state, who, theme, from).await?;
+                bounded(ExportAnswer::Patch(export), theme, limit)
             }
-            Some(other) => Ok(refused(
-                AdminError::BadRequest(format!(
-                    "format {other:?} is not offered: use patch or zip"
-                ))
-                .on_field("format"),
-            )),
+        },
+        Some("zip") => {
+            let zip = service::export_zip(state, who, theme, from, scope).await?;
+            bounded(ExportAnswer::Zip(service::zip_dto(zip)), theme, limit)
         }
+        Some(other) => Err(AdminError::BadRequest(format!(
+            "format {other:?} is not offered: use patch or zip"
+        ))
+        .on_field("format")),
     }
 }
 
@@ -210,6 +237,16 @@ fn bounded<T: serde::Serialize>(export: T, theme: &str, limit: usize) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tool's description, `docs/mcp.md` and the surface design give the limit in MiB:
+    /// change them with it.
+    #[test]
+    fn the_answer_limit_is_the_one_the_docs_give() {
+        assert_eq!(
+            (MAX_EXPORT_ANSWER_BYTES as f64 / f64::from(1 << 20)).round(),
+            193.0
+        );
+    }
 
     /// Fails while an export of any size is answered.
     #[test]

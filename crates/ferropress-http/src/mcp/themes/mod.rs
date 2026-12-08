@@ -11,7 +11,7 @@
 mod archive;
 mod args;
 mod delete;
-mod history;
+pub(in crate::mcp) mod history;
 mod lineage;
 
 use axum::http::request::Parts;
@@ -119,7 +119,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Read each conflicted file of a theme with its three versions, to decide or merge it: `files`, each `{path, origin, base, ours, theirs, resolved, merged}`, where a side is `{path, sha256, size, encoding, content}` (\"utf8\" text, or \"base64\") or null where that side lacks the file. `base` is the version both sides started from. `origin` \"draft\" is a conflict held in the draft after rebase_theme or a revert (ours is the draft's version); \"deploy\" is a waiting deploy's conflict with live that the draft does not hold yet (ours is live's). theirs is the incoming version. `resolved` is null while the conflict is open, else how the draft resolved it: \"ours\", \"theirs\" or \"edited\" (a file written that is neither); it stays listed, and can be resolved again, until the draft is published. `merged` is a proposed line-level merge for a text file both sides have, `{content, conflicts}`: with `conflicts` 0 it is clean, to write as it is with write_theme_files; otherwise `content` marks each clash git-style (`<<<<<<< ours`, our lines, `=======`, their lines, `>>>>>>> theirs`), to edit before writing. Null for images and fonts, which never merge, and where a side lacks the file. Resolve with resolve_theme_conflicts, or write a merge with write_theme_files.",
+        description = "Read each conflicted file of a theme with its three versions, to decide or merge it: `files`, each `{path, origin, base, ours, theirs, resolved, merged}`, where a side is `{path, sha256, size, encoding, content}` (\"utf8\" text, or \"base64\") or null where that side lacks the file. `base` is the version both sides started from. `origin` \"draft\" is a conflict held in the draft after rebase_theme or a revert (ours is the draft's version); \"deploy\" is a waiting deploy's conflict that the draft does not hold yet: what rebase_theme would ask when bringing it in (ours is the draft's version), or its conflict with live when there is no draft (ours is live's). theirs is the incoming version. `resolved` is null while the conflict is open, else how the draft resolved it: \"ours\", \"theirs\" or \"edited\" (a file written that is neither); it stays listed, and can be resolved again, until the draft is published. `merged` is a proposed line-level merge for a text file both sides have, `{content, conflicts}`: with `conflicts` 0 it is clean, to write as it is with write_theme_files; otherwise `content` marks each clash git-style (`<<<<<<< ours`, our lines, `=======`, their lines, `>>>>>>> theirs`), to edit before writing. Null for images and fonts, which never merge, and where a side lacks the file. Resolve with resolve_theme_conflicts, or write a merge with write_theme_files.",
         annotations(read_only_hint = true)
     )]
     async fn get_theme_conflicts(

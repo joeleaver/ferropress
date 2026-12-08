@@ -11,7 +11,7 @@ use wasm_bindgen_futures::spawn_local;
 use super::super::route::ThemeRoute;
 use super::{Dialog, EditorState, model};
 use crate::api::themes::{
-    self as api, At, FileWrite, Issue, PublishDraft, RebaseDraft, ThemeError, WriteFiles,
+    self as api, At, FileEntry, FileWrite, Issue, PublishDraft, RebaseDraft, ThemeError, WriteFiles,
 };
 
 /// How long typing must stop before the draft is saved.
@@ -124,6 +124,18 @@ impl EditorState {
     /// write changed which files the draft holds. `started`: the write started
     /// the draft, so the tree now lists the draft's files.
     pub(super) fn reload_listing(self, started: bool) {
+        self.reload_listing_then(started, |_, _| {});
+    }
+
+    /// [`Self::reload_listing`], then `listed` with the file list just read, when it was
+    /// read and the editor still shows this theme. After a write that list is the draft's:
+    /// a landed write always leaves a draft, and `take_summary` has just recorded it, so
+    /// [`Self::at`] answers [`At::Draft`].
+    pub(super) fn reload_listing_then(
+        self,
+        started: bool,
+        listed: impl FnOnce(EditorState, &[FileEntry]) + 'static,
+    ) {
         let id = self.id();
         let generation = self.ctx.now();
         let written = self.written.get();
@@ -140,6 +152,7 @@ impl EditorState {
             if let Ok(files) = api::list_files(&id, self.at()).await
                 && self.ctx.current(generation)
             {
+                listed(self, &files);
                 self.files.set(files);
             }
         });
@@ -324,6 +337,17 @@ impl EditorState {
     /// Write `files` to the draft outside the typing path (add, delete,
     /// restore), then re-read the tree. `then` runs once it landed.
     pub(super) fn write_now(self, files: Vec<FileWrite>, then: impl FnOnce(EditorState) + 'static) {
+        self.write_now_listed(files, then, |_, _| {});
+    }
+
+    /// [`Self::write_now`], then `listed` with the draft's file list the write re-read, once
+    /// it is read ([`Self::reload_listing_then`]).
+    pub(super) fn write_now_listed(
+        self,
+        files: Vec<FileWrite>,
+        then: impl FnOnce(EditorState) + 'static,
+        listed: impl FnOnce(EditorState, &[FileEntry]) + 'static,
+    ) {
         if self.busy.get() || self.read_only() {
             return;
         }
@@ -359,7 +383,7 @@ impl EditorState {
                     self.problems.set(problems);
                     self.validated_at.set(None);
                     self.validated_ok.set(None);
-                    self.reload_listing(started);
+                    self.reload_listing_then(started, listed);
                     then(self);
                 }
                 Err(e) if e.is_conflict() => self.stale.set(true),
