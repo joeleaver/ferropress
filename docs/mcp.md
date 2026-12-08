@@ -108,7 +108,7 @@ since you read it.
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
-| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, and export the live edits as a patch for the theme's git repo (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
+| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, and import a theme from a zip (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -179,7 +179,14 @@ when the draft is published. `export_theme_changes` answers the live edits as a 
 changed files (images and fonts base64) and the base hash it applies to, so they can be committed
 to the theme's own repo (an image or a font is in the patch as a git binary patch, so one `git
 apply` brings everything);
-the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch.
+the admin's `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch. With
+`format: "zip"` it answers a zip instead (`zip_base64`): `scope: "changes"` (the default) holds
+the changed files, the deleted ones listed in `deleted`; `scope: "theme"` holds every file, a
+whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 72 MiB decoded) and
+makes a new theme that lives only in the store, its revision 1 with source `import`, after the
+full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
+path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
+one.
 
 **The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in
 every visitor's browser, and the admin is on the same origin as the public site, so they also

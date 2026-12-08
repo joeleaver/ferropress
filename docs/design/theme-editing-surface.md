@@ -15,7 +15,10 @@ project's process requires. A new **Appearance → Theme editor** screen, Admini
 - **Theme list:** each theme's name and id, kind, whether it is active, *Customized* or not, base
   status, "revision 36" with its date and author, a draft marker, and for a fork "forked from
   Letterpress r12". Actions: Edit, History, Duplicate, Delete (store-owned and not active), and
-  a "Deleted themes" list with Restore (P3).
+  a "Deleted themes" list with Restore (P3). **Import a theme from a zip** (P3, as built) in
+  the heading opens the browser's file picker; a slip under the heading follows the upload
+  (importing; imported, with what was taken, what was left out and the gate's warnings, and
+  Open in the editor; or refused, with each problem at its path), mockup `themes.html`.
 - **Editor:** a file tree on the left (rinch-components already has a `Tree`), with a mark per
   file: modified, added or deleted against the base, and conflicted. The code editor (section
   6.3) sits on the right, one tab per open file. Images show a preview with "Replace" (P2; as
@@ -32,7 +35,9 @@ project's process requires. A new **Appearance → Theme editor** screen, Admini
   files, each with three panes (base, the files' new version, the live version) and **Keep
   ours**, **Take theirs** or **Edit**, and a list of files the new files take back to an older
   version, to check; then Validate and Publish.
-- **Export:** download the patch (and later a zip), with the CLI and MCP equivalents shown.
+- **Export:** download the patch, or a zip (P3, as built: the changed files, or the whole theme
+  for another site to import), with the CLI and MCP equivalents shown. A store-owned theme's row
+  offers Export too: against its empty base, every file is a change.
 
 ### 6.2 History and lineage
 
@@ -162,7 +167,8 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `GET /admin/api/themes/{id}/diff?from=&to=` | Diff two states | `diff_theme` |
 | `POST /admin/api/themes/{id}/revert` | Revert to revision `to`, with `mode` when its file base is not the newest (section 11.4) | `revert_theme` |
 | `POST /admin/api/themes/{id}/rebase` | Bring the draft up to date: onto the current live revision and the pending rebase if there is one; or, with `onto_disk_base` (or with none when this server's files are an older base and no deploy waits: see the P2 note below; `onto_live` forces the live revision), onto this server's files, which become the newest base only when that draft is published (section 3.4, step 5) | `rebase_theme` |
-| `GET /admin/api/themes/{id}/export?format=patch&from=` | The changes of `from` (default `live`) against its base, downloaded as a patch | `export_theme_changes` |
+| `GET /admin/api/themes/{id}/export?format=&scope=&from=` | The changes of `from` (default `live`) against its base, downloaded as a patch (`format=patch`, the default), or as a zip (`format=zip`) of the changed files (`scope=changes`, the default) or the whole theme (`scope=theme`) (P3) | `export_theme_changes` |
+| `POST /admin/api/themes/import?message=` | Import a zip of a theme folder (the body) as a new store-owned theme, revision 1 with source `import` (P3) | `import_theme` |
 | `GET /admin/api/themes/{id}/lineage` | Ancestors and descendants across forks (P3) | `get_theme_lineage` |
 | `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
 | `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme, keeping its history (P3) | `delete_theme` |
@@ -187,7 +193,7 @@ theme's revision (`<theme>@<n>`) is refused until forks (P3). A draft write's bo
 is the load the registry does, which renders samples, so a failed sample render is reported too.
 The export route answers the patch itself (`text/x-diff`, as an attachment named
 `<theme>-live-r<n>.patch`, `<theme>-draft.patch` or `<theme>-r<n>.patch`, `nosniff`,
-`no-store`), not JSON; `format` defaults to `patch`, the only format until the zip (P3), and
+`no-store`), not JSON; `format` defaults to `patch` (the zip came in P3, below), and
 `from` is as for MCP's `export_theme_changes`, which shares its service entry
 (`service::export`) and adds the changed files. A draft that still holds conflicts is refused on
 publish as `invalid_input` (400), not `conflict`: the draft is current, its content is what is
@@ -212,6 +218,29 @@ the same status the API would use: 401, 403, 400 for a bad `path` or `rev`, 404 
 theme or revision), `no-store`, `noindex`, `Referrer-Policy: no-referrer` and
 `frame-ancestors 'none'`. `path` must be a path on this site (no scheme, host, query or
 fragment); `rev` absent previews the draft.
+
+As built (P3, zips; the design named no import route or tool, so these follow this section's
+conventions): `POST /admin/api/themes/import` takes the archive as its raw body (up to 72 MiB:
+64 MiB of assets, six text files of 1 MiB and room for the archive's headers; the admin refuses
+a larger file before uploading it) and answers `{id, name, revision: Rev, warnings, folder,
+ignored}`. The theme's id is the one its `theme.toml` declares and must be free under the same
+rule as a fork's `new_id` (a valid id, not the built-in's, no folder of that name, no stored
+theme of it, deleted or not), refused on field `theme.toml`. The archive is read before
+anything is stored, and refused on field `archive` with a `problems` entry per path for: not
+a zip, more entries than a theme can hold, duplicate names, a path that is absolute, has `..`,
+a backslash, a drive letter or a NUL, a link, an encrypted entry, names that differ only in
+case or a file that is also a folder, a layout with no `theme.toml` at the top or in one
+top-level folder, or any of section 4.5's limits (a text file over 1 MiB, an asset over 16 MiB,
+over 4096 assets, over 64 MiB of assets), counted as the bytes decompress, so a zip bomb stops
+at the limit. Only `theme.toml`, the templates and visible files under `assets/` are taken;
+anything else (a README, `.git`, `__MACOSX`) is listed in `ignored`. Then the whole gate runs
+with no live tree to compare against, so every finding it raises blocks, contract ones
+included, and a failure is a 400 with the gate's `problems`. The export's zip is
+reproducible (fixed times and modes; images and fonts stored, text deflated), its entries under
+a `<theme>/` folder, its comment the export header (theme, from, scope, tree, base and the
+deleted paths). Its attachment is named like the patch with `.zip`, and `-changes` before it
+for the changes scope. `scope` with `format=patch` is refused on field `scope`. A whole-theme
+zip imported on another site gives the same tree hash, images and fonts included.
 
 As built (P2, three-pane conflicts): section 6.1's three panes need the base each conflict
 started from, which no P1 route read (the P1 admin rebuilt it by running live's patch
@@ -252,7 +281,8 @@ forked_from}`.
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5; `onto_live?`; with neither, this server's files when they are an older base and no deploy waits, else the live revision: see 7.1's P2 note) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path], onto_disk_base: hash or null}` |
 | `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
-| `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null) |
+| `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused), `format?` (`"patch"`, the default, or `"zip"`, P3), `scope?` (with `"zip"` only: `"changes"`, the default, or `"theme"`) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, encoding, content}]}` (a deleted file's `encoding` and `content` are null); with `"zip"`, `{theme, from, revision, scope, base_hash, tree_hash, paths, deleted, zip_base64}` |
+| `import_theme` | `zip_base64` (a zip of a theme folder), `message?` | `{id, name, revision: Rev, warnings, folder, ignored}` (P3; see 7.1's P3 note) |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
 | `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
@@ -282,7 +312,9 @@ those files → the customization dissolves. Three ways to export, all giving th
 
 - **MCP `export_theme_changes`** returns the changed files (text, or base64 for binary) with their
   status, and a patch.
-- **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3 for the zip).
+- **Admin "Export changes"** downloads the patch, or the changed files as a zip (P3, as built;
+  the deleted paths are in the archive's comment), or the whole theme as a zip another site's
+  theme list imports.
 - **CLI**: `ferropress-server theme export --theme <id> --patch out.patch`, or
   `--into ./themes/<id>`, which first checks that the folder's tree hash equals the export's
   base and refuses otherwise (so it can never write old versions over newer files), then writes
