@@ -547,7 +547,8 @@ MCP, which validate every change.
 
 The admin's **Export** screen downloads the same patch, or a zip: of the changed files (the
 deleted ones listed in the archive's comment), or of the whole theme. MCP's
-`export_theme_changes` gives either with `format: "zip"`.
+`export_theme_changes` gives either with `format: "zip"`. A store-owned theme (an imported one,
+say) has no files, so its Export screen offers all of it, for a new theme folder in your repo.
 
 Once the exported files are committed and deployed, the deploy's rebase finds them equal to the
 live edits, and the theme is plain files again (`customized: no`). Exporting is never required:

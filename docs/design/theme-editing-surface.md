@@ -240,7 +240,10 @@ reproducible (fixed times and modes; images and fonts stored, text deflated), it
 a `<theme>/` folder, its comment the export header (theme, from, scope, tree, base and the
 deleted paths). Its attachment is named like the patch with `.zip`, and `-changes` before it
 for the changes scope. `scope` with `format=patch` is refused on field `scope`. A whole-theme
-zip imported on another site gives the same tree hash, images and fonts included.
+zip imported on another site gives the same tree hash, images and fonts included. The theme
+list offers Export for a store-owned theme with a live revision as well as a customized file
+theme. Its base is the empty tree, so its Export screen says the export is all of it, for a new
+folder, and drops the base-hash check (the folder must not exist yet).
 
 As built (P2, three-pane conflicts): section 6.1's three panes need the base each conflict
 started from, which no P1 route read (the P1 admin rebuilt it by running live's patch
