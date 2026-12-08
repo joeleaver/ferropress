@@ -177,7 +177,7 @@ pub(super) fn editor_view(
                 }
                 if !notice.get().is_empty() {
                     // C13: matches the role="alert" already given to
-                    // View::Terms/TermEditor/TaxonomyPanel's own
+                    // View::Terms/TaxonomyPanel's own
                     // notices (SF13) — this was the one surface left
                     // behind, despite carrying two of SF13's OWN named
                     // taxonomy error states (B10b's "category/tag no

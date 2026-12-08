@@ -166,7 +166,6 @@ fn route(view: View) -> Route<'static> {
         kind: EntityKind::Post,
         settings_target: &SettingsTarget::Site,
         active_taxonomy: "tag",
-        edit_taxonomy: "category",
     }
 }
 
@@ -177,7 +176,6 @@ fn every_signed_in_view_marks_its_screen() {
         (View::List, Some(NavTarget::Posts)),
         (View::Editor, Some(NavTarget::Posts)),
         (View::Terms, taxonomy("tag")),
-        (View::TermEditor, taxonomy("category")),
         (View::Media, Some(NavTarget::Media)),
         (View::Menus, Some(NavTarget::Menus)),
         (View::MenuEditor, Some(NavTarget::Menus)),
@@ -240,7 +238,6 @@ fn exactly_one_entry_is_active_on_every_screen() {
         View::List,
         View::Editor,
         View::Terms,
-        View::TermEditor,
         View::Media,
         View::Menus,
         View::MenuEditor,
