@@ -533,6 +533,14 @@ pub fn api_routes() -> Router<AppState> {
             post(themes::routes::rebase),
         )
         .route("/admin/api/themes/{id}/export", get(themes::routes::export))
+        // A theme import's body is a whole zip archive, so it lifts the limit to the
+        // largest archive that can hold an admissible theme.
+        .route(
+            "/admin/api/themes/import",
+            post(themes::routes::import).layer(DefaultBodyLimit::max(
+                themes::routes::MAX_IMPORT_ARCHIVE_BYTES,
+            )),
+        )
         // The theme preview page: an HTML admin page (under `/admin` so the session cookie
         // is sent) that mints a preview token and frames the sandboxed preview.
         .route("/admin/theme-preview/{id}", get(themes::preview_page::page))

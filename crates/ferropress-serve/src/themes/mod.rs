@@ -461,6 +461,7 @@ fn register_engine_within(
     Ok(theme)
 }
 
+pub mod archive;
 pub mod assets;
 pub mod contract;
 pub mod files;

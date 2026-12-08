@@ -38,6 +38,17 @@ pub(super) fn is_file_theme(theme: &ThemeSummary) -> bool {
     theme.kind == "files"
 }
 
+/// Whether the row offers Export: a customized file theme has changes to take to
+/// git, and a store-owned theme (no files anywhere) can be downloaded whole, as a
+/// zip another site imports, or as a patch onto an empty folder.
+pub(super) fn exportable(theme: &ThemeSummary) -> bool {
+    match theme.kind.as_str() {
+        "files" => theme.customized,
+        "store" => theme.live_revision.is_some(),
+        _ => false,
+    }
+}
+
 /// Whether the theme has no folder on this server, or one that doesn't load:
 /// its store revision keeps serving and it can't be edited until it does.
 pub(super) fn files_unusable(theme: &ThemeSummary) -> bool {
@@ -328,6 +339,32 @@ mod tests {
         };
         assert_eq!(kind_tag(&built_in).0, "Built in");
         assert!(!is_file_theme(&built_in));
+    }
+
+    #[test]
+    fn a_customized_file_theme_and_a_live_store_theme_offer_export() {
+        assert!(exportable(&file_theme()));
+        let plain = ThemeSummary {
+            customized: false,
+            ..file_theme()
+        };
+        assert!(!exportable(&plain));
+        let store = ThemeSummary {
+            kind: "store".into(),
+            live_revision: Some(1),
+            ..ThemeSummary::default()
+        };
+        assert!(exportable(&store));
+        assert!(!exportable(&ThemeSummary {
+            live_revision: None,
+            ..store
+        }));
+        let built_in = ThemeSummary {
+            kind: "built_in".into(),
+            live_revision: Some(1),
+            ..ThemeSummary::default()
+        };
+        assert!(!exportable(&built_in));
     }
 
     #[test]

@@ -93,6 +93,56 @@ fn the_export_name_matches_the_routes_attachment_name() {
 }
 
 #[test]
+fn zip_export_and_import_paths() {
+    assert_eq!(
+        export_zip_path("m", At::Revision(4), ZipScope::Changes),
+        "/admin/api/themes/m/export?format=zip&scope=changes&from=4"
+    );
+    assert_eq!(
+        export_zip_path("m", At::Live, ZipScope::Theme),
+        "/admin/api/themes/m/export?format=zip&scope=theme&from=live"
+    );
+    assert_eq!(import_path(""), "/admin/api/themes/import");
+    assert_eq!(
+        import_path("from a&b"),
+        "/admin/api/themes/import?message=from%20a%26b"
+    );
+}
+
+#[test]
+fn the_zip_names_match_the_routes_attachment_names() {
+    assert_eq!(
+        export_zip_filename("minimal", At::Revision(2), Some(2), ZipScope::Changes),
+        "minimal-r2-changes.zip"
+    );
+    assert_eq!(
+        export_zip_filename("minimal", At::Live, Some(3), ZipScope::Theme),
+        "minimal-live-r3.zip"
+    );
+    assert_eq!(
+        export_zip_filename("a b", At::Draft, None, ZipScope::Theme),
+        "a_b-draft.zip"
+    );
+}
+
+#[test]
+fn an_import_answer_reads_its_revision_and_what_it_left_out() {
+    let imported: ImportedTheme = serde_json::from_str(
+        r#"{"id":"harbor","name":"Harbor","revision":{"number":1,"source":"import"},
+            "warnings":[{"severity":"warning","check":"css url","path":"assets/css/site.css",
+            "line":88,"message":"no such file"}],"folder":"harbor-main",
+            "ignored":["README.md"],"extra":true}"#,
+    )
+    .unwrap();
+    assert_eq!(imported.id, "harbor");
+    assert_eq!(imported.revision.number, 1);
+    assert_eq!(imported.revision.source, "import");
+    assert_eq!(imported.warnings.len(), 1);
+    assert_eq!(imported.folder.as_deref(), Some("harbor-main"));
+    assert_eq!(imported.ignored, ["README.md"]);
+}
+
+#[test]
 fn draft_writes_send_text_bytes_or_delete_never_two() {
     let body = WriteFiles {
         draft_version: 0,

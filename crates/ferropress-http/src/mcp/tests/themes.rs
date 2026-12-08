@@ -3,9 +3,13 @@
 //! as a file theme. Conflicts, the gate and the export's `git apply` are in
 //! `themes_refusals`.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+
 use super::themes_refusals::refusal;
 use super::*;
 use crate::admin::tests::themes_api::{Site, THEME, TITLE_LINE};
+use crate::admin::tests::themes_api_zip::theme_zip;
 
 /// Every theme-editing tool, with arguments an Administrator's call would accept.
 fn every_tool() -> Vec<(&'static str, Value)> {
@@ -40,6 +44,10 @@ fn every_tool() -> Vec<(&'static str, Value)> {
         ("get_theme_conflicts", json!({"theme": t})),
         ("export_theme_changes", json!({"theme": t})),
         ("preview_theme", json!({"theme": t, "path": "/"})),
+        (
+            "import_theme",
+            json!({"zip_base64": STANDARD.encode(theme_zip("harbor", None))}),
+        ),
     ]
 }
 

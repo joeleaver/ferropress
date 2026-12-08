@@ -23,6 +23,7 @@ mod export;
 mod files;
 mod fit;
 mod history;
+mod import;
 mod list;
 mod list_model;
 mod modified;

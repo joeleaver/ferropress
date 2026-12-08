@@ -19,7 +19,9 @@
 //! Steps 2 to 4 are the theme loader's own checks, so a draft that passes them loads exactly
 //! as it will once published. Steps 5 and 6 compare the draft with the live tree (Q9): a
 //! finding the live tree has too only warns, so a theme with an existing gap stays editable,
-//! while anything the draft newly breaks blocks. When the draft does not load, steps 3 to 7
+//! while anything the draft newly breaks blocks. A new theme (a zip import, [`validate_new`])
+//! has no live tree, so every finding of its steps 5 and 6 blocks, and its id is whatever its
+//! own `theme.toml` declares. When the draft does not load, steps 3 to 7
 //! cannot run and are reported as skipped. Every render runs under the render budget, so a
 //! runaway template fails its step instead of holding a thread.
 
@@ -83,6 +85,38 @@ pub struct GateSite {
 /// render runs under.
 pub(crate) const OUTPUT_WARN_BYTES: usize = DEFAULT_MAX_OUTPUT_BYTES / 4 * 3;
 
+/// What [`validate_new`] found: the gate's report, and the id and display name the new
+/// theme's `theme.toml` declares when the tree loads (`None` when it does not).
+#[derive(Debug, Clone)]
+pub struct NewThemeReport {
+    pub report: GateReport,
+    pub identity: Option<NewThemeIdentity>,
+}
+
+/// A new theme's id and display name, as its own manifest declares them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewThemeIdentity {
+    pub id: String,
+    pub name: String,
+}
+
+/// Run the gate on `draft`, a theme that does not exist yet (a zip import): the same eight
+/// steps as [`validate`], except that there is no live tree to excuse a contract finding as
+/// inherited, so every finding blocks (Q9 is about not blocking edits of an imperfect base,
+/// and a new theme has none), and no id is imposed: the report is under the id the tree's
+/// own `theme.toml` declares, rendered with the options stored under that id. Never fails.
+pub async fn validate_new(draft: ThemeFiles, site: &GateSite) -> NewThemeReport {
+    let (report, identity) = run(Subject::New, draft, site).await;
+    NewThemeReport { report, identity }
+}
+
+/// What the draft is checked as: the next state of an existing theme, against its live
+/// tree, or a theme that does not exist yet.
+enum Subject {
+    Existing { theme_id: String, live: ThemeFiles },
+    New,
+}
+
 /// Run the gate on `input`'s draft. Never fails: whatever goes wrong is an issue in the
 /// report, and [`GateReport::passed`] says whether the draft may be published.
 ///
@@ -90,12 +124,29 @@ pub(crate) const OUTPUT_WARN_BYTES: usize = DEFAULT_MAX_OUTPUT_BYTES / 4 * 3;
 /// Tokio's blocking threads; the site renders are awaited. Must be called inside a Tokio
 /// runtime.
 pub async fn validate(input: GateInput, site: &GateSite) -> GateReport {
+    let GateInput {
+        theme_id,
+        live,
+        draft,
+    } = input;
+    run(Subject::Existing { theme_id, live }, draft, site)
+        .await
+        .0
+}
+
+/// The gate on `draft` as `subject`, with the identity the draft declares when it loads.
+async fn run(
+    subject: Subject,
+    draft: ThemeFiles,
+    site: &GateSite,
+) -> (GateReport, Option<NewThemeIdentity>) {
     let theme_values = site.theme_values.clone();
-    let offline = tokio::task::spawn_blocking(move || check_offline(input, &theme_values))
+    let offline = tokio::task::spawn_blocking(move || check_offline(subject, draft, &theme_values))
         .await
         .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()));
     let OfflineResult {
         theme,
+        identity,
         mut steps,
         draft_engine,
         mut size_warnings,
@@ -116,11 +167,12 @@ pub async fn validate(input: GateInput, site: &GateSite) -> GateReport {
     let mut warnings = css_warnings;
     warnings.extend(size_warnings);
     steps.push(StepReport::ran(Step::Warnings, warnings));
-    GateReport {
+    let report = GateReport {
         theme,
         steps,
         sampled_pages,
-    }
+    };
+    (report, identity)
 }
 
 /// Why a step that needs the loaded draft did not run.
@@ -128,7 +180,11 @@ const DID_NOT_LOAD: &str = "the draft does not load; fix the errors of the steps
 
 /// Steps 1 to 6 and the stylesheet half of step 8, which need no site access.
 struct OfflineResult {
+    /// The theme id the report is under: the existing theme's, or the id a new theme's
+    /// manifest declares (empty when it does not load).
     theme: String,
+    /// The id and name the draft's manifest declares, when it loads.
+    identity: Option<NewThemeIdentity>,
     /// Steps 1 to 6, in order.
     steps: Vec<StepReport>,
     /// The draft's engine with the site's option values, for step 7; `None` when the draft
@@ -158,12 +214,15 @@ fn covers(known: &Issue, loaded: &Issue) -> bool {
     }
 }
 
-fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> OfflineResult {
-    let GateInput {
-        theme_id,
-        live,
-        draft,
-    } = input;
+fn check_offline(
+    subject: Subject,
+    draft: ThemeFiles,
+    theme_values: &Map<String, JsonValue>,
+) -> OfflineResult {
+    let (imposed_id, live) = match subject {
+        Subject::Existing { theme_id, live } => (Some(theme_id), Some(live)),
+        Subject::New => (None, None),
+    };
     let mut limits = limits::check_tree(&draft);
     let css_warnings = css::css_url_warnings(&draft);
     let manifest_text = draft
@@ -186,9 +245,15 @@ fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> Off
             } else {
                 Some(issue)
             };
-            return not_loaded(theme_id, limits, failed, failed_issue, css_warnings);
+            let theme = imposed_id.unwrap_or_default();
+            return not_loaded(theme, limits, failed, failed_issue, css_warnings);
         }
     };
+    let identity = NewThemeIdentity {
+        id: loaded.id.clone(),
+        name: loaded.sources.label.clone(),
+    };
+    let theme_id = imposed_id.clone().unwrap_or_else(|| loaded.id.clone());
 
     // Step 7 renders with the options this site has set, as the published theme will. The
     // draft compiled in step 3, so building it again cannot fail; if it ever does, the draft
@@ -204,7 +269,9 @@ fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> Off
         })
         .ok();
 
-    let manifest: Vec<Issue> = theme_id_issue(&theme_id, &loaded.id, manifest_text.as_deref())
+    // An existing theme keeps its id; a new one is whatever its manifest declares.
+    let manifest: Vec<Issue> = imposed_id
+        .and_then(|id| theme_id_issue(&id, &loaded.id, manifest_text.as_deref()))
         .into_iter()
         .collect();
     let size_warnings = loaded
@@ -219,6 +286,7 @@ fn check_offline(input: GateInput, theme_values: &Map<String, JsonValue>) -> Off
     let (contract_step, references_step) = contract_steps(&theme_id, &loaded, live);
     OfflineResult {
         theme: theme_id,
+        identity: Some(identity),
         steps: vec![
             StepReport::ran(Step::Limits, limits),
             StepReport::ran(Step::Manifest, manifest),
@@ -260,6 +328,7 @@ fn not_loaded(
     }
     OfflineResult {
         theme,
+        identity: None,
         steps,
         draft_engine: None,
         size_warnings: Vec::new(),
@@ -340,8 +409,12 @@ pub(crate) fn output_size_warning(bytes: usize, what: &str) -> Issue {
 }
 
 /// Steps 5 and 6: the contract checks on the draft, judged against the same checks on the
-/// live tree.
-fn contract_steps(theme_id: &str, draft: &Loaded, live: ThemeFiles) -> (StepReport, StepReport) {
+/// live tree; with no live tree (a new theme), every finding blocks.
+fn contract_steps(
+    theme_id: &str,
+    draft: &Loaded,
+    live: Option<ThemeFiles>,
+) -> (StepReport, StepReport) {
     let draft_theme = match ThemeUnderCheck::from_sources(theme_id, &draft.sources) {
         Ok(theme) => theme,
         Err(e) => {
@@ -358,15 +431,16 @@ fn contract_steps(theme_id: &str, draft: &Loaded, live: ThemeFiles) -> (StepRepo
     // tightened a rule. Without its report nothing can be excused as inherited, so every
     // finding of the draft blocks, and the report says why.
     let mut notes = Vec::new();
-    let live_report = match load_theme_detailed(live) {
-        Ok(loaded) => match ThemeUnderCheck::from_sources(theme_id, &loaded.sources) {
+    let live_report = match live.map(load_theme_detailed) {
+        None => None,
+        Some(Ok(loaded)) => match ThemeUnderCheck::from_sources(theme_id, &loaded.sources) {
             Ok(theme) => Some(contract::check(&theme)),
             Err(e) => {
                 notes.push(live_unchecked(&e.to_string()));
                 None
             }
         },
-        Err(e) => {
+        Some(Err(e)) => {
             notes.push(live_unchecked(&e.message));
             None
         }

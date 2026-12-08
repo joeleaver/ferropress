@@ -269,3 +269,34 @@ pub(super) struct Rebase {
     #[serde(default)]
     pub onto_live: bool,
 }
+
+/// A theme's changes to export, and in which form.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Export {
+    /// The theme's id, as list_themes gives it.
+    pub theme: String,
+    /// Which state: "live" (the default), "draft", or a revision number ("3" or "r3").
+    #[serde(default)]
+    pub from: Option<String>,
+    /// "patch" (the default): a patch and the changed files as JSON. "zip": a zip archive,
+    /// base64-encoded in `zip_base64`.
+    #[serde(default)]
+    pub format: Option<String>,
+    /// With "zip" only: "changes" (the default; the changed files, deletions listed in
+    /// `deleted` and in the archive's comment) or "theme" (every file, a whole theme folder
+    /// that import_theme or another site can import).
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+/// A theme archive to import.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Import {
+    /// The zip archive, base64-encoded (standard alphabet, padded).
+    pub zip_base64: String,
+    /// The message for the new theme's revision 1 (default "Imported from a zip archive").
+    #[serde(default)]
+    pub message: Option<String>,
+}

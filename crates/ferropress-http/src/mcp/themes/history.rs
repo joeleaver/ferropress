@@ -7,12 +7,13 @@ use rmcp::model::CallToolResult;
 use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 
 use crate::admin::AdminError;
-use crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
 use crate::admin::themes::{service, wire};
 
-use super::super::FerropressMcp;
-use super::super::reply::{caller, fits_in, reply};
-use super::args::{Diff, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom};
+use super::super::reply::{caller, fits_in, refused, reply};
+use super::super::{FerropressMcp, MAX_REQUEST_BYTES};
+use super::args::{
+    Diff, Export, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom,
+};
 
 #[tool_router(router = theme_history_router, vis = "pub(in crate::mcp)")]
 impl FerropressMcp {
@@ -143,35 +144,66 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). An answer over 32 MiB of JSON is refused: download the patch from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. An answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused: download the patch or the zip from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(ThemeFrom { theme, from }): Parameters<ThemeFrom>,
+        Parameters(Export {
+            theme,
+            from,
+            format,
+            scope,
+        }): Parameters<Export>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        let export = service::export(&self.state, &who, &theme, from.as_deref()).await;
-        reply(export.and_then(|export| bounded(export, MAX_EXPORT_ANSWER_BYTES)))
+        match format.as_deref().map(str::trim) {
+            None | Some("patch") => match scope {
+                Some(_) => Ok(refused(
+                    AdminError::BadRequest(
+                        "a patch is always the changes against the base; scope is for format \"zip\""
+                            .to_owned(),
+                    )
+                    .on_field("scope"),
+                )),
+                None => {
+                    let export = service::export(&self.state, &who, &theme, from.as_deref()).await;
+                    reply(export.and_then(|e| bounded(e, &theme, MAX_EXPORT_ANSWER_BYTES)))
+                }
+            },
+            Some("zip") => {
+                let zip =
+                    service::export_zip(&self.state, &who, &theme, from.as_deref(), scope.as_deref())
+                        .await
+                        .map(service::zip_dto);
+                reply(zip.and_then(|z| bounded(z, &theme, MAX_EXPORT_ANSWER_BYTES)))
+            }
+            Some(other) => Ok(refused(
+                AdminError::BadRequest(format!(
+                    "format {other:?} is not offered: use patch or zip"
+                ))
+                .on_field("format"),
+            )),
+        }
     }
 }
 
 /// The most `export_theme_changes` answers, as JSON: as much as an agent may send in one
-/// draft write. A theme whose changes are larger is exported by downloading the patch.
-const MAX_EXPORT_ANSWER_BYTES: usize = MAX_DRAFT_WRITE_BYTES;
+/// request, so a whole-theme zip that `import_theme` takes can always be exported too. A
+/// larger export is downloaded from the admin.
+const MAX_EXPORT_ANSWER_BYTES: usize = MAX_REQUEST_BYTES;
 
-/// `export`, if it is at most `limit` bytes as JSON; refused otherwise, saying where to get
-/// an export that large.
-fn bounded(export: wire::ExportDto, limit: usize) -> Result<wire::ExportDto, AdminError> {
+/// An export of theme `theme` (a patch or a zip), if it is at most `limit` bytes as JSON;
+/// refused otherwise, saying where to get an export that large.
+fn bounded<T: serde::Serialize>(export: T, theme: &str, limit: usize) -> Result<T, AdminError> {
     if fits_in(&export, limit) {
         return Ok(export);
     }
     Err(AdminError::BadRequest(format!(
-        "theme {}'s changes are over {limit} bytes as JSON, more than one answer carries: \
-         download them as a patch from the admin (GET /admin/api/themes/{}/export?from=), \
-         or on the server run `ferropress-server theme export` for the live changes",
-        export.theme, export.theme
+        "theme {theme}'s export is over {limit} bytes as JSON, more than one answer carries: \
+         download it from the admin (GET /admin/api/themes/{theme}/export?format=&scope=&from=), \
+         or on the server run `ferropress-server theme export` for the live changes"
     )))
 }
 
@@ -191,8 +223,8 @@ mod tests {
             patch: "x".repeat(1000),
             files: Vec::new(),
         };
-        assert!(bounded(export.clone(), 2000).is_ok());
-        let AdminError::BadRequest(message) = bounded(export, 1000).unwrap_err() else {
+        assert!(bounded(export.clone(), "t", 2000).is_ok());
+        let AdminError::BadRequest(message) = bounded(export, "t", 1000).unwrap_err() else {
             panic!("not a bad request");
         };
         assert!(message.contains("/admin/api/themes/t/export"), "{message}");

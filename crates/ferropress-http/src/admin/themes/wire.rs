@@ -423,6 +423,43 @@ pub struct ExportDto {
     pub files: Vec<ExportedFileDto>,
 }
 
+/// A zip export (`export_theme_changes` with `format: "zip"`): the archive base64, and what
+/// it holds. The admin route serves the archive itself.
+#[derive(Debug, Clone, Serialize)]
+pub struct ZipExportDto {
+    pub theme: String,
+    /// What was exported: `"live"`, `"draft"` or `"revision"`.
+    pub from: &'static str,
+    /// The revision exported (the live revision's number for `live`); `None` for the draft.
+    pub revision: Option<u64>,
+    /// `"changes"` (the files changed against the base) or `"theme"` (every file).
+    pub scope: &'static str,
+    /// As for the patch: the tree hash of the folder a changes archive applies to.
+    pub base_hash: String,
+    pub tree_hash: String,
+    /// The archive's files, relative to the theme folder (each sits under `<theme>/` in
+    /// the archive), in path order.
+    pub paths: Vec<String>,
+    /// The paths deleted against the base, which a zip cannot carry (scope `changes`).
+    pub deleted: Vec<String>,
+    pub zip_base64: String,
+}
+
+/// A theme imported from a zip archive (`import_theme`): the new store-owned theme, its
+/// revision 1 (source `import`), and the gate's warnings.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportedDto {
+    pub id: String,
+    pub name: String,
+    pub revision: Rev,
+    pub warnings: Vec<Issue>,
+    /// The archive's top folder that held the theme, when it was nested in one.
+    pub folder: Option<String>,
+    /// The archive's files that are not part of a theme tree (a README, `__MACOSX/`…),
+    /// ignored as the folder loader ignores them.
+    pub ignored: Vec<String>,
+}
+
 /// One changed path of an export, with a text file's content in the exported tree.
 ///
 /// A binary file carries no content here: the patch already holds it whole, as a git
