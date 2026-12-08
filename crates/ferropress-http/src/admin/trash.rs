@@ -13,7 +13,9 @@
 //!   always two deliberate steps. Its comments and revisions go with it (the schema's
 //!   `@on_delete(cascade)`); the regen loop evicts its permalink off the Delete event. A
 //!   page with child pages is refused: deleting it would strand their nested `/parent/child`
-//!   permalinks, so its children are moved or deleted first.
+//!   permalinks, so its children are moved or deleted first. So is an entry that a menu,
+//!   a setting or a widget still links to by id: the store reuses a deleted id, so the
+//!   link would come to point at whatever is created next ([`refs`] has the details).
 //!
 //! A trashed entry keeps its slug: restoring it never has to rename it. A new entry wanting
 //! that slug is told the slug is held by an entry in the trash (see
@@ -23,12 +25,19 @@
 //! same 404 masking as the editor). Trashing a published, scheduled or private entry takes
 //! it off the site, which is a publish act, so it also needs publish rights over it — as in
 //! WordPress, a Contributor can't take an Editor's published post down by trashing it.
+//! Deleting permanently an entry that carries a publish date (it has been live, or was set
+//! to go live) needs publish rights too: it would take its readers' comments with it, so a
+//! Contributor can't delete for good the post an Editor took down (WordPress's
+//! `delete_published_posts`). Their own never-published drafts are theirs to delete.
+
+mod refs;
 
 use std::collections::HashMap;
 
 use serde::Serialize;
 
 use ferropress_core::PAGE_TYPE;
+use ferropress_core::publish::published_at;
 use ferropress_core::query::Edge;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
@@ -170,6 +179,8 @@ pub(super) async fn restore(
     kind: Kind,
     id: u64,
 ) -> Result<TrashResponse, AdminError> {
+    // Held so a permanent delete running at the same time sees the entry stay trashed.
+    let _writes = publish_date::lock_writes(state).await;
     let (obj, _) = load_authorized(state, who, kind, id).await?;
     if status_of(&obj) != Status::Trashed {
         return Err(AdminError::Conflict(format!(
@@ -195,19 +206,29 @@ pub(super) async fn restore(
 }
 
 /// Delete a trashed entry for good. One not in the trash is a 409 (trash it first), and so
-/// is a page that still has child pages.
+/// is a page that still has child pages, and an entry anything still links to by id.
 pub(super) async fn purge(
     state: &AppState,
     who: &AuthedUser,
     kind: Kind,
     id: u64,
 ) -> Result<PurgeResponse, AdminError> {
-    let (obj, _) = load_authorized(state, who, kind, id).await?;
+    // Held to the end, as by trash and restore, so the entry stays in the trash from the
+    // checks below to the delete.
+    let _writes = publish_date::lock_writes(state).await;
+    let (obj, author) = load_authorized(state, who, kind, id).await?;
     if status_of(&obj) != Status::Trashed {
         return Err(AdminError::Conflict(format!(
             "move this {} to the trash before deleting it permanently",
             kind.noun
         )));
+    }
+    if published_at(&obj).is_some() {
+        who.require_publish(author)?;
+    }
+    let linked = refs::references_to(state, kind, id).await?;
+    if !linked.is_empty() {
+        return Err(AdminError::Conflict(refs::refusal(kind.noun, &linked)));
     }
     if kind.type_name == PAGE_TYPE {
         // Held so no page can be re-parented under this one between the check and the

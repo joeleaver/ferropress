@@ -92,6 +92,8 @@ mod pages;
 
 /// The trash: trash, restore, delete permanently, and save's refusals around it.
 mod trash;
+/// Deleting for good: what goes along, who may, and the guard against reused ids.
+mod trash_refs;
 
 /// The excerpt and the reported permalink.
 mod excerpt_permalink;

@@ -243,7 +243,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Delete a post in the trash for good, with its comments and revisions. This can't be undone. Only a post already in the trash (delete_post) can be deleted.",
+        description = "Delete a post in the trash for good, with its comments and revisions. This can't be undone. Only a post already in the trash (delete_post) can be deleted. One a menu item, a plugin setting or a widget still links to is refused until that link is removed (the error lists where), since a later item could reuse its id. A post that was ever published needs publish rights over it.",
         annotations(destructive_hint = true)
     )]
     async fn delete_post_permanently(
