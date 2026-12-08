@@ -27,6 +27,6 @@ ferropress-render-form = { path = "../ferropress-render-form" }
 # rinch — UPSTREAM, pinned git rev. MUST equal ferropress-admin / ferropress-editor-bridge
 # (NodeHandle identity across the cross-crate component call). Same feature set the admin
 # uses so the facade resolves identically.
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", default-features = false, features = ["components", "theme"] }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", default-features = false, features = ["components", "theme"] }
 
 serde_json = "1"
