@@ -208,7 +208,7 @@ pub(super) fn import_slip(state: ImportState) -> NodeHandle {
                     {slip_file(__scope, file, size)}
                     div { class: "slip__body", role: "alert",
                         strong { {refused_title(problems.len())} }
-                        p { {message} " Nothing was stored." }
+                        p { {refused_summary(&message, problems.len())} }
                     }
                     if !problems.is_empty() {
                         div { class: "problems",
@@ -230,6 +230,22 @@ fn refused_title(problems: usize) -> String {
         1 => "The theme wasn\u{2019}t imported: 1 problem".to_owned(),
         n => format!("The theme wasn\u{2019}t imported: {n} problems"),
     }
+}
+
+/// The refused slip's sentence under its heading. When the server named
+/// problems, they are listed below and the message only repeats them, so the
+/// sentence says what to do instead.
+fn refused_summary(message: &str, problems: usize) -> String {
+    if problems > 0 {
+        return "Nothing was stored. Fix the archive and import it again.".to_owned();
+    }
+    let message = message.trim_end();
+    let stop = if message.ends_with(['.', '!', '?']) {
+        ""
+    } else {
+        "."
+    };
+    format!("{message}{stop} Nothing was stored.")
 }
 
 /// The archive's name and size, at the top of the slip.
@@ -347,6 +363,22 @@ mod tests {
         assert_eq!(
             left_out_line(&paths(&["README.md", ".github/ci.yml"])).unwrap(),
             "README.md, .github/ci.yml: only theme.toml, templates and assets/ belong to a theme"
+        );
+    }
+
+    #[test]
+    fn the_refused_sentence_never_repeats_listed_problems() {
+        assert_eq!(
+            refused_summary("the archive path \"../x\" climbs out", 1),
+            "Nothing was stored. Fix the archive and import it again."
+        );
+        assert_eq!(
+            refused_summary("The server answered 413", 0),
+            "The server answered 413. Nothing was stored."
+        );
+        assert_eq!(
+            refused_summary("The archive is too large.", 0),
+            "The archive is too large. Nothing was stored."
         );
     }
 

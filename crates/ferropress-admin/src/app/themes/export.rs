@@ -2,7 +2,8 @@
 //! against its files, as a patch to download, the files in it, and how to
 //! apply it in a repo (or write it with the CLI, or fetch it over MCP); and
 //! (P3) a zip of the changed files, or of the whole theme for another site to
-//! import.
+//! import. A store-owned theme (imported, or forked) has no files, so its
+//! export is all of it, for a new folder in the repo; the screen says so.
 //!
 //! Design: `docs/design/mockups/theme-editing/export.html`. The download is of
 //! the live revision by number, so a revision published while the page is open
@@ -145,7 +146,9 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
             main { class: "wrap",
                 div { class: "galley__head",
                     div {
-                        h1 { class: "galley__title", "Export changes to git" }
+                        h1 { class: "galley__title",
+                            {move || if store_owned(ctx) { "Export to git" } else { "Export changes to git" }}
+                        }
                         p { class: "galley__sub", {move || export_sub(state)} }
                     }
                 }
@@ -169,6 +172,12 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
     }
 }
 
+/// Whether the routed theme is store-owned: no folder, so its base is empty.
+fn store_owned(ctx: Ctx) -> bool {
+    ctx.summary
+        .with(|s| s.as_ref().is_some_and(|s| s.kind == "store"))
+}
+
 /// What is exported, against what.
 fn export_sub(state: ExportState) -> String {
     let ExportState { live, ctx, .. } = state;
@@ -176,17 +185,23 @@ fn export_sub(state: ExportState) -> String {
         let Some(s) = s.as_ref() else {
             return String::new();
         };
-        let tree = s
-            .base
-            .as_ref()
-            .map(|b| format!(" (tree {})", short_hash(&b.hash)))
-            .unwrap_or_default();
-        format!(
-            "Live revision {} against its files{tree}. Commit the result to your repo and deploy; once the files match, {} stops being customized.",
-            live.get(),
-            s.name
-        )
+        let tree = s.base.as_ref().map(|b| short_hash(&b.hash));
+        sub_text(&s.name, live.get(), tree.as_deref(), s.kind == "store")
     })
+}
+
+/// The line under the title: a file theme's export is against its files
+/// (tree `tree`), a store-owned theme's is everything it holds.
+fn sub_text(name: &str, live: u64, tree: Option<&str>, store: bool) -> String {
+    if store {
+        return format!(
+            "Live revision {live}. {name} has no files on disk, so this is all of it: add it to your repo as a new theme folder, or take it to another site."
+        );
+    }
+    let tree = tree.map(|t| format!(" (tree {t})")).unwrap_or_default();
+    format!(
+        "Live revision {live} against its files{tree}. Commit the result to your repo and deploy; once the files match, {name} stops being customized."
+    )
 }
 
 /// The download, the files in the patch, and how to apply it.
@@ -236,6 +251,7 @@ fn export_body(state: ExportState) -> NodeHandle {
             }
         })
         .collect();
+    let store = store_owned(ctx);
     let base_line = ctx.summary.with(|s| {
         s.as_ref()
             .and_then(|s| s.base.as_ref())
@@ -267,16 +283,31 @@ fn export_body(state: ExportState) -> NodeHandle {
             }
             section { class: "panel",
                 h2 { class: "panel__title", "Apply it in your repo" }
-                p { class: "small", "Check that your folder is still the files this patch was made against. " code { "git apply" } " checks each change\u{2019}s surrounding lines, not the whole folder." }
-                div { class: "cmd", {base_cmd} span { class: "c", {format!("# should print {base_line}")} } }
+                if store {
+                    p { class: "small", {format!("The patch only adds files, so {folder} must not exist yet.")} }
+                } else {
+                    p { class: "small", "Check that your folder is still the files this patch was made against. " code { "git apply" } " checks each change\u{2019}s surrounding lines, not the whole folder." }
+                }
+                if !store {
+                    div { class: "cmd", {base_cmd.clone()} span { class: "c", {format!("# should print {base_line}")} } }
+                }
                 div { class: "cmd", {apply_cmd} }
-                p { class: "small", "Or let the CLI write the files and remove deleted ones. It refuses if the folder isn\u{2019}t the export\u{2019}s base, so it never writes old versions over newer files:" }
+                p { class: "small", {cli_note(store)} }
                 div { class: "cmd", {into_cmd} }
                 p { class: "small", "An agent over MCP gets the same files and patch, or either zip:" }
                 div { class: "cmd", {mcp_cmd} }
                 div { class: "cmd", {mcp_zip_cmd} }
             }
         }
+    }
+}
+
+/// What `theme export --into` checks before writing, said for the theme's kind.
+fn cli_note(store: bool) -> &'static str {
+    if store {
+        "Or let the CLI write the files. It refuses if the folder already holds files, so it never writes over another theme:"
+    } else {
+        "Or let the CLI write the files and remove deleted ones. It refuses if the folder isn\u{2019}t the export\u{2019}s base, so it never writes old versions over newer files:"
     }
 }
 
@@ -360,6 +391,19 @@ fn nothing_to_export(state: ExportState) -> NodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_store_owned_theme_is_exported_whole_not_against_files() {
+        let store = sub_text("Harbor", 1, None, true);
+        assert!(store.contains("no files on disk"), "{store}");
+        assert!(!store.contains("against its files"), "{store}");
+        assert_eq!(
+            sub_text("Minimal", 3, Some("ab12cd3"), false),
+            "Live revision 3 against its files (tree ab12cd3). Commit the result to your repo and deploy; once the files match, Minimal stops being customized."
+        );
+        assert!(cli_note(true).contains("already holds files"));
+        assert!(cli_note(false).contains("export\u{2019}s base"));
+    }
 
     #[test]
     fn the_preview_is_the_patch_s_first_lines() {
