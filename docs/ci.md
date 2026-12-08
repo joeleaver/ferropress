@@ -46,8 +46,9 @@ A run needs at most four runners: they are shared with every other repository on
 the account, so each job also waits for one. Every job says `runs-on:
 ubuntu-latest`; retargeting CI at other runners means changing those lines.
 
-**Caches** are written only by landing runs on `develop` (`save-if`). Pull requests,
-and release runs, read `develop`'s caches (it is the default branch) and write none.
+**Caches** (the build caches, the `rhypedb-server` binary and the embedding model) are
+written only by landing runs on `develop`. Pull requests, dispatched runs and release
+runs read `develop`'s caches (it is the default branch) and write none.
 
 ## Landing a change
 
@@ -97,15 +98,22 @@ that only had the per-PR tier (or a status posted by hand) can't reach `main`.
 Nothing else moves `main`: no PRs from feature branches, no direct commits.
 
 `main` is protected: the required check is the `landing` status pinned to the
-GitHub Actions app, no force-pushes or deletion, enforced on admins too. No job in
-any workflow may be named `landing`: a check run of that name from the same app
-would satisfy the protection too.
+GitHub Actions app, a PR into it must be up to date with it, no force-pushes or
+deletion, enforced on admins too. No job in any workflow may be named `landing`: a
+check run of that name from the same app would satisfy the protection too.
+
+Promotion only ever pushes commits that are on `develop`. The protection can't tell
+a real landing run from a workflow edited to post `landing` without testing: a PR
+from a branch in this repository runs its own version of `ci.yml`. So review every
+change to `.github/workflows/` for what it posts, and never push a PR's head, or
+any commit not on `develop`, to `main`.
 
 ## A red `develop` stops the line
 
-When a landing run fails, find the merge that broke it (from the failing tests, or
-by running the landing tier on the merges in between with `gh workflow run ci.yml
---ref <sha-or-branch>`). Revert it at once with `git revert -m 1 <merge>` on a
+When a landing run fails, find the merge that broke it, from the failing tests or by
+running the landing tier on the merges in between. A dispatch takes a branch, not a
+commit, so push a scratch branch at each one (`git push origin <sha>:refs/heads/bisect/<sha>`),
+run `gh workflow run ci.yml --ref bisect/<sha>`, and delete the branch afterwards. Revert it at once with `git revert -m 1 <merge>` on a
 branch, through a PR into `develop` that merges as soon as its `ci-pass` is green,
 and send the failure to the merge's author, who fixes it in a new PR. Don't fix
 forward on a red `develop` while others keep merging on top of it. No direct pushes,
@@ -114,10 +122,13 @@ even for a revert.
 ## An urgent fix for what's live
 
 It still goes through `develop` and promotion. If `develop` can't be promoted in
-time, open a PR into `main` from a branch off `main`. A PR into `main` runs the
+time, open a PR into `main` from a branch off `main`, in this repository (a fork's
+run has a read-only token and can't post `landing`). A PR into `main` runs the
 landing tier itself and posts `landing` on its head; `main`'s protection also
 requires the PR to be up to date with `main`. Merge it when green, then merge `main`
 back into `develop` through a PR, so the next promotion is a fast-forward again.
+Never open a PR from `develop` into `main` in place of promotion: its merge commit
+is not on `develop`, so every later promotion would stop being a fast-forward.
 
 ## Releases
 

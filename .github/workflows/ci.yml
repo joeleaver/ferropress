@@ -10,8 +10,8 @@
 # - few, bigger jobs: runners are shared account-wide, and each job waits for a
 #   free one, so a run needs at most four. The cheap gates share one job and one
 #   cache; the three longer jobs run side by side;
-# - every job's build cache is written only from `develop`'s landing runs
-#   (`save-if`). PR runs read `develop`'s caches and never write their own, which
+# - every cache is written only from `develop`'s landing runs (`save-if`, and
+#   guarded `actions/cache/save` steps). PR runs read `develop`'s caches and never write their own, which
 #   kept the repo over GitHub's 10 GB cache limit and evicted the shared caches
 #   until every run built cold;
 # - each thing is built once: `clippy --all-targets` type-checks everything a
@@ -239,12 +239,15 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
       # The server binary is keyed on the manifest (which holds the pinned rev);
-      # the embedding model is fetched once on first use and kept.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      # the embedding model is fetched once on first use and kept. Like the build
+      # caches, both are restored everywhere and saved only from `develop`.
+      - id: server-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/rhypedb-server
           key: rhypedb-server-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'xtask/src/rhypedb_server.rs') }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: model-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: target/fastembed-cache
           key: fastembed-cache-${{ runner.os }}-${{ hashFiles('Cargo.toml') }}
@@ -254,10 +257,20 @@ jobs:
           if [ ! -x target/rhypedb-server/bin/rhypedb-server ]; then
             cargo run --manifest-path xtask/Cargo.toml -- rhypedb-server
           fi
+      - if: ${{ github.ref == 'refs/heads/develop' && steps.server-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/rhypedb-server
+          key: ${{ steps.server-cache.outputs.cache-primary-key }}
       - run: cargo test -p ferropress-store-conformance --features remote
       # The stored-theme service's scenarios (records, drafts, publish races)
       # on the remote store; the embedded half runs in `test` above.
       - run: cargo test -p ferropress-serve --features remote-store-tests --lib themes::stored
+      - if: ${{ github.ref == 'refs/heads/develop' && steps.model-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/fastembed-cache
+          key: ${{ steps.model-cache.outputs.cache-primary-key }}
 
   # The one required check of each tier. It fails unless every job of the run's
   # tier succeeded: GitHub counts a skipped check as passing, so it reads each
