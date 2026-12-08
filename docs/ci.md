@@ -109,20 +109,22 @@ change to `.github/workflows/` for what it posts, and never push a PR's head, or
 any commit not on `develop`, to `main`.
 
 To check both protections (the required check and the app it is pinned to, whether
-admins are held to it, force-pushes):
+admins are held to it, force-pushes and deletion), from a checkout of this
+repository (`gh` fills in `{owner}/{repo}` from it):
 
 ```sh
 for b in main develop; do
   gh api "repos/{owner}/{repo}/branches/$b/protection" --jq "{branch: \"$b\",
     checks: .required_status_checks.checks, strict: .required_status_checks.strict,
     admins: .enforce_admins.enabled, pr_required: (.required_pull_request_reviews != null),
-    force_pushes: .allow_force_pushes.enabled}"
+    force_pushes: .allow_force_pushes.enabled, deletions: .allow_deletions.enabled}"
 done
 ```
 
-`main` should require `landing` from app 15368 (GitHub Actions) with `strict` on and
-no PR; `develop` should require `ci-pass` from the same app, with a PR and `strict`
-off. Both: admins enforced, no force-pushes.
+`main` should require `landing` from app 15368 (GitHub Actions), with `strict` true
+and `pr_required` false (promotion is a push); `develop` should require `ci-pass`
+from the same app, with `pr_required` true and `strict` false. Both: `admins` true,
+`force_pushes` and `deletions` false.
 
 ## A red `develop` stops the line
 
