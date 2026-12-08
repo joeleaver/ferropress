@@ -78,13 +78,17 @@ impl BoundForm {
 /// numbers compare by value; everything else compares as JSON does.
 fn same_value(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x == y || x.as_f64() == y.as_f64(),
+        // Two whole numbers compare exactly; only a float compares by value.
+        (Value::Number(x), Value::Number(y)) => {
+            x == y || ((x.is_f64() || y.is_f64()) && x.as_f64() == y.as_f64())
+        }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y))
         }
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len()
-                && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w)))
         }
         _ => a == b,
     }
@@ -231,6 +235,17 @@ mod tests {
         form.values.set("sizes", json!([1.0, 2.0]));
         assert!(!form.is_dirty());
         form.values.set("width", json!(40.5));
+        assert!(form.is_dirty());
+    }
+
+    #[test]
+    fn whole_numbers_past_float_precision_still_differ() {
+        let big = 9_007_199_254_740_993_i64; // 2^53 + 1: the same f64 as 2^53
+        let form = BoundForm::with_edits(
+            Endpoint::Theme,
+            map(json!({ "n": big })),
+            map(json!({ "n": big - 1 })),
+        );
         assert!(form.is_dirty());
     }
 
