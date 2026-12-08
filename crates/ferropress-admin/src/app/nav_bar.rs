@@ -1,7 +1,10 @@
-//! The admin top nav bar, shown on every signed-in view: the brand, one entry
-//! per screen (from [`nav::nav_entries`]), the signed-in user and "Sign out".
-//! The entry for the screen showing is marked active (`is-active` +
-//! `aria-current="page"`), nested views included (see [`nav::active_target`]).
+//! The admin sidebar, shown beside every signed-in view
+//! (`design/revamp/layout.html`): the brand, a link to the public site, the
+//! screens in their groups (from [`nav::nav_sections`]), and at its foot you
+//! (your profile), the light/dark switch and "Sign out". The entry for the
+//! screen showing is marked `aria-current="page"`, nested views included (see
+//! [`nav::active_target`]); an entry's sub-list opens while it or one of its
+//! sub-entries is showing. Below 900px wide the sidebar is a drawer.
 //!
 //! Leaving a view through the nav runs the same guard as that view's own back
 //! button: an unsaved menu or term asks first, and the post editor commits any
@@ -12,11 +15,13 @@ use rinch::reactive::{Effect, untracked};
 use wasm_bindgen_futures::spawn_local;
 
 use super::comments::CommentsScreen;
+use super::icons::{Icon, icon};
 use super::media_library::MediaScreen;
-use super::nav::{self, NavTarget, Route};
+use super::nav::{self, NavEntry, NavTarget, Route};
 use super::plugins::PluginsScreen;
 use super::profile::ProfileScreen;
 use super::redirects::RedirectsScreen;
+use super::scheme::SchemeCtx;
 use super::settings::SettingsScreen;
 use super::terms_list::open_terms_view;
 use super::themes::{ThemeRoute, ThemesScreen, forget_address};
@@ -56,6 +61,9 @@ pub(super) struct NavCtx {
     pub(super) plugins: PluginsScreen,
     pub(super) settings: SettingsScreen,
     pub(super) themes: ThemesScreen,
+    pub(super) scheme: SchemeCtx,
+    /// Whether the sidebar is open as a drawer (narrow windows only).
+    pub(super) drawer: Signal<bool>,
 }
 
 /// Run the showing view's leave guard. `false` means the user chose to stay.
@@ -76,8 +84,9 @@ fn leave_current_view(ctx: NavCtx) -> bool {
     }
 }
 
-/// Leave the showing view for your profile (your name in the bar).
+/// Leave the showing view for your profile (your name at the foot).
 fn open_profile(ctx: NavCtx) {
+    ctx.drawer.set(false);
     if ctx.view.get() == View::Profile || !leave_current_view(ctx) {
         return;
     }
@@ -88,6 +97,7 @@ fn open_profile(ctx: NavCtx) {
 
 /// Open `target`, after the showing view agrees to be left.
 fn go(ctx: NavCtx, target: NavTarget) {
+    ctx.drawer.set(false);
     if !leave_current_view(ctx) {
         return;
     }
@@ -131,6 +141,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Plugins => ctx.plugins.open(),
         NavTarget::Settings => ctx.settings.open_site(),
         NavTarget::Appearance => ctx.settings.open_appearance(),
+        NavTarget::ThemeEditor => ctx.themes.show(ThemeRoute::List),
     }
 }
 
@@ -181,6 +192,7 @@ pub(super) fn install_hash_routing(ctx: NavCtx) {
 /// Sign out, claiming it only if the server really cleared the (HttpOnly)
 /// cookie: JS can't clear it, so a failed logout must not fake it.
 fn sign_out(ctx: NavCtx) {
+    ctx.drawer.set(false);
     spawn_local(async move {
         match api::logout().await {
             Ok(()) => {
@@ -196,15 +208,79 @@ fn sign_out(ctx: NavCtx) {
     });
 }
 
-/// The nav bar. Rendered once above the signed-in views.
+/// A top-level entry's icon.
+fn entry_icon(target: &NavTarget) -> Icon {
+    match target {
+        NavTarget::Posts => Icon::Post,
+        NavTarget::Pages => Icon::Page,
+        NavTarget::Media => Icon::Media,
+        NavTarget::Comments => Icon::Comment,
+        NavTarget::Taxonomy(_) | NavTarget::Taxonomies => Icon::Tag,
+        NavTarget::Appearance => Icon::Brush,
+        NavTarget::ThemeEditor => Icon::Code,
+        NavTarget::Menus => Icon::Menu,
+        NavTarget::Widgets => Icon::Widgets,
+        NavTarget::Users => Icon::Users,
+        NavTarget::Plugins => Icon::Plug,
+        NavTarget::Redirects => Icon::Redirect,
+        NavTarget::Settings => Icon::Gear,
+    }
+}
+
+/// The public site's host, for the link under the brand (the admin is served
+/// by the site itself, so it is this page's host).
+fn site_host() -> String {
+    web_sys::window()
+        .and_then(|w| w.location().host().ok())
+        .unwrap_or_default()
+}
+
+/// One entry: a top-level one carries its icon (and, for Comments, the count
+/// waiting); a sub-entry is its label alone.
+#[component]
+fn nav_link(
+    ctx: NavCtx,
+    entry: NavEntry,
+    active: Memo<Option<NavTarget>>,
+    top_level: bool,
+) -> NodeHandle {
+    let lit_target = entry.target.clone();
+    let lit = Memo::new(move || nav::is_active(&lit_target, &active.get()));
+    let click_target = entry.target.clone();
+    let badged = entry.target == NavTarget::Comments;
+    let comments = ctx.comments;
+    let label = entry.label.clone();
+    let title = entry.label.clone();
+    let glyph = top_level.then(|| icon(__scope, entry_icon(&entry.target)));
+    rsx! {
+        button {
+            class: "nav__link",
+            r#type: "button",
+            title: title,
+            aria-current: move || if lit.get() { "page" } else { "false" },
+            onclick: move || go(ctx, click_target.clone()),
+            {glyph}
+            span { class: "label", {label} }
+            if badged && comments.counts.get().pending > 0 {
+                span {
+                    class: "count",
+                    aria-label: move || format!("{} waiting", comments.counts.get().pending),
+                    {move || comments.counts.get().pending.to_string()}
+                }
+            }
+        }
+    }
+}
+
+/// The sidebar. Rendered once beside the signed-in views.
 #[component]
 pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
-    let entries = Memo::new(move || {
-        nav::nav_entries(
+    let sections = Memo::new(move || {
+        nav::nav_sections(&nav::nav_entries(
             &ctx.me_user.get(),
             ctx.terms.vocab_load.get(),
             &ctx.terms.taxonomies.get(),
-        )
+        ))
     });
     let active = Memo::new(move || {
         nav::active_target(&Route {
@@ -216,7 +292,7 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
         })
     });
 
-    // The Comments entry's pending badge: fetched whenever the signed-in user changes
+    // The Comments entry's pending count: fetched whenever the signed-in user changes
     // (boot, sign-in, sign-out), and only for a role that may moderate. The Comments
     // screen refreshes it on every fetch after that.
     let comments = ctx.comments;
@@ -233,49 +309,85 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
         });
     });
 
+    let host = site_host();
+    let dark = ctx.scheme.dark;
+    let on_profile = move || ctx.view.get() == View::Profile;
     rsx! {
-        nav { class: "adminnav", aria-label: "Admin",
-            div { class: "adminnav__bar",
-                span { class: "masthead__brand",
-                    span { class: "regmark", style: "font-size:1.05rem", "\u{2295}" }
-                    "Ferropress"
-                }
-                div { class: "adminnav__entries",
-                    for entry in entries.get() {
-                        let lit_target = entry.target.clone();
-                        let lit = Memo::new(move || nav::is_active(&lit_target, &active.get()));
-                        let click_target = entry.target.clone();
-                        let badged = entry.target == NavTarget::Comments;
-                        button {
-                            key: entry.key(),
-                            class: move || if lit.get() { "adminnav__item is-active" } else { "adminnav__item" },
-                            aria-current: move || if lit.get() { "page" } else { "false" },
-                            onclick: move || go(ctx, click_target.clone()),
-                            {entry.label.clone()}
-                            if badged && comments.counts.get().pending > 0 {
-                                span {
-                                    class: "adminnav__badge",
-                                    aria-label: move || format!("{} waiting", comments.counts.get().pending),
-                                    {move || comments.counts.get().pending.to_string()}
+        aside {
+            class: move || if ctx.drawer.get() { "side is-open" } else { "side" },
+            id: "fp-side",
+            div { class: "brand",
+                span { class: "brand__mark", aria-hidden: "true", "\u{2295}" }
+                span { class: "brand__word", "Ferropress" }
+            }
+            a {
+                class: "side__site",
+                href: "/",
+                target: "_blank",
+                rel: "noopener",
+                title: "View the site in a new tab",
+                span { class: "label", {host.clone()} }
+                {icon(__scope, Icon::External)}
+            }
+            nav { class: "side__nav", aria-label: "Admin",
+                for section in sections.get() {
+                    div { key: section.group.heading(), class: "group",
+                        p { class: "group__name", {section.group.heading()} }
+                        ul { class: "nav",
+                            for item in section.items.clone() {
+                                let open_item = item.clone();
+                                let open = Memo::new(move || open_item.is_open(&active.get()));
+                                let children = item.children.clone();
+                                li { key: item.key(),
+                                    {nav_link(__scope, ctx, item.entry.clone(), active, true)}
+                                    if open.get() {
+                                        ul { class: "sub",
+                                            for child in children.clone() {
+                                                li { key: child.key(),
+                                                    {nav_link(__scope, ctx, child.clone(), active, false)}
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                span { class: "masthead__spacer" }
-                // Your name opens your profile (display name, password).
+            }
+            div { class: "side__foot",
+                // You: opens your profile (display name, password, API tokens).
                 button {
-                    class: move || if ctx.view.get() == View::Profile { "masthead__user is-active" } else { "masthead__user" },
+                    class: "side__me",
+                    r#type: "button",
                     title: "Your profile",
-                    aria-current: move || if ctx.view.get() == View::Profile { "page" } else { "false" },
+                    aria-current: move || if on_profile() { "page" } else { "false" },
                     onclick: move || open_profile(ctx),
-                    span { class: "masthead__avatar", {move || avatar_initial(&ctx.me_user.get())} }
-                    {move || display_name(&ctx.me_user.get())}
+                    span { class: "avatar", aria-hidden: "true", {move || avatar_initial(&ctx.me_user.get())} }
+                    span { class: "who",
+                        span { class: "who__name", {move || display_name(&ctx.me_user.get())} }
+                        small { {move || ctx.me_user.with(|u| u.as_ref().map(|u| api::role_label(&u.role))).unwrap_or_default()} }
+                    }
                 }
                 button {
-                    class: "btn btn--quiet",
+                    class: "iconbtn",
+                    r#type: "button",
+                    aria-label: move || if dark.get() { "Switch to light" } else { "Switch to dark" },
+                    title: move || if dark.get() { "Switch to light" } else { "Switch to dark" },
+                    onclick: move || ctx.scheme.toggle(),
+                    if dark.get() {
+                        {icon(__scope, Icon::Sun)}
+                    } else {
+                        {icon(__scope, Icon::Moon)}
+                    }
+                }
+                button {
+                    class: "iconbtn",
+                    r#type: "button",
+                    aria-label: "Sign out",
+                    title: "Sign out",
                     onclick: move || sign_out(ctx),
-                    "Sign out"
+                    {icon(__scope, Icon::SignOut)}
                 }
             }
         }

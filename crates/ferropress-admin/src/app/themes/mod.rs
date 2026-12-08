@@ -36,6 +36,7 @@ mod timeline;
 
 use rinch::prelude::*;
 
+use super::scheme::SchemeCtx;
 use super::settings::SettingsScreen;
 use super::{AuthCtx, View};
 use crate::api::UserDto;
@@ -69,6 +70,7 @@ impl ThemesScreen {
         me_user: Signal<Option<UserDto>>,
         auth: AuthCtx,
         settings: SettingsScreen,
+        scheme: SchemeCtx,
     ) -> Self {
         let ctx = Ctx {
             route: Signal::new(ThemeRoute::List),
@@ -77,7 +79,7 @@ impl ThemesScreen {
             summary_asked: Signal::new(0),
             summary_kept: Signal::new(0),
             unsaved: Signal::new(false),
-            scheme: colors::follow_system_scheme(),
+            scheme: colors::follow_scheme(scheme),
             view,
             me_user,
             auth,
