@@ -13,7 +13,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::Load;
 use super::shared::Ctx;
-use crate::api::themes::{self as api, At, FileDiff, FileWrite, Rev, ThemeSummary};
+use crate::api::themes::{self as api, At, FileDiff, FileWrite, Rev};
 pub(super) use view::modified_view;
 
 /// Revisions read to say which ones changed each path.
@@ -144,11 +144,11 @@ impl ModifiedState {
 
 /// The rows for `against`: the diff from the files, each path with the
 /// revisions that changed it, and (for the draft) whether live has it too.
-/// None for a theme with no files to compare with, whose screen says so
-/// without asking the server for a comparison.
+/// No rows for a store-owned theme, which has no files to compare with: its
+/// screen says so without asking the server for a comparison.
 async fn load_rows(ctx: Ctx, id: &str, against: At) -> Result<Vec<Row>, api::ThemeError> {
     let summary = ctx.fetch_summary(id).await?;
-    if !has_files(&summary) {
+    if summary.store_owned() {
         return Ok(Vec::new());
     }
     let against = if summary.draft.is_some() {
@@ -181,12 +181,6 @@ async fn load_rows(ctx: Ctx, id: &str, against: At) -> Result<Vec<Row>, api::The
             file,
         })
         .collect())
-}
-
-/// Whether `summary`'s theme has files to compare with: not store-owned
-/// (`Ctx::store_owned`, which the screen shows from the same summary).
-fn has_files(summary: &ThemeSummary) -> bool {
-    summary.kind != "store"
 }
 
 /// The revisions published on the files `base` (edits, not the deploy that
@@ -294,17 +288,6 @@ mod tests {
         assert_eq!(reset_label("added"), "Reset: remove");
         assert_eq!(reset_label("deleted"), "Reset: restore");
         assert_eq!(reset_label("modified"), "Reset to files");
-    }
-
-    #[test]
-    fn only_a_theme_with_files_is_compared_with_them() {
-        let theme = |kind: &str| ThemeSummary {
-            kind: kind.to_owned(),
-            ..ThemeSummary::default()
-        };
-        assert!(!has_files(&theme("store")));
-        assert!(has_files(&theme("files")));
-        assert!(has_files(&theme("built_in")));
     }
 
     #[test]

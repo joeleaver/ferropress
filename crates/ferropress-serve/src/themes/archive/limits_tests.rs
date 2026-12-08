@@ -145,7 +145,7 @@ fn every_way_a_writer_packs_a_file_fits_its_allowance() {
 #[test]
 fn a_file_taking_more_than_any_writer_would_is_refused() {
     let data = b"body{color:red}";
-    let mut padded = vec![0, 0, 0, 0xff, 0xff].repeat(200);
+    let mut padded = [0, 0, 0, 0xff, 0xff].repeat(200);
     let mut e = DeflateEncoder::new(Vec::new(), Compression::fast());
     e.write_all(data).unwrap();
     padded.extend(e.finish().unwrap());

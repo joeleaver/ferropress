@@ -236,7 +236,8 @@ fn check_records(
             "zip-records",
             None,
             format!(
-                "the archive's headers and other bytes outside its files come to {records}                  bytes; for {listed} entries a zip tool writes at most {allowed}"
+                "the archive's headers and other bytes outside its files come to {records} \
+                 bytes; for {listed} entries a zip tool writes at most {allowed}"
             ),
         ));
     }
@@ -271,7 +272,8 @@ fn check_ignored(beside: &[Entry], folder_bytes: u64) -> Result<(), ArchiveRefus
         .collect();
     Err(ArchiveRefusal::many(
         format!(
-            "the files beside the theme take {total} bytes in the archive, more than the              {IGNORED_BYTES} an import ignores; zip the theme folder without them"
+            "the files beside the theme take {total} bytes in the archive, more than the \
+             {IGNORED_BYTES} an import ignores; zip the theme folder without them"
         ),
         problems,
     ))
@@ -484,7 +486,8 @@ fn read_capped(
             "zip-compression",
             Some(path),
             format!(
-                "{path} takes {} bytes in the archive for {} bytes of file, where a zip tool                  takes at most {allowed}; zip the theme again",
+                "{path} takes {} bytes in the archive for {} bytes of file, where a zip tool \
+                 takes at most {allowed}; zip the theme again",
                 entry.compressed, entry.size
             ),
         ));

@@ -128,7 +128,9 @@ impl EditorState {
     }
 
     /// [`Self::reload_listing`], then `listed` with the file list just read, when it was
-    /// read and the editor still shows this theme.
+    /// read and the editor still shows this theme. After a write that list is the draft's:
+    /// a landed write always leaves a draft, and `take_summary` has just recorded it, so
+    /// [`Self::at`] answers [`At::Draft`].
     pub(super) fn reload_listing_then(
         self,
         started: bool,

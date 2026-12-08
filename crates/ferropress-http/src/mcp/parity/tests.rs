@@ -133,7 +133,9 @@ fn every_admin_route_has_exactly_one_parity_entry() {
 /// A theme may take any id the store allows, including a fixed name beside `{id}`
 /// ([`fixed_theme_siblings`]). Where such a name and a `{id}` route give the same path, the
 /// fixed path is what the router matches, so it must also take every method the `{id}` route
-/// does, or that theme's request answers 405 instead of reaching it.
+/// does, or that theme's request answers 405 instead of reaching it. (A fixed path matches
+/// first only where the whole path is registered: a deeper path, such as `import/lineage`,
+/// still reaches the `{id}` route, which the admin delete test checks for each name.)
 #[test]
 fn a_fixed_path_beside_a_theme_id_takes_every_method_its_id_route_does() {
     let routes = admin_routes();
@@ -146,9 +148,16 @@ fn a_fixed_path_beside_a_theme_id_takes_every_method_its_id_route_does() {
     let paths: BTreeSet<&str> = routes.iter().map(|(_, path)| path.as_str()).collect();
     let mut shadowed = Vec::new();
     for (method, path) in &routes {
-        let Some(rest) = path.strip_prefix(&format!("{THEMES}{{id}}")) else {
+        // A route with a parameter (whatever its name) in the theme-id position.
+        let Some((first, rest)) = path
+            .strip_prefix(THEMES)
+            .map(|tail| tail.split_at(tail.find('/').unwrap_or(tail.len())))
+        else {
             continue;
         };
+        if !first.starts_with('{') {
+            continue;
+        }
         for name in &siblings {
             let fixed = format!("{THEMES}{name}{rest}");
             if paths.contains(fixed.as_str())

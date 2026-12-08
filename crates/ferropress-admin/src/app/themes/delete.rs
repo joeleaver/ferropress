@@ -20,7 +20,7 @@ use crate::api::themes::{self as themes_api, DeletedTheme, Descendant, ThemeSumm
 /// Whether the list offers Delete on the theme's row: a store-owned theme the site
 /// isn't using. The server refuses the rest, each with its reason.
 pub(super) fn deletable(theme: &ThemeSummary) -> bool {
-    theme.kind == "store" && !theme.active
+    theme.store_owned() && !theme.active
 }
 
 /// The confirm's first paragraph: what a delete does, and what it keeps.
