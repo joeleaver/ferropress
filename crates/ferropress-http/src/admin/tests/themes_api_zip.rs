@@ -346,3 +346,13 @@ async fn an_editor_may_neither_import_nor_export_a_zip() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(theme_ids(&site.state, &site.cookie).await, before);
 }
+
+#[test]
+fn the_import_limit_is_the_one_the_admin_checks_before_uploading() {
+    // The admin SPA refuses a larger file before uploading it, with its own copy of this
+    // number (`ferropress-admin`'s `api::themes::MAX_IMPORT_ARCHIVE_BYTES`): change both.
+    assert_eq!(
+        crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES,
+        (64 + 6 + 2) << 20
+    );
+}

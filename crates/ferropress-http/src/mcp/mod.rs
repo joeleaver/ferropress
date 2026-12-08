@@ -106,7 +106,8 @@ An Administrator can edit a theme's code (its templates, stylesheets and scripts
 write_theme_files changes a draft, validate_theme runs the checks, publish_theme makes \
 it live as a new revision, and revert_theme goes back. Every change is kept in the \
 theme's history (list_theme_revisions, diff_theme), and export_theme_changes gives the \
-changes as a patch to commit to the theme's own repository.";
+changes as a patch to commit to the theme's own repository (or as a zip, the whole theme \
+if you ask). import_theme adds a new theme from a zip of its folder.";
 
 /// The instructions the server sends: [`INSTRUCTIONS`], then what MCP can't do yet,
 /// generated from the parity table's `NotYet` rows (see [`parity::not_yet_sentence`]).
