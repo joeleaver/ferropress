@@ -179,7 +179,7 @@ impl EditorState {
                         state.show_bytes(path.clone(), &bytes, encoded);
                         state.replaced.set(Some(Replaced {
                             path,
-                            same_as_live: None,
+                            against_live: None,
                         }));
                     }
                 },
@@ -188,9 +188,10 @@ impl EditorState {
         });
     }
 
-    /// Say in the Replace banner for `path` whether the draft's file, as the `draft` listing
-    /// the write re-read has it, is now the one the site serves (a replacement may put back
-    /// exactly the live file). Only live's listing is read for it.
+    /// Say in the Replace banner for `path` how the draft's file, as the `draft` listing
+    /// the write re-read has it, stands against the one the site serves: the same file (a
+    /// replacement may put back exactly the live file), another, or none (a file only the
+    /// draft has). Only live's listing is read for it.
     fn check_replaced(self, path: String, draft: Vec<FileEntry>) {
         if !self
             .replaced
@@ -209,10 +210,10 @@ impl EditorState {
             let Ok(live) = live else {
                 return;
             };
-            let same = asset::same_file(&live, &draft, &path);
+            let copy = asset::live_copy(&live, &draft, &path);
             self.replaced.update(|r| {
                 if let Some(r) = r.as_mut().filter(|r| r.path == path) {
-                    r.same_as_live = Some(same);
+                    r.against_live = Some(copy);
                 }
             });
         });
@@ -236,7 +237,7 @@ pub(super) fn asset_panel(state: EditorState, shown: Asset) -> NodeHandle {
             replaced.with(|r| {
                 r.as_ref()
                     .filter(|r| r.path == path)
-                    .map(|r| asset::replaced_note(r.same_as_live))
+                    .map(|r| asset::replaced_note(r.against_live))
             })
         })
     };
