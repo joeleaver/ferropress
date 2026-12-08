@@ -71,7 +71,7 @@ type ThemeRevision {            # immutable once written
     revert_mode: String         # "exact" | "edits_only" (11.4); else ""
     deploy: Json                # source deploy: { base_hash, first_boot_at, merged: bool }; else null
     forked_from_theme: String @indexed   # r1 of a fork: the source theme id; else ""
-    forked_from: Json           # r1 of a fork: { theme_id, number, tree_hash, ferropress_version }
+    forked_from: Json           # r1 of a fork: { theme_id, name, number, tree_hash, ferropress_version }
     resolutions: Json           # the conflict resolutions in force: [{ path, choice: keep_ours |
                                 # take_theirs, base, sha256 }], each kept while the tree still
                                 # holds the version chosen (section 3.4, step 3); else null
