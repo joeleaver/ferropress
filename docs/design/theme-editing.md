@@ -508,12 +508,15 @@ Neither limit bounds memory; section 5.1 says why that is accepted.
 
 As built (P2): the token has the session token's format, signed under a key derived from the
 server's key for this purpose alone, so a preview token is never a session and a session token
-never a preview (`ferropress-auth::preview_token`). It carries the user, their session
-generation, the theme and the target; every frame request checks that the user still exists,
-has not logged out since, and still holds `ManageThemes`, so logging out or a demotion ends the
-preview at once. The loaded tree is cached per tree hash (a draft save is a new hash), the
-token's asset prefix and the site's option values, a few at a time
-(`ferropress-http::theme_preview`). The frame also carries `frame-ancestors 'self'`,
+never a preview (`ferropress-auth::preview_token`). It carries the user, the theme, the target
+and the credential that minted it: the user's session generation for the admin's preview page,
+or the API token's id for MCP's `preview_theme`. Every frame request checks that the user still
+exists and still holds `ManageThemes`, and that the credential still stands, so a demotion,
+logging out (an admin preview) or revoking the API token (an MCP preview) ends the preview at
+once. The loaded tree is cached per tree hash (a draft save is a new hash) and the site's option
+values, a few at a time (`ferropress-http::theme_preview`). Its asset URLs are loaded under a
+placeholder that each response replaces with its own token's prefix, so a reload or another MCP
+call with a new token reuses the loaded tree. The frame also carries `frame-ancestors 'self'`,
 `nosniff` and `X-Robots-Tag: noindex, nofollow`, and the preview page frames it with a
 `sandbox` attribute matching the CSP, so either alone confines it. The page itself is served
 HTML, not the SPA, so it can set that attribute and its own `frame-ancestors 'none'`; the
@@ -550,7 +553,7 @@ store error). For a theme with stored revisions:
 | Text files | UTF-8; templates and `theme.toml` at most 1 MiB each | Generous for templates; refuses accidents |
 | Asset size | 16 MiB a file, 64 MiB and 4096 files a theme | The existing loader limits, unchanged |
 | Asset types (stored files) | `css js mjs map json txt svg png jpg jpeg gif webp avif ico woff woff2 ttf otf` | An `.html` or `.xml` asset would be a page on the site's own origin; no theme needs one (Q6) |
-| Binary contents (stored files) | an image or a font starts with its format's signature (PNG, JPEG, GIF, WebP, AVIF's `ftyp` brand, ICO, WOFF, WOFF2, sfnt for `ttf`/`otf`); checked on write | A file named `.png` that is something else would be served as an image and silently not work |
+| Binary contents (stored files) | an image or a font starts with its format's signature (PNG, JPEG, GIF, WebP, AVIF's `ftyp` brand, ICO, WOFF, WOFF2, sfnt for `ttf`/`otf`, refusing a `ttcf` font collection with its own message, as browsers load one font per file); checked on write | A file named `.png` that is something else would be served as an image and silently not work |
 | One write call | at most 200 files, and the transport's own request cap (admin: the media upload limit; MCP: its request limit) | Bounded work per request |
 | Drafts | one per theme | Section 4.1 |
 

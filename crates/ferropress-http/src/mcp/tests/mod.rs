@@ -33,6 +33,7 @@ mod themes_assets;
 mod themes_delete;
 /// Forks, lineage and cross-theme diffs over MCP.
 mod themes_lineage;
+mod themes_preview;
 mod themes_redeploy;
 mod themes_refusals;
 /// Themes as zip archives over MCP: import_theme, and the zip form of the export.

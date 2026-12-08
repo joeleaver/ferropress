@@ -163,63 +163,76 @@ async fn a_page_over_the_render_budget_is_a_plain_500_and_a_logged_budget_error(
 }
 
 /// A burst of requests for pages that each run to the end of their render budget leaves the
-/// server answering other requests at once: renders run on the theme's render pool, so none
-/// of them holds one of the runtime's two workers while it runs. A prober asks for `/healthz`
-/// over and over through the burst; the longest it ever goes without an answer is the
-/// longest the server stalled.
+/// server answering other requests: renders run on the theme's render pool, and a request
+/// awaits its render without holding one of the runtime's workers.
+///
+/// The proof is causal, not a stopwatch. A prober task asks for `/healthz` over and over
+/// through the burst and, on the worker that just answered it, reads how many of the theme's
+/// renders are still awaited. If awaiting a render held a worker, every awaited render would
+/// pin one of the runtime's two workers, so the prober could only ever run with fewer than two
+/// awaited. Seeing two or more is therefore impossible unless renders leave the workers free,
+/// however loaded the machine is. (An earlier version bounded the prober's longest gap at
+/// 100 ms, which failed whenever other processes kept the CPU busy: the burst's own request
+/// handling, about 40 ms of worker CPU, stretched to hundreds of milliseconds of wall time.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_burst_of_slow_renders_does_not_stall_other_requests() {
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
 
+    const WORKERS: usize = 2;
     const BURST: usize = 24;
+    /// Bursts to try before giving up. One almost always suffices; more only cover a machine
+    /// so starved that a whole burst runs out its budget before the prober is scheduled.
+    const ATTEMPTS: usize = 10;
     let tmp = tempfile::tempdir().expect("tempdir");
     // Distinct pages, so no render is shared between requests.
     let slugs: Vec<String> = (0..BURST).map(|i| format!("slow-{i}")).collect();
     let state = runaway_site(tmp.path(), &slugs).await;
+    let engine = Arc::clone(state.theme.serving().engine());
 
-    let burst_over = Arc::new(AtomicBool::new(false));
-    // Spawned, so it runs on the runtime's workers alongside the burst, not on the test's own
-    // thread.
-    let prober = {
-        let (state, burst_over) = (state.clone(), Arc::clone(&burst_over));
-        tokio::spawn(async move {
-            let (mut longest, mut answers) = (Duration::ZERO, 0_u32);
-            let mut last = Instant::now();
-            while !burst_over.load(Ordering::Relaxed) {
-                let (status, body) = get(&state, "/healthz").await;
-                assert_eq!(status, StatusCode::OK, "{body}");
-                answers += 1;
-                tokio::time::sleep(Duration::from_millis(2)).await;
-                // From one answer to the next: the request, the pause, and any time the
-                // prober waited for a free worker.
-                longest = longest.max(last.elapsed());
-                last = Instant::now();
-            }
-            (longest, answers)
-        })
-    };
+    let mut answers = Vec::new();
+    for _ in 0..ATTEMPTS {
+        let burst_over = Arc::new(AtomicBool::new(false));
+        // Spawned, so it runs on the runtime's workers alongside the burst, not on the test's
+        // own thread.
+        let prober = {
+            let (state, engine, burst_over) =
+                (state.clone(), Arc::clone(&engine), Arc::clone(&burst_over));
+            tokio::spawn(async move {
+                let (mut total, mut beside_renders) = (0_u32, 0_u32);
+                while !burst_over.load(Ordering::Relaxed) {
+                    let (status, body) = get(&state, "/healthz").await;
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                    total += 1;
+                    // Read on this worker, before yielding it.
+                    if engine.renders_awaited() >= WORKERS {
+                        beside_renders += 1;
+                    }
+                    tokio::task::yield_now().await;
+                }
+                (total, beside_renders)
+            })
+        };
 
-    let started = Instant::now();
-    let slow: Vec<_> = slugs
-        .iter()
-        .map(|slug| {
-            let (state, path) = (state.clone(), format!("/{slug}"));
-            tokio::spawn(async move { get(&state, &path).await })
-        })
-        .collect();
-    for request in slow {
-        let (status, body) = request.await.expect("slow task");
-        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        let slow: Vec<_> = slugs
+            .iter()
+            .map(|slug| {
+                let (state, path) = (state.clone(), format!("/{slug}"));
+                tokio::spawn(async move { get(&state, &path).await })
+            })
+            .collect();
+        for request in slow {
+            let (status, body) = request.await.expect("slow task");
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+        }
+        burst_over.store(true, Ordering::Relaxed);
+        let (total, beside_renders) = prober.await.expect("prober");
+        if beside_renders > 0 {
+            return;
+        }
+        answers.push(total);
     }
-    let burst = started.elapsed();
-    burst_over.store(true, Ordering::Relaxed);
-    let (longest, answers) = prober.await.expect("prober");
-
-    // Each slow render runs ~150 ms or more before its budget stops it; a server whose workers
-    // ran them would leave the prober waiting at least that long.
-    assert!(
-        longest < Duration::from_millis(100),
-        "/healthz went {longest:?} unanswered during the {burst:?} burst ({answers} answers)"
+    panic!(
+        "in {ATTEMPTS} bursts, /healthz was never answered while {WORKERS} or more renders \
+         were awaited (answers per burst: {answers:?}): awaiting a render holds a worker"
     );
 }

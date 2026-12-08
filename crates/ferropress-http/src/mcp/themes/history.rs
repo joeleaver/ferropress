@@ -9,8 +9,8 @@ use rmcp::{ErrorData, handler::server::tool::Extension, tool, tool_router};
 use crate::admin::AdminError;
 use crate::admin::themes::{service, wire};
 
-use super::super::FerropressMcp;
-use super::super::reply::{caller, refused, reply};
+use super::super::reply::{caller, fits_in, refused, reply};
+use super::super::{FerropressMcp, MAX_REQUEST_BYTES};
 use super::args::{
     Diff, Export, GetRevision, ListRevisions, Preview, Publish, Rebase, Revert, ThemeFrom,
 };
@@ -31,7 +31,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Render one page of the site with a theme as of `from` (default \"draft\"; or \"live\", or a revision number), on the site's real content, without publishing or caching anything: what a visitor to `path` would get if that state were live. Answers `status` (200; 404 with the theme's not-found page; 500 when it failed to render), `html` (the document, or null on a 500) and `problems` (each {severity, check, path, line, page, message}: a render failure at its template and line, an output-size warning, stylesheet reference warnings, or the load error of a tree that does not load). Asset URLs in the HTML carry a preview token minted for you: for 15 minutes, anyone holding the HTML can load that preview's pages and assets (nothing else), so share it as you would the draft. A draft that does not exist is not_found.",
+        description = "Render one page of the site with a theme as of `from` (default \"draft\"; or \"live\", or a revision number), on the site's real content, without publishing or caching anything: what a visitor to `path` would get if that state were live. Answers `status` (200; 404 with the theme's not-found page; 500 when it failed to render), `html` (the document, or null on a 500) and `problems` (each {severity, check, path, line, page, message}: a render failure at its template and line, an output-size warning, stylesheet reference warnings, or the load error of a tree that does not load). Asset URLs in the HTML carry a preview token minted for you: for 15 minutes, or until the API token you called with is revoked, anyone holding the HTML can load that preview's pages and assets (nothing else), so share it as you would the draft. A draft that does not exist is not_found.",
         annotations(read_only_hint = true)
     )]
     async fn preview_theme(
@@ -144,7 +144,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image or a font is in it as a git binary patch) and `files` ({path, status, encoding \"utf8\" for text or \"base64\" for an image or a font, content}; a deleted file has no content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. An answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused: download the patch or the zip from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(
@@ -167,13 +167,18 @@ impl FerropressMcp {
                     )
                     .on_field("scope"),
                 )),
-                None => reply(service::export(&self.state, &who, &theme, from.as_deref()).await),
+                None => {
+                    let export = service::export(&self.state, &who, &theme, from.as_deref()).await;
+                    reply(export.and_then(|e| bounded(e, &theme, MAX_EXPORT_ANSWER_BYTES)))
+                }
             },
-            Some("zip") => reply(
-                service::export_zip(&self.state, &who, &theme, from.as_deref(), scope.as_deref())
-                    .await
-                    .map(service::zip_dto),
-            ),
+            Some("zip") => {
+                let zip =
+                    service::export_zip(&self.state, &who, &theme, from.as_deref(), scope.as_deref())
+                        .await
+                        .map(service::zip_dto);
+                reply(zip.and_then(|z| bounded(z, &theme, MAX_EXPORT_ANSWER_BYTES)))
+            }
             Some(other) => Ok(refused(
                 AdminError::BadRequest(format!(
                     "format {other:?} is not offered: use patch or zip"
@@ -181,5 +186,47 @@ impl FerropressMcp {
                 .on_field("format"),
             )),
         }
+    }
+}
+
+/// The most `export_theme_changes` answers, as JSON: as much as an agent may send in one
+/// request, so a whole-theme zip the size `import_theme` takes fits too (unless its
+/// listing of paths is itself very long). A larger export is downloaded from the admin.
+const MAX_EXPORT_ANSWER_BYTES: usize = MAX_REQUEST_BYTES;
+
+/// An export of theme `theme` (a patch or a zip), if it is at most `limit` bytes as JSON;
+/// refused otherwise, saying where to get an export that large.
+fn bounded<T: serde::Serialize>(export: T, theme: &str, limit: usize) -> Result<T, AdminError> {
+    if fits_in(&export, limit) {
+        return Ok(export);
+    }
+    Err(AdminError::BadRequest(format!(
+        "theme {theme}'s export is over {limit} bytes as JSON, more than one answer carries: \
+         download it from the admin (GET /admin/api/themes/{theme}/export?format=&scope=&from=), \
+         or on the server run `ferropress-server theme export` for the live changes"
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fails while an export of any size is answered.
+    #[test]
+    fn an_export_over_the_limit_is_refused_saying_where_to_get_it() {
+        let export = wire::ExportDto {
+            theme: "t".to_owned(),
+            from: "live",
+            revision: Some(2),
+            base_hash: String::new(),
+            tree_hash: String::new(),
+            patch: "x".repeat(1000),
+            files: Vec::new(),
+        };
+        assert!(bounded(export.clone(), "t", 2000).is_ok());
+        let AdminError::BadRequest(message) = bounded(export, "t", 1000).unwrap_err() else {
+            panic!("not a bad request");
+        };
+        assert!(message.contains("/admin/api/themes/t/export"), "{message}");
     }
 }

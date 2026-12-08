@@ -35,6 +35,7 @@ mod archive;
 mod conflicts;
 mod delete;
 mod draft;
+mod encoding;
 mod export;
 mod files;
 mod history;

@@ -335,6 +335,7 @@ pub struct ExportQuery {
 /// or `theme` (every file, a whole theme folder another site can import), served as
 /// `application/zip`. `scope` is refused with the patch, which is always the changes.
 /// Either is an attachment, never rendered, so theme code in it never runs under `/admin`.
+/// Unlike MCP's `export_theme_changes`, the download has no size limit.
 pub async fn export(
     State(state): State<AppState>,
     who: AuthedUser,
