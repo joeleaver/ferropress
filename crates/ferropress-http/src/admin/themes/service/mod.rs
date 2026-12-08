@@ -32,6 +32,7 @@ use crate::AppState;
 
 mod conflicts;
 mod draft;
+mod encoding;
 mod export;
 mod files;
 mod history;

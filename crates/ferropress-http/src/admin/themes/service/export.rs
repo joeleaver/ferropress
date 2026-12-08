@@ -2,12 +2,10 @@
 //! 8.1): the one entry the admin's patch download and MCP's `export_theme_changes` share,
 //! over [`StoredThemes::export`](ferropress_serve::themes::stored::StoredThemes::export).
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-
 use ferropress_serve::themes::stored::{At, ExportedFile, ThemeExport};
 
 use super::super::wire::{ExportDto, ExportedFileDto};
+use super::encoding::encode_content;
 use super::{Refuse, StateRef, editor, stored};
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
@@ -63,15 +61,14 @@ fn export_dto(export: ThemeExport) -> ExportDto {
 }
 
 /// A changed file with its content: a text file as is, a binary one (an image, a font, or
-/// bytes that are not UTF-8) base64.
+/// bytes that are not UTF-8) base64 ([`encode_content`]).
 fn file_dto(file: ExportedFile) -> ExportedFileDto {
     let (encoding, content) = match file.content {
         None => (None, None),
-        Some(bytes) if file.binary => (Some("base64"), Some(STANDARD.encode(bytes))),
-        Some(bytes) => match String::from_utf8(bytes) {
-            Ok(text) => (Some("utf8"), Some(text)),
-            Err(e) => (Some("base64"), Some(STANDARD.encode(e.into_bytes()))),
-        },
+        Some(bytes) => {
+            let (encoding, content) = encode_content(bytes, file.binary);
+            (Some(encoding), Some(content))
+        }
     };
     ExportedFileDto {
         path: file.path,
