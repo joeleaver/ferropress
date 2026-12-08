@@ -2,6 +2,7 @@
 //! the embedded store, and, with the `remote-store-tests` feature (which CI's
 //! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
 
+mod active;
 mod audit;
 mod bases;
 mod blobs;
@@ -92,6 +93,7 @@ scenarios!(
     held::discarding_a_draft_drops_the_sides_it_kept,
     newer_deploy::a_newer_deploys_conflict_shows_over_an_older_resolution,
     newer_deploy::a_newer_deploy_asking_the_same_question_keeps_the_answer,
+    newer_deploy::a_deploy_passed_over_by_a_chosen_base_keeps_the_choice_shown,
     markers::a_write_with_the_conflicts_markers_is_refused,
     markers::marker_lines_a_side_has_of_its_own_are_written,
     resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
@@ -179,4 +181,6 @@ scenarios!(
     delete::delete_refuses_what_it_must_not_hide,
     delete::forks_of_a_deleted_theme_are_left_alone,
     delete::a_delete_racing_a_publish_loses_its_guard,
+    active::a_delete_loses_to_a_save_that_makes_the_theme_active,
+    active::a_save_loses_to_a_delete_of_its_theme,
 );

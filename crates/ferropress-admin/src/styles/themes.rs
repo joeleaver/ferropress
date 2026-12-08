@@ -26,6 +26,8 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .masthead__here a:hover{color:#fff;text-decoration:underline}
 .te .masthead__here b{color:#F3F4EE;font-weight:600}
 .te .masthead__spacer{flex:1}
+/* A link's slot: no box of its own, so a link hidden on this theme leaves no gap. */
+.te .masthead__link{display:contents}
 .te .masthead .btn--quiet{color:var(--chrome-dim)}
 .te .masthead .btn--quiet:hover{color:#fff}
 .te .masthead .btn--ghost{color:var(--chrome-text);border-color:#3A3D42}

@@ -132,7 +132,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Resolve conflicted files in a theme's draft after rebase_theme: for each `{path, keep}`, \"ours\" keeps the draft's version, \"theirs\" takes the incoming one (a deploy's files, or the newer live revision). A conflict already resolved, by either choice or by writing the file, can be resolved again: \"ours\" brings back the draft's own version exactly. To merge instead, write the merged file with write_theme_files (get_theme_conflicts proposes one). Pass the draft's current `draft_version`. Answers the new `draft_version` and the `conflicts` still left; publish_theme is refused until none are."
+        description = "Resolve conflicted files in a theme's draft after rebase_theme: for each `{path, keep}`, \"ours\" keeps the draft's version, \"theirs\" takes the incoming one (a deploy's files, or the newer live revision). A conflict already resolved, by either choice or by writing the file, can be resolved again: \"ours\" brings back the draft's own version exactly. A path get_theme_conflicts lists with `origin` \"deploy\" is refused: a newer deploy asks there, so rebase_theme first. To merge instead, write the merged file with write_theme_files (get_theme_conflicts proposes one). Pass the draft's current `draft_version`. Answers the new `draft_version` and the `conflicts` still left; publish_theme is refused until none are."
     )]
     async fn resolve_theme_conflicts(
         &self,

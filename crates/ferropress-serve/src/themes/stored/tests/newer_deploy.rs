@@ -7,7 +7,7 @@
 use super::super::{
     BootAction, Choice, ConflictOrigin, ConflictSides, RebaseOutcome, RebaseTarget, Resolution,
 };
-use super::folders::{changed, edit, original, v1};
+use super::folders::{changed, edit, hash, local, original, v1};
 use super::*;
 
 /// Each side's text, `None` where absent.
@@ -69,6 +69,29 @@ pub(super) async fn a_newer_deploys_conflict_shows_over_an_older_resolution(h: &
             Some(edit("home.html", 4)),
         ],
         "base, live, the newest files"
+    );
+
+    // The draft's choice was made against edit 1, which nobody sees any more: choosing again
+    // there is refused rather than resolved from the draft's old sides, so "theirs" never
+    // lands as edit 1 while the screen shows edit 4.
+    let before = h.themes.draft(THEME).await.unwrap().unwrap();
+    let refused = h
+        .themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            before.version,
+            &[("home.html".to_owned(), Resolution::TakeTheirs)],
+        )
+        .await;
+    assert!(
+        matches!(&refused, Err(e) if e.code() == "invalid_input"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        h.themes.draft(THEME).await.unwrap().unwrap(),
+        before,
+        "the draft is unchanged"
     );
 
     // Brought into the draft: asked again against the newest files, with the version the
@@ -133,6 +156,101 @@ pub(super) async fn a_newer_deploy_asking_the_same_question_keeps_the_answer(h: 
         revision.tree.get("single.html"),
         Some(&super::super::TreeEntry::of(
             edit("single.html", 1).as_bytes()
+        ))
+    );
+}
+
+/// A draft rebased onto files chosen from an older deploy (vc) settles against the newest
+/// files there were when it chose (v2): publishing it takes the chosen files and drops that
+/// waiting deploy, so the deploy's conflict does not hide the draft's choice, and the choice
+/// can still be changed.
+pub(super) async fn a_deploy_passed_over_by_a_chosen_base_keeps_the_choice_shown(h: &Harness) {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    h.publish_edit("home.html", &edit("home.html", 2)).await;
+    let vc = changed(&v1, &[("home.html", Some(&edit("home.html", 3)))]);
+    let held = h.boot(&vc, None).await;
+    assert!(
+        matches!(held.action, BootAction::Rebased(RebaseOutcome::Held(_))),
+        "{held:?}"
+    );
+    let v2 = changed(&v1, &[("home.html", Some(&edit("home.html", 1)))]);
+    let held = h.boot(&v2, None).await;
+    assert!(
+        matches!(held.action, BootAction::Rebased(RebaseOutcome::Held(_))),
+        "{held:?}"
+    );
+
+    let on_vc = local(&vc);
+    let chosen = h
+        .themes
+        .rebase_draft(
+            &h.admin,
+            THEME,
+            RebaseTarget::Files {
+                seen_base: &hash(&vc),
+                local: &on_vc,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(chosen.draft.chosen_base, hash(&vc));
+    assert_eq!(chosen.draft.newest_at_choice, hash(&v2));
+    assert_eq!(
+        chosen
+            .conflicts
+            .iter()
+            .map(|c| c.path.as_str())
+            .collect::<Vec<_>>(),
+        ["home.html"]
+    );
+    let resolved = h
+        .themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            chosen.draft.version,
+            &[("home.html".to_owned(), Resolution::KeepOurs)],
+        )
+        .await
+        .unwrap();
+
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(sides.len(), 1, "{sides:?}");
+    assert_eq!(
+        (sides[0].origin, sides[0].resolved),
+        (ConflictOrigin::Draft, Some(Choice::KeepOurs)),
+        "the draft's choice, not the deploy it passed over"
+    );
+    assert_eq!(texts(&sides[0])[2], Some(edit("home.html", 3)));
+
+    // The choice can be changed, and changed back.
+    let again = h
+        .themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            resolved.version,
+            &[("home.html".to_owned(), Resolution::TakeTheirs)],
+        )
+        .await
+        .unwrap();
+    h.themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            again.version,
+            &[("home.html".to_owned(), Resolution::KeepOurs)],
+        )
+        .await
+        .unwrap();
+
+    let revision = h.publish_draft().await;
+    assert_eq!(revision.base_hash, hash(&vc));
+    assert_eq!(
+        revision.tree.get("home.html"),
+        Some(&super::super::TreeEntry::of(
+            edit("home.html", 2).as_bytes()
         ))
     );
 }

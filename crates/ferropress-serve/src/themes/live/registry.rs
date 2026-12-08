@@ -25,7 +25,8 @@ impl ThemeRegistry {
     /// revision it serves, and its fallback revision recorded beside it. A file theme
     /// served from its folder keeps the folder's sources; a stored theme with no folder (a
     /// store-owned one) is added; and a store-owned theme serving no revision (deleted, or
-    /// none loads) removes any folder of its id rather than let it stand in.
+    /// none loads, or its bytes are not stored yet) removes any folder of its id rather than
+    /// let it stand in.
     pub(in crate::themes) fn overlaid(
         &self,
         served: &BTreeMap<String, ServedTheme>,

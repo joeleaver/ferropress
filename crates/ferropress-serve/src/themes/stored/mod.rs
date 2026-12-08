@@ -63,6 +63,7 @@
 //! no editor: serving the live revision needs them too, so the routes and tools that show
 //! drafts and history to a person check `ManageThemes` themselves.
 
+mod active;
 mod bases;
 mod binary_patch;
 mod blobs;
@@ -107,6 +108,7 @@ use std::sync::Arc;
 use ferropress_core::ports::BlobStore;
 use ferropress_core::store::RhypeStore;
 
+pub use self::active::ACTIVE_THEME_KEY;
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
 pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
 pub use self::conflict_sides::{ConflictOrigin, ConflictSides};

@@ -23,14 +23,18 @@
 //!
 //! Both are one transaction guarded on `ThemeState.rev` (which they bump, so a publish or
 //! revert racing a delete loses its own guard rather than landing on a deleted theme), with
-//! their `ThemeChange` audit row (`delete_theme` or `restore_theme`) staged into it.
+//! their `ThemeChange` audit row (`delete_theme` or `restore_theme`) staged into it. A
+//! delete is also guarded on the site's `appearance.theme`, and a settings save that makes a
+//! theme active on its `rev`, so a delete and a save racing can't leave the site naming a
+//! deleted theme ([`super::active`]).
 
 use ferropress_core::theme_audit::{self, ChangeTarget, ThemeAction, ThemeChange};
 use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::txn::{Guard, GuardValue};
 use ferropress_core::value::{FieldMap, Value};
-use ferropress_render_form::{DEFAULT_THEME, SiteSettings};
+use ferropress_render_form::DEFAULT_THEME;
 
+use super::active::ActiveTheme;
 use super::commit::{Outcome, Plan, Role, commit};
 use super::error::{Result, StoredThemeError};
 use super::records::{Origin, STATE_TYPE, ThemeState};
@@ -75,13 +79,15 @@ impl StoredThemes {
         if state.origin == Origin::Files {
             return refuse(file_theme_refusal(theme_id));
         }
-        if self.active_theme().await? == theme_id {
+        let active = self.active_theme().await?;
+        if active.theme == theme_id {
             return refuse(format!(
                 "{theme_id} is the theme the site uses; switch the site to another theme \
                  (appearance.theme) before deleting it"
             ));
         }
-        self.set_deleted(editor, &state, Some(now_ms())).await
+        self.set_deleted(editor, &state, Some((now_ms(), &active)))
+            .await
     }
 
     /// Restore deleted theme `theme_id`, as `editor` (module docs).
@@ -120,22 +126,20 @@ impl StoredThemes {
         Ok(deleted)
     }
 
-    /// The id the site's `appearance.theme` setting names, as the renderer reads it (the
-    /// built-in when none is stored).
-    async fn active_theme(&self) -> Result<String> {
-        let values = crate::settings::load_values(&self.store).await?;
-        Ok(SiteSettings::from_values(&values).theme)
-    }
-
-    /// Set (`Some`) or clear (`None`) `state`'s `deleted_at`, guarded on its `rev`, with the
-    /// audit row saying which.
+    /// Set (`Some`, with the site's active theme as the delete read it) or clear (`None`)
+    /// `state`'s `deleted_at`, guarded on its `rev`, with the audit row saying which. A
+    /// delete is also guarded on the site still using what it read (`super::active`).
     async fn set_deleted(
         &self,
         editor: &ThemeEditor,
         state: &ThemeState,
-        deleted_at: Option<i64>,
+        delete: Option<(i64, &ActiveTheme)>,
     ) -> Result<ThemeState> {
+        let deleted_at = delete.map(|(at, _)| at);
         let mut plan = Plan::new();
+        if let Some((_, active)) = delete {
+            active.stage_unchanged(&mut plan);
+        }
         plan.update_if(
             Role::State,
             STATE_TYPE,
@@ -169,6 +173,11 @@ impl StoredThemes {
                 rev: state.rev + 1,
                 ..state.clone()
             }),
+            Outcome::Lost(Role::Setting) => Err(StoredThemeError::Conflict(format!(
+                "the site's theme (appearance.theme) changed while {} was being deleted; look \
+                 again and retry",
+                state.theme_id
+            ))),
             Outcome::Lost(_) | Outcome::RetryObjects => Err(StoredThemeError::Conflict(format!(
                 "theme {} changed while it was being {}; look again and retry",
                 state.theme_id,

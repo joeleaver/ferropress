@@ -487,7 +487,7 @@ fn lost(state: &ThemeState, draft: Option<&Draft>, number: u64, role: Role) -> S
         Role::Audit => format!(
             "the draft of {theme} was already published by another writer; re-read the theme"
         ),
-        Role::State | Role::Base | Role::Object => format!(
+        Role::State | Role::Base | Role::Object | Role::Setting => format!(
             "{theme} moved since it was read at r{} (another publish, revert or deploy \
              committed first); re-read and try again",
             state.live

@@ -147,7 +147,7 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
                 div { class: "galley__head",
                     div {
                         h1 { class: "galley__title",
-                            {move || if store_owned(ctx) { "Export to git" } else { "Export changes to git" }}
+                            {move || if ctx.store_owned() { "Export to git" } else { "Export changes to git" }}
                         }
                         p { class: "galley__sub", {move || export_sub(state)} }
                     }
@@ -170,12 +170,6 @@ pub(super) fn export_view(state: ExportState) -> NodeHandle {
             }
         }
     }
-}
-
-/// Whether the routed theme is store-owned: no folder, so its base is empty.
-fn store_owned(ctx: Ctx) -> bool {
-    ctx.summary
-        .with(|s| s.as_ref().is_some_and(|s| s.kind == "store"))
 }
 
 /// What is exported, against what.
@@ -251,7 +245,7 @@ fn export_body(state: ExportState) -> NodeHandle {
             }
         })
         .collect();
-    let store = store_owned(ctx);
+    let store = ctx.store_owned();
     let base_line = ctx.summary.with(|s| {
         s.as_ref()
             .and_then(|s| s.base.as_ref())

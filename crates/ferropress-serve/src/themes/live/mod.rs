@@ -21,7 +21,9 @@
 //! failing that the folder, and the handle's [`LiveStatus`] says so. When it failed only
 //! because its bytes are not stored yet (a writer stores them just after its commit,
 //! `theme-editing-history.md` section 11.8), the instance keeps serving what it served and
-//! tries again shortly, a bounded number of times. Bytes that arrive after the last attempt
+//! tries again shortly, a bounded number of times; a store-owned theme with nothing served yet
+//! (one just made) meanwhile serves nothing and hides any folder of its id, as when none of
+//! its revisions loads. Bytes that arrive after the last attempt
 //! (about a minute on) are picked up at the theme's next `ThemeState` change, the next
 //! change-feed gap, or a restart; until then the newest earlier revision that loads serves.
 
@@ -119,6 +121,35 @@ impl ServedTheme {
         }
     }
 
+    /// What a store-owned theme with nothing served yet holds while its live revision's
+    /// bytes are not stored yet (`super::stored`, history section 11.8): no revision, and its
+    /// id withheld from any folder that has it, as when none of its revisions loads. Its
+    /// `load_error` says why, so the next attempt loads it again.
+    fn waiting_for_bytes(live: u64) -> Self {
+        Self {
+            live,
+            served: None,
+            sources: None,
+            fallback: None,
+            load_error: Some(format!(
+                "r{live}: its stored bytes are not here yet; trying again"
+            )),
+            hides_folder: true,
+            deleted: false,
+        }
+    }
+
+    /// What to serve for `state`'s theme while its live revision waits for its bytes:
+    /// `current` (what this instance serves for it now), else for a store-owned theme
+    /// [`ServedTheme::waiting_for_bytes`], so a folder of its id never shows in the
+    /// meantime. `None` for a file theme with nothing served, whose own folder serves.
+    fn while_waiting(state: &super::stored::ThemeState, current: Option<Self>) -> Option<Self> {
+        current.or_else(|| {
+            (state.origin == super::stored::Origin::Store)
+                .then(|| Self::waiting_for_bytes(state.live))
+        })
+    }
+
     /// Whether this already serves `state`'s live revision as it should, so loading it
     /// again would change nothing.
     fn serves_live_of(&self, state: &super::stored::ThemeState) -> bool {
@@ -183,8 +214,9 @@ impl LiveThemes {
                 None if state.deleted_at.is_some() => {}
                 None => {
                     // Its bytes are not stored yet: keep what is served, and come back.
-                    if let Some(current) = self.handle.served_theme(&state.theme_id) {
-                        served.insert(state.theme_id.clone(), current);
+                    let current = self.handle.served_theme(&state.theme_id);
+                    if let Some(theme) = ServedTheme::while_waiting(state, current) {
+                        served.insert(state.theme_id.clone(), theme);
                     }
                     waiting.push(state.theme_id.clone());
                 }
@@ -255,7 +287,14 @@ impl LiveThemes {
         match self.load_one(&state, last_try).await? {
             Some(theme) => self.handle.set_served_theme(theme_id, Some(theme)),
             None if state.deleted_at.is_some() => self.handle.set_served_theme(theme_id, None),
-            None => self.retry_later(theme_id.to_owned(), retry.map_or(0, |r| r + 1)),
+            None => {
+                if self.handle.served_theme(theme_id).is_none()
+                    && let Some(theme) = ServedTheme::while_waiting(&state, None)
+                {
+                    self.handle.set_served_theme(theme_id, Some(theme));
+                }
+                self.retry_later(theme_id.to_owned(), retry.map_or(0, |r| r + 1));
+            }
         }
         Ok(())
     }

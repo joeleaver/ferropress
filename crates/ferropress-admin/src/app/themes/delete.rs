@@ -175,7 +175,11 @@ impl DeleteState {
             let forks = match themes_api::lineage(&theme).await {
                 // A fork already deleted isn't one that keeps working.
                 Ok(lineage) => Forks::Known(
-                    lineage.descendants.into_iter().filter(|d| !d.deleted).collect(),
+                    lineage
+                        .descendants
+                        .into_iter()
+                        .filter(|d| !d.deleted)
+                        .collect(),
                 ),
                 Err(_) => Forks::Unknown,
             };
