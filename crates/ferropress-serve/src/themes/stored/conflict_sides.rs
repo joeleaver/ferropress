@@ -9,14 +9,17 @@
 //!   first, then the ones resolved in the draft, with how: the draft keeps a resolved
 //!   conflict's sides until it publishes, so its side can be changed back exactly, the
 //!   draft's own version included (`super::resolutions`).
-//! - **The pending deploy's conflicts** the draft does not hold (not brought in yet), where
-//!   ours is live's version. A conflict the draft resolved before this deploy arrived does
-//!   not hide the deploy's conflict on the same path: the newer deploy asks again, unless it
-//!   asks the very question the draft answered (the same base and theirs), when the draft's
-//!   answer stands and is listed. A deploy is newer than the draft's choices when it arrived
-//!   after the draft settled on its base ([`deploy_after_draft`]): a draft on a base a person
-//!   chose while this deploy was already waiting publishes onto that base and drops the
-//!   deploy, so its choices stand and are listed.
+//! - **The pending deploy's conflicts** the draft does not hold (not brought in yet). With
+//!   no draft they are the deploy's against live, ours being live's version. With a draft,
+//!   and a deploy newer than its choices ([`deploy_is_newer`]: it arrived after the draft
+//!   settled on its base), they are what bringing the deploy into the draft would ask
+//!   ([`StoredThemes::deploy_questions`]), ours being the draft's version: so a deploy that
+//!   changes a file only the draft edited is a conflict before the rebase, as after it. A
+//!   choice the draft made before this deploy arrived is listed as made only while that
+//!   rebase would leave it standing (the deploy left the file alone, or asks the very
+//!   question the draft answered); otherwise the deploy's question is listed in its place.
+//!   A draft on a base a person chose while this deploy was already waiting publishes onto
+//!   that base and drops the deploy, so its choices stand and are listed.
 //!
 //! A choice the newer deploy's conflict hides can't be changed in the draft
 //! ([`StoredThemes::resolve_conflicts`](super::StoredThemes::resolve_conflicts) refuses it):
@@ -81,16 +84,20 @@ impl StoredThemes {
     pub async fn conflict_sides(&self, theme_id: &str) -> Result<Vec<ConflictSides>> {
         let mut found: Vec<(ConflictOrigin, FileConflict, Option<Choice>)> = Vec::new();
         let pending = self.pending_rebase(theme_id).await?;
+        // The deploy's questions: against live with no draft, else what bringing it into the
+        // draft would ask (none when the draft settled on it or passed it over).
+        let mut asked: Vec<FileConflict> = match &pending {
+            Some(p) => p.conflicts().to_vec(),
+            None => Vec::new(),
+        };
         if let Some(draft) = self.draft(theme_id).await? {
             let open = draft.conflict_list()?;
-            // The waiting deploy's conflicts, while the draft has not brought it in: each is
-            // newer than any choice the draft made, unless that choice answers it already.
-            let newer = deploy_after_draft(&draft, pending.as_ref());
+            let newer = self.deploy_questions(&draft, pending.as_ref()).await?;
             let resolved: Vec<(FileConflict, Choice)> = draft
                 .resolutions
                 .iter()
                 .filter(|r| !open.iter().any(|c| c.path == r.path))
-                .filter(|r| newer.iter().all(|c| c.path != r.path || r.answers(c)))
+                .filter(|r| newer.iter().all(|c| c.path != r.path))
                 .filter_map(|r| Some((r.conflict.clone()?, r.choice)))
                 .collect();
             found.extend(open.into_iter().map(|c| (ConflictOrigin::Draft, c, None)));
@@ -99,17 +106,17 @@ impl StoredThemes {
                     .into_iter()
                     .map(|(c, choice)| (ConflictOrigin::Draft, c, Some(choice))),
             );
+            if deploy_is_newer(&draft, pending.as_ref()) {
+                asked = newer;
+            }
         }
         let held: BTreeSet<String> = found.iter().map(|(_, c, _)| c.path.clone()).collect();
-        if let Some(pending) = pending {
-            found.extend(
-                pending
-                    .conflicts()
-                    .iter()
-                    .filter(|c| !held.contains(&c.path))
-                    .map(|c| (ConflictOrigin::Deploy, c.clone(), None)),
-            );
-        }
+        found.extend(
+            asked
+                .into_iter()
+                .filter(|c| !held.contains(&c.path))
+                .map(|c| (ConflictOrigin::Deploy, c, None)),
+        );
         found.sort_by(|a, b| a.1.path.cmp(&b.1.path));
         let mut out = Vec::with_capacity(found.len());
         for (origin, conflict, resolved) in found {
@@ -148,24 +155,18 @@ impl StoredThemes {
     }
 }
 
-/// The conflicts of the `pending` deploy that arrived after `draft` settled on its base, so
-/// are newer than any choice it made (module docs): all of them when the deploy is not the
-/// base the draft was rebased onto by default (`from_base`), or, for a draft on a base a
-/// person chose, not the newest base when they chose (`newest_at_choice`: a deploy waiting
-/// then was passed over, and publishing onto the chosen base drops it). Empty otherwise.
-pub(super) fn deploy_after_draft<'a>(
-    draft: &Draft,
-    pending: Option<&'a PendingRebase>,
-) -> &'a [FileConflict] {
+/// Whether the `pending` deploy arrived after `draft` settled on its base, so is newer than
+/// any choice it made (module docs): it is not the base the draft was rebased onto by default
+/// (`from_base`), or, for a draft on a base a person chose, not the newest base when they
+/// chose (`newest_at_choice`: a deploy waiting then was passed over, and publishing onto the
+/// chosen base drops it).
+pub(super) fn deploy_is_newer(draft: &Draft, pending: Option<&PendingRebase>) -> bool {
     let settled_against = if draft.chosen_base.is_empty() {
         &draft.from_base
     } else {
         &draft.newest_at_choice
     };
-    match pending {
-        Some(p) if &p.onto != settled_against => p.conflicts(),
-        _ => &[],
-    }
+    pending.is_some_and(|p| &p.onto != settled_against)
 }
 
 /// The line merge of a conflict's sides, for a text file both sides have (module docs): not

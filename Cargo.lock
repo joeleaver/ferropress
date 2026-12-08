@@ -1735,6 +1735,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+ "similar",
  "thiserror 2.0.18",
  "time",
  "uuid",

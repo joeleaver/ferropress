@@ -177,7 +177,7 @@ line-level merge (`merged`: `{content, conflicts}`; with `conflicts` 0 it is cle
 images and fonts never merge). `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each,
 and writing the file (the merge, say) also resolves it; a write that still holds the conflict's
 markers is refused (`invalid_input` on the path, a `conflict-markers` problem per marker line),
-though marker-like lines a side holds of its own may stay. A resolved conflict stays listed, and can
+though marker-like lines a side holds of its own may stay, in that side's place. A resolved conflict stays listed, and can
 be resolved again, until the draft is published: `"ours"` brings back the draft's own version. The exception is a
 file a newer deploy changed again since: `get_theme_conflicts` lists it with `origin` `"deploy"`,
 and resolving it is refused (`invalid_input` on the path) until `rebase_theme` brings that deploy
@@ -197,12 +197,12 @@ so export a revision number for a fixed tree). The admin's
 `GET /admin/api/themes/{id}/export?format=patch` downloads the same patch. With
 `format: "zip"` it answers a zip instead (`zip_base64`): `scope: "changes"` (the default) holds
 the changed files, the deleted ones listed in `deleted`; `scope: "theme"` holds every file, a
-whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 102 326 278 bytes
-decoded, the largest archive an admissible theme can make) and makes a new theme that lives only in the store, its revision 1 with source `import`, after the
+whole theme folder. `import_theme` takes such a zip (`zip_base64`, up to 151 439 271 bytes
+decoded, the largest archive the import admits) and makes a new theme that lives only in the store, its revision 1 with source `import`, after the
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.
-An export answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused;
+An export answer larger than the largest request MCP accepts (about 193 MiB of JSON) is refused;
 the admin's download has no such limit.
 
 **Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is

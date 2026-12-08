@@ -67,6 +67,11 @@ impl HttpServer {
         let listener = tokio::net::TcpListener::bind(addr)
             .await
             .map_err(|e| CoreError::Unavailable(format!("binding {addr}: {e}")))?;
+        // The address bound, not the one asked for: with port 0 the system picks the port,
+        // and this line is how a caller (the server's own end-to-end tests) learns it.
+        let addr = listener
+            .local_addr()
+            .map_err(|e| CoreError::Unavailable(format!("reading the bound address: {e}")))?;
 
         tracing::info!(%addr, "ferropress-http listening");
 

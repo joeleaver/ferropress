@@ -154,3 +154,53 @@ async fn a_zip_export_imports_back_on_another_site_as_the_same_tree() {
         assert_eq!(bad["field"], field, "{bad}");
     }
 }
+
+/// Both arms of `export_theme_changes` go through its size limit: an answer exactly at the
+/// limit is given, one byte under it is refused, pointing at the admin's download.
+#[tokio::test]
+async fn a_zip_export_over_the_answer_limit_is_refused_as_a_patch_is() {
+    use crate::admin::AdminError;
+    use crate::mcp::themes::history::export_answer;
+
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let admin = token_for(&site.store, "ada", "administrator").await;
+    let written = ok(
+        &site.state,
+        &admin,
+        "write_theme_files",
+        json!({"theme": THEME, "draft_version": 0, "files": [
+            {"path": "assets/img/logo.png", "content_base64": STANDARD.encode(PNG)},
+        ]}),
+    )
+    .await;
+    let version = written["draft_version"].as_u64().unwrap();
+    ok(
+        &site.state,
+        &admin,
+        "publish_theme",
+        json!({"theme": THEME, "draft_version": version, "message": "Add a logo"}),
+    )
+    .await;
+    let who = crate::admin::api_tokens::service::authenticate(&site.state, &admin)
+        .await
+        .expect("the token authenticates");
+
+    for (format, scope) in [
+        (Some("zip"), Some("theme")),
+        (Some("zip"), None),
+        (None, None),
+    ] {
+        let answer = |limit| export_answer(&site.state, &who, THEME, None, format, scope, limit);
+        let whole = answer(usize::MAX).await.expect("no limit");
+        let size = serde_json::to_vec(&whole).unwrap().len();
+        assert!(answer(size).await.is_ok(), "{format:?} {scope:?} at {size}");
+        let Err(AdminError::BadRequest(message)) = answer(size - 1).await else {
+            panic!("{format:?} {scope:?}: one byte over the limit is not refused");
+        };
+        assert!(
+            message.contains(&format!("/admin/api/themes/{THEME}/export")),
+            "{message}"
+        );
+    }
+}

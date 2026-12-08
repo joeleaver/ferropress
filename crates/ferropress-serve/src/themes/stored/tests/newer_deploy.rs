@@ -254,3 +254,168 @@ pub(super) async fn a_deploy_passed_over_by_a_chosen_base_keeps_the_choice_shown
         ))
     );
 }
+
+/// Live edits `single.html` (edit 2); a deploy (v2) changes it differently (edit 1) and
+/// `home.html` too (edit 1), and waits on single.html's conflict.
+async fn a_deploy_held_on_single(h: &Harness) -> crate::themes::files::ThemeFiles {
+    let v1 = v1();
+    h.boot(&v1, None).await;
+    h.publish_edit("single.html", &edit("single.html", 2)).await;
+    let v2 = changed(
+        &v1,
+        &[
+            ("single.html", Some(&edit("single.html", 1))),
+            ("home.html", Some(&edit("home.html", 1))),
+        ],
+    );
+    let held = h.boot(&v2, None).await;
+    assert!(
+        matches!(held.action, BootAction::Rebased(RebaseOutcome::Held(_))),
+        "{held:?}"
+    );
+    v2
+}
+
+/// The paths, origins and choices of a conflict list.
+fn listed(sides: &[ConflictSides]) -> Vec<(&str, ConflictOrigin, Option<Choice>)> {
+    sides
+        .iter()
+        .map(|c| (c.path.as_str(), c.origin, c.resolved))
+        .collect()
+}
+
+/// The waiting deploy changes a file only the draft edited: bringing it in asks about that
+/// file, so the list asks before the rebase too, with the draft's version as ours, rather
+/// than showing nothing there until the rebase.
+pub(super) async fn a_deploys_conflict_with_the_drafts_own_edit_shows_before_the_rebase(
+    h: &Harness,
+) {
+    a_deploy_held_on_single(h).await;
+    h.draft_write("home.html", &edit("home.html", 3)).await;
+
+    let before = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(
+        listed(&before),
+        [
+            ("home.html", ConflictOrigin::Deploy, None),
+            ("single.html", ConflictOrigin::Deploy, None),
+        ]
+    );
+    assert_eq!(
+        texts(&before[0]),
+        [
+            Some(original("home.html")),
+            Some(edit("home.html", 3)),
+            Some(edit("home.html", 1)),
+        ],
+        "base, the draft's edit, the newest files"
+    );
+
+    // The rebase asks exactly what was listed.
+    let rebased = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    let after = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(rebased.conflicts.len(), 2);
+    assert_eq!(
+        listed(&after),
+        [
+            ("home.html", ConflictOrigin::Draft, None),
+            ("single.html", ConflictOrigin::Draft, None),
+        ]
+    );
+    for (b, a) in before.iter().zip(&after) {
+        assert_eq!(texts(b), texts(a), "{}", b.path);
+    }
+}
+
+/// The draft kept its own edit of `home.html` against one deploy (v2); a newer deploy (v3)
+/// changes home.html again. Live never edited home.html, so the deploy's conflicts against
+/// live say nothing there, but bringing v3 into the draft asks again: the list shows that
+/// question in place of the old choice, and the old choice can't be changed.
+pub(super) async fn a_choice_against_the_drafts_own_edit_gives_way_to_a_newer_deploy(h: &Harness) {
+    let v2 = a_deploy_held_on_single(h).await;
+    h.draft_write("home.html", &edit("home.html", 3)).await;
+    let rebased = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    let resolved = h
+        .themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            rebased.draft.version,
+            &[
+                ("home.html".to_owned(), Resolution::KeepOurs),
+                ("single.html".to_owned(), Resolution::KeepOurs),
+            ],
+        )
+        .await
+        .unwrap();
+    let v3 = changed(&v2, &[("home.html", Some(&edit("home.html", 4)))]);
+    h.boot(&v3, None).await;
+
+    let sides = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(
+        listed(&sides),
+        [
+            ("home.html", ConflictOrigin::Deploy, None),
+            ("single.html", ConflictOrigin::Draft, Some(Choice::KeepOurs)),
+        ],
+        "v3 asks again about home.html; single.html's question is the same, answered"
+    );
+    assert_eq!(
+        texts(&sides[0]),
+        [
+            Some(edit("home.html", 1)),
+            Some(edit("home.html", 3)),
+            Some(edit("home.html", 4)),
+        ],
+        "base (the files the draft sits on), the draft's version, the newest files"
+    );
+
+    let refused = h
+        .themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            resolved.version,
+            &[("home.html".to_owned(), Resolution::TakeTheirs)],
+        )
+        .await;
+    assert!(
+        matches!(&refused, Err(e) if e.code() == "invalid_input"),
+        "{refused:?}"
+    );
+
+    let rebased = h
+        .themes
+        .rebase_draft(&h.admin, THEME, RebaseTarget::Live)
+        .await
+        .unwrap();
+    let after = h.themes.conflict_sides(THEME).await.unwrap();
+    assert_eq!(
+        rebased
+            .conflicts
+            .iter()
+            .map(|c| c.path.as_str())
+            .collect::<Vec<_>>(),
+        ["home.html"]
+    );
+    assert_eq!(
+        listed(&after),
+        [
+            ("home.html", ConflictOrigin::Draft, None),
+            ("single.html", ConflictOrigin::Draft, Some(Choice::KeepOurs)),
+        ]
+    );
+    assert_eq!(
+        texts(&after[0]),
+        texts(&sides[0]),
+        "the rebase asks what was listed"
+    );
+}

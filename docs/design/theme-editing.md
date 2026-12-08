@@ -514,9 +514,10 @@ or the API token's id for MCP's `preview_theme`. Every frame request checks that
 exists and still holds `ManageThemes`, and that the credential still stands, so a demotion,
 logging out (an admin preview) or revoking the API token (an MCP preview) ends the preview at
 once. The loaded tree is cached per tree hash (a draft save is a new hash) and the site's option
-values, a few at a time (`ferropress-http::theme_preview`). Its asset URLs are loaded under a
-placeholder that each response replaces with its own token's prefix, so a reload or another MCP
-call with a new token reuses the loaded tree. The frame also carries `frame-ancestors 'self'`,
+values, a few at a time (`ferropress-http::theme_preview`), so a reload or another MCP call
+with a new token reuses the compiled tree; each render runs on a copy of its engine whose
+`asset_url` gives that response's own token's URLs, so the page holds the real URLs however a
+template escapes or transforms them. The frame also carries `frame-ancestors 'self'`,
 `nosniff` and `X-Robots-Tag: noindex, nofollow`, and the preview page frames it with a
 `sandbox` attribute matching the CSP, so either alone confines it. The page itself is served
 HTML, not the SPA, so it can set that attribute and its own `frame-ancestors 'none'`; the
@@ -550,7 +551,7 @@ store error). For a theme with stored revisions:
 | Limit | Value | Reason |
 | --- | --- | --- |
 | Paths | the template names, `theme.toml`, and `assets/<path>` with the existing `valid_asset_path` rules; at most 512 bytes each | Only what the loader reads can be stored; a filesystem holds no longer name, and the bound gives an archive of any admissible theme a known largest size |
-| Import archive | at most 102 326 278 bytes: the theme's largest file bytes, and the zip records of the most entries an archive may list (8 256), each with the longest name packing a theme makes (779 bytes, Finder's `__MACOSX` twin of a 512-byte path in a 255-byte folder) | Every admissible theme fits, stored or deflated by a writer that stores what it cannot shrink (zlib and the common zip tools do); a larger upload cannot hold one |
+| Import archive | at most 151 439 271 bytes, the sum of what the reader admits (`archive::limits`): the theme's largest file bytes, each file in at most its size, an eighth more and 320 bytes per started 16 KiB and per file (any writer's stored or deflated form: stored blocks, forced 9-bit codes, a block or flush every 16 KiB), refused past that; at most 33 816 576 bytes of files beside the theme (a 4 KiB Finder twin per entry), refused past that; and at most 3 745 bytes of zip records per entry listed (the longest name, 779 bytes, twice, extra fields, a comment, a data descriptor) and 65 633 for the closing records, refused past that | Held by construction: no archive the reader would accept is refused for its size, whatever tool zipped it; a larger upload is one the reader would refuse, so it is refused unread |
 | Text files | UTF-8; templates and `theme.toml` at most 1 MiB each | Generous for templates; refuses accidents |
 | Asset size | 16 MiB a file, 64 MiB and 4096 files a theme | The existing loader limits, unchanged |
 | Asset types (stored files) | `css js mjs map json txt svg png jpg jpeg gif webp avif ico woff woff2 ttf otf` | An `.html` or `.xml` asset would be a page on the site's own origin; no theme needs one (Q6) |

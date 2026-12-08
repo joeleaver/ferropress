@@ -447,9 +447,9 @@ fn export_filename(
     format!("{theme}-{state}{suffix}.{extension}")
 }
 
-/// The most an import's body may be: the largest archive an admissible theme can make
-/// ([`archive::MAX_ARCHIVE_BYTES`], worked out from the theme limits). A larger archive
-/// cannot hold an admissible theme.
+/// The most an import's body may be: the largest archive the reader admits
+/// ([`archive::MAX_ARCHIVE_BYTES`], the sum of what it allows each part of an archive). A
+/// larger archive is one it would refuse.
 pub const MAX_IMPORT_ARCHIVE_BYTES: usize = archive::MAX_ARCHIVE_BYTES;
 
 /// `?message=` of an import.

@@ -8,8 +8,8 @@
 //! keeps Save off while markers remain; this holds every writer to the same rule, MCP's
 //! `write_theme_files` included, with the one shared test
 //! ([`markers_left`](ferropress_core::theme_conflict_markers::markers_left)): a marker line
-//! counts only when the file holds more lines of that marker than either side of the
-//! conflict does, so a file that holds such lines of its own can still be written.
+//! counts unless it is a side's own line, in the side's own place, so a file that holds such
+//! lines of its own can still be written.
 //!
 //! The rule applies only at a path the draft holds a conflict for, open or resolved with its
 //! sides kept; any other file may hold whatever lines it likes.
