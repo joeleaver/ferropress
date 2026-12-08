@@ -40,6 +40,8 @@
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
 </svg>
 
 <div class="shell shell--rail" id="shell">
@@ -101,7 +103,7 @@
           <div class="bar__actions">
             <button class="btn btn--quiet" type="button"><svg><use href="#i-eye"/></svg><span class="btn-label">Preview</span></button>
             <button class="btn btn--quiet toggle" type="button" id="panelBtn" aria-pressed="true" aria-controls="panel"><svg><use href="#i-panel"/></svg><span class="btn-label">Settings</span></button>
-            <button class="btn btn--primary" type="button">Update</button>
+            <button class="btn btn--primary" type="button" id="saveBtn">Update</button>
           </div>
         </header>
 
@@ -131,15 +133,47 @@
         <div class="sheet">
           <div class="col">
             <textarea class="title" rows="1" aria-label="Title">Why we pre-render everything</textarea>
-            <div class="permalink">joeleaver.com/<code>why-we-pre-render-everything</code><button type="button">Edit</button></div>
+            <div class="permalink" id="permalink">
+              <a class="permalink__link" href="#">joeleaver.com/<code id="permalinkSlug">why-we-pre-render-everything</code></a>
+              <button type="button" id="permalinkEdit" aria-label="Edit the permalink">Edit</button>
+              <span class="permalink__edit" hidden>joeleaver.com/<input class="permalink__input" id="permalinkInput" aria-label="Slug" spellcheck="false"><button type="button" class="permalink__done" id="permalinkDone">Done</button></span>
+            </div>
 
             <div class="prose">
-              <div class="blk"><div class="blk__handle"><button type="button" aria-label="Add block"><svg><use href="#i-plus"/></svg></button><button type="button" aria-label="Move block"><svg><use href="#i-grip"/></svg></button></div>
+              <div class="blk"><div class="blk__handle"><button type="button" class="blk__add" aria-label="Add a block below" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button><button type="button" class="blk__grip" aria-label="Move or delete this block (drag to move)" aria-haspopup="menu"><svg><use href="#i-grip"/></svg></button><div class="blkmenu blkmenu--add" role="menu" aria-label="Add a block below" hidden>
+                <button role="menuitem" type="button">Paragraph</button>
+                <button role="menuitem" type="button">Heading 2</button>
+                <button role="menuitem" type="button">Heading 3</button>
+                <button role="menuitem" type="button">Bulleted list</button>
+                <button role="menuitem" type="button">Numbered list</button>
+                <button role="menuitem" type="button">Quote</button>
+                <button role="menuitem" type="button">Code block</button>
+                <button role="menuitem" type="button">Image</button>
+              </div><div class="blkmenu" role="menu" aria-label="Block" hidden>
+                <button role="menuitem" type="button"><svg><use href="#i-up"/></svg>Move up<kbd>Alt Shift ↑</kbd></button>
+                <button role="menuitem" type="button"><svg><use href="#i-down"/></svg>Move down<kbd>Alt Shift ↓</kbd></button>
+                <span class="blkmenu__sep"></span>
+                <button role="menuitem" type="button" class="danger"><svg><use href="#i-trash"/></svg>Delete block</button>
+              </div></div>
                 <p>Static-first delivery means the page a reader gets was rendered before they asked for it. There is no database query on the way to the reader, no template engine warming up, and nothing to fall over when a post does well.</p></div>
               <h2>The idea</h2>
               <p>We regenerate only what changed, driven by the database's own <a href="#">change stream</a>. Edit a post and its page, the home listing, its archives and the feed are rebuilt within a second; everything else stays as it was.</p>
               <blockquote><p>The fastest request is the one your server already answered.</p></blockquote>
-              <div class="blk is-active"><div class="blk__handle"><button type="button" aria-label="Add block"><svg><use href="#i-plus"/></svg></button><button type="button" aria-label="Move block"><svg><use href="#i-grip"/></svg></button></div>
+              <div class="blk is-active"><div class="blk__handle"><button type="button" class="blk__add" aria-label="Add a block below" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button><button type="button" class="blk__grip" aria-label="Move or delete this block (drag to move)" aria-haspopup="menu"><svg><use href="#i-grip"/></svg></button><div class="blkmenu blkmenu--add" role="menu" aria-label="Add a block below" hidden>
+                <button role="menuitem" type="button">Paragraph</button>
+                <button role="menuitem" type="button">Heading 2</button>
+                <button role="menuitem" type="button">Heading 3</button>
+                <button role="menuitem" type="button">Bulleted list</button>
+                <button role="menuitem" type="button">Numbered list</button>
+                <button role="menuitem" type="button">Quote</button>
+                <button role="menuitem" type="button">Code block</button>
+                <button role="menuitem" type="button">Image</button>
+              </div><div class="blkmenu" role="menu" aria-label="Block" hidden>
+                <button role="menuitem" type="button"><svg><use href="#i-up"/></svg>Move up<kbd>Alt Shift ↑</kbd></button>
+                <button role="menuitem" type="button"><svg><use href="#i-down"/></svg>Move down<kbd>Alt Shift ↓</kbd></button>
+                <span class="blkmenu__sep"></span>
+                <button role="menuitem" type="button" class="danger"><svg><use href="#i-trash"/></svg>Delete block</button>
+              </div></div>
                 <figure class="figure">
                   <span class="figure__img" role="img" aria-label="A diagram of the rebuild pipeline"></span>
                   <div class="figbar"><button type="button">Replace</button><button type="button">Alt text</button><button type="button">Full width</button><button type="button">Remove</button></div>
@@ -150,6 +184,7 @@
 search = true
 comments = "moderated"</code></pre>
               <ul><li>Pages are plain files a CDN can cache forever.</li><li>The admin and the public site share one renderer.</li><li>A theme change rebuilds the site in the background.</li></ul>
+              <div class="dropline" id="dropline" hidden></div>
               <div class="empty-line"><button class="addblock" type="button" aria-label="Add block"><svg><use href="#i-plus"/></svg></button><span>Keep writing, or press / for blocks</span></div>
             </div>
           </div>
@@ -173,6 +208,11 @@ comments = "moderated"</code></pre>
           <p class="hint">Follows the title until you change it. Changing a published slug adds a redirect.</p>
         </section>
         <section class="sect">
+          <h3><label for="excerpt">Excerpt</label></h3>
+          <textarea class="ctl ctl--area" id="excerpt" rows="4" maxlength="1000">Why every page on the site is rendered before anyone asks for it, and what that buys.</textarea>
+          <p class="hint hint--split"><span>Listings, feeds and search results show this. Leave it empty to use the start of the post.</span><span class="count" id="excerptCount">85 / 1000</span></p>
+        </section>
+        <section class="sect">
           <h3>Featured image</h3>
           <span class="feat" role="img" aria-label="Featured image"></span>
           <div class="feat__actions"><button class="btn" type="button">Replace</button><button class="btn btn--quiet danger" type="button">Remove</button></div>
@@ -194,7 +234,8 @@ comments = "moderated"</code></pre>
           <p class="hint">Press Enter or type a comma after each tag.</p>
         </section>
         <section class="sect" style="border-bottom:0">
-          <button class="btn btn--quiet danger" type="button" style="padding-left:0">Move to trash</button>
+          <button class="btn btn--quiet danger trashbtn" type="button" id="trashBtn"><svg><use href="#i-trash"/></svg>Move to trash</button>
+          <p class="hint">It leaves the site at once. You can restore it from the trash.</p>
         </section>
       </aside>
     </div>

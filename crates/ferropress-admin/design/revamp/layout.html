@@ -147,12 +147,17 @@
       </header>
       <div class="page">
         <div class="tabs" role="tablist">
-          <button role="tab" aria-selected="true">All<span class="n">12</span></button>
-          <button role="tab" aria-selected="false">Published<span class="n">8</span></button>
-          <button role="tab" aria-selected="false">Drafts<span class="n">3</span></button>
-          <button role="tab" aria-selected="false">Scheduled<span class="n">1</span></button>
-          <button role="tab" aria-selected="false">Trash<span class="n">0</span></button>
+          <button role="tab" aria-selected="true" data-tab="all">All<span class="n">10</span></button>
+          <button role="tab" aria-selected="false" data-tab="published">Published<span class="n">6</span></button>
+          <button role="tab" aria-selected="false" data-tab="draft">Drafts<span class="n">3</span></button>
+          <button role="tab" aria-selected="false" data-tab="scheduled">Scheduled<span class="n">1</span></button>
+          <button role="tab" aria-selected="false" data-tab="trash">Trash<span class="n">2</span></button>
         </div>
+        <div class="flash" id="flash" role="status" hidden>
+          <span>“Why we pre-render everything” is in the trash.</span>
+          <button class="btn btn--quiet" type="button">Undo</button>
+        </div>
+        <p class="trash-note" id="trashNote" hidden>Entries in the trash are off the site and can't be edited. Restore one to bring it back as a draft.</p>
         <div class="tools">
           <label class="search"><svg><use href="#i-search"/></svg><input type="search" placeholder="Search posts"></label>
           <select class="select" aria-label="Category"><option>All categories</option><option>Engineering</option><option>Design</option><option>Releases</option></select>
@@ -166,7 +171,7 @@
           <button class="btn" type="button">Add category</button>
           <button class="btn btn--danger" type="button">Move to trash</button>
         </div>
-        <table class="table">
+        <table class="table" id="table">
           <thead><tr>
             <th class="check"><input type="checkbox" aria-label="Select all"></th>
             <th class="col-thumb"></th><th>Title</th><th class="col-author">Author</th><th class="col-terms">Categories and tags</th><th>Status</th><th class="col-date">Date</th><th class="col-actions"></th>
