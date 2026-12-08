@@ -4,8 +4,10 @@
 //! Each e2e test binary compiles its own copy and uses only some helpers.
 #![allow(dead_code)]
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -46,13 +48,24 @@ pub fn create_user(work: &Path, username: &str, password: &str) {
     assert!(status.success(), "create-user failed: {status}");
 }
 
+/// The log line `serve` writes once it listens, with the address it bound (`addr=…`).
+const LISTENING: &str = "ferropress-http listening";
+
 /// A `serve` child process, killed when dropped so a failing assertion never
 /// leaks a server.
+///
+/// The server binds port 0, so the system gives it a port no one else holds, and the
+/// harness learns which from its [`LISTENING`] log line. Reserving a free port first and
+/// passing it in would release it before the server binds it, and in that gap another
+/// test's server can take it: this server then fails to bind, while the harness, connecting
+/// to the port, talks to the other one until its test ends and drops it.
 pub struct Server {
     child: Child,
     addr: SocketAddr,
-    /// The server's log lines, for a server started with [`Server::start_logged`].
-    logs: Option<mpsc::Receiver<String>>,
+    /// The server's log lines, as a thread reads them from its stdout.
+    logs: mpsc::Receiver<String>,
+    /// Lines read while waiting for [`LISTENING`], not yet seen by [`Server::wait_for_log`].
+    early: RefCell<VecDeque<String>>,
 }
 
 impl Server {
@@ -64,21 +77,15 @@ impl Server {
 
     /// [`Self::start`], with `env` set on the server process as well.
     pub fn start_with_env(work: &Path, env: &[(&str, &str)]) -> Self {
-        let addr = free_addr();
-        let child = serve_command(work, addr, env)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn ferropress-server serve");
-        Self::listening(child, addr, None)
+        Self::start_logged(work, env)
     }
 
     /// [`Self::start_with_env`], logging at `info` (plain text, no colour), with its log
     /// lines kept for [`Self::wait_for_log`]. A thread reads them as they come, so the
-    /// server never blocks on a full pipe.
+    /// server never blocks on a full pipe. Every server is started this way: its
+    /// [`LISTENING`] line says which port it bound.
     pub fn start_logged(work: &Path, env: &[(&str, &str)]) -> Self {
-        let addr = free_addr();
-        let mut child = serve_command(work, addr, env)
+        let mut child = serve_command(work, any_port(), env)
             .env("RUST_LOG", "info")
             .env("NO_COLOR", "1")
             .stdout(Stdio::piped())
@@ -94,33 +101,48 @@ impl Server {
                 let _ = tx.send(strip_ansi(&line));
             }
         });
-        Self::listening(child, addr, Some(rx))
+        Self::listening(child, rx)
     }
 
-    /// Wait until `child` accepts connections on `addr`.
-    fn listening(mut child: Child, addr: SocketAddr, logs: Option<mpsc::Receiver<String>>) -> Self {
+    /// Wait until `child` logs that it listens, and on which address; the lines before
+    /// are kept for [`Self::wait_for_log`].
+    fn listening(mut child: Child, logs: mpsc::Receiver<String>) -> Self {
         let deadline = Instant::now() + BOOT_TIMEOUT;
-        while TcpStream::connect(addr).is_err() {
-            if let Some(status) = child.try_wait().expect("poll the server") {
-                panic!("`serve` exited before listening: {status}");
+        let mut early = VecDeque::new();
+        let addr = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match logs.recv_timeout(left) {
+                Ok(line) => match listening_addr(&line) {
+                    Some(addr) => break addr,
+                    None => early.push_back(line),
+                },
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("`serve` did not listen within {BOOT_TIMEOUT:?}")
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    let status = child.wait().expect("wait for the server");
+                    panic!("`serve` exited before listening: {status}");
+                }
             }
-            assert!(
-                Instant::now() < deadline,
-                "`serve` did not listen within {BOOT_TIMEOUT:?}"
-            );
-            std::thread::sleep(Duration::from_millis(100));
+        };
+        Self {
+            child,
+            addr,
+            logs,
+            early: RefCell::new(early),
         }
-        Self { child, addr, logs }
     }
 
     /// Wait for the next log line (after those already read) that `matches`, and return it.
     /// Panics, naming `what`, if the server exits first or logs no such line within
-    /// [`LOG_HANG_GUARD`]. Only for a server started with [`Self::start_logged`].
+    /// [`LOG_HANG_GUARD`].
     pub fn wait_for_log(&self, what: &str, matches: impl Fn(&str) -> bool) -> String {
-        let logs = self
-            .logs
-            .as_ref()
-            .expect("a server started with `start_logged`");
+        while let Some(line) = self.early.borrow_mut().pop_front() {
+            if matches(&line) {
+                return line;
+            }
+        }
+        let logs = &self.logs;
         let deadline = Instant::now() + LOG_HANG_GUARD;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -217,7 +239,7 @@ impl Drop for Server {
 
 /// Run `serve` with `env`, expecting it to fail before it listens; its stderr.
 pub fn serve_fails(work: &Path, env: &[(&str, &str)]) -> String {
-    let output = serve_command(work, free_addr(), env)
+    let output = serve_command(work, any_port(), env)
         .output()
         .expect("run ferropress-server serve");
     assert!(
@@ -257,11 +279,24 @@ fn serve_command(work: &Path, addr: SocketAddr, env: &[(&str, &str)]) -> Command
     command
 }
 
-/// A loopback address with a port nothing is listening on right now.
-fn free_addr() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
-        .expect("reserve a loopback port")
+/// The loopback address with port 0: the server binds whatever port the system gives it
+/// (see [`Server`]).
+fn any_port() -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], 0))
+}
+
+/// The address in `line` if it is the server's [`LISTENING`] line (`… addr=127.0.0.1:43211`).
+fn listening_addr(line: &str) -> Option<SocketAddr> {
+    if !line.contains(LISTENING) {
+        return None;
+    }
+    let addr = line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("addr="))?;
+    Some(
+        addr.parse()
+            .unwrap_or_else(|e| panic!("the listening line's address {addr:?}: {e}")),
+    )
 }
 
 /// Copy the bundled example theme into `<work>/themes/minimal` (the default themes dir,
