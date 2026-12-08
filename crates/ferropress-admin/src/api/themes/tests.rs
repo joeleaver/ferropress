@@ -339,3 +339,25 @@ fn a_conflicts_answer_reads_every_side_and_a_missing_one() {
     assert!(f.ours.is_none());
     assert!(!f.theirs.as_ref().unwrap().is_text());
 }
+
+#[test]
+fn a_conflict_reads_how_it_was_resolved_and_its_proposed_merge() {
+    let files: ConflictFiles = serde_json::from_str(
+        r#"{"files":[{"path":"a.css","origin":"draft","base":null,"ours":null,"theirs":null,
+            "resolved":"edited","merged":{"content":"a\n","conflicts":0}},
+            {"path":"b.css","origin":"draft","resolved":null,"merged":null}]}"#,
+    )
+    .unwrap();
+    let [a, b] = &files.files[..] else {
+        panic!("two files")
+    };
+    assert_eq!(a.resolved.as_deref(), Some("edited"));
+    assert_eq!(
+        a.merged,
+        Some(MergedProposal {
+            content: "a\n".into(),
+            conflicts: 0
+        })
+    );
+    assert_eq!((b.resolved.as_ref(), b.merged.as_ref()), (None, None));
+}

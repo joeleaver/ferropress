@@ -31,7 +31,12 @@ project's process requires. A new **Appearance → Theme editor** screen, Admini
 - **Conflicts after a deploy:** a banner on the editor and on the dashboard. A list of conflicted
   files, each with three panes (base, the files' new version, the live version) and **Keep
   ours**, **Take theirs** or **Edit**, and a list of files the new files take back to an older
-  version, to check; then Validate and Publish.
+  version, to check; then Validate and Publish. A resolved file stays listed with how it was
+  resolved and a **Change** action, until the draft publishes; changing it re-resolves from the
+  sides the draft kept, so "Keep ours" brings back the draft's own edit (P3). A text file's
+  three panes are followed by the **proposed merge** (P3, mockup `conflicts-merge.html`): a
+  clean one offers **Use the merged version**; one with conflict markers opens in an editor
+  with the markers highlighted, and saving is refused while any remain.
 - **Export:** download the patch (and later a zip), with the CLI and MCP equivalents shown.
 
 ### 6.2 History and lineage
@@ -153,7 +158,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `PUT /admin/api/themes/{id}/draft` | Write and delete files in the draft (`draft_version`, `files`) | `write_theme_files` |
 | `DELETE /admin/api/themes/{id}/draft` | Discard the draft | `discard_theme_draft` |
 | `POST /admin/api/themes/{id}/draft/reset` | Put the base's version of `paths` (or all) into the draft | `reset_theme_files` |
-| `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes); answers `{draft_version, conflicts}` | `resolve_theme_conflicts` |
+| `POST /admin/api/themes/{id}/draft/resolve` | Resolve conflicted files: each `{path, keep: "ours"/"theirs"}` (Edit is a draft write, which resolves the path it writes; a resolved path can be resolved again until publish); answers `{draft_version, conflicts}` | `resolve_theme_conflicts` |
 | `GET /admin/api/themes/{id}/conflicts` | Each conflicted file's base, ours and theirs, with content (P2, for the three-pane view): the draft's open conflicts, then a waiting deploy's that the draft does not hold open | `get_theme_conflicts` |
 | `POST /admin/api/themes/{id}/validate` | Run the gate on `from` (default draft) | `validate_theme` |
 | `POST /admin/api/themes/{id}/publish` | Validate and publish the draft | `publish_theme` |
@@ -224,6 +229,16 @@ each side's changes take that side's ink, the lines both sides changed different
 conflict, and unchanged runs fold to three lines of context. A non-text file shows each side's
 size and hash.
 
+As built (P3, line merge and kept sides): a resolved conflict is now listed with origin
+`"draft"` and `resolved` (`"ours"`, `"theirs"` or `"edited"`), from the sides the draft keeps
+until it publishes, rather than as the deploy's; `"deploy"` is only a deploy's conflict not
+brought in yet. `POST .../draft/resolve` accepts a resolved path again. Each text file both sides
+have carries `merged: {content, conflicts}`, the line-level three-way merge (diff3 over lines:
+changes that touch conflict, as in git; a conflict is trimmed of the lines both sides share;
+markers `<<<<<<< ours`, `=======`, `>>>>>>> theirs` on lines of their own, in the files' own line
+ending). No route or tool was added: accepting a merge is a draft write of `content`, which
+records the file as `"edited"`.
+
 ### 7.2 MCP tools
 
 Every tool needs `ManageThemes`, checked by the service from the token's user's current role;
@@ -242,7 +257,7 @@ forked_from}`.
 | `write_theme_files` | `theme`, `draft_version` (0 starts a draft), `files: [{path, content} or {path, content_base64} or {path, delete: true}]` | `{draft_version, quick_check: {errors, warnings}}` (manifest and compile only; the full gate runs on validate and publish) |
 | `reset_theme_files` | `theme`, `draft_version`, `paths?` (all if absent) | `{draft_version}` |
 | `discard_theme_draft` | `theme`, `draft_version` | `{}` |
-| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version, `"deploy"`'s is live's (P2) |
+| `get_theme_conflicts` | `theme` | `{files: [{path, origin: "draft"/"deploy", base, ours, theirs, resolved, merged}]}`, each side `{path, sha256, size, encoding, content}` as `read_theme_file` answers it, or null where that side lacks the file; `"draft"`'s ours is the draft's version, `"deploy"`'s is live's (P2); `resolved` is `"ours"`/`"theirs"`/`"edited"` for a conflict the draft resolved, null while open; `merged` is `{content, conflicts}`, the proposed line merge of a text file both sides have (markers where `conflicts` > 0), or null (P3) |
 | `validate_theme` | `theme`, `from?` (default `draft`) | `{ok, problems, pages_rendered: [path]}` |
 | `preview_theme` | `theme`, `path`, `from?` (default `draft`; `live`, or a revision number previews that revision) | `{status, html, problems}` (P2; `status` 200, 404 with the theme's not-found page, or 500 with `html` null) |
 | `publish_theme` | `theme`, `draft_version`, `message?` (empty if absent, as the admin route takes it) | `Rev` plus the gate's `warnings` |
@@ -251,7 +266,7 @@ forked_from}`.
 | `diff_theme` | `theme`, `from`, `to` | `{files: [{path, status, patch} or {path, status, binary: {old_size, new_size, old_sha256, new_sha256}}]}` |
 | `revert_theme` | `theme`, `to` (a revision number), `mode?` (`"edits_only"`/`"exact"`, required when the revision's file base is not the newest), `message?`, `into_draft?` | `Rev`, or with `into_draft` (or on a conflict in `edits_only`) `{draft_version, conflicts}` |
 | `rebase_theme` | `theme`, `onto_disk_base?` (the base hash the caller saw; section 3.4, step 5; `onto_live?`; with neither, this server's files when they are an older base and no deploy waits, else the live revision: see 7.1's P2 note) | `{draft_version, merged: [path], conflicts: [{path, base_sha256, ours_sha256, theirs_sha256}], older_versions: [path], onto_disk_base: hash or null}` |
-| `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
+| `resolve_theme_conflicts` | `theme`, `draft_version`, `resolutions: [{path, keep: "ours"/"theirs"}]` (writing a file with `write_theme_files` also resolves it; a resolved path can be resolved again until publish, P3) | `{draft_version, conflicts: [path]}` (the paths still to resolve) |
 | `export_theme_changes` | `theme`, `from?` (default `live`; `draft` or a revision number; `base` is refused) | `{theme, from, revision, base_hash, tree_hash, patch, files: [{path, status, binary, size, encoding, content}]}` (a binary file's `encoding` and `content` are null, as the patch holds it; a deleted file's `size` too); refused over 32 MiB of JSON |
 | `get_theme_lineage` | `theme` | `{ancestors: [{theme, name, revision, deleted}], descendants: [{theme, name, forked_from_revision, deleted}]}` (P3) |
 | `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev}` (P3) |

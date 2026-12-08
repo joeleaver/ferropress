@@ -114,6 +114,8 @@ web-sys = { version = "0.3", features = [
     # and a FormData multipart body posted to /admin/api/media.
     "HtmlElement",
     "HtmlInputElement",
+    # Theme conflicts: a marker in the merge being edited puts the caret on its line.
+    "HtmlTextAreaElement",
     "Blob",
     # A picture pasted into or dropped on the editor arrives as bytes; it is posted
     # as a typed Blob.

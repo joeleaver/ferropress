@@ -469,7 +469,7 @@ pub struct ConflictFiles {
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct ConflictFile {
     pub path: String,
-    /// `"draft"` or `"deploy"`.
+    /// `"draft"` (held in the draft, open or resolved there) or `"deploy"`.
     #[serde(default)]
     pub origin: String,
     #[serde(default)]
@@ -478,6 +478,25 @@ pub struct ConflictFile {
     pub ours: Option<FileContent>,
     #[serde(default)]
     pub theirs: Option<FileContent>,
+    /// How the draft resolved it: `"ours"`, `"theirs"` or `"edited"`; `None` while
+    /// it is open (or for the deploy's). The draft keeps a resolved conflict's sides,
+    /// so it can be resolved again.
+    #[serde(default)]
+    pub resolved: Option<String>,
+    /// The server's proposed line merge of ours and theirs; `None` for an image, a
+    /// font, or a side that lacks the file.
+    #[serde(default)]
+    pub merged: Option<MergedProposal>,
+}
+
+/// A proposed three-way merge of a conflicted text file.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct MergedProposal {
+    /// The merged text, git-style markers around each clash.
+    pub content: String,
+    /// How many clashes `content` marks; 0 is a clean merge.
+    #[serde(default)]
+    pub conflicts: usize,
 }
 
 /// How a revert ended: published, or put into the draft (untagged on the wire: a
