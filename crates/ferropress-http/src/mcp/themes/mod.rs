@@ -11,7 +11,7 @@
 mod archive;
 mod args;
 mod delete;
-mod history;
+pub(in crate::mcp) mod history;
 mod lineage;
 
 use axum::http::request::Parts;

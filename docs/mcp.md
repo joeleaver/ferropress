@@ -202,7 +202,7 @@ decoded, the largest archive the import admits) and makes a new theme that lives
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.
-An export answer larger than the largest request MCP accepts (about 96 MiB of JSON) is refused;
+An export answer larger than the largest request MCP accepts (about 193 MiB of JSON) is refused;
 the admin's download has no such limit.
 
 **Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is
