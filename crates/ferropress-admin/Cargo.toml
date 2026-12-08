@@ -35,10 +35,10 @@ crate-type = ["cdylib"]
 # rinch — UPSTREAM, pinned git rev (MUST match ferropress-editor-bridge).
 # default-features=false drops the desktop/wgpu stack; the web DOM backend is
 # rinch-web, which re-exports the editor (Editor / EditorHandle / create_editor).
-rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", default-features = false, features = ["components", "theme"] }
-rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["theme"] }
-rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e" }
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["serde"] }
+rinch = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", default-features = false, features = ["components", "theme"] }
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", features = ["theme"] }
+rinch-web = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989" }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", features = ["serde"] }
 
 # The theme code editor: rinch-ce's `CodeEditor` (an UPSTREAM, like rinch:
 # pinned by exact git rev, never a path dep). rinch-ce pins rinch by rev too, and
@@ -50,7 +50,7 @@ rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578
 # maps), `theme.toml`, and XML (SVG assets). They are C: a wasm32 build needs a
 # clang that targets wasm32 (and its llvm-ar), plus the grammar
 # `[patch.crates-io]` in `crates/Cargo.toml`.
-rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ce818714ae3ed5db9a98ea4d603b128e4768336d", features = [
+rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "eec0999c53f5f42d94f29e87c247ca0ca04a5889", features = [
     "lang-jinja",
     "lang-html",
     "lang-css",
@@ -65,7 +65,7 @@ rinch-code-editor = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "
 # its language registry has every grammar the admin names. Same rinch-ce rev as
 # `rinch-code-editor` above (a different one would be a second copy, with its own
 # registry).
-rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "ce818714ae3ed5db9a98ea4d603b128e4768336d", features = [
+rinch-code-editor-model = { git = "https://github.com/joeleaver/rinch-ce.git", rev = "eec0999c53f5f42d94f29e87c247ca0ca04a5889", features = [
     "tree-sitter",
 ] }
 

@@ -4481,7 +4481,7 @@ dependencies = [
 [[package]]
 name = "rinch-core"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch.git?rev=578b6b8a28d270f6b6ab569858f095f62b3bee6e#578b6b8a28d270f6b6ab569858f095f62b3bee6e"
+source = "git+https://github.com/joeleaver/rinch.git?rev=26fa13291fe97e47ffdca26fa6a4a07380c51989#26fa13291fe97e47ffdca26fa6a4a07380c51989"
 dependencies = [
  "thiserror 1.0.69",
  "tracing",
@@ -4491,7 +4491,7 @@ dependencies = [
 [[package]]
 name = "rinch-editor-core"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch.git?rev=578b6b8a28d270f6b6ab569858f095f62b3bee6e#578b6b8a28d270f6b6ab569858f095f62b3bee6e"
+source = "git+https://github.com/joeleaver/rinch.git?rev=26fa13291fe97e47ffdca26fa6a4a07380c51989#26fa13291fe97e47ffdca26fa6a4a07380c51989"
 dependencies = [
  "pulldown-cmark",
  "regex",
@@ -4504,7 +4504,7 @@ dependencies = [
 [[package]]
 name = "rinch-words"
 version = "0.1.0"
-source = "git+https://github.com/joeleaver/rinch.git?rev=578b6b8a28d270f6b6ab569858f095f62b3bee6e#578b6b8a28d270f6b6ab569858f095f62b3bee6e"
+source = "git+https://github.com/joeleaver/rinch.git?rev=26fa13291fe97e47ffdca26fa6a4a07380c51989#26fa13291fe97e47ffdca26fa6a4a07380c51989"
 dependencies = [
  "regex",
  "unicode-segmentation",

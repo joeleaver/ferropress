@@ -103,7 +103,7 @@ ferropress-editor-bridge   = { path = "crates/ferropress-editor-bridge" }
 # build. `serde`: the DocNode wire shape. `markdown`: Markdown I/O, which only the
 # server turns on (through the bridge's `markdown` feature); the admin bundle does
 # not carry pulldown-cmark.
-rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "578b6b8a28d270f6b6ab569858f095f62b3bee6e", features = ["serde"] }
+rinch-editor-core = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", features = ["serde"] }
 
 # --- rhypedb (UPSTREAM, git, pinned rev) -------------------------------------
 # ALL rhypedb-* deps MUST share this exact pinned rev (the crates share one repo
