@@ -12,8 +12,9 @@
 //! draft is published or discarded, the frame says so ([`Previewed::Gone`]). A revision
 //! token shows that revision whatever live has become since.
 //!
-//! The rendered tree is loaded once per tree and kept ([`ThemePreviews`]); its asset URLs
-//! are under the token's own prefix ([`asset_base`]), which the frame routes serve.
+//! The rendered tree is loaded once per tree and kept ([`ThemePreviews`]), whatever token
+//! shows it; each rendered page has its asset URLs under the token's own prefix
+//! ([`asset_base`]), which the frame routes serve.
 //!
 //! [`ThemePreviews`]: crate::theme_preview::ThemePreviews
 
@@ -155,7 +156,13 @@ pub async fn render(
     let chrome = state.chrome();
     Ok(Previewed::Shown(
         theme
-            .render(&state.store, state.custom.as_ref(), &chrome.chrome(), path)
+            .render(
+                &state.store,
+                state.custom.as_ref(),
+                &chrome.chrome(),
+                path,
+                &asset_base(&grant.token),
+            )
             .await,
     ))
 }
@@ -298,11 +305,9 @@ async fn load(
         },
     };
     let theme_values = ferropress_serve::load_theme_values(&state.store).await?;
-    let asset_base = asset_base(&grant.token);
     let key = PreviewKey {
         theme: theme_id.to_owned(),
         tree_hash: tree.hash(),
-        asset_base: asset_base.clone(),
         values: serde_json::to_string(&theme_values).unwrap_or_default(),
     };
     let loaded = state
@@ -313,11 +318,9 @@ async fn load(
                 .await
                 .map_err(|e| missing_bytes(theme_id, e))?;
             let theme_id = theme_id.to_owned();
-            tokio::task::spawn_blocking(move || {
-                PreviewTheme::load(&theme_id, files, &theme_values, &asset_base)
-            })
-            .await
-            .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()))
+            tokio::task::spawn_blocking(move || PreviewTheme::load(&theme_id, files, &theme_values))
+                .await
+                .unwrap_or_else(|e| std::panic::resume_unwind(e.into_panic()))
         })
         .await;
     Ok(Previewed::Shown(loaded))

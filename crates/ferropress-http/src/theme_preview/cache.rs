@@ -4,9 +4,11 @@
 //! the draft as it is at each one, so every request reads the target's tree and needs it
 //! loaded. Loading compiles and smoke-renders the templates, so the loaded tree is kept,
 //! keyed by everything it was built from: the theme, the tree's hash (a draft write or
-//! another revision is another hash, so a save and a reload show the change), the asset URL
-//! prefix (it holds the token), and the site's option values. A few entries are kept, the
-//! least recently used one dropped first: previews are one person's work at a time.
+//! another revision is another hash, so a save and a reload show the change) and the site's
+//! option values. Not the token: a loaded tree takes its asset URL prefix (which holds the
+//! token) per response, so every token showing the same tree, a reload's or each MCP
+//! `preview_theme` call's new one, shares one entry. A few entries are kept, the least
+//! recently used one dropped first: previews are one person's work at a time.
 //!
 //! Concurrent requests for one key share one load: the first inserts the entry and loads
 //! it, the others wait on it. A load that fails is not kept, so the next request tries
@@ -28,7 +30,6 @@ const CAPACITY: usize = 8;
 pub(crate) struct PreviewKey {
     pub theme: String,
     pub tree_hash: String,
-    pub asset_base: String,
     /// The site's stored theme options, serialized.
     pub values: String,
 }
@@ -108,7 +109,6 @@ mod tests {
         PreviewKey {
             theme: "minimal".to_owned(),
             tree_hash: format!("tree-{n}"),
-            asset_base: "/_fp/theme-preview/t/_assets".to_owned(),
             values: "{}".to_owned(),
         }
     }
@@ -116,7 +116,7 @@ mod tests {
     fn example() -> PreviewTheme {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal");
         let files = ThemeFiles::read_dir(&dir).unwrap();
-        PreviewTheme::load("minimal", files, &serde_json::Map::new(), "/x").unwrap()
+        PreviewTheme::load("minimal", files, &serde_json::Map::new()).unwrap()
     }
 
     #[tokio::test]

@@ -3,8 +3,11 @@
 //!
 //! A [`PreviewTheme`] is a draft's (or a past revision's) tree, loaded through the same
 //! validating loader as a folder or a live revision, with the site's own option values, and
-//! with its `asset_url`s under a prefix the caller chooses: the preview serves those assets
-//! itself, behind the preview token, because a draft's assets are never public (section 2.4).
+//! with its `asset_url`s under a prefix the caller chooses per response: the preview serves
+//! those assets itself, behind the preview token, because a draft's assets are never public
+//! (section 2.4). The tree is loaded once with its asset URLs under a placeholder, and each
+//! rendered page has the placeholder replaced by the caller's prefix, so one loaded tree serves
+//! every token that shows it.
 //! [`PreviewTheme::render`] renders one public URL with it through the uncached read path
 //! ([`content::resolve_path`]), so a preview reads the store and writes nothing: no cache
 //! entry, no row, nothing a visitor could ever be served.
@@ -14,7 +17,9 @@
 //! stylesheet warnings. A tree that does not load renders nothing; its load error is the
 //! problem.
 
-use std::sync::Arc;
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::sync::{Arc, OnceLock};
 
 use ferropress_core::store::RhypeStore;
 use ferropress_render::CustomBlockRenderer;
@@ -31,6 +36,21 @@ use super::register_engine;
 use crate::content::{
     self, Chrome, ResolveError, Resolved, not_found_fallback, render_theme_not_found,
 };
+
+/// The stand-in for the asset URL prefix in a loaded tree's asset URLs, replaced with each
+/// response's own prefix as the page is rendered: `fp-preview-assets-` and 128 random bits,
+/// drawn once per process. It is only letters, digits and `-`, so HTML escaping, URL encoding
+/// and JSON escaping all leave it as it is, wherever a template puts an asset URL; and being
+/// random, site content does not contain it by chance.
+fn asset_base_placeholder() -> &'static str {
+    static PLACEHOLDER: OnceLock<String> = OnceLock::new();
+    PLACEHOLDER.get_or_init(|| {
+        // Each `RandomState` is seeded from the OS's randomness (the standard library's
+        // HashDoS protection); two of them give 128 bits.
+        let half = || RandomState::new().hash_one(0_u8);
+        format!("fp-preview-assets-{:016x}{:016x}", half(), half())
+    })
+}
 
 /// A theme tree ready to render previews: its engine and its assets.
 pub struct PreviewTheme {
@@ -67,9 +87,9 @@ impl PreviewPage {
 
 impl PreviewTheme {
     /// Load `files`, theme `theme_id`'s tree, with the site's stored theme options
-    /// `theme_values` (every `theme.*` setting, as the live theme resolves them) and every
-    /// asset URL under `asset_base` (`{asset_base}/{version}/{path}`). `Err` is the load
-    /// error as a validation issue, at its file and line.
+    /// `theme_values` (every `theme.*` setting, as the live theme resolves them). Its asset
+    /// URLs take their prefix from each [`render`](Self::render). `Err` is the load error as a
+    /// validation issue, at its file and line.
     ///
     /// The load compiles and smoke-renders the templates on the render pool, so it blocks:
     /// call it from a blocking thread.
@@ -77,14 +97,18 @@ impl PreviewTheme {
         theme_id: &str,
         files: ThemeFiles,
         theme_values: &Map<String, JsonValue>,
-        asset_base: &str,
     ) -> Result<Self, Issue> {
         let warnings = css_url_warnings(&files);
         let loaded = load_theme_detailed(files).map_err(|e| load_issue(&e))?;
         let values = loaded.sources.settings.resolve(theme_id, theme_values);
         let mut engine = register_engine(theme_id, &loaded.sources, &values)
             .map_err(|e| Issue::error("compile", format!("building the preview engine: {e}")))?;
-        engine.set_asset_urls(loaded.sources.assets.url_map_under(asset_base));
+        engine.set_asset_urls(
+            loaded
+                .sources
+                .assets
+                .url_map_under(asset_base_placeholder()),
+        );
         Ok(Self {
             engine: Arc::new(engine),
             assets: loaded.sources.assets.clone(),
@@ -102,13 +126,15 @@ impl PreviewTheme {
         self.assets.version()
     }
 
-    /// Render the public URL `path` with this tree, uncached (module docs).
+    /// Render the public URL `path` with this tree, uncached, with every asset URL under
+    /// `asset_base` (`{asset_base}/{version}/{path}`; module docs).
     pub async fn render(
         &self,
         store: &Arc<dyn RhypeStore>,
         custom: &dyn CustomBlockRenderer,
         chrome: &Chrome<'_>,
         path: &str,
+        asset_base: &str,
     ) -> PreviewPage {
         let page = SampledPage {
             label: "the previewed page".to_owned(),
@@ -142,6 +168,7 @@ impl PreviewTheme {
                     ],
                 ),
             };
+        let html = html.map(|html| html.replace(asset_base_placeholder(), asset_base));
         if let Some(html) = &html
             && html.len() > OUTPUT_WARN_BYTES
         {
@@ -169,7 +196,7 @@ mod tests {
     #[test]
     fn a_tree_loads_with_its_assets_and_reports_a_broken_template_at_its_file() {
         let files = ThemeFiles::read_dir(&example()).unwrap();
-        let theme = PreviewTheme::load("minimal", files, &Map::new(), "/p/tok/_assets").unwrap();
+        let theme = PreviewTheme::load("minimal", files, &Map::new()).unwrap();
         let css = theme
             .asset("css/site.css")
             .expect("the example ships its stylesheet");
@@ -185,7 +212,7 @@ mod tests {
         }
         std::fs::write(dir.path().join("base.html"), "{% if %}").unwrap();
         let files = ThemeFiles::read_dir(dir.path()).unwrap();
-        let problem = PreviewTheme::load("minimal", files, &Map::new(), "/p/tok/_assets")
+        let problem = PreviewTheme::load("minimal", files, &Map::new())
             .err()
             .expect("a template that does not compile does not load");
         assert_eq!(problem.path.as_deref(), Some("base.html"), "{problem:?}");
