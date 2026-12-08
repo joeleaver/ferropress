@@ -98,6 +98,7 @@ scenarios!(
     resolutions::writing_a_chosen_file_ends_the_choice,
     import::an_archive_becomes_a_store_owned_theme_with_an_import_r1,
     import::an_import_must_take_a_free_id,
+    import::an_import_refuses_an_id_still_holding_theme_options,
     import::an_import_goes_through_the_whole_gate,
     import::a_hostile_archive_stores_nothing,
     import::a_whole_theme_zip_imports_back_to_the_same_tree,

@@ -11,13 +11,21 @@
 //!   included: a deleted theme's id stays reserved so its forks' lineage stays readable and
 //!   the delete can be undone (section 11.6).
 //!
-//! The check reads what the caller already holds, so it costs no store round trip of its
+//! An id is also refused while theme options are stored under it (`theme.<id>.*`
+//! settings), left by a theme folder that was removed before it was ever stored: the new
+//! theme's options start empty, and must not inherit a stranger's
+//! ([`StoredThemes::check_no_leftover_options`]).
+//!
+//! The id check reads what the caller already holds, so it costs no store round trip of its
 //! own. Two writers racing for one free id are settled by `create_lineage`, whose
 //! `ThemeState` is unique on `theme_id`: the loser gets `conflict` and nothing is written.
 
-use ferropress_core::entity::setting::is_valid_plugin_id;
+use ferropress_core::SETTING_TYPE;
+use ferropress_core::entity::setting::{is_valid_plugin_id, theme_setting_prefix};
+use ferropress_core::value::{TypeName, Value};
 use ferropress_render_form::DEFAULT_THEME;
 
+use super::StoredThemes;
 use super::error::{Result, StoredThemeError};
 use super::records::ThemeState;
 use super::status::LocalThemes;
@@ -65,6 +73,30 @@ pub fn check_new_theme_id(
         });
     }
     Ok(())
+}
+
+impl StoredThemes {
+    /// Refuse `id` for a new store-owned theme while theme options are stored under it
+    /// (module docs), on request field `field`. One scan of the small `Setting` table, made
+    /// only when a fork or an import creates a theme.
+    pub(super) async fn check_no_leftover_options(&self, id: &str, field: &str) -> Result<()> {
+        let prefix = theme_setting_prefix(id);
+        let settings = self.store.scan(&TypeName::from(SETTING_TYPE)).await?;
+        let leftover = settings.iter().any(
+            |row| matches!(row.get("key"), Some(Value::String(key)) if key.starts_with(&prefix)),
+        );
+        if leftover {
+            return Err(StoredThemeError::InvalidInput {
+                message: format!(
+                    "theme options saved under the id {id:?} remain from a theme that is gone; \
+                     choose another id"
+                ),
+                field: Some(field.to_owned()),
+                problems: Vec::new(),
+            });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
