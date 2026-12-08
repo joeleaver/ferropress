@@ -313,7 +313,8 @@ pub(super) fn upload_label(in_flight: usize) -> String {
     }
 }
 
-/// The whole Media view: masthead, toolbar, grid and inspector.
+/// The whole Media view: the page bar (with Upload, the one primary action), the
+/// search row, the grid and the inspector.
 #[component]
 pub(super) fn media_view(screen: MediaScreen) -> NodeHandle {
     let MediaScreen {
@@ -340,25 +341,22 @@ pub(super) fn media_view(screen: MediaScreen) -> NodeHandle {
                 div { class: "masthead__bar",
                     span { class: "masthead__here", "Media" }
                     span { class: "masthead__spacer" }
-                }
-            }
-            div { class: "wrap",
-                div { class: "galley__head",
-                    h2 { class: "galley__title", "Media" }
-                    span { class: "galley__count",
-                        {move || match browser.load.get() {
-                            Load::Ready => count_label(browser.total.get()),
-                            _ => String::new(),
-                        }}
-                    }
-                }
-                div { class: "library__tools",
-                    {media_search(__scope, browser, auth)}
                     button {
                         class: "btn btn--primary library__upload",
                         disabled: {move || uploading.get() > 0},
                         onclick: pick,
                         {move || upload_label(uploading.get())}
+                    }
+                }
+            }
+            div { class: "wrap",
+                div { class: "library__tools",
+                    {media_search(__scope, browser, auth)}
+                    span { class: "library__count", role: "status",
+                        {move || match browser.load.get() {
+                            Load::Ready => count_label(browser.total.get()),
+                            _ => String::new(),
+                        }}
                     }
                 }
                 if !notice.get().is_empty() {
@@ -377,6 +375,13 @@ pub(super) fn media_view(screen: MediaScreen) -> NodeHandle {
                     class: {move || if browser.selected.get().is_some() { "library" } else { "library library--closed" }},
                     {proof_grid(__scope, browser, auth, on_select.clone(), "")}
                     if browser.selected.get().is_some() {
+                        // On a phone the details open as a sheet over the grid; the
+                        // scrim behind it closes them (hidden on wider windows).
+                        div {
+                            class: "library__scrim",
+                            aria-hidden: "true",
+                            onclick: move || screen.close_detail(),
+                        }
                         aside { class: "inspector", aria-label: "Image details",
                             if let Some(d) = detail.get() {
                                 {inspector(__scope, screen, d)}
