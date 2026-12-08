@@ -358,6 +358,6 @@ fn the_import_limit_is_the_one_the_admin_checks_before_uploading() {
     // number (`ferropress-admin`'s `api::themes::MAX_IMPORT_ARCHIVE_BYTES`): change both.
     assert_eq!(
         crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES,
-        (64 + 6 + 2) << 20
+        102_326_278
     );
 }

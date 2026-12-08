@@ -7,7 +7,8 @@
 //! - a path that could land outside the theme folder: `..` components, absolute paths, drive
 //!   letters, backslashes, NUL bytes (zip-slip);
 //! - symlinks and encrypted entries;
-//! - more entries than any admissible theme needs, and duplicate names;
+//! - more entries than any admissible theme needs, a longer entry name than packing one
+//!   makes, and duplicate names (so the archive's largest size is known: [`limits`]);
 //! - two files whose paths differ only in case, or a file standing where another file's
 //!   folder goes, which would collide on a case-insensitive disk or in an export;
 //! - a decompression bomb: each entry is read through a cap of its own limit (section 4.5),
@@ -21,11 +22,15 @@
 //! folder loader ignores it, and listed. Whether the tree is a valid theme is not judged
 //! here: the validation gate does that, as for every other way a theme is stored.
 
+mod limits;
 mod pack;
 mod unpack;
 
 #[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
 mod tests;
 
+pub use self::limits::{MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_NAME_BYTES};
 pub use self::pack::{PackError, pack};
-pub use self::unpack::{ArchiveRefusal, MAX_ARCHIVE_ENTRIES, Unpacked, unpack_theme};
+pub use self::unpack::{ArchiveRefusal, Unpacked, unpack_theme};

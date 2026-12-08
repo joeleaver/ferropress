@@ -10,13 +10,7 @@ use crate::themes::assets::{ASSETS_DIR, MAX_ASSET_BYTES, MAX_ASSET_FILES, MAX_TH
 use crate::themes::files::{MANIFEST, TREE_FILES, ThemeFiles};
 use crate::themes::gate::{Issue, MAX_TEXT_FILE_BYTES};
 
-/// The most entries (files and folders) an archive may list. A theme holds at most
-/// [`MAX_ASSET_FILES`] assets and six other files; this leaves room for a folder entry per
-/// file and a few files beside the tree, and bounds the work an archive can ask for.
-pub const MAX_ARCHIVE_ENTRIES: usize = 2 * MAX_ASSET_FILES + 64;
-
-/// The folder macOS's Finder adds to an archive for resource forks: never part of a theme.
-const MACOS_FORKS: &str = "__MACOSX";
+use super::limits::{MACOS_FORKS, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_NAME_BYTES};
 
 /// A theme tree read from an archive.
 #[derive(Debug, Clone)]
@@ -152,6 +146,17 @@ fn list_files(zip: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<Entry>, Archive
             )
         })?;
         let name = name.into_owned();
+        if name.len() > MAX_ARCHIVE_NAME_BYTES {
+            return Err(ArchiveRefusal::one(
+                "zip-path",
+                None,
+                format!(
+                    "entry {index} of the archive has a path {} bytes long; packing a theme \
+                     makes none longer than {MAX_ARCHIVE_NAME_BYTES}",
+                    name.len()
+                ),
+            ));
+        }
         unsafe_path(&name).map_or(Ok(()), |why| {
             Err(ArchiveRefusal::one(
                 "zip-path",
@@ -247,16 +252,36 @@ fn tree_folder(entries: &[Entry]) -> Result<Option<String>, ArchiveRefusal> {
         }
         _ => None,
     };
-    nested.map(Some).ok_or_else(|| {
-        ArchiveRefusal::one(
-            "zip-layout",
-            None,
-            format!(
-                "the archive has no {MANIFEST} at its top or inside one folder at its top; \
-                 zip the theme folder itself (the one that holds {MANIFEST})"
-            ),
-        )
-    })
+    nested.map(Some).ok_or_else(|| layout_refusal(entries))
+}
+
+/// Why an archive with no theme at its top, or one folder down, is refused, naming where
+/// its `theme.toml` is when it has one: the most useful thing to say about how it was zipped.
+fn layout_refusal(entries: &[Entry]) -> ArchiveRefusal {
+    let manifest = entries
+        .iter()
+        .map(|e| e.name.as_str())
+        .find(|n| n.rsplit('/').next() == Some(MANIFEST));
+    let hidden = manifest
+        .and_then(|n| n.split_once('/'))
+        .filter(|(top, rest)| top.starts_with('.') && *rest == MANIFEST);
+    let message = match (manifest, hidden) {
+        (_, Some((top, _))) => format!(
+            "the theme is inside the hidden folder {top:?}, and a hidden file or folder at \
+             the archive's top is ignored (as a file manager adds them beside what was \
+             packed); rename the folder so its name does not start with '.' and zip it again"
+        ),
+        (Some(found), None) => format!(
+            "the archive's {MANIFEST} is at {found:?}, but it must be at the archive's top or \
+             inside one folder at its top, with every other file beside it; zip the theme \
+             folder itself (the one that holds {MANIFEST})"
+        ),
+        (None, None) => format!(
+            "the archive has no {MANIFEST} at its top or inside one folder at its top; zip \
+             the theme folder itself (the one that holds {MANIFEST})"
+        ),
+    };
+    ArchiveRefusal::one("zip-layout", None, message)
 }
 
 /// `rel`, a path inside the theme folder, when it is part of a theme tree (`theme.toml`, a

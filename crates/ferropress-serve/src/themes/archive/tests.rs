@@ -10,7 +10,7 @@ use crate::themes::assets::{MAX_ASSET_BYTES, MAX_ASSET_FILES};
 
 /// A raw zip entry, written byte by byte so a test can say what no well-behaved writer would
 /// (a `..` path, a duplicate name, a symlink, a header that lies about the size).
-struct Raw {
+pub(super) struct Raw {
     name: Vec<u8>,
     data: Vec<u8>,
     /// Compression method: 0 stored, 8 deflated (`data` is then the deflated bytes).
@@ -24,7 +24,7 @@ struct Raw {
 }
 
 impl Raw {
-    fn file(name: &str, data: &[u8]) -> Self {
+    pub(super) fn file(name: &str, data: &[u8]) -> Self {
         let mut crc = flate2::Crc::new();
         crc.update(data);
         Self {
@@ -52,7 +52,7 @@ impl Raw {
 }
 
 /// A zip of `entries`, as given.
-fn raw_zip(entries: &[Raw]) -> Vec<u8> {
+pub(super) fn raw_zip(entries: &[Raw]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
     for e in entries {
@@ -98,9 +98,9 @@ fn raw_zip(entries: &[Raw]) -> Vec<u8> {
     out
 }
 
-const MANIFEST_TOML: &[u8] = b"id = \"imported\"\nname = \"Imported\"\n";
+pub(super) const MANIFEST_TOML: &[u8] = b"id = \"imported\"\nname = \"Imported\"\n";
 
-fn minimal(prefix: &str) -> Vec<Raw> {
+pub(super) fn minimal(prefix: &str) -> Vec<Raw> {
     vec![
         Raw::file(&format!("{prefix}theme.toml"), MANIFEST_TOML),
         Raw::file(
@@ -111,11 +111,11 @@ fn minimal(prefix: &str) -> Vec<Raw> {
     ]
 }
 
-fn refusal(archive: &[u8]) -> ArchiveRefusal {
+pub(super) fn refusal(archive: &[u8]) -> ArchiveRefusal {
     unpack_theme(archive).expect_err("the archive is refused")
 }
 
-fn checks(r: &ArchiveRefusal) -> Vec<&str> {
+pub(super) fn checks(r: &ArchiveRefusal) -> Vec<&str> {
     r.problems.iter().map(|p| p.check.as_str()).collect()
 }
 
@@ -153,6 +153,25 @@ fn a_theme_two_folders_deep_or_beside_another_folder_is_refused() {
     let mut entries = minimal("one/");
     entries.push(Raw::file("two/x.txt", b"x"));
     assert_eq!(checks(&refusal(&raw_zip(&entries))), ["zip-layout"]);
+}
+
+#[test]
+fn a_theme_in_a_hidden_folder_or_too_deep_is_refused_saying_where_its_manifest_is() {
+    let r = refusal(&raw_zip(&minimal(".my-theme/")));
+    assert_eq!(checks(&r), ["zip-layout"]);
+    assert!(
+        r.message.contains("hidden folder \".my-theme\"") && r.message.contains("rename"),
+        "{}",
+        r.message
+    );
+    let r = refusal(&raw_zip(&minimal("outer/inner/")));
+    assert!(
+        r.message.contains("\"outer/inner/theme.toml\""),
+        "{}",
+        r.message
+    );
+    let r = refusal(&raw_zip(&[Raw::file("README.md", b"x")]));
+    assert!(r.message.contains("has no theme.toml"), "{}", r.message);
 }
 
 #[test]

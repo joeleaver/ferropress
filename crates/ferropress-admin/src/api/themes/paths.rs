@@ -249,9 +249,11 @@ pub fn export_zip_path(theme: &str, from: At, scope: ZipScope) -> String {
 }
 
 /// The largest archive the import route takes: the server's `MAX_IMPORT_ARCHIVE_BYTES`
-/// (64 MiB of assets, six text files of at most 1 MiB, and 2 MiB for the archive's own
-/// headers), so the admin refuses a larger file before uploading it.
-pub const MAX_IMPORT_ARCHIVE_BYTES: u64 = (64 + 6 + 2) << 20;
+/// (the largest archive an admissible theme can make: 64 MiB of assets, six text files of
+/// at most 1 MiB, and the zip records of the most entries an archive may list, each with the
+/// longest name), so the admin refuses a larger file before uploading it. The server's
+/// tests pin the two together.
+pub const MAX_IMPORT_ARCHIVE_BYTES: u64 = 102_326_278;
 
 /// `POST /admin/api/themes/import?message=`: the body is the zip archive.
 pub fn import_path(message: &str) -> String {
