@@ -45,7 +45,7 @@ pub(super) fn login_plate(
                 api::Auth::User(session) => {
                     auth.me_user.set(Some(session.user));
                     auth.site_timezone.set(session.timezone);
-                    home.open();
+                    home.sign_in();
                     load_vocab(terms, auth);
                     // Signed in at an address in the theme editor: open it.
                     themes.land();

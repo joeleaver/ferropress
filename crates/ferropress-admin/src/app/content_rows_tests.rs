@@ -139,6 +139,20 @@ fn pages_keep_tree_order_and_depth() {
 }
 
 #[test]
+fn a_filtered_page_list_is_flat() {
+    let pages: Vec<PageSummary> = serde_json::from_value(serde_json::json!([
+        {"id": 1, "title": "About", "slug": "about", "path": "about", "status": "published", "depth": 0},
+        {"id": 2, "title": "Team", "slug": "team", "path": "about/team", "status": "draft", "depth": 1},
+    ]))
+    .expect("the pages endpoint's shape");
+    let drafts = page_rows(&pages, StatusTab::Drafts, "", NOW);
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].depth, 0, "the parent isn't shown, so no indent");
+    let searched = page_rows(&pages, StatusTab::All, "team", NOW);
+    assert_eq!(searched[0].depth, 0);
+}
+
+#[test]
 fn every_status_has_a_pill() {
     for (status, class) in [
         ("published", "pill--published"),

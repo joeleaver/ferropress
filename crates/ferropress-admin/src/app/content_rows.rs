@@ -231,8 +231,11 @@ pub(super) fn post_rows(posts: &[PostSummary], tab: StatusTab, query: &str, now:
 }
 
 /// The page rows the tab and search let through, in tree order (the server
-/// sorts each child under its parent).
+/// sorts each child under its parent). Rows are indented by depth only when
+/// nothing is filtered out: a filter can drop a parent, and a lone indented
+/// child would read as nested under the row above it.
 pub(super) fn page_rows(pages: &[PageSummary], tab: StatusTab, query: &str, now: i64) -> Vec<Row> {
+    let nested = tab == StatusTab::All && query.trim().is_empty();
     pages
         .iter()
         .filter(|p| tab.holds(&p.status))
@@ -245,7 +248,7 @@ pub(super) fn page_rows(pages: &[PageSummary], tab: StatusTab, query: &str, now:
             publish_date: p.publish_date.as_deref(),
             updated_at: p.updated_at,
             thumb: p.featured_media.as_ref().map(|m| m.url.as_str()),
-            depth: p.depth,
+            depth: if nested { p.depth } else { 0 },
         })
         .filter(|f| matches_query(query, f.title, &f.address))
         .map(|f| row(f, now))

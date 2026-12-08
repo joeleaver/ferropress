@@ -107,6 +107,22 @@ impl HomeScreen {
         }
     }
 
+    /// Land on Home after boot or a sign-in: forget everything a previous
+    /// session in this tab left (its posts, comments and an unsaved quick draft
+    /// are another user's), then open.
+    pub(super) fn sign_in(self) {
+        self.posts.set(Vec::new());
+        self.pages_published.set(None);
+        self.pending.set(Vec::new());
+        self.approving.set(None);
+        let q = self.quick;
+        q.title.set(String::new());
+        q.body.set(String::new());
+        q.problem.set(String::new());
+        q.saved.set(None);
+        self.open();
+    }
+
     /// Show Home and fetch what it shows.
     pub(super) fn open(self) {
         self.editor.notice.set(String::new());
@@ -196,6 +212,7 @@ impl HomeScreen {
             self.approving.set(None);
             match result {
                 Ok(_) => {
+                    self.editor.notice.set(String::new());
                     self.reload_pending(self.generation.get());
                     self.comments.refresh_counts();
                 }

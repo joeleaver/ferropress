@@ -375,7 +375,7 @@ pub fn app() -> NodeHandle {
                 me_user.set(Some(session.user));
                 auth.site_timezone.set(session.timezone);
                 // Boot and sign-in land on Home.
-                home.open();
+                home.sign_in();
                 // The nav names one entry per taxonomy, so fetch the vocabulary
                 // now rather than on the first post opened.
                 load_vocab(terms, auth);

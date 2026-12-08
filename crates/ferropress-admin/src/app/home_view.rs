@@ -135,13 +135,15 @@ pub(super) fn home_view(home: HomeScreen) -> NodeHandle {
                             if ready() && draft_items.get().is_empty() {
                                 p { class: "panel__empty", "No drafts. Start one here or with New post." }
                             }
-                            ul { class: "list",
-                                for item in draft_items.get() {
-                                    {home_item(__scope, home, item.clone())}
+                            if ready() {
+                                ul { class: "list",
+                                    for item in draft_items.get() {
+                                        {home_item(__scope, home, item.clone())}
+                                    }
                                 }
                             }
                         }
-                        if !upcoming_items.get().is_empty() {
+                        if ready() && !upcoming_items.get().is_empty() {
                             section { class: "panel", aria-labelledby: "home-upcoming",
                                 div { class: "panel__head",
                                     h2 { id: "home-upcoming", "Coming up" }
@@ -157,7 +159,7 @@ pub(super) fn home_view(home: HomeScreen) -> NodeHandle {
                                 }
                             }
                         }
-                        if home.moderates() && pending_n() > 0 {
+                        if home.moderates() && !home.pending.get().is_empty() {
                             section { class: "panel", aria-labelledby: "home-pending",
                                 div { class: "panel__head",
                                     h2 { id: "home-pending",
