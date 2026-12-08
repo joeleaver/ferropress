@@ -6,7 +6,11 @@ use super::live_site::{boot_live_over, listed_posts, older_page_link};
 use super::*;
 
 /// Seed a taxonomy keyed `key` (its archive URL base). Returns its id.
-async fn seed_taxonomy(store: &Arc<dyn RhypeStore>, key: &str, hierarchical: bool) -> ObjectId {
+pub(super) async fn seed_taxonomy(
+    store: &Arc<dyn RhypeStore>,
+    key: &str,
+    hierarchical: bool,
+) -> ObjectId {
     let mut t: HashMap<String, Value> = HashMap::new();
     t.insert("key".to_owned(), Value::String(key.to_owned()));
     t.insert("label".to_owned(), Value::String(key.to_owned()));
@@ -20,7 +24,7 @@ async fn seed_taxonomy(store: &Arc<dyn RhypeStore>, key: &str, hierarchical: boo
 }
 
 /// Seed a term `slug` named `name` in `taxonomy`. Returns its id.
-async fn seed_term_in(
+pub(super) async fn seed_term_in(
     store: &Arc<dyn RhypeStore>,
     taxonomy: ObjectId,
     slug: &str,
