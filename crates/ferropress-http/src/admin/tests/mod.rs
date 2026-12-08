@@ -143,6 +143,8 @@ mod themes_api_conflict_sides;
 mod themes_api_conflicts;
 /// Theme editing's export download: the patch, its headers, and its refusals.
 mod themes_api_export;
+/// Forks of the built-in and of a file theme, their lineage, and diffs across themes.
+mod themes_api_fork;
 /// A reverted deploy ("older" files) and the default target of a rebase with none given.
 pub(crate) mod themes_api_redeploy;
 /// The theme preview: its page, tokens, frame sandbox and refusals.

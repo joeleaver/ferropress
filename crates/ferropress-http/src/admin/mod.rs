@@ -533,6 +533,11 @@ pub fn api_routes() -> Router<AppState> {
             post(themes::routes::rebase),
         )
         .route("/admin/api/themes/{id}/export", get(themes::routes::export))
+        .route("/admin/api/themes/{id}/fork", post(themes::routes::fork))
+        .route(
+            "/admin/api/themes/{id}/lineage",
+            get(themes::routes::lineage),
+        )
         // The theme preview page: an HTML admin page (under `/admin` so the session cookie
         // is sent) that mints a preview token and frames the sandboxed preview.
         .route("/admin/theme-preview/{id}", get(themes::preview_page::page))

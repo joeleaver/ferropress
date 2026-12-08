@@ -12,8 +12,9 @@
 //! `base`, or a revision number. `base` is the file base of the other side of a diff (the
 //! base a revision was published on, or the base a draft would publish onto); on its own (a
 //! file list, a file, a validation) it is the base the theme's working state sits on: the
-//! draft's when there is one, else the live revision's. `<theme>@<number>`, another theme's
-//! revision, needs forks (P3) and is refused for now.
+//! draft's when there is one, else the live revision's. A diff also takes another theme's
+//! revision, `<theme>@<number>` (or `<theme>@live`), to compare a fork with the theme it came
+//! from ([`StateRef::parse_across`]); every other read names a state of its own theme.
 
 use std::collections::HashMap;
 
@@ -35,6 +36,7 @@ mod draft;
 mod export;
 mod files;
 mod history;
+mod lineage;
 mod list;
 pub mod preview;
 mod publish;
@@ -44,6 +46,7 @@ pub use self::draft::{discard_draft, rebase, reset_files, resolve_conflicts, wri
 pub use self::export::export;
 pub use self::files::{list_files, read_file};
 pub use self::history::{diff, get_revision, list_revisions};
+pub use self::lineage::{fork, lineage};
 pub use self::list::list_themes;
 pub use self::preview::preview_theme;
 pub use self::publish::{publish, revert, validate};
@@ -122,8 +125,8 @@ impl StateRef {
             "live" => Ok(Self::Live),
             "draft" => Ok(Self::Draft),
             _ if raw.contains('@') => Err(invalid(format!(
-                "{raw:?} names another theme's revision: comparing across themes comes with \
-                 forks; name a revision of this theme"
+                "{raw:?} names another theme's revision, which only a diff compares with; \
+                 name a state of this theme"
             ))),
             _ => match raw.strip_prefix('r').unwrap_or(raw).parse::<u64>() {
                 Ok(n) if n > 0 => Ok(Self::Revision(n)),
@@ -131,6 +134,33 @@ impl StateRef {
                     "{raw:?} is not a state: use base, live, draft or a revision number"
                 ))),
             },
+        }
+    }
+
+    /// Parse `raw`, a side of a diff: a state of this theme as [`parse`](Self::parse) takes
+    /// it, or another theme's revision, `<theme>@<number>` (`r<number>` too) or
+    /// `<theme>@live`, answered with that theme's id. `base` and `draft` name only this
+    /// theme's.
+    pub fn parse_across(
+        raw: &str,
+        field: &'static str,
+    ) -> Result<(Option<String>, Self), AdminError> {
+        let raw = raw.trim();
+        let Some((theme, state)) = raw.split_once('@') else {
+            return Ok((None, Self::parse(raw, field)?));
+        };
+        let invalid = |message: String| AdminError::BadRequest(message).on_field(field);
+        let theme = theme.trim();
+        if !ferropress_core::entity::is_valid_plugin_id(theme) {
+            return Err(invalid(format!(
+                "{raw:?} does not name a theme before the '@': use <theme>@<number>"
+            )));
+        }
+        match Self::parse(state, field) {
+            Ok(state @ (Self::Revision(_) | Self::Live)) => Ok((Some(theme.to_owned()), state)),
+            _ => Err(invalid(format!(
+                "{raw:?} is not another theme's revision: use <theme>@<number> or <theme>@live"
+            ))),
         }
     }
 
@@ -258,6 +288,38 @@ mod tests {
         for bad in ["0", "", "head", "-1", "other@3"] {
             let (field, _, error) = StateRef::parse(bad, "from").unwrap_err().into_parts();
             assert_eq!(field.as_deref(), Some("from"), "{bad}");
+            assert!(matches!(error, AdminError::BadRequest(_)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_diff_side_may_name_another_themes_revision() {
+        let across = |raw| StateRef::parse_across(raw, "to").unwrap();
+        assert_eq!(across("live"), (None, StateRef::Live));
+        assert_eq!(across("base"), (None, StateRef::Base));
+        assert_eq!(
+            across("letterpress-2@12"),
+            (Some("letterpress-2".to_owned()), StateRef::Revision(12))
+        );
+        assert_eq!(
+            across(" bold@r3 "),
+            (Some("bold".to_owned()), StateRef::Revision(3))
+        );
+        assert_eq!(
+            across("bold@live"),
+            (Some("bold".to_owned()), StateRef::Live)
+        );
+        for bad in [
+            "@3",
+            "bold@",
+            "bold@base",
+            "bold@draft",
+            "bold@0",
+            "a.b@3",
+            "bold@3@4",
+        ] {
+            let (field, _, error) = StateRef::parse_across(bad, "to").unwrap_err().into_parts();
+            assert_eq!(field.as_deref(), Some("to"), "{bad}");
             assert!(matches!(error, AdminError::BadRequest(_)), "{bad}");
         }
     }

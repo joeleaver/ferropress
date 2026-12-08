@@ -29,6 +29,8 @@ mod terms;
 mod themes;
 /// Images and fonts over MCP: base64 both ways, refusals, export.
 mod themes_assets;
+/// Forks, lineage and cross-theme diffs over MCP.
+mod themes_lineage;
 mod themes_redeploy;
 mod themes_refusals;
 mod transport;

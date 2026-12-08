@@ -4,11 +4,12 @@
 //! admin's theme routes run, as the token's user. Every one needs `ManageThemes`
 //! (Administrators), reads included, checked by the service from the user's current role.
 //!
-//! The tools split into reading and drafting (here) and gating, history and export
-//! ([`history`]).
+//! The tools split into reading and drafting (here), gating, history and export
+//! ([`history`]), and forks and lineage ([`lineage`]).
 
 mod args;
 mod history;
+mod lineage;
 
 use axum::http::request::Parts;
 use rmcp::handler::server::wrapper::Parameters;

@@ -205,7 +205,8 @@ impl FerropressMcp {
                 + Self::preview_router()
                 + Self::widgets_router()
                 + Self::themes_router()
-                + Self::theme_history_router(),
+                + Self::theme_history_router()
+                + Self::theme_lineage_router(),
         }
     }
 }

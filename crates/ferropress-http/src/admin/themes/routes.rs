@@ -13,9 +13,10 @@ use serde::Deserialize;
 
 use super::service;
 use super::wire::{
-    ConflictFilesDto, DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList,
-    PublishDraft, PublishedRev, RebaseDraft, RebaseDto, ResetFiles, ResolveConflicts, ResolvedDto,
-    RevertDto, RevertTo, RevisionDetail, RevisionPage, ThemeSummary, Validation, WriteFiles,
+    ConflictFilesDto, DiffDto, DraftVersion, DraftWritten, Empty, FileContent, FileList, ForkTheme,
+    ForkedDto, LineageDto, PublishDraft, PublishedRev, RebaseDraft, RebaseDto, ResetFiles,
+    ResolveConflicts, ResolvedDto, RevertDto, RevertTo, RevisionDetail, RevisionPage, ThemeSummary,
+    Validation, WriteFiles,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AdminJson, AuthedUser};
@@ -216,7 +217,8 @@ pub async fn diff(
     let required = |value: Option<String>, field: &'static str| {
         value.ok_or_else(|| {
             AdminError::BadRequest(format!(
-                "{field} is required: base, live, draft or a revision number"
+                "{field} is required: base, live, draft, a revision number, or another \
+                 theme's revision as <theme>@<number>"
             ))
             .on_field(field)
         })
@@ -261,6 +263,27 @@ pub async fn rebase(
             .map_err(|e| AdminError::BadRequest(format!("invalid request body: {e}")))?
     };
     Ok(Json(service::rebase(&state, &who, &id, &request).await?))
+}
+
+/// `POST /admin/api/themes/{id}/fork`: copy a revision of the theme (or the built-in) into a
+/// new store-owned theme.
+pub async fn fork(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+    AdminJson(body): AdminJson<ForkTheme>,
+) -> Result<Json<ForkedDto>, AdminError> {
+    Ok(Json(service::fork(&state, &who, &id, &body).await?))
+}
+
+/// `GET /admin/api/themes/{id}/lineage`: the themes it came from and the themes forked from
+/// it.
+pub async fn lineage(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<LineageDto>, AdminError> {
+    Ok(Json(service::lineage(&state, &who, &id).await?))
 }
 
 /// `?format=&from=` of an export.

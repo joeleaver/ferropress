@@ -40,6 +40,11 @@ fn every_tool() -> Vec<(&'static str, Value)> {
         ("get_theme_conflicts", json!({"theme": t})),
         ("export_theme_changes", json!({"theme": t})),
         ("preview_theme", json!({"theme": t, "path": "/"})),
+        (
+            "fork_theme",
+            json!({"theme": t, "new_id": "minimal-copy", "name": "Minimal copy"}),
+        ),
+        ("get_theme_lineage", json!({"theme": t})),
     ]
 }
 
@@ -87,6 +92,14 @@ async fn an_editors_token_is_refused_every_theme_tool_and_nothing_changes() {
     let entry = minimal(&themes);
     assert!(entry["draft"].is_null(), "{entry}");
     assert_eq!(entry["head"], 1, "{entry}");
+    assert!(
+        themes["themes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != "minimal-copy"),
+        "the refused fork made a theme: {themes}"
+    );
 }
 
 #[tokio::test]
