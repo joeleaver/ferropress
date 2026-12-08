@@ -1,10 +1,12 @@
 //! The list screens' styles (`design/revamp/screens.css`, Posts): the status
 //! tabs with their counts, the search, the dense content table (`.table`, with
 //! the `.t-*` cells and the row actions that show on hover or focus) and the
-//! count line under it (`.tcount`). `.tabs[role="tablist"]`, `.tools`, `.search`
-//! and `.table` are written to be shared by any list screen. The tabs match on
-//! their role because the link picker's older `.tabs` (forms.rs) is another
-//! component, and the count line isn't `.pager`, which is Media's paged nav.
+//! count line under it (`.tcount`). `.ltabs`, `.tools`, `.search`
+//! and `.table` (with `.t-num` counts and the `is-selected` row) are shared
+//! by every list screen: Posts, Pages, Terms, Menus. The tabs are
+//! `.ltabs` because `.tabs` is taken (the link picker in forms.rs, the theme
+//! editor's file tabs), and the count line isn't `.pager`, which is Media's
+//! paged nav.
 //! The older `.row` list rows are kept for the screens still built on them
 //! (terms, redirects, menus, plugins).
 
@@ -13,14 +15,14 @@ pub(super) const LISTS_CSS: &str = r#"
 .btn--inline { width: auto; }
 
 /* ── Status tabs: each with its count ─────────────────────────────── */
-.tabs[role="tablist"] { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--rule); margin-bottom: .9rem; }
-.tabs[role="tablist"] button {
+.ltabs { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--rule); margin-bottom: .9rem; }
+.ltabs button {
   padding: .5rem 0 .6rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
   background: none; color: var(--steel); font: inherit; font-size: .88rem; white-space: nowrap; cursor: pointer;
 }
-.tabs[role="tablist"] button:hover { color: var(--ink); }
-.tabs[role="tablist"] button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--minium); font-weight: 500; }
-.tabs[role="tablist"] .n { margin-left: .3rem; color: var(--steel-2); font-variant-numeric: tabular-nums; }
+.ltabs button:hover { color: var(--ink); }
+.ltabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--minium); font-weight: 500; }
+.ltabs .n { margin-left: .3rem; color: var(--steel-2); font-variant-numeric: tabular-nums; }
 
 /* ── Tools: the search field ──────────────────────────────────────── */
 .tools { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
@@ -48,6 +50,8 @@ pub(super) const LISTS_CSS: &str = r#"
 .table td { padding: .6rem .75rem; border-bottom: 1px solid var(--rule); vertical-align: middle; }
 .table tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover td { background: var(--paper-hover); }
+/* The row being edited (Terms, Menus). */
+.table tbody tr.is-selected td { background: var(--minium-wash); }
 .table .col-thumb { width: 3.25rem; padding-right: 0; }
 .table .col-actions { width: 1%; }
 .t-title {
@@ -55,8 +59,15 @@ pub(super) const LISTS_CSS: &str = r#"
   font: 600 1.02rem/1.3 var(--ff-display); color: var(--ink); overflow-wrap: anywhere;
 }
 .t-title:hover { color: var(--minium); }
+button.t-title:focus-visible { outline: 2px solid var(--minium); outline-offset: 2px; border-radius: 2px; }
 .t-slug { display: block; font: .76rem var(--ff-mono); color: var(--steel); overflow-wrap: anywhere; }
 .t-meta { color: var(--ink-2); font-size: .86rem; }
+/* Right-set counts; `.table th` sets left alignment, so the heading needs the prefix too. */
+.table .t-num {
+  width: 6rem; text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: .9rem;
+}
+.table th.t-num { font-size: .78rem; color: var(--steel); }
 .t-date { white-space: nowrap; color: var(--ink-2); font-size: .86rem; font-variant-numeric: tabular-nums; }
 .t-date small { display: block; color: var(--steel); font-size: .78rem; }
 .t-thumb { width: 3.25rem; height: 2.25rem; border-radius: 3px; object-fit: cover; display: block; background: var(--paper-sink); }
@@ -85,10 +96,11 @@ pub(super) const LISTS_CSS: &str = r#"
 
 /* ── Narrow: the table keeps title, status ────────────────────────── */
 @media (max-width: 900px) {
-  .tabs[role="tablist"] { overflow-x: auto; scrollbar-width: none; }
+  .ltabs { overflow-x: auto; scrollbar-width: none; }
   .tools { flex-wrap: wrap; }
   .search { width: auto; flex: 1; }
   .col-thumb, .col-author, .col-date, .col-actions, .t-slug { display: none; }
+  .table .t-num { width: 1%; }
 }
 @media (max-width: 640px) {
   .row { grid-template-columns: 36px 1fr auto; }

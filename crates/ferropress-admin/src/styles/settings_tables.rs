@@ -3,7 +3,7 @@
 //! that hugs its buttons, row actions always shown on touch screens, and
 //! secondary columns (`.t-wide`) that a phone drops rather than scroll sideways.
 
-pub(super) const TABLE_CSS: &str = r#"
+pub(super) const SETTINGS_TABLES_CSS: &str = r#"
 /* A cell's warning line. */
 .t-warn { display: block; color: var(--ochre); font-size: .78rem; }
 

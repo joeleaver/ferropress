@@ -39,7 +39,9 @@ pub(in crate::app) use assign::{
 pub(in crate::app) use panel::TaxonomyPanel;
 pub(in crate::app) use tag_keys::StagedOrAssigned;
 pub(in crate::app) use view_model::singularize;
-pub(in crate::app) use vocab::{fetch_hierarchical_trees, invalidate_vocab, load_vocab};
+pub(in crate::app) use vocab::{
+    fetch_hierarchical_trees, invalidate_vocab, load_vocab, refresh_vocab,
+};
 
 /// Load state for the shared taxonomy vocabulary (SF3/B4): distinguishes "still
 /// fetching" from "fetch failed" from "loaded" so a slow/failed load never reads as
@@ -170,7 +172,7 @@ pub(in crate::app) struct TermsCtx {
 
     /// C15/B7/Q5: the shared taxonomy-panel live region's current text (an
     /// `aria-live="polite"` `.sr-only` div, rendered ONCE per post editor —
-    /// see `editor__below`). Every chip mutation (checkbox toggle, chip `×`
+    /// see `panelx__terms`). Every chip mutation (checkbox toggle, chip `×`
     /// removal, a suggestion accepted, a new tag staged, the C12 two-step
     /// Backspace) sets this so assistive tech hears the outcome; a purely
     /// visual confirmation was the ONE thing every one of these actions

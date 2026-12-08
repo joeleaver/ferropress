@@ -1,27 +1,26 @@
-//! The taxonomy term screen (`View::Terms`): the active taxonomy's term list
-//! and how it is loaded. The top nav has one entry per taxonomy (`nav`).
+//! The taxonomy term screen (`View::Terms`): the form that adds or edits a term
+//! (`term_editor`) beside the active taxonomy's term table (`terms_table`), and
+//! how the list is loaded. The sidebar has one entry per taxonomy (`nav`).
 //!
 //! Every visible name comes from the taxonomy itself (`TaxonomyDto.label`, SF14e).
 //! A name can only be shown once a taxonomy is resolved, so what the screen shows
 //! is decided first, as one [`TermsScreen`], from the shared vocabulary's load
 //! state and the active key. The vocabulary can be still loading, failed, loaded
 //! with no taxonomies at all, or loaded without the active key; each of those has
-//! its own heading and message, and only a resolved taxonomy gets the term list
-//! and the "+ New" button. Interpolating an unresolved taxonomy's name is what
+//! its own heading and message, and only a resolved taxonomy gets the term
+//! table and the form. Interpolating an unresolved taxonomy's name is what
 //! once rendered a blank heading over "No  yet.".
 
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::terms_table::terms_table;
 use super::{
-    Load, TermsViewCtx, View, VocabLoad, api, fetch_hierarchical_trees, new_term_editor,
-    open_term_editor_by_id, singularize,
+    Load, TermsViewCtx, View, VocabLoad, api, fetch_hierarchical_trees, start_new_term,
+    term_form_panel,
 };
 
-/// The heading's element id; a save or delete moves focus back to it.
-pub(super) const TERMS_HEADING_ID: &str = "terms-heading";
-
-/// What the Categories cabinet is showing.
+/// What the Terms screen is showing.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum TermsScreen {
     /// The taxonomy vocabulary is still being fetched.
@@ -76,20 +75,10 @@ impl TermsScreen {
                 "No taxonomies yet. This site has no categories, tags or other \
                  taxonomies to sort posts by.",
             ),
-            TermsScreen::Unresolved => {
-                Some("The taxonomy that was showing no longer exists. Pick another one above.")
-            }
+            TermsScreen::Unresolved => Some(
+                "The taxonomy that was showing no longer exists. Pick another one from the sidebar.",
+            ),
             TermsScreen::Taxonomy(_) => None,
-        }
-    }
-
-    /// The "+ New …" button's text, only when there is a taxonomy to add to.
-    pub(super) fn new_term_label(&self) -> Option<String> {
-        match self {
-            TermsScreen::Taxonomy(tax) => {
-                Some(format!("\u{002B} New {}", singularize(&display_label(tax))))
-            }
-            _ => None,
         }
     }
 
@@ -119,57 +108,6 @@ pub(super) fn taxonomy_label(taxonomies: &[api::TaxonomyDto], key: &str) -> Stri
         .unwrap_or_default()
 }
 
-/// The empty-list text for a resolved taxonomy with no terms.
-fn empty_terms_text(tax: &api::TaxonomyDto) -> String {
-    format!("No {} yet.", display_label(tax).to_lowercase())
-}
-
-/// SF9's "Published" column note, worded for the taxonomy showing (SF14e —
-/// never a hardcoded "category"): a flat taxonomy has no parent rollup to
-/// mention, so that sentence is left out.
-fn published_count_note(tax: &api::TaxonomyDto) -> String {
-    let noun = singularize(&display_label(tax));
-    let mut note = format!(
-        "\u{201c}Published\u{201d} counts this {noun}'s own direct posts (drafts excluded)."
-    );
-    if tax.hierarchical {
-        note.push_str(" A parent's public archive additionally rolls up its descendants.");
-    }
-    note
-}
-
-/// One term row's presentation fields (mirrors `PageRowVm`). `indent` comes
-/// from `TermDto.depth` (a flat taxonomy's rows are always depth 0).
-/// `count_label` names SF9's "Published" column honestly: `TermDto.count` is the
-/// live DIRECT published-post count. Carries only `id`, not the whole term: the
-/// row's click handler looks the term up again in `TermsViewCtx::list`, so it
-/// always acts on the current term.
-#[derive(Clone, PartialEq)]
-struct TermRowVm {
-    id: u64,
-    name: String,
-    slug: String,
-    count_label: String,
-    indent: String,
-}
-
-fn term_row_vms(terms: &[api::TermDto]) -> Vec<TermRowVm> {
-    terms
-        .iter()
-        .map(|t| TermRowVm {
-            id: t.id,
-            name: if t.name.trim().is_empty() {
-                "(untitled)".to_owned()
-            } else {
-                t.name.clone()
-            },
-            slug: t.slug.clone(),
-            count_label: format!("{} published", t.count),
-            indent: format!("padding-left: {:.2}rem", 0.25 + t.depth as f32 * 1.25),
-        })
-        .collect()
-}
-
 /// The active taxonomy key to show: the one already showing if it still exists,
 /// else the first.
 fn pick_active(taxonomies: &[api::TaxonomyDto], keep: String) -> String {
@@ -183,7 +121,7 @@ fn pick_active(taxonomies: &[api::TaxonomyDto], keep: String) -> String {
     }
 }
 
-/// Switch to the Categories cabinet (Q2): make sure the shared taxonomy
+/// Switch to the Terms screen (Q2): make sure the shared taxonomy
 /// vocabulary is loaded (the SAME `terms.taxonomies`/`vocab_load` cache the
 /// post editor's assignment panels read), pick the active taxonomy, and load
 /// that taxonomy's WHOLE term list WITH counts. Unlike the post editor's cheap
@@ -191,12 +129,16 @@ fn pick_active(taxonomies: &[api::TaxonomyDto], keep: String) -> String {
 /// column (SF9). Also the Retry after a failed vocabulary load.
 pub(super) fn open_terms_view(tv: TermsViewCtx) {
     tv.notice.set(String::new());
+    // Drop the last taxonomy's terms with its load state: while the new list
+    // loads, neither the table nor the form's Parent choices may offer them.
+    tv.list.set(Vec::new());
     tv.list_state.set(Load::Loading);
     if tv.terms.vocab_load.get() == VocabLoad::Ready {
         // Resolve the active taxonomy before the view shows, so it never
         // renders a stale key.
         let key = pick_active(&tv.terms.taxonomies.get(), tv.active_taxonomy.get());
         tv.active_taxonomy.set(key.clone());
+        start_new_term(tv);
         tv.view.set(View::Terms);
         spawn_local(async move { load_term_list_or_empty(tv, key).await });
         return;
@@ -207,6 +149,8 @@ pub(super) fn open_terms_view(tv: TermsViewCtx) {
     let load_gen = tv.terms.vocab_gen.get() + 1;
     tv.terms.vocab_gen.set(load_gen);
     tv.terms.vocab_load.set(VocabLoad::Loading);
+    // The form shows only once a taxonomy resolves; until then it holds nothing.
+    start_new_term(tv);
     tv.view.set(View::Terms);
     spawn_local(async move {
         // C3/C2: mirrors `load_vocab` (the SAME `fetch_hierarchical_trees`
@@ -244,6 +188,7 @@ pub(super) fn open_terms_view(tv: TermsViewCtx) {
         };
         let key = pick_active(&taxonomies, tv.active_taxonomy.get());
         tv.active_taxonomy.set(key.clone());
+        start_new_term(tv);
         load_term_list_or_empty(tv, key).await;
     });
 }
@@ -290,10 +235,11 @@ pub(super) async fn load_term_list(tv: TermsViewCtx, key: String) {
     }
 }
 
-/// One taxonomy's term screen (Categories, Tags, or a custom taxonomy). Mirrors
-/// View::Menus: `masthead__here` naming the taxonomy and a primary
-/// "+ New {singular}" button. Each taxonomy has its own top-nav entry, which is
-/// how the user moves between them (`nav::nav_entries`).
+/// One taxonomy's term screen (Categories, Tags, or a custom taxonomy): the page
+/// bar naming the taxonomy, then the form (adding a term, or editing the one
+/// picked in the table) beside the full-width term table. Each taxonomy has its
+/// own sidebar entry, which is how the user moves between them
+/// (`nav::nav_entries`).
 #[component]
 pub(super) fn terms_list(tv: TermsViewCtx) -> NodeHandle {
     let screen = Memo::new(move || {
@@ -311,63 +257,16 @@ pub(super) fn terms_list(tv: TermsViewCtx) -> NodeHandle {
                 div { class: "masthead__bar",
                     span { class: "masthead__here", {move || screen.get().title()} }
                     span { class: "masthead__spacer" }
-                    if let Some(label) = screen.get().new_term_label() {
-                        button {
-                            class: "btn btn--primary", style: "width:auto",
-                            onclick: move || new_term_editor(tv),
-                            {label}
-                        }
-                    }
                 }
             }
             div { class: "wrap",
-                div { class: "galley__head",
-                    h2 {
-                        id: TERMS_HEADING_ID, tabindex: "-1", class: "galley__title",
-                        {move || screen.get().title()}
-                    }
-                    span { class: "galley__count",
-                        {move || match (screen.get(), tv.list_state.get()) {
-                            (TermsScreen::Taxonomy(_), Load::Ready) => format!("{} total", tv.list.get().len()),
-                            _ => String::new(),
-                        }}
-                    }
-                }
                 if !tv.notice.get().is_empty() {
                     div { class: "galley__state err", role: "alert", {move || tv.notice.get()} }
                 }
                 match screen.get() {
-                    TermsScreen::Taxonomy(tax) => {
-                        let empty_text = empty_terms_text(&tax);
-                        div {
-                            if matches!(tv.list_state.get(), Load::Loading) {
-                                div { class: "galley__state", "Loading\u{2026}" }
-                            }
-                            if matches!(tv.list_state.get(), Load::Error) {
-                                div { class: "galley__state err", "This list is unavailable right now." }
-                            }
-                            // SF9: name the count column honestly — a DIRECT,
-                            // published-only count.
-                            p { class: "panel__note", {published_count_note(&tax)} }
-                            div { class: "galley__rows",
-                                for row in term_row_vms(&tv.list.get()) {
-                                    button {
-                                        key: row.id,
-                                        class: "row", style: "grid-template-columns: 1fr auto auto",
-                                        onclick: { let id = row.id; move || open_term_editor_by_id(tv, id) },
-                                        span { style: row.indent,
-                                            span { class: "row__title", {row.name} }
-                                            span { class: "row__slug", {row.slug} }
-                                        }
-                                        span { class: "row__time", {row.count_label} }
-                                        span { class: "row__edit", "Edit \u{2192}" }
-                                    }
-                                }
-                                if matches!(tv.list_state.get(), Load::Ready) && tv.list.get().is_empty() {
-                                    div { class: "galley__state", {empty_text.clone()} }
-                                }
-                            }
-                        }
+                    TermsScreen::Taxonomy(tax) => div { class: "termscreen",
+                        {term_form_panel(__scope, tv)}
+                        {terms_table(__scope, tv, tax)}
                     },
                     other => {
                         let message = other.message().unwrap_or_default();
@@ -391,7 +290,8 @@ pub(super) fn terms_list(tv: TermsViewCtx) -> NodeHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::{TermsScreen, VocabLoad, api, empty_terms_text, pick_active, terms_screen};
+    use super::super::terms_table::empty_terms_text;
+    use super::{TermsScreen, VocabLoad, api, pick_active, terms_screen};
 
     fn tax(key: &str, label: &str) -> api::TaxonomyDto {
         api::TaxonomyDto {
@@ -407,7 +307,6 @@ mod tests {
     fn visible_text(screen: &TermsScreen) -> Vec<String> {
         let mut text = vec![screen.title()];
         text.extend(screen.message().map(str::to_owned));
-        text.extend(screen.new_term_label());
         if let TermsScreen::Taxonomy(t) = screen {
             text.push(empty_terms_text(t));
         }
@@ -444,8 +343,6 @@ mod tests {
         assert_eq!(screen, TermsScreen::NoTaxonomies);
         assert_eq!(screen.title(), "Taxonomies");
         assert!(screen.message().unwrap().starts_with("No taxonomies yet."));
-        // Nothing to add a term to.
-        assert_eq!(screen.new_term_label(), None);
     }
 
     #[test]
@@ -453,7 +350,6 @@ mod tests {
         let loading = terms_screen(VocabLoad::Loading, &[], "category");
         assert_eq!(loading, TermsScreen::Loading);
         assert_eq!(loading.message(), Some("Loading taxonomies\u{2026}"));
-        assert_eq!(loading.new_term_label(), None);
 
         let failed = terms_screen(VocabLoad::Error, &[], "category");
         assert_eq!(failed, TermsScreen::Unavailable);
@@ -463,7 +359,6 @@ mod tests {
                 .unwrap()
                 .contains("couldn\u{2019}t be loaded")
         );
-        assert_eq!(failed.new_term_label(), None);
     }
 
     #[test]
@@ -472,7 +367,6 @@ mod tests {
         let screen = terms_screen(VocabLoad::Ready, &all, "gone");
         assert_eq!(screen, TermsScreen::Unresolved);
         assert_eq!(screen.title(), "Taxonomy not found");
-        assert_eq!(screen.new_term_label(), None);
     }
 
     #[test]
@@ -483,7 +377,6 @@ mod tests {
             let screen = terms_screen(vocab, &all, "category");
             assert_eq!(screen.title(), "Categories");
             assert_eq!(screen.message(), None);
-            assert_eq!(screen.new_term_label().as_deref(), Some("+ New category"));
         }
         assert_eq!(empty_terms_text(&all[0]), "No categories yet.");
     }

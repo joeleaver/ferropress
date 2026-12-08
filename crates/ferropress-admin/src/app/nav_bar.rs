@@ -75,7 +75,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
             true
         }
         View::MenuEditor => menu_editor_may_leave(ctx.menu),
-        View::TermEditor => term_editor_may_leave(ctx.terms_view),
+        View::Terms => term_editor_may_leave(ctx.terms_view),
         View::Widgets => ctx.widgets.may_leave(),
         View::Users => ctx.users.may_leave(),
         View::Redirects => ctx.redirects.may_leave(),
@@ -289,7 +289,6 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
             kind: ctx.kind.get(),
             settings_target: &ctx.settings.target.get(),
             active_taxonomy: &ctx.terms_view.active_taxonomy.get(),
-            edit_taxonomy: &ctx.terms_view.edit_taxonomy.get(),
         })
     });
 

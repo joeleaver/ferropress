@@ -59,9 +59,9 @@ pub(super) fn select_field(id: &str) {
 }
 
 /// Focus one element by id, on the next tick (so a just-mounted/reactively-swapped
-/// element exists in the DOM first) — the Terms/TermEditor SF16 focus-management
-/// idiom: a returned list's heading (`tabindex="-1"`, a landmark rather than a
-/// control) or a form field a server error names (`#term-editor-slug`).
+/// element exists in the DOM first) — the Terms SF16 focus-management idiom: the
+/// term form's Name field after a save, or a form field a server error names
+/// (`#term-editor-slug`).
 pub(super) fn focus_field(id: &str) {
     use wasm_bindgen::JsCast;
     let id = id.to_owned();
@@ -81,7 +81,7 @@ pub(super) fn focus_field(id: &str) {
 /// menu action that 401s routes to Login but leaves `dirty` set, and without the view
 /// gate the guard would then fire a spurious prompt on the unrelated Posts list.
 /// `guards`: one `(dirty, expected_view)` pair per unsaved-changes editor — SF16
-/// widens this from the menu editor alone to also cover `View::TermEditor`, sharing
+/// widens this from the menu editor alone to also cover the term form, sharing
 /// the ONE app-wide `view` signal (there is only ever one `Signal<View>`) rather
 /// than installing a second, independent `beforeunload` listener.
 pub(super) fn install_beforeunload_guard(view: Signal<View>, guards: Vec<(Signal<bool>, View)>) {
