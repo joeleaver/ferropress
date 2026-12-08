@@ -108,7 +108,7 @@ since you read it.
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
-| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
+| Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`, `delete_theme`, `restore_theme`, `list_deleted_themes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage, and delete and restore a theme stored on the site (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
 
 `update_*` changes only the fields you give; giving two that contradict each other (a
 `featured_media` and `clear_featured_media`, say) is refused. A body may be up to 2 MiB as
@@ -211,6 +211,17 @@ theme folder, the built-in, or any theme the site has stored (a deleted one incl
 uses it. `get_theme_lineage` answers a theme's `ancestors` (root first: each fork's source and the
 revision it was forked at, back to a file theme or the built-in) and its `descendants` (every
 fork of it and of its forks, with its `depth`), deleted themes included and marked.
+
+**Deleting.** `delete_theme` deletes a theme that lives only in the store (a fork or an import,
+`kind: "store"`) while the site doesn't use it. It is hidden, not erased: it stops being served
+and leaves `list_themes`, but its revisions stay readable (`list_theme_revisions`, `diff_theme`),
+its draft and theme options are kept, and its id stays reserved. Themes forked from it are left
+alone; they keep working, and `get_theme_lineage` still names it with `deleted: true`, but it
+can't be forked again until it is restored. The built-in, a theme folder (`kind: "files"`:
+remove its folder from the site's files instead), the active theme (`appearance.theme`) and a
+theme already deleted are refused with `invalid_input`, the message saying why.
+`list_deleted_themes` lists the deleted themes, the latest first, with who deleted them
+(`deleted_by`, and `via_token` for a token), and `restore_theme` brings one back as it was.
 
 **The trust model, plainly.** Theme code is site-wide script. A theme's CSS and JavaScript run in
 every visitor's browser, and the admin is on the same origin as the public site, so they also

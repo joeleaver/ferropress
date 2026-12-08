@@ -151,6 +151,28 @@ pub async fn lineage(theme: &str) -> Result<Lineage, ThemeError> {
     get(&lineage_path(theme)).await
 }
 
+/// `DELETE /admin/api/themes/{id}`: refused for the active theme, a theme with a
+/// folder, and the built-in, each with its reason.
+pub async fn delete_theme(theme: &str) -> Result<(), ThemeError> {
+    send::<serde_json::Value, ()>(Request::delete(&theme_path(theme)), None)
+        .await
+        .map(|_| ())
+}
+
+/// `POST …/restore`.
+pub async fn restore_theme(theme: &str) -> Result<(), ThemeError> {
+    send::<serde_json::Value, ()>(Request::post(&restore_path(theme)), None)
+        .await
+        .map(|_| ())
+}
+
+/// `GET /admin/api/themes/deleted`, the most recently deleted first.
+pub async fn deleted_themes() -> Result<Vec<DeletedTheme>, ThemeError> {
+    get::<DeletedThemeList>(DELETED_THEMES_PATH)
+        .await
+        .map(|l| l.themes)
+}
+
 /// `GET …/conflicts`.
 pub async fn conflicts(theme: &str) -> Result<Vec<ConflictFile>, ThemeError> {
     get::<ConflictFiles>(&conflicts_path(theme))

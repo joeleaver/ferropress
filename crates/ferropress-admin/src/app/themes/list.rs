@@ -2,8 +2,9 @@
 //! customized, its base status, its live revision with when and by whom, a draft
 //! marker, and the notes this server's own files call for. A banner leads to the
 //! conflicts screen for each theme a deploy is waiting on. Every theme with a
-//! live revision, and the built-in, can be forked into a new theme, and a theme
-//! can be imported from a zip here ([`super::import`]).
+//! live revision, and the built-in, can be forked into a new theme, a theme can
+//! be imported from a zip here ([`super::import`]), and a store-owned theme the
+//! site doesn't use can be deleted and later restored ([`super::delete`]).
 //!
 //! Design: `docs/design/mockups/theme-editing/themes.html` and `fork.html`. The
 //! rules are in [`super::list_model`].
@@ -14,6 +15,7 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::super::Load;
+use super::delete::{self, DeleteState, delete_dialog, deleted_section, restored_slip};
 use super::fork::{ForkFrom, ForkState, fork_dialog};
 use super::import::{ImportState, import_button, import_slip};
 use super::list_model::{self as model, Customized, Note};
@@ -39,6 +41,8 @@ pub(super) struct ListState {
     fork: ForkState,
     /// An import from a zip, and its slip.
     import: ImportState,
+    /// The delete confirm, the deleted themes and a restore.
+    delete: DeleteState,
     ctx: Ctx,
 }
 
@@ -54,6 +58,7 @@ impl ListState {
             notice: Signal::new(String::new()),
             fork: ForkState::new(ctx),
             import: ImportState::new(ctx),
+            delete: DeleteState::new(ctx),
             ctx,
         }
     }
@@ -62,6 +67,7 @@ impl ListState {
     pub(super) fn open(self) {
         self.notice.set(String::new());
         self.import.reset();
+        self.delete.reset();
         self.reload();
     }
 
@@ -70,7 +76,9 @@ impl ListState {
         self.load.set(Load::Loading);
         self.rebasing.set(None);
         self.fork.close();
+        self.delete.close();
         let generation = self.ctx.now();
+        self.delete.load(generation);
         spawn_local(async move {
             let result = themes_api::list_themes().await;
             if !self.ctx.current(generation) {
@@ -168,6 +176,8 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
         ..
     } = state;
     let on_imported = Callback::new(move || state.reload());
+    let on_restored = Callback::new(move || state.reload());
+    let on_deleted = Callback::new(move || state.reload());
     rsx! {
         div {
             header { class: "masthead",
@@ -199,6 +209,7 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                     {import_button(__scope, import, on_imported)}
                 }
                 {import_slip(__scope, import)}
+                {restored_slip(__scope, state.delete)}
                 if !notice.get().is_empty() {
                     div { class: "errorbox", role: "alert",
                         strong { "That didn\u{2019}t work." }
@@ -229,10 +240,12 @@ pub(super) fn list_view(state: ListState) -> NodeHandle {
                                 }
                             }
                         }
+                        {deleted_section(__scope, state.delete, on_restored.clone())}
                     },
                 }
             }
             {fork_dialog(__scope, state.fork)}
+            {delete_dialog(__scope, state.delete, on_deleted)}
         }
     }
 }
@@ -271,6 +284,7 @@ fn theme_row(state: ListState, theme: ThemeSummary) -> NodeHandle {
         differing,
         rebasing,
         fork,
+        delete: deleter,
         ctx,
         ..
     } = state;
@@ -292,6 +306,8 @@ fn theme_row(state: ListState, theme: ThemeSummary) -> NodeHandle {
     let unusable = model::files_unusable(&theme);
     let built_in = theme.kind == "built_in";
     let exportable = model::exportable(&theme);
+    let deletable = delete::deletable(&theme);
+    let (delete_id, delete_name, head) = (id.clone(), name.clone(), theme.head);
     let live = theme.live_revision;
     let customized_theme = theme.clone();
     let line = Memo::new(move || {
@@ -369,6 +385,13 @@ fn theme_row(state: ListState, theme: ThemeSummary) -> NodeHandle {
                         title: "Copy it into a new theme kept in this site\u{2019}s store",
                         onclick: move || fork.open(fork_id.clone(), fork_name.clone(), from.clone()),
                         "Fork"
+                    }
+                }
+                if deletable {
+                    button { class: "btn btn--danger btn--sm", r#type: "button",
+                        title: "Delete it; its history is kept and it can be restored",
+                        onclick: move || deleter.open(delete_id.clone(), delete_name.clone(), head),
+                        "Delete"
                     }
                 }
             }

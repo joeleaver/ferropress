@@ -69,6 +69,7 @@ mod blobs;
 mod boot;
 mod commit;
 mod conflict_sides;
+mod delete;
 mod diff;
 mod draft;
 mod draft_rebase;

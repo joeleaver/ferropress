@@ -64,4 +64,7 @@ pub struct DescendantDto {
     pub forked_from_theme: String,
     /// 1 for a direct fork, 2 for a fork of a fork, and so on.
     pub depth: u32,
+    /// Whether it lives only in the store, with no folder of its own: every fork does, so
+    /// deleting it (`delete_theme`) is open to it while it is not the active theme.
+    pub store_owned: bool,
 }

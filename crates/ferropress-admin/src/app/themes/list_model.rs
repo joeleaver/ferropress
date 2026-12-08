@@ -67,7 +67,9 @@ pub(super) fn customized_line(theme: &ThemeSummary, differing: Option<usize>) ->
         }
         "store" => match &theme.forked_from {
             Some(from) => Customized::Muted(format!("Forked from {from}")),
-            None => Customized::Muted("Store-owned, no files".to_owned()),
+            // Only a zip import makes a store-owned theme that is no fork. The
+            // kind tag already says it has no files.
+            None => Customized::Muted("Imported from a zip".to_owned()),
         },
         _ if !theme.customized => Customized::Muted("Same as its files".to_owned()),
         _ => Customized::Link(match differing {
@@ -340,6 +342,25 @@ mod tests {
             ..ThemeSummary::default()
         };
         assert_eq!(kind_tag(&built_in).0, "Built in");
+        // A store-owned row says "no files" once, in its tag; the line beside it
+        // says where the theme came from.
+        let imported = ThemeSummary {
+            kind: "store".into(),
+            ..ThemeSummary::default()
+        };
+        assert_eq!(kind_tag(&imported).2, "no files");
+        assert_eq!(
+            customized_line(&imported, None),
+            Customized::Muted("Imported from a zip".into())
+        );
+        let fork = ThemeSummary {
+            forked_from: Some("Big and Bold r30".into()),
+            ..imported
+        };
+        assert_eq!(
+            customized_line(&fork, None),
+            Customized::Muted("Forked from Big and Bold r30".into())
+        );
         assert!(!is_file_theme(&built_in));
     }
 

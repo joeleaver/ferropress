@@ -178,6 +178,7 @@ revision number, or `<theme>@<number>` for another theme's revision.
 | `POST /admin/api/themes/{id}/fork` | Duplicate a revision into a store-owned theme (P3) | `fork_theme` |
 | `DELETE /admin/api/themes/{id}` | Delete a store-owned, inactive theme, keeping its history (P3) | `delete_theme` |
 | `POST /admin/api/themes/{id}/restore` | Undo a delete (P3) | `restore_theme` |
+| `GET /admin/api/themes/deleted` | The deleted themes, for the admin's "Deleted themes" list with Restore (P3, as built) | `list_deleted_themes` |
 | `GET /admin/theme-preview/{id}?path=&rev=` | The preview page, which mints a preview token for the draft or a revision (P2) | `preview_theme` |
 
 The frame routes under `/_fp/theme-preview/{token}/` are not admin routes: they serve what the
@@ -279,6 +280,27 @@ find every theme forked from one. A cross-theme diff side is `<theme>@<n>`, `<th
 that side's own theme's base. The built-in can't be a diff side, having no stored revisions:
 compare with the fork's r1, which is the built-in's files under the fork's manifest.
 
+As built (P3, delete and restore): `delete_theme` sets `ThemeState.deleted_at` in one
+transaction guarded on `rev` (bumped, so a publish or revert racing it loses its own guard), with
+a `delete_theme` audit row; `restore_theme` clears it, with a `restore_theme` row. A delete is
+refused, as `invalid_input` with the reason, for the built-in, a file theme (a folder on this
+server with no lineage yet included), a theme already deleted, and the active theme, read from
+the stored `appearance.theme` setting rather than this instance's memory. The draft, the theme
+options and every revision are kept and stay readable. **Forks are left alone** (the decision
+this section leaves open): each is a whole copy, so it keeps serving, its lineage names the
+deleted source greyed, a diff against the source's revisions still works, and only a new fork of
+the deleted theme is refused. A theme with forks may be deleted; the admin's confirmation names
+them. The deleted list needed a read the table lacked, `GET /admin/api/themes/deleted`
+(`list_deleted_themes`), which adds who deleted each theme from its audit row. The lineage's
+descendants also carry `store_owned`. A folder that appears on disk under a deleted store-owned
+theme's id stays hidden while the theme is deleted, as it is while the theme is live
+(history 11.6). In the admin, Delete shows only on a store-owned row the site doesn't use; the
+confirm reads the theme's lineage to name its forks. "Deleted themes" under the list has Restore
+but no History button: the history screen works on a theme in the list, so a deleted theme's
+revisions are read over the API or MCP until it is restored. The lineage panel tags each fork
+"Store-owned" or "Has files". A store-owned row says "no files" once, in its kind tag; the line
+beside it says "Forked from …" or "Imported from a zip".
+
 As built (P3, line merge and kept sides): a resolved conflict is now listed with origin
 `"draft"` and `resolved` (`"ours"`, `"theirs"` or `"edited"`), from the sides the draft keeps
 until it publishes, rather than as the deploy's; `"deploy"` is only a deploy's conflict not
@@ -323,6 +345,7 @@ forked_from}`.
 | `fork_theme` | `theme`, `revision?` (default live), `new_id`, `name` | `{id, revision: Rev, warnings}` (P3) |
 | `delete_theme` | `theme` | `{}` (P3) |
 | `restore_theme` | `theme` | `{}` (P3) |
+| `list_deleted_themes` | none | `{themes: [{id, name, deleted_at, deleted_by, via_token, live_revision, head, forked_from}]}`, the latest deleted first (P3, as built) |
 
 Activating a theme stays `update_settings` with `appearance.theme`, which MCP already covers.
 `docs/mcp.md` gets a **Themes** row, and its note on tokens says what an Administrator's token

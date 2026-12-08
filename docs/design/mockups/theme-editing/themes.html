@@ -14,10 +14,15 @@
   store-owned theme, revision 1 with source "import". The button opens the browser's file picker;
   the slip under the heading follows the upload: importing, imported (what was taken and what was
   left out), or refused with each problem at its path. Nothing is stored unless all of it passes.
+  Delete (P3, 7.1 DELETE /admin/api/themes/{id}): only on a store-owned theme the site doesn't use.
+  The confirm names its forks, which keep working (they keep their own copies). A deleted theme
+  keeps all of its history and moves to "Deleted themes", where Restore brings it back whole
+  (POST …/restore); its id stays reserved meanwhile. A store-owned row says "no files" once, in
+  its kind tag; the line beside it says where the theme came from.
 -->
 <link rel="stylesheet" href="theme-editing.css">
 </head>
-<body data-states="normal:Normal,importing:Importing,imported:Imported,refused:Import refused,loading:Loading,error:Error,empty:Only the built-in">
+<body data-states="normal:Normal,importing:Importing,imported:Imported,refused:Import refused,loading:Loading,error:Error,empty:Only the built-in,delete:Delete a theme,restored:Restored">
 
 <header class="adminnav"><div class="adminnav__bar">
   <span class="adminnav__brand"><span class="regmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 30 30" fill="none"><circle cx="15" cy="15" r="7.5" stroke="currentColor" stroke-width="2"/><path d="M15 2v7M15 21v7M2 15h7M21 15h7" stroke="currentColor" stroke-width="2"/></svg></span>Ferropress</span>
@@ -39,8 +44,8 @@
       <h1 class="galley__title">Themes</h1>
       <p class="galley__sub">Edit a theme's files here or over MCP. Every publish is a numbered revision you can go back to.</p>
     </div>
-    <div class="galley__actions" data-state="normal importing imported refused">
-      <button class="btn btn--ghost" type="button" data-state="normal imported refused">Import a theme from a zip</button>
+    <div class="galley__actions" data-state="normal importing imported refused delete restored">
+      <button class="btn btn--ghost" type="button" data-state="normal imported refused delete restored">Import a theme from a zip</button>
       <button class="btn btn--ghost" type="button" data-state="importing" hidden disabled>Import a theme from a zip</button>
     </div>
   </div>
@@ -81,7 +86,7 @@
   </section>
 
   <!-- ── NORMAL ─────────────────────────────────────────────────── -->
-  <div data-state="normal importing imported refused">
+  <div data-state="normal importing imported refused delete restored">
     <!-- The same banner sits on the dashboard while a deploy waits (6.1, Conflicts). -->
     <div class="banner banner--conflict" role="status">
       <div class="banner__body">
@@ -177,7 +182,6 @@
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">History</a>
           <button class="btn btn--ghost btn--sm" type="button" disabled>Convert to store-owned <span class="phase">P3</span></button>
-          <button class="btn btn--danger btn--sm" type="button">Delete</button>
         </div>
         <p class="trow__note">This server has no <code>themes/ledger</code> folder. Revision 2 keeps serving from the store.</p>
       </div>
@@ -199,7 +203,6 @@
         <div class="trow__actions">
           <a class="btn btn--ghost btn--sm" href="#">History</a>
           <button class="btn btn--ghost btn--sm" type="button" disabled>Convert to store-owned <span class="phase">P3</span></button>
-          <button class="btn btn--danger btn--sm" type="button">Delete</button>
         </div>
         <p class="trow__note">The files deployed 4 December don't load, so they were not taken in and revision 5 keeps serving from the store. Fix them in git and deploy again.</p>
         <div class="cmd trow__err">themes/atlas/theme.toml:4: unknown key `setings` in [theme] (did you mean `settings`?)</div>
@@ -222,6 +225,7 @@
           <a class="btn btn--ghost btn--sm" href="editor.html">Edit</a>
           <a class="btn btn--ghost btn--sm" href="history.html">History</a>
           <a class="btn btn--quiet btn--sm" href="export.html">Export</a>
+          <button class="btn btn--danger btn--sm" type="button">Delete</button>
         </div>
       </div>
 
@@ -264,15 +268,19 @@
       </div>
     </div>
 
-    <details class="panel" style="margin-top:1.5rem">
-      <summary><b>Deleted themes</b> <span class="muted">· 1</span> <span class="phase">P3</span></summary>
-      <div class="trow trow--deleted" style="border-bottom:0">
+    <section class="deleted" aria-labelledby="dl-h" data-state="normal importing imported refused delete">
+      <h2 class="deleted__title" id="dl-h">Deleted themes</h2>
+      <p class="deleted__sub">Each keeps its revisions. Restore brings it back as it was; its id stays reserved until then.</p>
+      <div class="trow trow--deleted" role="listitem">
         <div><div class="trow__name">Broadsheet Test</div><span class="trow__id">broadsheet-test</span></div>
         <div class="trow__meta"><span class="tag tag--store">Store-owned</span><span class="muted">Deleted 20 Nov by jane</span></div>
-        <div class="trow__meta"><span class="trow__rev"><span class="plate plate--sm"><i>r</i>6</span> was live</span></div>
-        <div class="trow__actions"><a class="btn btn--quiet btn--sm" href="#">History</a><button class="btn btn--ghost btn--sm" type="button">Restore</button></div>
+        <div class="trow__meta"><span class="trow__rev"><span class="plate plate--sm"><i>r</i>6</span> live when deleted</span></div>
+        <div class="trow__actions"><button class="btn btn--ghost btn--sm" type="button">Restore</button></div>
       </div>
-    </details>
+    </section>
+    <div class="slip slip--ok" role="status" data-state="restored" hidden>
+      <div class="slip__body"><strong>Restored Broadsheet Test</strong><p>It serves revision 6 again, under its own id. It isn't active until you activate it.</p></div>
+    </div>
   </div>
 
   <!-- ── LOADING ────────────────────────────────────────────────── -->
@@ -308,6 +316,27 @@
     </div>
   </div>
 </main>
+<!-- ── DELETE CONFIRM ─────────────────────────────────────────────── -->
+<div class="scrim" data-state="delete" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dl-t" style="width:min(34rem,100%)">
+    <div class="dialog__head"><h2 class="dialog__title" id="dl-t">Delete Big and Bold Dark?</h2></div>
+    <div class="dialog__body">
+      <p class="delconfirm__lead">It leaves the theme list and stops serving. Its 3 revisions are kept, and you can restore it from Deleted themes.</p>
+      <div class="delconfirm__forks">
+        <strong>2 themes were forked from it. They keep working.</strong>
+        <ul>
+          <li>Big and Bold Night <span class="muted">· big-and-bold-night</span></li>
+          <li>Night Variant <span class="muted">· night-variant, a fork of Big and Bold Night</span></li>
+        </ul>
+        <p>Their history still names it, marked deleted.</p>
+      </div>
+    </div>
+    <div class="dialog__foot">
+      <button class="btn btn--ghost" type="button">Cancel</button>
+      <button class="btn btn--danger-solid" type="button">Delete theme</button>
+    </div>
+  </div>
+</div>
 <script src="mockup.js"></script>
 </body>
 </html>
