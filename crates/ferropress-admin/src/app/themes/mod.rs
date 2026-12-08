@@ -125,6 +125,10 @@ impl ThemesScreen {
         let replaces = self.shown.with(|shown| route.replaces(shown.as_ref()));
         if replaces {
             self.shown.set(None);
+            // Inside a batch (a click handler, a polled future) the two writes to
+            // `shown` would merge into one reconcile, which builds before it disposes:
+            // run the take-down now, so the order holds wherever `show` is called from.
+            rinch_core::flush_pending_effects();
         }
         ctx.generation.update(|g| *g += 1);
         if route.theme() != ctx.route.with(|r| r.theme().map(str::to_owned)).as_deref() {

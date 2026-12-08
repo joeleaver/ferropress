@@ -118,6 +118,9 @@ impl HistoryState {
         self.picked.set(Vec::new());
         self.comparison.set(None);
         self.viewer.set(None);
+        // The viewer's document goes with it, so no later screen can mount an editor
+        // on a document an earlier one still shows.
+        self.view_doc.set(None);
         self.revert.set(None);
         self.fork.close();
         self.lineage.set(None);
