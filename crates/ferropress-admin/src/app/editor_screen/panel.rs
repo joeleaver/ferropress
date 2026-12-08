@@ -1,9 +1,9 @@
 //! The editor's settings panel (`design/revamp/editor.html`'s `.panelx`): a
 //! right-hand column beside the writing sheet holding everything about the entry
-//! that isn't its text — publishing (status, date), the slug, the featured image,
-//! and a post's categories and tags or a page's parent, template and order. The
-//! top bar's Settings button opens and closes it; below 1100px it slides over the
-//! sheet.
+//! that isn't its text — publishing (status, date), the slug, the excerpt, the
+//! featured image, a post's categories and tags or a page's parent, template and
+//! order, and Move to trash. The top bar's Settings button opens and closes it;
+//! below 1100px it slides over the sheet.
 //!
 //! The panel is always in the page (hidden with a class while closed), so a save
 //! rejected on one of its fields can open it and focus that field
@@ -17,6 +17,8 @@ use super::super::publish_date::publish_date_field;
 use super::super::taxonomy::{TaxonomyPanel, VocabLoad};
 use super::super::{EntityKind, Icon, api, editor_fields, focus_field, icon};
 use super::EditorCtx;
+use super::entry_trash::trash_section;
+use super::excerpt::excerpt_field;
 use editor_fields::EditorField;
 
 /// The panel's id (the Settings button's `aria-controls`).
@@ -98,6 +100,7 @@ pub(super) fn settings_panel(
             section { class: "sect",
                 {slug_field(__scope, ectx)}
             }
+            {excerpt_field(__scope, ectx)}
             section { class: "sect",
                 h3 { "Featured image" }
                 {featured_field(__scope, ectx)}
@@ -132,6 +135,7 @@ pub(super) fn settings_panel(
                     }
                 }
             }
+            {trash_section(__scope, ectx)}
         }
     }
 }

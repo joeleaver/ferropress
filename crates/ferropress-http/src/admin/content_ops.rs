@@ -104,6 +104,33 @@ pub(super) fn resolve_slug(slug: &str, title: &str) -> Result<String, AdminError
     validate_slug(&derived)
 }
 
+/// The longest excerpt, in characters. An excerpt is a summary for listings, feeds and
+/// search results; this is several times what any of them shows, and keeps a mistaken
+/// paste of a whole body out.
+pub(super) const EXCERPT_MAX_CHARS: usize = 1000;
+
+/// Validate a hand-written excerpt: surrounding whitespace trimmed, at most
+/// [`EXCERPT_MAX_CHARS`] characters. Empty is valid (no excerpt).
+pub(super) fn validate_excerpt(excerpt: &str) -> Result<String, AdminError> {
+    let trimmed = excerpt.trim();
+    let n = trimmed.chars().count();
+    if n > EXCERPT_MAX_CHARS {
+        return Err(AdminError::BadRequest(format!(
+            "the excerpt is {n} characters; keep it to {EXCERPT_MAX_CHARS}"
+        )));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// The root-relative public address of a post (keyed by its `slug`) or a page (by its
+/// `path`), by the same rule the site serves and links them with
+/// ([`ferropress_serve::content_index::href_from_fields`]). `/` for an empty key, which
+/// no saved entry has.
+pub(super) fn permalink(type_name: &str, key: &str) -> String {
+    ferropress_serve::content_index::href_from_fields(type_name, |_| Some(key.to_owned()))
+        .unwrap_or_else(|| "/".to_owned())
+}
+
 /// Every `(type, id)` currently occupying `value` in the public permalink namespace — a Post by
 /// `slug` OR a Page by `path`. All statuses are considered (a draft that later publishes would
 /// collide), matching the established Post `slug_taken` discipline. The caller excludes its own
@@ -145,6 +172,41 @@ pub(super) async fn is_taken(
         .await?
         .into_iter()
         .any(|(_, id)| !exclude.contains(&id)))
+}
+
+/// The 409 for `value` already held in the permalink namespace by something other than
+/// `exclude`. `what` names the field the request set (`"slug"` or `"path"`). A post or page
+/// in the trash keeps its slug (so a restore never renames it), and the message says so:
+/// otherwise the author is told the slug is taken by something no list shows them.
+pub(super) async fn in_use(
+    state: &AppState,
+    what: &str,
+    value: &str,
+    exclude: &[ObjectId],
+) -> Result<AdminError, AdminError> {
+    let mut in_trash = None;
+    for (type_name, id) in occupants_of(state, value).await? {
+        if exclude.contains(&id) {
+            continue;
+        }
+        let holder = state.store.get(&TypeName::from(type_name), id).await?;
+        if super::trash::status_of(&holder) != ferropress_core::status::Status::Trashed {
+            return Ok(AdminError::Conflict(format!(
+                "the {what} {value:?} is already in use"
+            )));
+        }
+        in_trash = Some(if type_name == PAGE_TYPE {
+            "page"
+        } else {
+            "post"
+        });
+    }
+    Ok(AdminError::Conflict(match in_trash {
+        Some(noun) => format!(
+            "the {what} {value:?} belongs to a {noun} in the trash: restore it, or delete it permanently, to use it here"
+        ),
+        None => format!("the {what} {value:?} is already in use"),
+    }))
 }
 
 /// Bookkeeping when a permalink MOVES from `old_key` to `new_key` (trimmed path keys, e.g.

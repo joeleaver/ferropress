@@ -18,23 +18,76 @@ fn posts() -> Vec<PostSummary> {
     .expect("the list endpoint's shape")
 }
 
-fn statuses(posts: &[PostSummary]) -> Vec<&str> {
-    posts.iter().map(|p| p.status.as_str()).collect()
-}
-
 #[test]
 fn the_tabs_count_each_status_and_hide_empty_rare_ones() {
     let posts = posts();
-    let s = statuses(&posts);
+    let s = statuses(&posts, &[], |p: &PostSummary| p.status.as_str());
     assert_eq!(
-        tabs(s.iter().copied(), StatusTab::All),
+        tabs(s.iter().map(String::as_str), StatusTab::All),
         [
             (StatusTab::All, 3),
             (StatusTab::Published, 1),
             (StatusTab::Drafts, 1),
             (StatusTab::Scheduled, 1),
+            (StatusTab::Trash, 0),
         ]
     );
+}
+
+/// Posts in the trash, as `GET /admin/api/posts/trash` sends them.
+fn trashed() -> Vec<PostSummary> {
+    serde_json::from_value(serde_json::json!([
+        {"id": 7, "title": "Old news", "slug": "old-news", "status": "trashed",
+         "updated_at": NOW - 9 * DAY, "trashed_at": NOW - 2 * 3_600_000},
+    ]))
+    .expect("the trash endpoint's shape")
+}
+
+#[test]
+fn the_trash_is_its_own_tab_and_not_in_all() {
+    let (live, trash) = (posts(), trashed());
+    let s = statuses(&live, &trash, |p: &PostSummary| p.status.as_str());
+    let counts = tabs(s.iter().map(String::as_str), StatusTab::All);
+    assert_eq!(counts.first(), Some(&(StatusTab::All, 3)));
+    assert_eq!(counts.last(), Some(&(StatusTab::Trash, 1)));
+    let ids = |tab| -> Vec<u64> {
+        post_rows(&live, &trash, tab, "", NOW)
+            .iter()
+            .map(|r| r.id)
+            .collect()
+    };
+    assert_eq!(ids(StatusTab::All), [1, 2, 3]);
+    assert_eq!(ids(StatusTab::Trash), [7]);
+    assert!(StatusTab::Trash.is_trash());
+    assert!(!StatusTab::All.is_trash());
+}
+
+#[test]
+fn a_trashed_row_says_when_it_went_and_offers_no_view() {
+    let rows = post_rows(&posts(), &trashed(), StatusTab::Trash, "", NOW);
+    let old = &rows[0];
+    assert!(old.trashed);
+    assert_eq!(old.pill_class, "pill pill--trashed");
+    assert_eq!(old.status_label, "Trashed");
+    assert_eq!(old.date.main, "Trashed 2h ago");
+    assert_eq!(old.view_url, None);
+    // A live row isn't.
+    assert!(!post_rows(&posts(), &[], StatusTab::All, "", NOW)[0].trashed);
+    assert_eq!(trashed_cell(None, NOW).main, "Trashed");
+}
+
+#[test]
+fn trashed_pages_are_listed_flat_under_trash() {
+    let trash: Vec<PageSummary> = serde_json::from_value(serde_json::json!([
+        {"id": 5, "title": "Team", "slug": "team", "path": "about/team", "status": "trashed",
+         "depth": 1, "trashed_at": NOW},
+    ]))
+    .expect("the page trash's shape");
+    let rows = page_rows(&[], &trash, StatusTab::Trash, "", NOW);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].depth, 0);
+    assert_eq!(rows[0].date.main, "Trashed just now");
+    assert!(page_rows(&[], &trash, StatusTab::All, "", NOW).is_empty());
 }
 
 #[test]
@@ -47,14 +100,14 @@ fn a_rare_tab_shows_while_it_holds_something_or_is_selected() {
     assert!(shown.contains(&StatusTab::Pending));
     assert!(!shown.contains(&StatusTab::Private));
     let kept = tabs(["draft"].iter().copied(), StatusTab::Private);
-    assert_eq!(kept.last(), Some(&(StatusTab::Private, 0)));
+    assert!(kept.contains(&(StatusTab::Private, 0)));
 }
 
 #[test]
 fn the_tab_and_the_search_filter_the_rows() {
     let posts = posts();
     let ids = |tab, q| -> Vec<u64> {
-        post_rows(&posts, tab, q, NOW)
+        post_rows(&posts, &[], tab, q, NOW)
             .iter()
             .map(|r| r.id)
             .collect()
@@ -69,7 +122,7 @@ fn the_tab_and_the_search_filter_the_rows() {
 
 #[test]
 fn a_row_carries_its_cells() {
-    let rows = post_rows(&posts(), StatusTab::All, "", NOW);
+    let rows = post_rows(&posts(), &[], StatusTab::All, "", NOW);
     let shipped = &rows[0];
     assert_eq!(shipped.address, "/shipping");
     assert_eq!(shipped.pill_class, "pill pill--published");
@@ -130,12 +183,49 @@ fn pages_keep_tree_order_and_depth() {
         {"id": 2, "title": "Team", "slug": "team", "path": "about/team", "status": "draft", "depth": 1},
     ]))
     .expect("the pages endpoint's shape");
-    let rows = page_rows(&pages, StatusTab::All, "", NOW);
+    let rows = page_rows(&pages, &[], StatusTab::All, "", NOW);
     assert_eq!(rows[1].address, "/about/team");
     assert_eq!(rows[1].depth, 1);
     assert_eq!(rows[0].view_url.as_deref(), Some("/about"));
     // A search on the parent's address finds its children too.
-    assert_eq!(page_rows(&pages, StatusTab::All, "about", NOW).len(), 2);
+    assert_eq!(
+        page_rows(&pages, &[], StatusTab::All, "about", NOW).len(),
+        2
+    );
+}
+
+#[test]
+fn a_page_row_warns_before_trashing_the_homepage_or_a_live_parent() {
+    let pages: Vec<PageSummary> = serde_json::from_value(serde_json::json!([
+        {"id": 1, "title": "Home", "slug": "home", "path": "home", "status": "published",
+         "depth": 0, "is_front_page": true},
+        {"id": 2, "title": "About", "slug": "about", "path": "about", "status": "published",
+         "depth": 0, "live_children": 2},
+        {"id": 3, "title": "Team", "slug": "team", "path": "about/team", "status": "published",
+         "depth": 1},
+    ]))
+    .expect("the pages endpoint's shape");
+    let rows = page_rows(&pages, &[], StatusTab::All, "", NOW);
+    assert!(
+        rows[0]
+            .trash_warning
+            .as_deref()
+            .unwrap()
+            .contains("homepage")
+    );
+    assert!(
+        rows[1]
+            .trash_warning
+            .as_deref()
+            .unwrap()
+            .contains("Its 2 child pages")
+    );
+    assert_eq!(rows[2].trash_warning, None);
+    assert!(
+        post_rows(&posts(), &[], StatusTab::All, "", NOW)
+            .iter()
+            .all(|r| r.trash_warning.is_none())
+    );
 }
 
 #[test]
@@ -145,10 +235,10 @@ fn a_filtered_page_list_is_flat() {
         {"id": 2, "title": "Team", "slug": "team", "path": "about/team", "status": "draft", "depth": 1},
     ]))
     .expect("the pages endpoint's shape");
-    let drafts = page_rows(&pages, StatusTab::Drafts, "", NOW);
+    let drafts = page_rows(&pages, &[], StatusTab::Drafts, "", NOW);
     assert_eq!(drafts.len(), 1);
     assert_eq!(drafts[0].depth, 0, "the parent isn't shown, so no indent");
-    let searched = page_rows(&pages, StatusTab::All, "team", NOW);
+    let searched = page_rows(&pages, &[], StatusTab::All, "team", NOW);
     assert_eq!(searched[0].depth, 0);
 }
 
@@ -160,6 +250,7 @@ fn every_status_has_a_pill() {
         ("scheduled", "pill--scheduled"),
         ("pending", "pill--pending"),
         ("private", "pill--private"),
+        ("trashed", "pill--trashed"),
     ] {
         assert!(pill_class(status).ends_with(class), "{status}");
     }

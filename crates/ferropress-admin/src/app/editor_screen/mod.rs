@@ -1,19 +1,27 @@
 //! The Editor view, shared by posts and pages (`design/revamp/editor.html`):
 //! [`EditorCtx`], the editor's per-document signals, and the view itself — the top
-//! bar (back, Preview, Settings, Save), the formatting toolbar, the writing sheet
-//! (title and document) with its word count, and the settings panel beside it
-//! ([`panel`]). Opening, saving and previewing live in `post_editor` and
-//! `page_editor`.
+//! bar (back, the saved-state line, Preview, Settings, Save), the formatting
+//! toolbar, the writing sheet (title, permalink line and document) with its word
+//! count, and the settings panel beside it ([`panel`]). Opening, saving and
+//! previewing live in `post_editor` and `page_editor`.
 
+mod block_handles;
+mod block_moves;
 mod doc_stats;
+mod entry_trash;
+mod excerpt;
 mod panel;
+mod permalink;
+pub(super) mod save_state;
 
 pub(super) use panel::panel_open_default;
+pub(super) use save_state::SaveState;
 
 use rinch::prelude::*;
 use rinch_web::{Editor, EditorHandle, TabBehavior};
 
 use super::content_list::{load_pages, load_posts};
+use super::content_trash::TrashCall;
 use super::editor_fields::{self, EditorField, Invalid};
 use super::media_picker::{Chosen, Picker, featured_choice};
 use super::page_editor::{PageMeta, preview_page, save_page};
@@ -21,10 +29,12 @@ use super::post_editor::{preview_post, save_post};
 use super::publish_date::{PublishDate, save_label_now};
 use super::taxonomy::{TermsCtx, before_leaving_editor};
 use super::toolbar::{change_tick, editor_toolbar};
-use super::{AuthCtx, EntityKind, Icon, Load, View, api, editor_send, icon};
+use super::{AuthCtx, EntityKind, Icon, Load, View, api, dom, editor_send, icon};
 use crate::api::PostSummary;
+use block_handles::{BlockHover, block_handles};
 use doc_stats::doc_stats;
 use panel::{PANEL_ID, TOGGLE_ID, settings_panel};
+use permalink::permalink_line;
 
 /// The editor's per-document signals, shared by posts and pages, bundled so the
 /// open/new/save/preview functions take ONE parameter instead of a dozen loose
@@ -59,6 +69,24 @@ pub(super) struct EditorCtx {
     /// Whether the settings panel is open. Kept across entries, like the
     /// author's last choice; a save rejected on one of its fields opens it.
     pub(super) panel: Signal<bool>,
+    /// The author's own summary, plain text (empty: none).
+    pub(super) excerpt: Signal<String>,
+    /// What the server last had of the open entry, for the saved-state line.
+    pub(super) save_state: SaveState,
+    /// The trash, and what its actions reload.
+    pub(super) trash: TrashCall,
+}
+
+/// Whether the open entry may be left: nothing unsaved, or the author agrees to
+/// lose it. An uncommitted tag already counts as a change; it is committed only
+/// once the author has agreed to leave, so staying changes nothing.
+pub(super) fn editor_may_leave(ectx: EditorCtx) -> bool {
+    if save_state::is_dirty(ectx) && !dom::confirm(&save_state::leave_question(&ectx.title.get())) {
+        return false;
+    }
+    before_leaving_editor(ectx.kind, ectx.terms);
+    save_state::forget(ectx);
+    true
 }
 
 /// Open the media picker to set the post's featured image: an image already in the
@@ -107,16 +135,26 @@ pub(super) fn editor_view(
         slug_follows,
         invalid,
         editor_session,
-        terms,
         saving,
         notice,
         auth,
         picker,
         panel,
+        save_state,
+        trash,
         ..
     } = editor_ctx;
     let view = auth.view;
     let tick = change_tick(editor);
+    let hover = BlockHover::new();
+    let shown = move || {
+        tick.get();
+        save_state::shown(
+            saving.get(),
+            editor_ctx.current_id.get().is_none(),
+            save_state::is_dirty(editor_ctx),
+        )
+    };
     let noun = move || match kind.get() {
         EntityKind::Post => "post",
         EntityKind::Page => "page",
@@ -130,11 +168,14 @@ pub(super) fn editor_view(
                         button {
                             class: "btn btn--quiet",
                             onclick: move || {
+                                if !editor_may_leave(editor_ctx) {
+                                    return;
+                                }
                                 notice.set(String::new());
-                                before_leaving_editor(kind, terms);
+                                trash.trash.flash.set(None);
                                 match kind.get() {
-                                    EntityKind::Post => load_posts(posts, list_state, auth),
-                                    EntityKind::Page => load_pages(page_list, list_state, auth),
+                                    EntityKind::Post => load_posts(posts, list_state, trash.trash, auth),
+                                    EntityKind::Page => load_pages(page_list, list_state, trash.trash, auth),
                                 }
                                 view.set(View::List);
                             },
@@ -143,6 +184,9 @@ pub(super) fn editor_view(
                                 EntityKind::Post => "Posts",
                                 EntityKind::Page => "Pages",
                             }}
+                        }
+                        span { class: {move || shown().class()}, role: "status",
+                            {move || save_state::words(shown(), save_state.saved_at.get(), save_state.now.get())}
                         }
                         span { class: "masthead__spacer" }
                         button {
@@ -185,6 +229,10 @@ pub(super) fn editor_view(
                     div { class: "editor__error", id: editor_fields::ERROR_BANNER_ID, role: "alert", {move || notice.get()} }
                 }
                 div { class: {move || editor_fields::field_class(invalid, notice, EditorField::Body, "sheet")},
+                    // The block handle follows the pointer anywhere over the sheet,
+                    // its margins included, where the handle itself sits.
+                    onmousemove: move || hover.track(),
+                    onmouseleave: move || hover.leave(),
                     div { class: "sheet__col",
                         // The sheet's headline, not a form field: a plain input
                         // set as the title. Controlled: the reactive `value`
@@ -198,7 +246,10 @@ pub(super) fn editor_view(
                             spellcheck: "false",
                             oninput: move |v: String| editor_fields::retitle(title, slug, slug_follows, v),
                         }
-                        Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables }
+                        {permalink_line(__scope, editor_ctx, page_meta, page_list)}
+                        Editor { editor: editor.get(), content: "", tab_behavior: TabBehavior::IndentInListsAndTables,
+                            {block_handles(__scope, editor, tick, editor_session, notice, picker, hover)}
+                        }
                     }
                 }
                 {doc_stats(__scope, editor, tick)}

@@ -7,6 +7,7 @@ use gloo_timers::future::TimeoutFuture;
 use rinch_editor_core::Schema;
 
 use super::editor_fields::{self, EditorField};
+use super::editor_screen::save_state;
 use super::publish_date;
 use super::{EditorCtx, View, api, focus_field};
 
@@ -35,9 +36,10 @@ pub(super) fn load_document(ectx: EditorCtx, block_tree: &serde_json::Value, nou
     }
 }
 
-/// Reset the fields every entry has to a blank draft, clear the shared editor, and
-/// show it. A fresh document takes over the editor, so the session is bumped: a
-/// still-in-flight save or open can no longer write its result back here.
+/// Reset the fields every entry has to a blank draft and clear the shared editor.
+/// A fresh document takes over the editor, so the session is bumped: a
+/// still-in-flight save or open can no longer write its result back here. The
+/// caller sets its own fields, then [`show_new`].
 pub(super) fn start_blank(ectx: EditorCtx) {
     ectx.editor_session.update(|g| *g += 1);
     ectx.notice.set(String::new());
@@ -47,6 +49,7 @@ pub(super) fn start_blank(ectx: EditorCtx) {
     ectx.slug_follows.set(true);
     ectx.status.set("draft".to_owned());
     ectx.featured.set(None);
+    ectx.excerpt.set(String::new());
     ectx.publish.seed(None);
     ectx.current_id.set(None);
     let schema = Schema::starter_kit();
@@ -65,6 +68,14 @@ pub(super) struct Common {
     /// The publish date, a site wall-clock, and the site zone it is in.
     pub publish_date: Option<String>,
     pub timezone: String,
+    pub excerpt: String,
+}
+
+/// What the server said about a loaded or saved entry beyond its fields: when it
+/// stored it and the address it is served at.
+pub(super) struct Stored {
+    pub updated_at: Option<i64>,
+    pub permalink: String,
 }
 
 /// Seed the fields every entry has from a loaded one; the slug follows the title
@@ -78,8 +89,10 @@ pub(super) fn seed_common(ectx: EditorCtx, loaded: Common) {
         featured,
         publish_date,
         timezone,
+        excerpt,
     } = loaded;
     ectx.invalid.set(None);
+    ectx.excerpt.set(excerpt);
     ectx.slug_follows
         .set(editor_fields::follows_title(&status, &slug, &title));
     ectx.title.set(title);
@@ -224,9 +237,25 @@ pub(super) fn rejection_or_login(ectx: EditorCtx, error: api::SaveError) -> Opti
     }
 }
 
-/// Show the editor view.
-pub(super) fn show_editor(ectx: EditorCtx) {
+/// Show a loaded entry in the editor, once every field and the document are in:
+/// what is on screen is what the server has.
+pub(super) fn show_loaded(ectx: EditorCtx, stored: Stored) {
+    save_state::mark_clean(ectx, stored.updated_at, Some(stored.permalink));
     ectx.auth.view.set(View::Editor);
+}
+
+/// Show a new entry in the editor, once its blank fields are set: nothing of it
+/// is on the server yet.
+pub(super) fn show_new(ectx: EditorCtx) {
+    save_state::mark_clean(ectx, None, None);
+    ectx.auth.view.set(View::Editor);
+}
+
+/// A save landed on the entry still open. `sent` is the entry as sent and
+/// `unchanged` whether it still was when the answer came; call this after the
+/// answer's slug, date and terms are settled.
+pub(super) fn saved(ectx: EditorCtx, sent: save_state::Snapshot, unchanged: bool, stored: Stored) {
+    save_state::mark_saved(ectx, sent, unchanged, stored.updated_at, stored.permalink);
 }
 
 #[cfg(test)]

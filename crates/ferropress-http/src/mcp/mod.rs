@@ -94,7 +94,10 @@ refused with where it is, never dropped. Images in content are Media: upload wit
 upload_media, then reference the returned url.
 
 Posts and pages move between statuses: draft, pending (submitted for review), \
-published, scheduled (published with a future date), private, trashed. \
+published, scheduled (published with a future date), private. delete_post and \
+delete_page move one to the trash (it leaves the site and is kept); restore_post and \
+restore_page bring it back as a draft, and only an item already in the trash can be \
+deleted for good (delete_post_permanently, delete_page_permanently). \
 Publishing needs publish rights over the item; dates are wall-clock times in the \
 site's time zone (YYYY-MM-DDTHH:MM:SS).
 

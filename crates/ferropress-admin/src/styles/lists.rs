@@ -76,6 +76,25 @@ button.t-title:focus-visible { outline: 2px solid var(--minium); outline-offset:
 .table tbody tr:hover .t-row-actions, .table tbody tr:focus-within .t-row-actions { opacity: 1; }
 .t-row-actions .btn { min-height: 1.8rem; padding: 0 .5rem; font-size: .8rem; text-decoration: none; }
 .tcount { margin: .9rem 0 0; color: var(--steel); font-size: .84rem; }
+.danger { color: var(--minium); }
+
+/* ── The trash ────────────────────────────────────────────────────── */
+/* A trashed entry can't be opened: its title is not a link. */
+.t-title--still { cursor: default; }
+.t-title--still:hover { color: var(--ink); }
+/* In the trash, the actions are the point: always shown. */
+.table.is-trash .t-row-actions { opacity: 1; }
+.trash-note { margin: -.2rem 0 .8rem; color: var(--steel); font-size: .84rem; }
+/* "Moved to the trash", with the way back. */
+.flash {
+  display: flex; align-items: center; gap: .75rem; margin-bottom: .9rem; padding: .45rem .5rem .45rem .9rem;
+  border: 1px solid var(--rule); border-left: 3px solid var(--green); border-radius: var(--radius);
+  background: var(--paper-raise); color: var(--ink-2); font-size: .88rem;
+}
+.flash > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.flash .flash__undo { min-height: 1.8rem; color: var(--minium); font-weight: 500; }
+.flash .flash__close { width: 1.8rem; height: 1.8rem; color: var(--steel); font-size: 1.1rem; }
+.flash .flash__close:hover { background: var(--paper-hover); color: var(--ink); }
 
 /* ── The older list rows ──────────────────────────────────────────── */
 .row {
@@ -100,6 +119,9 @@ button.t-title:focus-visible { outline: 2px solid var(--minium); outline-offset:
   .tools { flex-wrap: wrap; }
   .search { width: auto; flex: 1; }
   .col-thumb, .col-author, .col-date, .col-actions, .t-slug { display: none; }
+  /* In the trash, the actions stay, stacked beside the title. */
+  .table.is-trash .col-actions { display: table-cell; }
+  .table.is-trash .t-row-actions { flex-direction: column; align-items: flex-end; }
   .table .t-num { width: 1%; }
 }
 @media (max-width: 640px) {

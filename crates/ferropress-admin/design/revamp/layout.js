@@ -1,5 +1,6 @@
 // Mockup behaviour only: switch between the sample screens, the colour scheme, the narrow-width
-// drawer, and row selection showing the bulk bar. None of this is ported as-is.
+// drawer, row selection showing the bulk bar, the Trash tab and the "moved to the trash" notice.
+// None of this is ported as-is.
 
 const POSTS = [
   ["What WordPress got right", "what-wordpress-got-right", ["Design", "#notes"], "published", "7 Dec 2026", "18:02", 0.02],
@@ -14,7 +15,12 @@ const POSTS = [
   ["Shipping v0.4.0", "shipping-v0-4-0", ["Releases"], "published", "25 Nov 2026", "10:00", 0.9],
 ];
 
-const label = { published: "Published", draft: "Draft", scheduled: "Scheduled", pending: "Pending review" };
+const TRASHED = [
+  ["Why we pre-render everything", "why-we-pre-render-everything", ["Engineering"], "Trashed just now", 0.05],
+  ["An old announcement", "an-old-announcement", ["Releases"], "Trashed 3 days ago", null],
+];
+
+const label = { published: "Published", draft: "Draft", scheduled: "Scheduled", pending: "Pending review", trashed: "Trashed" };
 
 function thumb(hue) {
   if (hue === null) return '<span class="t-thumb" aria-hidden="true"></span>';
@@ -22,8 +28,8 @@ function thumb(hue) {
   return `<span class="t-thumb" style="background:linear-gradient(135deg,hsl(${h} 55% 62%),hsl(${h + 30} 45% 38%))" aria-hidden="true"></span>`;
 }
 
-document.getElementById("rows").innerHTML = POSTS.map(([title, slug, terms, status, date, time, hue]) => `
-  <tr>
+const liveRows = POSTS.map(([title, slug, terms, status, date, time, hue]) => `
+  <tr data-status="${status}">
     <td class="check"><input type="checkbox" aria-label="Select ${title}"></td>
     <td class="col-thumb">${thumb(hue)}</td>
     <td><a class="t-title" href="#">${title}</a><span class="t-slug">/${slug}</span></td>
@@ -31,8 +37,34 @@ document.getElementById("rows").innerHTML = POSTS.map(([title, slug, terms, stat
     <td class="col-terms"><div class="t-terms">${terms.map((t) => `<span class="term">${t}</span>`).join("")}</div></td>
     <td><span class="pill pill--${status}">${label[status]}</span></td>
     <td class="t-date col-date">${date}${time ? `<small>${time}</small>` : ""}</td>
-    <td class="col-actions"><div class="t-row-actions"><button class="btn btn--quiet" type="button">View</button><button class="btn btn--quiet" type="button">Duplicate</button></div></td>
+    <td class="col-actions"><div class="t-row-actions"><button class="btn btn--quiet" type="button">Edit</button>${status === "published" ? '<button class="btn btn--quiet" type="button">View</button>' : ""}<button class="btn btn--quiet danger" type="button">Trash</button></div></td>
   </tr>`).join("");
+const trashRows = TRASHED.map(([title, slug, terms, date, hue]) => `
+  <tr data-status="trashed">
+    <td class="check"><input type="checkbox" aria-label="Select ${title}"></td>
+    <td class="col-thumb">${thumb(hue)}</td>
+    <td><span class="t-title t-title--still">${title}</span><span class="t-slug">/${slug}</span></td>
+    <td class="col-author t-meta">joe</td>
+    <td class="col-terms"><div class="t-terms">${terms.map((t) => `<span class="term">${t}</span>`).join("")}</div></td>
+    <td><span class="pill pill--trashed">Trashed</span></td>
+    <td class="t-date col-date">${date}</td>
+    <td class="col-actions"><div class="t-row-actions"><button class="btn btn--quiet" type="button">Restore</button><button class="btn btn--quiet danger" type="button">Delete permanently</button></div></td>
+  </tr>`).join("");
+
+// The tabs filter the table; Trash swaps in the trashed rows and their actions.
+function tab(which) {
+  document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === which)));
+  const trash = which === "trash";
+  document.getElementById("rows").innerHTML = trash ? trashRows : liveRows;
+  document.getElementById("table").classList.toggle("is-trash", trash);
+  document.getElementById("trashNote").hidden = !trash;
+  if (!trash && which !== "all") {
+    document.querySelectorAll("#rows tr").forEach((tr) => { tr.hidden = tr.dataset.status !== which; });
+  }
+}
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => tab(b.dataset.tab)));
+tab(new URLSearchParams(location.search).get("tab") || "all");
+document.getElementById("flash").hidden = !new URLSearchParams(location.search).get("trashed");
 
 // Screens: the switcher and the sidebar both pick the view; the sidebar shows the tab.
 function show(view) {

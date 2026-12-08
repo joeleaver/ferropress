@@ -39,6 +39,11 @@ pub(super) enum Icon {
     Quote,
     Undo,
     Redo,
+    // The block handle and its menus, and the trash.
+    Grip,
+    Up,
+    Down,
+    Trash,
 }
 
 impl Icon {
@@ -96,6 +101,15 @@ impl Icon {
             }
             Icon::Undo => "M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3",
             Icon::Redo => "M15 14l5-5-5-5 M20 9H10a6 6 0 0 0 0 12h3",
+            // Six dots: circles of radius 1, as two arcs each (the mockup's `<circle r="1">`).
+            Icon::Grip => concat!(
+                "M8 6a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M14 6a1 1 0 1 0 2 0a1 1 0 1 0-2 0 ",
+                "M8 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M14 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0 ",
+                "M8 18a1 1 0 1 0 2 0a1 1 0 1 0-2 0 M14 18a1 1 0 1 0 2 0a1 1 0 1 0-2 0"
+            ),
+            Icon::Up => "M6 15l6-6 6 6",
+            Icon::Down => "M6 9l6 6 6-6",
+            Icon::Trash => "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3",
         }
     }
 }

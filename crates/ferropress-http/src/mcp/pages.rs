@@ -32,6 +32,10 @@ pub(super) struct CreatePage {
     /// The body (absent: an empty page).
     #[serde(flatten)]
     pub content: ContentInput,
+    /// A hand-written summary, plain text (at most 1000 characters). Listings, feeds and
+    /// the meta description use it; without one they use the start of the body.
+    #[serde(default)]
+    pub excerpt: Option<String>,
     /// "draft" (the default), "pending" (submit for review), or "published".
     #[serde(default)]
     pub status: Option<String>,
@@ -68,8 +72,12 @@ pub(super) struct UpdatePage {
     /// A new body (replaces the whole body).
     #[serde(flatten)]
     pub content: ContentInput,
-    /// A new status: draft, pending, published, private, trashed. Prefer the
-    /// publish / schedule / unpublish / delete tools, which say what they do.
+    /// A new excerpt (plain text, at most 1000 characters); "" removes it.
+    #[serde(default)]
+    pub excerpt: Option<String>,
+    /// A new status: draft, pending, published or private. Prefer the publish /
+    /// schedule / unpublish tools, which say what they do; the trash has its own
+    /// tools (delete_page, restore_page, delete_page_permanently).
     #[serde(default)]
     pub status: Option<String>,
     /// A new publish date (wall-clock, site time zone, YYYY-MM-DDTHH:MM:SS).
@@ -214,7 +222,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Move a page to the trash (it leaves the site; restore it with update_page status \"draft\"). A published page needs publish rights over it.",
+        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it. get_page's is_front_page (it is the homepage: the site shows the latest posts once it is gone) and live_children (published child pages that stay live under its address) say what trashing it leaves behind.",
         annotations(destructive_hint = true)
     )]
     async fn delete_page(
@@ -223,7 +231,48 @@ impl FerropressMcp {
         Parameters(ById { id }): Parameters<ById>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        reply(update(&self.state, &who, status_edit(id, "trashed")).await)
+        reply(service::trash(&self.state, &who, id).await)
+    }
+
+    #[tool(
+        description = "List the pages in the trash that you can edit, the most recently trashed first: the same fields as list_pages, plus trashed_at.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_trashed_pages(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(
+            service::list_trash(&self.state, &who)
+                .await
+                .map(|pages| json!({ "pages": pages })),
+        )
+    }
+
+    #[tool(
+        description = "Bring a page back from the trash. It comes back as a draft, with its body, slug and settings as they were; publish it again to put it back on the site."
+    )]
+    async fn restore_page(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::restore(&self.state, &who, id).await)
+    }
+
+    #[tool(
+        description = "Delete a page in the trash for good, with its comments and revisions. This can't be undone. Only a page already in the trash (delete_page) can be deleted. A page with child pages is refused until they are moved or deleted, and so is one a menu item, a site or plugin setting or a widget still links to (the error lists where). Its id is never given to anything else, so a link to it written later resolves to nothing. A page that was ever published needs publish rights over it.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_page_permanently(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(ById { id }): Parameters<ById>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::delete_permanently(&self.state, &who, id).await)
     }
 }
 
@@ -248,6 +297,7 @@ async fn create(
         slug: args.slug.unwrap_or_default(),
         status: args.status,
         block_tree,
+        excerpt: args.excerpt,
         featured_media: args.featured_media,
         parent: args.parent,
         menu_order: args.menu_order,
@@ -287,6 +337,7 @@ async fn update(
         slug: edit.slug.unwrap_or(current.slug),
         status: edit.status.unwrap_or(current.status),
         block_tree,
+        excerpt: edit.excerpt,
         featured_media,
         parent,
         menu_order: edit.menu_order.unwrap_or(current.menu_order),

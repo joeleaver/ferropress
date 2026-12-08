@@ -61,6 +61,7 @@ pub mod settings;
 pub mod terms;
 pub mod theme_settings;
 pub mod themes;
+pub mod trash;
 pub mod users;
 pub mod widgets;
 
@@ -407,16 +408,27 @@ pub fn api_routes() -> Router<AppState> {
         )
         .route("/admin/api/users/{id}/password", put(users::set_password))
         .route("/admin/api/posts", get(posts::list).post(posts::create))
+        // The trash: a static segment, so axum prefers it to `/posts/{id}`.
+        .route("/admin/api/posts/trash", get(posts::list_trash))
         .route(
             "/admin/api/posts/{id}",
-            get(posts::get_one).put(posts::save),
+            get(posts::get_one)
+                .put(posts::save)
+                .delete(posts::delete_permanently),
         )
+        .route("/admin/api/posts/{id}/trash", post(posts::trash))
+        .route("/admin/api/posts/{id}/restore", post(posts::restore))
         // Pages: the hierarchical content editor surface (nested permalinks + templates).
         .route("/admin/api/pages", get(pages::list).post(pages::create))
+        .route("/admin/api/pages/trash", get(pages::list_trash))
         .route(
             "/admin/api/pages/{id}",
-            get(pages::get_one).put(pages::save),
+            get(pages::get_one)
+                .put(pages::save)
+                .delete(pages::delete_permanently),
         )
+        .route("/admin/api/pages/{id}/trash", post(pages::trash))
+        .route("/admin/api/pages/{id}/restore", post(pages::restore))
         // The theme's page templates, for the editor's Template picker.
         .route("/admin/api/templates", get(pages::templates))
         // Nav menus: CRUD a menu, then reconcile its whole item tree in one PUT. All

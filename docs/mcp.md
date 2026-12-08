@@ -95,8 +95,8 @@ since you read it.
 | Area | Tools |
 |---|---|
 | You | `whoami`, `update_profile` (your display name) |
-| Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash) |
-| Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page`, `list_page_templates` |
+| Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash), `list_trashed_posts`, `restore_post` (back as a draft), `delete_post_permanently` (only from the trash) |
+| Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page` (to the trash), `list_trashed_pages`, `restore_page`, `delete_page_permanently` (only from the trash; refused while it has child pages), `list_page_templates` |
 | Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
 | Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
@@ -115,6 +115,19 @@ since you read it.
 block-tree JSON, the same limit the admin editor has. `update_widget` needs the
 widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
+
+A post or page's `excerpt` is plain text of at most 1,000 characters: listings, feeds and the
+page's meta description use it, and fall back to the start of the body when it is empty. Leave it
+out of `update_*` to keep it; `""` clears it. `get_post` and `get_page` also answer the entry's
+`permalink`, its root-relative public path.
+
+`delete_post` and `delete_page` move the entry to the trash: it leaves the site and the lists
+but keeps its body, slug and settings, and its slug stays taken until it is deleted for good.
+Nothing can edit a trashed entry, and `update_*` can't move one there: `restore_*` brings it back
+as a draft, and `delete_*_permanently` removes it with its comments and revisions, which can't be
+undone. That is refused while a menu item, a site or plugin setting or a widget still links to
+the entry (the error lists where). A deleted entry's id is never given to another entry: an id
+you kept for it answers not found from then on, and a link to it saved later resolves to nothing.
 
 ## Menus
 

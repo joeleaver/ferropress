@@ -57,6 +57,7 @@ macro_rules! all_shared_cases {
             crud::batches_get_many_and_scan,
             crud::unique_violation,
             crud::type_mismatch,
+            crud::retired_ids_stay_retired,
             links::undeclared_edge_field_is_refused,
             seed::fresh_store_is_seeded_once,
             seed::deleted_or_rekeyed_default_stays_gone,
@@ -136,6 +137,66 @@ async fn json_null_round_trips() {
     assert_eq!(
         got.expect("write"),
         ferropress_core::value::Value::Json(serde_json::Value::Null)
+    );
+}
+
+/// The store starts its id counter at one past the highest id it holds when it opens.
+/// An id deleted the plain way is therefore handed out again after a reopen; one deleted
+/// with [`delete_retiring_id`](ferropress_core::id_fence::delete_retiring_id), along with
+/// the ids its delete cascaded to, never is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retired_id_is_not_handed_out_after_a_reopen() {
+    use ferropress_core::id_fence::delete_retiring_id;
+    use ferropress_core::value::{FieldMap, TypeName, Value};
+    use ferropress_core::{COMMENT_TYPE, POST_TYPE};
+
+    let post = TypeName::from(POST_TYPE);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let create_post = |store: Arc<EmbeddedStore>, slug: &'static str| async move {
+        let mut f: FieldMap = std::collections::HashMap::new();
+        f.insert("slug".to_owned(), Value::String(slug.to_owned()));
+        store
+            .create(&TypeName::from(POST_TYPE), f)
+            .await
+            .expect("create post")
+    };
+
+    let store = Arc::new(EmbeddedStore::open(dir.path()).expect("open"));
+    create_post(Arc::clone(&store), "kept").await;
+    let retired = create_post(Arc::clone(&store), "retired").await;
+    // A comment on it is newer still, and goes with it (`@on_delete(cascade)`).
+    let mut c: FieldMap = std::collections::HashMap::new();
+    c.insert("post".to_owned(), Value::U64(retired.0));
+    c.insert("body".to_owned(), Value::String("Nice.".to_owned()));
+    let comment = store
+        .create(&TypeName::from(COMMENT_TYPE), c)
+        .await
+        .expect("create comment");
+    delete_retiring_id(store.as_ref(), &post, retired)
+        .await
+        .expect("retire");
+    drop(store);
+
+    let store = Arc::new(EmbeddedStore::open(dir.path()).expect("reopen"));
+    let next = create_post(Arc::clone(&store), "next").await;
+    assert!(
+        next.0 > comment.0,
+        "neither the post's id ({}) nor its comment's ({}) comes back: got {}",
+        retired.0,
+        comment.0,
+        next.0
+    );
+
+    // The control: a plain delete of the newest object does hand its id out again, which
+    // is the hazard the fence exists for.
+    store.delete(&post, next).await.expect("plain delete");
+    drop(store);
+    let store = Arc::new(EmbeddedStore::open(dir.path()).expect("reopen"));
+    let again = create_post(Arc::clone(&store), "again").await;
+    assert_eq!(
+        again, next,
+        "a plain delete's id is reused after a reopen (if it no longer is, rhypedb#115/#116 \
+         landed and the fence is redundant)"
     );
 }
 

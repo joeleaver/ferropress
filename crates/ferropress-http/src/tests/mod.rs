@@ -320,3 +320,4 @@ mod scheduled_publish;
 mod seo;
 mod serve_loop;
 mod theme_assets;
+mod trash_flow;

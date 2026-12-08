@@ -30,9 +30,9 @@ use super::themes::{ThemeRoute, ThemesScreen, forget_address};
 use super::users::UsersScreen;
 use super::widgets::WidgetsScreen;
 use super::{
-    AuthCtx, EntityKind, Load, MenuCtx, TermsCtx, TermsViewCtx, View, api, avatar_initial,
-    before_leaving_editor, display_name, is_editor_plus, menu_editor_may_leave, open_menus,
-    open_pages_list, open_posts_list, term_editor_may_leave,
+    AuthCtx, EditorCtx, EntityKind, Load, MenuCtx, TermsCtx, TermsViewCtx, View, api,
+    avatar_initial, display_name, editor_may_leave, is_editor_plus, menu_editor_may_leave,
+    open_menus, open_pages_list, open_posts_list, term_editor_may_leave,
 };
 use crate::api::{PostSummary, UserDto};
 
@@ -42,6 +42,8 @@ use crate::api::{PostSummary, UserDto};
 pub(super) struct NavCtx {
     pub(super) view: Signal<View>,
     pub(super) kind: Signal<EntityKind>,
+    /// The post/page editor, asked before it is left.
+    pub(super) editor: EditorCtx,
     /// The post/page editor's document generation (`EditorCtx::editor_session`).
     pub(super) editor_session: Signal<u64>,
     pub(super) me_user: Signal<Option<UserDto>>,
@@ -72,10 +74,7 @@ pub(super) struct NavCtx {
 /// Run the showing view's leave guard. `false` means the user chose to stay.
 fn leave_current_view(ctx: NavCtx) -> bool {
     match ctx.view.get() {
-        View::Editor => {
-            before_leaving_editor(ctx.kind, ctx.terms);
-            true
-        }
+        View::Editor => editor_may_leave(ctx.editor),
         View::MenuEditor => menu_editor_may_leave(ctx.menu),
         View::Terms => term_editor_may_leave(ctx.terms_view),
         View::Widgets => ctx.widgets.may_leave(),
@@ -120,6 +119,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
                 ctx.kind,
                 ctx.posts,
                 ctx.list_state,
+                ctx.editor.trash.trash,
                 ctx.terms,
                 ctx.notice,
                 ctx.view,
@@ -132,6 +132,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
                 ctx.kind,
                 ctx.page_list,
                 ctx.list_state,
+                ctx.editor.trash.trash,
                 ctx.templates,
                 ctx.notice,
                 ctx.view,

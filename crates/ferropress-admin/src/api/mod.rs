@@ -27,6 +27,7 @@ mod site;
 mod terms;
 pub mod themes;
 mod tokens;
+mod trash;
 mod users;
 mod widgets;
 
@@ -39,6 +40,7 @@ pub use redirects::*;
 pub use site::*;
 pub use terms::*;
 pub use tokens::*;
+pub use trash::*;
 pub use users::*;
 pub use widgets::*;
 

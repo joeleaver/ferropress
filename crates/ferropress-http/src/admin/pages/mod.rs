@@ -25,16 +25,19 @@ use super::posts::{FeaturedMediaDto, effective_time};
 use super::publish_date::{DateEdit, PublishDateDto};
 use ferropress_serve::templates::page_templates;
 
+use super::trash::{PurgeResponse, TrashResponse, trashed_at};
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 use crate::fields::{i32_field, str_field};
 
 mod create;
-mod hierarchy;
+pub(super) mod hierarchy;
+mod impact;
 mod relations;
 pub mod service;
 
 pub use create::{CreateRequest, CreateResponse};
+pub use impact::TrashImpact;
 
 pub(super) use relations::author_of;
 
@@ -64,6 +67,12 @@ pub struct PageSummary {
     /// The publish date (see [`publish_date`](super::publish_date)).
     #[serde(flatten)]
     pub publish: PublishDateDto,
+    /// When the page was moved to the trash (epoch millis); `null` unless it is there.
+    pub trashed_at: Option<i64>,
+    /// What trashing it would leave behind, for the admin's confirm (`is_front_page`,
+    /// `live_children`).
+    #[serde(flatten)]
+    pub trash_impact: TrashImpact,
 }
 
 /// One theme page-template option for the editor's Template `<select>`.
@@ -85,7 +94,12 @@ pub struct PageDetail {
     pub title: String,
     pub slug: String,
     pub path: String,
+    /// The page's public address, root-relative (`/about/team`).
+    pub permalink: String,
     pub status: String,
+    /// The author's hand-written summary (plain text); empty when none was written, and
+    /// the meta description then uses the start of the body.
+    pub excerpt: String,
     pub block_tree: serde_json::Value,
     pub updated_at: Option<i64>,
     pub menu_order: i32,
@@ -95,6 +109,9 @@ pub struct PageDetail {
     /// The publish date (see [`publish_date`](super::publish_date)).
     #[serde(flatten)]
     pub publish: PublishDateDto,
+    /// What trashing it would leave behind, for the editor's confirm.
+    #[serde(flatten)]
+    pub trash_impact: TrashImpact,
 }
 
 /// `GET /admin/api/pages` — see [`service::list`].
@@ -103,6 +120,43 @@ pub async fn list(
     who: AuthedUser,
 ) -> Result<Json<Vec<PageSummary>>, AdminError> {
     service::list(&state, &who).await.map(Json)
+}
+
+/// `GET /admin/api/pages/trash` — see [`service::list_trash`].
+pub async fn list_trash(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Vec<PageSummary>>, AdminError> {
+    service::list_trash(&state, &who).await.map(Json)
+}
+
+/// `POST /admin/api/pages/{id}/trash` — see [`service::trash`].
+pub async fn trash(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+) -> Result<Json<TrashResponse>, AdminError> {
+    service::trash(&state, &who, id).await.map(Json)
+}
+
+/// `POST /admin/api/pages/{id}/restore` — see [`service::restore`].
+pub async fn restore(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+) -> Result<Json<TrashResponse>, AdminError> {
+    service::restore(&state, &who, id).await.map(Json)
+}
+
+/// `DELETE /admin/api/pages/{id}` — see [`service::delete_permanently`].
+pub async fn delete_permanently(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+) -> Result<Json<PurgeResponse>, AdminError> {
+    service::delete_permanently(&state, &who, id)
+        .await
+        .map(Json)
 }
 
 /// `GET /admin/api/pages/{id}` — see [`service::get`].
@@ -124,6 +178,9 @@ pub struct SaveRequest {
     pub slug: String,
     pub status: String,
     pub block_tree: serde_json::Value,
+    /// The excerpt (see [`PageDetail::excerpt`]). Absent leaves it as it is; `""` clears it.
+    #[serde(default)]
+    pub excerpt: Option<String>,
     #[serde(default)]
     pub featured_media: Option<u64>,
     /// The parent page id (hierarchy), or `null`/absent for a top-level page.
@@ -150,6 +207,8 @@ pub struct SaveResponse {
     pub updated_at: i64,
     /// The recomputed public path (may have moved if the slug/parent changed).
     pub path: String,
+    /// The public address it was saved under (see [`PageDetail::permalink`]).
+    pub permalink: String,
     /// The status stored: a publish with a future date is `scheduled`.
     pub status: String,
     #[serde(flatten)]
@@ -185,6 +244,7 @@ fn summary(
     featured: Option<FeaturedMediaDto>,
     author: Option<String>,
     publish: PublishDateDto,
+    trash_impact: TrashImpact,
 ) -> PageSummary {
     let path = str_field(obj, "path").unwrap_or_default();
     let depth = path.matches('/').count() as u32;
@@ -201,6 +261,8 @@ fn summary(
         featured_media: featured,
         author,
         publish,
+        trashed_at: trashed_at(obj),
+        trash_impact,
     }
 }
 

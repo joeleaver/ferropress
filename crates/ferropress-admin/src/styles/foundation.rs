@@ -184,6 +184,7 @@ html { background: var(--chrome); }
 .pill--draft { background: var(--ochre-wash); color: var(--ochre); }
 .pill--scheduled { background: var(--blue-wash); color: var(--blue); }
 .pill--pending, .pill--private { background: var(--paper-sink); color: var(--steel); }
+.pill--trashed { background: var(--minium-wash); color: var(--minium); }
 /* The older status stamp, drawn the same way as a pill. */
 .stamp {
   display: inline-flex; align-items: center; gap: .35rem; padding: .1rem .5rem;

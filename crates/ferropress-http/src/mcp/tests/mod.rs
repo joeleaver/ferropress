@@ -41,6 +41,7 @@ mod themes_refusals;
 /// Themes as zip archives over MCP: import_theme, and the zip form of the export.
 mod themes_zip;
 mod transport;
+mod trash;
 mod updates;
 mod users;
 mod widgets;

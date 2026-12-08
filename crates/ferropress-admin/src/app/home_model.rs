@@ -127,6 +127,7 @@ pub(super) fn quick_draft_request(title: &str, body: &str) -> Result<CreateReque
         status: "draft".to_owned(),
         block_tree,
         featured_media: None,
+        excerpt: None,
         terms: None,
         new_terms: None,
         publish_date: None,

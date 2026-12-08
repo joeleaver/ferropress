@@ -185,6 +185,7 @@ a { color: inherit; text-decoration: none; }
 .pill--draft { background: var(--ochre-wash); color: var(--ochre); }
 .pill--scheduled { background: var(--blue-wash); color: var(--blue); }
 .pill--pending { background: var(--paper-sink); color: var(--steel); }
+.pill--trashed { background: var(--minium-wash); color: var(--minium); }
 
 /* ── Rail: the sidebar folds to icons while writing ──────────────── */
 .shell--rail { grid-template-columns: 3.75rem minmax(0, 1fr); }

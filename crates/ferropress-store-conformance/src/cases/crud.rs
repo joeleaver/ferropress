@@ -1,10 +1,11 @@
-//! Create / read / update / delete, batches, scans, and the error mapping of
-//! the write path (NotFound, UniqueViolation, TypeMismatch).
+//! Create / read / update / delete, batches, scans, the error mapping of the write
+//! path (NotFound, UniqueViolation, TypeMismatch), and deletes that retire their id.
 
 use ferropress_core::error::CoreError;
+use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
-use ferropress_core::{POST_TYPE, TAXONOMY_TYPE};
+use ferropress_core::{ID_FENCE_TYPE, POST_TYPE, TAXONOMY_TYPE};
 
 use crate::{fields, s};
 
@@ -196,4 +197,52 @@ pub async fn json_null_write(store: &dyn RhypeStore) -> Result<Value, CoreError>
         .await?;
     let got = store.get(&post(), id).await.expect("get");
     Ok(got.get("block_tree").cloned().unwrap_or(Value::Null))
+}
+
+/// [`delete_retiring_id`] deletes the object and leaves exactly one fence row, whose id is
+/// above every id deleted that way; ids keep rising across types (one counter), so nothing
+/// created afterwards takes a deleted id. A second retirement replaces the fence.
+pub async fn retired_ids_stay_retired(store: &dyn RhypeStore) {
+    let fence_type = TypeName::from(ID_FENCE_TYPE);
+    let mut ids = Vec::new();
+    for slug in ["fence-a", "fence-b"] {
+        ids.push(
+            store
+                .create(&post(), fields([("slug", s(slug))]))
+                .await
+                .expect("create"),
+        );
+    }
+    let (older, newest) = (ids[0], ids[1]);
+
+    delete_retiring_id(store, &post(), newest)
+        .await
+        .expect("retire the newest");
+    assert!(matches!(
+        store.get(&post(), newest).await,
+        Err(CoreError::NotFound { .. })
+    ));
+    let fences = store.scan(&fence_type).await.expect("scan fences");
+    assert_eq!(fences.len(), 1, "one fence row: {fences:?}");
+    let first_fence = fences[0].id;
+    assert!(
+        first_fence.0 > newest.0,
+        "the fence is above the deleted id"
+    );
+
+    let next = store
+        .create(&post(), fields([("slug", s("fence-c"))]))
+        .await
+        .expect("create after");
+    assert!(next.0 > first_fence.0, "ids keep rising across types");
+
+    delete_retiring_id(store, &post(), older)
+        .await
+        .expect("retire another");
+    let fences = store.scan(&fence_type).await.expect("scan fences");
+    assert_eq!(fences.len(), 1, "still one fence row: {fences:?}");
+    assert!(
+        fences[0].id.0 > next.0,
+        "the new fence replaced the old one"
+    );
 }

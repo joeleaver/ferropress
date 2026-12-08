@@ -77,11 +77,40 @@ pub(super) const EDITOR_CSS: &str = r#"
 /* The document, when the last failed save named it. */
 .sheet--invalid .sheet__col { outline: 2px solid var(--minium); outline-offset: 1rem; border-radius: var(--radius); }
 .sheet__title {
-  display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0 0 1.75rem;
+  display: block; width: 100%; border: 0; background: transparent; padding: 0; margin: 0;
   font: 700 2.5rem/1.12 var(--ff-display); letter-spacing: -.005em; color: var(--ink);
 }
 .sheet__title::placeholder { color: var(--steel-2); }
 .sheet__title:focus { outline: none; }
+
+/* The entry's address under the title, its slug editable in place. */
+.permalink {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .7rem 0 2.2rem;
+  font-size: .84rem; color: var(--steel);
+}
+.permalink code { font: .82rem var(--ff-mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.permalink button {
+  border: 0; background: none; padding: .1rem .3rem; border-radius: 3px; color: var(--steel); font-size: .82rem;
+}
+.permalink button:hover { background: var(--paper-hover); color: var(--ink); }
+.permalink__link { min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.permalink__link:hover code { color: var(--minium); text-decoration: underline; text-underline-offset: 3px; }
+.permalink__edit { display: inline-flex; align-items: center; gap: .1rem; min-width: 0; }
+.permalink__input {
+  /* As wide as the slug (where the browser can size a field to its text). */
+  field-sizing: content; min-width: 12rem; max-width: 100%;
+  height: 1.7rem; padding: 0 .4rem; border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--paper-raise); color: var(--ink); font: .82rem var(--ff-mono);
+}
+.permalink__input:focus { outline: 2px solid var(--minium); outline-offset: 0; border-color: transparent; }
+.permalink .permalink__done { margin-left: .3rem; color: var(--minium); font-weight: 500; }
+
+/* The top bar's saved state: a dot and a few words, from the real save state. */
+.savestate { display: inline-flex; align-items: center; gap: .45rem; color: var(--steel); font-size: .84rem; white-space: nowrap; }
+.savestate::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.savestate--dirty::before { background: var(--ochre); }
+.savestate--saving::before { background: var(--steel-2); }
+.savestate--new::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--steel-2); }
 
 /* The editor's own content (rinch-editor-view's `[data-pm-editor]`): set in the
    reading serif on the page itself. Scoped under .sheet so these out-specify the
@@ -188,6 +217,14 @@ pub(super) const EDITOR_CSS: &str = r#"
 .fp-admin .panelx .rinch-select__option { font-family: var(--ff-ui); font-size: .86rem; }
 .fp-admin .panelx .rinch-number-input__input { width: 6rem; text-align: left; border-bottom-width: 1px; padding: .4rem .6rem; background: var(--paper); }
 .hint { margin: .45rem 0 0; font-size: .78rem; line-height: 1.45; color: var(--steel); }
+.ctl--area { height: auto; padding: .45rem .6rem; line-height: 1.45; resize: vertical; }
+/* A hint with a count at its end (the excerpt's "N / 1000"). */
+.hint--split { display: flex; justify-content: space-between; gap: .75rem; }
+.count { flex: none; font-variant-numeric: tabular-nums; color: var(--steel-2); }
+.count--over { color: var(--minium); }
+/* The panel's last section (Move to trash) closes it without a rule. */
+.sect--last { border-bottom: 0; }
+.trashbtn { display: inline-flex; align-items: center; gap: .4rem; padding-left: 0; }
 .pubdate { display: flex; align-items: center; gap: .75rem; min-height: 2.1rem; }
 .pubdate__now { font-size: .88rem; color: var(--ink); }
 .linkbtn {
@@ -319,7 +356,10 @@ pub(super) const EDITOR_CSS: &str = r#"
   .ed .tb .rinch-popover__dropdown { left: .5rem; right: .5rem; width: auto; }
   .ed .editor__error { width: calc(100% - 2rem); }
   .sheet { padding: 1.75rem 1rem 4rem; }
-  .sheet__title { font-size: 1.85rem; margin-bottom: 1.25rem; }
+  .sheet__title { font-size: 1.85rem; }
+  .permalink { margin: .5rem 0 1.5rem; }
+  /* Only the dot: the words are its accessible name. */
+  .savestate { font-size: 0; gap: 0; }
   .sheet [data-pm-editor] { font-size: 1.08rem; }
   .sheet [data-pm-editor] h1 { font-size: 1.7rem; }
   .ed__foot span + span { display: none; }
