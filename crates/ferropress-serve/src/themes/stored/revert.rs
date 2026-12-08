@@ -21,7 +21,7 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::StoredThemes;
 use super::blobs::load_tree;
 use super::error::{Result, StoredThemeError};
-use super::merge::{FileConflict, conflicts_to_json, three_way};
+use super::merge::{ConflictSource, FileConflict, conflicts_to_json, three_way};
 use super::publish::Published;
 use super::records::{Draft, DraftRevert, RevertMode, Revision, Source, ThemeState};
 use super::revisions::{RevisionMeta, StateChange};
@@ -192,12 +192,20 @@ impl StoredThemes {
                 let from = self.base_tree(&state.theme_id, &target.base_hash).await?;
                 let onto = self.base_tree(&state.theme_id, &state.newest_base).await?;
                 let merge = three_way(&from, &target.tree, &onto);
+                let conflicts = merge
+                    .conflicts
+                    .into_iter()
+                    .map(|c| FileConflict {
+                        source: ConflictSource::Revert,
+                        ..c
+                    })
+                    .collect();
                 Ok(Outcome {
                     tree: merge.tree,
                     base: state.newest_base.clone(),
                     mode: RevertMode::EditsOnly,
                     makes_newest: None,
-                    conflicts: merge.conflicts,
+                    conflicts,
                 })
             }
         }

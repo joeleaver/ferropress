@@ -123,7 +123,23 @@ pub(super) async fn writing_a_conflicted_file_resolves_it(h: &Harness) {
         .unwrap();
     let draft = h.draft_write("home.html", &edit("home.html", 3)).await;
     assert_eq!(draft.conflicts, None);
+    // A path that never conflicted cannot be resolved.
     let refused = h
+        .themes
+        .resolve_conflicts(
+            &h.admin,
+            THEME,
+            draft.version,
+            &[("single.html".to_owned(), Resolution::KeepOurs)],
+        )
+        .await;
+    assert!(
+        matches!(refused, Err(StoredThemeError::InvalidInput { .. })),
+        "{refused:?}"
+    );
+    // The written one can be resolved again from the sides the draft kept: ours is live's
+    // edit.
+    let kept = h
         .themes
         .resolve_conflicts(
             &h.admin,
@@ -131,10 +147,13 @@ pub(super) async fn writing_a_conflicted_file_resolves_it(h: &Harness) {
             draft.version,
             &[("home.html".to_owned(), Resolution::KeepOurs)],
         )
-        .await;
-    assert!(
-        matches!(refused, Err(StoredThemeError::InvalidInput { .. })),
-        "{refused:?}"
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.tree.get("home.html"),
+        Some(&super::super::TreeEntry::of(
+            edit("home.html", 2).as_bytes()
+        ))
     );
     h.publish_draft().await;
 }

@@ -58,12 +58,12 @@ pub(crate) struct Row {
     pub(crate) change: Option<Change>,
 }
 
-/// What the pane shows, top to bottom.
+/// What the pane shows, top to bottom: rows, or (with [`fold_by`]) any other lines.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Piece {
-    Row(Row),
+pub(crate) enum Piece<T = Row> {
+    Row(T),
     /// Stable rows folded away, shown on request.
-    Fold(Vec<Row>),
+    Fold(Vec<T>),
 }
 
 /// The lines of `text`, each with its ending (the key the diffs compare).
@@ -159,11 +159,17 @@ pub(crate) fn align(base: &str, ours: &str, theirs: &str) -> Vec<Row> {
 
 /// `rows` with each long stable run folded to [`CONTEXT`] lines beside its chunks.
 pub(crate) fn fold(rows: Vec<Row>) -> Vec<Piece> {
+    fold_by(rows, |row| row.change.is_none())
+}
+
+/// `items` with each long run of `stable` ones folded to [`CONTEXT`] items beside
+/// the others, as [`fold`] folds rows.
+pub(crate) fn fold_by<T>(items: Vec<T>, stable: impl Fn(&T) -> bool) -> Vec<Piece<T>> {
     let mut out = Vec::new();
-    let mut run: Vec<Row> = Vec::new();
+    let mut run: Vec<T> = Vec::new();
     let mut seen_change = false;
-    for row in rows {
-        if row.change.is_none() {
+    for row in items {
+        if stable(&row) {
             run.push(row);
             continue;
         }
@@ -177,7 +183,7 @@ pub(crate) fn fold(rows: Vec<Row>) -> Vec<Piece> {
 
 /// One stable run: kept whole, or folded leaving context toward the chunk before it
 /// (`after_change`) and the one after it (`before_change`).
-fn flush_run(out: &mut Vec<Piece>, run: Vec<Row>, after_change: bool, before_change: bool) {
+fn flush_run<T>(out: &mut Vec<Piece<T>>, run: Vec<T>, after_change: bool, before_change: bool) {
     let head = if after_change { CONTEXT } else { 0 };
     let tail = if before_change { CONTEXT } else { 0 };
     if run.len() < head + tail + MIN_FOLD {

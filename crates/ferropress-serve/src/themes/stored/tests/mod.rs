@@ -12,6 +12,7 @@ mod draft;
 mod export;
 mod fixtures;
 mod folders;
+mod held;
 mod interleave;
 mod interpose;
 mod lineage;
@@ -65,6 +66,8 @@ scenarios!(
     deploy::a_folder_shadowing_a_store_owned_theme_is_skipped,
     conflict_sides::every_side_of_a_conflict_comes_with_its_bytes,
     conflict_sides::a_side_that_lacks_the_file_is_absent,
+    conflict_sides::a_text_conflict_comes_with_a_proposed_merge,
+    conflict_sides::a_binary_conflict_has_no_proposal,
     rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
     rebasing::the_drafts_own_changes_join_the_rebase,
     rebasing::writing_a_conflicted_file_resolves_it,
@@ -77,6 +80,11 @@ scenarios!(
     rebasing::a_hold_the_gate_alone_caused_publishes_once_the_gate_passes,
     rebasing::an_unresolved_conflict_stands_when_its_files_go_live,
     rebasing::a_conflict_whose_files_go_back_keeps_the_drafts_edit,
+    held::a_reverts_held_conflict_survives_an_unrelated_deploy,
+    held::a_reverts_held_conflict_follows_a_deploy_that_moves_it,
+    held::changing_a_choice_back_to_ours_restores_the_drafts_own_edit,
+    held::an_edit_of_a_conflict_is_not_a_choice_in_the_revision,
+    held::discarding_a_draft_drops_the_sides_it_kept,
     resolutions::a_file_taken_from_the_files_still_waits_when_it_goes_back,
     resolutions::a_choice_lasts_while_the_file_holds_it,
     resolutions::writing_a_chosen_file_ends_the_choice,
