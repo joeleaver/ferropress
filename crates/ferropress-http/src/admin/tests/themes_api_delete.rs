@@ -90,6 +90,15 @@ async fn a_fork_is_deleted_and_restored_whole() {
         .call("GET", "/admin/api/themes/press/revisions/1", None)
         .await;
     assert_eq!(status, StatusCode::OK);
+    let (status, timeline) = site
+        .call("GET", "/admin/api/themes/press/revisions", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{timeline}");
+    assert_eq!(
+        timeline["theme"]["deleted_at"], gone[0]["deleted_at"],
+        "the timeline says when it was deleted: {timeline}"
+    );
+    assert_eq!(timeline["revisions"][0]["number"], 1, "{timeline}");
     assert!(listed(&site).await.contains(&"press-2".to_owned()));
     let (_, lineage) = site
         .call("GET", "/admin/api/themes/press-2/lineage", None)
@@ -113,6 +122,10 @@ async fn a_fork_is_deleted_and_restored_whole() {
     );
     assert!(listed(&site).await.contains(&"press".to_owned()));
     assert!(deleted(&site).await.as_array().unwrap().is_empty());
+    let (_, timeline) = site
+        .call("GET", "/admin/api/themes/press/revisions", None)
+        .await;
+    assert_eq!(timeline["theme"]["deleted_at"], Json::Null, "{timeline}");
 }
 
 #[tokio::test]

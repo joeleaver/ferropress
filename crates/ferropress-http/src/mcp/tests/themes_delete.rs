@@ -46,6 +46,19 @@ async fn an_agent_deletes_a_fork_lists_it_and_restores_it() {
         "the token used is named: {gone}"
     );
     assert_eq!(entry["forked_from"], DEFAULT_THEME, "{gone}");
+    // Its history stays readable, marked deleted.
+    let timeline = ok(
+        state,
+        &admin,
+        "list_theme_revisions",
+        json!({"theme": "press"}),
+    )
+    .await;
+    assert_eq!(
+        timeline["theme"]["deleted_at"], entry["deleted_at"],
+        "{timeline}"
+    );
+    assert_eq!(timeline["revisions"][0]["number"], 1, "{timeline}");
 
     // Deleted once; the built-in, a file theme and an unknown id are refused.
     for (theme, kind) in [

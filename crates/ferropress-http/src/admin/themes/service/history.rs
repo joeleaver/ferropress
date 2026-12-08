@@ -19,6 +19,7 @@ pub const MAX_LIMIT: usize = 200;
 /// A page of theme `theme_id`'s timeline (`list_theme_revisions`): newest first, at most
 /// `limit` (default 20, at most 200) revisions numbered below `before`, only those of
 /// `source` if given; with the theme's live and head, and a deploy waiting for its rebase.
+/// A deleted theme's timeline stays readable, marked with when it was deleted.
 pub async fn list_revisions(
     state: &AppState,
     who: &AuthedUser,
@@ -48,14 +49,9 @@ pub async fn list_revisions(
         })?),
     };
     let stored = stored(state);
-    let theme_state = stored
-        .state(theme_id)
-        .await
-        .refused()?
-        .filter(|s| s.deleted_at.is_none())
-        .ok_or_else(|| {
-            AdminError::NotFoundBecause(format!("theme {theme_id} has no stored revisions"))
-        })?;
+    let theme_state = stored.state(theme_id).await.refused()?.ok_or_else(|| {
+        AdminError::NotFoundBecause(format!("theme {theme_id} has no stored revisions"))
+    })?;
     let revisions = stored
         .list_revisions(
             theme_id,
@@ -84,6 +80,7 @@ pub async fn list_revisions(
             name: theme_state.name,
             live: theme_state.live,
             head: theme_state.head,
+            deleted_at: theme_state.deleted_at,
         },
         pending_deploy,
         revisions: revisions.iter().map(|r| rev(r, &names)).collect(),
