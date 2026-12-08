@@ -8,7 +8,7 @@ pub(super) const TOKENS_CSS: &str = r#"
 .tok__make{display:flex;gap:.8rem;align-items:flex-start}
 .tok__make>:first-child{flex:1;min-width:0}
 .tok__make .btn{flex:none;width:auto;margin-top:.05rem}
-.tok__secret{margin:1rem 0 .4rem;padding:1rem 1.1rem 1.05rem;background:#FBF3EF;border:1px solid #E2C6BA;border-left:4px solid var(--minium);border-radius:var(--radius)}
+.tok__secret{margin:1rem 0 .4rem;padding:1rem 1.1rem 1.05rem;background:var(--minium-wash);border:1px solid var(--minium-line);border-left:4px solid var(--minium);border-radius:var(--radius)}
 .tok__secret-title{margin:0;font-weight:600;color:var(--ink);font-size:.95rem}
 .tok__secret-note{margin:.15rem 0 .75rem;font-size:.85rem;color:var(--minium-deep)}
 .tok__secret-line{display:flex;gap:.6rem;align-items:stretch}
@@ -28,7 +28,7 @@ pub(super) const TOKENS_CSS: &str = r#"
 .tok__when{font-size:.84rem;color:var(--ink-2)}
 .tok__when small{display:block;font-size:.74rem;color:var(--steel)}
 .tok__never{color:var(--steel)}
-.row.tok--confirm,.row.tok--confirm:hover{background:#F3E7E2}
+.row.tok--confirm,.row.tok--confirm:hover{background:var(--minium-wash)}
 .tok__ask{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;font-size:.88rem;color:var(--minium-deep)}
 .tok__ask span{flex:1;min-width:14rem}
 .tok__empty{padding:1.4rem 1.2rem;margin:.6rem 0 1rem;text-align:center;color:var(--steel);border:1px dashed var(--rule);border-radius:var(--radius)}

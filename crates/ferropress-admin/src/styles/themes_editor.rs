@@ -118,7 +118,7 @@ pub(super) const THEMES_EDITOR_CSS: &str = r#"
 .te .steps li.is-now{border-top-color:var(--minium);color:var(--ink);font-weight:600}
 .te .steps li.is-now::before{color:var(--minium)}
 .te .scrim{position:fixed;inset:0;background:var(--scrim);display:grid;place-items:center;padding:1.25rem;z-index:50;overflow:auto}
-.te .dialog{background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:0 30px 80px -30px rgba(0,0,0,.6);width:min(44rem, 100%);max-height:calc(100vh - 2.5rem);overflow:auto}
+.te .dialog{background:var(--paper-raise);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow-lg);width:min(44rem, 100%);max-height:calc(100vh - 2.5rem);overflow:auto}
 .te .dialog__head{padding:1.1rem 1.4rem .8rem;border-bottom:2px solid var(--ink)}
 .te .dialog__title{font-family:var(--ff-display);font-size:1.4rem;font-weight:600;color:var(--ink);margin:0}
 .te .dialog__body{padding:1.1rem 1.4rem}
@@ -200,9 +200,8 @@ pub(super) const THEMES_PORT_CSS: &str = r#"
 .te :focus-visible{outline:2px solid var(--minium);outline-offset:2px}
 .te .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 .te [hidden]{display:none!important}
-.te .masthead__bar{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;row-gap:.25rem;padding-left:1.25rem;padding-right:1.25rem;max-width:68rem;margin:0 auto}
 .te .masthead__here button{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
-.te .masthead__here button:hover{color:#fff;text-decoration:underline}
+.te .masthead__here button:hover{color:var(--ink);text-decoration:underline}
 .te .btn{width:auto}
 .te .btn:active{transform:none}
 .te .panel__title{border-bottom:0;padding-bottom:0}

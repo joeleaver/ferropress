@@ -145,6 +145,8 @@ web-sys = { version = "0.3", features = [
     # bytes as a FontFace and added to document.fonts, so its specimen is set in it.
     "FontFace",
     "FontFaceSet",
+    # The admin's light/dark choice is kept per browser in localStorage.
+    "Storage",
 ] }
 
 # Theme images and fonts travel base64 in the draft write and read (the admin API's

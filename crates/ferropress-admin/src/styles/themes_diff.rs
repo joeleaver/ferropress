@@ -12,9 +12,9 @@
 
 pub(super) const THEMES_DIFF_CSS: &str = r#"
 .te .diffmode{margin-left:.2rem}
-.te .comparebar .diffmode{border-color:#3A3D42}
-.te .comparebar .diffmode button{color:var(--chrome-text);border-right-color:#3A3D42;padding:.25rem .65rem;font-size:.8rem}
-.te .comparebar .diffmode button:hover{background:#26292E}
+.te .comparebar .diffmode{border-color:var(--chrome-rule)}
+.te .comparebar .diffmode button{color:var(--chrome-text);border-right-color:var(--chrome-rule);padding:.25rem .65rem;font-size:.8rem}
+.te .comparebar .diffmode button:hover{background:var(--chrome-hover)}
 .te .comparebar .diffmode button[aria-pressed="true"]{background:var(--chrome-text);color:var(--chrome)}
 .te .sl{display:grid;grid-template-columns:2.8rem minmax(0, 1fr) 2.8rem minmax(0, 1fr)}
 .te .sl > b{font-weight:400;color:var(--code-ln);text-align:right;padding-right:.5rem;user-select:none}

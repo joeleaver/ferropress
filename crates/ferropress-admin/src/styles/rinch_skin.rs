@@ -25,9 +25,9 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
   --rinch-color-filled: var(--paper-sink);
   --rinch-color-option-hover: var(--paper-sink);
   --rinch-color-option-selected: var(--paper-sink);
-  --rinch-color-focus-ring: rgba(194, 58, 24, .35);
+  --rinch-color-focus-ring: var(--focus-ring);
   --rinch-primary-color: var(--minium);
-  --rinch-primary-color-contrast: #FCF6F2;
+  --rinch-primary-color-contrast: var(--on-accent);
   --rinch-radius-default: var(--radius);
   --rinch-font-family: var(--ff-ui);
 }
@@ -55,7 +55,7 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 .fp-admin :is(.rinch-text-input__input, .rinch-textarea__input, .rinch-number-input__input),
 .fp-admin .rinch-password-input__wrapper {
   width: 100%; padding: .6rem .7rem; background: var(--paper-sink);
-  border: 1px solid var(--rule); border-bottom: 2px solid #C6C7C0;
+  border: 1px solid var(--rule); border-bottom: 2px solid var(--rule-strong);
   border-radius: var(--radius); color: var(--ink); font-family: var(--ff-ui);
   font-size: .95rem; height: auto; min-height: 0; transition: border-color .15s, background .15s;
 }
@@ -129,11 +129,11 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 .fp-admin .rinch-switch__input { width: 42px; height: 23px; }
 .fp-admin .rinch-switch__track {
   width: 42px; height: 23px; background: var(--paper-sink);
-  border: 1px solid #C6C7C0; border-radius: 999px; transition: background .15s, border-color .15s;
+  border: 1px solid var(--rule-strong); border-radius: 999px; transition: background .15s, border-color .15s;
 }
 .fp-admin .rinch-switch--checked .rinch-switch__track { background: var(--minium); border-color: var(--minium-deep); }
 .fp-admin .rinch-switch__thumb {
-  top: 2px; left: 2px; width: 17px; height: 17px; background: #FCFCF9;
+  top: 2px; left: 2px; width: 17px; height: 17px; background: var(--knob);
   box-shadow: 0 1px 2px rgba(23,25,28,.35); transition: transform .18s cubic-bezier(.3,.7,.3,1);
 }
 .fp-admin .rinch-switch--checked .rinch-switch__thumb { transform: translateX(19px); }
@@ -150,7 +150,7 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 /* ── Checkbox + Radio: small, minium when on ───────────────────────── */
 .fp-admin .rinch-checkbox__input { width: 1rem; height: 1rem; }
 .fp-admin .rinch-checkbox__box {
-  width: 1rem; height: 1rem; border: 1px solid #C6C7C0; border-radius: 2px; background: var(--paper-raise);
+  width: 1rem; height: 1rem; border: 1px solid var(--rule-strong); border-radius: 2px; background: var(--paper-raise);
 }
 .fp-admin .rinch-checkbox--checked .rinch-checkbox__box { background: var(--minium); border-color: var(--minium-deep); }
 .fp-admin .rinch-checkbox__input:focus + .rinch-checkbox__box { box-shadow: none; }
@@ -158,10 +158,10 @@ pub(super) const RINCH_SKIN_CSS: &str = r#"
 .fp-admin .rinch-radio { align-items: center; gap: .6rem; }
 .fp-admin .rinch-radio__input { width: 1rem; height: 1rem; }
 .fp-admin .rinch-radio__indicator {
-  width: 1rem; height: 1rem; border: 1px solid #C6C7C0; background: var(--paper-raise);
+  width: 1rem; height: 1rem; border: 1px solid var(--rule-strong); background: var(--paper-raise);
 }
 .fp-admin .rinch-radio--checked .rinch-radio__indicator { background: var(--minium); border-color: var(--minium-deep); }
-.fp-admin .rinch-radio__dot { width: .4rem; height: .4rem; background: #FCFCF9; }
+.fp-admin .rinch-radio__dot { width: .4rem; height: .4rem; background: var(--knob); }
 .fp-admin .rinch-radio__input:focus + .rinch-radio__indicator { box-shadow: none; }
 .fp-admin .rinch-radio__input:focus-visible + .rinch-radio__indicator { outline: 2px solid var(--minium); outline-offset: 2px; }
 .fp-admin .rinch-radio__label { font-size: .95rem; color: var(--ink-2); white-space: normal; }

@@ -3,34 +3,21 @@
 //! every rule scoped under the screens' root `.te`.
 //!
 //! Scoped because the mockup reuses class names the rest of the admin already
-//! styles (`.btn`, `.masthead`, `.panel`, `.tab`, …) with small differences, and
-//! because it brings the dark scheme the admin has none of yet: the `.te` root
-//! carries the design tokens, light by default and dark under
-//! `prefers-color-scheme: dark`, so only the theme screens change. The keyframes
-//! are renamed `te-*` for the same reason. [`super::themes_editor`] holds the rest:
+//! styles (`.btn`, `.panel`, `.tab`, …) with small differences. The colours are
+//! the admin's own tokens (`foundation.rs`), which carry the code editor's and
+//! the diffs' too, so these screens follow the admin's light/dark choice like
+//! every other. The keyframes are renamed `te-*` for the same reason. [`super::themes_editor`] holds the rest:
 //! file marks, the editor, diffs, file lists, dialogs, and what the port adds.
 //!
-//! This part: the tokens (both schemes), the masthead, buttons, headings and
+//! This part: the page bar's breadcrumb, buttons, headings and
 //! panels, stamps and tags, banners, the theme list, the revision plate and the
 //! history timeline.
 
 pub(super) const THEMES_CSS: &str = r#"
-.te{--paper:#EEEFEA;--paper-sink:#E5E6E0;--paper-raise:#F5F6F1;--ink:#17191C;--ink-2:#383B40;--steel:#6B6F76;--steel-2:#9CA0A6;--rule:#D3D4CD;--rule-strong:#C6C7C0;--rule-ink:#2C2F34;--minium:#C23A18;--minium-hi:#D6431E;--minium-deep:#9A2E11;--minium-wash:#F3E7E2;--ochre:#8A6412;--ochre-wash:#F3ECD9;--green:#2E6A4E;--green-wash:#E2EDE6;--steel-tag:#566069;--blue:#2F5E8C;--blue-wash:#E3EAF1;--chrome:#17191C;--chrome-2:#111316;--chrome-text:#E7E8E2;--chrome-dim:#A9ADB2;--on-accent:#FCF6F2;--code-bg:#F8F8F4;--code-gutter:#EFEFEA;--code-ln:#A3A69E;--code-line:#ECEDE6;--code-sel:#DCE3EA;--syn-tag:#9A2E11;--syn-attr:#8A6412;--syn-str:#2E6A4E;--syn-jinja:#2F5E8C;--syn-kw:#6D3F8C;--syn-prop:#2F5E8C;--syn-num:#9A2E11;--syn-comment:#8C9088;--syn-punct:#6B6F76;--diff-add:#E2EDE6;--diff-add-ink:#1F5039;--diff-del:#F3E2DC;--diff-del-ink:#8A2A10;--radius:3px;--shadow:0 1px 0 var(--rule), 0 12px 32px -20px rgba(23,25,28,.4);--scrim:rgba(23,25,28,.45);--ff-display:"Zilla Slab", "Roboto Slab", Rockwell, Georgia, serif;--ff-ui:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;--ff-mono:"IBM Plex Mono", ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", monospace;color-scheme:light}
-@media (prefers-color-scheme: dark){
-  .te{--paper:#17191C;--paper-sink:#111316;--paper-raise:#1E2125;--ink:#EEEFEA;--ink-2:#C9CCD0;--steel:#8E939A;--steel-2:#62676E;--rule:#2E3237;--rule-strong:#3A3F45;--rule-ink:#9CA0A6;--minium:#D9502A;--minium-hi:#E66540;--minium-deep:#F08A68;--minium-wash:#3A2019;--ochre:#D4A84E;--ochre-wash:#332A17;--green:#6BB592;--green-wash:#1A2C23;--steel-tag:#9AA6B0;--blue:#7FAAD6;--blue-wash:#1B2633;--chrome:#0D0E10;--chrome-2:#08090A;--code-bg:#131518;--code-gutter:#181B1F;--code-ln:#4F545B;--code-line:#1C2025;--code-sel:#24384D;--syn-tag:#F08A68;--syn-attr:#D4A84E;--syn-str:#8CC7A6;--syn-jinja:#8FB8E2;--syn-kw:#C59AE0;--syn-prop:#8FB8E2;--syn-num:#F08A68;--syn-comment:#6A7078;--syn-punct:#8E939A;--diff-add:#18301F;--diff-add-ink:#9ED7B5;--diff-del:#3A1D16;--diff-del-ink:#F3A68C;--shadow:0 1px 0 #000, 0 12px 32px -18px rgba(0,0,0,.8);--scrim:rgba(0,0,0,.6);color-scheme:dark}
-}
-.te .masthead{background:var(--chrome);color:var(--chrome-text);border-bottom:1px solid #000}
-.te .masthead__bar{min-height:52px;padding-top:.5rem;padding-bottom:.5rem}
-.te .masthead__here{color:var(--chrome-dim);font-weight:500;font-size:.9rem}
-.te .masthead__here a{text-decoration:none}
-.te .masthead__here a:hover{color:#fff;text-decoration:underline}
-.te .masthead__here b{color:#F3F4EE;font-weight:600}
-.te .masthead__spacer{flex:1}
-.te .masthead .btn--quiet{color:var(--chrome-dim)}
-.te .masthead .btn--quiet:hover{color:#fff}
-.te .masthead .btn--ghost{color:var(--chrome-text);border-color:#3A3D42}
-.te .masthead .btn--ghost:hover{background:#24272B;border-color:#55595F}
-.te .wrap{max-width:68rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+.te .masthead__here{font-size:1.25rem}
+.te .masthead__here a{color:var(--steel);text-decoration:none}
+.te .masthead__here a:hover{color:var(--ink);text-decoration:underline}
+.te .masthead__here b{color:var(--ink);font-weight:600}
 .te .btn{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;padding:.55rem 1rem;border:1px solid transparent;border-radius:var(--radius);font-weight:600;font-size:.9rem;letter-spacing:.01em;text-decoration:none;white-space:nowrap;transition:background .15s, border-color .15s, color .15s}
 .te .btn--primary{background:var(--minium);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 var(--minium-deep)}
 .te .btn--primary:hover{background:var(--minium-hi)}
@@ -110,12 +97,12 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .chipbtn{border:1px solid var(--rule-strong);background:transparent;color:var(--ink-2);border-radius:999px;padding:.2rem .7rem;font-size:.82rem;font-weight:500}
 .te .chipbtn[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .te .comparebar{position:sticky;top:0;z-index:4;display:flex;gap:1rem;align-items:center;flex-wrap:wrap;background:var(--chrome);color:var(--chrome-text);padding:.55rem 1rem;border-radius:var(--radius);margin-bottom:.75rem}
-.te .comparebar .plate{color:#F3F4EE}
+.te .comparebar .plate{color:var(--chrome-text)}
 .te .comparebar .plate i{color:var(--chrome-dim)}
-.te .comparebar .btn--ghost{color:var(--chrome-text);border-color:#3A3D42}
-.te .comparebar .btn--ghost:hover{background:#24272B;border-color:#55595F}
+.te .comparebar .btn--ghost{color:var(--chrome-text);border-color:var(--chrome-rule)}
+.te .comparebar .btn--ghost:hover{background:var(--chrome-hover);border-color:var(--chrome-dim)}
 .te .comparebar .btn--quiet{color:var(--chrome-dim)}
-.te .comparebar .btn--quiet:hover{color:#fff}
+.te .comparebar .btn--quiet:hover{color:var(--chrome-text)}
 .te .comparebar__spacer{flex:1}
 .te .tl{list-style:none;margin:0;padding:0;position:relative}
 .te .tl::before{content:"";position:absolute;left:6.95rem;top:0;bottom:0;width:2px;background:var(--rule)}

@@ -34,9 +34,11 @@ mod api_tokens;
 mod comments;
 mod content_list;
 mod dom;
+mod drawer;
 mod editor_fields;
 mod editor_screen;
 mod editor_send;
+mod icons;
 mod image_insert;
 mod link_popover;
 mod login;
@@ -54,6 +56,7 @@ mod post_editor;
 mod profile;
 mod publish_date;
 mod redirects;
+mod scheme;
 mod select_options;
 mod session;
 mod settings;
@@ -94,6 +97,7 @@ use content_list::content_list_view;
 use dom::install_beforeunload_guard;
 use editor_fields::Invalid;
 use editor_screen::editor_view;
+use icons::{Icon, icon};
 use login::login_plate;
 use media_library::{MediaScreen, media_view};
 use media_picker::{Chosen, Picker, media_picker};
@@ -158,6 +162,8 @@ enum Load {
 
 #[component]
 pub fn app() -> NodeHandle {
+    // The light/dark choice goes on first, so nothing paints in the wrong scheme.
+    let scheme = scheme::SchemeCtx::install();
     let view = Signal::new(View::Boot);
     let me_user = Signal::new(Option::<UserDto>::None);
     // Which content type the List + Editor are on (posts vs pages). Boot/login land on
@@ -320,7 +326,7 @@ pub fn app() -> NodeHandle {
     let plugins = PluginsScreen::new(settings, notice, view, auth);
     let widgets_screen = WidgetsScreen::new(notice, view, auth, on_pick_media);
     let comments_screen = CommentsScreen::new(notice, view, auth);
-    let themes = ThemesScreen::new(view, me_user, auth, settings);
+    let themes = ThemesScreen::new(view, me_user, auth, settings, scheme);
 
     // Guard a browser tab-close/reload while an edit is unsaved in the menu, term or
     // widget editor (the in-app exit paths are guarded by a confirm; this catches the
@@ -384,55 +390,89 @@ pub fn app() -> NodeHandle {
         plugins,
         settings,
         themes,
+        scheme,
+        drawer: drawer::Drawer::install(),
     };
     install_hash_routing(nav);
     // A Memo, so the nav is built once per sign-in, not once per view change.
     let signed_in = Memo::new(move || !matches!(view.get(), View::Boot | View::Login));
 
+    // The sidebar folds to icons while writing, so the document gets the room.
+    let drawer = nav.drawer;
+
     rsx! {
         div { class: "fp-admin",
             if signed_in.get() {
-                {admin_nav(__scope, nav)}
-            }
-            match view.get() {
-                View::Boot => div { class: "login",
-                    div { class: "ruler" }
-                    div { class: "login__stage", p { class: "brand__sub", "loading the composing room" } }
-                },
-
-                // ── LOGIN ──────────────────────────────────────────────────────
-                View::Login => div { class: "login",
-                    div { class: "ruler" }
-                    div { class: "login__stage",
-                        div { class: "login__plate",
-                            div { class: "brand",
-                                span { class: "regmark", style: "font-size:1.7rem", "\u{2295}" }
-                                h1 { class: "brand__word", "Ferropress" }
+                div {
+                    // The editor folds the sidebar to an icon rail.
+                    class: move || if view.get() == View::Editor { "shell shell--rail" } else { "shell" },
+                    {admin_nav(__scope, nav)}
+                    // A tap beside the open drawer closes it.
+                    div {
+                        class: move || if drawer.is_open() { "scrim is-shown" } else { "scrim" },
+                        onclick: move || drawer.close(),
+                    }
+                    main { class: "main",
+                        // Narrow windows: the strip that opens the sidebar drawer.
+                        div { class: "shell__top",
+                            button {
+                                class: "iconbtn",
+                                r#type: "button",
+                                id: drawer::MENU_ID,
+                                aria-label: "Menu",
+                                aria-controls: drawer::SIDE_ID,
+                                aria-expanded: move || if drawer.is_open() { "true" } else { "false" },
+                                onclick: move || drawer.toggle(),
+                                {icon(__scope, Icon::Menu)}
                             }
-                            p { class: "brand__sub", "composing room" }
-                            {login_plate(__scope, auth, kind, posts, list_state, terms, themes)}
+                            span { class: "brand__mark", aria-hidden: "true", "\u{2295}" }
+                            span { class: "brand__word", "Ferropress" }
+                        }
+                        match view.get() {
+                            // Each arm keeps the DOM it always had: these views return their own
+                            // root `div`; the screens below are wrapped in one here.
+                            View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state)},
+                            View::Editor => {editor_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, templates)},
+                            View::Settings => {settings_view(__scope, settings)},
+                            View::Plugins => {plugins_view(__scope, plugins)},
+                            View::Media => div { {media_view(__scope, media_screen)} },
+                            View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
+                            View::Comments => div { {comments_view(__scope, comments_screen)} },
+                            View::Users => div { {users_view(__scope, users_screen)} },
+                            View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
+                            View::Profile => div { {profile_view(__scope, profile_screen)} },
+                            View::Themes => div { {themes_view(__scope, themes)} },
+                            View::Menus => div { {menus_view(__scope, menu)} },
+                            View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
+                            View::Terms => div { {terms_list(__scope, terms_view)} },
+                            View::TermEditor => {term_editor_view(__scope, terms_view)},
+                            // Never shown here: `signed_in` is false on these.
+                            View::Boot | View::Login => "",
                         }
                     }
-                    p { class: "login__footer", "build proofs \u{00B7} press live" }
-                },
-
-                // Each arm keeps the DOM it always had: these views return their own
-                // root `div`; the screens below are wrapped in one here.
-                View::List => {content_list_view(__scope, editor_ctx, page_meta, posts, page_list, list_state)},
-                View::Editor => {editor_view(__scope, editor_ctx, page_meta, posts, page_list, list_state, templates)},
-                View::Settings => {settings_view(__scope, settings)},
-                View::Plugins => {plugins_view(__scope, plugins)},
-                View::Media => div { {media_view(__scope, media_screen)} },
-                View::Widgets => div { {widgets_view(__scope, widgets_screen)} },
-                View::Comments => div { {comments_view(__scope, comments_screen)} },
-                View::Users => div { {users_view(__scope, users_screen)} },
-                View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
-                View::Profile => div { {profile_view(__scope, profile_screen)} },
-                View::Themes => div { {themes_view(__scope, themes)} },
-                View::Menus => div { {menus_view(__scope, menu)} },
-                View::MenuEditor => div { {menu_editor_view(__scope, menu, terms)} },
-                View::Terms => div { {terms_list(__scope, terms_view)} },
-                View::TermEditor => {term_editor_view(__scope, terms_view)},
+                }
+            } else {
+                match view.get() {
+                    // ── LOGIN ──────────────────────────────────────────────────────
+                    View::Login => div { class: "login",
+                        div { class: "ruler" }
+                        div { class: "login__stage",
+                            div { class: "login__plate",
+                                div { class: "brand",
+                                    span { class: "regmark", style: "font-size:1.7rem", "\u{2295}" }
+                                    h1 { class: "brand__word", "Ferropress" }
+                                }
+                                p { class: "brand__sub", "composing room" }
+                                {login_plate(__scope, auth, kind, posts, list_state, terms, themes)}
+                            }
+                        }
+                        p { class: "login__footer", "build proofs \u{00B7} press live" }
+                    },
+                    _ => div { class: "login",
+                        div { class: "ruler" }
+                        div { class: "login__stage", p { class: "brand__sub", "loading the composing room" } }
+                    },
+                }
             }
 
             // The media-library picker modal (a MediaPicker "Choose" button opens it).
