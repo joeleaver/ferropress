@@ -32,6 +32,14 @@ pub(super) struct ListCtx {
     pub(super) terms: TermsCtx,
 }
 
+impl ListCtx {
+    /// Clear the status tab, so the list opens on All (for either kind: a tab
+    /// stored for one kind reads as All for the other).
+    pub(super) fn show_all(self) {
+        self.tab.set((EntityKind::Post, StatusTab::All));
+    }
+}
+
 /// The Quick draft form.
 #[derive(Clone, Copy)]
 pub(super) struct QuickDraft {

@@ -1,23 +1,26 @@
 //! The list screens' styles (`design/revamp/screens.css`, Posts): the status
 //! tabs with their counts, the search, the dense content table (`.table`, with
 //! the `.t-*` cells and the row actions that show on hover or focus) and the
-//! count line under it. `.tabs`, `.tools`, `.search`, `.table` and `.pager` are
-//! written to be shared by any list screen. The older `.row` list rows are kept
-//! for the screens still built on them (terms, redirects, menus, plugins).
+//! count line under it (`.tcount`). `.tabs[role="tablist"]`, `.tools`, `.search`
+//! and `.table` are written to be shared by any list screen. The tabs match on
+//! their role because the link picker's older `.tabs` (forms.rs) is another
+//! component, and the count line isn't `.pager`, which is Media's paged nav.
+//! The older `.row` list rows are kept for the screens still built on them
+//! (terms, redirects, menus, plugins).
 
 pub(super) const LISTS_CSS: &str = r#"
 /* A primary button that sizes to its label (`.btn--primary` fills its box). */
 .btn--inline { width: auto; }
 
 /* ── Status tabs: each with its count ─────────────────────────────── */
-.tabs { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--rule); margin-bottom: .9rem; }
-.tabs button {
+.tabs[role="tablist"] { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--rule); margin-bottom: .9rem; }
+.tabs[role="tablist"] button {
   padding: .5rem 0 .6rem; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
   background: none; color: var(--steel); font: inherit; font-size: .88rem; white-space: nowrap; cursor: pointer;
 }
-.tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--minium); font-weight: 500; }
-.tabs .n { margin-left: .3rem; color: var(--steel-2); font-variant-numeric: tabular-nums; }
+.tabs[role="tablist"] button:hover { color: var(--ink); }
+.tabs[role="tablist"] button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--minium); font-weight: 500; }
+.tabs[role="tablist"] .n { margin-left: .3rem; color: var(--steel-2); font-variant-numeric: tabular-nums; }
 
 /* ── Tools: the search field ──────────────────────────────────────── */
 .tools { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
@@ -57,10 +60,11 @@ pub(super) const LISTS_CSS: &str = r#"
 .t-date { white-space: nowrap; color: var(--ink-2); font-size: .86rem; font-variant-numeric: tabular-nums; }
 .t-date small { display: block; color: var(--steel); font-size: .78rem; }
 .t-thumb { width: 3.25rem; height: 2.25rem; border-radius: 3px; object-fit: cover; display: block; background: var(--paper-sink); }
+.t-thumb--none { background: transparent; border: 1px dashed var(--rule); }
 .t-row-actions { opacity: 0; display: flex; gap: .15rem; justify-content: flex-end; }
 .table tbody tr:hover .t-row-actions, .table tbody tr:focus-within .t-row-actions { opacity: 1; }
 .t-row-actions .btn { min-height: 1.8rem; padding: 0 .5rem; font-size: .8rem; text-decoration: none; }
-.pager { display: flex; align-items: center; justify-content: space-between; margin-top: .9rem; color: var(--steel); font-size: .84rem; }
+.tcount { margin: .9rem 0 0; color: var(--steel); font-size: .84rem; }
 
 /* ── The older list rows ──────────────────────────────────────────── */
 .row {
@@ -81,7 +85,7 @@ pub(super) const LISTS_CSS: &str = r#"
 
 /* ── Narrow: the table keeps title, status ────────────────────────── */
 @media (max-width: 900px) {
-  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs[role="tablist"] { overflow-x: auto; scrollbar-width: none; }
   .tools { flex-wrap: wrap; }
   .search { width: auto; flex: 1; }
   .col-thumb, .col-author, .col-date, .col-actions, .t-slug { display: none; }

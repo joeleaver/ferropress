@@ -26,7 +26,7 @@ fn nouns(kind: EntityKind) -> (&'static str, &'static str) {
     }
 }
 
-/// The pager line: how many rows show, out of how many when a filter hides some.
+/// The count line under the table: how many rows show, out of how many when a filter hides some.
 fn count_line(kind: EntityKind, shown: usize, total: usize) -> String {
     let (one, many) = nouns(kind);
     let noun = if total == 1 { one } else { many };
@@ -197,7 +197,7 @@ pub(super) fn content_list_view(
                     }
                 }
                 if ready() && !statuses.get().is_empty() {
-                    div { class: "pager",
+                    div { class: "tcount",
                         {move || count_line(kind.get(), rows.get().len(), statuses.get().len())}
                     }
                 }
@@ -226,7 +226,7 @@ fn content_row(
     // A page sits under its parent: indent the title by its depth.
     let indent = format!("padding-left: {:.2}rem", 0.75 + row.depth as f32 * 1.25);
     let thumb: NodeHandle = if row.thumb.is_empty() {
-        rsx! { span { class: "t-thumb", aria-hidden: "true" } }
+        rsx! { span { class: "t-thumb t-thumb--none", aria-hidden: "true" } }
     } else {
         rsx! { img { class: "t-thumb", src: row.thumb.clone(), alt: "" } }
     };
@@ -275,7 +275,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pager_says_how_many_show() {
+    fn the_count_line_says_how_many_show() {
         assert_eq!(count_line(EntityKind::Post, 3, 3), "3 posts");
         assert_eq!(count_line(EntityKind::Page, 1, 1), "1 page");
         assert_eq!(count_line(EntityKind::Post, 2, 12), "2 of 12 posts");
