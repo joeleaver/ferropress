@@ -4,8 +4,8 @@
 //! ([`builtin_files`]: its templates and a generated `theme.toml`), so the admin's "View
 //! files" and MCP's `list_theme_files` / `read_theme_file` show exactly what a fork copies.
 //!
-//! This applies while no stored lineage has the built-in's id: a theme folder that declares
-//! that id is a file theme like any other, with its own revisions, and is read as one.
+//! This applies while no stored lineage has the built-in's id. No theme folder can take it
+//! (the folder scan skips a folder that declares it), so in practice that is always.
 
 use ferropress_render_form::DEFAULT_THEME;
 use ferropress_serve::themes::builtin_files::builtin_files;

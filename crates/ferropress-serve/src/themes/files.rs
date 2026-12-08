@@ -9,8 +9,9 @@
 //!
 //! **What a tree may hold.** Exactly what the loader reads, and nothing else: `theme.toml`, the
 //! fixed template names, and `assets/<path>` where `<path>` is a valid asset path
-//! ([`valid_asset_path`]), each at most [`MAX_PATH_BYTES`] long. Anything else is refused with an error naming the path, so a map
-//! built from untrusted input (an upload, a store row) can never smuggle in a path that escapes
+//! ([`valid_asset_path`]), each at most [`MAX_PATH_BYTES`] long. Anything else is refused
+//! with an error naming the path, so a map built from untrusted input (an upload, a store
+//! row) can never smuggle in a path that escapes
 //! the theme root (`../x`, `/etc/x`, `assets/../theme.toml`) or a file the loader would
 //! silently ignore. A folder may hold more (a README, a `.git`); reading it takes only the tree.
 

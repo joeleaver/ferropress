@@ -1,5 +1,7 @@
 //! How large a theme archive may be, worked out from the theme limits (section 4.5) rather
-//! than guessed, so that every admissible theme fits, however it was zipped.
+//! than guessed, so that every admissible theme fits whether its files are stored or
+//! deflated by a writer that falls back to stored blocks for bytes it cannot shrink (zlib
+//! and the common zip tools do).
 //!
 //! An archive is its files' bytes plus, for every entry it lists, the zip format's own
 //! records. The theme limits bound both: the bytes by the asset and text-file caps, the
@@ -58,7 +60,10 @@ const MAX_THEME_BYTES: usize =
 
 /// What deflating can add to bytes it cannot shrink (a PNG, a WOFF2): a writer that deflates
 /// them anyway emits stored blocks of at most 65 535 bytes, 5 bytes of header each, and a
-/// final block of its own per entry.
+/// final block of its own per entry. A writer that flushes smaller blocks, or forces Huffman
+/// coding on such bytes, can add more; that is not counted here, and is covered in practice
+/// only by the room an actual archive leaves in the record allowance (most entries are far
+/// shorter than the longest name, and far fewer than the most entries).
 const DEFLATE_GROWTH_BYTES: usize =
     MAX_THEME_BYTES.div_ceil(u16::MAX as usize) * 5 + MAX_ARCHIVE_ENTRIES * 5;
 
