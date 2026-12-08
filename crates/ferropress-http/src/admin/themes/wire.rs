@@ -343,13 +343,29 @@ pub struct ConflictFilesDto {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConflictFileDto {
     pub path: String,
-    /// `"draft"`: held open in the draft, ours being the draft's version. `"deploy"`: the
-    /// waiting deploy's conflict with live, not open in the draft (not brought in yet, or
-    /// resolved), ours being live's version.
+    /// `"draft"`: held in the draft (open, or resolved there: see `resolved`), ours being
+    /// the draft's version when it was rebased. `"deploy"`: the waiting deploy's conflict
+    /// with live that the draft does not hold (not brought in yet), ours being live's.
     pub origin: &'static str,
     pub base: Option<FileContent>,
     pub ours: Option<FileContent>,
     pub theirs: Option<FileContent>,
+    /// How the draft resolved it: `"ours"`, `"theirs"`, or `"edited"` (a file written that
+    /// is neither side); `None` while it is open. A resolved one can be resolved again.
+    pub resolved: Option<&'static str>,
+    /// The proposed line-level merge of ours and theirs from the base; `None` for a binary
+    /// file, a side that lacks the file, or text that is not UTF-8.
+    pub merged: Option<MergedDto>,
+}
+
+/// A proposed three-way merge of a conflicted text file.
+#[derive(Debug, Clone, Serialize)]
+pub struct MergedDto {
+    /// The merged text. Where both sides changed the same lines it holds git-style markers:
+    /// a `<<<<<<< ours` line, our lines, `=======`, their lines, `>>>>>>> theirs`.
+    pub content: String,
+    /// How many marked conflicts `content` holds; 0 is a clean merge, to write as it is.
+    pub conflicts: usize,
 }
 
 /// How a revert ended: published (a `Rev`), or put into the draft.

@@ -204,7 +204,8 @@ would rebase it. So the test is the bases, not the sources of the revisions in b
     had changed keeps *r*'s version where the newest files did not change it, and a file *r* had
     changed that the newest files also changed is a conflict. Edits made after *r* are gone,
     which is the point of the revert. With conflicts, the result goes into the draft (with
-    `revert: {to, mode}`) to resolve, and its publish records the revert. No "older version"
+    `revert: {to, mode}`) to resolve, and its publish records the revert. Such a conflict stands
+    until a person resolves it, through any later rebase of the draft (section 3.4, step 4). No "older version"
     hold applies: every file not taken from *r* comes from the newest base.
   - **Exactly r32** (`exact`): the tree equals *r*'s, on *r*'s older base. Publishing it makes
     that base the newest again, in the same guarded transaction, as publishing a person's choice
