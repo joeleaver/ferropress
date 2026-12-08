@@ -25,8 +25,8 @@
 //! id, never a new object. No reader sees a fence row, because it is its own type.
 //!
 //! The steps need no lock and no transaction. A crash after the fence is created leaves an
-//! extra fence row, and so does a delete that fails (harmless either way; the next call
-//! removes it). Two calls at once each remove only fence rows older than their own, so the
+//! extra fence row, and so does a delete that fails, or a failure to remove the older
+//! fence rows after the delete (harmless each time; the next call removes them). Two calls at once each remove only fence rows older than their own, so the
 //! newer of their two fences survives.
 //!
 //! ## Which deletes go through it
@@ -69,7 +69,8 @@ pub async fn delete_retiring_id(
 ) -> Result<()> {
     let fence = raise(store, id).await?;
     store.delete(type_, id).await?;
-    settle(store, fence).await
+    settle(store, fence).await;
+    Ok(())
 }
 
 /// Delete each of `ids` of `type_` behind one fence, so that none of them, nor anything
@@ -91,7 +92,8 @@ pub async fn delete_all_retiring_ids(
             Err(e) => return Err(e),
         }
     }
-    settle(store, fence).await
+    settle(store, fence).await;
+    Ok(())
 }
 
 /// Create a fence row. Its id comes from the store's one counter, so it is above every id
@@ -102,8 +104,18 @@ async fn raise(store: &dyn RhypeStore, retired: ObjectId) -> Result<ObjectId> {
     store.create(&TypeName::from(ID_FENCE_TYPE), fields).await
 }
 
-/// Remove the fence rows older than `fence`, which stands above all of them.
-async fn settle(store: &dyn RhypeStore, fence: ObjectId) -> Result<()> {
+/// Remove the fence rows older than `fence`, which stands above all of them. By now the
+/// delete has happened, so a failure here is logged rather than answered: the caller's
+/// delete succeeded, the fence holds, and the rows left over are harmless (the next call
+/// removes them). Answering it would report a delete that happened as failed, and make a
+/// caller skip what follows a delete (media's bytes).
+async fn settle(store: &dyn RhypeStore, fence: ObjectId) {
+    if let Err(e) = remove_older_fences(store, fence).await {
+        tracing::warn!(error = %e, fence = fence.0, "old id fence rows were not removed; the next delete retries");
+    }
+}
+
+async fn remove_older_fences(store: &dyn RhypeStore, fence: ObjectId) -> Result<()> {
     let fence_type = TypeName::from(ID_FENCE_TYPE);
     for old in store.scan(&fence_type).await? {
         if old.id.0 >= fence.0 {
