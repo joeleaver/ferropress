@@ -2,6 +2,7 @@
 //! the embedded store, and, with the `remote-store-tests` feature (which CI's
 //! remote-conformance job enables), against a remote store on a real `rhypedb-server`.
 
+mod active;
 mod audit;
 mod bases;
 mod blobs;
@@ -179,4 +180,6 @@ scenarios!(
     delete::delete_refuses_what_it_must_not_hide,
     delete::forks_of_a_deleted_theme_are_left_alone,
     delete::a_delete_racing_a_publish_loses_its_guard,
+    active::a_delete_loses_to_a_save_that_makes_the_theme_active,
+    active::a_save_loses_to_a_delete_of_its_theme,
 );

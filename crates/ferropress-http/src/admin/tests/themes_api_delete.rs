@@ -197,3 +197,55 @@ async fn a_theme_named_like_a_fixed_path_is_deleted_too() {
         assert!(!listed.contains(&id.to_owned()), "{id}");
     }
 }
+
+/// A settings save can't make a deleted theme the site's, even on an instance that still
+/// serves it (the delete hasn't reached it yet, so it is still offered as a choice); a save
+/// that keeps the current theme as it is still goes through.
+#[tokio::test]
+async fn a_settings_save_refuses_a_deleted_theme_this_instance_still_offers() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Site::boot(dir.path()).await;
+    let (_, settings) = site.call("GET", "/admin/api/settings", None).await;
+    let current = settings["values"]["appearance.theme"].clone();
+    fork(&site, DEFAULT_THEME, "press").await;
+    refresh(&site, "press").await;
+    let (status, body) = site.call("DELETE", "/admin/api/themes/press", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        site.state.theme.settings_of("press").is_some(),
+        "this instance hasn't served the delete yet"
+    );
+
+    let (status, body) = site
+        .call(
+            "PUT",
+            "/admin/api/settings",
+            Some(json!({"values": {"appearance.theme": "press", "site.title": "Renamed"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["field"], "appearance.theme", "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("deleted"),
+        "{body}"
+    );
+    let (_, settings) = site.call("GET", "/admin/api/settings", None).await;
+    assert_eq!(
+        settings["values"]["appearance.theme"], current,
+        "the site keeps its theme"
+    );
+    assert_ne!(
+        settings["values"]["site.title"], "Renamed",
+        "nothing of the refused save is written"
+    );
+
+    let (status, body) = site
+        .call(
+            "PUT",
+            "/admin/api/settings",
+            Some(json!({"values": {"appearance.theme": current, "site.title": "Renamed"}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["values"]["site.title"], "Renamed");
+}
