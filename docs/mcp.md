@@ -167,8 +167,13 @@ and `diff_theme` read the history (`from`/`to` take `live`, `draft`, `base` or a
 and `revert_theme` publishes an earlier revision again as a new one. When a deploy brings new files
 for a theme the site has edited, `rebase_theme` merges them into the draft and lists the
 conflicts; `get_theme_conflicts` answers each conflicted file's three versions (the base both
-sides started from, ours and theirs) to merge by hand, and `resolve_theme_conflicts` keeps `ours`
-or takes `theirs` for each (writing the file also resolves it). A deploy can also bring back files the site has already seen, as a git
+sides started from, ours and theirs), how the draft resolved it (`resolved`: `"ours"`,
+`"theirs"`, `"edited"`, or null while open) and, for a text file both sides have, a proposed
+line-level merge (`merged`: `{content, conflicts}`; with `conflicts` 0 it is clean, otherwise
+`content` marks each clash git-style, `<<<<<<< ours` … `=======` … `>>>>>>> theirs`, to edit;
+images and fonts never merge). `resolve_theme_conflicts` keeps `ours` or takes `theirs` for each,
+and writing the file (the merge, say) also resolves it. A resolved conflict stays listed, and can
+be resolved again, until the draft is published: `"ours"` brings back the draft's own version. A deploy can also bring back files the site has already seen, as a git
 revert does: then nothing goes live, and `list_themes` shows `base.this_server` as `"older"`
 with no `pending_rebase`. In that state `rebase_theme` with no target rebases the draft onto
 those files, the same as passing `onto_disk_base` with `base.this_server_base`. In every other

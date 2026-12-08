@@ -74,6 +74,7 @@ mod export_folder;
 mod export_zip;
 mod import;
 mod limits;
+mod line_merge;
 mod merge;
 mod publish;
 mod read;
@@ -109,7 +110,8 @@ pub use self::export_folder::{FolderExportError, WrittenInto, folder_hash};
 pub use self::export_zip::{ZipExport, ZipScope};
 pub use self::import::Imported;
 pub use self::limits::MAX_FILES_PER_WRITE;
-pub use self::merge::{FileConflict, Merge, older_versions, three_way};
+pub use self::line_merge::{LineMerge, OURS_LABEL, THEIRS_LABEL, merge_lines};
+pub use self::merge::{ConflictSource, FileConflict, Merge, older_versions, three_way};
 pub use self::publish::Published;
 pub use self::read::{At, FileAt, RevisionQuery};
 pub use self::rebase::{PendingRebase, RebaseOutcome, RebaseProblem};
@@ -117,7 +119,7 @@ pub use self::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, DraftRevert, OBJECT_TYPE, ObjectRef, Origin, REVISION_TYPE,
     RevertMode, Revision, STATE_TYPE, Source, ThemeBase, ThemeState, revision_key,
 };
-pub use self::resolutions::{ConflictResolution, Resolution};
+pub use self::resolutions::{Choice, ConflictResolution, Resolution};
 pub use self::revert::{RevertRequest, Reverted};
 pub use self::revisions::{NewLineage, RevisionMeta, StateChange};
 pub use self::serving::{RuntimeFailures, StateScan, TreeReadError};
