@@ -1,7 +1,8 @@
 //! Deleting and restoring a store-owned theme (surface sections 6.1 and 7.1, P3).
 //!
-//! Delete is offered only on a store-owned theme the site doesn't use: a file theme
-//! comes back with its folder on the next boot, and the built-in can't go. The confirm
+//! Delete is offered only on a store-owned theme the site doesn't use: a file
+//! theme's folder is the theme, so only removing the folder removes it, and the
+//! built-in can't go. The confirm
 //! names every theme forked from it, which keep working (each holds its own copy). A
 //! deleted theme keeps its revisions, draft and options, and its id stays reserved;
 //! "Deleted themes" under the list restores it whole.
@@ -172,7 +173,10 @@ impl DeleteState {
         let generation = self.ctx.now();
         spawn_local(async move {
             let forks = match themes_api::lineage(&theme).await {
-                Ok(lineage) => Forks::Known(lineage.descendants),
+                // A fork already deleted isn't one that keeps working.
+                Ok(lineage) => Forks::Known(
+                    lineage.descendants.into_iter().filter(|d| !d.deleted).collect(),
+                ),
                 Err(_) => Forks::Unknown,
             };
             if !self.ctx.current(generation) {

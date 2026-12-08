@@ -45,6 +45,12 @@ async fn a_deleted_store_owned_theme_hides_the_folder_of_its_id_until_restored()
         css_served(&a).is_none().then_some(())
     })
     .await;
+    // An instance that boots while the theme is deleted hides the folder too.
+    let b = Instance::start(&h, &image.path()).await;
+    assert!(
+        css_served(&b).is_none(),
+        "booted while deleted, the folder stays hidden"
+    );
 
     h.themes
         .restore_theme(&h.admin, THEME)
@@ -53,5 +59,10 @@ async fn a_deleted_store_owned_theme_hides_the_folder_of_its_id_until_restored()
     wait_until("the restored theme is served again", || async {
         (css_served(&a).as_deref() == Some(STORED_CSS)).then_some(())
     })
+    .await;
+    wait_until(
+        "the instance booted while deleted serves it again",
+        || async { (css_served(&b).as_deref() == Some(STORED_CSS)).then_some(()) },
+    )
     .await;
 }
