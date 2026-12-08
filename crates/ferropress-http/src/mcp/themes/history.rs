@@ -190,8 +190,8 @@ impl FerropressMcp {
 }
 
 /// The most `export_theme_changes` answers, as JSON: as much as an agent may send in one
-/// request, so a whole-theme zip that `import_theme` takes can always be exported too. A
-/// larger export is downloaded from the admin.
+/// request, so a whole-theme zip the size `import_theme` takes fits too (unless its
+/// listing of paths is itself very long). A larger export is downloaded from the admin.
 const MAX_EXPORT_ANSWER_BYTES: usize = MAX_REQUEST_BYTES;
 
 /// An export of theme `theme` (a patch or a zip), if it is at most `limit` bytes as JSON;
