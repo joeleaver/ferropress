@@ -35,6 +35,7 @@ use super::figure_card::insert_figure_at;
 use super::media_picker::{Chosen, Picker};
 use super::media_upload::{blob_of, upload_blob};
 use super::{AuthCtx, Icon, api, focus_field, icon};
+use ferropress_editor_bridge::figure_place::Placement;
 
 /// The alt-text field's element id, so opening can move the keyboard into it.
 const ALT_FIELD_ID: &str = "fp-image-alt";
@@ -100,8 +101,9 @@ async fn upload_and_place(
     }
     match result {
         Ok(resp) => {
-            let placed = image_from_media_url(&resp.url, &alt)
-                .is_some_and(|block| insert_figure_at(&editor.get(), &image.anchor, block));
+            let placed = image_from_media_url(&resp.url, &alt).is_some_and(|block| {
+                insert_figure_at(&editor.get(), &image.anchor, block, Placement::Beside)
+            });
             if !placed {
                 notice.set(
                     "Couldn't place the image \u{2014} the text it was aimed at changed. \
@@ -115,19 +117,38 @@ async fn upload_and_place(
     }
 }
 
-/// Place an image chosen in the picker at `anchor` — alone, or as the first image
-/// of a new `gallery` — unless the editor has moved to another document
-/// (`session`) or the text it was aimed at is gone.
+/// Where a picked picture goes: the selection as it was when the picker opened
+/// (followed through later edits), in the editor session it was opened in, and how
+/// it takes its place there.
+struct Aim {
+    anchor: SelectionAnchor,
+    session: u64,
+    placement: Placement,
+}
+
+impl Aim {
+    /// Aimed where the selection is now, before the picker takes focus.
+    fn now(editor: Signal<EditorHandle>, editor_session: Signal<u64>, placement: Placement) -> Aim {
+        Aim {
+            anchor: editor.get().anchor_selection(),
+            session: editor_session.get(),
+            placement,
+        }
+    }
+}
+
+/// Place an image chosen in the picker where `aim` points — alone, or as the first
+/// image of a new `gallery` — unless the editor has moved to another document or
+/// the text it was aimed at is gone.
 fn place_chosen(
     chosen: &Chosen,
     gallery: bool,
-    anchor: &SelectionAnchor,
-    session: u64,
+    aim: &Aim,
     editor: Signal<EditorHandle>,
     editor_session: Signal<u64>,
     notice: Signal<String>,
 ) {
-    if !editor.is_alive() || editor_session.get() != session {
+    if !editor.is_alive() || editor_session.get() != aim.session {
         return;
     }
     let placed = image_from_media_url(&chosen.url, &chosen.alt)
@@ -138,7 +159,7 @@ fn place_chosen(
                 image
             }
         })
-        .is_some_and(|block| insert_figure_at(&editor.get(), anchor, block));
+        .is_some_and(|block| insert_figure_at(&editor.get(), &aim.anchor, block, aim.placement));
     if !placed {
         notice.set(
             "Couldn't place the image \u{2014} the text it was aimed at changed. It is in the media library; insert it again."
@@ -147,59 +168,42 @@ fn place_chosen(
     }
 }
 
-/// Open the media picker for a picture to place where the selection is now (the
-/// toolbar's image button, and the block handle's "+" menu once it has opened an
-/// empty paragraph for it).
+/// Open the media picker for a picture to place where the selection is now: the
+/// toolbar's image button ([`Placement::Beside`]), and the block handle's "+" menu
+/// once it has opened an empty paragraph for it ([`Placement::ReplacingEmpty`]:
+/// the picture takes that paragraph's place).
 pub(super) fn pick_image(
     editor: Signal<EditorHandle>,
     editor_session: Signal<u64>,
     notice: Signal<String>,
     picker: Picker,
+    placement: Placement,
 ) {
-    // Aimed where the selection is now, before the picker takes focus.
-    let anchor = editor.get().anchor_selection();
-    let session = editor_session.get();
+    let aim = Aim::now(editor, editor_session, placement);
     picker.open(
         "Insert image",
         "Insert image",
         std::rc::Rc::new(move |chosen: Chosen| {
-            place_chosen(
-                &chosen,
-                false,
-                &anchor,
-                session,
-                editor,
-                editor_session,
-                notice,
-            )
+            place_chosen(&chosen, false, &aim, editor, editor_session, notice)
         }),
     );
 }
 
-/// Open the media picker for the first image of a new gallery, to go where the
-/// selection is now (the block handle's "+" menu, once it has opened an empty
-/// paragraph for it). More are added from the gallery's own card.
+/// Open the media picker for the first image of a new gallery, to go in place of
+/// the empty paragraph the block handle's "+" menu has opened for it. More are
+/// added from the gallery's own card.
 pub(super) fn pick_gallery(
     editor: Signal<EditorHandle>,
     editor_session: Signal<u64>,
     notice: Signal<String>,
     picker: Picker,
 ) {
-    let anchor = editor.get().anchor_selection();
-    let session = editor_session.get();
+    let aim = Aim::now(editor, editor_session, Placement::ReplacingEmpty);
     picker.open(
         "Start a gallery",
         "Insert gallery",
         std::rc::Rc::new(move |chosen: Chosen| {
-            place_chosen(
-                &chosen,
-                true,
-                &anchor,
-                session,
-                editor,
-                editor_session,
-                notice,
-            )
+            place_chosen(&chosen, true, &aim, editor, editor_session, notice)
         }),
     );
 }
@@ -261,7 +265,7 @@ pub(super) fn image_insert(
         None
     });
 
-    let pick = move || pick_image(editor, editor_session, notice, picker);
+    let pick = move || pick_image(editor, editor_session, notice, picker, Placement::Beside);
     let cancel = move || {
         take_head();
     };

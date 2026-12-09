@@ -11,7 +11,7 @@ use rinch_editor_core::serialize::{DocNode, JsonAttr};
 use crate::figures::{FIGURE_KIND_ATTR, FIGURE_REF_ATTR, Figures};
 use crate::to_doc::branch;
 use crate::{
-    block_tree_json_to_node, block_tree_to_editor_doc, editor_doc_to_block_tree,
+    BridgeError, block_tree_json_to_node, block_tree_to_editor_doc, editor_doc_to_block_tree,
     node_to_block_tree_json,
 };
 
@@ -210,7 +210,7 @@ fn an_edit_is_a_new_key_and_the_old_key_still_reads_the_old_figure() {
         d.content[0]
             .attrs
             .insert(FIGURE_REF_ATTR.to_owned(), JsonAttr::Str(key.to_owned()));
-        editor_doc_to_block_tree(&d, &figures)
+        editor_doc_to_block_tree(&d, &figures).unwrap()
     };
     let align = |t: BlockTree| match &t.blocks[0].kind {
         BlockKind::Image { align, .. } => align.clone(),
@@ -226,7 +226,7 @@ fn the_same_figure_twice_saves_two_blocks_with_their_own_uids() {
     let mut doc = block_tree_to_editor_doc(&BlockTree::from_blocks(vec![gallery()]), &mut figures);
     let copy: DocNode = doc.content[0].clone();
     doc.content.push(copy);
-    let tree = editor_doc_to_block_tree(&doc, &figures);
+    let tree = editor_doc_to_block_tree(&doc, &figures).unwrap();
     assert_eq!(tree.blocks.len(), 2);
     let mut uids: Vec<&str> = tree
         .blocks
@@ -241,7 +241,7 @@ fn the_same_figure_twice_saves_two_blocks_with_their_own_uids() {
 }
 
 #[test]
-fn an_embed_the_store_doesnt_hold_is_dropped_not_guessed() {
+fn a_figure_the_store_doesnt_hold_refuses_the_save_rather_than_dropping_it() {
     let mut figures = Figures::new();
     let mut doc = block_tree_to_editor_doc(
         &BlockTree::from_blocks(vec![
@@ -259,9 +259,12 @@ fn an_embed_the_store_doesnt_hold_is_dropped_not_guessed() {
         FIGURE_REF_ATTR.to_owned(),
         JsonAttr::Str("from-another-tab".to_owned()),
     );
-    let tree = editor_doc_to_block_tree(&doc, &figures);
-    assert_eq!(tree.blocks.len(), 1);
-    assert!(matches!(tree.blocks[0].kind, BlockKind::Paragraph { .. }));
+    let err = editor_doc_to_block_tree(&doc, &figures).unwrap_err();
+    assert!(matches!(err, BridgeError::MissingFigures(1)), "{err:?}");
+    assert!(err.to_string().contains("saving would lose it"), "{err}");
+    // Through the admin's save helper too, never a tree without the figure.
+    let node = Schema::starter_kit().node_from_doc(&doc).unwrap();
+    assert!(node_to_block_tree_json(&node, &figures).is_err());
 }
 
 #[test]
@@ -293,7 +296,7 @@ fn an_inline_image_keeps_its_width_and_a_rule_is_a_separator() {
     );
     // Through rinch's schema, so the attributes are ones it keeps.
     let node = Schema::starter_kit().node_from_doc(&doc).unwrap();
-    let tree = editor_doc_to_block_tree(&node.to_doc().unwrap(), &Figures::new());
+    let tree = editor_doc_to_block_tree(&node.to_doc().unwrap(), &Figures::new()).unwrap();
     assert_eq!(
         tree.blocks[0].kind,
         BlockKind::Image {

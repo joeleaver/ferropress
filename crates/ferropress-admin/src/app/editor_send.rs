@@ -38,6 +38,8 @@ pub(super) fn load_document(ectx: EditorCtx, block_tree: &serde_json::Value, nou
             ));
         }
     }
+    // A load starts a new history: the last document's figures can go.
+    figure_store::collect_now();
 }
 
 /// Reset the fields every entry has to a blank draft and clear the shared editor.
@@ -62,6 +64,7 @@ pub(super) fn start_blank(ectx: EditorCtx) {
     }) {
         ectx.editor.get().load_doc(node);
     }
+    figure_store::collect_now();
 }
 
 /// The fields every entry has, as an entry was loaded with them.

@@ -17,6 +17,7 @@ mod image;
 mod model;
 
 use ferropress_core::block::Block;
+use ferropress_editor_bridge::figure_place::{Placement, place_figure};
 use ferropress_editor_bridge::figures::{
     FIGURE_KIND_ATTR, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE, FIGURE_REF_ATTR, figure_kind,
 };
@@ -99,13 +100,15 @@ fn atom_attrs(block: Block) -> Option<Attrs> {
     )
 }
 
-/// Insert `block` as a figure where `anchor` points now (one undo step): a caret
-/// inside a paragraph splits it, as inserting a rule does. `false` when the place
-/// is gone or the editor refuses the edit.
+/// Insert `block` as a figure where `anchor` points now (one undo step), placed
+/// by `placement`: a caret inside a paragraph splits it, as inserting a rule does,
+/// and with [`Placement::ReplacingEmpty`] an empty paragraph becomes the figure.
+/// `false` when the place is gone or the editor refuses the edit.
 pub(super) fn insert_figure_at(
     editor: &EditorHandle,
     anchor: &SelectionAnchor,
     block: Block,
+    placement: Placement,
 ) -> bool {
     let Some(at) = anchor.selection() else {
         return false;
@@ -118,9 +121,6 @@ pub(super) fn insert_figure_at(
             .schema()
             .create_node("embed", attrs, Fragment::empty())
             .ok()?;
-        let mut tr = state.tr();
-        tr.set_selection(at);
-        tr.insert_block(node).ok()?;
-        Some(tr)
+        place_figure(state, at, node, placement)
     })
 }

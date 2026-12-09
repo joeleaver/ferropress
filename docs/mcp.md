@@ -84,15 +84,15 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
   `{"type": "image", "media": "<uuid>", "alt": "…", "caption": [runs], "align": "left" | "right" |
   "center" | "wide" | "full", "href": "https://…", "width": 640}`; every field after `alt` may be
   left out. The caption is inline runs, like a paragraph's, so it can hold bold, links and line
-  breaks. The width is in pixels, 1 to 10000.
-- **A gallery**: `{"type": "gallery", "columns": 3}` whose `children` are image blocks and nothing
-  else. `columns` (1 to 8) may be left out for the theme's own choice. In Markdown a gallery reads
+  breaks. The width is in pixels, 1 to 10000. An image has no `children`.
+- **A gallery**: `{"type": "gallery", "columns": 3}` whose `children` are one or more image blocks
+  and nothing else. `columns` (1 to 8) may be left out for the theme's own choice. In Markdown a gallery reads
   as its images one after another.
 
 A line break inside a paragraph, heading, quote or caption is a `\n` in a run's `text` (`\` at the
 end of a line in Markdown). A tree that breaks a block's rules (an alignment not in the list, an
-unsafe link, a width or column count out of range, a gallery holding something other than images)
-is refused with the block's path, e.g. `blocks[2] (image): …`.
+unsafe link, a width or column count out of range, an image with children, a gallery that is
+empty or holds something other than images, two blocks sharing a `uid`) is refused with the block's path, e.g. `blocks[2] (image): …`.
 
 Publish dates are wall-clock times in the site's time zone, `YYYY-MM-DDTHH:MM:SS` (`whoami`
 tells you the zone). Publishing with a future date schedules the item.

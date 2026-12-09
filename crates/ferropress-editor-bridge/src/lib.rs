@@ -75,7 +75,11 @@ use ferropress_core::block::BlockTree;
 use rinch_editor_core::serialize::DocNode;
 use rinch_editor_core::{Node, Schema};
 
+pub mod figure_clipboard;
 pub mod figure_edit;
+pub mod figure_place;
+#[cfg(test)]
+mod figure_store_tests;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
@@ -121,6 +125,9 @@ pub enum BridgeError {
     /// The editor rejected the converted document (schema validation), or serializing
     /// the editor `Node` failed.
     Editor(String),
+    /// This many figure atoms in the document name a block the [`Figures`] store
+    /// doesn't hold (see [`figures::missing_figures`]); saving would drop them.
+    MissingFigures(usize),
 }
 
 impl std::fmt::Display for BridgeError {
@@ -128,6 +135,20 @@ impl std::fmt::Display for BridgeError {
         match self {
             BridgeError::BlockTree(m) => write!(f, "block tree: {m}"),
             BridgeError::Editor(m) => write!(f, "editor: {m}"),
+            BridgeError::MissingFigures(n) => {
+                let (count, them) = if *n == 1 {
+                    ("a picture".to_owned(), "it")
+                } else {
+                    (format!("{n} pictures"), "them")
+                };
+                write!(
+                    f,
+                    "{count} in the document came from another tab or window without \
+                     {} details, so saving would lose {them}. Remove {them} and insert \
+                     {them} again from the media library",
+                    if *n == 1 { "its" } else { "their" }
+                )
+            }
         }
     }
 }
@@ -161,7 +182,7 @@ pub fn node_to_block_tree_json(
     let doc = node
         .to_doc()
         .map_err(|e| BridgeError::Editor(e.to_string()))?;
-    let tree = editor_doc_to_block_tree(&doc, figures);
+    let tree = editor_doc_to_block_tree(&doc, figures)?;
     tree.to_json_value()
         .map_err(|e| BridgeError::BlockTree(e.to_string()))
 }
@@ -207,12 +228,21 @@ pub fn doc_to_block_tree(doc: &DocNode) -> BlockTree {
 }
 
 /// Convert the admin editor's root `doc` [`DocNode`] back into a [`BlockTree`],
-/// reading each figure `embed`'s block from `figures`.
-pub fn editor_doc_to_block_tree(doc: &DocNode, figures: &Figures) -> BlockTree {
+/// reading each figure `embed`'s block from `figures`. Refused
+/// ([`BridgeError::MissingFigures`]) when a figure atom names a block `figures`
+/// doesn't hold, rather than dropping that figure.
+pub fn editor_doc_to_block_tree(
+    doc: &DocNode,
+    figures: &Figures,
+) -> Result<BlockTree, BridgeError> {
+    let missing = figures::missing_figures(doc, figures);
+    if missing > 0 {
+        return Err(BridgeError::MissingFigures(missing));
+    }
     let blocks = doc
         .content
         .iter()
         .flat_map(|n| blocks_from_node(n, Some(figures)))
         .collect();
-    BlockTree::from_blocks(blocks)
+    Ok(BlockTree::from_blocks(blocks))
 }
