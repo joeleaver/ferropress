@@ -75,6 +75,7 @@ use ferropress_core::block::BlockTree;
 use rinch_editor_core::serialize::DocNode;
 use rinch_editor_core::{Node, Schema};
 
+pub mod figure_edit;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
