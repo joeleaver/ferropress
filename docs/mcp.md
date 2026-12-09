@@ -56,7 +56,7 @@ Posts and pages are read and written as **Markdown**, in the admin editor's own 
 goes through the same conversion the editor uses (`ferropress-editor-bridge`, block tree ⇄ editor
 document) and rinch-editor-core's Markdown reader and writer. That is CommonMark with
 `~~strikethrough~~`, `<u>underline</u>`, and `\` at the end of a line for a line break inside a
-paragraph or quote. Fenced code, with a language or without one, is a code block. Embeds
+paragraph or quote. `---` (or `***`) on its own line is a separator. Fenced code, with a language or without one, is a code block. Embeds
 and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
 `` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
 fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
@@ -70,13 +70,29 @@ doesn't know), `markdown_complete` is false and `markdown_omits` names each bloc
 of `markdown`.
 
 Markdown that a post can't hold is refused, never dropped: raw HTML, footnotes and unsafe links
-name their line (`line 3: HTML block is not supported: …`); tables, horizontal rules, task lists,
+name their line (`line 3: HTML block is not supported: …`); tables, task lists,
 highlight or colour, a list item or quote of several paragraphs, or an image inside text name
 their block (`block 2: a table (posts and pages have no tables), at “…”`). So does a link whose
 target would be copied onto too many lines or formatting changes inside it (past 8 MiB of copies).
 
 Images in a body are uploaded media: call `upload_media`, then put the returned URL in the
 Markdown as `![alt text](/media/<uuid>)`, alone in its paragraph.
+
+What Markdown has no words for goes through `block_tree` (a read's `markdown_omits` names it):
+
+- **An image's caption, alignment, link and width.** An `image` block is
+  `{"type": "image", "media": "<uuid>", "alt": "…", "caption": [runs], "align": "left" | "right" |
+  "center" | "wide" | "full", "href": "https://…", "width": 640}`; every field after `alt` may be
+  left out. The caption is inline runs, like a paragraph's, so it can hold bold, links and line
+  breaks. The width is in pixels, 1 to 10000.
+- **A gallery**: `{"type": "gallery", "columns": 3}` whose `children` are image blocks and nothing
+  else. `columns` (1 to 8) may be left out for the theme's own choice. In Markdown a gallery reads
+  as its images one after another.
+
+A line break inside a paragraph, heading, quote or caption is a `\n` in a run's `text` (`\` at the
+end of a line in Markdown). A tree that breaks a block's rules (an alignment not in the list, an
+unsafe link, a width or column count out of range, a gallery holding something other than images)
+is refused with the block's path, e.g. `blocks[2] (image): …`.
 
 Publish dates are wall-clock times in the site's time zone, `YYYY-MM-DDTHH:MM:SS` (`whoami`
 tells you the zone). Publishing with a future date schedules the item.
