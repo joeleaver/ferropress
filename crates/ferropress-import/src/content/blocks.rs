@@ -15,6 +15,7 @@ use super::figures::{ImageHint, columns_from_classes};
 use super::gutenberg::{GBlock, Inner};
 use super::html::{Flow, Mode};
 use super::inline::Style;
+use super::parse::Parsed;
 use super::{Converter, block_with, embeds};
 use crate::report::{Issue, Level};
 
@@ -72,7 +73,10 @@ impl Converter<'_, '_> {
             "core/video" | "core/audio" => {
                 let mut f = Flow::new(Mode::Html, &[]);
                 let html = b.html();
-                let doc = self.parse_html(&html);
+                let doc = match self.parse_html(&html) {
+                    Parsed::Tree(doc) => doc,
+                    Parsed::Text(text) => return out.extend(text),
+                };
                 match doc
                     .root_element()
                     .descendent_elements()
@@ -185,7 +189,10 @@ impl Converter<'_, '_> {
     /// attachment, alignment and width from the attributes.
     fn image_block(&mut self, b: &GBlock) -> Vec<Block> {
         let html = b.html();
-        let doc = self.parse_html(&html);
+        let doc = match self.parse_html(&html) {
+            Parsed::Tree(doc) => doc,
+            Parsed::Text(text) => return text,
+        };
         let root = doc.root_element();
         let Some(img) = root
             .descendent_elements()
@@ -239,7 +246,10 @@ impl Converter<'_, '_> {
             .and_then(|c| u8::try_from(c).ok())
             .filter(|c| *c > 0);
         let html = b.html();
-        let doc = self.parse_html(&html);
+        let doc = match self.parse_html(&html) {
+            Parsed::Tree(doc) => doc,
+            Parsed::Text(text) => return out.extend(text),
+        };
         let gallery = doc
             .root_element()
             .descendent_elements()
@@ -291,7 +301,10 @@ impl Converter<'_, '_> {
     /// `core/embed` (and the older `core-embed/youtube` and so on).
     fn embed_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let html = b.html();
-        let doc = self.parse_html(&html);
+        let doc = match self.parse_html(&html) {
+            Parsed::Tree(doc) => doc,
+            Parsed::Text(text) => return out.extend(text),
+        };
         let url = b.attr_str("url").map(str::to_owned).or_else(|| {
             doc.root_element()
                 .descendent_elements()
@@ -345,7 +358,13 @@ impl Converter<'_, '_> {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let mut f = Flow::new(Mode::Html, &[]);
-            let doc = self.parse_html(content);
+            let doc = match self.parse_html(content) {
+                Parsed::Tree(doc) => doc,
+                Parsed::Text(text) => {
+                    items.extend(text);
+                    continue;
+                }
+            };
             self.inline_children(*doc.root_element(), &Style::default(), &mut f);
             let runs = f.runs.take();
             if !runs.is_empty() {

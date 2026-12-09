@@ -29,6 +29,7 @@ use scraper::ElementRef;
 use super::figures::{ImageHint, find_image, text_around_image};
 use super::html::{Flow, Mode};
 use super::markup::Markup;
+use super::parse::Parsed;
 use super::{Converter, block, embeds};
 use crate::report::{Issue, Level};
 
@@ -390,7 +391,10 @@ impl Converter<'_, '_> {
         let content = code.content.clone().unwrap_or_default();
         // The content may hold further shortcodes and HTML; it is read as HTML.
         let (inner, inner_codes) = self.expand_shortcodes(&content);
-        let doc = self.parse_html(&inner);
+        let doc = match self.parse_html(&inner) {
+            Parsed::Tree(doc) => doc,
+            Parsed::Text(text) => return f.out.extend(text),
+        };
         let root = doc.root_element();
         let Some((img, href)) = find_image(root) else {
             // No image: whatever is there, as blocks.

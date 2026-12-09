@@ -17,13 +17,15 @@
 //! through [`Resolve`], which the caller backs with what it has imported.
 
 mod blocks;
-mod depth;
+mod bound;
 mod embeds;
 mod figures;
+mod flat;
 mod gutenberg;
 mod html;
 mod inline;
 mod markup;
+mod parse;
 mod shortcodes;
 mod structure;
 
@@ -96,12 +98,12 @@ pub struct Converted {
 /// or through others, is refused before this, as WordPress refuses it).
 const MAX_REUSABLE_DEPTH: usize = 8;
 
-/// How deep content may nest: elements in the HTML parser ([`depth`]) and the
+/// How deep content may nest: elements in the HTML parser ([`bound`]) and the
 /// walker, shortcodes in the expander. Real content stays far below this; past it,
-/// what is deeper is flattened (its text kept, its structure not) and the report
-/// says so, so that hostile input can neither exhaust the stack nor take time that
-/// grows faster than its length.
-pub(crate) const MAX_NESTING: usize = 128;
+/// markup is kept as plain text ([`flat`]) and shortcodes as written, and the
+/// report says so, so that hostile input can neither exhaust the stack nor take
+/// time that grows faster than its length.
+pub(crate) const MAX_NESTING: usize = 256;
 
 /// Convert a post body.
 pub fn convert(content: &str, ctx: &Context) -> Converted {
@@ -120,9 +122,7 @@ pub fn convert_classic(content: &str, ctx: &Context) -> Converted {
 /// The text of an HTML fragment, tags removed, entities decoded, whitespace
 /// collapsed: for excerpts, which Ferropress keeps as plain text.
 pub fn plain_text(html: &str) -> String {
-    let (doc, _) = depth::parse_bounded(html);
-    let text: String = doc.root_element().text().collect();
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    parse::plain_text(html)
 }
 
 /// The conversion in progress: where issues and upload references collect.
@@ -134,8 +134,9 @@ pub(crate) struct Converter<'c, 'a> {
     reusable_active: Vec<u64>,
     /// How deep the walk is in nested elements or shortcodes.
     pub(crate) depth: usize,
-    /// Whether [`MAX_NESTING`] has been reported (once per body is enough).
-    too_deep_reported: bool,
+    /// Where in [`Self::issues`] nesting past [`MAX_NESTING`] was reported (once
+    /// per body is enough).
+    too_deep_reported: Option<usize>,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -146,7 +147,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             uploads: Vec::new(),
             reusable_active: Vec::new(),
             depth: 0,
-            too_deep_reported: false,
+            too_deep_reported: None,
         }
     }
 
@@ -200,25 +201,37 @@ impl<'c, 'a> Converter<'c, 'a> {
     /// [`MAX_NESTING`]. Each `true` must be matched by [`Self::leave`].
     pub(crate) fn enter(&mut self) -> bool {
         if self.depth >= MAX_NESTING {
-            self.report_too_deep();
+            self.report_too_deep(None);
             return false;
         }
         self.depth += 1;
         true
     }
 
-    /// Report (once per body) that content nested past [`MAX_NESTING`] was
-    /// flattened.
-    pub(crate) fn report_too_deep(&mut self) {
-        if !self.too_deep_reported {
-            self.too_deep_reported = true;
-            self.issue(crate::report::Issue::new(
-                crate::report::Level::Warning,
-                "nesting_too_deep",
-                format!(
-                    "content nested more than {MAX_NESTING} levels deep was flattened past that depth (its text kept)"
-                ),
-            ));
+    /// Report (once per body) that content nested past [`MAX_NESTING`] was kept
+    /// as plain text; `html` is markup that was, kept in the report.
+    pub(crate) fn report_too_deep(&mut self, html: Option<&str>) {
+        let at = match self.too_deep_reported {
+            Some(at) => at,
+            None => {
+                self.too_deep_reported = Some(self.issues.len());
+                self.issue(crate::report::Issue::new(
+                    crate::report::Level::Warning,
+                    "nesting_too_deep",
+                    format!(
+                        "content nested more than {MAX_NESTING} levels deep (or too tangled to \
+                         bound) was kept as plain text: its text is kept, in order, its \
+                         formatting and structure are not"
+                    ),
+                ));
+                self.issues.len() - 1
+            }
+        };
+        if let Some(html) = html
+            && self.issues[at].detail.is_none()
+        {
+            let issue = self.issues[at].clone();
+            self.issues[at] = issue.with_detail(html);
         }
     }
 

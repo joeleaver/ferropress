@@ -20,6 +20,7 @@ use ferropress_core::{BlockKind, media_url};
 
 use super::embeds;
 use super::inline::{Runs, Style};
+use super::parse::Parsed;
 use super::shortcodes::{SHORTCODE_TAG, Shortcode};
 use super::{Converter, block};
 use crate::report::{Issue, Level};
@@ -133,7 +134,10 @@ impl Converter<'_, '_> {
         mode: Mode,
         codes: &[Shortcode],
     ) -> Vec<ferropress_core::Block> {
-        let doc = self.parse_html(html);
+        let doc = match self.parse_html(html) {
+            Parsed::Tree(doc) => doc,
+            Parsed::Text(text) => return text,
+        };
         let mut flow = Flow::new(mode, codes);
         self.block_children(*doc.root_element(), &mut flow);
         self.flush(&mut flow);
@@ -281,6 +285,14 @@ impl Converter<'_, '_> {
     /// `<!--more-->` and `<!--nextpage-->` are WordPress's; other comments are not
     /// content.
     fn comment(&mut self, comment: &str, f: &mut Flow) {
+        if self.wp_comment(comment) {
+            self.flush(f);
+        }
+    }
+
+    /// Report a comment WordPress gives a meaning to; `true` for a page break
+    /// (which ends the paragraph).
+    pub(crate) fn wp_comment(&mut self, comment: &str) -> bool {
         // As WordPress matches them: `<!--more-->` (optionally `<!--more text-->`)
         // and `<!--nextpage-->`, with nothing before the word.
         let word = comment;
@@ -291,13 +303,14 @@ impl Converter<'_, '_> {
                 "the \"more\" break is not carried over (an excerpt does its job in Ferropress)",
             ));
         } else if word.starts_with("nextpage") {
-            self.flush(f);
             self.issue(Issue::new(
                 Level::Warning,
                 "page_break_dropped",
                 "a page break (<!--nextpage-->) was removed; the pages are now one",
             ));
+            return true;
         }
+        false
     }
 
     pub(crate) fn inline_children(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
