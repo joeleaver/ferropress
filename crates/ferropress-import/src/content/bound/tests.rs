@@ -373,6 +373,9 @@ fn what_builds_up_is_counted() {
         "<object><i></object>",
         "<table><object></table>",
         "<p><b></p>x",
+        // A template is read as a table, and implies its parts too.
+        "<th><template><template><caption>x",
+        "<script>q<p>s</script></td><th>m2_ <template><template><caption>m5_ ",
     ] {
         let html = unit.repeat(500) + "m0_";
         check(&html, &["m0_".to_owned()]);

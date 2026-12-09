@@ -20,8 +20,8 @@
 //! certainly closes that element or certainly never opened it. The tree
 //! builder's own stack is then, in order, some of these entries plus elements it
 //! makes without a start tag: formatting elements it reopens (clones), the
-//! `tbody` and `tr` a table implies (or its `colgroup`), the `tr` a table section
-//! implies. Entries come off:
+//! `tbody` and `tr` a table or template implies (or its `colgroup`), the `tr` a
+//! table section implies. Entries come off:
 //!
 //! * when an end tag names the top entry: the tree builder closes that element
 //!   if it has it open, since above it there can only be elements it made
@@ -52,7 +52,8 @@
 //! when the model could not tell), every formatting element that leaves the
 //! model is still counted, as a ghost, for good. The list then holds only
 //! elements that have an entry, and ghosts, which bounds both it and the clones
-//! made from it. [`sim::Sim::cost`] counts entries, implied table parts,
+//! made from it. [`sim::Sim::cost`] counts entries, implied table parts (two
+//! for each table and template, one for each section),
 //! formatting entries twice more (a clone each, and the adoption agency, which
 //! can put one element between a block and its children for each formatting
 //! element it reparents) and ghosts three times: a bound on the open elements,

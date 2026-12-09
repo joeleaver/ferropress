@@ -173,10 +173,15 @@ pub(super) struct Sim {
 impl Sim {
     /// The most elements the tree builder can have open (and active formatting
     /// elements it can reopen) given this model: the entries, the table parts
-    /// their tables and sections imply, and for each formatting element its
-    /// clone and the reparenting the adoption agency does around it.
+    /// their tables, templates (read as tables) and sections imply, for each
+    /// formatting element its clone and the reparenting the adoption agency does
+    /// around it, and ghosts.
     pub(super) fn cost(&self) -> usize {
-        self.open.len() + 2 * self.tables + self.sections + 2 * self.formatting + 3 * self.ghosts
+        self.open.len()
+            + 2 * (self.tables + self.templates)
+            + self.sections
+            + 2 * self.formatting
+            + 3 * self.ghosts
     }
 
     /// How the tree builder may read `read`: by the rules of its adjusted
