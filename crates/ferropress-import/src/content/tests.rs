@@ -1,0 +1,473 @@
+use std::collections::HashMap;
+
+use ferropress_core::{Block, BlockKind, InlineRun};
+
+use super::*;
+use crate::media::AttachmentFiles;
+use crate::wxr::{self, Export};
+
+const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");
+
+/// What a test import made: attachments 20 and 21 imported, posts 11 and 12 at
+/// their new paths, nothing else.
+struct Fake;
+
+impl Resolve for Fake {
+    fn media(&self, attachment: u64) -> Option<String> {
+        matches!(attachment, 20 | 21).then(|| format!("aaaa00{attachment}"))
+    }
+    fn upload(&self, _file: &str) -> Option<String> {
+        None
+    }
+    fn item_path(&self, item: u64) -> Option<String> {
+        match item {
+            11 => Some("/about".to_owned()),
+            12 => Some("/packing-list".to_owned()),
+            _ => None,
+        }
+    }
+}
+
+struct Fixture {
+    export: Export,
+    urls: UrlIndex,
+    attachments: HashMap<u64, AttachmentInfo>,
+    reusable: HashMap<u64, String>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let export = wxr::parse(SAMPLE).unwrap();
+        let files: Vec<_> = export
+            .items
+            .iter()
+            .filter(|i| i.post_type == "attachment")
+            .map(|i| AttachmentFiles::from_item(i).0)
+            .collect();
+        let urls = UrlIndex::build(&export, &files);
+        let attachments = export
+            .items
+            .iter()
+            .filter(|i| i.post_type == "attachment")
+            .map(|i| {
+                let info = AttachmentInfo {
+                    parent: i.parent,
+                    menu_order: i.menu_order,
+                    caption: i.excerpt.clone(),
+                    alt: i
+                        .meta("_wp_attachment_image_alt")
+                        .unwrap_or_default()
+                        .to_owned(),
+                    is_image: true,
+                };
+                (i.id, info)
+            })
+            .collect();
+        let reusable = export
+            .items
+            .iter()
+            .filter(|i| i.post_type == "wp_block")
+            .map(|i| (i.id, i.content.clone()))
+            .collect();
+        Fixture {
+            export,
+            urls,
+            attachments,
+            reusable,
+        }
+    }
+
+    fn convert_item(&self, id: u64) -> Converted {
+        let item = self.export.items.iter().find(|i| i.id == id).unwrap();
+        self.convert_str(&item.content, id)
+    }
+
+    fn convert_str(&self, content: &str, item: u64) -> Converted {
+        let ctx = Context {
+            urls: &self.urls,
+            resolve: &Fake,
+            attachments: &self.attachments,
+            reusable: &self.reusable,
+            item,
+            footnotes: None,
+        };
+        let out = convert(content, &ctx);
+        out.tree.validate().expect("a converted tree is valid");
+        out
+    }
+}
+
+fn text(runs: &[InlineRun]) -> String {
+    runs.iter().map(|r| r.text.as_str()).collect()
+}
+
+fn codes(c: &Converted) -> Vec<&'static str> {
+    c.issues.iter().map(|i| i.code).collect()
+}
+
+fn kinds(blocks: &[Block]) -> Vec<&'static str> {
+    blocks
+        .iter()
+        .map(|b| match &b.kind {
+            BlockKind::Paragraph { .. } => "p",
+            BlockKind::Heading { .. } => "h",
+            BlockKind::Image { .. } => "img",
+            BlockKind::Gallery { .. } => "gallery",
+            BlockKind::Separator {} => "hr",
+            BlockKind::Quote { .. } => "quote",
+            BlockKind::List { .. } => "list",
+            BlockKind::Code { .. } => "code",
+            BlockKind::Embed { .. } => "embed",
+            BlockKind::Custom { .. } => "custom",
+        })
+        .collect()
+}
+
+#[test]
+fn block_editor_post_maps_block_by_block() {
+    let fx = Fixture::new();
+    let out = fx.convert_item(10);
+    let blocks = &out.tree.blocks;
+    assert_eq!(
+        kinds(blocks),
+        vec![
+            "p", "h", "img", "gallery", "p", "list", "quote", "code", "hr", "embed", "p", "p"
+        ],
+        "{blocks:#?}"
+    );
+
+    // Paragraph: marks, rewritten links (a permalink and a `?p=` link), line break.
+    let BlockKind::Paragraph { runs } = &blocks[0].kind else {
+        unreachable!()
+    };
+    assert_eq!(
+        text(runs),
+        "We left at dusk, see about and the old post.\nSecond line."
+    );
+    assert!(
+        runs.iter()
+            .any(|r| r.text == "dusk" && r.marks == vec!["bold".to_owned()])
+    );
+    assert!(runs.iter().any(|r| r.href.as_deref() == Some("/about")));
+    assert!(
+        runs.iter()
+            .any(|r| r.href.as_deref() == Some("/packing-list"))
+    );
+
+    let BlockKind::Heading { level, .. } = &blocks[1].kind else {
+        unreachable!()
+    };
+    assert_eq!(*level, 3);
+
+    // Image: attachment from the attributes, wide, width, caption, link to the
+    // original file rewritten to the media URL.
+    let BlockKind::Image {
+        media,
+        alt,
+        caption,
+        align,
+        href,
+        width,
+    } = &blocks[2].kind
+    else {
+        unreachable!()
+    };
+    assert_eq!(media, "aaaa0020");
+    assert_eq!(alt, "A cat on a seat");
+    assert_eq!(text(caption), "The conductor");
+    assert_eq!(align.as_deref(), Some("wide"));
+    assert_eq!(href.as_deref(), Some("/media/aaaa0020"));
+    assert_eq!(*width, Some(640));
+
+    // Gallery: two images, two columns, its caption after it.
+    let BlockKind::Gallery { columns } = &blocks[3].kind else {
+        unreachable!()
+    };
+    assert_eq!(*columns, Some(2));
+    assert_eq!(blocks[3].children.len(), 2);
+    let BlockKind::Paragraph { runs } = &blocks[4].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(runs), "Fellow travellers");
+
+    // Nested list: the inner list follows its item's block.
+    let BlockKind::List { ordered } = &blocks[5].kind else {
+        unreachable!()
+    };
+    assert!(*ordered);
+    assert_eq!(kinds(&blocks[5].children), vec!["p", "list", "p"]);
+
+    let BlockKind::Quote { runs } = &blocks[6].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(runs), "All aboard.\n\u{2014} The guard");
+
+    let BlockKind::Code { source, .. } = &blocks[7].kind else {
+        unreachable!()
+    };
+    assert_eq!(source, "let x = 1 < 2;\nprintln!(\"{x}\");");
+
+    let BlockKind::Embed { provider, url } = &blocks[9].kind else {
+        unreachable!()
+    };
+    assert_eq!(
+        (provider.as_str(), url.as_str()),
+        ("youtube", "https://www.youtube.com/watch?v=abc123")
+    );
+
+    // The reusable block is inlined; the plugin block keeps its saved HTML's text.
+    let BlockKind::Paragraph { runs } = &blocks[10].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(runs), "Safe travels!");
+    let BlockKind::Paragraph { runs } = &blocks[11].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(runs), "Boxed words");
+
+    let codes = codes(&out);
+    assert!(
+        codes.contains(&"block_unsupported"),
+        "latest-posts: {codes:?}"
+    );
+    assert!(
+        codes.contains(&"block_from_html"),
+        "acme/fancy-box: {codes:?}"
+    );
+    // Every uploads file the body names is listed once.
+    assert!(out.uploads.len() >= 2, "{:?}", out.uploads);
+}
+
+#[test]
+fn classic_post_follows_wpautop_and_expands_shortcodes() {
+    let fx = Fixture::new();
+    let out = fx.convert_item(12);
+    let blocks = &out.tree.blocks;
+    let BlockKind::Paragraph { runs } = &blocks[0].kind else {
+        panic!("{blocks:#?}")
+    };
+    assert_eq!(text(runs), "First paragraph with a line\nbreak and bold.");
+
+    // [caption] → an image with its caption, alignment, width and link.
+    let BlockKind::Image {
+        media,
+        caption,
+        align,
+        width,
+        href,
+        ..
+    } = &blocks[1].kind
+    else {
+        panic!("{blocks:#?}")
+    };
+    assert_eq!(media, "aaaa0021");
+    assert_eq!(text(caption), "Our dog");
+    assert_eq!(align.as_deref(), Some("right"));
+    assert_eq!(*width, Some(300));
+    assert_eq!(href.as_deref(), Some("/media/aaaa0021"));
+
+    // [gallery ids columns link=file].
+    let BlockKind::Gallery { columns } = &blocks[2].kind else {
+        panic!("{blocks:#?}")
+    };
+    assert_eq!(*columns, Some(2));
+    assert_eq!(blocks[2].children.len(), 2);
+    let BlockKind::Image { caption, href, .. } = &blocks[2].children[1].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(caption), "Our dog");
+    assert_eq!(href.as_deref(), Some("/media/aaaa0021"));
+
+    // Table: one paragraph per row.
+    let BlockKind::Paragraph { runs } = &blocks[3].kind else {
+        panic!("{blocks:#?}")
+    };
+    assert_eq!(text(runs), "Item | Count");
+    assert!(runs[0].marks.contains(&"bold".to_owned()));
+    let BlockKind::Paragraph { runs } = &blocks[4].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(runs), "Socks | 3");
+
+    // A lone provider URL autoembeds; an iframe becomes its video's page.
+    let embeds: Vec<_> = blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::Embed { provider, url } => Some((provider.as_str(), url.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        embeds,
+        vec![
+            ("vimeo", "https://vimeo.com/123456"),
+            ("youtube", "https://www.youtube.com/watch?v=xyz789"),
+        ]
+    );
+
+    let all_text: Vec<String> = blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::Paragraph { runs } => Some(text(runs)),
+            _ => None,
+        })
+        .collect();
+    // An unknown enclosing shortcode keeps its content; a bare bracketed word
+    // stays; an escaped shortcode shows as text.
+    assert!(all_text.contains(&"keep me".to_owned()), "{all_text:?}");
+    assert!(
+        all_text.contains(&"Text with [brackets] in it and an escaped [gallery].".to_owned()),
+        "{all_text:?}"
+    );
+    assert!(all_text.iter().all(|t| !t.contains("contact-form-7")));
+    // The remote image is a link to it.
+    assert!(all_text.contains(&"Remote".to_owned()), "{all_text:?}");
+    assert_eq!(all_text.last().map(String::as_str), Some("After the fold."));
+
+    let codes = codes(&out);
+    for code in [
+        "table_flattened",
+        "embed_from_iframe",
+        "shortcode_dropped",
+        "shortcode_kept_as_text",
+        "external_image",
+        "more_tag",
+    ] {
+        assert!(codes.contains(&code), "{code} missing from {codes:?}");
+    }
+}
+
+#[test]
+fn gallery_without_ids_shows_the_posts_attachments() {
+    let fx = Fixture::new();
+    // Attachment 21's parent is post 12.
+    let out = fx.convert_str("[gallery]", 12);
+    let blocks = &out.tree.blocks;
+    let BlockKind::Gallery { columns } = &blocks[0].kind else {
+        panic!("{blocks:#?}")
+    };
+    assert_eq!(*columns, Some(3));
+    assert_eq!(blocks[0].children.len(), 1);
+}
+
+#[test]
+fn unresolved_media_is_reported_not_dropped() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(
+        r#"<p><img src="https://www.example.org/wp-content/uploads/2020/01/lost.jpg" alt="Lost"></p>"#,
+        1,
+    );
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(text(runs), "Lost");
+    assert!(codes(&out).contains(&"media_unresolved"));
+    assert_eq!(out.uploads.len(), 1);
+}
+
+#[test]
+fn image_in_a_paragraph_splits_it() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(
+        r#"<!-- wp:paragraph --><p>Before <img class="wp-image-20" src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg"> after</p><!-- /wp:paragraph -->"#,
+        1,
+    );
+    assert_eq!(kinds(&out.tree.blocks), vec!["p", "img", "p"]);
+}
+
+#[test]
+fn unsafe_links_and_scripts_are_removed_with_a_report() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(
+        r#"<p><a href="javascript:alert(1)">click</a></p><script>alert(2)</script>"#,
+        1,
+    );
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(runs[0].href, None);
+    assert_eq!(out.tree.blocks.len(), 1);
+    let codes = codes(&out);
+    assert!(
+        codes.contains(&"unsafe_link_dropped") && codes.contains(&"element_dropped"),
+        "{codes:?}"
+    );
+}
+
+#[test]
+fn self_referencing_reusable_blocks_stop() {
+    let mut fx = Fixture::new();
+    fx.reusable
+        .insert(70, "<!-- wp:block {\"ref\":70} /-->".to_owned());
+    let out = fx.convert_str("<!-- wp:block {\"ref\":70} /-->", 1);
+    assert!(out.tree.blocks.is_empty());
+    assert!(codes(&out).contains(&"block_unsupported"));
+}
+
+#[test]
+fn containers_flatten_and_keep_their_content() {
+    let fx = Fixture::new();
+    let body = r#"<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Left</p><!-- /wp:paragraph --></div><!-- /wp:column --><!-- wp:column --><div class="wp-block-column"><!-- wp:image {"id":21} --><figure class="wp-block-image"><img src="https://www.example.org/wp-content/uploads/2024/03/dog.png" class="wp-image-21"/></figure><!-- /wp:image --></div><!-- /wp:column --></div><!-- /wp:columns -->"#;
+    let out = fx.convert_str(body, 1);
+    assert_eq!(kinds(&out.tree.blocks), vec!["p", "img"]);
+    assert!(codes(&out).contains(&"layout_flattened"));
+}
+
+#[test]
+fn footnotes_become_a_list() {
+    let fx = Fixture::new();
+    let ctx = Context {
+        urls: &fx.urls,
+        resolve: &Fake,
+        attachments: &fx.attachments,
+        reusable: &fx.reusable,
+        item: 1,
+        footnotes: Some(r#"[{"content":"A <em>note</em>.","id":"n1"}]"#),
+    };
+    let out = convert(
+        "<!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph --><!-- wp:footnotes /-->",
+        &ctx,
+    );
+    assert_eq!(kinds(&out.tree.blocks), vec!["p", "list"]);
+}
+
+#[test]
+fn code_shortcodes_and_verse() {
+    let fx = Fixture::new();
+    let out = fx.convert_str("[code language=\"rust\"]\nfn main() {}\n[/code]", 1);
+    let BlockKind::Code { language, source } = &out.tree.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(
+        (language.as_deref(), source.as_str()),
+        (Some("rust"), "fn main() {}")
+    );
+
+    let out = fx.convert_str(
+        "<!-- wp:verse --><pre class=\"wp-block-verse\">Roses\nare red</pre><!-- /wp:verse -->",
+        1,
+    );
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(text(runs), "Roses\nare red");
+}
+
+#[test]
+fn comments_convert_as_classic_text() {
+    let fx = Fixture::new();
+    let ctx = Context {
+        urls: &fx.urls,
+        resolve: &Fake,
+        attachments: &fx.attachments,
+        reusable: &fx.reusable,
+        item: 10,
+        footnotes: None,
+    };
+    let out = convert_classic(
+        "Lovely trip.\n\nTwo paragraphs, <em>with</em> a line\nbreak.",
+        &ctx,
+    );
+    assert_eq!(kinds(&out.tree.blocks), vec!["p", "p"]);
+    assert_eq!(plain_text("A <em>night</em>  train."), "A night train.");
+}

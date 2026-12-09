@@ -1,0 +1,203 @@
+//! A WordPress post body → a Ferropress [`BlockTree`].
+//!
+//! A body is either **block-editor** markup — HTML with `<!-- wp:name {attrs} -->`
+//! comments around each block ([`gutenberg`]) — or **classic** HTML, which
+//! WordPress shows through `wpautop` (blank lines are paragraph breaks, single
+//! newlines line breaks) and shortcode expansion ([`shortcodes`]).
+//!
+//! Both end in the same HTML → blocks walker ([`html`]), so a block that is only
+//! its saved HTML (a list, a quote, a plugin's block) and a classic post convert
+//! alike; the block layer adds what only the block's attributes say (an image's
+//! attachment id, a gallery's columns, an embed's URL), and maps what has no HTML
+//! at all.
+//!
+//! What Ferropress has no block for is never dropped silently: each loss is an
+//! [`Issue`] in [`Converted::issues`] (see `docs/import.md` for the codes and the
+//! choice made in each case). Links to the old site are rewritten to the new one
+//! through [`Resolve`], which the caller backs with what it has imported.
+
+mod blocks;
+mod embeds;
+mod figures;
+mod gutenberg;
+mod html;
+mod inline;
+mod shortcodes;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+
+use ferropress_core::{Block, BlockKind, BlockTree};
+
+use crate::report::Issue;
+use crate::urls::{LinkTarget, UrlIndex};
+
+pub use gutenberg::{GBlock, Inner, parse as parse_blocks};
+
+/// What the importer has made of the old site's objects, for rewriting links.
+pub trait Resolve {
+    /// The media token (a `Media.uuid`) of an imported attachment.
+    fn media(&self, attachment: u64) -> Option<String>;
+    /// The media token of an uploads file that no attachment in the export claims,
+    /// when the importer brought it in (`file` is under the uploads folder).
+    fn upload(&self, file: &str) -> Option<String>;
+    /// The new path (`/hello-world`) of an imported post or page.
+    fn item_path(&self, item: u64) -> Option<String>;
+}
+
+/// What the converter knows about an attachment besides its files: what a
+/// `[gallery]` shortcode needs to build its images.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AttachmentInfo {
+    /// The item it is attached to (0: none).
+    pub parent: u64,
+    pub menu_order: i32,
+    /// Its caption (the attachment's excerpt).
+    pub caption: String,
+    /// Its alt text (`_wp_attachment_image_alt`).
+    pub alt: String,
+    /// Whether it is an image (only images become media items).
+    pub is_image: bool,
+}
+
+/// Everything a conversion reads besides the body.
+pub struct Context<'a> {
+    pub urls: &'a UrlIndex,
+    pub resolve: &'a dyn Resolve,
+    /// Attachments by id.
+    pub attachments: &'a HashMap<u64, AttachmentInfo>,
+    /// The bodies of reusable blocks (`wp_block` items) by id, for `core/block`.
+    pub reusable: &'a HashMap<u64, String>,
+    /// The id of the item being converted (a `[gallery]` with no ids shows the
+    /// images attached to it).
+    pub item: u64,
+    /// The item's `footnotes` meta (a JSON list), for `core/footnotes`.
+    pub footnotes: Option<&'a str>,
+}
+
+/// A converted body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Converted {
+    pub tree: BlockTree,
+    /// What could not be carried over exactly.
+    pub issues: Vec<Issue>,
+    /// Every uploads file the body points at (images and links), in order, once
+    /// each: the files whose old URLs need aliases, and any the export has no
+    /// attachment for.
+    pub uploads: Vec<LinkTarget>,
+}
+
+/// How deep reusable blocks may nest in one another before the converter stops
+/// following them (a reusable block that contains itself).
+const MAX_REUSABLE_DEPTH: usize = 8;
+
+/// Convert a post body.
+pub fn convert(content: &str, ctx: &Context) -> Converted {
+    let mut conv = Converter::new(ctx);
+    let blocks = conv.body(content);
+    conv.finish(blocks)
+}
+
+/// Convert HTML the way WordPress shows a comment: classic, with line breaks.
+pub fn convert_classic(content: &str, ctx: &Context) -> Converted {
+    let mut conv = Converter::new(ctx);
+    let blocks = conv.classic(content);
+    conv.finish(blocks)
+}
+
+/// The text of an HTML fragment, tags removed, entities decoded, whitespace
+/// collapsed: for excerpts, which Ferropress keeps as plain text.
+pub fn plain_text(html: &str) -> String {
+    let doc = scraper::Html::parse_fragment(html);
+    let text: String = doc.root_element().text().collect();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The conversion in progress: where issues and upload references collect.
+pub(crate) struct Converter<'c, 'a> {
+    pub(crate) ctx: &'c Context<'a>,
+    pub(crate) issues: Vec<Issue>,
+    pub(crate) uploads: Vec<LinkTarget>,
+    reusable_depth: usize,
+}
+
+impl<'c, 'a> Converter<'c, 'a> {
+    fn new(ctx: &'c Context<'a>) -> Self {
+        Self {
+            ctx,
+            issues: Vec::new(),
+            uploads: Vec::new(),
+            reusable_depth: 0,
+        }
+    }
+
+    fn finish(self, blocks: Vec<Block>) -> Converted {
+        Converted {
+            tree: BlockTree::from_blocks(blocks),
+            issues: self.issues,
+            uploads: self.uploads,
+        }
+    }
+
+    pub(crate) fn issue(&mut self, issue: Issue) {
+        self.issues.push(issue);
+    }
+
+    /// A body in either format.
+    fn body(&mut self, content: &str) -> Vec<Block> {
+        if gutenberg::has_blocks(content) {
+            let blocks = gutenberg::parse(content);
+            let mut out = Vec::new();
+            for block in &blocks {
+                self.map_block(block, &mut out);
+            }
+            out
+        } else {
+            self.classic(content)
+        }
+    }
+
+    /// Classic HTML: shortcodes, then WordPress's paragraph rules.
+    pub(crate) fn classic(&mut self, content: &str) -> Vec<Block> {
+        let (html, codes) = self.expand_shortcodes(content);
+        self.html_blocks(&html, html::Mode::Autop, &codes)
+    }
+
+    /// Follow a reusable block into its own body, unless that nests too deep.
+    pub(crate) fn reusable(&mut self, id: u64, out: &mut Vec<Block>) -> bool {
+        let Some(body) = self.ctx.reusable.get(&id) else {
+            return false;
+        };
+        if self.reusable_depth >= MAX_REUSABLE_DEPTH {
+            return false;
+        }
+        self.reusable_depth += 1;
+        out.extend(self.body(body));
+        self.reusable_depth -= 1;
+        true
+    }
+
+    /// Note an uploads file the body points at.
+    pub(crate) fn used(&mut self, target: &LinkTarget) {
+        if matches!(target, LinkTarget::Media { .. } | LinkTarget::Upload { .. })
+            && !self.uploads.contains(target)
+        {
+            self.uploads.push(target.clone());
+        }
+    }
+}
+
+/// A block with a fresh uid.
+pub(crate) fn block(kind: BlockKind) -> Block {
+    block_with(kind, Vec::new())
+}
+
+pub(crate) fn block_with(kind: BlockKind, children: Vec<Block>) -> Block {
+    Block {
+        uid: uuid::Uuid::now_v7().to_string(),
+        kind,
+        children,
+    }
+}

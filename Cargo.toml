@@ -173,6 +173,12 @@ ammonia = "4"
 # Percent-decoding of redirect paths (ferropress-core's `redirects`): a request path
 # arrives encoded (`/caf%C3%A9`) while paths are stored decoded, as slugs are.
 percent-encoding = "2"
+# The WordPress importer's post bodies are HTML, parsed the way a browser does
+# (html5ever, the same parser ammonia uses, at the same version). Its WXR input is
+# XML, read with `roxmltree` (below).
+scraper = "0.27"
+# scraper's DOM tree type, named in the importer's walker signatures (scraper's own version).
+ego-tree = "0.11"
 
 # --- Media -------------------------------------------------------------------
 # Header-only image sniffing: validates an upload really is a known image and
@@ -238,8 +244,8 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 
 # --- Dev / test --------------------------------------------------------------
 tempfile = "3"
-# Read-only XML parser used ONLY in tests to assert the syndication feeds are
-# well-formed (and to navigate elements) — never a runtime dep.
+# Read-only XML parser: the WordPress importer reads WXR with it (ferropress-import),
+# and tests use it to assert the syndication feeds are well-formed.
 roxmltree = "0.20"
 # A counting global allocator, used ONLY in tests to bound what the Markdown
 # conversion allocates (a byte count, not a wall clock).
