@@ -24,23 +24,25 @@ pub fn place_figure(
     node: Node,
     placement: Placement,
 ) -> Option<Transaction> {
-    let mut tr = state.tr();
-    let empty = match placement {
-        Placement::ReplacingEmpty => empty_paragraph(&state.doc, &at),
-        Placement::Beside => None,
-    };
-    match empty {
-        Some((from, to)) => {
-            let size = node.node_size();
-            tr.replace_with(from, to, Fragment::from_node(node)).ok()?;
+    if placement == Placement::ReplacingEmpty
+        && let Some((from, to)) = empty_paragraph(&state.doc, &at)
+    {
+        let mut tr = state.tr();
+        let size = node.node_size();
+        // Where the schema won't take a figure in the paragraph's place (say, a
+        // list item's only paragraph), it goes beside it instead.
+        if tr
+            .replace_with(from, to, Fragment::from_node(node.clone()))
+            .is_ok()
+        {
             let after = Selection::near(tr.doc(), Pos(from + size), 1);
             tr.set_selection(after);
-        }
-        None => {
-            tr.set_selection(at);
-            tr.insert_block(node).ok()?;
+            return Some(tr);
         }
     }
+    let mut tr = state.tr();
+    tr.set_selection(at);
+    tr.insert_block(node).ok()?;
     Some(tr)
 }
 
