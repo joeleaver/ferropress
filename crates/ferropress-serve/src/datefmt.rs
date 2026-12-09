@@ -150,6 +150,17 @@ pub fn format_datetime(millis: i64, format: &str, tz_name: &str) -> String {
     format_php_date(dt, format)
 }
 
+/// The calendar date an epoch-millis instant falls on in the named IANA timezone
+/// (`site.timezone`), with the same unknown-zone-means-UTC rule as [`format_datetime`]. Date
+/// archives file a post under the day its readers' calendar shows, not the UTC day.
+pub(crate) fn local_date(millis: i64, tz_name: &str) -> time::Date {
+    let utc = millis_to_utc(millis);
+    match timezones::get_by_name(tz_name) {
+        Some(tz) => utc.to_timezone(tz).date(),
+        None => utc.date(),
+    }
+}
+
 /// Epoch-millis → a UTC [`OffsetDateTime`], clamped to the epoch on overflow.
 ///
 /// `pub(crate)` so the feed's RFC-2822/RFC-3339 formatters ([`crate::feed`]) reuse the SAME

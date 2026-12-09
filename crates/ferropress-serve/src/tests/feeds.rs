@@ -6,7 +6,7 @@ use super::*;
 
 /// Seed a PUBLISHED post with the fields the feed reads: uuid, title, a paragraph body, and a
 /// `published_at`/`updated_at` instant (millis) so ordering + dates are deterministic.
-async fn seed_feed_post(
+pub(super) async fn seed_feed_post(
     store: &Arc<dyn RhypeStore>,
     slug: &str,
     title: &str,

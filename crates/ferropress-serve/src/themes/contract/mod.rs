@@ -10,7 +10,8 @@
 //! - every widget area the theme declares renders its widgets' title and unescaped body;
 //! - the pager carries the `data-fp-rows` / `data-fp-pager` / `data-fp-next` hooks (and the
 //!   last page no `data-fp-next`);
-//! - a term archive surfaces `archive.name`, as a distinct branch, keeping the pager hooks;
+//! - a term archive and a date archive each surface `archive.name`, as a distinct branch,
+//!   keeping the pager hooks;
 //! - term chips surface their `name` and `href` on a single page and on a listing row;
 //! - every canonical page shape renders without error (including `404.html` when shipped);
 //! - with `features.search` false, no page mounts the search island;

@@ -254,7 +254,10 @@ fn setting_change_with_key(kind: ChangeKind, key: &str) -> Change {
     }
 }
 
+mod archive_feeds;
 mod cache_race;
+mod counting_store;
+mod date_archives;
 mod external_theme;
 mod external_theme_rows;
 mod external_theme_settings;
@@ -281,6 +284,7 @@ mod widgets;
 mod widgets_live;
 
 // Fixtures defined beside the tests that introduced them, shared with the other test modules.
+use self::feeds::seed_feed_post;
 use self::hook_bridge::change_of;
 use self::pages::{link_parent, page_change};
 use self::preview_and_bylines::{link_author, seed_user, user_change};

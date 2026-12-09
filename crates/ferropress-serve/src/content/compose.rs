@@ -325,52 +325,83 @@ pub(super) async fn compose_archive(
             Some(e.description.clone())
         }
     });
+    let taxonomy = entry.and_then(|e| chrome.taxonomies.taxonomy(&e.taxonomy_key));
     // The archive's own (page-1) href — the base every page's own path + the pager's hrefs
     // are built from. `None` only in the narrow degrade window (see the doc comment above);
     // every page then falls back to no current-path match and no canonical, still a safe
     // (if unideal) render rather than a panic or an error.
     let base_href = chrome.taxonomies.archive_href(archive.term_id);
+    let heading = ArchiveCtx {
+        kind: ArchiveKind::Term,
+        name,
+        description,
+        total: archive.total,
+        taxonomy: taxonomy.map(|t| t.key.clone()),
+        hierarchical: taxonomy.is_some_and(|t| t.hierarchical),
+        period: None,
+        feed: base_href.as_deref().map(ArchiveFeedCtx::under),
+    };
+    compose_listing(
+        theme,
+        chrome,
+        heading,
+        base_href,
+        archive.page,
+        &archive.rows,
+    )
+    .await
+}
 
+/// Compose one page of a LISTING archive (a term or a date archive) around its live
+/// `heading`: REUSES [`HOME_TEMPLATE`] (the galley's shape), with `archive: Some(heading)`
+/// swapping the theme's eyebrow for the archive's own heading. `base_href` is the archive's
+/// page-1 href (`None` only while a term archive's term is mid-rename); this page's own path,
+/// the canonical URL, the pager and the nav's `current_path` are all built from it.
+pub(super) async fn compose_listing(
+    theme: &ThemeEngine,
+    chrome: &Chrome<'_>,
+    heading: ArchiveCtx,
+    base_href: Option<String>,
+    page: usize,
+    rows: &[CachedHomePost],
+) -> Result<String, ResolveError> {
+    let total = heading.total;
     // This page's own path (EXACT-match aria_current: page 2+ is not current at the base href).
     let current_path = base_href.as_ref().map(|h| {
-        if archive.page > 1 {
-            format!("{h}/page/{}", archive.page)
+        if page > 1 {
+            format!("{h}/page/{page}")
         } else {
             h.clone()
         }
     });
-    let mut page_title = page_title(&name, chrome.settings);
-    if archive.page > 1 {
-        page_title = format!("{page_title} — Page {}", archive.page);
+    let mut page_title = page_title(&heading.name, chrome.settings);
+    if page > 1 {
+        page_title = format!("{page_title} — Page {page}");
     }
     // Self-URL canonical (never point at page 1) once there IS a current path to point at.
     let canonical = current_path
         .as_deref()
         .map(|p| crate::site_url::abs_url(crate::site_url::site_base(chrome.settings), p));
-    // An archive's description is its term's; a term without one falls back to the site
+    // An archive's description is its own (a term's); one without falls back to the site
     // tagline, so every listing still carries a description.
-    let page_description = description.clone().or_else(|| {
+    let page_description = heading.description.clone().or_else(|| {
         (!chrome.settings.tagline.trim().is_empty()).then(|| chrome.settings.tagline.clone())
     });
     let meta = MetaCtx::new(
         chrome.settings,
-        &name,
+        &heading.name,
         page_description.as_deref(),
         false,
         canonical.as_deref(),
         None,
     );
     let pager = base_href.as_deref().and_then(|base| {
-        build_pager(
-            archive.page,
-            archive.total,
-            chrome.settings.posts_per_page,
-            base,
-            |n| format!("{base}/page/{n}"),
-        )
+        build_pager(page, total, chrome.settings.posts_per_page, base, |n| {
+            format!("{base}/page/{n}")
+        })
     });
 
-    let posts = post_summaries(chrome, &archive.rows);
+    let posts = post_summaries(chrome, rows);
 
     let ctx = HomeCtx {
         page_title,
@@ -385,14 +416,10 @@ pub(super) async fn compose_archive(
             .compose(chrome.index, chrome.taxonomies, current_path.as_deref()),
         features: chrome.features,
         widgets: chrome.widget_areas(),
-        archive: Some(ArchiveCtx {
-            name,
-            description,
-            total: archive.total,
-        }),
+        archive: Some(heading),
         pager,
         posts,
-        total: archive.total,
+        total,
     };
 
     theme

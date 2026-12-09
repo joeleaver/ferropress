@@ -225,25 +225,13 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     if let Some(base) = strip_bare_page_one_suffix(&path)
         && (base.is_empty() || state.taxonomies.term_path_owns(base))
     {
-        let location = if base.is_empty() {
-            "/".to_owned()
-        } else {
-            format!("/{base}")
-        };
-        // Pure canonical-URL normalization of the SAME resource (never a recorded redirect),
-        // so unlike the Redirect-table 301s below — which forward to an author-authored
-        // DIFFERENT destination, where dropping the query is defensible — the query string
-        // must be carried across, exactly as WordPress's own canonical redirect does. Query
-        // params (UTM tags, etc.) on `/page/1?utm=...` must survive the hop to `/?utm=...`.
-        let location = match req.uri().query() {
-            Some(q) if !q.is_empty() => format!("{location}?{q}"),
-            _ => location,
-        };
-        return (
-            StatusCode::MOVED_PERMANENTLY,
-            [(axum::http::header::LOCATION, location)],
-        )
-            .into_response();
+        return page_one_to_base(&req, base);
+    }
+
+    // The comments feed and every live term archive's feed are claimed here, before the
+    // redirect table (they are system URLs, like the archives they belong to).
+    if let Some(route) = ferropress_serve::feed_route(&state.taxonomies.current(), &path) {
+        return feed::serve_route(&state, req.headers(), route).await;
     }
 
     // A moved URL 301s to its new home BEFORE the cache is consulted, so a renamed/re-parented
@@ -262,6 +250,14 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     {
         let status = StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
         return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
+    }
+
+    // A date archive ranks below the redirect table (and content), so its `/page/1` → base
+    // normalization comes only now: a redirect recorded from `{period}/page/1` wins.
+    if let Some(base) = strip_bare_page_one_suffix(&path)
+        && date_archive_owns(&state, base).await
+    {
+        return page_one_to_base(&req, base);
     }
 
     // The render's cache ticket is taken BEFORE the live snapshots below are read: its tag
@@ -307,6 +303,44 @@ fn strip_bare_page_one_suffix(path: &str) -> Option<&str> {
     }
 }
 
+/// The `301` from a listing's `{base}/page/1` to its own `base` (`""` is the front page).
+/// Pure canonical-URL normalization of the SAME resource (never a recorded redirect), so
+/// unlike the Redirect-table 301s — which forward to an author-authored DIFFERENT
+/// destination, where dropping the query is defensible — the query string is carried
+/// across, exactly as WordPress's own canonical redirect does: params (UTM tags, etc.) on
+/// `/page/1?utm=...` survive the hop to `/?utm=...`.
+fn page_one_to_base(req: &Request, base: &str) -> Response {
+    let location = if base.is_empty() {
+        "/".to_owned()
+    } else {
+        format!("/{base}")
+    };
+    let location = match req.uri().query() {
+        Some(q) if !q.is_empty() => format!("{location}?{q}"),
+        _ => location,
+    };
+    (
+        StatusCode::MOVED_PERMANENTLY,
+        [(axum::http::header::LOCATION, location)],
+    )
+        .into_response()
+}
+
+/// Whether the trimmed key `base` is a live date archive's page-1 path (see
+/// [`ferropress_serve::is_date_archive`]). A store fault answers no: the `/page/1` request
+/// then falls through to the ordinary resolution instead of failing.
+async fn date_archive_owns(state: &AppState, base: &str) -> bool {
+    let index = state.content_index.current();
+    let settings = state.settings.current();
+    match ferropress_serve::is_date_archive(&state.store, &index, &settings, base).await {
+        Ok(owned) => owned,
+        Err(e) => {
+            tracing::warn!(%base, error = %e, "checking for a date archive failed");
+            false
+        }
+    }
+}
+
 /// Whether `path` is currently claimed by the front page or a live term archive —
 /// INCLUDING a paginated `/page/{n}` suffix. Strips the SAME structural suffix
 /// [`ferropress_serve::strip_page_suffix`] does before checking ownership of the STRIPPED
@@ -322,6 +356,10 @@ fn strip_bare_page_one_suffix(path: &str) -> Option<&str> {
 /// `admin::content_ops::upsert_redirect` (write-time — never RECORD a redirect FROM a path a
 /// live archive/front page currently owns).
 pub(crate) fn path_is_front_or_archive_owned(taxonomies: &TaxonomyHandle, path: &str) -> bool {
+    // A feed the fallback claims (the comments feed, a live archive's feed) is owned too.
+    if ferropress_serve::feed_route(&taxonomies.current(), path).is_some() {
+        return true;
+    }
     let term_path = ferropress_serve::slug_from_path(path);
     // The bare front page itself — never reachable through `strip_page_suffix` (that only ever
     // matches a `/page/{n}` SUFFIX), and never a real `Redirect::from_path` either (the empty

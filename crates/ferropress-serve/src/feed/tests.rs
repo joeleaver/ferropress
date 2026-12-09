@@ -4,7 +4,9 @@
 //! escaping, and absolute-URL rewriting. The store-backed build/serve/eviction paths are covered
 //! in the crate's integration tests (`crate::tests`).
 
+use super::xml::{rfc2822, rfc3339};
 use super::*;
+use crate::site_url::xml_escape;
 use ferropress_render_form::SiteSettings;
 
 /// A feed item with sensible defaults; override fields per test.

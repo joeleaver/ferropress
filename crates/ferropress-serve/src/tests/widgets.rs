@@ -74,7 +74,12 @@ async fn seed_menu(store: &Arc<dyn RhypeStore>, name: &str, label: &str, url: &s
 }
 
 /// An approved comment by `author` on `post`.
-async fn seed_comment(store: &Arc<dyn RhypeStore>, post: ObjectId, author: &str, status: &str) {
+pub(super) async fn seed_comment(
+    store: &Arc<dyn RhypeStore>,
+    post: ObjectId,
+    author: &str,
+    status: &str,
+) {
     let mut c: HashMap<String, Value> = HashMap::new();
     c.insert("status".to_owned(), Value::String(status.to_owned()));
     c.insert("body".to_owned(), Value::String("<p>Nice.</p>".to_owned()));

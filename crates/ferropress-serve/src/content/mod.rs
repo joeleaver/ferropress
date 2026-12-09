@@ -61,6 +61,7 @@ mod compose;
 mod context;
 #[cfg(test)]
 mod context_doc;
+mod date_archive;
 mod envelope;
 mod lookup;
 mod not_found;
@@ -71,14 +72,16 @@ mod summary;
 pub(crate) use self::body::*;
 pub(crate) use self::build::*;
 use self::compose::*;
-pub(crate) use self::context::sample_chip;
 use self::context::*;
+pub(crate) use self::context::{sample_chip, sample_date_archive, sample_term_archive};
 pub(crate) use self::envelope::*;
 pub(crate) use self::lookup::*;
 pub(crate) use self::summary::*;
 
 pub use self::chrome::{Chrome, ChromeSnapshot, Features};
 pub use self::compose::render_preview;
+pub(crate) use self::date_archive::DatePeriod;
+pub use self::date_archive::is_date_archive;
 pub use self::lookup::resolve_published_entity;
 pub use self::not_found::escape_html;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};
@@ -298,7 +301,13 @@ pub async fn resolve_path(
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
-        Ok(None) => Resolved::NotFound,
+        // Last, a date archive — the same precedence as `serve_path`.
+        Ok(None) => match date_archive::date_archive_target(chrome.settings, term_path) {
+            Some((period, page)) => {
+                date_archive::resolve_date_archive(store, theme, custom, chrome, period, page).await
+            }
+            None => Resolved::NotFound,
+        },
         Err(e) => Resolved::Error(e.into()),
     }
 }

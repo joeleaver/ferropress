@@ -32,7 +32,7 @@ themes/
     ├── base.html         page frame every other template extends (required)
     ├── single.html       one post or page (required)
     ├── page-wide.html    a page whose template is "Wide" (required)
-    ├── home.html         the front page, its older pages, and term archives (required)
+    ├── home.html         the front page, its older pages, term and date archives (required)
     ├── 404.html          the not-found page (optional)
     └── assets/           static files served to browsers (optional)
         ├── css/site.css
@@ -201,7 +201,7 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `base.html` | Not rendered on its own. The others `{% extends "base.html" %}` and fill its blocks. |
 | `single.html` | A post, or a page with the default template. Also the front page when the site uses a static page as its front page (`is_home` is then `true`). |
 | `page-wide.html` | A page whose template is set to **Wide** in the editor. Same context as `single.html`. |
-| `home.html` | The front page's list of latest posts and its older pages (`/page/2`, …), and every term archive (`/category/…`, `/tag/…`). `archive` is set only on a term archive. |
+| `home.html` | The front page's list of latest posts and its older pages (`/page/2`, …), every term archive (`/category/…`, `/tag/…`), and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 
 Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two values are
@@ -238,6 +238,32 @@ MiniJinja has no way to cap it. A theme that does this can exhaust the server's 
 accepted because only Administrators (and their API tokens), who are already trusted with
 site-wide script, can install or edit a theme. The load-time sample renders usually catch such a
 template, but not one that only blows up on real content they don't render.
+
+## Public URLs, and which wins
+
+| URL | What it serves |
+| --- | --- |
+| `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page). |
+| `/<post-slug>`, `/<page>/<child>` | A published post or page. |
+| `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
+| `/<taxonomy>/<term>/feed`, `…/feed/atom` | The term archive's RSS and Atom feeds (its newest posts, as many as **Feed items**). |
+| `/2024`, `/2024/03`, `/2024/03/15` and `…/page/2` | A date archive (`home.html`): the posts published in that year, month or day, on the site timezone's calendar. Off when **Settings › Reading › Date archives** is off. Only the zero-padded spelling counts (`/2024/3` is not one), and a period with no posts is a 404. |
+| `/feed.xml`, `/feed.atom` | The site's RSS and Atom feeds. |
+| `/comments/feed`, `/comments/feed/atom` | The newest approved comments on published posts and pages. |
+
+A trailing slash serves the same page or feed, and `…/page/1` redirects to the listing's own
+URL. When two could claim one address, the first of these wins:
+
+1. the site's fixed routes (the site feeds, `robots.txt`, the sitemap, the admin, MCP);
+2. the comments feed and a live term archive's feed (`feed` is a reserved term slug, so no
+   archive can sit at a feed's address, and no page may take the comments feed's path);
+3. a live term archive and its pages;
+4. a redirect recorded in **Redirects**;
+5. a published post or page;
+6. a date archive.
+
+So a post slugged `2024`, or a page at `2024/03`, keeps its address, and the date archive there
+is simply not served; nothing has to be reserved for date archives.
 
 ## Context reference
 
@@ -316,11 +342,21 @@ can't drift.
 | `pager.newer` | string or null | home | URL of the previous page of newer posts. |
 | `pager.page` | number | home | This page's number, from 1. |
 | `pager.total_pages` | number | home | How many pages the list has. |
-| `total` | number | home | How many posts this listing holds across all its pages: every published post on the front page, the term's posts on an archive (the same as `archive.total`). |
-| `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`); null on the front page. |
-| `archive.name` | string | home | The term's name. |
-| `archive.description` | string or null | home | The term's description. |
-| `archive.total` | number | home | How many posts the term has, across all pages. |
+| `total` | number | home | How many posts this listing holds across all its pages: every published post on the front page, the archive's posts on an archive (the same as `archive.total`). |
+| `archive` | object or null | home | Set on a term archive (`/category/…`, `/tag/…`) or a date archive (`/2024`, `/2024/03`, `/2024/03/15`); null on the front page. |
+| `archive.kind` | string | home | `"term"` or `"date"`. |
+| `archive.name` | string | home | The heading: the term's name, or the period's ("2024", "March 2024", or the day in the site's date format). |
+| `archive.description` | string or null | home | The term's description; null on a date archive. |
+| `archive.total` | number | home | How many posts the archive lists, across all pages. |
+| `archive.taxonomy` | string or null | home | A term archive's taxonomy key (`"category"`, `"tag"`, …); null on a date archive. |
+| `archive.hierarchical` | bool | home | Whether a term archive's taxonomy is hierarchical (categories are, tags are not); false on a date archive. |
+| `archive.period` | object or null | home | A date archive's period; null on a term archive. |
+| `archive.period.year` | number | home | The year. |
+| `archive.period.month` | number or null | home | The month (1–12) on a month or day archive, else null. |
+| `archive.period.day` | number or null | home | The day of the month on a day archive, else null. |
+| `archive.feed` | object or null | home | A term archive's own feeds, to advertise in `<head>`; null on a date archive. |
+| `archive.feed.rss` | string | home | The archive's RSS feed (`/category/fiction/feed`). |
+| `archive.feed.atom` | string | home | The archive's Atom feed (`/category/fiction/feed/atom`). |
 | `path` | string | 404 | The requested path that was not found. |
 <!-- context-reference:end -->
 
@@ -626,6 +662,8 @@ filter on any documented field. For term chips it hands both a category-like chi
 (`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
 one of them shows its name and link: a theme that shows only categories
 (`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
+Archives are probed as both kinds: a term archive and a date archive must each show
+`archive.name` (a theme may phrase the date one differently, such as "Posts from March 2024").
 
 Each failure names the check (such as `pager-hooks`), the template, and what in it failed
 (such as `page 1 data-fp-next`).

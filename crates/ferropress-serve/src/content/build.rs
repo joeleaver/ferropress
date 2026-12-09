@@ -377,7 +377,7 @@ pub(super) async fn batch_row_links(
 /// Post membership is read off `Term.objects`, the `Post.terms` INVERSE relation ([`TERM_TYPE`]
 /// docs) — one batched [`RhypeStore::get_links_many`] over `term_id ∪ descendants` resolves
 /// every member post in a single round trip, no N+1 per term.
-pub(super) async fn rollup_published_posts(
+pub(crate) async fn rollup_published_posts(
     store: &Arc<dyn RhypeStore>,
     taxonomies: &TaxonomySet,
     term_id: u64,

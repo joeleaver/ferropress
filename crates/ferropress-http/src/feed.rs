@@ -16,7 +16,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 
-use ferropress_serve::FeedFormat;
+use ferropress_serve::{FeedFormat, FeedRoute};
 
 use crate::{AppState, public_doc};
 
@@ -56,4 +56,59 @@ async fn render(state: AppState, headers: &HeaderMap, format: FeedFormat) -> Res
 
     // Aggregators poll often: answer with a strong ETag and a bodyless 304 on a match.
     public_doc::respond(headers, format.content_type(), xml)
+}
+
+/// Serve a feed the page fallback claimed ([`ferropress_serve::feed_route`]): the comments feed
+/// or a term archive's feed. Same ETag / conditional-GET handling as the site feeds.
+pub(crate) async fn serve_route(
+    state: &AppState,
+    headers: &HeaderMap,
+    route: FeedRoute,
+) -> Response {
+    let origin = public_doc::request_origin(headers);
+    let render = state.cache.begin_render();
+    let settings = state.settings.current();
+    let authors = state.authors.current();
+    let (format, built) = match route {
+        FeedRoute::Comments(format) => (
+            format,
+            ferropress_serve::serve_comments_feed(
+                &state.store,
+                &render,
+                &state.content_index.current(),
+                &settings,
+                &authors,
+                format,
+                origin.as_deref(),
+            )
+            .await,
+        ),
+        FeedRoute::Term {
+            term_id,
+            term_path,
+            format,
+        } => (
+            format,
+            ferropress_serve::serve_term_feed(
+                &state.store,
+                &render,
+                state.custom.as_ref(),
+                &settings,
+                &authors,
+                &state.taxonomies.current(),
+                term_id,
+                &term_path,
+                format,
+                origin.as_deref(),
+            )
+            .await,
+        ),
+    };
+    match built {
+        Ok(xml) => public_doc::respond(headers, format.content_type(), xml),
+        Err(e) => {
+            tracing::error!(error = %e, "feed render failed");
+            crate::error_pages::page_server_error(state)
+        }
+    }
 }

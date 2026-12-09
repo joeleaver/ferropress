@@ -21,6 +21,11 @@
 //!     change — O(1), reading the new `slug`/`path`/`title`/`status` straight off the
 //!     change's full scalar snapshot with no extra store round-trip.
 //!
+//! The index also keeps every published post's publish instant, so a date archive can tell
+//! how many posts a period holds — and 404 an empty one — without scanning the store: date
+//! paths are open to any crawler (`/0001` … `/9999/12/31`), and an empty period is never
+//! cached.
+//!
 //! `Post` and `Page` ids are kept in SEPARATE maps: a [`LinkTarget::Post`] and a
 //! [`LinkTarget::Page`] are distinct even if they share a numeric id, so resolution is
 //! unambiguous regardless of how the store allocates ids.
@@ -31,7 +36,7 @@ use std::sync::Arc;
 use ferropress_core::error::Result;
 use ferropress_core::query::{Change, ChangeKind};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{TypeName, Value};
+use ferropress_core::value::{TypeName, Value, rfc3339_to_millis};
 use ferropress_core::{PAGE_TYPE, POST_TYPE, Status};
 use parking_lot::RwLock;
 
@@ -55,6 +60,10 @@ pub struct ContentEntry {
 pub struct ContentIndex {
     posts: HashMap<u64, ContentEntry>,
     pages: HashMap<u64, ContentEntry>,
+    /// Every published post's publish instant (epoch millis, UTC), keyed by id — kept apart
+    /// from `posts` because a published post without a slug has no href but still lists in
+    /// its date archive.
+    post_dates: HashMap<u64, i64>,
 }
 
 impl ContentIndex {
@@ -83,6 +92,15 @@ impl ContentIndex {
         entry.map(|entry| entry.href.clone())
     }
 
+    /// How many published posts have a publish instant for which `in_period` holds — what a
+    /// date archive's page count is decided from, with no store read.
+    pub fn count_posts_published(&self, in_period: impl Fn(i64) -> bool) -> usize {
+        self.post_dates
+            .values()
+            .filter(|&&at| in_period(at))
+            .count()
+    }
+
     /// Number of indexed (published) content objects — tests + tracing.
     pub fn len(&self) -> usize {
         self.posts.len() + self.pages.len()
@@ -91,6 +109,14 @@ impl ContentIndex {
     /// Whether the index is empty.
     pub fn is_empty(&self) -> bool {
         self.posts.is_empty() && self.pages.is_empty()
+    }
+
+    /// Record (or forget, with `None`) a post's publish instant.
+    fn set_post_date(&mut self, id: u64, published_at: Option<i64>) {
+        match published_at {
+            Some(at) => self.post_dates.insert(id, at),
+            None => self.post_dates.remove(&id),
+        };
     }
 
     /// Upsert `id`'s entry for the given content type.
@@ -152,6 +178,12 @@ pub async fn load_content_index(store: &Arc<dyn RhypeStore>) -> Result<ContentIn
             if !is_published_status(obj.get("status")) {
                 continue;
             }
+            if type_name == POST_TYPE {
+                index.set_post_date(
+                    obj.id.0,
+                    obj.get("published_at").and_then(Value::as_datetime),
+                );
+            }
             let get = |field: &str| match obj.get(field) {
                 Some(Value::String(s)) => Some(s.clone()),
                 _ => None,
@@ -204,6 +236,23 @@ fn desired_entry(change: &Change) -> Option<ContentEntry> {
     })
 }
 
+/// The publish instant a `Post` change implies for the date index: the snapshot's
+/// `published_at` (an RFC 3339 string at the change boundary, or epoch millis), or `None`
+/// when the post is deleted, not published, or has no publish instant.
+fn desired_post_date(change: &Change) -> Option<i64> {
+    if matches!(change.kind, ChangeKind::Delete) {
+        return None;
+    }
+    let fields = change.fields.as_ref()?;
+    if fields.get("status").and_then(|v| v.as_str()) != Some(Status::Published.as_str()) {
+        return None;
+    }
+    match fields.get("published_at")? {
+        serde_json::Value::String(s) => rfc3339_to_millis(s),
+        other => other.as_i64(),
+    }
+}
+
 /// A cheaply-cloneable handle to the current live [`ContentIndex`], shared between the
 /// read path (which resolves nav targets) and the regen loop (which refreshes it off
 /// the change feed). The read/write discipline mirrors
@@ -246,15 +295,23 @@ impl ContentIndexHandle {
         }
         let id = change.object_id.0;
         let desired = desired_entry(change);
+        let desired_date = (type_name == POST_TYPE)
+            .then(|| desired_post_date(change))
+            .flatten();
 
         let current = self.current();
         // No-op when the index already reflects the desired entry — avoids a needless
         // clone+swap on every unrelated content write.
-        if current.get(type_name, id) == desired.as_ref() {
+        if current.get(type_name, id) == desired.as_ref()
+            && (type_name != POST_TYPE || current.post_dates.get(&id).copied() == desired_date)
+        {
             return;
         }
 
         let mut next = (*current).clone();
+        if type_name == POST_TYPE {
+            next.set_post_date(id, desired_date);
+        }
         match desired {
             Some(entry) => next.upsert(type_name, id, entry),
             None => next.remove(type_name, id),
@@ -291,6 +348,57 @@ mod tests {
             fields,
             origin: None,
         }
+    }
+
+    #[test]
+    fn post_publish_dates_follow_the_change_feed() {
+        let handle = ContentIndexHandle::default();
+        let in_2024 = |at: i64| (1_704_067_200_000..1_735_689_600_000).contains(&at);
+        handle.apply_content_change(&change(
+            ChangeKind::Create,
+            POST_TYPE,
+            1,
+            Some(
+                json!({"status": "published", "slug": "a", "published_at": "2024-03-15T12:00:00Z"}),
+            ),
+        ));
+        // No slug, so no href — but it still counts in its period.
+        handle.apply_content_change(&change(
+            ChangeKind::Create,
+            POST_TYPE,
+            2,
+            Some(json!({"status": "published", "published_at": "2024-06-01T00:00:00Z"})),
+        ));
+        handle.apply_content_change(&change(
+            ChangeKind::Create,
+            POST_TYPE,
+            3,
+            Some(json!({"status": "draft", "slug": "c", "published_at": "2024-06-01T00:00:00Z"})),
+        ));
+        assert_eq!(handle.current().count_posts_published(in_2024), 2);
+        // Moving a post out of the period, unpublishing one, deleting one.
+        handle.apply_content_change(&change(
+            ChangeKind::Update,
+            POST_TYPE,
+            1,
+            Some(
+                json!({"status": "published", "slug": "a", "published_at": "2023-01-01T00:00:00Z"}),
+            ),
+        ));
+        assert_eq!(handle.current().count_posts_published(in_2024), 1);
+        handle.apply_content_change(&change(ChangeKind::Delete, POST_TYPE, 2, None));
+        assert_eq!(handle.current().count_posts_published(in_2024), 0);
+        assert_eq!(handle.current().count_posts_published(|_| true), 1);
+        // A page never counts.
+        handle.apply_content_change(&change(
+            ChangeKind::Create,
+            PAGE_TYPE,
+            9,
+            Some(
+                json!({"status": "published", "path": "p", "published_at": "2024-03-15T12:00:00Z"}),
+            ),
+        ));
+        assert_eq!(handle.current().count_posts_published(in_2024), 0);
     }
 
     #[test]

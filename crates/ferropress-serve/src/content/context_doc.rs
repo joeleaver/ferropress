@@ -100,7 +100,39 @@ fn single(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
     .expect("serializes")
 }
 
-fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
+/// A term archive's heading.
+fn term_archive() -> ArchiveCtx {
+    ArchiveCtx {
+        kind: ArchiveKind::Term,
+        name: "Fiction".to_owned(),
+        description: Some("d".to_owned()),
+        total: 30,
+        taxonomy: Some("category".to_owned()),
+        hierarchical: true,
+        period: None,
+        feed: Some(ArchiveFeedCtx::under("/category/fiction")),
+    }
+}
+
+/// A day archive's heading (every period field set).
+fn date_archive() -> ArchiveCtx {
+    ArchiveCtx {
+        kind: ArchiveKind::Date,
+        name: "March 15, 2024".to_owned(),
+        description: None,
+        total: 3,
+        taxonomy: None,
+        hierarchical: false,
+        period: Some(PeriodCtx {
+            year: 2024,
+            month: Some(3),
+            day: Some(15),
+        }),
+        feed: None,
+    }
+}
+
+fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serde_json::Value {
     serde_json::to_value(HomeCtx {
         page_title: "Site".to_owned(),
         page_description: Some("d".to_owned()),
@@ -112,11 +144,7 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
         nav: nav(),
         features: Features { search: true },
         widgets,
-        archive: Some(ArchiveCtx {
-            name: "Fiction".to_owned(),
-            description: Some("d".to_owned()),
-            total: 30,
-        }),
+        archive: Some(archive),
         pager: build_pager(2, 30, 10, "/", |n| format!("/page/{n}")),
         posts: vec![PostSummary {
             title: "T".to_owned(),
@@ -228,12 +256,25 @@ fn documented(doc: &str, template: &str) -> BTreeMap<String, String> {
 fn the_context_reference_matches_the_real_contexts() {
     let doc = std::fs::read_to_string(DOC).expect("docs/themes.md is readable");
     let widgets = widgets();
-    for (template, ctx) in [
-        ("single", single(&widgets)),
-        ("home", home(&widgets)),
-        ("404", not_found::doc_probe(site(), nav(), &widgets)),
+    // Each template's real paths are the union over its context's shapes (a term archive and a
+    // date archive fill different `archive` fields; a year archive's month is null).
+    for (template, ctxs) in [
+        ("single", vec![single(&widgets)]),
+        (
+            "home",
+            vec![
+                home(&widgets, term_archive()),
+                home(&widgets, date_archive()),
+            ],
+        ),
+        ("404", vec![not_found::doc_probe(site(), nav(), &widgets)]),
     ] {
-        let real = paths(&ctx);
+        let mut real: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
+        for ctx in &ctxs {
+            for (path, kinds) in paths(ctx) {
+                real.entry(path).or_default().extend(kinds);
+            }
+        }
         let docs = documented(&doc, template);
         let undocumented: Vec<_> = real.keys().filter(|p| !docs.contains_key(*p)).collect();
         let stale: Vec<_> = docs.keys().filter(|p| !real.contains_key(*p)).collect();

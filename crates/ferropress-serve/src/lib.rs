@@ -27,8 +27,8 @@ use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, TypeName, Value};
 use ferropress_core::{
-    BlockTree, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE, REDIRECT_TYPE,
-    TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
+    BlockTree, COMMENT_TYPE, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE,
+    REDIRECT_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
 };
 use ferropress_render::CustomBlockRenderer;
 
@@ -43,6 +43,7 @@ pub mod feed;
 pub mod hierarchy;
 pub mod hook_bridge;
 pub mod menus;
+mod recent_comments;
 pub mod redirects;
 mod regen;
 mod resync;
@@ -64,11 +65,13 @@ pub use cache::{PrerenderCache, RenderTicket};
 pub use clock::{Clock, ManualTime};
 pub use content::{
     Chrome, ChromeSnapshot, Features, NOT_FOUND_TITLE, ResolveError, Resolved, default_theme,
-    default_theme_handle, render_not_found, render_preview, resolve_path, resolve_published_entity,
-    serve_path, slug_from_path, status_page, strip_page_suffix,
+    default_theme_handle, is_date_archive, render_not_found, render_preview, resolve_path,
+    resolve_published_entity, serve_path, slug_from_path, status_page, strip_page_suffix,
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
-pub use feed::{FeedFormat, serve_feed};
+pub use feed::{
+    FeedFormat, FeedRoute, feed_route, serve_comments_feed, serve_feed, serve_term_feed,
+};
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
 pub use hook_bridge::{HookBridge, HookFeed};
 pub use menus::{MAX_NAV_DEPTH, MenuHandle, MenuItemCtx, MenuNode, MenuSet, load_menus};
@@ -163,6 +166,24 @@ pub(crate) fn archive_cache_key(term_path: &str, page: usize) -> BlobKey {
     } else {
         BlobKey(format!(
             "{TERM_ARCHIVE_CACHE_PREFIX}/{term_path}/page/{page}.html"
+        ))
+    }
+}
+
+/// The LISTING subtree every date-archive page is cached under (`/{yyyy}[/{mm}[/{dd}]]` and
+/// their `/page/{n}` pages) — the unit of [`ServeEngine::evict_date_archives`]'s blunt subtree
+/// eviction, apart from the term archives so a term edit leaves them alone.
+pub(crate) const DATE_ARCHIVE_CACHE_PREFIX: &str = "prerender/listing/date";
+
+/// The prerender-cache key for one page of a date archive. `period_path` is the period's own
+/// canonical path (`"2024"`, `"2024/03"`, `"2024/03/15"`); page ≥2 adds `/page/{n}`. Periods
+/// are all digits, so `page/{n}` can never be mistaken for one.
+pub(crate) fn date_archive_cache_key(period_path: &str, page: usize) -> BlobKey {
+    if page <= 1 {
+        BlobKey(format!("{DATE_ARCHIVE_CACHE_PREFIX}/{period_path}.html"))
+    } else {
+        BlobKey(format!(
+            "{DATE_ARCHIVE_CACHE_PREFIX}/{period_path}/page/{page}.html"
         ))
     }
 }

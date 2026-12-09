@@ -548,3 +548,78 @@ async fn a_page_move_does_not_record_a_redirect_from_an_archive_owned_path() {
         "a redirect must NOT be recorded from a path a live term archive owns; redirects: {redirects:?}"
     );
 }
+
+/// The comments feed's paths (`comments/feed`, `comments/feed/atom`) are served ahead of
+/// content, so no page may take them: not on create, not by renaming a child onto one, and not
+/// by renaming a parent so a child lands on one. A page called `comments` is fine.
+#[tokio::test]
+async fn no_page_may_take_the_comments_feed_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    seed_user(&store, "ed", "hunter2hunter2", "editor").await;
+    let ed = login_cookie(&state, "ed").await;
+    let page_body = |title: &str, slug: &str, parent: Option<u64>| {
+        serde_json::json!({
+            "title": title, "slug": slug, "status": "draft", "parent": parent,
+            "block_tree": one_paragraph("x"),
+        })
+    };
+    let create = |body| do_json(&state, "POST", "/admin/api/pages", &ed, Some(body));
+
+    let (st, comments) = create(page_body("Comments", "comments", None)).await;
+    assert_eq!(st, StatusCode::OK, "a page called `comments`: {comments}");
+    let comments_id = comments["id"].as_u64().unwrap();
+    let (st, body) = create(page_body("Feed", "feed", Some(comments_id))).await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "create at comments/feed: {body}"
+    );
+
+    // Renaming a child onto it.
+    let (st, child) = create(page_body("Notes", "notes", Some(comments_id))).await;
+    assert_eq!(st, StatusCode::OK, "{child}");
+    let child_uri = format!("/admin/api/pages/{}", child["id"].as_u64().unwrap());
+    let (st, body) = do_json(
+        &state,
+        "PUT",
+        &child_uri,
+        &ed,
+        Some(page_body("Notes", "feed", Some(comments_id))),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "rename onto comments/feed: {body}"
+    );
+
+    // Renaming a parent so its `feed` child lands on comments/feed.
+    let (st, talk) = create(page_body("Talk", "talk", None)).await;
+    assert_eq!(st, StatusCode::OK, "{talk}");
+    let talk_id = talk["id"].as_u64().unwrap();
+    let (st, body) = create(page_body("Feed", "feed", Some(talk_id))).await;
+    assert_eq!(st, StatusCode::OK, "talk/feed is an ordinary path: {body}");
+    let (st, body) = do_json(
+        &state,
+        "PUT",
+        &format!("/admin/api/pages/{comments_id}"),
+        &ed,
+        Some(page_body("Comments", "old-comments", None)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "free the `comments` slug: {body}");
+    let (st, body) = do_json(
+        &state,
+        "PUT",
+        &format!("/admin/api/pages/{talk_id}"),
+        &ed,
+        Some(page_body("Talk", "comments", None)),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "a parent rename carrying a child onto comments/feed: {body}"
+    );
+}

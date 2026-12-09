@@ -114,6 +114,7 @@ pub async fn create(
     let path = join_page_path(parent_path.as_deref(), &slug);
     // A ROOT page must not occupy a reserved URL base (`page`/`feed`).
     content_ops::ensure_unreserved_root(&path).on_field("slug")?;
+    content_ops::ensure_unreserved_path(&path).on_field("slug")?;
     if content_ops::is_taken(state, &path, &[]).await? {
         return Err(content_ops::in_use(state, "path", &path, &[])
             .await?

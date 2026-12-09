@@ -57,20 +57,37 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
     // (archive: Some, is_home: false) it ALWAYS emits was never probed at all — any
     // render-time-only fault gated on `is_home` being false inside the archive branch was
     // invisible to this "registered ⇒ renderable" smoke test.
+    // The archive headings come from the real `ArchiveCtx` (`sample_term_archive`), so a field
+    // a theme reads (`archive.taxonomy`, `archive.feed.rss`, …) can never be missing here.
+    let fiction = |total| {
+        crate::content::sample_term_archive(
+            "Fiction",
+            Some("Stories that could have happened, but didn't."),
+            total,
+            "category",
+            true,
+            "/category/fiction",
+        )
+    };
+    // A month archive (`archive.kind == "date"`): no description, no taxonomy, no feed.
+    let mut date_archive = sample_context(false, one_post.clone());
+    if let Some(obj) = date_archive.as_object_mut() {
+        obj.insert(
+            "page_title".to_owned(),
+            serde_json::json!("March 2024 — Sample Site"),
+        );
+        obj.insert(
+            "archive".to_owned(),
+            crate::content::sample_date_archive("March 2024", 3, 2024, Some(3), None),
+        );
+    }
     let mut home_archive = sample_context(false, one_post.clone());
     if let Some(obj) = home_archive.as_object_mut() {
         obj.insert(
             "page_title".to_owned(),
             serde_json::json!("Fiction — Sample Site"),
         );
-        obj.insert(
-            "archive".to_owned(),
-            serde_json::json!({
-                "name": "Fiction",
-                "description": "Stories that could have happened, but didn't.",
-                "total": 3
-            }),
-        );
+        obj.insert("archive".to_owned(), fiction(3));
     }
     // A term archive that SPANS MULTIPLE PAGES (`pager: Some`) — until now NO probe shape ever
     // set `pager` at all, so the whole `{% if pager %}` block (the older/newer links + the D3
@@ -84,14 +101,7 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
             "page_title".to_owned(),
             serde_json::json!("Fiction — Sample Site"),
         );
-        obj.insert(
-            "archive".to_owned(),
-            serde_json::json!({
-                "name": "Fiction",
-                "description": "Stories that could have happened, but didn't.",
-                "total": 30
-            }),
-        );
+        obj.insert("archive".to_owned(), fiction(30));
         obj.insert(
             "pager".to_owned(),
             serde_json::json!({
@@ -115,11 +125,14 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
         );
         obj.insert(
             "archive".to_owned(),
-            serde_json::json!({
-                "name": "Fiction",
-                "description": null,
-                "total": 0
-            }),
+            crate::content::sample_term_archive(
+                "Fiction",
+                None,
+                0,
+                "category",
+                true,
+                "/category/fiction",
+            ),
         );
     }
     vec![
@@ -157,6 +170,11 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
             template: HOME_TEMPLATE,
             label: "archive, empty",
             ctx: archive_empty,
+        },
+        SmokeShape {
+            template: HOME_TEMPLATE,
+            label: "date archive",
+            ctx: date_archive,
         },
     ]
 }
