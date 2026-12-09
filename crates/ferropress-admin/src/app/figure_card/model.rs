@@ -184,6 +184,13 @@ pub(super) fn edit_gallery(block: &Block, edit: GalleryEdit) -> Result<Block, St
         GalleryEdit::Add(image) => block.children.push(image),
         GalleryEdit::Remove(uid) => {
             let i = at(&block.children, &uid)?;
+            if block.children.len() == 1 {
+                // A gallery holds at least one image (the server refuses an empty one).
+                return Err(
+                    "A gallery keeps at least one image; use Remove gallery to take it out."
+                        .to_owned(),
+                );
+            }
             block.children.remove(i);
         }
         GalleryEdit::Shift(uid, by) => {
@@ -342,6 +349,9 @@ mod tests {
         g = edit_gallery(&g, GalleryEdit::Remove(ub.clone())).unwrap();
         assert_eq!(g.children.len(), 1);
         assert!(edit_gallery(&g, GalleryEdit::Remove(ub)).is_err());
+        // The last image stays: an empty gallery is a tree the server refuses.
+        assert!(edit_gallery(&g, GalleryEdit::Remove(ua)).is_err());
+        assert_eq!(g.children.len(), 1);
         g.validate_as_tree();
     }
 

@@ -153,8 +153,13 @@ type Edit = Rc<dyn Fn(GalleryEdit)>;
 #[component]
 fn gallery_tile(ctx: NodeViewCtx, edit: Edit, tile: Tile) -> NodeHandle {
     let read_only = ctx.read_only;
-    let (c1, c2, c3) = (ctx.clone(), ctx.clone(), ctx.clone());
-    let (u1, u2, u3) = (tile.uid.clone(), tile.uid.clone(), tile.uid.clone());
+    let (c1, c2, c3, c4) = (ctx.clone(), ctx.clone(), ctx.clone(), ctx.clone());
+    let (u1, u2, u3, u4) = (
+        tile.uid.clone(),
+        tile.uid.clone(),
+        tile.uid.clone(),
+        tile.uid.clone(),
+    );
     let earlier = {
         let (e, uid) = (edit.clone(), tile.uid.clone());
         move || e(GalleryEdit::Shift(uid.clone(), -1))
@@ -181,8 +186,10 @@ fn gallery_tile(ctx: NodeViewCtx, edit: Edit, tile: Tile) -> NodeHandle {
                 button { r#type: "button", title: "Move later", aria-label: "Move later",
                     disabled: {move || read_only.get() || ends(current(&c2).as_ref(), &u2).1},
                     onclick: later, "\u{203a}" }
+                // The last image stays (a gallery holds at least one): Remove
+                // gallery takes the whole figure out.
                 button { r#type: "button", title: "Remove from gallery", aria-label: "Remove from gallery",
-                    disabled: {move || read_only.get()},
+                    disabled: {move || read_only.get() || ends(current(&c4).as_ref(), &u4) == (true, true)},
                     onclick: remove, "\u{2715}" }
             }
             textarea { class: "figcard__caption", rows: "1", aria-label: "Caption", placeholder: "Caption",
