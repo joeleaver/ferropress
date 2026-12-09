@@ -12,6 +12,8 @@ use super::*;
 const MAR_15: i64 = 1_710_504_000_000;
 const MAR_20: i64 = 1_710_936_000_000;
 const APR_02: i64 = 1_712_059_200_000;
+/// 2024-06-01T12:00Z.
+const JUN_01: i64 = 1_717_243_200_000;
 
 /// Seed a published post titled `title`, published at `at` (millis), linked to `terms`.
 async fn seed_dated(
@@ -141,6 +143,24 @@ async fn date_archives_serve_each_period_paged_with_canonical_spellings() {
     // No `/page/1` redirect for a period with nothing in it.
     let (status, location, _) = site.visit("/2024/05/page/1").await;
     assert_eq!((status, location), (StatusCode::NOT_FOUND, None));
+
+    // A post published while the site runs reaches its period through the change feed
+    // (the live content index decides which periods exist), and leaves it when re-dated.
+    let june = seed_dated(&site.store, "june", "June", JUN_01, &[]).await;
+    site.visit_until("/2024/06", "the June post", |status, body| {
+        status == StatusCode::OK && body.contains("June")
+    })
+    .await;
+    let mut patch: HashMap<String, Value> = HashMap::new();
+    patch.insert("published_at".to_owned(), Value::DateTime(APR_02));
+    site.store
+        .update(&TypeName::from(POST_TYPE), june, patch)
+        .await
+        .expect("re-date the post");
+    site.visit_until("/2024/06", "June to empty", |status, _| {
+        status == StatusCode::NOT_FOUND
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

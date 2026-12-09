@@ -4,14 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use async_trait::async_trait;
-use ferropress_core::Object;
-use ferropress_core::error::Result as CoreResult;
-use ferropress_core::query::{FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
-use ferropress_core::txn::{Transaction, TxnCommitted};
-use ferropress_core::value::FieldMap;
-use futures_core::stream::BoxStream;
-
+use super::counting_store::CountingStore;
 use super::term_archives::seed_titled_post;
 use super::terms::{link_term, seed_child_term, seed_term};
 use super::*;
@@ -69,89 +62,6 @@ fn edited(
     let text = String::from_utf8(tree.remove(file).expect("the file exists")).unwrap();
     tree.insert(file.to_owned(), edit(text).into_bytes());
     tree
-}
-
-/// A store wrapper that counts every write: the gate must make none.
-struct CountingStore {
-    inner: Arc<dyn RhypeStore>,
-    writes: AtomicUsize,
-}
-
-impl CountingStore {
-    fn wrote(&self) {
-        self.writes.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
-#[async_trait]
-impl RhypeStore for CountingStore {
-    async fn create(&self, type_: &TypeName, fields: FieldMap) -> CoreResult<ObjectId> {
-        self.wrote();
-        self.inner.create(type_, fields).await
-    }
-    async fn create_batch(
-        &self,
-        type_: &TypeName,
-        rows: Vec<FieldMap>,
-    ) -> CoreResult<Vec<ObjectId>> {
-        self.wrote();
-        self.inner.create_batch(type_, rows).await
-    }
-    async fn transaction(&self, txn: Transaction) -> CoreResult<TxnCommitted> {
-        self.wrote();
-        self.inner.transaction(txn).await
-    }
-    async fn get(&self, type_: &TypeName, id: ObjectId) -> CoreResult<Object> {
-        self.inner.get(type_, id).await
-    }
-    async fn get_many(&self, type_: &TypeName, ids: &[ObjectId]) -> CoreResult<Vec<Object>> {
-        self.inner.get_many(type_, ids).await
-    }
-    async fn scan(&self, type_: &TypeName) -> CoreResult<Vec<Object>> {
-        self.inner.scan(type_).await
-    }
-    async fn update(&self, type_: &TypeName, id: ObjectId, patch: FieldMap) -> CoreResult<()> {
-        self.wrote();
-        self.inner.update(type_, id, patch).await
-    }
-    async fn delete(&self, type_: &TypeName, id: ObjectId) -> CoreResult<()> {
-        self.wrote();
-        self.inner.delete(type_, id).await
-    }
-    async fn link(&self, from: &Edge, to: ObjectId, edge_fields: FieldMap) -> CoreResult<()> {
-        self.wrote();
-        self.inner.link(from, to, edge_fields).await
-    }
-    async fn unlink(&self, from: &Edge, to: ObjectId) -> CoreResult<()> {
-        self.wrote();
-        self.inner.unlink(from, to).await
-    }
-    async fn get_links(&self, from: &Edge) -> CoreResult<Vec<(ObjectId, FieldMap)>> {
-        self.inner.get_links(from).await
-    }
-    async fn get_links_many(
-        &self,
-        type_: &TypeName,
-        ids: &[ObjectId],
-        field: &str,
-    ) -> CoreResult<Vec<Vec<ObjectId>>> {
-        self.inner.get_links_many(type_, ids, field).await
-    }
-    async fn filter(&self, spec: FilterSpec) -> CoreResult<Vec<Object>> {
-        self.inner.filter(spec).await
-    }
-    async fn vector_search(&self, query: VectorQuery) -> CoreResult<Vec<ScoredId>> {
-        self.inner.vector_search(query).await
-    }
-    fn semantic_search(&self) -> bool {
-        self.inner.semantic_search()
-    }
-    async fn subscribe(
-        &self,
-        filter: SubscribeFilter,
-    ) -> CoreResult<BoxStream<'static, FeedEvent>> {
-        self.inner.subscribe(filter).await
-    }
 }
 
 /// Seed a root term in the same taxonomy as the root term `sibling` ([`seed_term`] makes a
@@ -240,6 +150,7 @@ async fn seeded_site() -> Site {
     link_term(&store, posts[0], tagged).await;
 
     let counting = Arc::new(CountingStore {
+        scans: AtomicUsize::new(0),
         inner: Arc::clone(&store),
         writes: AtomicUsize::new(0),
     });

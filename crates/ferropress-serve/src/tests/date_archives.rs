@@ -12,6 +12,13 @@ const DEC_31_2023: i64 = 1_704_024_000_000;
 /// 2024-03-31T23:30Z: still March in UTC, already April 1st in Tokyo (UTC+9).
 const MAR_31_LATE: i64 = 1_711_927_800_000;
 
+/// The content index as the regen loop keeps it: loaded fresh from the store.
+async fn index_of(store: &Arc<dyn RhypeStore>) -> crate::ContentIndex {
+    crate::load_content_index(store)
+        .await
+        .expect("load the content index")
+}
+
 /// Serve `path` with `settings` and no taxonomies, through the cache-first read path.
 async fn serve(
     store: &Arc<dyn RhypeStore>,
@@ -20,6 +27,7 @@ async fn serve(
     settings: &SiteSettings,
     path: &str,
 ) -> crate::Resolved {
+    let index = index_of(store).await;
     serve_path(
         store,
         &PrerenderCache::new(Arc::clone(blobs)).begin_render(),
@@ -29,7 +37,7 @@ async fn serve(
             settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
-            index: &crate::ContentIndex::default(),
+            index: &index,
             taxonomies: &crate::TaxonomySet::default(),
             widgets: &WidgetBoard::default(),
             features: crate::Features::default(),
@@ -162,8 +170,12 @@ async fn a_post_or_page_at_a_date_path_wins_over_the_archive() {
     let tmp = tempfile::tempdir().unwrap();
     let (store, blobs, theme) = boot(tmp.path());
     seed_calendar(&store).await;
-    seed_titled_post(&store, "2024", "A Post Called 2024", Status::Published).await;
     let settings = SiteSettings::defaults();
+    let mut paged = settings.clone();
+    paged.posts_per_page = 1;
+    // Page 2 of 2024 is cached before the post that will shadow it is published.
+    found(&store, &blobs, &theme, &paged, "/2024/page/2").await;
+    seed_titled_post(&store, "2024", "A Post Called 2024", Status::Published).await;
 
     let html = found(&store, &blobs, &theme, &settings, "/2024").await;
     assert!(html.contains("A Post Called 2024"), "the post keeps /2024");
@@ -171,17 +183,30 @@ async fn a_post_or_page_at_a_date_path_wins_over_the_archive() {
     // The month under it is still a date archive: nothing lives at that exact path.
     let march = found(&store, &blobs, &theme, &settings, "/2024/03").await;
     assert!(march.contains("Equinox Dispatch"));
-    // A shadowed archive serves none of its later pages either, cached or not.
-    let mut paged = settings.clone();
-    paged.posts_per_page = 1;
+    // A shadowed archive serves none of its later pages either: not from the cache, and not
+    // through the uncached resolver.
     not_found(&store, &blobs, &theme, &paged, "/2024/page/2").await;
+    let index = index_of(&store).await;
+    let chrome = Chrome {
+        settings: &paged,
+        authors: &AuthorDirectory::default(),
+        menus: &crate::MenuSet::default(),
+        index: &index,
+        taxonomies: &crate::TaxonomySet::default(),
+        widgets: &WidgetBoard::default(),
+        features: crate::Features::default(),
+    };
+    assert!(matches!(
+        crate::resolve_path(&store, &theme, &NoCustomBlocks, &chrome, "/2024/page/2").await,
+        crate::Resolved::NotFound
+    ));
     let found_march_2 = found(&store, &blobs, &theme, &paged, "/2024/03/page/2").await;
     assert!(
         found_march_2.contains("Ides Dispatch"),
         "an unshadowed period still pages"
     );
     assert!(
-        !crate::is_date_archive(&store, &paged, "2024/page/2")
+        !crate::is_date_archive(&store, &index_of(&store).await, &paged, "2024/page/2")
             .await
             .unwrap()
     );
@@ -226,11 +251,12 @@ async fn the_uncached_resolver_agrees() {
     let (store, _blobs, theme) = boot(tmp.path());
     seed_calendar(&store).await;
     let settings = SiteSettings::defaults();
+    let index = index_of(&store).await;
     let chrome = Chrome {
         settings: &settings,
         authors: &AuthorDirectory::default(),
         menus: &crate::MenuSet::default(),
-        index: &crate::ContentIndex::default(),
+        index: &index,
         taxonomies: &crate::TaxonomySet::default(),
         widgets: &WidgetBoard::default(),
         features: crate::Features::default(),
@@ -251,45 +277,127 @@ async fn is_date_archive_answers_for_live_unshadowed_periods_only() {
     let (store, _blobs, _theme) = boot(tmp.path());
     seed_calendar(&store).await;
     seed_titled_post(&store, "2023", "A Post Called 2023", Status::Published).await;
+    let index = index_of(&store).await;
     let mut settings = SiteSettings::defaults();
 
     assert!(
-        crate::is_date_archive(&store, &settings, "2024/03")
+        crate::is_date_archive(&store, &index, &settings, "2024/03")
             .await
             .unwrap()
     );
     assert!(
-        !crate::is_date_archive(&store, &settings, "2024/05")
+        !crate::is_date_archive(&store, &index, &settings, "2024/05")
             .await
             .unwrap()
     );
     assert!(
-        !crate::is_date_archive(&store, &settings, "2023")
+        !crate::is_date_archive(&store, &index, &settings, "2023")
             .await
             .unwrap(),
         "content wins"
     );
     assert!(
-        !crate::is_date_archive(&store, &settings, "about")
+        !crate::is_date_archive(&store, &index, &settings, "about")
             .await
             .unwrap()
     );
     assert!(
-        crate::is_date_archive(&store, &settings, "2024/page/1")
+        crate::is_date_archive(&store, &index, &settings, "2024/page/1")
             .await
             .unwrap()
     );
     assert!(
-        !crate::is_date_archive(&store, &settings, "2024/page/2")
+        !crate::is_date_archive(&store, &index, &settings, "2024/page/2")
             .await
             .unwrap(),
         "three posts fill one page"
     );
     settings.date_archives = false;
     assert!(
-        !crate::is_date_archive(&store, &settings, "2024")
+        !crate::is_date_archive(&store, &index, &settings, "2024")
             .await
             .unwrap()
+    );
+}
+
+/// An empty period, or a page past a period's last, is answered from the live content index:
+/// date paths are open to every crawler and an empty one is never cached, so it must load no
+/// posts. A period with posts does read them.
+#[tokio::test]
+async fn an_empty_period_answers_without_loading_posts() {
+    use super::counting_store::CountingStore;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let (inner, blobs, theme) = boot(tmp.path());
+    seed_calendar(&inner).await;
+    let index = index_of(&inner).await;
+    let counting = Arc::new(CountingStore {
+        inner,
+        writes: AtomicUsize::new(0),
+        scans: AtomicUsize::new(0),
+    });
+    let store: Arc<dyn RhypeStore> = counting.clone();
+    let settings = SiteSettings::defaults();
+    let chrome = Chrome {
+        settings: &settings,
+        authors: &AuthorDirectory::default(),
+        menus: &crate::MenuSet::default(),
+        index: &index,
+        taxonomies: &crate::TaxonomySet::default(),
+        widgets: &WidgetBoard::default(),
+        features: crate::Features::default(),
+    };
+    let cache = PrerenderCache::new(Arc::clone(&blobs));
+    for path in [
+        "/1999",
+        "/0001/01/01",
+        "/2024/05",
+        "/2024/03/16",
+        "/2024/page/2",
+    ] {
+        let resolved = serve_path(
+            &store,
+            &cache.begin_render(),
+            &theme,
+            &NoCustomBlocks,
+            &chrome,
+            path,
+        )
+        .await;
+        assert!(matches!(resolved, crate::Resolved::NotFound), "{path}");
+        assert!(
+            matches!(
+                crate::resolve_path(&store, &theme, &NoCustomBlocks, &chrome, path).await,
+                crate::Resolved::NotFound
+            ),
+            "{path}"
+        );
+        assert!(
+            !crate::is_date_archive(&store, &index, &settings, path.trim_start_matches('/'))
+                .await
+                .unwrap()
+        );
+    }
+    assert_eq!(
+        counting.scans.load(Ordering::SeqCst),
+        0,
+        "no post was loaded"
+    );
+
+    let resolved = serve_path(
+        &store,
+        &cache.begin_render(),
+        &theme,
+        &NoCustomBlocks,
+        &chrome,
+        "/2024/03",
+    )
+    .await;
+    assert!(matches!(resolved, crate::Resolved::Found(_)));
+    assert!(
+        counting.scans.load(Ordering::SeqCst) > 0,
+        "a real period does read"
     );
 }
 

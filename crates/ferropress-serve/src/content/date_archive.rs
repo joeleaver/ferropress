@@ -7,7 +7,9 @@
 //! whose own path is `2024` (or a page at `2024/03`) wins over the archive at that address,
 //! so no slug has to be reserved for them. Term archives and the front page are claimed
 //! before either. A period with no published posts is a 404 (as in WordPress), never an
-//! empty archive.
+//! empty archive — decided from the live [`ContentIndex`]'s publish dates before anything is
+//! read from the store, because date paths are open to every crawler (`/0001` …
+//! `/9999/12/31`) and an empty period is never cached.
 //!
 //! The envelope ([`CachedDateArchive`]) is cached under its own subtree
 //! ([`DATE_ARCHIVE_CACHE_PREFIX`](crate::DATE_ARCHIVE_CACHE_PREFIX)), blunt-evicted by any
@@ -15,6 +17,7 @@
 //! toggle itself) — the same discipline as the term archives.
 
 use super::*;
+use crate::content_index::ContentIndex;
 use crate::date_archive_cache_key;
 
 /// A year, month or day: the period a date archive lists. Always a real calendar period
@@ -114,9 +117,17 @@ fn date_only(format: &str) -> String {
                 out.push(next);
             }
         } else if TIME_TOKENS.contains(&c) {
-            // Drop the token and the separator run before it (`, g:i` → ``).
-            while out.ends_with([' ', ':', ',', '-', '@']) && !escaped_last(&out) {
-                out.pop();
+            // Drop the token and what leads into it: separators and escaped words
+            // (`, \\a\\t g:i` → ``).
+            loop {
+                if escaped_last(&out) {
+                    out.pop();
+                    out.pop();
+                } else if out.ends_with([' ', ':', ',', '-', '@']) {
+                    out.pop();
+                } else {
+                    break;
+                }
             }
         } else if out.is_empty() && matches!(c, ' ' | ':' | ',' | '-' | '@') {
             // A separator left at the front by a leading time token.
@@ -209,6 +220,26 @@ pub(crate) async fn build_date_archive(
     }))
 }
 
+/// Whether `period` has published posts reaching `page`, answered from the live content
+/// index's publish dates with no store read. This is the gate in front of every date-archive
+/// build: an empty period (any of `/0001` … `/9999/12/31`, open to every crawler) is a 404
+/// that is never cached, so it must cost no scan.
+fn reaches_page(chrome: &Chrome<'_>, period: DatePeriod, page: usize) -> bool {
+    page_reached(chrome.index, chrome.settings, period, page)
+}
+
+fn page_reached(
+    index: &ContentIndex,
+    settings: &SiteSettings,
+    period: DatePeriod,
+    page: usize,
+) -> bool {
+    let total = index
+        .count_posts_published(|at| period.contains(datefmt::local_date(at, &settings.timezone)));
+    let offset = (settings.posts_per_page as usize).saturating_mul(page.saturating_sub(1));
+    offset < total
+}
+
 /// Every published post whose publish instant falls in `period` on the site's calendar.
 async fn published_in_period(
     store: &Arc<dyn RhypeStore>,
@@ -229,11 +260,13 @@ async fn published_in_period(
 }
 
 /// Whether a date archive serves the trimmed path key `key` (a period's path, or one of its
-/// pages, `{period}/page/N`, `page/1` included): date archives are on, no published post or page lives at `key`
-/// (content wins), and the period has published posts reaching that page. The HTTP layer asks
+/// pages, `{period}/page/N`, `page/1` included): date archives are on, the period has
+/// published posts reaching that page (from `index`, the live content index), and no
+/// published post or page lives at `key` or, for a later page, at the period's path. The HTTP layer asks
 /// this before its `/page/1` → base redirect claims `{period}/page/1`.
 pub async fn is_date_archive(
     store: &Arc<dyn RhypeStore>,
+    index: &ContentIndex,
     settings: &SiteSettings,
     key: &str,
 ) -> Result<bool, CoreError> {
@@ -243,14 +276,12 @@ pub async fn is_date_archive(
     let Some((period, page)) = date_archive_target(settings, key) else {
         return Ok(false);
     };
-    if resolve_published_entity(store, key).await?.is_some()
-        || shadowed(store, period, page).await?
-    {
+    // The index answers first, so an empty period costs no store read here either.
+    if !page_reached(index, settings, period, page) {
         return Ok(false);
     }
-    let total = published_in_period(store, settings, period).await?.len();
-    let offset = (settings.posts_per_page as usize).saturating_mul(page.saturating_sub(1));
-    Ok(offset < total)
+    Ok(resolve_published_entity(store, key).await?.is_none()
+        && !shadowed(store, period, page).await?)
 }
 
 /// Compose a date archive's page around its live heading.
@@ -298,6 +329,9 @@ pub(super) async fn serve_date_archive(
     period: DatePeriod,
     page: usize,
 ) -> Resolved {
+    if !reaches_page(chrome, period, page) {
+        return Resolved::NotFound;
+    }
     match shadowed(store, period, page).await {
         Ok(false) => {}
         Ok(true) => return Resolved::NotFound,
@@ -321,16 +355,6 @@ pub(super) async fn serve_date_archive(
         Err(e) => {
             tracing::warn!(%period_path, page, error = %e, "date-archive cache read failed; falling back to render");
         }
-    }
-
-    // The cheap out-of-range gate: page 1's own cached envelope already knows the page count.
-    if page > 1
-        && let Ok(bytes) = cache.get(&date_archive_cache_key(&period_path, 1)).await
-        && let Ok(first) = serde_json::from_slice::<CachedDateArchive>(&bytes)
-        && first.period == period
-        && page > total_pages(first.total, chrome.settings.posts_per_page)
-    {
-        return Resolved::NotFound;
     }
 
     match build_date_archive(store, custom, chrome.settings, period, page).await {
@@ -361,6 +385,9 @@ pub(super) async fn resolve_date_archive(
     period: DatePeriod,
     page: usize,
 ) -> Resolved {
+    if !reaches_page(chrome, period, page) {
+        return Resolved::NotFound;
+    }
     match shadowed(store, period, page).await {
         Ok(false) => {}
         Ok(true) => return Resolved::NotFound,
@@ -401,7 +428,16 @@ mod tests {
         );
         assert_eq!(date_only("H:i"), "F j, Y", "nothing of the date left");
         assert_eq!(date_only("c"), "F j, Y");
-        assert_eq!(date_only("Y\\:i"), "Y\\:", "an escaped separator stays");
+        assert_eq!(
+            date_only("F j, Y \\a\\t g:i a"),
+            "F j, Y",
+            "an escaped lead-in word goes"
+        );
+        assert_eq!(
+            date_only("\\D\\a\\y j"),
+            "\\D\\a\\y j",
+            "escaped words elsewhere stay"
+        );
     }
 
     #[test]

@@ -330,7 +330,9 @@ fn page_one_to_base(req: &Request, base: &str) -> Response {
 /// [`ferropress_serve::is_date_archive`]). A store fault answers no: the `/page/1` request
 /// then falls through to the ordinary resolution instead of failing.
 async fn date_archive_owns(state: &AppState, base: &str) -> bool {
-    match ferropress_serve::is_date_archive(&state.store, &state.settings.current(), base).await {
+    let index = state.content_index.current();
+    let settings = state.settings.current();
+    match ferropress_serve::is_date_archive(&state.store, &index, &settings, base).await {
         Ok(owned) => owned,
         Err(e) => {
             tracing::warn!(%base, error = %e, "checking for a date archive failed");
