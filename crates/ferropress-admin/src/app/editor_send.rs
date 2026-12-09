@@ -9,7 +9,7 @@ use rinch_editor_core::Schema;
 use super::editor_fields::{self, EditorField};
 use super::editor_screen::save_state;
 use super::publish_date;
-use super::{EditorCtx, View, api, focus_field};
+use super::{EditorCtx, View, api, figure_store, focus_field};
 
 /// An empty `BlockTree`: what a new entry starts from, and the fallback when a
 /// stored document can't be loaded.
@@ -23,10 +23,14 @@ pub(super) fn empty_tree() -> serde_json::Value {
 pub(super) fn load_document(ectx: EditorCtx, block_tree: &serde_json::Value, noun: &str) {
     let schema = Schema::starter_kit();
     let handle = ectx.editor.get();
-    match bridge::block_tree_json_to_node(&schema, block_tree) {
+    match figure_store::with(|figures| {
+        bridge::block_tree_json_to_node(&schema, block_tree, figures)
+    }) {
         Ok(node) => handle.load_doc(node),
         Err(e) => {
-            if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
+            if let Ok(node) = figure_store::with(|figures| {
+                bridge::block_tree_json_to_node(&schema, &empty_tree(), figures)
+            }) {
                 handle.load_doc(node);
             }
             ectx.notice.set(format!(
@@ -53,7 +57,9 @@ pub(super) fn start_blank(ectx: EditorCtx) {
     ectx.publish.seed(None);
     ectx.current_id.set(None);
     let schema = Schema::starter_kit();
-    if let Ok(node) = bridge::block_tree_json_to_node(&schema, &empty_tree()) {
+    if let Ok(node) = figure_store::with(|figures| {
+        bridge::block_tree_json_to_node(&schema, &empty_tree(), figures)
+    }) {
         ectx.editor.get().load_doc(node);
     }
 }
@@ -107,7 +113,7 @@ pub(super) fn seed_common(ectx: EditorCtx, loaded: Common) {
 /// shown as a Body error and gives `None`.
 pub(super) fn read_sheet(ectx: EditorCtx) -> Option<serde_json::Value> {
     let node = ectx.editor.get().doc();
-    match bridge::node_to_block_tree_json(&node) {
+    match figure_store::with(|figures| bridge::node_to_block_tree_json(&node, figures)) {
         Ok(tree) => Some(tree),
         Err(e) => {
             show_rejection(

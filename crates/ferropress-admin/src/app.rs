@@ -41,6 +41,8 @@ mod drawer;
 mod editor_fields;
 mod editor_screen;
 mod editor_send;
+mod figure_card;
+mod figure_store;
 mod home;
 mod home_model;
 mod home_view;
@@ -200,7 +202,7 @@ pub fn app() -> NodeHandle {
     // Editor view. The handle lives in a Signal (Copy) so it flows into every
     // closure freely; `.get()` returns a clone of the underlying `Rc` editor.
     // Markdown shortcuts are the bridge's, not rinch's: only those whose result a
-    // save keeps (no `---` rule, `[ ]` task list or `==` highlight). Installed
+    // save keeps (no `[ ]` task list or `==` highlight). Installed
     // before anything is loaded, as `add_plugin` resets the undo history.
     let editor = Signal::new({
         let handle = create_editor();

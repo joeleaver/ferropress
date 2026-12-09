@@ -23,6 +23,7 @@ use rinch_web::{Editor, EditorHandle, TabBehavior};
 use super::content_list::{load_pages, load_posts};
 use super::content_trash::TrashCall;
 use super::editor_fields::{self, EditorField, Invalid};
+use super::figure_card;
 use super::media_picker::{Chosen, Picker, featured_choice};
 use super::page_editor::{PageMeta, preview_page, save_page};
 use super::post_editor::{preview_post, save_post};
@@ -146,6 +147,8 @@ pub(super) fn editor_view(
     } = editor_ctx;
     let view = auth.view;
     let tick = change_tick(editor);
+    // Image and gallery blocks are drawn as figure cards while the editor shows.
+    figure_card::register(editor, picker);
     let hover = BlockHover::new();
     let shown = move || {
         tick.get();

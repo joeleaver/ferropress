@@ -18,6 +18,7 @@ use web_sys::Document;
 mod comments;
 mod editor;
 mod editor_blocks;
+mod figure;
 mod forms;
 mod foundation;
 mod home;
@@ -66,6 +67,7 @@ fn append_style(doc: &Document) {
             home::HOME_CSS,
             editor::EDITOR_CSS,
             editor_blocks::EDITOR_BLOCKS_CSS,
+            figure::FIGURE_CSS,
             forms::FORMS_CSS,
             media::MEDIA_CSS,
             menus::MENUS_CSS,

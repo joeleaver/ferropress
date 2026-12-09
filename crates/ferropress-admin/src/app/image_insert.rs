@@ -16,9 +16,12 @@
 //!    (`insert_image_at`: one undo step, and the author's caret stays theirs).
 //!    Cancel, Escape or a click outside drops it without uploading anything.
 //!
-//! So the document only ever holds the server-issued `/media/{id}` URL — the one the
-//! editor bridge maps back to a `media_id` on save — never the `data:` URL rinch
-//! falls back to for a pasted bitmap when no `on_image_input` hook is registered.
+//! Either way the picture goes in as a figure (`figure_card`): an image block the
+//! author can then caption, align, link and size in place. So the document only
+//! ever holds server-issued media — never the `data:` URL rinch falls back to for a
+//! pasted bitmap when no `on_image_input` hook is registered.
+//!
+//! The "+" menu's Gallery starts a gallery the same way, from one picked image.
 
 use std::collections::VecDeque;
 
@@ -26,6 +29,9 @@ use rinch::prelude::*;
 use rinch_web::{EditorHandle, ImageInput, SelectionAnchor};
 use wasm_bindgen_futures::spawn_local;
 
+use ferropress_editor_bridge::figure_edit::{gallery_of, image_from_media_url};
+
+use super::figure_card::insert_figure_at;
 use super::media_picker::{Chosen, Picker};
 use super::media_upload::{blob_of, upload_blob};
 use super::{AuthCtx, Icon, api, focus_field, icon};
@@ -94,7 +100,9 @@ async fn upload_and_place(
     }
     match result {
         Ok(resp) => {
-            if !editor.get().insert_image_at(&image.anchor, &resp.url, &alt) {
+            let placed = image_from_media_url(&resp.url, &alt)
+                .is_some_and(|block| insert_figure_at(&editor.get(), &image.anchor, block));
+            if !placed {
                 notice.set(
                     "Couldn't place the image \u{2014} the text it was aimed at changed. \
                      It is in the media library."
@@ -107,10 +115,12 @@ async fn upload_and_place(
     }
 }
 
-/// Place an image chosen in the picker at `anchor`, unless the editor has moved to
-/// another document (`session`) or the text it was aimed at is gone.
+/// Place an image chosen in the picker at `anchor` — alone, or as the first image
+/// of a new `gallery` — unless the editor has moved to another document
+/// (`session`) or the text it was aimed at is gone.
 fn place_chosen(
     chosen: &Chosen,
+    gallery: bool,
     anchor: &SelectionAnchor,
     session: u64,
     editor: Signal<EditorHandle>,
@@ -120,10 +130,16 @@ fn place_chosen(
     if !editor.is_alive() || editor_session.get() != session {
         return;
     }
-    if !editor
-        .get()
-        .insert_image_at(anchor, &chosen.url, &chosen.alt)
-    {
+    let placed = image_from_media_url(&chosen.url, &chosen.alt)
+        .map(|image| {
+            if gallery {
+                gallery_of(vec![image])
+            } else {
+                image
+            }
+        })
+        .is_some_and(|block| insert_figure_at(&editor.get(), anchor, block));
+    if !placed {
         notice.set(
             "Couldn't place the image \u{2014} the text it was aimed at changed. It is in the media library; insert it again."
                 .to_owned(),
@@ -147,7 +163,43 @@ pub(super) fn pick_image(
         "Insert image",
         "Insert image",
         std::rc::Rc::new(move |chosen: Chosen| {
-            place_chosen(&chosen, &anchor, session, editor, editor_session, notice)
+            place_chosen(
+                &chosen,
+                false,
+                &anchor,
+                session,
+                editor,
+                editor_session,
+                notice,
+            )
+        }),
+    );
+}
+
+/// Open the media picker for the first image of a new gallery, to go where the
+/// selection is now (the block handle's "+" menu, once it has opened an empty
+/// paragraph for it). More are added from the gallery's own card.
+pub(super) fn pick_gallery(
+    editor: Signal<EditorHandle>,
+    editor_session: Signal<u64>,
+    notice: Signal<String>,
+    picker: Picker,
+) {
+    let anchor = editor.get().anchor_selection();
+    let session = editor_session.get();
+    picker.open(
+        "Start a gallery",
+        "Insert gallery",
+        std::rc::Rc::new(move |chosen: Chosen| {
+            place_chosen(
+                &chosen,
+                true,
+                &anchor,
+                session,
+                editor,
+                editor_session,
+                notice,
+            )
         }),
     );
 }
