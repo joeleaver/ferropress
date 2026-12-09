@@ -610,8 +610,10 @@ The values it injects have the same shape as the real context, so a theme may br
 filter on any documented field. For term chips it hands both a category-like chip
 (`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
 one of them shows its name and link: a theme that shows only categories
-(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails. Each failure names the check (such
-as `pager-hooks`), the template, and what in it failed (such as `page 1 data-fp-next`).
+(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
+
+Each failure names the check (such as `pager-hooks`), the template, and what in it failed
+(such as `page 1 data-fp-next`).
 
 Point it at the folder that **contains** your theme folders (the themes dir, not the theme
 itself), from a Ferropress checkout:

@@ -209,6 +209,18 @@ fn a_theme_that_filters_out_every_chip_fails() {
 }
 
 #[test]
+fn a_single_page_that_filters_out_every_chip_fails() {
+    let theme = minimal_with(
+        "single.html",
+        "{% for term in terms %}",
+        r#"{% for term in terms | selectattr("taxonomy", "eq", "no-such-taxonomy") %}"#,
+    );
+    let findings = failing(&theme, Check::TermChips);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "single");
+}
+
+#[test]
 fn a_search_mount_without_a_backend_fails() {
     let theme = minimal_with(
         "base.html",

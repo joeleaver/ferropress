@@ -152,8 +152,9 @@ pub(crate) struct Sources {
     pub(crate) taxonomies: TaxonomySet,
     /// Published posts directly in each term (no roll-up to parents), by term id.
     pub(crate) term_counts: HashMap<u64, usize>,
-    /// Distinct published posts in each term or any of its descendants, by term id: what
-    /// the term's archive lists (an archive rolls its subterms up).
+    /// Distinct published posts in each ROOT term of a hierarchical taxonomy or any of its
+    /// descendants, by term id: what the term's archive lists (an archive rolls its subterms
+    /// up). Other terms have no entry.
     pub(crate) term_rollup_counts: HashMap<u64, usize>,
     /// Each named menu's item forest, by menu id. A missing id is a deleted menu.
     pub(crate) menus: HashMap<u64, Vec<MenuNode>>,
@@ -278,7 +279,8 @@ pub(crate) async fn load_sources(
 }
 
 /// Published posts in each term, in one batched link read over every term: directly (no
-/// roll-up), and rolled up over the term's descendants (distinct posts), by term id.
+/// roll-up), and, for each root term of a hierarchical taxonomy, rolled up over its
+/// descendants (distinct posts), by term id.
 async fn load_term_counts(
     store: &Arc<dyn RhypeStore>,
     taxonomies: &TaxonomySet,
@@ -305,8 +307,18 @@ async fn load_term_counts(
             (term.0, posts)
         })
         .collect();
+    // Only a root of a hierarchical taxonomy is ever shown rolled up (the Categories widget's
+    // "Top level only"), so only those are counted: one walk of each root's subtree.
     let rollup = direct
         .iter()
+        .filter(|&(&term, _)| {
+            taxonomies.term(term).is_some_and(|entry| {
+                entry.parent.is_none()
+                    && taxonomies
+                        .taxonomy(&entry.taxonomy_key)
+                        .is_some_and(|t| t.hierarchical)
+            })
+        })
         .map(|(&term, own)| {
             let mut posts: HashSet<ObjectId> = own.clone();
             for descendant in taxonomies.descendants(term) {

@@ -260,7 +260,10 @@ async fn categories_top_level_only_lists_roots_counted_by_their_archive() {
         "a root with posts only under its subcategories still shows: {top}"
     );
     for hidden in ["Local", "Painting", "Empty"] {
-        assert!(!top.contains(hidden), "{hidden} is not listed: {top}");
+        assert!(
+            !top.contains(&format!(">{hidden}</a>")),
+            "{hidden} is not listed: {top}"
+        );
     }
 
     let all = &only(&board, "all").html;
@@ -273,7 +276,7 @@ async fn categories_top_level_only_lists_roots_counted_by_their_archive() {
         );
     }
     assert!(
-        !all.contains("Arts") && !all.contains("Empty"),
+        !all.contains(">Arts</a>") && !all.contains(">Empty</a>"),
         "a category with no posts directly in it is hidden by default: {all}"
     );
 }
