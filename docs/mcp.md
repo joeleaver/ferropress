@@ -27,7 +27,9 @@ allows, because it goes through the same code the admin does.
    client that speaks Streamable HTTP works that way. The panel that shows a new token also
    shows the three Claude setups below, filled in with the site's address and the token, each
    with a Copy button; **How to connect Claude** under the token list shows them again later,
-   with a placeholder for the token.
+   with a placeholder for the token. The guide builds the address from the one the admin is
+   open at, so open the admin at the site's public address (not a tunnel or a LAN address)
+   before copying from it.
 
    - **Claude's custom connector** (claude.ai, the desktop app and the phone app share it). In
      Claude: **Customize › Connectors**, **+ Add**, **Add custom connector**; the server URL is

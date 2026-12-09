@@ -48,14 +48,23 @@ fn shown(on: bool) -> &'static str {
     if on { "" } else { "display:none" }
 }
 
-/// One way's tab.
+/// One way's tab. Switching tabs clears a copy result, which belonged to the last tab.
 #[component]
-fn way_tab(way: Signal<Way>, this: Way, label: &'static str, sub: &'static str) -> NodeHandle {
+fn way_tab(
+    way: Signal<Way>,
+    copied: Signal<Copied>,
+    this: Way,
+    label: &'static str,
+    sub: &'static str,
+) -> NodeHandle {
     rsx! {
         button {
             class: "cc__tab", role: "tab",
             aria-selected: {move || selected(way.get() == this)},
-            onclick: move || way.set(this),
+            onclick: move || {
+                way.set(this);
+                copied.set(Copied::None);
+            },
             {label}
             small { {sub} }
         }
@@ -125,12 +134,20 @@ pub(super) fn connect_guide(token: Memo<String>) -> NodeHandle {
         way_tab(
             __scope,
             way,
+            copied,
             Way::Connector,
             "Claude app",
             "web, desktop, phone",
         ),
-        way_tab(__scope, way, Way::Desktop, "Claude Desktop", "config file"),
-        way_tab(__scope, way, Way::Code, "Claude Code", "terminal"),
+        way_tab(
+            __scope,
+            way,
+            copied,
+            Way::Desktop,
+            "Claude Desktop",
+            "config file",
+        ),
+        way_tab(__scope, way, copied, Way::Code, "Claude Code", "terminal"),
     ];
     let copy = copy_button(__scope, copied, Item::Url, url_text);
     let connector = connector_steps(__scope, copy, url, warn);
@@ -216,10 +233,19 @@ fn desktop_steps(copy: NodeHandle, config: Memo<String>, name: String) -> NodeHa
 fn code_steps(copy: NodeHandle, command: Memo<String>) -> NodeHandle {
     rsx! {
         ol { class: "cc__steps",
-            li { "Run this in a terminal:"
+            li {
+                if command.get().is_empty() {
+                    "This site\u{2019}s address holds characters a terminal would misread, so there is no command to copy. Use the Claude Desktop tab instead."
+                } else {
+                    "Run this in a terminal:"
+                }
                 div { class: "cc__field",
+                    style: {move || shown(!command.get().is_empty())},
                     pre { class: "cc__code", {move || command.get()} }
                     {copy}
+                }
+                p { class: "cc__note",
+                    "The command holds your token, so your terminal\u{2019}s history keeps it too. Clear that history if others use this computer."
                 }
             }
             li { "Start " code { "claude" } " in any folder and ask away. Type " code { "/mcp" } " to check that your site is connected." }

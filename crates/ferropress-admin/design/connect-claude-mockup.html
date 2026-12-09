@@ -170,8 +170,17 @@ button{font-family:inherit;cursor:pointer}
   "mcpServers": {
     "localhost-8080": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:8080/mcp", "--header", "Authorization:${FERROPRESS_AUTH}", "--no-oauth"],
-      "env": { "FERROPRESS_AUTH": "Bearer fpat_k3J9xQ2mVb8sT0wLpY4rNe6uHc1aZgFd" }
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:8080/mcp",
+        "--header",
+        "Authorization:${FERROPRESS_AUTH}",
+        "--no-oauth"
+      ],
+      "env": {
+        "FERROPRESS_AUTH": "Bearer fpat_k3J9xQ2mVb8sT0wLpY4rNe6uHc1aZgFd"
+      }
     }
   }
 }</pre><button class="btn btn--ghost">Copy</button></div></li>
