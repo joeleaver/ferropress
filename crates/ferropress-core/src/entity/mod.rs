@@ -53,6 +53,8 @@ pub use widget::Widget;
 pub const POST_TYPE: &str = "Post";
 pub const PAGE_TYPE: &str = "Page";
 pub const MEDIA_TYPE: &str = "Media";
+/// A legacy URL path a media item used to be served at ([`crate::media_aliases`]).
+pub const MEDIA_ALIAS_TYPE: &str = "MediaAlias";
 pub const TAXONOMY_TYPE: &str = "Taxonomy";
 pub const TERM_TYPE: &str = "Term";
 pub const USER_TYPE: &str = "User";

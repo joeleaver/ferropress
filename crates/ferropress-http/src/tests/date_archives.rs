@@ -9,7 +9,7 @@ use super::redirects::seed_redirect;
 use super::*;
 
 /// 2024-03-15T12:00Z, 2024-03-20T12:00Z and 2024-04-02T12:00Z.
-const MAR_15: i64 = 1_710_504_000_000;
+pub(super) const MAR_15: i64 = 1_710_504_000_000;
 const MAR_20: i64 = 1_710_936_000_000;
 const APR_02: i64 = 1_712_059_200_000;
 /// 2024-05-10T12:00Z and 2024-06-01T12:00Z.
@@ -17,7 +17,7 @@ const MAY_10: i64 = 1_715_342_400_000;
 const JUN_01: i64 = 1_717_243_200_000;
 
 /// Seed a published post titled `title`, published at `at` (millis), linked to `terms`.
-async fn seed_dated(
+pub(super) async fn seed_dated(
     store: &Arc<dyn RhypeStore>,
     slug: &str,
     title: &str,

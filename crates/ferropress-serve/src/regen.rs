@@ -50,35 +50,45 @@ impl ServeEngine {
     /// nothing is left to apply the next change (see [`PrerenderCache`], "A dead regen loop
     /// stops the fills").
     ///
-    /// The redirect table's feed, when [`start_regen`](Self::start_regen) opened one, is
-    /// followed on a task of its own for as long as this call runs, reloading the table on
-    /// each `Redirect` change, so a redirect never waits for the loop's cache work (see
-    /// [`crate::redirect_feed`] for what that trades away). If that follower stops while
-    /// the loop runs (its feed ended, or it panicked), this returns an error: the table
-    /// would otherwise freeze unnoticed, so it ends the same way a dead loop does.
+    /// The redirect table's and the media-alias table's feeds, when
+    /// [`start_regen`](Self::start_regen) opened them, are each followed on a task of its own
+    /// for as long as this call runs, so neither table waits for the loop's cache work (see
+    /// [`crate::redirect_feed`] and [`crate::media_alias_feed`] for what that trades away). If
+    /// a follower stops while the loop runs (its feed ended, or it panicked), this returns an
+    /// error: its table would otherwise freeze unnoticed, so it ends the same way a dead loop
+    /// does ([`crate::feed_follower`]).
     pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
         let _running = self.cache.regen_running();
-        let RegenFeed { stream, redirects } = feed;
+        let RegenFeed {
+            stream,
+            redirects,
+            media_aliases,
+        } = feed;
         // Stopped when this call ends, however it ends (the loop's feed ended, or the call
         // was dropped).
-        let following = match (redirects, &self.redirects) {
-            (Some(feed), Some(handle)) => Some(redirect_feed::Following::spawn(
+        let mut following = Vec::new();
+        if let (Some(feed), Some(handle)) = (redirects, &self.redirects) {
+            following.push(redirect_feed::spawn(
                 Arc::clone(&self.store),
                 handle.clone(),
                 feed,
                 self.resync_backoff,
-            )),
-            _ => None,
-        };
-        match following {
-            Some(mut following) => tokio::select! {
-                result = self.apply_feed(stream) => result,
-                stopped = following.ended() => {
-                    tracing::error!(error = %stopped, "redirect feed follower stopped; ending the regen loop");
-                    Err(stopped)
-                }
-            },
-            None => self.apply_feed(stream).await,
+            ));
+        }
+        if let (Some(feed), Some(handle)) = (media_aliases, &self.media_aliases) {
+            following.push(media_alias_feed::spawn(
+                Arc::clone(&self.store),
+                handle.clone(),
+                feed,
+                self.resync_backoff,
+            ));
+        }
+        tokio::select! {
+            result = self.apply_feed(stream) => result,
+            stopped = feed_follower::first_ended(&mut following) => {
+                tracing::error!(error = %stopped, "a table's feed follower stopped; ending the regen loop");
+                Err(stopped)
+            }
         }
     }
 
@@ -296,14 +306,17 @@ impl ServeEngine {
             return Ok(());
         }
 
-        // A `Redirect` change has nothing for the loop to do. The redirect table is kept on
-        // its own feed beside the loop ([`crate::redirect_feed`]), so a redirect is served
-        // without waiting for whatever cache work is queued ahead of it here; and no cached
-        // page holds a redirect, so there is nothing to evict. The trade: a redirect can now be
+        // A `Redirect` or `MediaAlias` change has nothing for the loop to do. Each table is
+        // kept on its own feed beside the loop ([`crate::redirect_feed`],
+        // [`crate::media_alias_feed`]), so a redirect or an old media path is served without
+        // waiting for whatever cache work is queued ahead of it here; and no cached page holds
+        // either, so there is nothing to evict. (A `Media` delete, which the alias feed also
+        // follows, goes on below to its own effects here.) The trade: a redirect can now be
         // served before the content it points to (a rename /a → /b while this loop is behind
         // 301s /a at once, while /b 404s until this loop applies the page change). It corrects
-        // itself; see that module's docs.
-        if change.type_name.as_str() == REDIRECT_TYPE {
+        // itself; see `redirect_feed`'s docs.
+        let ty = change.type_name.as_str();
+        if ty == REDIRECT_TYPE || ty == MEDIA_ALIAS_TYPE {
             return Ok(());
         }
 
@@ -316,7 +329,6 @@ impl ServeEngine {
         // cheap and immune to structural-edit staleness (a re-parent/reorder/reassign is easiest
         // to get right by rebuilding). Rides the default subscribe filter, so every instance
         // converges off the shared feed.
-        let ty = change.type_name.as_str();
         if ty == MENU_TYPE || ty == MENU_ITEM_TYPE || ty == MENU_LOCATION_TYPE {
             if let Some(menus) = &self.menus {
                 menus.set(menus::load_menus(&self.store).await?);

@@ -28,9 +28,10 @@
 //!
 //! The follower lives exactly as long as the loop. If its feed ends or its task panics
 //! while the loop is still running, the table would freeze with nothing left to reload
-//! it, so [`ServeEngine::run_regen`] ends with an error then ([`Following::ended`]), the
-//! same way a dead loop is surfaced: the cache clock is poisoned and the caller sees the
-//! loop exit.
+//! it, so [`ServeEngine::run_regen`] ends with an error then ([`crate::feed_follower`]),
+//! the same way a dead loop is surfaced: the cache clock is poisoned and the caller sees
+//! the loop exit. The media-alias table is kept the same way, on a feed of its own
+//! ([`crate::media_alias_feed`]).
 //!
 //! [`ServeEngine::start_regen`]: crate::ServeEngine::start_regen
 //! [`ServeEngine::run_regen`]: crate::ServeEngine::run_regen
@@ -38,12 +39,13 @@
 use std::sync::Arc;
 
 use ferropress_core::REDIRECT_TYPE;
-use ferropress_core::error::{CoreError, Result};
+use ferropress_core::error::Result;
 use ferropress_core::query::{FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::TypeName;
 use futures_core::stream::BoxStream;
 
+use crate::feed_follower::Following;
 use crate::redirects::{RedirectHandle, load_redirects};
 use crate::resync::{ResyncBackoff, drain_queued, retry_until_ok};
 
@@ -60,45 +62,16 @@ pub(crate) async fn subscribe(
         .await
 }
 
-/// [`follow`] running on a task of its own, stopped when this is dropped.
-pub(crate) struct Following(tokio::task::JoinHandle<()>);
-
-impl Following {
-    /// Spawn [`follow`] over `stream`.
-    pub(crate) fn spawn(
-        store: Arc<dyn RhypeStore>,
-        handle: RedirectHandle,
-        stream: BoxStream<'static, FeedEvent>,
-        backoff: ResyncBackoff,
-    ) -> Self {
-        Self(tokio::spawn(async move {
-            follow(&store, &handle, stream, backoff).await;
-        }))
-    }
-}
-
-impl Following {
-    /// Wait for the follower to stop: its feed ended or its task panicked. Either way
-    /// nothing reloads the redirect table any more, so this is reported as an error for the
-    /// regen loop to end with. The follower never stops of its own accord otherwise.
-    pub(crate) async fn ended(&mut self) -> CoreError {
-        match (&mut self.0).await {
-            Ok(()) => CoreError::Unavailable(
-                "the redirect change feed ended; the redirect table is no longer kept current"
-                    .to_owned(),
-            ),
-            Err(e) => CoreError::Unavailable(format!(
-                "the redirect table's feed follower stopped ({e}); the redirect table is no \
-                 longer kept current"
-            )),
-        }
-    }
-}
-
-impl Drop for Following {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
+/// [`follow`] running on a task of its own, stopped when it is dropped.
+pub(crate) fn spawn(
+    store: Arc<dyn RhypeStore>,
+    handle: RedirectHandle,
+    stream: BoxStream<'static, FeedEvent>,
+    backoff: ResyncBackoff,
+) -> Following {
+    Following::spawn("the redirect table", async move {
+        follow(&store, &handle, stream, backoff).await;
+    })
 }
 
 /// Keep `handle` current from `stream` (opened by [`subscribe`]) until the stream ends

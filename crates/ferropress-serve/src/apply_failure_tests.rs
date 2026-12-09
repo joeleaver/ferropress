@@ -154,6 +154,7 @@ async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
         .run_regen(RegenFeed {
             stream: Box::pin(UnboundedReceiverStream::new(rx)),
             redirects: None,
+            media_aliases: None,
         })
         .await
         .expect("the regen loop");
