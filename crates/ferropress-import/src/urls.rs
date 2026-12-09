@@ -149,6 +149,14 @@ pub fn normalize_path(path: &str) -> String {
     p
 }
 
+/// Whether an uploads-relative path names a file inside the folder: no empty,
+/// `.` or `..` segment (after decoding, so `%2e%2e` counts), no backslash or NUL.
+fn is_contained_file(file: &str) -> bool {
+    !file.is_empty()
+        && !file.contains(['\\', '\0'])
+        && file.split('/').all(|seg| !matches!(seg, "" | "." | ".."))
+}
+
 /// An uploads folder: the URL prefix its files are served under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct UploadBase {
@@ -286,7 +294,7 @@ impl UrlIndex {
                 (None, Some(_)) => false,
             };
             let file = local.path.strip_prefix(base.path.as_str())?;
-            (host_ok && !file.is_empty()).then(|| file.to_owned())
+            (host_ok && is_contained_file(file)).then(|| file.to_owned())
         })
     }
 
@@ -398,6 +406,27 @@ mod tests {
             index.classify("https://elsewhere.net/wp-content/uploads/x.jpg"),
             None
         );
+    }
+
+    #[test]
+    fn upload_paths_never_leave_the_uploads_folder() {
+        let index = UrlIndex::build(&export(), &[cat()]);
+        for url in [
+            "/wp-content/uploads/%2e%2e/%2e%2e/wp-config.php",
+            "/wp-content/uploads/2024/../../wp-config.php",
+            "/wp-content/uploads/2024/./cat.jpg",
+            "/wp-content/uploads/2024//cat.jpg",
+            "/wp-content/uploads/2024%5c..%5ccat.jpg",
+        ] {
+            assert_eq!(index.upload_file(url), None, "{url}");
+            assert!(
+                !matches!(
+                    index.classify(url),
+                    Some(LinkTarget::Upload { .. } | LinkTarget::Media { .. })
+                ),
+                "{url}"
+            );
+        }
     }
 
     #[test]

@@ -17,12 +17,14 @@
 //! through [`Resolve`], which the caller backs with what it has imported.
 
 mod blocks;
+mod depth;
 mod embeds;
 mod figures;
 mod gutenberg;
 mod html;
 mod inline;
 mod shortcodes;
+mod structure;
 
 #[cfg(test)]
 mod tests;
@@ -89,9 +91,15 @@ pub struct Converted {
     pub uploads: Vec<LinkTarget>,
 }
 
-/// How deep reusable blocks may nest in one another before the converter stops
-/// following them (a reusable block that contains itself).
+/// How deep reusable blocks may nest in one another (one showing itself, directly
+/// or through others, is refused before this, as WordPress refuses it).
 const MAX_REUSABLE_DEPTH: usize = 8;
+
+/// How deep the HTML walker follows nested elements (and the shortcode expander
+/// nested shortcodes). Real content stays far below this; past it, what is deeper
+/// is not imported and the report says so, instead of the walk exhausting the
+/// stack on hostile input.
+pub(crate) const MAX_NESTING: usize = 128;
 
 /// Convert a post body.
 pub fn convert(content: &str, ctx: &Context) -> Converted {
@@ -110,7 +118,7 @@ pub fn convert_classic(content: &str, ctx: &Context) -> Converted {
 /// The text of an HTML fragment, tags removed, entities decoded, whitespace
 /// collapsed: for excerpts, which Ferropress keeps as plain text.
 pub fn plain_text(html: &str) -> String {
-    let doc = scraper::Html::parse_fragment(html);
+    let (doc, _) = depth::parse_bounded(html);
     let text: String = doc.root_element().text().collect();
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -120,7 +128,12 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) ctx: &'c Context<'a>,
     pub(crate) issues: Vec<Issue>,
     pub(crate) uploads: Vec<LinkTarget>,
-    reusable_depth: usize,
+    /// The reusable blocks being shown, outermost first.
+    reusable_active: Vec<u64>,
+    /// How deep the walk is in nested elements or shortcodes.
+    pub(crate) depth: usize,
+    /// Whether [`MAX_NESTING`] has been reported (once per body is enough).
+    too_deep_reported: bool,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -129,7 +142,9 @@ impl<'c, 'a> Converter<'c, 'a> {
             ctx,
             issues: Vec::new(),
             uploads: Vec::new(),
-            reusable_depth: 0,
+            reusable_active: Vec::new(),
+            depth: 0,
+            too_deep_reported: false,
         }
     }
 
@@ -170,13 +185,42 @@ impl<'c, 'a> Converter<'c, 'a> {
         let Some(body) = self.ctx.reusable.get(&id) else {
             return false;
         };
-        if self.reusable_depth >= MAX_REUSABLE_DEPTH {
+        if self.reusable_active.contains(&id) || self.reusable_active.len() >= MAX_REUSABLE_DEPTH {
             return false;
         }
-        self.reusable_depth += 1;
+        self.reusable_active.push(id);
         out.extend(self.body(body));
-        self.reusable_depth -= 1;
+        self.reusable_active.pop();
         true
+    }
+
+    /// Step one level deeper; `false` (and a report line, once) when that is past
+    /// [`MAX_NESTING`]. Each `true` must be matched by [`Self::leave`].
+    pub(crate) fn enter(&mut self) -> bool {
+        if self.depth >= MAX_NESTING {
+            self.report_too_deep();
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+
+    /// Report (once per body) that content nested past [`MAX_NESTING`] was cut.
+    pub(crate) fn report_too_deep(&mut self) {
+        if !self.too_deep_reported {
+            self.too_deep_reported = true;
+            self.issue(crate::report::Issue::new(
+                crate::report::Level::Warning,
+                "nesting_too_deep",
+                format!(
+                    "content nested more than {MAX_NESTING} levels deep was flattened past that depth (its text kept)"
+                ),
+            ));
+        }
+    }
+
+    pub(crate) fn leave(&mut self) {
+        self.depth -= 1;
     }
 
     /// Note an uploads file the body points at.

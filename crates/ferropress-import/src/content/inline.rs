@@ -33,10 +33,6 @@ impl Style {
             href,
         }
     }
-
-    pub(crate) fn has(&self, mark: &str) -> bool {
-        self.marks.contains(&mark)
-    }
 }
 
 /// Inline runs being collected for one block.
@@ -192,7 +188,6 @@ mod tests {
         assert!(r.has_text());
         assert_eq!(texts(&r.take()), ["\u{a0}"]);
         let s = Style::default().with_mark("code").with_mark("bold");
-        assert!(s.has("bold"));
         let mut r = Runs::default();
         r.text(&s, "x");
         assert_eq!(r.take()[0].marks, ["bold", "code"]);

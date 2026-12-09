@@ -72,7 +72,7 @@ impl Converter<'_, '_> {
             "core/video" | "core/audio" => {
                 let mut f = Flow::new(Mode::Html, &[]);
                 let html = b.html();
-                let doc = Html::parse_fragment(&html);
+                let doc = self.parse_html(&html);
                 match doc
                     .root_element()
                     .descendent_elements()
@@ -185,7 +185,7 @@ impl Converter<'_, '_> {
     /// attachment, alignment and width from the attributes.
     fn image_block(&mut self, b: &GBlock) -> Vec<Block> {
         let html = b.html();
-        let doc = Html::parse_fragment(&html);
+        let doc = self.parse_html(&html);
         let root = doc.root_element();
         let Some(img) = root
             .descendent_elements()
@@ -198,6 +198,7 @@ impl Converter<'_, '_> {
             return Vec::new();
         };
         let f = Flow::new(Mode::Html, &[]);
+        let mut after = Vec::new();
         let link = img
             .ancestors()
             .filter_map(ElementRef::wrap)
@@ -207,7 +208,7 @@ impl Converter<'_, '_> {
         let caption = root
             .descendent_elements()
             .find(|e| e.value().name() == "figcaption")
-            .map(|c| self.caption_runs(c, &f))
+            .map(|c| self.caption_runs(c, &f, &mut after))
             .unwrap_or_default();
         let hint = ImageHint {
             id: b.attr_u64("id"),
@@ -225,7 +226,9 @@ impl Converter<'_, '_> {
             caption,
             link,
         };
-        self.image(img, hint).into_blocks()
+        let mut out = self.image(img, hint).into_blocks();
+        out.extend(after);
+        out
     }
 
     /// `core/gallery`: since WordPress 5.9 a gallery holds image blocks; before, it
@@ -236,7 +239,7 @@ impl Converter<'_, '_> {
             .and_then(|c| u8::try_from(c).ok())
             .filter(|c| *c > 0);
         let html = b.html();
-        let doc = Html::parse_fragment(&html);
+        let doc = self.parse_html(&html);
         let gallery = doc
             .root_element()
             .descendent_elements()
@@ -279,10 +282,7 @@ impl Converter<'_, '_> {
                 .child_elements()
                 .find(|c| c.value().name() == "figcaption");
             if let Some(cap) = caption {
-                let runs = self.caption_runs(cap, &f);
-                if !runs.is_empty() {
-                    f.out.push(super::block(BlockKind::Paragraph { runs }));
-                }
+                self.caption_paragraph(cap, &mut f);
             }
         }
         out.extend(f.out);
@@ -291,7 +291,7 @@ impl Converter<'_, '_> {
     /// `core/embed` (and the older `core-embed/youtube` and so on).
     fn embed_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let html = b.html();
-        let doc = Html::parse_fragment(&html);
+        let doc = self.parse_html(&html);
         let url = b.attr_str("url").map(str::to_owned).or_else(|| {
             doc.root_element()
                 .descendent_elements()
@@ -327,10 +327,7 @@ impl Converter<'_, '_> {
             .descendent_elements()
             .find(|e| e.value().name() == "figcaption");
         if let Some(cap) = caption {
-            let runs = self.caption_runs(cap, f);
-            if !runs.is_empty() {
-                f.out.push(super::block(BlockKind::Paragraph { runs }));
-            }
+            self.caption_paragraph(cap, f);
         }
     }
 
@@ -348,7 +345,7 @@ impl Converter<'_, '_> {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let mut f = Flow::new(Mode::Html, &[]);
-            let doc = Html::parse_fragment(content);
+            let doc = self.parse_html(content);
             self.inline_children(*doc.root_element(), &Style::default(), &mut f);
             let runs = f.runs.take();
             if !runs.is_empty() {

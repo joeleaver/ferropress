@@ -162,18 +162,32 @@ impl Converter<'_, '_> {
         out
     }
 
-    /// The runs of a caption element.
-    pub(crate) fn caption_runs(&mut self, el: ElementRef, f: &Flow) -> Vec<InlineRun> {
+    /// The runs of a caption element. Anything block-level inside it (a list, an
+    /// image) is not caption text: it goes to `after`, for the caller to place
+    /// after what the caption belongs to.
+    pub(crate) fn caption_runs(
+        &mut self,
+        el: ElementRef,
+        f: &Flow,
+        after: &mut Vec<Block>,
+    ) -> Vec<InlineRun> {
         let mut cap = f.nested();
         self.inline_children(*el, &Style::default(), &mut cap);
-        // Anything block-level inside a caption is not caption text; keep it after.
-        let runs = cap.runs.take();
+        let mut runs = cap.runs.take();
         if !cap.out.is_empty() {
+            // Text after a block inside the caption was flushed into `cap.out` as
+            // paragraphs too; it all goes after, in order.
             self.issue(Issue::new(
                 Level::Note,
                 "layout_flattened",
-                "something block-level inside a caption was moved after the image",
+                "block content inside a caption was moved after what the caption belongs to",
             ));
+            if !runs.is_empty() {
+                cap.out.push(block(BlockKind::Paragraph {
+                    runs: std::mem::take(&mut runs),
+                }));
+            }
+            after.extend(cap.out);
         }
         runs
     }
@@ -189,10 +203,9 @@ impl Converter<'_, '_> {
             .descendent_elements()
             .filter(|e| e.value().name() == "img")
             .count();
-        if el.has_class("wp-block-gallery", NO_CASE)
-            || el.has_class("gallery", NO_CASE)
-            || images > 1
-        {
+        let gallery_class =
+            el.has_class("wp-block-gallery", NO_CASE) || el.has_class("gallery", NO_CASE);
+        if images > 0 && only_images(fig) && (gallery_class || images > 1) {
             self.gallery_from_html(fig, columns_from_classes(fig), f);
             return;
         }
@@ -213,8 +226,7 @@ impl Converter<'_, '_> {
                 return;
             }
         }
-        let has = |name: &str| fig.descendent_elements().any(|e| e.value().name() == name);
-        if images == 1 && !has("table") && !has("blockquote") {
+        if images == 1 && only_images(fig) {
             let img = fig
                 .descendent_elements()
                 .find(|e| e.value().name() == "img")
@@ -226,8 +238,9 @@ impl Converter<'_, '_> {
                 .find(|a| a.value().name() == "a")
                 .and_then(|a| a.value().attr("href"))
                 .and_then(|h| self.link(h));
+            let mut after = Vec::new();
             let caption = caption_el
-                .map(|c| self.caption_runs(c, f))
+                .map(|c| self.caption_runs(c, f, &mut after))
                 .unwrap_or_default();
             let hint = ImageHint {
                 align: align_from_classes(fig).or_else(|| align_from_classes(img)),
@@ -237,6 +250,7 @@ impl Converter<'_, '_> {
             };
             let outcome = self.image(img, hint);
             f.out.extend(outcome.into_blocks());
+            f.out.extend(after);
             return;
         }
         // A table, a pull quote, a video, or a plain wrapper: its content, then its
@@ -253,11 +267,14 @@ impl Converter<'_, '_> {
         }
     }
 
-    fn caption_paragraph(&mut self, cap: ElementRef, f: &mut Flow) {
-        let runs = self.caption_runs(cap, f);
+    /// A caption on its own: a paragraph (and whatever block content it held).
+    pub(crate) fn caption_paragraph(&mut self, cap: ElementRef, f: &mut Flow) {
+        let mut after = Vec::new();
+        let runs = self.caption_runs(cap, f, &mut after);
         if !runs.is_empty() {
             f.out.push(block(BlockKind::Paragraph { runs }));
         }
+        f.out.extend(after);
     }
 
     /// A gallery written as HTML (an old block-editor gallery, a classic one): one
@@ -288,7 +305,7 @@ impl Converter<'_, '_> {
                             || e.value().has_class("wp-caption-text", NO_CASE)
                     })
                 })
-                .map(|c| self.caption_runs(c, f))
+                .map(|c| self.caption_runs(c, f, &mut leftovers))
                 .unwrap_or_default();
             let link = img
                 .ancestors()
@@ -331,7 +348,8 @@ impl Converter<'_, '_> {
     /// An embed block for a URL.
     pub(crate) fn embed(&mut self, provider: &str, url: &str, f: &mut Flow) {
         let url = url.trim();
-        if ferropress_core::is_safe_href(url) && !url.is_empty() {
+        let web = url.starts_with("https://") || url.starts_with("http://");
+        if web && ferropress_core::is_safe_href(url) {
             f.out.push(block(BlockKind::Embed {
                 provider: provider.to_owned(),
                 url: url.to_owned(),
@@ -357,9 +375,17 @@ impl Converter<'_, '_> {
         {
             self.caption_paragraph(caption, f);
         }
+        // The table's own rows: a table nested in a cell is converted with that cell.
         let trs: Vec<_> = table
-            .descendent_elements()
-            .filter(|e| e.value().name() == "tr")
+            .child_elements()
+            .flat_map(|c| match c.value().name() {
+                "tr" => vec![c],
+                "thead" | "tbody" | "tfoot" => c
+                    .child_elements()
+                    .filter(|r| r.value().name() == "tr")
+                    .collect(),
+                _ => Vec::new(),
+            })
             .collect();
         for tr in trs {
             let mut row = f.nested();
@@ -457,6 +483,47 @@ impl Converter<'_, '_> {
             }));
         }
     }
+}
+
+/// Whether a figure holds pictures and their captions and nothing else: no text
+/// outside a caption, no table, quote or media. Only such a figure is an image or a
+/// gallery; anything else is walked as content so nothing in it is lost.
+fn only_images(fig: ElementRef) -> bool {
+    let is_caption = |e: &ElementRef| {
+        matches!(e.value().name(), "figcaption" | "dd" | "dt")
+            || e.value().has_class("wp-caption-text", NO_CASE)
+    };
+    for node in fig.descendants() {
+        match node.value() {
+            scraper::Node::Text(t) if !t.trim().is_empty() => {
+                let in_caption = node
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .take_while(|a| a.id() != fig.id())
+                    .any(|a| is_caption(&a));
+                if !in_caption {
+                    return false;
+                }
+            }
+            scraper::Node::Element(e)
+                if matches!(
+                    e.name(),
+                    "table"
+                        | "blockquote"
+                        | "iframe"
+                        | "video"
+                        | "audio"
+                        | "object"
+                        | "embed"
+                        | "pre"
+                ) =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    true
 }
 
 /// `wp-image-123` → 123.

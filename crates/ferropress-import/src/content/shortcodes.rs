@@ -19,8 +19,10 @@
 //! - `[[name]]` is WordPress's escape for showing a shortcode as text: it becomes
 //!   `[name]`.
 
+use std::collections::HashMap;
+
 use ferropress_core::{BlockKind, InlineRun, media_url};
-use scraper::{ElementRef, Html};
+use scraper::ElementRef;
 
 use super::figures::{ImageHint, find_image, text_around_image};
 use super::html::{Flow, Mode};
@@ -90,11 +92,12 @@ fn open_tag(s: &str, start: usize) -> Option<Tag<'_>> {
     if !after_name.starts_with([' ', '\t', '\n', '\r', ']', '/']) {
         return None;
     }
-    let close = after_name.find(']')?;
-    let attr_text = &after_name[..close];
-    if attr_text.contains('[') {
+    // The opener ends at the first `]`; a `[` before it means this is not one.
+    let close = after_name.find(['[', ']'])?;
+    if !after_name[close..].starts_with(']') {
         return None;
     }
+    let attr_text = &after_name[..close];
     let trimmed = attr_text.trim_end();
     let self_closing = trimmed.ends_with('/');
     let attr_text = if self_closing {
@@ -155,6 +158,85 @@ fn value(s: &str) -> (String, &str) {
     (s[..end].to_owned(), &s[end..])
 }
 
+/// Where each shortcode name's next closing tag is, so that many openers of one
+/// name search the text once, not once each.
+#[derive(Default)]
+struct Closers(HashMap<String, Option<usize>>);
+
+impl Closers {
+    /// The first `[/name]` at or after `from` (positions only grow within one
+    /// expansion, so a cached answer before `from` is searched again from there,
+    /// and "none" stays none).
+    fn find(&mut self, s: &str, name: &str, from: usize) -> Option<usize> {
+        if let Some(cached) = self.0.get(name)
+            && cached.is_none_or(|at| at >= from)
+        {
+            return *cached;
+        }
+        let closer = format!("[/{name}]");
+        let found = s[from..].find(&closer).map(|rel| from + rel);
+        self.0.insert(name.to_owned(), found);
+        found
+    }
+}
+
+/// The opening tag at `start` and where the whole shortcode ends: after its
+/// closing tag when it has one, else after the opener. `None`: not a shortcode.
+fn whole_shortcode<'s>(
+    s: &'s str,
+    start: usize,
+    closers: &mut Closers,
+) -> Option<(Tag<'s>, usize)> {
+    let tag = open_tag(s, start)?;
+    if tag.self_closing {
+        let end = tag.after_open;
+        return Some((tag, end));
+    }
+    let end = closers
+        .find(s, tag.name, tag.after_open)
+        .map_or(tag.after_open, |at| at + tag.name.len() + 3);
+    Some((tag, end))
+}
+
+/// Where the markup starting at the `<` at `start` ends: after a tag (quoted
+/// attribute values may hold `>`), after a comment, or after the whole of a
+/// `<pre>` or `<code>` element. A `<` that starts no tag is one character.
+fn skip_markup(s: &str, start: usize) -> usize {
+    let rest = &s[start..];
+    if rest.starts_with("<!--") {
+        return rest.find("-->").map_or(s.len(), |e| start + e + 3);
+    }
+    let after = &rest[1..];
+    if !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
+        return start + 1;
+    }
+    let mut quote = None;
+    let mut tag_end = s.len();
+    for (i, c) in after.char_indices() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '>') => {
+                tag_end = start + 1 + i + 1;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let name: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if matches!(name.as_str(), "pre" | "code") {
+        let closer = format!("</{name}");
+        let lower = s[tag_end..].to_ascii_lowercase();
+        return lower.find(&closer).map_or(s.len(), |e| tag_end + e);
+    }
+    tag_end
+}
+
 impl Converter<'_, '_> {
     /// Replace the shortcodes in `content` with placeholders (or with their
     /// content, or nothing); returns the HTML and the shortcodes by placeholder
@@ -166,14 +248,29 @@ impl Converter<'_, '_> {
     }
 
     fn expand_into(&mut self, s: &str, codes: &mut Vec<Shortcode>) -> String {
+        if !self.enter() {
+            // Shortcodes nested past the limit stay as written (reported once).
+            return s.to_owned();
+        }
         let mut out = String::with_capacity(s.len());
+        let mut closers = Closers::default();
         let mut i = 0;
-        while let Some(rel) = s[i..].find('[') {
+        while let Some(rel) = s[i..].find(['[', '<']) {
             let start = i + rel;
             out.push_str(&s[i..start]);
-            i = self.one_shortcode(s, start, &mut out, codes);
+            i = if s[start..].starts_with('<') {
+                // Markup is copied as written: a shortcode inside a tag's attribute
+                // is not expanded (a placeholder there would break the tag), nor
+                // is one inside `<pre>` or `<code>`, which shows text as written.
+                let end = skip_markup(s, start);
+                out.push_str(&s[start..end]);
+                end
+            } else {
+                self.one_shortcode(s, start, &mut out, codes, &mut closers)
+            };
         }
         out.push_str(&s[i..]);
+        self.leave();
         out
     }
 
@@ -184,16 +281,17 @@ impl Converter<'_, '_> {
         start: usize,
         out: &mut String,
         codes: &mut Vec<Shortcode>,
+        closers: &mut Closers,
     ) -> usize {
         // `[[name …]]`: shown as text, without the outer brackets.
         if s[start + 1..].starts_with('[')
-            && let Some((_, end)) = self.whole_shortcode(s, start + 1)
+            && let Some((_, end)) = whole_shortcode(s, start + 1, closers)
             && s[end..].starts_with(']')
         {
             out.push_str(&s[start + 1..end]);
             return end + 1;
         }
-        let Some((tag, end)) = self.whole_shortcode(s, start) else {
+        let Some((tag, end)) = whole_shortcode(s, start, closers) else {
             out.push('[');
             return start + 1;
         };
@@ -255,21 +353,6 @@ impl Converter<'_, '_> {
             out.push_str(&inner);
         }
         end
-    }
-
-    /// The opening tag at `start` and where the whole shortcode ends: after its
-    /// closing tag when it has one, else after the opener. `None`: not a shortcode.
-    fn whole_shortcode<'s>(&self, s: &'s str, start: usize) -> Option<(Tag<'s>, usize)> {
-        let tag = open_tag(s, start)?;
-        if tag.self_closing {
-            let end = tag.after_open;
-            return Some((tag, end));
-        }
-        let closer = format!("[/{}]", tag.name);
-        let end = s[tag.after_open..]
-            .find(&closer)
-            .map_or(tag.after_open, |rel| tag.after_open + rel + closer.len());
-        Some((tag, end))
     }
 
     /// A placeholder met by the HTML walker.
@@ -343,7 +426,7 @@ impl Converter<'_, '_> {
         let content = code.content.clone().unwrap_or_default();
         // The content may hold further shortcodes and HTML; it is read as HTML.
         let (inner, inner_codes) = self.expand_shortcodes(&content);
-        let doc = Html::parse_fragment(&inner);
+        let doc = self.parse_html(&inner);
         let root = doc.root_element();
         let Some((img, href)) = find_image(root) else {
             // No image: whatever is there, as blocks.

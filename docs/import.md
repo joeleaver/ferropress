@@ -60,7 +60,7 @@ date (an unscheduled draft) is "no date".
 | `_thumbnail_id` | featured image | |
 | `_wp_old_slug`, the old permalink | Redirect | see *Old URLs* |
 | other post meta | — | only meta with a Ferropress field is read; the rest is listed (key names, once per key) in the report |
-| reusable block (`wp_block`) | inlined where used | |
+| reusable block (`wp_block`) | inlined where used | a reusable block that shows itself (directly or through others) is shown once, as WordPress does |
 | custom post types | — | reported per type with a count |
 
 ### Authors
@@ -150,11 +150,13 @@ could not be imported).
 | `page_break_dropped` | Warning | `<!--nextpage-->` → removed; the pages become one |
 | `footnotes_as_list` | Note | block-editor footnotes → a numbered list at the end |
 | `footnotes_unreadable` | Warning | footnotes meta that is not valid JSON → not imported |
+| `nesting_too_deep` | Warning | markup, blocks or shortcodes nested past 128 levels (no real post does; hostile input can) → the deeper tags are removed, their text kept. This bounds the importer's time and stack on any input |
 
 Shortcodes understood: `[caption]` / `[wp_caption]` (image with caption, alignment,
 width, link), `[gallery]` (ids / include / exclude, or the post's attached images
 in menu order; columns, default 3, 0 = all in one row; `link="none"` for no
 links), `[embed]`, `[code]` / `[sourcecode]` (language), `[audio]`, `[video]`,
-`[playlist]`. `[[name]]` is WordPress's escape and becomes the text `[name]`. A URL
+`[playlist]`. Shortcodes inside a tag's attributes, or inside `<pre>` / `<code>`,
+are left as written. `[[name]]` is WordPress's escape and becomes the text `[name]`. A URL
 alone on a line in classic content becomes an embed when it is a known provider's
 (WordPress's autoembed).

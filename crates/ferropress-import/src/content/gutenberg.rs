@@ -27,8 +27,9 @@ pub struct GBlock {
     pub attrs: Value,
     /// The block's HTML and inner blocks, in order.
     pub inner: Vec<Inner>,
-    /// The block's source as written, delimiters included (for the report).
-    pub source: String,
+    /// The block's opening delimiter as written (for the report; empty for
+    /// `core/freeform`, which has none).
+    pub opener: String,
 }
 
 /// A piece of a block's content.
@@ -83,10 +84,7 @@ impl GBlock {
     /// The block's opening delimiter (for a report line that should not carry the
     /// whole block).
     pub fn opener(&self) -> &str {
-        match self.source.find("-->") {
-            Some(i) => &self.source[..i + 3],
-            None => &self.source,
-        }
+        &self.opener
     }
 }
 
@@ -172,8 +170,14 @@ struct Open {
     name: String,
     attrs: Value,
     inner: Vec<Inner>,
-    start: usize,
+    opener: String,
 }
+
+/// How deep blocks may nest. Deeper openers (and their closers) are read as
+/// plain HTML comments, so their content is kept, one level up; real content
+/// never nests this deep, and hostile input cannot drive the converter's
+/// recursion past it.
+pub(crate) const MAX_BLOCK_DEPTH: usize = 64;
 
 /// Parse a body into its top-level blocks. HTML between them becomes
 /// `core/freeform` blocks (whitespace-only stretches are dropped).
@@ -182,7 +186,7 @@ pub fn parse(s: &str) -> Vec<GBlock> {
     let mut stack: Vec<Open> = Vec::new();
     let mut pos = 0;
 
-    let push_html = |stack: &mut Vec<Open>, top: &mut Vec<GBlock>, html: &str, at: usize| {
+    let push_html = |stack: &mut Vec<Open>, top: &mut Vec<GBlock>, html: &str| {
         if html.is_empty() {
             return;
         }
@@ -192,7 +196,7 @@ pub fn parse(s: &str) -> Vec<GBlock> {
                 name: "core/freeform".to_owned(),
                 attrs: Value::Null,
                 inner: vec![Inner::Html(html.to_owned())],
-                source: s[at..at + html.len()].to_owned(),
+                opener: String::new(),
             }),
             None => {}
         }
@@ -204,7 +208,7 @@ pub fn parse(s: &str) -> Vec<GBlock> {
         };
 
     while let Some(d) = next_delimiter(s, pos) {
-        push_html(&mut stack, &mut top, &s[pos..d.start], pos);
+        push_html(&mut stack, &mut top, &s[pos..d.start]);
         pos = d.end;
         let attrs = if d.attrs.is_empty() {
             Value::Null
@@ -214,6 +218,9 @@ pub fn parse(s: &str) -> Vec<GBlock> {
         };
         if d.closer {
             let Some(depth) = stack.iter().rposition(|o| o.name == d.name) else {
+                if stack.len() >= MAX_BLOCK_DEPTH {
+                    push_html(&mut stack, &mut top, &s[d.start..d.end]);
+                }
                 continue; // a closer with no opener
             };
             while stack.len() > depth {
@@ -222,7 +229,7 @@ pub fn parse(s: &str) -> Vec<GBlock> {
                     name: open.name,
                     attrs: open.attrs,
                     inner: open.inner,
-                    source: s[open.start..d.end].to_owned(),
+                    opener: open.opener,
                 };
                 attach(&mut stack, &mut top, block);
             }
@@ -231,25 +238,27 @@ pub fn parse(s: &str) -> Vec<GBlock> {
                 name: d.name,
                 attrs,
                 inner: Vec::new(),
-                source: s[d.start..d.end].to_owned(),
+                opener: s[d.start..d.end].to_owned(),
             };
             attach(&mut stack, &mut top, block);
+        } else if stack.len() >= MAX_BLOCK_DEPTH {
+            push_html(&mut stack, &mut top, &s[d.start..d.end]);
         } else {
             stack.push(Open {
                 name: d.name,
                 attrs,
                 inner: Vec::new(),
-                start: d.start,
+                opener: s[d.start..d.end].to_owned(),
             });
         }
     }
-    push_html(&mut stack, &mut top, &s[pos..], pos);
+    push_html(&mut stack, &mut top, &s[pos..]);
     while let Some(open) = stack.pop() {
         let block = GBlock {
             name: open.name,
             attrs: open.attrs,
             inner: open.inner,
-            source: s[open.start..].to_owned(),
+            opener: open.opener,
         };
         attach(&mut stack, &mut top, block);
     }

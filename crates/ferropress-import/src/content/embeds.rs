@@ -101,10 +101,10 @@ pub(crate) fn from_iframe(src: &str) -> (String, String) {
         src.to_owned()
     };
     if let Some(host) = host(&src) {
-        let path = src
-            .split_once(&host)
-            .map(|(_, p)| p)
-            .unwrap_or_default()
+        let after_scheme = src.split_once("//").map_or("", |(_, rest)| rest);
+        let path = after_scheme
+            .find('/')
+            .map_or("", |i| &after_scheme[i..])
             .split(['?', '#'])
             .next()
             .unwrap_or_default();
@@ -184,6 +184,10 @@ mod tests {
                 "youtube".to_owned(),
                 "https://www.youtube.com/watch?v=abc_D-1".to_owned()
             )
+        );
+        assert_eq!(
+            from_iframe("https://WWW.YouTube.com/embed/x1").1,
+            "https://www.youtube.com/watch?v=x1"
         );
         assert_eq!(
             from_iframe("https://player.vimeo.com/video/42?title=0"),

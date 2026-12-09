@@ -395,13 +395,176 @@ fn unsafe_links_and_scripts_are_removed_with_a_report() {
 }
 
 #[test]
-fn self_referencing_reusable_blocks_stop() {
+fn self_referencing_reusable_blocks_show_once() {
     let mut fx = Fixture::new();
-    fx.reusable
-        .insert(70, "<!-- wp:block {\"ref\":70} /-->".to_owned());
+    fx.reusable.insert(
+        70,
+        "<!-- wp:paragraph --><p>Loop</p><!-- /wp:paragraph --><!-- wp:block {\"ref\":70} /-->"
+            .to_owned(),
+    );
     let out = fx.convert_str("<!-- wp:block {\"ref\":70} /-->", 1);
-    assert!(out.tree.blocks.is_empty());
+    assert_eq!(kinds(&out.tree.blocks), vec!["p"]);
     assert!(codes(&out).contains(&"block_unsupported"));
+
+    // Two blocks showing each other many times: each is shown once per path, not
+    // multiplied out.
+    let many = "<!-- wp:block {\"ref\":72} /-->".repeat(20);
+    fx.reusable.insert(
+        71,
+        format!("<!-- wp:paragraph --><p>A</p><!-- /wp:paragraph -->{many}"),
+    );
+    let many = "<!-- wp:block {\"ref\":71} /-->".repeat(20);
+    fx.reusable.insert(
+        72,
+        format!("<!-- wp:paragraph --><p>B</p><!-- /wp:paragraph -->{many}"),
+    );
+    let out = fx.convert_str("<!-- wp:block {\"ref\":71} /-->", 1);
+    assert_eq!(kinds(&out.tree.blocks), vec!["p"; 21]);
+}
+
+#[test]
+fn hostile_nesting_is_cut_off_and_reported() {
+    let fx = Fixture::new();
+    let deep = format!(
+        "{}text{}",
+        "<div>".repeat(200_000),
+        "</div>".repeat(200_000)
+    );
+    let out = fx.convert_str(&deep, 1);
+    assert!(codes(&out).contains(&"nesting_too_deep"));
+
+    let deep = format!("{}x", "<em>".repeat(200_000));
+    let out = fx.convert_str(&format!("<p>{deep}</p>"), 1);
+    assert!(codes(&out).contains(&"nesting_too_deep"));
+
+    let openers: String = (0..50_000).map(|i| format!("[a{i} x=1]")).collect();
+    let closers: String = (0..50_000).rev().map(|i| format!("[/a{i}]")).collect();
+    let nested = format!("{openers}core{closers}");
+    let out = fx.convert_str(&nested, 1);
+    assert!(codes(&out).contains(&"nesting_too_deep"));
+
+    let groups = "<!-- wp:group --><div>".repeat(20_000);
+    let out = fx.convert_str(&format!("{groups}<p>inside</p>"), 1);
+    let texts: Vec<_> = out
+        .tree
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::Paragraph { runs } => Some(text(runs)),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.is_empty() || texts == ["inside"], "{texts:?}");
+}
+
+#[test]
+fn block_content_in_a_caption_follows_the_image() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(
+        r#"<figure><img class="wp-image-20" src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg"><figcaption>Cap<ul><li>Item</li></ul>tail</figcaption></figure>"#,
+        1,
+    );
+    assert_eq!(
+        kinds(&out.tree.blocks),
+        vec!["img", "p", "list", "p"],
+        "{:#?}",
+        out.tree.blocks
+    );
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[1].kind else {
+        unreachable!()
+    };
+    assert_eq!(text(runs), "Cap");
+}
+
+#[test]
+fn a_figure_with_text_besides_its_images_keeps_the_text() {
+    let fx = Fixture::new();
+    let img = r#"<img class="wp-image-20" src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg">"#;
+    let out = fx.convert_str(
+        &format!(r#"<figure class="wp-block-table"><table><tr><td>Kept text</td><td>{img}{img}</td></tr></table></figure>"#),
+        1,
+    );
+    let all: String = out
+        .tree
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::Paragraph { runs } => Some(text(runs)),
+            _ => None,
+        })
+        .collect();
+    assert!(all.contains("Kept text"), "{:#?}", out.tree.blocks);
+    assert!(codes(&out).contains(&"table_flattened"));
+
+    // Text beside a single image is kept too.
+    let out = fx.convert_str(&format!("<figure>{img}<p>Beside</p></figure>"), 1);
+    assert_eq!(kinds(&out.tree.blocks), vec!["img", "p"]);
+}
+
+#[test]
+fn nested_tables_are_not_duplicated() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(
+        "<table><tr><td>outer<table><tr><td>INNER</td></tr></table></td></tr></table>",
+        1,
+    );
+    let all: Vec<String> = out
+        .tree
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            BlockKind::Paragraph { runs } => Some(text(runs)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        all.iter().filter(|t| t.contains("INNER")).count(),
+        1,
+        "{all:?}"
+    );
+    assert_eq!(
+        codes(&out)
+            .iter()
+            .filter(|c| **c == "table_flattened")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn shortcodes_in_attributes_and_code_stay_as_written() {
+    let fx = Fixture::new();
+    let out = fx.convert_str(
+        r#"<p><img alt="[gallery ids=5]" src="https://other.example.net/z.png"> after</p>"#,
+        1,
+    );
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(text(runs), "[gallery ids=5]");
+    assert_eq!(
+        runs[0].href.as_deref(),
+        Some("https://other.example.net/z.png")
+    );
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[1].kind else {
+        panic!()
+    };
+    assert_eq!(text(runs), "after");
+
+    let out = fx.convert_str("<pre>a = [foo x=\"1\"];</pre>", 1);
+    let BlockKind::Code { source, .. } = &out.tree.blocks[0].kind else {
+        panic!()
+    };
+    assert_eq!(source, "a = [foo x=\"1\"];");
+}
+
+#[test]
+fn unclosed_brackets_are_linear() {
+    let fx = Fixture::new();
+    let body = "[aa x=1 ".repeat(100_000) + &"[bb]".repeat(100_000);
+    let started = std::time::Instant::now();
+    fx.convert_str(&body, 1);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
 
 #[test]

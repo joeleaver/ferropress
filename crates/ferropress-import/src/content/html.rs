@@ -10,17 +10,18 @@
 //! ends a paragraph and a single newline is a line break. In [`Mode::Html`]
 //! (block-editor HTML) newlines are only formatting, as in a browser.
 //!
-//! Figures, images, tables and media elements are in [`super::figures`].
+//! Figures, images, tables and media elements are in [`super::figures`]; lists,
+//! quotes and preformatted text in [`super::structure`].
 
 use ego_tree::NodeRef;
-use scraper::{ElementRef, Html, Node};
+use scraper::{ElementRef, Node};
 
 use ferropress_core::{BlockKind, media_url};
 
 use super::embeds;
 use super::inline::{Runs, Style};
 use super::shortcodes::{SHORTCODE_TAG, Shortcode};
-use super::{Converter, block, block_with};
+use super::{Converter, block};
 use crate::report::{Issue, Level};
 use crate::urls::LinkTarget;
 
@@ -132,7 +133,7 @@ impl Converter<'_, '_> {
         mode: Mode,
         codes: &[Shortcode],
     ) -> Vec<ferropress_core::Block> {
-        let doc = Html::parse_fragment(html);
+        let doc = self.parse_html(html);
         let mut flow = Flow::new(mode, codes);
         self.block_children(*doc.root_element(), &mut flow);
         self.flush(&mut flow);
@@ -175,8 +176,21 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// A node met at block level.
+    /// A node met at block level. Every element the walk enters, at block level or
+    /// inline, counts one level against [`super::MAX_NESTING`].
     pub(crate) fn block_node(&mut self, node: NodeRef<Node>, f: &mut Flow) {
+        if node.value().is_element() {
+            if !self.enter() {
+                return;
+            }
+            self.block_element(node, f);
+            self.leave();
+        } else {
+            self.block_element(node, f);
+        }
+    }
+
+    fn block_element(&mut self, node: NodeRef<Node>, f: &mut Flow) {
         let Some(el) = ElementRef::wrap(node) else {
             match node.value() {
                 Node::Text(_) => self.inline_node(node, &Style::default(), f),
@@ -266,7 +280,9 @@ impl Converter<'_, '_> {
     /// `<!--more-->` and `<!--nextpage-->` are WordPress's; other comments are not
     /// content.
     fn comment(&mut self, comment: &str, f: &mut Flow) {
-        let word = comment.trim();
+        // As WordPress matches them: `<!--more-->` (optionally `<!--more text-->`)
+        // and `<!--nextpage-->`, with nothing before the word.
+        let word = comment;
         if word.starts_with("more") {
             self.issue(Issue::new(
                 Level::Note,
@@ -291,6 +307,18 @@ impl Converter<'_, '_> {
 
     /// A node inside running text.
     pub(crate) fn inline_node(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
+        if node.value().is_element() {
+            if !self.enter() {
+                return;
+            }
+            self.inline_element(node, style, f);
+            self.leave();
+        } else {
+            self.inline_element(node, style, f);
+        }
+    }
+
+    fn inline_element(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
         let Some(el) = ElementRef::wrap(node) else {
             match node.value() {
                 Node::Text(t) => self.text(t, style, f),
@@ -377,127 +405,6 @@ impl Converter<'_, '_> {
             _ if f.kind == TextKind::Paragraph => self.flush(f),
             _ => f.runs.separate(style),
         }
-    }
-
-    /// A list; `None` when it has no items.
-    fn list(&mut self, el: ElementRef, f: &Flow) -> Option<ferropress_core::Block> {
-        let ordered = el.value().name() == "ol";
-        let mut items = Vec::new();
-        for child in el.children() {
-            let Some(child_el) = ElementRef::wrap(child) else {
-                continue;
-            };
-            match child_el.value().name() {
-                "li" => {
-                    // An item is one block; a list inside it follows that block
-                    // (which is how the editor nests lists).
-                    let mut item = f.nested();
-                    for node in child.children() {
-                        let nested = ElementRef::wrap(node)
-                            .filter(|e| matches!(e.value().name(), "ul" | "ol"));
-                        match nested {
-                            Some(nested) => {
-                                self.flush(&mut item);
-                                if let Some(list) = self.list(nested, f) {
-                                    item.out.push(list);
-                                }
-                            }
-                            None => self.inline_node(node, &Style::default(), &mut item),
-                        }
-                    }
-                    self.flush(&mut item);
-                    items.extend(item.out);
-                }
-                "ul" | "ol" => items.extend(self.list(child_el, f)),
-                _ => {}
-            }
-        }
-        (!items.is_empty()).then(|| block_with(BlockKind::List { ordered }, items))
-    }
-
-    /// A blockquote: its paragraphs as lines of one quote, its citation last.
-    pub(crate) fn quote(&mut self, el: ElementRef, f: &mut Flow) {
-        let outer = std::mem::replace(&mut f.kind, TextKind::Quote);
-        for child in el.children() {
-            match ElementRef::wrap(child) {
-                Some(c) if matches!(c.value().name(), "cite" | "footer") => {
-                    f.runs.separate(&Style::default());
-                    f.runs.text(&Style::default(), "\u{2014} ");
-                    self.inline_children(child, &Style::default(), f);
-                }
-                _ => self.inline_node(child, &Style::default(), f),
-            }
-        }
-        self.flush(f);
-        f.kind = outer;
-    }
-
-    /// Preformatted text: a code block, or a verse (lines of a paragraph).
-    fn pre(&mut self, el: ElementRef, f: &mut Flow) {
-        if el.value().has_class(
-            "wp-block-verse",
-            scraper::CaseSensitivity::AsciiCaseInsensitive,
-        ) {
-            let pre = std::mem::replace(&mut f.pre, true);
-            self.inline_children(*el, &Style::default(), f);
-            self.flush(f);
-            f.pre = pre;
-            return;
-        }
-        let code = el.child_elements().find(|c| c.value().name() == "code");
-        let language = code
-            .into_iter()
-            .chain(std::iter::once(el))
-            .find_map(code_language);
-        let mut source = String::new();
-        pre_text(*el, &mut source);
-        let source = source.replace("\r\n", "\n");
-        let source = source
-            .strip_prefix('\n')
-            .unwrap_or(&source)
-            .trim_end()
-            .to_owned();
-        if !source.is_empty() {
-            f.out.push(block(BlockKind::Code { language, source }));
-        }
-    }
-
-    fn definition_list(&mut self, el: ElementRef, f: &mut Flow) {
-        for child in el.child_elements() {
-            match child.value().name() {
-                "dt" => {
-                    self.inline_children(*child, &Style::default().with_mark("bold"), f);
-                    self.flush(f);
-                }
-                _ => {
-                    self.block_children(*child, f);
-                    self.flush(f);
-                }
-            }
-        }
-        self.issue(Issue::new(
-            Level::Note,
-            "layout_flattened",
-            "a definition list became paragraphs (terms in bold)",
-        ));
-    }
-
-    fn details(&mut self, el: ElementRef, f: &mut Flow) {
-        for child in el.children() {
-            match ElementRef::wrap(child) {
-                Some(c) if c.value().name() == "summary" => {
-                    self.inline_children(child, &Style::default().with_mark("bold"), f);
-                    self.flush(f);
-                }
-                _ => self.block_node(child, f),
-            }
-        }
-        self.flush(f);
-        self.issue(Issue::new(
-            Level::Note,
-            "layout_flattened",
-            "a collapsible section (<details>) is shown open: its summary in bold, then its content",
-        ));
     }
 
     /// Report an element whose content does not reach Ferropress.
@@ -644,38 +551,4 @@ pub(crate) fn sole_image(a: ElementRef<'_>) -> Option<ElementRef<'_>> {
         }
     }
     img
-}
-
-/// A code block's language, from `language-x` / `lang-x` classes or a
-/// SyntaxHighlighter `brush: x` class.
-fn code_language(el: ElementRef) -> Option<String> {
-    let class = el.value().attr("class")?;
-    let mut words = class.split_whitespace();
-    while let Some(word) = words.next() {
-        if let Some(lang) = word
-            .strip_prefix("language-")
-            .or_else(|| word.strip_prefix("lang-"))
-        {
-            return Some(lang.to_owned()).filter(|l| !l.is_empty());
-        }
-        if word == "brush:" {
-            return words.next().map(|l| l.trim_end_matches(';').to_owned());
-        }
-        if let Some(lang) = word.strip_prefix("brush:") {
-            return Some(lang.trim_end_matches(';').to_owned()).filter(|l| !l.is_empty());
-        }
-    }
-    None
-}
-
-/// The text of a `<pre>`, as written; a `<br>` is a newline.
-fn pre_text(node: NodeRef<Node>, out: &mut String) {
-    for child in node.children() {
-        match child.value() {
-            Node::Text(t) => out.push_str(t),
-            Node::Element(e) if e.name() == "br" => out.push('\n'),
-            Node::Element(_) => pre_text(child, out),
-            _ => {}
-        }
-    }
 }
