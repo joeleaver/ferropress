@@ -309,7 +309,6 @@ mod comment_moderation;
 mod error_pages;
 mod feeds;
 pub(crate) mod live_site;
-mod media_aliases;
 mod media_serving;
 mod plugins;
 mod publish_flow;

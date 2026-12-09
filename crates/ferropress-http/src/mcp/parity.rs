@@ -210,11 +210,6 @@ pub const ADMIN_PARITY: &[Entry] = &[
     e("POST", "/admin/api/media", Tools(&["upload_media"])),
     e("GET", "/admin/api/media/{id}", Tools(&["get_media"])),
     e("PUT", "/admin/api/media/{id}", Tools(&["set_media_alt"])),
-    e(
-        "PUT",
-        "/admin/api/media/{id}/aliases",
-        Tools(&["set_media_aliases"]),
-    ),
     e("DELETE", "/admin/api/media/{id}", Tools(&["delete_media"])),
     e("GET", "/admin/api/widgets", Tools(&["list_widgets"])),
     e("POST", "/admin/api/widgets", Tools(&["create_widget"])),

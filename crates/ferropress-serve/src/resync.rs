@@ -3,7 +3,7 @@
 //!
 //! The regen loop keeps two kinds of state derived from the change feed: the
 //! live in-memory handles the read path composes from (site settings + the
-//! active theme, the author directory, redirects, media aliases, nav menus, the content index,
+//! active theme, the author directory, redirects, nav menus, the content index,
 //! the taxonomy set, the widget board) and the prerender cache. Both are maintained incrementally,
 //! one change at a time, so both are only correct if the loop saw every change
 //! since they were last built from the store.
@@ -40,7 +40,6 @@ use futures_core::stream::BoxStream;
 use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::content_index::{ContentIndex, load_content_index};
-use crate::media_aliases::{MediaAliasMap, load_media_aliases};
 use crate::menus::{MenuSet, load_menus};
 use crate::redirects::{RedirectMap, load_redirects};
 use crate::settings::{load_site_settings, load_theme_values};
@@ -83,7 +82,6 @@ struct Snapshot {
     theme_values: Option<serde_json::Map<String, serde_json::Value>>,
     authors: Option<AuthorDirectory>,
     redirects: Option<RedirectMap>,
-    media_aliases: Option<MediaAliasMap>,
     menus: Option<MenuSet>,
     content_index: Option<ContentIndex>,
     taxonomies: Option<TaxonomySet>,
@@ -172,10 +170,6 @@ impl ServeEngine {
                 Some(_) => Some(load_redirects(&self.store).await?),
                 None => None,
             },
-            media_aliases: match self.media_aliases {
-                Some(_) => Some(load_media_aliases(&self.store).await?),
-                None => None,
-            },
             menus: match self.menus {
                 Some(_) => Some(load_menus(&self.store).await?),
                 None => None,
@@ -210,9 +204,6 @@ impl ServeEngine {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.redirects, snapshot.redirects) {
-            handle.set(next);
-        }
-        if let (Some(handle), Some(next)) = (&self.media_aliases, snapshot.media_aliases) {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.menus, snapshot.menus) {

@@ -12,9 +12,8 @@ use ferropress_render::{CustomBlockRenderer, NoCustomBlocks};
 use ferropress_render_form::{NoPlugins, PluginCatalog};
 use ferropress_serve::themes::stored::LocalThemesHandle;
 use ferropress_serve::{
-    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, MediaAliasHandle,
-    MenuHandle, PrerenderCache, RedirectHandle, ScheduledPublisher, SettingsHandle, TaxonomyHandle,
-    ThemeHandle, WidgetHandle,
+    AuthorsHandle, ChromeSnapshot, Clock, ContentIndexHandle, Features, MenuHandle, PrerenderCache,
+    RedirectHandle, ScheduledPublisher, SettingsHandle, TaxonomyHandle, ThemeHandle, WidgetHandle,
 };
 
 use crate::admin::AdminConfig;
@@ -70,11 +69,6 @@ pub struct AppState {
     /// rename's 301 is honored without page regeneration. Defaults to an empty table (no path
     /// redirects) until the composition root seeds it via [`with_redirects`](Self::with_redirects).
     pub redirects: RedirectHandle,
-    /// The live media-alias table the page fallback 301s a media item's old upload paths
-    /// from, when nothing else answers the path (`ferropress_core::media_aliases`). The SAME
-    /// handle is given to the `ServeEngine` regen loop, which keeps it current. Empty until
-    /// the composition root seeds it via [`with_media_aliases`](Self::with_media_aliases).
-    pub media_aliases: MediaAliasHandle,
     /// The live nav-menu set the public read path frames every page's navigation from. The
     /// SAME handle is given to the `ServeEngine` regen loop, which full-reloads it on a
     /// `Menu`/`MenuItem`/`MenuLocation` change — so a menu edit re-frames the nav with no page
@@ -216,7 +210,6 @@ impl AppState {
             settings: SettingsHandle::default(),
             authors: AuthorsHandle::default(),
             redirects: RedirectHandle::default(),
-            media_aliases: MediaAliasHandle::default(),
             menus: MenuHandle::default(),
             content_index: ContentIndexHandle::default(),
             taxonomies: TaxonomyHandle::default(),
@@ -270,13 +263,6 @@ impl AppState {
     /// is immediately visible here.
     pub fn with_redirects(mut self, redirects: RedirectHandle) -> Self {
         self.redirects = redirects;
-        self
-    }
-
-    /// Share the live [`MediaAliasHandle`] the page fallback answers old media paths from:
-    /// the same handle the `ServeEngine` regen loop keeps current.
-    pub fn with_media_aliases(mut self, aliases: MediaAliasHandle) -> Self {
-        self.media_aliases = aliases;
         self
     }
 

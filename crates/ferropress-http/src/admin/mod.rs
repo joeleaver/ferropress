@@ -599,7 +599,6 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/media/{id}",
             get(media::get).put(media::update).delete(media::delete),
         )
-        .route("/admin/api/media/{id}/aliases", put(media::set_aliases))
         // Widgets: the composite cold-session GET + the split write contract (per-
         // widget create/update/delete, one whole-board order PUT). Gated on
         // `ManageWidgets` (Editor+). `MAX_WIDGET_CONFIG_BYTES` (128 KiB) and every
