@@ -509,6 +509,34 @@ async fn queued_gap_reports_cost_one_rebuild() {
     );
 }
 
+/// A burst bigger than Tokio's cooperative budget (128 polls a task) is drained whole: a
+/// channel-backed feed must not look empty halfway through it.
+#[tokio::test]
+async fn a_queued_burst_past_the_coop_budget_is_drained_whole() {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    for version in 1..=1000 {
+        tx.send(FeedEvent::Change(Change {
+            version,
+            kind: ChangeKind::Update,
+            type_name: TypeName::from(POST_TYPE),
+            object_id: ObjectId(1),
+            fields: None,
+            origin: None,
+        }))
+        .expect("queue a change");
+    }
+    let mut stream: BoxStream<'static, FeedEvent> = Box::pin(UnboundedReceiverStream::new(rx));
+    let drained = super::drain_queued(&mut stream);
+    assert_eq!(
+        drained,
+        super::Drained {
+            resyncs: 0,
+            changes: 1000,
+            ended: false,
+        }
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn startup_drops_the_prerender_cache_a_previous_run_left() {
     let dir = tempfile::tempdir().expect("tempdir");

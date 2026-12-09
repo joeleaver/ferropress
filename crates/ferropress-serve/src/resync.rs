@@ -249,12 +249,16 @@ impl Drained {
 /// rebuild covers them all (module docs, "Gap"). Called with a gap report in
 /// hand, right before the rebuild: each event taken was committed before the
 /// rebuild reads the store, so dropping it loses nothing.
+///
+/// Each poll runs outside Tokio's cooperative budget: a feed backed by a Tokio
+/// channel otherwise reports itself empty once the task's budget (128 polls)
+/// is spent, which would leave the rest of a burst for further rebuilds.
 pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Drained {
     use futures_util::FutureExt;
     use tokio_stream::StreamExt;
 
     let mut drained = Drained::default();
-    while let Some(next) = stream.next().now_or_never() {
+    while let Some(next) = tokio::task::unconstrained(stream.next()).now_or_never() {
         match next {
             Some(FeedEvent::Resync { .. }) => drained.resyncs += 1,
             Some(FeedEvent::Change(_)) => drained.changes += 1,
