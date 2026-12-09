@@ -22,14 +22,55 @@ allows, because it goes through the same code the admin does.
    `GET` / `DELETE /admin/api/profile/tokens/{id}`; those routes take the admin session cookie,
    never a token.
 
-2. **Point the client at the site** with the token as a bearer header. For Claude Code:
+2. **Point the client at the site** with the token as a bearer header: the URL is
+   `https://<your site>/mcp`, and every request carries `Authorization: Bearer <token>`. Any
+   client that speaks Streamable HTTP works that way. The panel that shows a new token also
+   shows the three Claude setups below, filled in with the site's address and the token, each
+   with a Copy button; **How to connect Claude** under the token list shows them again later,
+   with a placeholder for the token.
 
-   ```bash
-   claude mcp add --transport http my-blog https://blog.example.com/mcp --header "Authorization: Bearer fpat_…"
-   ```
+   - **Claude's custom connector** (claude.ai, the desktop app and the phone app share it). In
+     Claude: **Customize › Connectors**, **+ Add**, **Add custom connector**; the server URL is
+     `https://blog.example.com/mcp`; under **Sign-in method** choose **API key**, paste the token,
+     keep **Send as: Authorization: Bearer**, and **Add**. Claude dials the site from Anthropic's
+     servers, so this works only for a site on the public internet at an `https://` address on
+     port 443; the admin says so, and opens on the Desktop tab, when its own address rules that
+     out (`http://`, a port, `localhost`, a private address). On a Team or Enterprise plan an
+     owner adds connectors for everyone, and everyone then shares its key: don't use a personal
+     token for that.
 
-   Any client that speaks Streamable HTTP works the same way: the URL is `https://<your site>/mcp`,
-   and every request carries `Authorization: Bearer <token>`.
+   - **Claude Desktop's config file**, through the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote)
+     bridge, which needs [Node.js](https://nodejs.org). Open **Settings › Developer › Edit
+     Config** (the file is `~/Library/Application Support/Claude/claude_desktop_config.json` on
+     macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows), add the server, and quit
+     and reopen Claude:
+
+     ```json
+     {
+       "mcpServers": {
+         "blog-example-com": {
+           "command": "npx",
+           "args": ["-y", "mcp-remote", "https://blog.example.com/mcp", "--header", "Authorization:${FERROPRESS_AUTH}", "--no-oauth"],
+           "env": { "FERROPRESS_AUTH": "Bearer fpat_…" }
+         }
+       }
+     }
+     ```
+
+     The token sits in `env` and the header argument has no space, because Claude Desktop on
+     Windows mangles spaces inside `args` (mcp-remote's README); mcp-remote expands
+     `${FERROPRESS_AUTH}` itself. `--no-oauth` makes a refused token an error instead of a
+     browser sign-in, since Ferropress has no OAuth. If the file already has `mcpServers`, add
+     the one entry to it. This works for a site only this computer can reach, too.
+
+   - **Claude Code**:
+
+     ```bash
+     claude mcp add --transport http --scope user blog-example-com "https://blog.example.com/mcp" --header "Authorization: Bearer fpat_…"
+     ```
+
+     `--scope user` makes it available in every folder; `/mcp` in Claude Code shows whether it
+     connected.
 
 ## How it works
 

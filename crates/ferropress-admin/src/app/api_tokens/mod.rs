@@ -12,8 +12,12 @@
 //! leaving then would lose it for good.
 //!
 //! Design: `design/api-tokens-mockup.html`. The markup is in [`view`]; the pure rules
-//! in [`model`].
+//! in [`model`]. The "Connect Claude to your site" guide, shown in the one-time panel
+//! with the new token filled in and later behind a disclosure, is [`connect_view`] (its
+//! text built in [`connect`]; design: `design/connect-claude-mockup.html`).
 
+mod connect;
+mod connect_view;
 mod model;
 mod view;
 
