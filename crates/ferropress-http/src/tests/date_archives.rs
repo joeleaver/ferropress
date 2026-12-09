@@ -151,6 +151,7 @@ async fn content_and_redirects_win_over_date_archives_and_the_toggle_turns_them_
     seed_dated(&store, "ides", "Ides", MAR_15, &[]).await;
     seed_dated(&store, "2024", "A post slugged 2024", APR_02, &[]).await;
     seed_redirect(&store, "/2024/03/15", "/ides").await;
+    seed_redirect(&store, "/2024/03/page/1", "/kept").await;
     let site = boot_live_over(tmp.path(), store).await;
 
     let (status, _, body) = site.visit("/2024").await;
@@ -165,6 +166,12 @@ async fn content_and_redirects_win_over_date_archives_and_the_toggle_turns_them_
     assert_eq!(location.as_deref(), Some("/ides"));
     let (status, _, _) = site.visit("/2024/03").await;
     assert_eq!(status, StatusCode::OK, "nothing else lives at /2024/03");
+    let (status, location, _) = site.visit("/2024/03/page/1").await;
+    assert_eq!(
+        (status, location.as_deref()),
+        (StatusCode::MOVED_PERMANENTLY, Some("/kept")),
+        "a recorded redirect outranks the date archive's page-1 normalization"
+    );
 
     let mut settings = site.state.settings.current().as_ref().clone();
     settings.date_archives = false;

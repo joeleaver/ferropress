@@ -171,6 +171,20 @@ async fn a_post_or_page_at_a_date_path_wins_over_the_archive() {
     // The month under it is still a date archive: nothing lives at that exact path.
     let march = found(&store, &blobs, &theme, &settings, "/2024/03").await;
     assert!(march.contains("Equinox Dispatch"));
+    // A shadowed archive serves none of its later pages either, cached or not.
+    let mut paged = settings.clone();
+    paged.posts_per_page = 1;
+    not_found(&store, &blobs, &theme, &paged, "/2024/page/2").await;
+    let found_march_2 = found(&store, &blobs, &theme, &paged, "/2024/03/page/2").await;
+    assert!(
+        found_march_2.contains("Ides Dispatch"),
+        "an unshadowed period still pages"
+    );
+    assert!(
+        !crate::is_date_archive(&store, &paged, "2024/page/2")
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]

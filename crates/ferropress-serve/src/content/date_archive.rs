@@ -90,10 +90,55 @@ impl DatePeriod {
         };
         let instant = date.midnight().assume_utc();
         match self.day {
-            Some(_) => datefmt::format_php_date(instant, &settings.date_format),
+            Some(_) => datefmt::format_php_date(instant, &date_only(&settings.date_format)),
             None => datefmt::format_php_date(instant, "F Y"),
         }
     }
+}
+
+/// A PHP `date()`-style format with its time-of-day and timezone tokens (and the separators
+/// left dangling by them) removed, so a day archive's heading never shows a fake midnight:
+/// `F j, Y g:i a` → `F j, Y`. A backslash-escaped character is kept as written. Falls back to
+/// `F j, Y` if nothing of the date is left.
+fn date_only(format: &str) -> String {
+    const TIME_TOKENS: &[char] = &[
+        'a', 'A', 'B', 'g', 'G', 'h', 'H', 'i', 's', 'u', 'v', 'e', 'I', 'O', 'P', 'p', 'T', 'Z',
+        'c', 'r', 'U',
+    ];
+    let mut out = String::new();
+    let mut chars = format.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            out.push(c);
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else if TIME_TOKENS.contains(&c) {
+            // Drop the token and the separator run before it (`, g:i` → ``).
+            while out.ends_with([' ', ':', ',', '-', '@']) && !escaped_last(&out) {
+                out.pop();
+            }
+        } else if out.is_empty() && matches!(c, ' ' | ':' | ',' | '-' | '@') {
+            // A separator left at the front by a leading time token.
+        } else {
+            out.push(c);
+        }
+    }
+    while out.ends_with([' ', ':', ',', '-', '@']) && !escaped_last(&out) {
+        out.pop();
+    }
+    if out.chars().any(|c| c.is_ascii_alphabetic()) {
+        out
+    } else {
+        "F j, Y".to_owned()
+    }
+}
+
+/// Whether the last character of `out` was written escaped (`\\x`).
+fn escaped_last(out: &str) -> bool {
+    let mut rev = out.chars().rev();
+    rev.next();
+    rev.next() == Some('\\')
 }
 
 /// `s` as a number if it is exactly `len` ASCII digits.
@@ -120,6 +165,21 @@ pub(super) fn date_archive_target(
     }
     let (base, page) = strip_page_suffix(term_path)?;
     Some((DatePeriod::parse(base)?, page))
+}
+
+/// Whether a published post or page at the period's own path shadows this page of its
+/// archive. Content wins at the exact path, and a shadowed archive serves none of its pages
+/// either (its pager would lead back to the content). Page 1 needs no check here: its path
+/// IS the period's, which the content lookup already answered before the archive is asked.
+async fn shadowed(
+    store: &Arc<dyn RhypeStore>,
+    period: DatePeriod,
+    page: usize,
+) -> Result<bool, CoreError> {
+    Ok(page > 1
+        && resolve_published_entity(store, &period.path())
+            .await?
+            .is_some())
 }
 
 /// Build one page of a date archive. `Ok(None)` when the period has no published posts at all
@@ -183,7 +243,9 @@ pub async fn is_date_archive(
     let Some((period, page)) = date_archive_target(settings, key) else {
         return Ok(false);
     };
-    if resolve_published_entity(store, key).await?.is_some() {
+    if resolve_published_entity(store, key).await?.is_some()
+        || shadowed(store, period, page).await?
+    {
         return Ok(false);
     }
     let total = published_in_period(store, settings, period).await?.len();
@@ -236,6 +298,11 @@ pub(super) async fn serve_date_archive(
     period: DatePeriod,
     page: usize,
 ) -> Resolved {
+    match shadowed(store, period, page).await {
+        Ok(false) => {}
+        Ok(true) => return Resolved::NotFound,
+        Err(e) => return Resolved::Error(e.into()),
+    }
     let period_path = period.path();
     let key = date_archive_cache_key(&period_path, page);
     match cache.get(&key).await {
@@ -294,6 +361,11 @@ pub(super) async fn resolve_date_archive(
     period: DatePeriod,
     page: usize,
 ) -> Resolved {
+    match shadowed(store, period, page).await {
+        Ok(false) => {}
+        Ok(true) => return Resolved::NotFound,
+        Err(e) => return Resolved::Error(e.into()),
+    }
     match build_date_archive(store, custom, chrome.settings, period, page).await {
         Ok(Some(archive)) => found(compose_date_archive(theme, chrome, &archive).await),
         Ok(None) => Resolved::NotFound,
@@ -310,10 +382,26 @@ fn found(composed: Result<String, ResolveError>) -> Resolved {
 
 #[cfg(test)]
 mod tests {
-    use super::DatePeriod;
+    use super::{DatePeriod, date_only};
 
     fn p(year: i32, month: Option<u8>, day: Option<u8>) -> Option<DatePeriod> {
         Some(DatePeriod { year, month, day })
+    }
+
+    #[test]
+    fn a_day_heading_drops_the_formats_time_of_day() {
+        assert_eq!(date_only("F j, Y"), "F j, Y");
+        assert_eq!(date_only("F j, Y g:i a"), "F j, Y");
+        assert_eq!(date_only("Y-m-d H:i:s"), "Y-m-d");
+        assert_eq!(date_only("g:i a, l jS F"), "l jS F");
+        assert_eq!(
+            date_only("\\a\\t Y"),
+            "\\a\\t Y",
+            "escaped letters are kept"
+        );
+        assert_eq!(date_only("H:i"), "F j, Y", "nothing of the date left");
+        assert_eq!(date_only("c"), "F j, Y");
+        assert_eq!(date_only("Y\\:i"), "Y\\:", "an escaped separator stays");
     }
 
     #[test]

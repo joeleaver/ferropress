@@ -223,29 +223,9 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     // shape, but a base that resolves to NEITHER must still fall through to the ordinary 404
     // flow rather than 301 to a dead page.
     if let Some(base) = strip_bare_page_one_suffix(&path)
-        && (base.is_empty()
-            || state.taxonomies.term_path_owns(base)
-            || date_archive_owns(&state, base).await)
+        && (base.is_empty() || state.taxonomies.term_path_owns(base))
     {
-        let location = if base.is_empty() {
-            "/".to_owned()
-        } else {
-            format!("/{base}")
-        };
-        // Pure canonical-URL normalization of the SAME resource (never a recorded redirect),
-        // so unlike the Redirect-table 301s below — which forward to an author-authored
-        // DIFFERENT destination, where dropping the query is defensible — the query string
-        // must be carried across, exactly as WordPress's own canonical redirect does. Query
-        // params (UTM tags, etc.) on `/page/1?utm=...` must survive the hop to `/?utm=...`.
-        let location = match req.uri().query() {
-            Some(q) if !q.is_empty() => format!("{location}?{q}"),
-            _ => location,
-        };
-        return (
-            StatusCode::MOVED_PERMANENTLY,
-            [(axum::http::header::LOCATION, location)],
-        )
-            .into_response();
+        return page_one_to_base(&req, base);
     }
 
     // The comments feed and every live term archive's feed are claimed here, before the
@@ -270,6 +250,14 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     {
         let status = StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
         return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
+    }
+
+    // A date archive ranks below the redirect table (and content), so its `/page/1` → base
+    // normalization comes only now: a redirect recorded from `{period}/page/1` wins.
+    if let Some(base) = strip_bare_page_one_suffix(&path)
+        && date_archive_owns(&state, base).await
+    {
+        return page_one_to_base(&req, base);
     }
 
     // The render's cache ticket is taken BEFORE the live snapshots below are read: its tag
@@ -313,6 +301,29 @@ fn strip_bare_page_one_suffix(path: &str) -> Option<&str> {
     } else {
         trimmed.strip_suffix("/page/1")
     }
+}
+
+/// The `301` from a listing's `{base}/page/1` to its own `base` (`""` is the front page).
+/// Pure canonical-URL normalization of the SAME resource (never a recorded redirect), so
+/// unlike the Redirect-table 301s — which forward to an author-authored DIFFERENT
+/// destination, where dropping the query is defensible — the query string is carried
+/// across, exactly as WordPress's own canonical redirect does: params (UTM tags, etc.) on
+/// `/page/1?utm=...` survive the hop to `/?utm=...`.
+fn page_one_to_base(req: &Request, base: &str) -> Response {
+    let location = if base.is_empty() {
+        "/".to_owned()
+    } else {
+        format!("/{base}")
+    };
+    let location = match req.uri().query() {
+        Some(q) if !q.is_empty() => format!("{location}?{q}"),
+        _ => location,
+    };
+    (
+        StatusCode::MOVED_PERMANENTLY,
+        [(axum::http::header::LOCATION, location)],
+    )
+        .into_response()
 }
 
 /// Whether the trimmed key `base` is a live date archive's page-1 path (see
