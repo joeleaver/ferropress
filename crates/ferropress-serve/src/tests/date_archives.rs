@@ -260,6 +260,17 @@ async fn is_date_archive_answers_for_live_unshadowed_periods_only() {
             .await
             .unwrap()
     );
+    assert!(
+        crate::is_date_archive(&store, &settings, "2024/page/1")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !crate::is_date_archive(&store, &settings, "2024/page/2")
+            .await
+            .unwrap(),
+        "three posts fill one page"
+    );
     settings.date_archives = false;
     assert!(
         !crate::is_date_archive(&store, &settings, "2024")

@@ -168,27 +168,27 @@ async fn published_in_period(
         .collect())
 }
 
-/// Whether the trimmed path key `key` is a live date archive's own (page-1) path: date
-/// archives are on, it parses as a period, no published post or page lives there (content
-/// wins), and the period has a published post. The HTTP layer's `/page/1` → base redirect asks
-/// this before claiming `{period}/page/1`.
+/// Whether a date archive serves the trimmed path key `key` (a period's path, or one of its
+/// pages, `{period}/page/N`, `page/1` included): date archives are on, no published post or page lives at `key`
+/// (content wins), and the period has published posts reaching that page. The HTTP layer asks
+/// this before its `/page/1` → base redirect claims `{period}/page/1`.
 pub async fn is_date_archive(
     store: &Arc<dyn RhypeStore>,
     settings: &SiteSettings,
     key: &str,
 ) -> Result<bool, CoreError> {
-    if !settings.date_archives {
-        return Ok(false);
-    }
-    let Some(period) = DatePeriod::parse(key) else {
+    // `{period}/page/1` is the archive's own first page too (the HTTP layer 301s it to the
+    // period path), so it is held exactly when the period path is.
+    let key = key.strip_suffix("/page/1").unwrap_or(key);
+    let Some((period, page)) = date_archive_target(settings, key) else {
         return Ok(false);
     };
     if resolve_published_entity(store, key).await?.is_some() {
         return Ok(false);
     }
-    Ok(!published_in_period(store, settings, period)
-        .await?
-        .is_empty())
+    let total = published_in_period(store, settings, period).await?.len();
+    let offset = (settings.posts_per_page as usize).saturating_mul(page.saturating_sub(1));
+    Ok(offset < total)
 }
 
 /// Compose a date archive's page around its live heading.
