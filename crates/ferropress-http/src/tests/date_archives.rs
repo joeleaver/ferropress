@@ -12,7 +12,8 @@ use super::*;
 const MAR_15: i64 = 1_710_504_000_000;
 const MAR_20: i64 = 1_710_936_000_000;
 const APR_02: i64 = 1_712_059_200_000;
-/// 2024-06-01T12:00Z.
+/// 2024-05-10T12:00Z and 2024-06-01T12:00Z.
+const MAY_10: i64 = 1_715_342_400_000;
 const JUN_01: i64 = 1_717_243_200_000;
 
 /// Seed a published post titled `title`, published at `at` (millis), linked to `terms`.
@@ -152,15 +153,18 @@ async fn date_archives_serve_each_period_paged_with_canonical_spellings() {
     })
     .await;
     let mut patch: HashMap<String, Value> = HashMap::new();
-    patch.insert("published_at".to_owned(), Value::DateTime(APR_02));
+    patch.insert("published_at".to_owned(), Value::DateTime(MAY_10));
     site.store
         .update(&TypeName::from(POST_TYPE), june, patch)
         .await
         .expect("re-date the post");
-    site.visit_until("/2024/06", "June to empty", |status, _| {
-        status == StatusCode::NOT_FOUND
+    // May was empty: only the index (not a cache eviction) can make it serve.
+    site.visit_until("/2024/05", "the re-dated post", |status, body| {
+        status == StatusCode::OK && body.contains("June")
     })
     .await;
+    let (status, _, _) = site.visit("/2024/06").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "June is empty again");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

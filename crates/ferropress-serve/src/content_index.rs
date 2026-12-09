@@ -111,7 +111,6 @@ impl ContentIndex {
         self.posts.is_empty() && self.pages.is_empty()
     }
 
-    /// Upsert `id`'s entry for the given content type.
     /// Record (or forget, with `None`) a post's publish instant.
     fn set_post_date(&mut self, id: u64, published_at: Option<i64>) {
         match published_at {
@@ -120,6 +119,7 @@ impl ContentIndex {
         };
     }
 
+    /// Upsert `id`'s entry for the given content type.
     fn upsert(&mut self, type_name: &str, id: u64, entry: ContentEntry) {
         self.map_mut(type_name).insert(id, entry);
     }
