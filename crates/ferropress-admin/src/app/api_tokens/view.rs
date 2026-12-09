@@ -7,6 +7,8 @@ use wasm_bindgen::JsValue;
 
 use super::super::Load;
 use super::super::users_model::{field_error, general_error};
+use super::connect::TOKEN_PLACEHOLDER;
+use super::connect_view::connect_guide;
 use super::{Busy, Copied, TokensPanel, model};
 use crate::api::{self, ApiTokenRow, TOKEN_NAME_FIELD};
 
@@ -56,6 +58,7 @@ pub(in super::super) fn tokens_section(
         }
     };
     let secret = secret_panel(__scope, panel);
+    let placeholder = Memo::new(|| TOKEN_PLACEHOLDER.to_owned());
     let rows = token_rows(__scope, panel);
     rsx! {
         section { class: "panel",
@@ -79,6 +82,13 @@ pub(in super::super) fn tokens_section(
                 }
             }
             {secret}
+            // The same guide, for later: the panel above holds the one with the token.
+            if fresh.with(Option::is_none) {
+                details { class: "cc-later",
+                    summary { "How to connect Claude" }
+                    {connect_guide(__scope, placeholder)}
+                }
+            }
             if !done.get().is_empty() {
                 div { class: "galley__state", role: "status", {move || done.get()} }
             }
@@ -107,6 +117,13 @@ pub(in super::super) fn tokens_section(
 #[component]
 fn secret_panel(panel: TokensPanel) -> NodeHandle {
     let TokensPanel { fresh, copied, .. } = panel;
+    // The guide's copy of the token: dropped with the panel's (it reads `fresh`).
+    let token = Memo::new(move || {
+        fresh.with(|f| {
+            f.as_ref()
+                .map_or_else(|| TOKEN_PLACEHOLDER.to_owned(), |f| f.secret.clone())
+        })
+    });
     rsx! {
         div {
             if fresh.with(Option::is_some) {
@@ -128,6 +145,8 @@ fn secret_panel(panel: TokensPanel) -> NodeHandle {
                             "Copy"
                         }
                     }
+                    p { class: "cc__lead", "Connect Claude to your site" }
+                    {connect_guide(__scope, token)}
                     div { class: "tok__secret-foot",
                         button {
                             class: "btn btn--quiet",
