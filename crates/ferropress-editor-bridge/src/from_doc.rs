@@ -22,7 +22,8 @@ use crate::figures::Figures;
 ///
 /// `figures` is the admin editor's figure store: an `embed` atom it holds a block
 /// for is that block (see [`crate::figures`]). Without one (the Markdown path), or
-/// for an embed it doesn't know, the embed is dropped.
+/// for an embed that isn't a figure, the embed is dropped. (A figure whose key it
+/// doesn't hold never gets here: `editor_doc_to_block_tree` refuses that document.)
 pub(crate) fn blocks_from_node(node: &DocNode, figures: Option<&Figures>) -> Vec<Block> {
     match node.node_type.as_str() {
         "paragraph" => split_inline_blocks(&node.content, |runs| BlockKind::Paragraph { runs }),

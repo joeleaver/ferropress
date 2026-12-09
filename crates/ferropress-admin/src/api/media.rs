@@ -164,6 +164,31 @@ pub async fn delete_media(id: u64) -> Result<(), ApiError> {
     send(req).await.map(|_| ())
 }
 
+/// Whether this site serves the media original `token` names: a `HEAD` of its
+/// public `/media/{token}` URL (200: it does; 404: no such media here), past the
+/// browser's cache, whose year-long copy of a since-deleted original would still
+/// answer 200. A value that isn't a media token names nothing.
+pub async fn media_exists(token: &str) -> Result<bool, ApiError> {
+    if !ferropress_core::is_media_token(token) {
+        return Ok(false);
+    }
+    let req = gloo_net::http::RequestBuilder::new(&ferropress_core::media_url(token))
+        .method(gloo_net::http::Method::HEAD)
+        .cache(web_sys::RequestCache::NoStore)
+        .credentials(RequestCredentials::SameOrigin)
+        .build()
+        .map_err(|e| ApiError::Message(e.to_string()))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
+    match resp.status() {
+        200..=299 => Ok(true),
+        404 => Ok(false),
+        _ => Err(classify(resp).await),
+    }
+}
+
 /// Send `req`; a non-2xx becomes an [`ApiError`] (401 → `Unauthorized`).
 async fn send(req: gloo_net::http::Request) -> Result<Response, ApiError> {
     let resp = req

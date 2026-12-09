@@ -149,6 +149,12 @@ web-sys = { version = "0.3", features = [
     "FontFaceSet",
     # The admin's light/dark choice is kept per browser in localStorage.
     "Storage",
+    # A figure copied in one tab and pasted into another: its block travels on the
+    # clipboard beside rinch's html (`app/figure_clipboard.rs`), and the paste is
+    # held back while its media is checked.
+    "ClipboardEvent",
+    "DataTransfer",
+    "Event",
 ] }
 
 # Theme images and fonts travel base64 in the draft write and read (the admin API's

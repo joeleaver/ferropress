@@ -42,6 +42,7 @@ mod editor_fields;
 mod editor_screen;
 mod editor_send;
 mod figure_card;
+mod figure_clipboard;
 mod figure_store;
 mod home;
 mod home_model;
@@ -206,6 +207,8 @@ pub fn app() -> NodeHandle {
     let editor = Signal::new({
         let handle = create_editor();
         handle.add_plugin(std::rc::Rc::new(bridge::MarkdownShortcuts));
+        // The figure store keeps what this editor's document and history reach.
+        figure_store::attach(handle.clone());
         handle
     });
     let current_id = Signal::new(Option::<u64>::None);
@@ -327,6 +330,8 @@ pub fn app() -> NodeHandle {
             state: list_state,
         },
     };
+    // A figure copied here keeps its block when pasted into another tab's editor.
+    figure_clipboard::install(editor_ctx);
     // Taxonomy MANAGEMENT (View::Terms) — a separate bundle from
     // `terms` (the post editor's own vocabulary + assignment state); see
     // `TermsViewCtx`'s own doc comment.
