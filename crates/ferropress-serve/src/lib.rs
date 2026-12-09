@@ -44,6 +44,7 @@ pub mod hierarchy;
 pub mod hook_bridge;
 pub mod menus;
 mod recent_comments;
+mod redirect_feed;
 pub mod redirects;
 mod regen;
 mod resync;
@@ -279,9 +280,11 @@ pub struct ServeEngine {
     /// like chrome). `None` (tests, a boot without authors wired) skips the refresh;
     /// unresolved ids simply render as no byline. Same handle the read path holds.
     authors: Option<AuthorsHandle>,
-    /// The live redirect table the HTTP read path 301s a moved URL from. When present, a
-    /// `Redirect` change on the feed fully reloads it (see [`apply_change`](Self::apply_change))
-    /// — so a rename's 301 takes effect on every instance with no page regeneration. `None`
+    /// The live redirect table the HTTP read path 301s a moved URL from. When present,
+    /// [`start_regen`](Self::start_regen) opens a feed of `Redirect` changes and
+    /// [`run_regen`](Self::run_regen) follows it beside the loop, fully reloading the table on
+    /// each change ([`redirect_feed`]) — so a rename's 301 takes effect on every instance with
+    /// no page regeneration, and without waiting for the loop's queued cache work. `None`
     /// (tests, a boot without redirects wired) skips the reload; the table stays empty. Same
     /// handle the HTTP read path holds.
     redirects: Option<RedirectHandle>,
@@ -378,9 +381,10 @@ impl ServeEngine {
         self
     }
 
-    /// Wire the live [`RedirectHandle`] so the regen loop reloads it whenever a `Redirect`
-    /// changes on the feed. Pass the SAME handle the HTTP read path holds, so a rename's 301
-    /// is honored on the public site without any page regeneration.
+    /// Wire the live [`RedirectHandle`] so it is reloaded whenever a `Redirect` changes on
+    /// the feed (followed beside the regen loop, see [`run_regen`](Self::run_regen)). Pass the
+    /// SAME handle the HTTP read path holds, so a rename's 301 is honored on the public site
+    /// without any page regeneration.
     pub fn with_redirects(mut self, redirects: RedirectHandle) -> Self {
         self.redirects = Some(redirects);
         self

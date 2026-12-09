@@ -3,10 +3,12 @@
 //!
 //! The regen loop keeps two kinds of state derived from the change feed: the
 //! live in-memory handles the read path composes from (site settings + the
-//! active theme, the author directory, redirects, nav menus, the content index,
-//! the taxonomy set, the widget board) and the prerender cache. Both are maintained incrementally,
-//! one change at a time, so both are only correct if the loop saw every change
-//! since they were last built from the store.
+//! active theme, the author directory, nav menus, the content index, the
+//! taxonomy set, the widget board) and the prerender cache. Both are maintained
+//! incrementally, one change at a time, so both are only correct if the loop saw
+//! every change since they were last built from the store. (The redirect table
+//! is kept beside the loop, on its own feed, see [`crate::redirect_feed`];
+//! startup opens that feed and loads the table in the same order.)
 //!
 //!   * **Startup** ([`ServeEngine::start_regen`]): the feed is subscribed FIRST,
 //!     then the whole prerender cache is invalidated and every wired handle is
@@ -41,7 +43,8 @@ use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::content_index::{ContentIndex, load_content_index};
 use crate::menus::{MenuSet, load_menus};
-use crate::redirects::{RedirectMap, load_redirects};
+use crate::redirect_feed;
+use crate::redirects::load_redirects;
 use crate::settings::{load_site_settings, load_theme_values};
 use crate::taxonomies::{TaxonomySet, load_taxonomies};
 use crate::widgets::{WidgetBoard, load_widget_board};
@@ -72,6 +75,9 @@ impl Default for ResyncBackoff {
 /// [`ServeEngine::run_regen`].
 pub struct RegenFeed {
     pub(crate) stream: BoxStream<'static, FeedEvent>,
+    /// The redirect table's own feed, when a redirect handle is wired
+    /// ([`crate::redirect_feed`]).
+    pub(crate) redirects: Option<BoxStream<'static, FeedEvent>>,
 }
 
 /// Everything a rebuild reads, loaded before any of it is published so the
@@ -81,7 +87,6 @@ struct Snapshot {
     /// Every stored theme option (`theme.<id>.<key>` → value), when a theme handle is wired.
     theme_values: Option<serde_json::Map<String, serde_json::Value>>,
     authors: Option<AuthorDirectory>,
-    redirects: Option<RedirectMap>,
     menus: Option<MenuSet>,
     content_index: Option<ContentIndex>,
     taxonomies: Option<TaxonomySet>,
@@ -100,6 +105,16 @@ impl ServeEngine {
     pub async fn start_regen(&self) -> ferropress_core::error::Result<RegenFeed> {
         let stream = self.store.subscribe(SubscribeFilter::default()).await?;
         tracing::info!("serve regen loop subscribed to the change feed");
+        // The redirect table's feed, then its load: a redirect committed in between is on
+        // the feed (the same order as the loop's own feed and the snapshot below).
+        let redirects = match &self.redirects {
+            Some(handle) => {
+                let feed = redirect_feed::subscribe(&self.store).await?;
+                handle.set(load_redirects(&self.store).await?);
+                Some(feed)
+            }
+            None => None,
+        };
         let floor = self.cache.supersede_all().await?;
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
@@ -110,7 +125,7 @@ impl ServeEngine {
         }
         self.cache.advance_to(floor);
         tracing::info!("prerender cache invalidated and live state reloaded after subscribing");
-        Ok(RegenFeed { stream })
+        Ok(RegenFeed { stream, redirects })
     }
 
     /// Rebuild every piece of feed-derived state from the store.
@@ -118,8 +133,9 @@ impl ServeEngine {
     /// Invalidates the whole prerender cache (every cached page may be stale: the
     /// gap could have hidden any write, and a cache miss just re-renders on demand
     /// from the store) and reloads each wired live handle. Only wired handles are
-    /// read. Each step that fails is retried with capped exponential backoff
-    /// until it succeeds: giving up would leave the site serving state from
+    /// read. The redirect table is not among them: its own feed reports its own
+    /// gaps ([`crate::redirect_feed`]). Each step that fails is retried with capped
+    /// exponential backoff until it succeeds: giving up would leave the site serving state from
     /// before the gap with nothing left to correct it, since no further event is
     /// owed for the changes that were missed. Changes that arrive meanwhile wait
     /// in the feed and are applied afterwards, on top of the rebuilt state.
@@ -166,10 +182,6 @@ impl ServeEngine {
                 Some(_) => Some(load_author_directory(&self.store).await?),
                 None => None,
             },
-            redirects: match self.redirects {
-                Some(_) => Some(load_redirects(&self.store).await?),
-                None => None,
-            },
             menus: match self.menus {
                 Some(_) => Some(load_menus(&self.store).await?),
                 None => None,
@@ -201,9 +213,6 @@ impl ServeEngine {
             }
         }
         if let (Some(handle), Some(next)) = (&self.authors, snapshot.authors) {
-            handle.set(next);
-        }
-        if let (Some(handle), Some(next)) = (&self.redirects, snapshot.redirects) {
             handle.set(next);
         }
         if let (Some(handle), Some(next)) = (&self.menus, snapshot.menus) {
@@ -273,7 +282,7 @@ pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Draine
 
 /// Run `op` until it succeeds, sleeping with capped exponential backoff (`backoff`) between
 /// failed attempts, each of which is logged with `what`.
-async fn retry_until_ok<T, F, Fut>(backoff: ResyncBackoff, what: &str, mut op: F) -> T
+pub(crate) async fn retry_until_ok<T, F, Fut>(backoff: ResyncBackoff, what: &str, mut op: F) -> T
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = ferropress_core::error::Result<T>>,

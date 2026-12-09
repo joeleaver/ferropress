@@ -15,14 +15,16 @@
 //! [`Destination::location`].
 //!
 //! The table is resolved **live**, exactly like [`SiteSettings`](crate::settings) and the
-//! [`AuthorDirectory`](crate::authors): an in-memory [`RedirectMap`] the regen loop refreshes
-//! off the change feed. A `Redirect` create/update/delete rides the feed to EVERY instance, so
+//! [`AuthorDirectory`](crate::authors): an in-memory [`RedirectMap`] refreshed off the change
+//! feed, on a `Redirect`-only subscription followed beside the regen loop
+//! ([`ServeEngine::run_regen`](crate::ServeEngine::run_regen)), so a redirect never waits for the loop's queued
+//! cache work. A `Redirect` create/update/delete rides the feed to EVERY instance, so
 //! the HTTP read path answers it on every node with no page regeneration — the
 //! multi-instance-correct property the per-instance alternatives (an in-memory old-path map,
 //! or an admin-only local eviction) could not offer. [`load_redirects`] seeds it at boot and
-//! fully reloads it on each `Redirect` change (redirects are low-volume, so a full rescan is
-//! cheap and sidesteps any incremental-staleness worry — the same discipline the settings
-//! snapshot uses).
+//! fully reloads it on each `Redirect` change, folding every change already queued into one
+//! reload (a full rescan sidesteps any incremental-staleness worry — the same discipline the
+//! settings snapshot uses — and a burst of writes costs a few rescans, not one each).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -188,7 +190,8 @@ pub async fn load_redirects(store: &Arc<dyn RhypeStore>) -> Result<RedirectMap> 
 }
 
 /// A cheaply-cloneable handle to the current live [`RedirectMap`], shared between the HTTP
-/// read path (which 301s a moved URL) and the regen loop (which reloads it off the feed). Same
+/// read path (which 301s a moved URL) and the engine's redirect feed follower (which reloads it
+/// off the feed, see [`ServeEngine::run_regen`](crate::ServeEngine::run_regen)). Same
 /// read/write discipline as [`AuthorsHandle`](crate::authors::AuthorsHandle) /
 /// [`SettingsHandle`](crate::settings::SettingsHandle): reads clone the inner `Arc` under a
 /// short read lock; a reload swaps the `Arc` under a short write lock.

@@ -65,7 +65,8 @@ pub struct AppState {
     /// [`with_authors`](Self::with_authors).
     pub authors: AuthorsHandle,
     /// The live redirect table the page fallback 301s a moved URL from. The SAME handle is
-    /// given to the `ServeEngine` regen loop, which reloads it on a `Redirect` change — so a
+    /// given to the `ServeEngine`, which reloads it on a `Redirect` change (on its own feed,
+    /// beside the regen loop, so it never waits for queued cache work) — so a
     /// rename's 301 is honored without page regeneration. Defaults to an empty table (no path
     /// redirects) until the composition root seeds it via [`with_redirects`](Self::with_redirects).
     pub redirects: RedirectHandle,

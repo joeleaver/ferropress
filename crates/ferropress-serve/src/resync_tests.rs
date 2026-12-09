@@ -497,6 +497,7 @@ async fn queued_gap_reports_cost_one_rebuild() {
 
     let feed = RegenFeed {
         stream: Box::pin(UnboundedReceiverStream::new(rx)),
+        redirects: None,
     };
     engine_over(&store, &blobs)
         .run_regen(feed)

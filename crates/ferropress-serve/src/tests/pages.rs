@@ -284,40 +284,41 @@ async fn seed_redirect(store: &Arc<dyn RhypeStore>, from: &str, to: &str, status
         .expect("seeding a redirect must succeed");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn regen_reloads_the_redirect_table_on_a_redirect_change() {
     let dir = tempfile::tempdir().unwrap();
     let (store, blobs, _theme) = boot(dir.path());
+    // One redirect from before the loop starts: the startup load serves it.
+    seed_redirect(&store, "/before", "/company", 301).await;
     let handle = crate::RedirectHandle::default();
-    assert!(
-        handle.lookup("/about").is_none(),
-        "empty before any redirect"
+    assert!(handle.lookup("/before").is_none(), "empty until loaded");
+
+    let engine = Arc::new(
+        ServeEngine::new(
+            Arc::clone(&store),
+            Arc::clone(&blobs),
+            Arc::new(NoCustomBlocks),
+        )
+        .with_redirects(handle.clone()),
     );
+    let feed = engine.start_regen().await.expect("start the regen loop");
+    assert!(handle.lookup("/before").is_some(), "loaded at startup");
+    let regen = tokio::spawn({
+        let engine = Arc::clone(&engine);
+        async move { engine.run_regen(feed).await }
+    });
 
-    let engine = ServeEngine::new(
-        Arc::clone(&store),
-        Arc::clone(&blobs),
-        Arc::new(NoCustomBlocks),
-    )
-    .with_redirects(handle.clone());
-
-    // A rename records a Redirect; the change feed reloads the whole table off the store.
+    // A rename records a Redirect; its change reloads the whole table off the store.
     seed_redirect(&store, "/about", "/company", 301).await;
-    engine
-        .apply_change(&Change {
-            version: 1,
-            kind: ChangeKind::Create,
-            type_name: TypeName::from(REDIRECT_TYPE),
-            object_id: ObjectId(1),
-            fields: None,
-            origin: None,
-        })
-        .await
-        .expect("reload the redirect table");
-
-    let hit = handle
-        .lookup("/about")
-        .expect("redirect now present after the feed reload");
+    let mut hit = None;
+    for _ in 0..2000 {
+        hit = handle.lookup("/about");
+        if hit.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let hit = hit.expect("redirect present after the feed reload");
     assert_eq!(hit.to, "/company");
     assert_eq!(hit.status, 301);
     // A trailing slash still matches (normalized keying).
@@ -325,6 +326,7 @@ async fn regen_reloads_the_redirect_table_on_a_redirect_change() {
         handle.lookup("/about/").map(|t| t.to),
         Some("/company".to_owned())
     );
+    regen.abort();
 }
 
 // --- Page theme templates (Phase 5) ---

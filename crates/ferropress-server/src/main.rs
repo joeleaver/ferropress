@@ -157,9 +157,10 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     );
 
     // Seed the live redirect table from the store ONCE at boot. The SAME handle is shared with
-    // the HTTP read path (`AppState`, which 301s a moved URL) and the regen loop (`ServeEngine`,
-    // which reloads it on a `Redirect` change) — so a page rename's 301 is honored on the public
-    // site with NO page regeneration.
+    // the HTTP read path (`AppState`, which 301s a moved URL) and the `ServeEngine`, which
+    // reloads it on a `Redirect` change, on its own feed beside the regen loop — so a page
+    // rename's 301 is honored on the public site with NO page regeneration, and without waiting
+    // for the loop's queued cache work.
     let redirects = RedirectHandle::new(load_redirects(&store).await.context("loading redirects")?);
 
     // Seed the live nav-menu set + content index from the store ONCE at boot. Both handles are

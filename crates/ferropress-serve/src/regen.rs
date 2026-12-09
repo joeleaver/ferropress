@@ -49,14 +49,37 @@ impl ServeEngine {
     /// cache clock is poisoned on the way out and request renders stop filling the cache:
     /// nothing is left to apply the next change (see [`PrerenderCache`], "A dead regen loop
     /// stops the fills").
+    ///
+    /// The redirect table's feed, when [`start_regen`](Self::start_regen) opened one, is
+    /// followed on a task of its own for as long as this call runs, reloading the table on
+    /// each `Redirect` change, so a redirect never waits for the loop's cache work.
     pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
         let _running = self.cache.regen_running();
+        let RegenFeed { stream, redirects } = feed;
+        // Stopped when this call ends, however it ends (the loop's feed ended, or the call
+        // was dropped).
+        let _following = match (redirects, &self.redirects) {
+            (Some(feed), Some(handle)) => Some(redirect_feed::Following::spawn(
+                Arc::clone(&self.store),
+                handle.clone(),
+                feed,
+                self.resync_backoff,
+            )),
+            _ => None,
+        };
+        self.apply_feed(stream).await
+    }
+
+    /// The regen loop proper: apply each change on `stream` until it ends.
+    async fn apply_feed(
+        &self,
+        mut stream: futures_core::stream::BoxStream<'static, FeedEvent>,
+    ) -> ferropress_core::error::Result<()> {
         // `tokio-stream`'s `StreamExt::next` drives the `BoxStream`, which is
         // `Unpin` (Box-pinned), so `next().await` on a plain `&mut` binding
         // works without an explicit `pin!`.
         use tokio_stream::StreamExt;
 
-        let mut stream = feed.stream;
         let mut since_compaction = 0u64;
         while let Some(item) = stream.next().await {
             let change = match item {
@@ -261,17 +284,11 @@ impl ServeEngine {
             return Ok(());
         }
 
-        // A `Redirect` change reloads the live redirect table the HTTP read path 301s a moved
-        // URL from — NOT a page-cache eviction. A rename records a `Redirect` row whose
-        // create/delete rides the feed to EVERY instance, so each node honors (or retires) the
-        // 301 with no page regeneration. Full reload (not incremental): redirects are
-        // low-volume, so a rescan is cheap and immune to from-path-edit staleness — the same
-        // discipline the settings snapshot uses.
+        // A `Redirect` change has nothing for the loop to do. The redirect table is kept on
+        // its own feed beside the loop ([`crate::redirect_feed`]), so a redirect is served
+        // without waiting for whatever cache work is queued ahead of it here; and no cached
+        // page holds a redirect, so there is nothing to evict.
         if change.type_name.as_str() == REDIRECT_TYPE {
-            if let Some(redirects) = &self.redirects {
-                redirects.set(redirects::load_redirects(&self.store).await?);
-                tracing::debug!("reloaded redirect table from change feed");
-            }
             return Ok(());
         }
 
