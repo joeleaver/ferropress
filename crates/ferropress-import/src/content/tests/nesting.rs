@@ -191,3 +191,23 @@ fn shortcodes_around_code_are_linear_and_still_expand() {
     let out = fx.convert_str(r#"<p><a title="x > [gallery]" href="/a">hi</a></p>"#, 1);
     assert_eq!(kinds(&out.tree.blocks), ["p"]);
 }
+
+#[test]
+fn markup_ends_where_the_html_tokenizer_ends_it() {
+    let fx = Fixture::new();
+    // A shortcode right after a comment, CDATA outside SVG (a bogus comment to the
+    // first `>`) or an end tag whose quoted attribute holds `>` is expanded.
+    for html in [
+        "<!-->[gallery ids=\"20\"]",
+        "<!--->[gallery ids=\"20\"]",
+        "<!-- x --!>[gallery ids=\"20\"]",
+        "<![CDATA[ x >[gallery ids=\"20\"] ]]>",
+        "<p>a</p title=\"x>y\">[gallery ids=\"20\"]",
+    ] {
+        let out = fx.convert_str(html, 1);
+        assert!(kinds(&out.tree.blocks).contains(&"gallery"), "{html}");
+    }
+    // Inside SVG, CDATA is a section, which keeps its shortcodes as written.
+    let out = fx.convert_str("<svg><![CDATA[ x >[gallery ids=\"20\"] ]]></svg>", 1);
+    assert!(!kinds(&out.tree.blocks).contains(&"gallery"));
+}
