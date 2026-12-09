@@ -195,8 +195,11 @@ impl PrerenderCache {
 
     /// Wait until this instance's regen loop has fully applied commit `commit` (the
     /// clock reached it: module docs, "Versions"). From then on every read of the live
-    /// handles and every render reflects that change, so a caller that made a write and
-    /// learned its commit from the change feed can observe its effect without polling.
+    /// handles the loop keeps and every render reflects that change, so a caller that made a
+    /// write and learned its commit from the change feed can observe its effect without
+    /// polling. The redirect table is not one of them: it is kept on its own feed, ahead of
+    /// the loop ([`ServeEngine::run_regen`](crate::ServeEngine::run_regen)), and no render
+    /// bakes it.
     pub async fn applied(&self, commit: u64) {
         let target = commit_version(commit);
         let mut seen = self.published.subscribe();

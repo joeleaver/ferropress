@@ -497,6 +497,7 @@ async fn queued_gap_reports_cost_one_rebuild() {
 
     let feed = RegenFeed {
         stream: Box::pin(UnboundedReceiverStream::new(rx)),
+        redirects: None,
     };
     engine_over(&store, &blobs)
         .run_regen(feed)
@@ -506,6 +507,34 @@ async fn queued_gap_reports_cost_one_rebuild() {
         flaky.cache_drops.load(Ordering::SeqCst),
         1,
         "every queued gap report folds into one rebuild"
+    );
+}
+
+/// A burst bigger than Tokio's cooperative budget (128 polls a task) is drained whole: a
+/// channel-backed feed must not look empty halfway through it.
+#[tokio::test]
+async fn a_queued_burst_past_the_coop_budget_is_drained_whole() {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    for version in 1..=1000 {
+        tx.send(FeedEvent::Change(Change {
+            version,
+            kind: ChangeKind::Update,
+            type_name: TypeName::from(POST_TYPE),
+            object_id: ObjectId(1),
+            fields: None,
+            origin: None,
+        }))
+        .expect("queue a change");
+    }
+    let mut stream: BoxStream<'static, FeedEvent> = Box::pin(UnboundedReceiverStream::new(rx));
+    let drained = super::drain_queued(&mut stream);
+    assert_eq!(
+        drained,
+        super::Drained {
+            resyncs: 0,
+            changes: 1000,
+            ended: false,
+        }
     );
 }
 

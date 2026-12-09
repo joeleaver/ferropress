@@ -49,7 +49,7 @@ use ferropress_serve::{
     AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle,
     ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
     WidgetHandle, backfill_page_paths, load_author_directory, load_content_index, load_menus,
-    load_redirects, load_site_settings, load_taxonomies, load_widget_board,
+    load_site_settings, load_taxonomies, load_widget_board,
 };
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
@@ -156,11 +156,14 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             .context("loading author directory")?,
     );
 
-    // Seed the live redirect table from the store ONCE at boot. The SAME handle is shared with
-    // the HTTP read path (`AppState`, which 301s a moved URL) and the regen loop (`ServeEngine`,
-    // which reloads it on a `Redirect` change) — so a page rename's 301 is honored on the public
-    // site with NO page regeneration.
-    let redirects = RedirectHandle::new(load_redirects(&store).await.context("loading redirects")?);
+    // The live redirect table, empty until `start_regen` (below) loads it, after opening its
+    // `Redirect` feed and before the HTTP server serves anything: nothing reads it before then,
+    // so a load here would only be repeated. The SAME handle is shared with the HTTP read path
+    // (`AppState`, which 301s a moved URL) and the `ServeEngine`, which reloads it on a
+    // `Redirect` change, on its own feed beside the regen loop — so a page rename's 301 is
+    // honored on the public site with NO page regeneration, and without waiting for the loop's
+    // queued cache work.
+    let redirects = RedirectHandle::default();
 
     // Seed the live nav-menu set + content index from the store ONCE at boot. Both handles are
     // shared with the HTTP read path (`AppState`) and the regen loop (`ServeEngine`): the loop
