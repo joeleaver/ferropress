@@ -19,13 +19,14 @@ use crate::admin::AdminError;
 pub(super) struct ContentInput {
     /// The body as Markdown: CommonMark plus ~~strikethrough~~, `<u>underline</u>`,
     /// and `\` at the end of a line for a line break. Headings, paragraphs, emphasis,
-    /// links, inline and fenced code, one-paragraph quotes, nested lists, images that
-    /// are uploaded Media (`![alt](/media/<uuid>)`, alone in their paragraph), and
-    /// embeds and plugin blocks as fenced JSON (```` ```fp:embed ```` holding
-    /// `{"provider", "url"}`, ```` ```fp:custom ```` holding `{"plugin", "name", "data"}`).
-    /// What a post can't hold is refused, never dropped:
-    /// HTML, footnotes and unsafe links with their line; tables, rules, task lists,
-    /// and other formatting with the block they are in.
+    /// links, inline and fenced code, one-paragraph quotes, nested lists, separators
+    /// (`---`), images that are uploaded Media (`![alt](/media/<uuid>)`, alone in their
+    /// paragraph), and embeds and plugin blocks as fenced JSON (```` ```fp:embed ````
+    /// holding `{"provider", "url"}`, ```` ```fp:custom ```` holding
+    /// `{"plugin", "name", "data"}`). An image's caption, alignment, link and width, and
+    /// galleries, are written through `block_tree`. What a post can't hold is refused,
+    /// never dropped: HTML, footnotes and unsafe links with their line; tables, task
+    /// lists, and other formatting with the block they are in.
     #[serde(default)]
     pub markdown: Option<String>,
     /// The body as Ferropress block-tree JSON (`{"schema_version":1,"blocks":[…]}`),
