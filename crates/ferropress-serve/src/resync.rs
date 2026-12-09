@@ -153,9 +153,10 @@ impl ServeEngine {
     /// gap could have hidden any write, and a cache miss just re-renders on demand
     /// from the store) and reloads each wired live handle. Only wired handles are
     /// read. The redirect and media-alias tables are not among them: each one's own
-    /// feed reports its own gaps ([`crate::redirect_feed`], [`crate::media_alias_feed`]). Each step that fails is retried with capped
-    /// exponential backoff until it succeeds: giving up would leave the site serving state from
-    /// before the gap with nothing left to correct it, since no further event is
+    /// feed reports its own gaps ([`crate::redirect_feed`], [`crate::media_alias_feed`]).
+    /// Each step that fails is retried with capped exponential backoff until it
+    /// succeeds: giving up would leave the site serving state from before the gap
+    /// with nothing left to correct it, since no further event is
     /// owed for the changes that were missed. Changes that arrive meanwhile wait
     /// in the feed and are applied afterwards, on top of the rebuilt state.
     pub(crate) async fn resync_all(&self, reason: &str) {

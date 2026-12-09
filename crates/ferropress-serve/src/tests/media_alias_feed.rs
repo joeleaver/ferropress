@@ -119,6 +119,59 @@ async fn an_alias_is_served_while_the_regen_loop_is_still_on_earlier_changes() {
     regen.abort();
 }
 
+/// The id of the alias row at `path`, read from `store` (pass a counting store's uncounted
+/// inner store: this is the test's own read, not the follower's).
+async fn alias_row(store: &Arc<dyn RhypeStore>, path: &str) -> ObjectId {
+    store
+        .scan(&TypeName::from(MEDIA_ALIAS_TYPE))
+        .await
+        .expect("read the alias rows")
+        .into_iter()
+        .find(|r| r.get("path") == Some(&Value::String(path.to_owned())))
+        .expect("the alias row")
+        .id
+}
+
+/// A `Media` delete on its own drops every path of the item, even before (or without) the
+/// cascaded `MediaAlias` deletes: the table never serves a 301 to a deleted item's URL.
+#[tokio::test]
+async fn a_media_delete_alone_drops_the_items_paths() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(dir.path());
+    let media = seed_media(&store, TOKEN).await;
+    let other = seed_media(&store, "018f3c2a-7b19-7c44-9e0d-2a1f6b8e5d91").await;
+    seed_aliases(&store, media, &["/a.jpg", "/a-150x150.jpg"]).await;
+    seed_aliases(&store, other, &["/b.jpg"]).await;
+    let aliases = MediaAliasHandle::new(
+        crate::load_media_aliases(&store)
+            .await
+            .expect("load the table"),
+    );
+    assert_eq!(aliases.len(), 3);
+
+    let followed = aliases
+        .apply_change(
+            &store,
+            &Change {
+                version: 1,
+                kind: ChangeKind::Delete,
+                type_name: TypeName::from(MEDIA_TYPE),
+                object_id: media,
+                fields: None,
+                origin: None,
+            },
+        )
+        .await
+        .expect("apply the delete");
+    assert!(followed);
+    assert_eq!(aliases.lookup("/a.jpg"), None);
+    assert_eq!(aliases.lookup("/a-150x150.jpg"), None);
+    assert!(
+        aliases.lookup("/b.jpg").is_some(),
+        "another item's path is kept"
+    );
+}
+
 /// A gap report rebuilds the table from the store (one scan), folding in every change
 /// already queued; changes after it are applied in place, with no further scan.
 #[tokio::test]
@@ -139,12 +192,15 @@ async fn a_gap_rebuilds_the_table_and_later_changes_apply_in_place() {
         reason: "test gap".to_owned(),
     })
     .expect("queue the gap");
-    // Queued behind the gap, so folded into its rebuild.
+    // A stale delete of `/a.jpg`'s row, queued behind the gap: the rebuild reads the store,
+    // where the row still exists, so folding it in keeps `/a.jpg`. Applied in place after
+    // the rebuild instead, it would drop the path.
+    let a_row = alias_row(&counting.inner, "/a.jpg").await;
     tx.send(FeedEvent::Change(Change {
         version: 1,
-        kind: ChangeKind::Create,
+        kind: ChangeKind::Delete,
         type_name: TypeName::from(MEDIA_ALIAS_TYPE),
-        object_id: ObjectId(1),
+        object_id: a_row,
         fields: None,
         origin: None,
     }))
@@ -169,6 +225,11 @@ async fn a_gap_rebuilds_the_table_and_later_changes_apply_in_place() {
     assert!(answers_soon(&aliases, "/b.jpg", Some(&url)).await);
     assert_eq!(aliases.len(), 2);
     assert_eq!(
+        aliases.lookup("/a.jpg"),
+        Some(url.clone()),
+        "the change queued behind the gap was folded into the rebuild, not applied after it"
+    );
+    assert_eq!(
         counting.scans.load(Ordering::SeqCst) - scans_before,
         1,
         "the gap and the change queued behind it cost one rebuild"
@@ -177,16 +238,7 @@ async fn a_gap_rebuilds_the_table_and_later_changes_apply_in_place() {
     // A change after the rebuild: applied by id, with point reads only.
     let other = seed_media(&store, "018f3c2a-7b19-7c44-9e0d-2a1f6b8e5d91").await;
     seed_aliases(&store, other, &["/c.jpg"]).await;
-    // Looked up on the uncounted inner store: this test's own read, not the follower's.
-    let row = counting
-        .inner
-        .scan(&TypeName::from(MEDIA_ALIAS_TYPE))
-        .await
-        .expect("read the alias rows")
-        .into_iter()
-        .find(|r| r.get("path") == Some(&Value::String("/c.jpg".to_owned())))
-        .expect("the new row")
-        .id;
+    let row = alias_row(&counting.inner, "/c.jpg").await;
     tx.send(FeedEvent::Change(Change {
         version: 2,
         kind: ChangeKind::Create,
