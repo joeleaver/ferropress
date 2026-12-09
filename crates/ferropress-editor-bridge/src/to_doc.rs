@@ -7,6 +7,7 @@ use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 
 use super::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+use crate::figures::Figures;
 
 // ── DocNode constructors ──────────────────────────────────────────────────────────
 
@@ -42,8 +43,21 @@ pub(crate) fn attrs1(key: &str, value: JsonAttr) -> BTreeMap<String, JsonAttr> {
 
 // ── BlockTree → DocNode ────────────────────────────────────────────────────────────
 
-pub(crate) fn block_to_doc(block: &Block) -> DocNode {
-    match &block.kind {
+/// `block` as the editor node(s) that stand for it.
+///
+/// With `figures` (the admin editor), an `Image` or `Gallery` becomes a figure
+/// `embed` whose block `figures` holds (see [`crate::figures`]). Without (the
+/// Markdown path), an image is the inline `image` atom in a paragraph of its own,
+/// keeping its width, and a gallery is its images, one such paragraph each; what an
+/// inline image can't carry (a caption, an alignment, a link, the gallery itself)
+/// is left out, and the Markdown reports it (`markdown_omits`).
+pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> Vec<DocNode> {
+    if let Some(figures) = figures.as_deref_mut()
+        && let Some(embed) = figures.embed_for(block)
+    {
+        return vec![embed];
+    }
+    let node = match &block.kind {
         BlockKind::Paragraph { runs } => branch("paragraph", BTreeMap::new(), runs_to_inline(runs)),
 
         BlockKind::Heading { level, runs } => {
@@ -64,7 +78,7 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
         ),
 
         BlockKind::List { ordered } => {
-            let items = list_items(&block.children);
+            let items = list_items(&block.children, figures);
             let ty = if *ordered {
                 "ordered_list"
             } else {
@@ -91,19 +105,24 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
         }
 
         // `image` is an INLINE atom; wrap it in a paragraph to be a valid `doc` child.
-        BlockKind::Image { media, alt } => {
-            let mut a = BTreeMap::new();
-            a.insert("src".to_owned(), JsonAttr::Str(media_src(media)));
-            a.insert("alt".to_owned(), JsonAttr::Str(alt.clone()));
-            let image = DocNode {
-                node_type: "image".to_owned(),
-                attrs: a,
-                content: Vec::new(),
-                text: None,
-                marks: Vec::new(),
-            };
-            branch("paragraph", BTreeMap::new(), vec![image])
+        BlockKind::Image {
+            media, alt, width, ..
+        } => image_paragraph(media, alt, *width),
+
+        BlockKind::Gallery { .. } => {
+            return block
+                .children
+                .iter()
+                .filter_map(|child| match &child.kind {
+                    BlockKind::Image {
+                        media, alt, width, ..
+                    } => Some(image_paragraph(media, alt, *width)),
+                    _ => None,
+                })
+                .collect();
         }
+
+        BlockKind::Separator {} => branch("horizontal_rule", BTreeMap::new(), Vec::new()),
 
         BlockKind::Embed { provider, url } => sentinel(
             SENTINEL_EMBED,
@@ -114,7 +133,27 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
             SENTINEL_CUSTOM,
             &serde_json::json!({ "plugin": plugin, "name": name, "data": data }),
         ),
+    };
+    vec![node]
+}
+
+/// An inline `image` atom for a media token, in a paragraph of its own. Its
+/// `width` (rinch's own attribute: the width it is shown at) when it has one.
+fn image_paragraph(media: &str, alt: &str, width: Option<u32>) -> DocNode {
+    let mut a = BTreeMap::new();
+    a.insert("src".to_owned(), JsonAttr::Str(media_src(media)));
+    a.insert("alt".to_owned(), JsonAttr::Str(alt.to_owned()));
+    if let Some(width) = width {
+        a.insert("width".to_owned(), JsonAttr::Int(i64::from(width)));
     }
+    let image = DocNode {
+        node_type: "image".to_owned(),
+        attrs: a,
+        content: Vec::new(),
+        text: None,
+        marks: Vec::new(),
+    };
+    branch("paragraph", BTreeMap::new(), vec![image])
 }
 
 /// A list's children as `list_item`s. A Ferropress list holds one block per item,
@@ -123,20 +162,21 @@ pub(crate) fn block_to_doc(block: &Block) -> DocNode {
 /// bullet_list`, which [`crate::from_doc`] reads back as those same two children), and
 /// otherwise takes an item of its own. (Under an empty paragraph it would not: Markdown
 /// reads a bare marker with a list below it as an item holding only the list.)
-fn list_items(children: &[Block]) -> Vec<DocNode> {
+fn list_items(children: &[Block], mut figures: Option<&mut Figures>) -> Vec<DocNode> {
     let mut items: Vec<DocNode> = Vec::new();
     for child in children {
-        let node = block_to_doc(child);
-        if matches!(child.kind, BlockKind::List { .. })
-            && let Some(previous) = items.last_mut()
-            && let [only] = previous.content.as_slice()
-            && !matches!(only.node_type.as_str(), "bullet_list" | "ordered_list")
-            && !(only.node_type == "paragraph" && only.content.is_empty())
-        {
-            previous.content.push(node);
-            continue;
+        for node in block_to_doc(child, figures.as_deref_mut()) {
+            if matches!(child.kind, BlockKind::List { .. })
+                && let Some(previous) = items.last_mut()
+                && let [only] = previous.content.as_slice()
+                && !matches!(only.node_type.as_str(), "bullet_list" | "ordered_list")
+                && !(only.node_type == "paragraph" && only.content.is_empty())
+            {
+                previous.content.push(node);
+                continue;
+            }
+            items.push(branch("list_item", BTreeMap::new(), vec![node]));
         }
-        items.push(branch("list_item", BTreeMap::new(), vec![node]));
     }
     if items.is_empty() {
         // `list_item+` requires at least one item.

@@ -163,10 +163,10 @@ fn round_trips_code_block_including_multiline_and_empty() {
 #[test]
 fn round_trips_image_via_media_url_scheme() {
     let tree = BlockTree::from_blocks(vec![blk(
-        BlockKind::Image {
-            media: "018f3c2a-7b19-7c44-9e0d-2a1f6b8e5d90".to_owned(),
-            alt: "a proof on paper".to_owned(),
-        },
+        BlockKind::image(
+            "018f3c2a-7b19-7c44-9e0d-2a1f6b8e5d90".to_owned(),
+            "a proof on paper".to_owned(),
+        ),
         vec![],
     )]);
     assert_eq!(normalize(&round_trip(&tree)), normalize(&tree));
@@ -225,10 +225,7 @@ fn bridge_output_is_schema_valid_for_every_kind() {
             language: Some("toml".to_owned()),
             source: String::new(),
         },
-        BlockKind::Image {
-            media: "1".to_owned(),
-            alt: String::new(),
-        },
+        BlockKind::image("1".to_owned(), String::new()),
         BlockKind::Embed {
             provider: "x".to_owned(),
             url: "https://x".to_owned(),
@@ -361,7 +358,7 @@ fn inline_image_mixed_with_text_splits_into_blocks() {
         &tree.blocks[0].kind,
         BlockKind::Paragraph { runs } if runs.len() == 1 && runs[0].text == "Before "
     ));
-    let BlockKind::Image { media, alt } = &tree.blocks[1].kind else {
+    let BlockKind::Image { media, alt, .. } = &tree.blocks[1].kind else {
         panic!(
             "middle block must be an Image, got {:?}",
             tree.blocks[1].kind
@@ -450,7 +447,7 @@ fn lone_image_paragraph_still_maps_to_a_single_image_block() {
     );
     let tree = doc_to_block_tree(&doc_of(vec![para]));
     assert_eq!(tree.blocks.len(), 1);
-    let BlockKind::Image { media, alt } = &tree.blocks[0].kind else {
+    let BlockKind::Image { media, alt, .. } = &tree.blocks[0].kind else {
         panic!("expected a single Image block");
     };
     assert_eq!(media, "cafe");
@@ -526,7 +523,7 @@ fn inline_image_in_a_blockquote_splits_out_too() {
         &tree.blocks[0].kind,
         BlockKind::Quote { runs } if runs[0].text == "look "
     ));
-    let BlockKind::Image { media, alt } = &tree.blocks[1].kind else {
+    let BlockKind::Image { media, alt, .. } = &tree.blocks[1].kind else {
         panic!("expected an Image block between the quote fragments");
     };
     assert_eq!(media, "cafe");
@@ -595,7 +592,7 @@ fn inline_image_survives_the_real_editor_round_trip() {
         .blocks
         .iter()
         .filter_map(|b| match &b.kind {
-            BlockKind::Image { media, alt } => Some((media.clone(), alt.clone())),
+            BlockKind::Image { media, alt, .. } => Some((media.clone(), alt.clone())),
             _ => None,
         })
         .collect();

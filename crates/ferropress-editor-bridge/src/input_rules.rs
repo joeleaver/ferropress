@@ -1,15 +1,15 @@
 //! The editor's markdown shortcuts, limited to what a `BlockTree` can hold.
 //!
-//! rinch's own set (`MarkdownInputRulesPlugin`) also turns `---` into a horizontal
-//! rule, `[ ] ` into a task list, `==text==` into a highlight, and `3. ` into an
-//! ordered list starting at 3. Ferropress has none of those: on save the rule is
-//! dropped, the checkboxes and the highlight are lost and the list renumbers from 1,
-//! so the author would see one thing in the editor and publish another. This plugin
+//! rinch's own set (`MarkdownInputRulesPlugin`) also turns `[ ] ` into a task list,
+//! `==text==` into a highlight, and `3. ` into an ordered list starting at 3.
+//! Ferropress has none of those: on save the checkboxes and the highlight are lost
+//! and the list renumbers from 1, so the author would see one thing in the editor
+//! and publish another. This plugin
 //! keeps every shortcut whose result survives the save unchanged and leaves the rest
 //! as the literal text that was typed.
 
 use rinch_editor_core::input_rules::{
-    mark_input_rule, textblock_type_input_rule, wrapping_input_rule,
+    horizontal_rule_input_rule, mark_input_rule, textblock_type_input_rule, wrapping_input_rule,
 };
 use rinch_editor_core::{AttrValue, Attrs, InputRule, Plugin, PluginKey};
 
@@ -32,6 +32,7 @@ impl Plugin for MarkdownShortcuts {
 ///
 /// - `# ` … `###### ` → heading 1–6
 /// - ```` ``` ```` → code block
+/// - `---` / `***` → separator
 /// - `> ` → quote
 /// - `- `, `* `, `+ ` → bulleted list
 /// - `1. ` (any number) → numbered list, numbered from 1 as the page renders it
@@ -43,6 +44,7 @@ pub fn markdown_shortcuts() -> Vec<InputRule> {
             Attrs::from_iter([("level", AttrValue::Int(level))])
         }),
         textblock_type_input_rule(r"^```$", "code_block", |_| Attrs::new()),
+        horizontal_rule_input_rule(),
         wrapping_input_rule(r"^\s*>\s$", "blockquote", |_| Attrs::new()),
         wrapping_input_rule(r"^\s*([-+*])\s$", "bullet_list", |_| Attrs::new()),
         // No `start`: a `List` has none, so the page numbers from 1 whatever was typed.
@@ -143,8 +145,7 @@ mod tests {
 
     #[test]
     fn shortcuts_the_save_would_lose_stay_literal_text() {
-        // Horizontal rule, task list, highlight.
-        assert_eq!(typed("--", "-"), None);
+        // Task list, highlight.
         assert_eq!(typed("[ ]", " "), None);
         assert_eq!(typed("==hi=", "="), None);
     }

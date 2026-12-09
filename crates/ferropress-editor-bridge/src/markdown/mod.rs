@@ -11,7 +11,7 @@
 //!
 //! * **In** ([`markdown_to_block_tree`]) is strict. rinch's strict reader refuses
 //!   what it would drop (raw HTML, footnotes, unsafe URLs, …) with the line. Then
-//!   whatever it accepts that a block tree can't hold — tables, horizontal rules,
+//!   whatever it accepts that a block tree can't hold — tables,
 //!   task lists, highlight and colour, a list item of two paragraphs, an image inside
 //!   text — is refused too, naming the block, rather than being dropped or reshaped
 //!   on the way into the tree ([`unkept`]).

@@ -97,10 +97,7 @@ mod media_rewrite_tests {
     fn image(media: &str, alt: &str) -> Block {
         Block {
             uid: media.to_owned(),
-            kind: BlockKind::Image {
-                media: media.to_owned(),
-                alt: alt.to_owned(),
-            },
+            kind: BlockKind::image(media.to_owned(), alt.to_owned()),
             children: vec![],
         }
     }

@@ -360,10 +360,7 @@ mod tests {
     fn image(uuid: &str) -> Block {
         Block {
             uid: "u".to_owned(),
-            kind: BlockKind::Image {
-                media: uuid.to_owned(),
-                alt: String::new(),
-            },
+            kind: BlockKind::image(uuid.to_owned(), String::new()),
             children: Vec::new(),
         }
     }

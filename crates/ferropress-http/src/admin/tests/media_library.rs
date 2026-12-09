@@ -90,10 +90,7 @@ fn tree_with_nested_image(uuid: &str) -> serde_json::Value {
         kind: BlockKind::List { ordered: false },
         children: vec![Block {
             uid: "01J0000000000000000000IMGE".to_owned(),
-            kind: BlockKind::Image {
-                media: uuid.to_owned(),
-                alt: "inline".to_owned(),
-            },
+            kind: BlockKind::image(uuid.to_owned(), "inline".to_owned()),
             children: Vec::new(),
         }],
     }])

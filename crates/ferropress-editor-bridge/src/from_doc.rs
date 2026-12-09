@@ -6,6 +6,7 @@ use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 use uuid::Uuid;
 
 use super::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+use crate::figures::Figures;
 
 // ── DocNode → BlockTree ────────────────────────────────────────────────────────────
 
@@ -18,7 +19,11 @@ use super::{SENTINEL_CUSTOM, SENTINEL_EMBED};
 /// image as an inline atom, but a Ferropress `Image` is a top-level block; the split
 /// bridges that. Unmappable nodes yield an empty vec (dropped, never corrupting a
 /// neighbour).
-pub(crate) fn blocks_from_node(node: &DocNode) -> Vec<Block> {
+///
+/// `figures` is the admin editor's figure store: an `embed` atom it holds a block
+/// for is that block (see [`crate::figures`]). Without one (the Markdown path), or
+/// for an embed it doesn't know, the embed is dropped.
+pub(crate) fn blocks_from_node(node: &DocNode, figures: Option<&Figures>) -> Vec<Block> {
     match node.node_type.as_str() {
         "paragraph" => split_inline_blocks(&node.content, |runs| BlockKind::Paragraph { runs }),
 
@@ -46,16 +51,23 @@ pub(crate) fn blocks_from_node(node: &DocNode) -> Vec<Block> {
             }
         }
 
-        "bullet_list" => vec![list_block(false, node)],
-        "ordered_list" => vec![list_block(true, node)],
+        "bullet_list" => vec![list_block(false, node, figures)],
+        "ordered_list" => vec![list_block(true, node, figures)],
         // A task list has no Ferropress equivalent; degrade to a plain list (the
         // per-item checkbox state is lost, documented). The toolbar can't create one.
-        "task_list" => vec![list_block(false, node)],
+        "task_list" => vec![list_block(false, node, figures)],
 
         "code_block" => vec![code_or_revived(node)],
 
-        // horizontal_rule / table / hard_break-as-block / anything unknown: no
-        // Ferropress representation. Drop rather than corrupt surrounding prose.
+        "horizontal_rule" => vec![new_block(BlockKind::Separator {}, Vec::new())],
+
+        "embed" => figures
+            .and_then(|f| f.block_for(node))
+            .into_iter()
+            .collect(),
+
+        // table / hard_break-as-block / anything unknown: no Ferropress
+        // representation. Drop rather than corrupt surrounding prose.
         _ => Vec::new(),
     }
 }
@@ -109,12 +121,21 @@ pub(crate) fn flush_prose(
 
 /// An editor inline `image` atom → a top-level Ferropress `Image` block. The `src` is a
 /// [`media_url`]; its token is recovered via [`parse_media_ref`] (a non-media `src`
-/// collapses to an empty token, as documented there).
+/// collapses to an empty token, as documented there). rinch's `width` (the width it
+/// is shown at; absent or not positive is its natural width) is the image's `width`
+/// when it is one the block can hold.
 pub(crate) fn image_block(node: &DocNode) -> Block {
+    let width = attr_int(node, "width")
+        .and_then(|w| u32::try_from(w).ok())
+        .filter(|w| ferropress_core::IMAGE_WIDTH_RANGE.contains(w));
     new_block(
         BlockKind::Image {
             media: parse_media_ref(&attr_str(node, "src")),
             alt: attr_str(node, "alt"),
+            caption: Vec::new(),
+            align: None,
+            href: None,
+            width,
         },
         Vec::new(),
     )
@@ -147,7 +168,7 @@ pub(crate) fn code_or_revived(node: &DocNode) -> Block {
 /// Map an editor list node to a Ferropress `List` block: each `list_item`'s block
 /// child(ren) become the list's children (each rendered inside an `<li>` by the
 /// renderer). The common case (one paragraph per item) is 1:1.
-pub(crate) fn list_block(ordered: bool, list: &DocNode) -> Block {
+pub(crate) fn list_block(ordered: bool, list: &DocNode, figures: Option<&Figures>) -> Block {
     let mut children = Vec::new();
     for item in &list.content {
         if item.node_type != "list_item" && item.node_type != "task_item" {
@@ -162,7 +183,7 @@ pub(crate) fn list_block(ordered: bool, list: &DocNode) -> Block {
             ));
         }
         for block_child in &item.content {
-            children.extend(blocks_from_node(block_child));
+            children.extend(blocks_from_node(block_child, figures));
         }
     }
     new_block(BlockKind::List { ordered }, children)
@@ -253,11 +274,10 @@ pub(crate) fn inline_to_runs(content: &[DocNode]) -> Vec<InlineRun> {
     content.iter().filter_map(inline_node_to_run).collect()
 }
 
-/// One inline editor node → a Ferropress run. A `hard_break` (the Shift+Enter soft
-/// line break) has no Ferropress inline representation, so it degrades to a **newline
-/// run** — the break flattens to whitespace on the published page, but critically it
-/// never merges the words on either side (dropping it outright would turn
-/// "Hello"+break+"World" into "HelloWorld"). Other non-text inline nodes (a lone
+/// One inline editor node → a Ferropress run. A `hard_break` (Shift+Enter) is a
+/// line break, which Ferropress keeps as a `\n` in the run's text (see
+/// [`InlineRun`]); [`crate::to_doc::runs_to_inline`] turns it back into a
+/// `hard_break`, and the renderer into `<br>`. Other non-text inline nodes (a lone
 /// image is handled at the block level) yield `None`.
 pub(crate) fn inline_node_to_run(node: &DocNode) -> Option<InlineRun> {
     if node.node_type == "hard_break" {

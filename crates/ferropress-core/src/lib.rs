@@ -51,7 +51,10 @@ pub mod url;
 pub mod users;
 pub mod value;
 
-pub use block::{BLOCK_SCHEMA_VERSION, Block, BlockKind, BlockTree, InlineRun};
+pub use block::{
+    BLOCK_SCHEMA_VERSION, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
+    IMAGE_WIDTH_RANGE, InlineRun,
+};
 pub use entity::*;
 pub use error::{CoreError, Result};
 pub use hook::{HookDispatcher, HookEvent, HookKind, NoHooks};
