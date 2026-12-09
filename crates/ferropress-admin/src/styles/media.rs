@@ -78,6 +78,8 @@ pub(super) const MEDIA_CSS: &str = r#"
 .media-help { font-size: .78rem; color: var(--steel); margin: .3rem 0 0; }
 .inspector textarea.input { resize: vertical; font-family: var(--ff-ui); }
 .alt__row { display: flex; align-items: center; gap: .75rem; margin-top: .5rem; }
+.inspector textarea.old-paths { font-family: var(--ff-mono); font-size: .8rem; line-height: 1.5; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.old-paths__list { margin: 0; padding: 0; list-style: none; font-family: var(--ff-mono); font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere; }
 .old-paths__error { font-size: .8rem; color: var(--minium-deep); margin: .3rem 0 0; }
 .old-paths__error:empty { display: none; }
 .alt__status { font-size: .8rem; color: var(--green); }
