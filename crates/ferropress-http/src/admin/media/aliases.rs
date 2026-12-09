@@ -15,6 +15,9 @@
 //!   is served first, so the alias would never be. 409;
 //! * **another media item already has it** (`path` is `@unique`): 409 naming that item.
 //!
+//! Aliases are public redirects, so setting them needs `ManageRedirects` as well as the
+//! right to manage the item (checked by the service before it calls in here).
+//!
 //! Only paths new to the item are checked against the site: a path the item already has
 //! stays when the set is saved again, even if content has since taken it (serving order
 //! keeps it dormant, and dropping it would surprise whoever re-saves the list).
@@ -52,17 +55,27 @@ pub(crate) async fn aliases_of(
         .collect())
 }
 
-/// Check the paths a caller typed: each valid, and none held by the site itself or by
-/// something served before aliases, unless `current` (the item's own) has it already.
-/// Returns the set in its stored form, sorted.
+/// Check the paths a caller typed for item `media` (`None` for one not stored yet): each
+/// valid, and none held by the site itself, by something served before aliases or by
+/// another item, unless `current` (the item's own) has it already. Returns the set in its
+/// stored form, sorted. A clash that lands after this check is caught by the write.
 pub(crate) async fn check_paths(
     state: &AppState,
+    media: Option<ObjectId>,
     raw: &[String],
     current: &HashMap<String, ObjectId>,
 ) -> Result<Vec<String>, AdminError> {
     let wanted = validate_alias_set(raw)?;
-    for path in wanted.iter().filter(|p| !current.contains_key(*p)) {
+    let new: Vec<String> = wanted
+        .iter()
+        .filter(|p| !current.contains_key(*p))
+        .cloned()
+        .collect();
+    for path in &new {
         check_free_of_the_site(state, path).await?;
+    }
+    if let Some(refusal) = held_elsewhere(state, media, &new).await? {
+        return Err(refusal);
     }
     Ok(wanted)
 }
@@ -78,7 +91,7 @@ pub(crate) async fn replace(
     loop {
         attempt += 1;
         let current = stored_aliases(state, media).await?;
-        let wanted = check_paths(state, raw, &current).await?;
+        let wanted = check_paths(state, Some(media), raw, &current).await?;
         let mut txn = Transaction::new();
         let wanted_set: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
         for (path, id) in &current {
@@ -108,7 +121,7 @@ pub(crate) async fn replace(
             Err(CoreError::Conflict(Conflict::Unique { .. })) => {
                 // Name the path someone else has; if no other item holds any of them, the
                 // clash was with a concurrent save of this same item: read again.
-                if let Some(refusal) = held_elsewhere(state, media, &added).await? {
+                if let Some(refusal) = held_elsewhere(state, Some(media), &added).await? {
                     return Err(refusal);
                 }
             }
@@ -150,15 +163,15 @@ async fn stored_aliases(
         .collect())
 }
 
-/// The refusal for the first of `paths` another item than `media` holds, if any.
+/// The refusal for the first of `paths` an item other than `media` holds, if any.
 async fn held_elsewhere(
     state: &AppState,
-    media: ObjectId,
+    media: Option<ObjectId>,
     paths: &[String],
 ) -> Result<Option<AdminError>, AdminError> {
     for path in paths {
         if let Some(holder) = holder_of(state, path).await?
-            && holder != media
+            && Some(holder) != media
         {
             return Ok(Some(
                 AdminError::Conflict(format!("{path}: {ALIAS_TAKEN} (media {})", holder.0))

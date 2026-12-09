@@ -42,13 +42,17 @@ pub struct UploadInput {
 /// Store an uploaded image: sniff its real type and size from the bytes, write the
 /// original to the blob store, create the `Media` row and attribute it to `who`. Any
 /// failure leaves neither an orphan row nor orphan bytes. Needs
-/// [`Capability::UploadMedia`] (Author+).
+/// [`Capability::UploadMedia`] (Author+), and [`Capability::ManageRedirects`] as well when
+/// `aliases` is not empty: each old path is a public redirect.
 pub async fn upload(
     state: &AppState,
     who: &AuthedUser,
     input: UploadInput,
 ) -> Result<UploadResponse, AdminError> {
     who.require(Capability::UploadMedia)?;
+    if !input.aliases.is_empty() {
+        who.require(Capability::ManageRedirects)?;
+    }
     let UploadInput {
         bytes,
         filename,
@@ -92,7 +96,7 @@ pub async fn upload(
     }
     // Old paths are checked before anything is stored, so a bad one refuses the whole
     // upload cleanly. A clash that lands in between is caught by the write below.
-    let alias_set = aliases::check_paths(state, &aliases, &HashMap::new()).await?;
+    let alias_set = aliases::check_paths(state, None, &aliases, &HashMap::new()).await?;
 
     // Safe casts: both are now ≤ MAX_IMAGE_DIMENSION, well within u32.
     let width = dims.width as u32;
@@ -287,14 +291,16 @@ pub async fn set_alt(
 }
 
 /// `PUT /admin/api/media/{id}/aliases` — make the item's old URL paths exactly `paths`
-/// (an empty list removes them all). See [`aliases`] for what is refused. Returns the
-/// fresh detail.
+/// (an empty list removes them all). See [`aliases`] for what is refused. Each old path is
+/// a public redirect, so this needs [`Capability::ManageRedirects`] (Administrator) on top
+/// of managing the item. Returns the fresh detail.
 pub async fn set_aliases(
     state: &AppState,
     who: &AuthedUser,
     id: u64,
     paths: &[String],
 ) -> Result<MediaDetail, AdminError> {
+    who.require(Capability::ManageRedirects)?;
     let obj = load_managed(state, who, ObjectId(id)).await?;
     aliases::replace(state, obj.id, paths).await?;
     detail(state, who, &obj).await

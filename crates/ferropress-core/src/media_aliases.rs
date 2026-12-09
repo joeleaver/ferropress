@@ -14,7 +14,9 @@
 //! item, and looking a path up is an index hit) and a `media` relation to the item
 //! (`@on_delete(cascade)`: deleting the item deletes its aliases). `Media.aliases` is its
 //! `@inverse`, so an item's aliases are read through the reverse-edge index, never by a
-//! scan.
+//! scan. An alias moves to another item by deleting its row and creating a new one (what
+//! the admin API does); the live serving table is kept from the change feed, which reports
+//! row changes, not a re-pointed `media` link.
 //!
 //! ## The form a path is written in
 //!
@@ -23,6 +25,8 @@
 //! trailing `/`) and written with `%`, `?`, `#`, whitespace and control characters escaped.
 //! A request path is keyed with [`lookup_key`](crate::redirects::lookup_key), exactly as the
 //! redirect table keys it, so the two can never disagree about what path a request is for.
+//! A row written straight into the store, not through the admin API or MCP, must already be
+//! in this form ([`validate_alias`] gives it), or requests will never match it.
 //!
 //! ## Precedence (what an alias never shadows)
 //!
@@ -32,12 +36,13 @@
 //!    the APIs);
 //! 2. the front page and live term archives;
 //! 3. a `Redirect` row from the path;
-//! 4. a post or page at the path;
+//! 4. a published post or page at the path;
 //! 5. a media alias: `301` to the media item's current URL;
 //! 6. otherwise the site's not-found page.
 //!
 //! The admin API also refuses to record an alias that one of 1–4 holds when it is written
-//! (it would never be served), but serving order is what guarantees it: content or a
+//! (it would never be served; a draft at the path counts, since publishing it would hide the
+//! alias), but serving order is what guarantees it: content or a
 //! redirect created at an aliased path later simply wins, and the alias stays dormant.
 
 use std::collections::BTreeSet;

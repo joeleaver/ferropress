@@ -42,8 +42,10 @@
 //! An item can answer for the paths it used to be served at before a migration
 //! (`/wp-content/uploads/2016/06/photo.jpg` and its size variants): a request for one is a
 //! `301` to the item's current URL. The detail lists them; `PUT …/aliases` replaces them as
-//! a set; an upload may carry them (`alias` parts), checked before anything is stored. See
-//! [`aliases`] and [`ferropress_core::media_aliases`].
+//! a set; an upload may carry them (`alias` parts), checked before anything is stored.
+//! Each is a public redirect, so setting them (or uploading with any) needs
+//! `ManageRedirects` (Administrator) as well. See [`aliases`] and
+//! [`ferropress_core::media_aliases`].
 //!
 //! ## Deleting media that is still used
 //!

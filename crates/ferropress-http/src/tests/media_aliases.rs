@@ -12,14 +12,16 @@ use serde_json::json;
 
 use ferropress_core::MEDIA_ALIAS_TYPE;
 use ferropress_core::error::Result as CoreResult;
-use ferropress_core::query::{FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
+use ferropress_core::query::{
+    Compare, FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery,
+};
 use ferropress_core::txn::{Transaction, TxnCommitted};
 use ferropress_core::value::{FieldMap, Object};
 
 use super::live_site::{boot_live, boot_live_over};
 use super::redirect_admin::until_answers;
 use super::*;
-use crate::mcp::tests::{call, ok, refused, token_for};
+use crate::mcp::tests::{call, ok, refused, token_for, token_of};
 
 /// A valid 1×1 PNG, base64.
 const TINY_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+P+/HgAFhAJ/wlseKgAAAABJRU5ErkJggg==";
@@ -189,6 +191,93 @@ async fn the_admin_api_sets_and_lists_old_paths() {
         (StatusCode::NOT_FOUND, None),
     )
     .await;
+}
+
+/// Old paths are public redirects, so they need `ManageRedirects` (Administrator), not just
+/// the right to upload and manage the item: an Author may upload, but not with old paths, and
+/// may not set them on their own item, over MCP or the admin API.
+#[tokio::test]
+async fn only_an_administrator_may_set_old_paths() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let author = token_for(&site.store, "writer", "author").await;
+    let old = "/wp-content/uploads/2016/06/mine.png";
+
+    let kind = refused(
+        &site.state,
+        &author,
+        "upload_media",
+        json!({ "filename": "a.png", "data_base64": TINY_PNG, "aliases": [old] }),
+    )
+    .await;
+    assert_eq!(kind, "forbidden");
+    let up = ok(
+        &site.state,
+        &author,
+        "upload_media",
+        json!({ "filename": "a.png", "data_base64": TINY_PNG }),
+    )
+    .await;
+    let id = up["id"].as_u64().unwrap();
+    let listed = ok(&site.state, &author, "list_media", json!({})).await;
+    assert_eq!(listed["total"], 1, "the refused upload stored nothing");
+
+    let kind = refused(
+        &site.state,
+        &author,
+        "set_media_aliases",
+        json!({ "id": id, "aliases": [old] }),
+    )
+    .await;
+    assert_eq!(kind, "forbidden");
+
+    // Over the admin API, as the same author (who may otherwise manage the item: the alt
+    // text save succeeds), the old paths are refused.
+    let cookie = site.session_as("writer2", "author").await;
+    let writer2 = site
+        .store
+        .filter(FilterSpec {
+            type_name: TypeName::from(USER_TYPE),
+            field: "slug".to_owned(),
+            op: Compare::Eq,
+            value: Value::String("writer2".to_owned()),
+            limit: Some(1),
+        })
+        .await
+        .expect("find writer2")[0]
+        .id;
+    let writer2_token = token_of(&site.store, writer2).await;
+    let theirs = ok(
+        &site.state,
+        &writer2_token,
+        "upload_media",
+        json!({ "filename": "b.png", "data_base64": TINY_PNG }),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let (status, body) = site
+        .admin(
+            "PUT",
+            &format!("/admin/api/media/{theirs}"),
+            &cookie,
+            json!({ "alt": "mine" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = site
+        .admin(
+            "PUT",
+            &format!("/admin/api/media/{theirs}/aliases"),
+            &cookie,
+            json!({ "aliases": [old] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let got = ok(&site.state, &author, "get_media", json!({ "id": id })).await;
+    assert_eq!(got["aliases"], json!([]));
+    let (status, _, _) = site.visit(old).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -112,6 +112,11 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
 impl LiveSite {
     /// Seed an administrator `slug` and log them in; returns the session cookie pair.
     pub async fn admin_session(&self, slug: &str) -> String {
+        self.session_as(slug, "administrator").await
+    }
+
+    /// Seed a user `slug` with `role` and log them in; returns the session cookie pair.
+    pub async fn session_as(&self, slug: &str, role: &str) -> String {
         let mut f: HashMap<String, Value> = HashMap::new();
         f.insert("slug".to_owned(), Value::String(slug.to_owned()));
         f.insert(
@@ -120,7 +125,7 @@ impl LiveSite {
         );
         f.insert("uuid".to_owned(), Value::String(format!("uuid-{slug}")));
         f.insert("display_name".to_owned(), Value::String(slug.to_owned()));
-        f.insert("role".to_owned(), Value::String("administrator".to_owned()));
+        f.insert("role".to_owned(), Value::String(role.to_owned()));
         f.insert(
             "password_hash".to_owned(),
             Value::String(crate::test_hash::seeded_hash(PASSWORD)),
@@ -129,7 +134,7 @@ impl LiveSite {
         self.store
             .create(&TypeName::from(USER_TYPE), f)
             .await
-            .expect("seed admin user");
+            .expect("seed user");
 
         let request = Request::builder()
             .method("POST")

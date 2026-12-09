@@ -74,7 +74,7 @@ pub(super) struct SetAlt {
 #[tool_router(router = media_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "Upload an image to the media library, optionally with the old URL paths it used to be served at. Answers its id and public url; put the url in a body as ![alt](url) to show it, or use the id as a featured image."
+        description = "Upload an image to the media library, optionally with the old URL paths it used to be served at (old paths need an administrator). Answers its id and public url; put the url in a body as ![alt](url) to show it, or use the id as a featured image."
     )]
     async fn upload_media(
         &self,
@@ -137,7 +137,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Set a media item's old URL paths (aliases), replacing the ones it has: a request for any of them redirects (301) to the item's url. For keeping a migrated site's old upload links (and their size variants) working. Answers the item."
+        description = "Set a media item's old URL paths (aliases), replacing the ones it has: a request for any of them redirects (301) to the item's url. For keeping a migrated site's old upload links (and their size variants) working. Administrators only. Answers the item."
     )]
     async fn set_media_aliases(
         &self,
