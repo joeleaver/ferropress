@@ -56,7 +56,8 @@ pub enum Check {
     /// A term archive surfaces `archive.name` (only on the archive branch) and keeps the
     /// pager hooks; the empty archive renders.
     ArchiveIdentity,
-    /// Term chips surface their `name` and `href` on a single page and a listing row.
+    /// Term chips surface their `name` and `href` on a single page and a listing row (at least
+    /// one of a category-like and a tag-like chip).
     TermChips,
     /// Every canonical page shape renders without error.
     CanonicalShapesRender,

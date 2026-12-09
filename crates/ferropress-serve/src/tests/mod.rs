@@ -285,4 +285,4 @@ use self::hook_bridge::change_of;
 use self::pages::{link_parent, page_change};
 use self::preview_and_bylines::{link_author, seed_user, user_change};
 use self::term_archives::seed_titled_post;
-use self::terms::{link_term, seed_child_term, seed_term};
+use self::terms::{link_term, seed_child_term, seed_term, seed_term_beside};

@@ -216,15 +216,42 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
     f.into_vec()
 }
 
-/// [`Check::TermChips`]: a term chip's `name` and `href` surface somewhere on a single page and
-/// on a listing row, whatever markup the theme gives them. The probe href is slash-free:
-/// MiniJinja escapes `/` in `.html` templates, and the check only cares that the value passed
-/// through.
+/// [`Check::TermChips`]: a page's term chips surface somewhere on a single page and on a
+/// listing row, whatever markup the theme gives them. The probe hands a category-like chip
+/// (`hierarchical: true`) and a tag-like one (`hierarchical: false`), each shaped exactly like
+/// a real chip ([`crate::content::sample_chip`]), and passes when at least one surfaces its
+/// name AND href: a theme may show only one kind (the WordPress look files a post under its
+/// categories and leaves tags off listings), but it must show the terms it filters for. The
+/// probe hrefs are slash-free: MiniJinja escapes `/` in `.html` templates, and the check only
+/// cares that the value passed through.
 pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
-    const PROBE_NAME: &str = "Contract-Probe-Chip-Name-k3n8x1";
-    const PROBE_HREF: &str = "contract-probe-chip-href-k3n8x1";
-    let chips = json!([{"name": PROBE_NAME, "href": PROBE_HREF}]);
-    let surfaced = |html: &str| html.contains(PROBE_NAME) && html.contains(PROBE_HREF);
+    const PROBES: [(&str, &str, &str, bool); 2] = [
+        (
+            "Contract-Probe-Category-Name-k3n8x1",
+            "contract-probe-category-href-k3n8x1",
+            "category",
+            true,
+        ),
+        (
+            "Contract-Probe-Tag-Name-p5w2d7",
+            "contract-probe-tag-href-p5w2d7",
+            "tag",
+            false,
+        ),
+    ];
+    let chips = Value::Array(
+        PROBES
+            .iter()
+            .map(|&(name, href, taxonomy, hierarchical)| {
+                crate::content::sample_chip(name, href, taxonomy, hierarchical)
+            })
+            .collect(),
+    );
+    let surfaced = |html: &str| {
+        PROBES
+            .iter()
+            .any(|(name, href, ..)| html.contains(name) && html.contains(href))
+    };
 
     let mut f = Findings::new(theme, Check::TermChips);
     let mut single = probes::single_with_byline();
@@ -235,7 +262,9 @@ pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
         f.push(
             SINGLE_TEMPLATE,
             "single",
-            "must surface the chip's injected name AND href somewhere".to_owned(),
+            "must surface the name AND href of at least one injected chip (a category-like or \
+             a tag-like one) somewhere"
+                .to_owned(),
             Some(&html),
         );
     }
@@ -249,7 +278,9 @@ pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
         f.push(
             HOME_TEMPLATE,
             "listing row",
-            "a listing row's chip must surface its injected name AND href somewhere".to_owned(),
+            "a listing row must surface the name AND href of at least one injected chip (a \
+             category-like or a tag-like one) somewhere"
+                .to_owned(),
             Some(&html),
         );
     }

@@ -224,6 +224,26 @@ pub(super) struct TermChipCtx {
     pub(super) hierarchical: bool,
 }
 
+/// A term chip as templates receive it, serialized from the real [`TermChipCtx`], for the
+/// contexts a theme is checked with (the contract probes and the load-time smoke shapes). Built
+/// from the struct rather than written out as JSON, so a probe chip always carries every field
+/// a real one does: a theme that filters chips on a real field (`selectattr("hierarchical")`)
+/// sees the same shape in a check as on a live page.
+pub(crate) fn sample_chip(
+    name: &str,
+    href: &str,
+    taxonomy: &str,
+    hierarchical: bool,
+) -> serde_json::Value {
+    serde_json::to_value(TermChipCtx {
+        name: name.to_owned(),
+        href: href.to_owned(),
+        taxonomy: taxonomy.to_owned(),
+        hierarchical,
+    })
+    .expect("a term chip serializes")
+}
+
 /// Resolve baked `term_ids` to their live chips — direct assignments only, never rolled up
 /// to ancestors. An id the current [`TaxonomySet`] can't resolve (a deleted term whose cache
 /// eviction hasn't landed yet, or corrupt data) is silently dropped: a chip list degrades, it

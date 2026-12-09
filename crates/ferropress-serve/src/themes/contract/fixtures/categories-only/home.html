@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block main %}
+{% if archive %}<h1>{{ archive.name }}</h1>{% endif %}
+{% if posts %}
+<ol data-fp-rows>
+  {% for post in posts %}
+  <li>
+    <h2><a href="{{ post.url }}">{{ post.title }}</a></h2>
+    {% if loop.first %}<div>{{ post.body | safe }}</div>{% endif %}
+    {% set categories = post.terms | selectattr("hierarchical") | list %}
+    {% if categories %}<p>Filed under {% for term in categories %}<a href="{{ term.href }}">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p>Nothing here yet.</p>
+{% endif %}
+{% if pager %}
+<nav data-fp-pager>
+  {% if pager.newer %}<a href="{{ pager.newer }}">Newer</a>{% endif %}
+  {% if pager.older %}<a href="{{ pager.older }}" data-fp-next>Older</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

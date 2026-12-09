@@ -165,6 +165,49 @@ async fn create_document_replaces_a_partial_config_with_defaults_filled_in() {
     );
 }
 
+/// The Categories widget's "Top level only" option: stored as submitted, defaulted off when
+/// left out, and refused when it is not a boolean.
+#[tokio::test]
+async fn categories_top_level_only_is_a_stored_boolean_option() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_store, state) = boot(tmp.path());
+    seed_user(&_store, "ed", "hunter2hunter2", "editor").await;
+    let cookie = login_cookie(&state, "ed").await;
+
+    let (st, created) = create_widget(
+        &state,
+        &cookie,
+        "sidebar",
+        "categories",
+        None,
+        Some(serde_json::json!({ "top_level_only": true })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{created}");
+    assert_eq!(
+        created["config"],
+        serde_json::json!({ "show_counts": false, "top_level_only": true })
+    );
+
+    let (st, defaulted) = create_widget(&state, &cookie, "sidebar", "categories", None, None).await;
+    assert_eq!(st, StatusCode::OK, "{defaulted}");
+    assert_eq!(
+        defaulted["config"],
+        serde_json::json!({ "show_counts": false, "top_level_only": false })
+    );
+
+    let (st, refused) = create_widget(
+        &state,
+        &cookie,
+        "sidebar",
+        "categories",
+        None,
+        Some(serde_json::json!({ "top_level_only": "yes" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{refused}");
+}
+
 /// An absent `config` on create (no body key at all) coerces against an EMPTY
 /// submitted map, so the stored config is exactly the schema defaults.
 #[tokio::test]

@@ -251,8 +251,8 @@ pub(crate) fn sample_context(is_home: bool, posts: serde_json::Value) -> serde_j
 /// flat (tag-like) one, so a theme that shows the two kinds apart renders both branches.
 fn sample_terms() -> serde_json::Value {
     serde_json::json!([
-        {"name": "Fiction", "href": "/category/fiction", "taxonomy": "category", "hierarchical": true},
-        {"name": "Space Opera", "href": "/tag/space-opera", "taxonomy": "tag", "hierarchical": false}
+        crate::content::sample_chip("Fiction", "/category/fiction", "category", true),
+        crate::content::sample_chip("Space Opera", "/tag/space-opera", "tag", false),
     ])
 }
 

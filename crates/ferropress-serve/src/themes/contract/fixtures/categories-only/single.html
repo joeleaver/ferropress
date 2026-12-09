@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block main %}
+<article>
+  <h1>{{ title }}</h1>
+  {% set categories = terms | selectattr("hierarchical") | list %}
+  {% if categories %}<p>Filed under {% for term in categories %}<a href="{{ term.href }}">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  <div>{{ body | safe }}</div>
+</article>
+{% endblock %}

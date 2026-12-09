@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ page_title }}</title>
+</head>
+<body>
+{% if preview_status %}<p role="status">Preview: {{ preview_status }}</p>{% endif %}
+<header><a href="/">{{ site.title }}</a>{% if features.search %}<div id="fp-search"></div>{% endif %}</header>
+<main>{% block main %}{% endblock %}</main>
+</body>
+</html>

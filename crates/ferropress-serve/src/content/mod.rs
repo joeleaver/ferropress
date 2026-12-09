@@ -71,6 +71,7 @@ mod summary;
 pub(crate) use self::body::*;
 pub(crate) use self::build::*;
 use self::compose::*;
+pub(crate) use self::context::sample_chip;
 use self::context::*;
 pub(crate) use self::envelope::*;
 pub(crate) use self::lookup::*;

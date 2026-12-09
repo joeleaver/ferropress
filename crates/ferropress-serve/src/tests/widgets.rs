@@ -221,6 +221,63 @@ async fn every_kind_renders_its_body_from_live_data() {
     assert!(image.contains(&ferropress_core::media_url(uuid)) && image.contains("A plate"));
 }
 
+/// "Top level only" lists root categories alone, each shown and counted by what its archive
+/// lists (its own posts and its subcategories', each post once); the default lists every
+/// category with posts directly in it.
+#[tokio::test]
+async fn categories_top_level_only_lists_roots_counted_by_their_archive() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(tmp.path());
+
+    let one = seed_titled_post(&store, "one", "One", Status::Published).await;
+    let two = seed_titled_post(&store, "two", "Two", Status::Published).await;
+    let draft = seed_titled_post(&store, "draft", "Draft", Status::Draft).await;
+    let news = seed_term(&store, "category", "news", "News").await;
+    let local = seed_child_term(&store, news, "local", "Local").await;
+    let arts = seed_term_beside(&store, news, "arts", "Arts").await;
+    let painting = seed_child_term(&store, arts, "painting", "Painting").await;
+    seed_term_beside(&store, news, "empty", "Empty").await;
+    // News holds One directly and Two through Local, and One again through Local: two posts.
+    link_term(&store, one, news).await;
+    link_term(&store, one, local).await;
+    link_term(&store, two, local).await;
+    // Arts holds nothing directly; its only published post is filed under Painting.
+    link_term(&store, one, painting).await;
+    link_term(&store, draft, arts).await;
+
+    let config = |top: bool| serde_json::json!({"show_counts": true, "top_level_only": top});
+    seed_widget(&store, "top", 0, "categories", "", config(true)).await;
+    seed_widget(&store, "all", 0, "categories", "", config(false)).await;
+    let board = load_widget_board(&store).await.expect("board loads");
+
+    let top = &only(&board, "top").html;
+    assert!(
+        top.contains(r#"href="/category/news">News</a> <span class="fp-widget-count">(2)</span>"#),
+        "a root counts its subcategories' posts once each: {top}"
+    );
+    assert!(
+        top.contains(r#"href="/category/arts">Arts</a> <span class="fp-widget-count">(1)</span>"#),
+        "a root with posts only under its subcategories still shows: {top}"
+    );
+    for hidden in ["Local", "Painting", "Empty"] {
+        assert!(!top.contains(hidden), "{hidden} is not listed: {top}");
+    }
+
+    let all = &only(&board, "all").html;
+    for (name, count) in [("News", 1), ("Local", 2), ("Painting", 1)] {
+        assert!(
+            all.contains(&format!(
+                "{name}</a> <span class=\"fp-widget-count\">({count})</span>"
+            )),
+            "{name} lists with its direct count {count}: {all}"
+        );
+    }
+    assert!(
+        !all.contains("Arts") && !all.contains("Empty"),
+        "a category with no posts directly in it is hidden by default: {all}"
+    );
+}
+
 /// Custom HTML is sanitized at render even when the stored row was never sanitized (an
 /// older build, a direct store write): script, event handlers and `javascript:` URLs go.
 #[tokio::test]
