@@ -185,7 +185,6 @@ fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
         "table" | "table_row" | "table_cell" | "table_header_cell" => {
             "a table (posts and pages have no tables)".to_owned()
         }
-        "horizontal_rule" => "a horizontal rule (posts and pages have none)".to_owned(),
         "task_list" | "task_item" => {
             "a task list (`- [ ]`): posts and pages have plain lists only".to_owned()
         }

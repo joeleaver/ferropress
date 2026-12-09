@@ -324,6 +324,21 @@ can't drift.
 | `path` | string | 404 | The requested path that was not found. |
 <!-- context-reference:end -->
 
+### The body's markup
+
+`body` (and `posts[].body`) is the post's blocks as plain HTML: `<p>`, `<h2>`–`<h6>`, `<ul>`/`<ol>`,
+`<blockquote>`, `<pre><code>`, and these, which a theme should style:
+
+| Block | Markup |
+|---|---|
+| Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. |
+| Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
+| Separator | `<hr>` |
+| Line break | `<br>` inside a paragraph, heading, quote or caption. |
+
+The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
+image for `wide`/`full`, and a grid whose column count follows `data-columns`.
+
 ### Full posts in a listing
 
 Every listing row carries both `post.excerpt` and `post.body`, so a theme can show the newest

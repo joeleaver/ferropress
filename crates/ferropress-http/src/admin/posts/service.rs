@@ -183,6 +183,7 @@ pub async fn save(
         .ok_or_else(|| AdminError::BadRequest(format!("unknown status {:?}", body.status)))
         .on_field("status")?;
     let tree = BlockTree::from_json_value(body.block_tree.clone())
+        .and_then(|tree| tree.validate().map(|()| tree))
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
     let excerpt = body
@@ -378,6 +379,7 @@ pub async fn create(
         who.require_publish(Some(who.id))?;
     }
     let tree = BlockTree::from_json_value(body.block_tree.clone())
+        .and_then(|tree| tree.validate().map(|()| tree))
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
     let excerpt = content_ops::validate_excerpt(body.excerpt.as_deref().unwrap_or_default())

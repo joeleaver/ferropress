@@ -114,6 +114,9 @@ pub fn render_with(tree: &BlockTree, mode: RenderMode, custom: &dyn CustomBlockR
 }
 
 #[cfg(test)]
+mod block_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use ferropress_core::{Block, BlockKind, InlineRun};

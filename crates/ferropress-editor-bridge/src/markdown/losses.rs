@@ -31,6 +31,24 @@ fn blocks(want: &[Block], got: &[Block], noun: &str, prefix: &str, out: &mut Vec
             i += 1;
             continue;
         };
+        if let BlockKind::Gallery { .. } = want[i].kind {
+            // A gallery is written as its images, one by one (`to_doc::block_to_doc`),
+            // so it reads back as up to that many image blocks: report it, and step
+            // over them on the read side.
+            out.push(format!("{at}: {}", describe(&want[i], Some(other))));
+            let images = want[i]
+                .children
+                .iter()
+                .filter(|c| matches!(c.kind, BlockKind::Image { .. }))
+                .count();
+            let read = got[j..]
+                .iter()
+                .take(images)
+                .take_while(|g| matches!(g.kind, BlockKind::Image { .. }))
+                .count();
+            (i, j) = (i + 1, j + read);
+            continue;
+        }
         if same(&want[i], other) {
             (i, j) = (i + 1, j + 1);
             continue;
@@ -119,7 +137,11 @@ fn words(runs: &[InlineRun]) -> Vec<&str> {
 
 /// What about `want` the Markdown doesn't carry (`got` is what it read back as).
 fn describe(want: &Block, got: Option<&Block>) -> String {
-    let what = if !want.children.is_empty() && !matches!(want.kind, BlockKind::List { .. }) {
+    let what = if !want.children.is_empty()
+        && !matches!(
+            want.kind,
+            BlockKind::List { .. } | BlockKind::Gallery { .. }
+        ) {
         format!(
             "{} block(s) under a {} (only lists hold blocks)",
             want.children.len(),
@@ -134,6 +156,15 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
             }
             (BlockKind::Image { media, .. }, _) if !ferropress_core::is_media_token(media) => {
                 format!("an image without a valid media reference (`{media}`)")
+            }
+            (BlockKind::Image { .. }, _) if !image_extras(&want.kind).is_empty() => format!(
+                "the image's {} (Markdown has a plain image only)",
+                image_extras(&want.kind).join(", ")
+            ),
+            (BlockKind::Gallery { .. }, _) => {
+                "a gallery (Markdown has plain images only: its images are written one by \
+                 one, without their captions, alignments and links)"
+                    .to_owned()
             }
             (BlockKind::List { .. }, _) if want.children.is_empty() => "an empty list".to_owned(),
             (
@@ -164,6 +195,34 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
     format!("{what}; edit it through the block JSON")
 }
 
+/// What an image block has that a Markdown image can't say, by name.
+fn image_extras(kind: &BlockKind) -> Vec<&'static str> {
+    let BlockKind::Image {
+        caption,
+        align,
+        href,
+        width,
+        ..
+    } = kind
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if !caption.is_empty() {
+        out.push("caption");
+    }
+    if align.is_some() {
+        out.push("alignment");
+    }
+    if href.is_some() {
+        out.push("link");
+    }
+    if width.is_some() {
+        out.push("width");
+    }
+    out
+}
+
 /// A mark on the block's text that a post can't keep through Markdown.
 fn foreign_mark(kind: &BlockKind) -> Option<&str> {
     runs_of(kind)?
@@ -187,6 +246,8 @@ fn kind_name(kind: &BlockKind) -> &'static str {
         BlockKind::Paragraph { .. } => "paragraph",
         BlockKind::Heading { .. } => "heading",
         BlockKind::Image { .. } => "image",
+        BlockKind::Gallery { .. } => "gallery",
+        BlockKind::Separator {} => "separator",
         BlockKind::Quote { .. } => "quote",
         BlockKind::List { .. } => "list",
         BlockKind::Code { .. } => "code block",

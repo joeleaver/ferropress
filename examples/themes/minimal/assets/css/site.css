@@ -49,3 +49,27 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
   /* A relative URL into this theme's own assets. */
   background: url(../img/mark.svg) no-repeat right 1rem center / 1.25rem;
 }
+/* Content blocks: images with their caption, alignment and width, galleries, separators. */
+.body .fp-image { margin: 1.5rem 0; }
+.body .fp-image img { display: block; max-width: 100%; height: auto; }
+.body figcaption { margin-top: 0.4rem; font-size: 0.9rem; color: var(--muted); }
+.body .fp-align-left { float: left; max-width: 50%; margin: 0.25rem 1.25rem 1rem 0; }
+.body .fp-align-right { float: right; max-width: 50%; margin: 0.25rem 0 1rem 1.25rem; }
+.body .fp-align-center { text-align: center; }
+.body .fp-align-center img { margin: 0 auto; }
+.body .fp-align-wide img, .body .fp-align-full img { width: 100%; }
+.body .fp-gallery {
+  display: grid; gap: 0.75rem; margin: 1.5rem 0; clear: both;
+  grid-template-columns: repeat(var(--fp-columns, 3), minmax(0, 1fr));
+}
+.body .fp-gallery .fp-image { margin: 0; }
+.body .fp-gallery img { width: 100%; }
+.fp-gallery[data-columns="1"] { --fp-columns: 1; }
+.fp-gallery[data-columns="2"] { --fp-columns: 2; }
+.fp-gallery[data-columns="3"] { --fp-columns: 3; }
+.fp-gallery[data-columns="4"] { --fp-columns: 4; }
+.fp-gallery[data-columns="5"] { --fp-columns: 5; }
+.fp-gallery[data-columns="6"] { --fp-columns: 6; }
+.fp-gallery[data-columns="7"] { --fp-columns: 7; }
+.fp-gallery[data-columns="8"] { --fp-columns: 8; }
+.body hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }

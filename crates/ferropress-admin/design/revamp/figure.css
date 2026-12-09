@@ -1,0 +1,59 @@
+/* Figure and gallery cards in the writing sheet: an image block's caption,
+   alignment, link and width, and a gallery's images and columns. Ported to
+   src/styles/figure.rs. */
+.figcard { margin: 1.4rem 0; border: 1px solid transparent; border-radius: var(--radius-lg);
+  padding: .5rem; transition: border-color .12s; font-family: var(--ff-ui); }
+.figcard:hover, .figcard:focus-within, .figcard[data-selected="true"] { border-color: var(--rule-strong); }
+.figcard[data-selected="true"] { box-shadow: 0 0 0 2px var(--minium-wash); }
+/* A node-selected card shows its ring; the browser's text-selection tint would
+   paint over the pictures. Fields inside keep theirs. */
+.figcard *:not(textarea):not(input)::selection { background: transparent; }
+.figcard__frame { display: flex; justify-content: flex-start; }
+.figcard--center .figcard__frame { justify-content: center; }
+.figcard--right .figcard__frame { justify-content: flex-end; }
+.figcard__frame img { display: block; max-width: 100%; height: auto; border-radius: var(--radius);
+  background: var(--paper-sink); }
+.figcard--wide .figcard__frame img, .figcard--full .figcard__frame img { width: 100%; }
+.figcard--left .figcard__frame img, .figcard--right .figcard__frame img { max-width: 50%; }
+.figcard__caption { display: block; width: 100%; margin-top: .45rem; padding: .3rem .4rem;
+  border: 1px dashed transparent; border-radius: var(--radius); resize: none; background: transparent;
+  font: italic .95rem/1.45 var(--ff-display); color: var(--steel); text-align: center; field-sizing: content; }
+.figcard__caption:hover { border-color: var(--rule); }
+.figcard__caption:focus { outline: none; border-color: var(--rule-strong); background: var(--paper-raise); color: var(--ink-2); }
+.figcard__bar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; margin-top: .45rem;
+  padding-top: .45rem; border-top: 1px solid var(--rule); font-size: .8rem; color: var(--steel); }
+.figcard__group { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+.figcard__group button { border: 0; border-right: 1px solid var(--rule); background: transparent; color: var(--ink-2);
+  font: 500 .76rem/1 var(--ff-ui); padding: .38rem .55rem; cursor: pointer; }
+.figcard__group button:last-child { border-right: 0; }
+.figcard__group button:hover { background: var(--paper-hover); }
+.figcard__group button[aria-pressed="true"] { background: var(--paper-sink); color: var(--minium); }
+.figcard__spacer { flex: 1; }
+.figcard__link { border: 0; background: transparent; color: var(--ink-2); font: 500 .78rem/1 var(--ff-ui);
+  padding: .38rem .45rem; border-radius: var(--radius); cursor: pointer; }
+.figcard__link:hover { background: var(--paper-hover); color: var(--ink); }
+.figcard__link--danger:hover { color: var(--minium); }
+.figcard__fields { display: grid; grid-template-columns: 1fr 1fr 6.5rem; gap: .5rem; margin-top: .5rem; }
+.figcard__fields label { display: grid; gap: .2rem; font: 600 .68rem/1 var(--ff-ui); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--steel); }
+.figcard__fields input, .figcard__fields select { font: .85rem/1.3 var(--ff-ui); color: var(--ink); background: var(--paper-raise);
+  border: 1px solid var(--rule); border-radius: var(--radius); padding: .38rem .5rem; min-width: 0; }
+.figcard__fields input:focus, .figcard__fields select:focus { outline: 2px solid var(--minium-wash); border-color: var(--minium); }
+.figcard__error { margin: .35rem 0 0; font-size: .78rem; color: var(--minium); }
+/* Gallery */
+.figcard__grid { display: grid; gap: .5rem; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); }
+.figcard__cell { position: relative; display: grid; gap: .3rem; align-content: start; }
+.figcard__tile { display: grid; gap: .3rem; }
+.figcard__cell img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); background: var(--paper-sink); }
+.figcard__cell .figcard__caption { margin: 0; font-size: .82rem; }
+.figcard__cell-tools { position: absolute; top: .3rem; right: .3rem; display: flex; gap: .2rem; opacity: 0; transition: opacity .12s; }
+.figcard__cell:hover .figcard__cell-tools, .figcard__cell:focus-within .figcard__cell-tools { opacity: 1; }
+.figcard__cell-tools button { width: 1.6rem; height: 1.6rem; border: 0; border-radius: var(--radius); cursor: pointer;
+  background: rgba(23,25,28,.72); color: #fff; font: 600 .8rem/1 var(--ff-ui); }
+.figcard__cell-tools button:hover { background: var(--minium); }
+.figcard__cell-tools button:disabled { opacity: .35; cursor: default; background: rgba(23,25,28,.72); }
+.figcard__add { display: grid; place-items: center; aspect-ratio: 4 / 3; border: 1.5px dashed var(--rule-strong);
+  border-radius: var(--radius); background: transparent; color: var(--steel); font: 500 .8rem var(--ff-ui); cursor: pointer; }
+.figcard__add:hover { border-color: var(--minium); color: var(--minium); }
+.figcard__missing { display: grid; place-items: center; min-height: 6rem; border-radius: var(--radius);
+  background: var(--paper-sink); color: var(--steel); font-size: .85rem; }

@@ -18,6 +18,18 @@
 //! serde is rinch issue #50, in-flight upstream — but core does not wait on it.)
 
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
+
+mod validate;
+
+/// The values [`BlockKind::Image`]'s `align` may take.
+pub const IMAGE_ALIGNMENTS: [&str; 5] = ["left", "right", "center", "wide", "full"];
+
+/// The widths, in CSS pixels, [`BlockKind::Image`]'s `width` may take.
+pub const IMAGE_WIDTH_RANGE: RangeInclusive<u32> = 1..=10_000;
+
+/// The column counts [`BlockKind::Gallery`]'s `columns` may take.
+pub const GALLERY_COLUMNS_RANGE: RangeInclusive<u8> = 1..=8;
 
 /// Bumped whenever the on-the-wire block JSON shape changes incompatibly. Stored
 /// in every `BlockTree` so a reader can refuse / migrate older trees explicitly.
@@ -58,9 +70,12 @@ impl BlockTree {
     /// Flatten the tree to its plain reading text — the projection the persisted
     /// `plaintext` field carries for `@vectorize` semantic search. Every editor
     /// save re-derives this so the search index tracks the edited body. Prose runs
-    /// (paragraph / heading / quote / list items) and code/image-alt contribute;
-    /// structural-only kinds (`List` wrapper, `Embed`, `Custom`) do not (their
-    /// prose, if any, rides on child blocks). Blocks are separated by newlines.
+    /// (paragraph / heading / quote / list items), code, and an image's alt text and
+    /// caption contribute; structural-only kinds (`List` and `Gallery` wrappers,
+    /// `Separator`, `Embed`, `Custom`) do not (their prose, if any, rides on child
+    /// blocks). Blocks are separated by newlines; a line break inside a block (a
+    /// `\n` in a run, see [`InlineRun`]) stays a newline, which reads as the same
+    /// whitespace.
     pub fn plaintext(&self) -> String {
         let mut out = String::new();
         for block in &self.blocks {
@@ -108,14 +123,23 @@ impl Block {
                 out.push_str(source);
                 out.push('\n');
             }
-            BlockKind::Image { alt, .. } if !alt.is_empty() => {
-                out.push_str(alt);
-                out.push('\n');
+            BlockKind::Image { alt, caption, .. } => {
+                if !alt.is_empty() {
+                    out.push_str(alt);
+                    out.push('\n');
+                }
+                if !caption.is_empty() {
+                    for run in caption {
+                        out.push_str(&run.text);
+                    }
+                    out.push('\n');
+                }
             }
-            // `List` holds its items as children; `Embed`/`Custom` carry no prose
-            // to index (a URL / opaque plugin payload). `Image` with empty alt: nil.
-            BlockKind::Image { .. }
-            | BlockKind::List { .. }
+            // `List` / `Gallery` hold their items as children; `Separator` is a rule;
+            // `Embed`/`Custom` carry no prose to index (a URL / opaque plugin payload).
+            BlockKind::List { .. }
+            | BlockKind::Gallery { .. }
+            | BlockKind::Separator {}
             | BlockKind::Embed { .. }
             | BlockKind::Custom { .. } => {}
         }
@@ -167,13 +191,45 @@ pub enum BlockKind {
         level: u8,
         runs: Vec<InlineRun>,
     },
+    /// A picture from the media library, shown as a `<figure>`. Everything past
+    /// `media` / `alt` is optional and serde-defaulted, so a tree written before
+    /// those fields existed reads unchanged, and one that leaves them out writes
+    /// back without them.
     Image {
         /// The referenced `Media`'s `uuid` (its unguessable, stable public handle) —
         /// NOT the sequential object id, so `/media/{media}` URLs aren't enumerable.
         /// A single URL-safe path segment; see [`crate::is_media_token`].
         media: String,
         alt: String,
+        /// The figure's caption, as inline runs (marks, links and line breaks, like
+        /// a paragraph). Empty: no caption.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        caption: Vec<InlineRun>,
+        /// How the figure sits in the text column: one of [`IMAGE_ALIGNMENTS`]
+        /// (`left` / `right` float beside the text, `center` centres it, `wide` /
+        /// `full` break out of the column as far as the theme allows). `None`: the
+        /// theme's default placement.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
+        /// The link the picture opens (wraps the `<img>` in an `<a>`). Must pass
+        /// [`crate::is_safe_href`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        href: Option<String>,
+        /// The width the picture is shown at, in CSS pixels, within
+        /// [`IMAGE_WIDTH_RANGE`]. `None`: its natural width, capped by the column.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u32>,
     },
+    /// A grid of pictures: its children are [`Image`](BlockKind::Image) blocks
+    /// (each with its own alt, caption and link), and nothing else.
+    Gallery {
+        /// How many columns the grid has, within [`GALLERY_COLUMNS_RANGE`]. `None`:
+        /// the theme's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u8>,
+    },
+    /// A thematic break between sections (`<hr>`). Holds nothing.
+    Separator {},
     Quote {
         runs: Vec<InlineRun>,
     },
@@ -210,159 +266,4 @@ pub struct InlineRun {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run(text: &str) -> InlineRun {
-        InlineRun {
-            text: text.to_owned(),
-            marks: Vec::new(),
-            href: None,
-        }
-    }
-    fn block(kind: BlockKind, children: Vec<Block>) -> Block {
-        Block {
-            uid: "u".to_owned(),
-            kind,
-            children,
-        }
-    }
-
-    #[test]
-    fn plaintext_flattens_prose_and_recurses_children() {
-        let tree = BlockTree::from_blocks(vec![
-            block(
-                BlockKind::Heading {
-                    level: 1,
-                    runs: vec![run("Title")],
-                },
-                vec![],
-            ),
-            block(
-                BlockKind::Paragraph {
-                    runs: vec![run("Hello "), run("world")],
-                },
-                vec![],
-            ),
-            block(
-                BlockKind::Quote {
-                    runs: vec![run("A quote")],
-                },
-                vec![],
-            ),
-            // A list's items ride on children; the wrapper itself has no prose.
-            block(
-                BlockKind::List { ordered: false },
-                vec![
-                    block(
-                        BlockKind::Paragraph {
-                            runs: vec![run("first")],
-                        },
-                        vec![],
-                    ),
-                    block(
-                        BlockKind::Paragraph {
-                            runs: vec![run("second")],
-                        },
-                        vec![],
-                    ),
-                ],
-            ),
-            block(
-                BlockKind::Code {
-                    language: None,
-                    source: "let x = 1;".to_owned(),
-                },
-                vec![],
-            ),
-            block(
-                BlockKind::Image {
-                    media: "a-cat-uuid".to_owned(),
-                    alt: "a cat".to_owned(),
-                },
-                vec![],
-            ),
-            // No prose to index.
-            block(
-                BlockKind::Embed {
-                    provider: "y".to_owned(),
-                    url: "http://x".to_owned(),
-                },
-                vec![],
-            ),
-            block(
-                BlockKind::Custom {
-                    plugin: "p".to_owned(),
-                    name: "n".to_owned(),
-                    data: serde_json::json!({}),
-                },
-                vec![],
-            ),
-        ]);
-
-        let text = tree.plaintext();
-        assert_eq!(
-            text,
-            "Title\nHello world\nA quote\nfirst\nsecond\nlet x = 1;\na cat"
-        );
-    }
-
-    #[test]
-    fn plaintext_of_empty_tree_is_empty() {
-        assert_eq!(BlockTree::from_blocks(vec![]).plaintext(), "");
-    }
-
-    fn custom(plugin: &str, name: &str, children: Vec<Block>) -> Block {
-        block(
-            BlockKind::Custom {
-                plugin: plugin.to_owned(),
-                name: name.to_owned(),
-                data: serde_json::json!({}),
-            },
-            children,
-        )
-    }
-
-    #[test]
-    fn referenced_plugin_ids_recurses_children_including_nested_custom() {
-        // The load-bearing case: a plugin-B `Custom` block nested inside a plugin-A
-        // `Custom` block's OWN children, plus a plugin-C `Custom` buried under a
-        // List -> Quote child chain, plus a duplicate plugin-A to prove dedup. A
-        // walk that stopped recursing at a `Custom` block would miss `beta`.
-        let tree = BlockTree::from_blocks(vec![
-            custom("alpha", "a", vec![custom("beta", "b", vec![])]),
-            block(
-                BlockKind::List { ordered: false },
-                vec![block(
-                    BlockKind::Quote {
-                        runs: vec![run("q")],
-                    },
-                    vec![custom("gamma", "c", vec![])],
-                )],
-            ),
-            custom("alpha", "a-again", vec![]),
-        ]);
-
-        // BTreeSet -> sorted + deduped.
-        assert_eq!(
-            tree.referenced_plugin_ids().into_iter().collect::<Vec<_>>(),
-            vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()],
-        );
-    }
-
-    #[test]
-    fn referenced_plugin_ids_empty_without_custom_blocks() {
-        let tree = BlockTree::from_blocks(vec![block(
-            BlockKind::Paragraph {
-                runs: vec![run("no plugins here")],
-            },
-            vec![],
-        )]);
-        assert!(tree.referenced_plugin_ids().is_empty());
-        assert!(
-            BlockTree::from_blocks(vec![])
-                .referenced_plugin_ids()
-                .is_empty()
-        );
-    }
-}
+mod tests;

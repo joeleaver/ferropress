@@ -102,10 +102,7 @@ fn prose_round_trips() {
             Vec::new(),
         ),
         block(
-            BlockKind::Image {
-                media: MEDIA.to_owned(),
-                alt: "a photo".to_owned(),
-            },
+            BlockKind::image(MEDIA.to_owned(), "a photo".to_owned()),
             Vec::new(),
         ),
     ]);
@@ -196,7 +193,6 @@ fn what_rinch_refuses_names_its_line() {
 fn what_a_block_tree_cant_hold_is_refused_not_dropped() {
     for (md, at, what) in [
         ("| a | b |\n|---|---|\n| 1 | 2 |\n", "block 1", "a table"),
-        ("a\n\n---\n\nb\n", "block 2", "a horizontal rule"),
         ("- [ ] todo\n", "block 1", "a task list"),
         ("x <mark>hi</mark>\n", "block 1", "`highlight` formatting"),
         (
@@ -277,10 +273,7 @@ fn what_markdown_leaves_out_is_named_by_block() {
         list(false, vec![p("fine"), p(" spaced"), p("after")]),
         list(true, Vec::new()),
         block(
-            BlockKind::Image {
-                media: "not-a-token".to_owned(),
-                alt: String::new(),
-            },
+            BlockKind::image("not-a-token".to_owned(), String::new()),
             Vec::new(),
         ),
         block(
@@ -457,4 +450,71 @@ fn plugin_data_floats_round_trip_exactly() {
         },
         Vec::new(),
     )]);
+}
+
+#[test]
+fn a_separator_is_a_markdown_rule() {
+    let md = round_trip(vec![
+        p("a"),
+        block(BlockKind::Separator {}, Vec::new()),
+        p("b"),
+    ]);
+    assert_eq!(md, "a\n\n---\n\nb");
+    let read = markdown_to_block_tree("a\n\n***\n\nb\n").unwrap();
+    assert_eq!(read.blocks[1].kind, BlockKind::Separator {});
+}
+
+#[test]
+fn a_plain_image_with_a_width_and_a_figure_and_gallery_are_named_as_omitted() {
+    let mut figure = BlockKind::image(MEDIA, "alt");
+    if let BlockKind::Image {
+        caption,
+        align,
+        href,
+        ..
+    } = &mut figure
+    {
+        *caption = vec![t("A caption")];
+        *align = Some("right".to_owned());
+        *href = Some("https://example.com/".to_owned());
+    }
+    let mut sized = BlockKind::image(MEDIA, "sized");
+    if let BlockKind::Image { width, .. } = &mut sized {
+        *width = Some(320);
+    }
+    let out = block_tree_to_markdown(&tree(vec![
+        block(figure, Vec::new()),
+        block(sized, Vec::new()),
+        block(
+            BlockKind::Gallery { columns: Some(2) },
+            vec![
+                block(BlockKind::image(MEDIA, "one"), Vec::new()),
+                block(BlockKind::image(MEDIA, "two"), Vec::new()),
+            ],
+        ),
+        p("after"),
+    ]));
+    // The pictures themselves are still written, one by one.
+    assert_eq!(
+        out.markdown.matches(&format!("](/media/{MEDIA})")).count(),
+        4,
+        "{}",
+        out.markdown
+    );
+    let starts: Vec<&str> = out
+        .omits
+        .iter()
+        .map(|o| o.split(';').next().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            "block 1: the image's caption, alignment, link (Markdown has a plain image only)",
+            "block 2: the image's width (Markdown has a plain image only)",
+            "block 3: a gallery (Markdown has plain images only: its images are written one \
+             by one, without their captions, alignments and links)",
+        ],
+        "{:?}",
+        out.omits
+    );
 }

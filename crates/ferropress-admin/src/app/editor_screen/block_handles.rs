@@ -18,8 +18,11 @@ use rinch_editor_core::{EditorState, Pos, Transaction};
 use rinch_web::{EditorHandle, EditorKey, MarginAnchor, MarginLine, OVERLAY_SLOT_ATTR};
 use web_sys::Element;
 
-use super::block_moves::{block_at, delete_block, first_line, move_block, nudge, open_below};
-use crate::app::image_insert::pick_image;
+use super::block_moves::{
+    block_at, delete_block, first_line, move_block, nudge, open_below,
+    paragraph_after_selected_block,
+};
+use crate::app::image_insert::{pick_gallery, pick_image};
 use crate::app::media_picker::Picker;
 use crate::app::{Icon, icon};
 
@@ -79,6 +82,11 @@ pub(super) fn nudge_key(key: &EditorKey<'_>) -> Option<bool> {
     }
 }
 
+/// Enter with no modifier held.
+pub(super) fn is_plain_enter(key: &EditorKey<'_>) -> bool {
+    key.key == "Enter" && !(key.shift || key.alt || key.primary || key.ctrl || key.meta)
+}
+
 /// A kind of block the "+" menu adds below a block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum AddChoice {
@@ -90,10 +98,12 @@ pub(super) enum AddChoice {
     Quote,
     CodeBlock,
     Image,
+    Gallery,
+    Separator,
 }
 
 impl AddChoice {
-    pub(super) const ALL: [AddChoice; 8] = [
+    pub(super) const ALL: [AddChoice; 10] = [
         AddChoice::Paragraph,
         AddChoice::Heading2,
         AddChoice::Heading3,
@@ -102,6 +112,8 @@ impl AddChoice {
         AddChoice::Quote,
         AddChoice::CodeBlock,
         AddChoice::Image,
+        AddChoice::Gallery,
+        AddChoice::Separator,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -114,15 +126,18 @@ impl AddChoice {
             AddChoice::Quote => "Quote",
             AddChoice::CodeBlock => "Code block",
             AddChoice::Image => "Image",
+            AddChoice::Gallery => "Gallery",
+            AddChoice::Separator => "Separator",
         }
     }
 
     /// The editor command that turns the empty paragraph opened below into this
-    /// kind of block; `None` for a paragraph (it already is one) and an image
-    /// (the picker fills the paragraph with it).
+    /// kind of block; `None` for a paragraph (it already is one), and an image and
+    /// a gallery (the picker puts the figure there).
     pub(super) fn command(self) -> Option<&'static str> {
         match self {
-            AddChoice::Paragraph | AddChoice::Image => None,
+            AddChoice::Paragraph | AddChoice::Image | AddChoice::Gallery => None,
+            AddChoice::Separator => Some("insertHorizontalRule"),
             AddChoice::Heading2 => Some("setHeading2"),
             AddChoice::Heading3 => Some("setHeading3"),
             AddChoice::BulletList => Some("toggleBulletList"),
@@ -266,6 +281,10 @@ pub(super) fn block_handles(
             lines.set(next);
         });
     editor.get().on_key(move |key: &EditorKey<'_>| {
+        if is_plain_enter(key) {
+            // Keep a selected figure or separator: Enter opens a paragraph after it.
+            return editor.get().update(paragraph_after_selected_block);
+        }
         let Some(up) = nudge_key(key) else {
             return false;
         };
@@ -319,8 +338,10 @@ pub(super) fn block_handles(
             if let Some(command) = choice.command() {
                 editor.get().command(command);
             }
-            if choice == AddChoice::Image {
-                pick_image(editor, editor_session, notice, picker);
+            match choice {
+                AddChoice::Image => pick_image(editor, editor_session, notice, picker),
+                AddChoice::Gallery => pick_gallery(editor, editor_session, notice, picker),
+                _ => {}
             }
         });
     };
@@ -562,6 +583,8 @@ mod tests {
                 Some("wrapInBlockquote"),
                 Some("setCodeBlock"),
                 None,
+                None,
+                Some("insertHorizontalRule"),
             ]
         );
         // Each names a command the editor really has.

@@ -24,7 +24,8 @@
 //! | `Quote { runs }`       | `blockquote > paragraph > (text …)` (blockquote holds *block* content) |
 //! | `List { ordered }` + children | `bullet_list`/`ordered_list` > `list_item` > ‹child block›; a nested `List` goes into the item before it (after its one block), else an item of its own |
 //! | `Code { language, source }` | `code_block{language} > text` (no `language` attribute when there is none) |
-//! | `Image { media_id, alt }` | `paragraph > image{src,alt}` (image is an *inline* atom) |
+//! | `Image { media, alt, … }` / `Gallery` + image children | in the admin editor, an `embed` atom the admin draws as a figure card, its block held in a [`Figures`] store (see [`figures`]); on the Markdown path, `paragraph > image{src,alt,width}` per image (image is an *inline* atom) |
+//! | `Separator`            | `horizontal_rule` |
 //! | `Embed` / `Custom`     | a `code_block` with a reserved `language` sentinel (see below) |
 //!
 //! Marks are limited to the set BOTH the editor AND the public renderer
@@ -52,12 +53,12 @@
 //!   Whitespace-only prose around the image is discarded (it was just spacing). The split
 //!   is stable across edits: `block_to_doc` re-wraps each `Image` in its own paragraph,
 //!   so a re-load converges rather than churning.
-//! - **Editor-only constructs** (horizontal rule, tables, task-list checkbox state,
+//! - **Editor-only constructs** (tables, task-list checkbox state,
 //!   multi-block list items, an ordered list's `start`) and **attributes** (a
-//!   paragraph's or heading's `text_align`/`indent`, an image's `title`/`width`, a
+//!   paragraph's or heading's `text_align`/`indent`, an inline image's `title`, a
 //!   link's `title`/`target`) have no Ferropress representation. Neither the toolbar
 //!   nor the editor's markdown shortcuts ([`MarkdownShortcuts`], which leaves out
-//!   rinch's `---`, `[ ] `, `==…==` and numbered-list `start`) create them; one that
+//!   rinch's `[ ] `, `==…==` and numbered-list `start`) create them; one that
 //!   arrives by pasting HTML degrades (dropped / flattened) rather than corrupting
 //!   surrounding prose. A `hard_break` (Shift+Enter) is a `\n` in a run, both ways.
 //!
@@ -74,6 +75,10 @@ use ferropress_core::block::BlockTree;
 use rinch_editor_core::serialize::DocNode;
 use rinch_editor_core::{Node, Schema};
 
+pub mod figure_edit;
+pub mod figures;
+#[cfg(test)]
+mod figures_tests;
 mod from_doc;
 mod input_rules;
 #[cfg(feature = "markdown")]
@@ -83,6 +88,7 @@ mod plain_text;
 mod tests;
 mod to_doc;
 
+pub use figures::Figures;
 use from_doc::blocks_from_node;
 pub use input_rules::{MarkdownShortcuts, markdown_shortcuts};
 pub use plain_text::plain_text_to_block_tree;
@@ -130,44 +136,83 @@ impl std::error::Error for BridgeError {}
 
 /// Convert a persisted `BlockTree` (its `serde_json::Value` form, as the admin API
 /// serves it) into a validated editor [`Node`] ready for `EditorHandle::load_doc`.
+/// Its figures (images, galleries) go into `figures`, which the admin keeps for
+/// [`node_to_block_tree_json`] (see [`figures`]).
 pub fn block_tree_json_to_node(
     schema: &Schema,
     value: &serde_json::Value,
+    figures: &mut Figures,
 ) -> Result<Node, BridgeError> {
     let tree = BlockTree::from_json_value(value.clone())
         .map_err(|e| BridgeError::BlockTree(e.to_string()))?;
-    let doc = block_tree_to_doc(&tree);
+    let doc = block_tree_to_editor_doc(&tree, figures);
     schema
         .node_from_doc(&doc)
         .map_err(|e| BridgeError::Editor(e.to_string()))
 }
 
 /// Convert an editor [`Node`] (from `EditorHandle::doc()`) into a persisted
-/// `BlockTree` (its `serde_json::Value` form, to `PUT` back to the admin API).
-pub fn node_to_block_tree_json(node: &Node) -> Result<serde_json::Value, BridgeError> {
+/// `BlockTree` (its `serde_json::Value` form, to `PUT` back to the admin API),
+/// reading its figures from `figures`.
+pub fn node_to_block_tree_json(
+    node: &Node,
+    figures: &Figures,
+) -> Result<serde_json::Value, BridgeError> {
     let doc = node
         .to_doc()
         .map_err(|e| BridgeError::Editor(e.to_string()))?;
-    let tree = doc_to_block_tree(&doc);
+    let tree = editor_doc_to_block_tree(&doc, figures);
     tree.to_json_value()
         .map_err(|e| BridgeError::BlockTree(e.to_string()))
 }
 
-/// Convert a [`BlockTree`] into a root `doc` [`DocNode`]. Total — always produces a
+/// Convert a [`BlockTree`] into a root `doc` [`DocNode`], images as inline atoms (the
+/// Markdown path: see [`to_doc::block_to_doc`]). Total — always produces a
 /// schema-valid document (an empty tree becomes a single empty paragraph, since the
 /// `doc` node's content is `block+`).
 pub fn block_tree_to_doc(tree: &BlockTree) -> DocNode {
-    let mut content: Vec<DocNode> = tree.blocks.iter().map(block_to_doc).collect();
+    doc_of(tree, None)
+}
+
+/// Convert a [`BlockTree`] into the admin editor's root `doc` [`DocNode`]: as
+/// [`block_tree_to_doc`], but each image and gallery is a figure `embed` whose block
+/// `figures` holds.
+pub fn block_tree_to_editor_doc(tree: &BlockTree, figures: &mut Figures) -> DocNode {
+    doc_of(tree, Some(figures))
+}
+
+fn doc_of(tree: &BlockTree, mut figures: Option<&mut Figures>) -> DocNode {
+    let mut content: Vec<DocNode> = tree
+        .blocks
+        .iter()
+        .flat_map(|b| block_to_doc(b, figures.as_deref_mut()))
+        .collect();
     if content.is_empty() {
         content.push(branch("paragraph", BTreeMap::new(), Vec::new()));
     }
     branch("doc", BTreeMap::new(), content)
 }
 
-/// Convert a root `doc` [`DocNode`] (from the editor) back into a [`BlockTree`].
+/// Convert a root `doc` [`DocNode`] back into a [`BlockTree`] (the Markdown path: a
+/// figure `embed` has no block here and is dropped).
 /// Total — unmappable nodes are dropped rather than corrupting their neighbours.
 /// Fresh v4 uids are minted for every block (the wire shape carries none).
 pub fn doc_to_block_tree(doc: &DocNode) -> BlockTree {
-    let blocks = doc.content.iter().flat_map(blocks_from_node).collect();
+    let blocks = doc
+        .content
+        .iter()
+        .flat_map(|n| blocks_from_node(n, None))
+        .collect();
+    BlockTree::from_blocks(blocks)
+}
+
+/// Convert the admin editor's root `doc` [`DocNode`] back into a [`BlockTree`],
+/// reading each figure `embed`'s block from `figures`.
+pub fn editor_doc_to_block_tree(doc: &DocNode, figures: &Figures) -> BlockTree {
+    let blocks = doc
+        .content
+        .iter()
+        .flat_map(|n| blocks_from_node(n, Some(figures)))
+        .collect();
     BlockTree::from_blocks(blocks)
 }

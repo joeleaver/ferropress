@@ -1,6 +1,7 @@
 //! What the block handle does to the document, as transactions on the editor's
 //! state: move a top-level block up, down or to another place, delete one, and
-//! open an empty paragraph below one for the "+" menu. Pure (no view), so it is
+//! open an empty paragraph below one for the "+" menu or after a selected figure
+//! or separator on Enter. Pure (no view), so it is
 //! unit tested here; `block_handles` draws the handle and runs these through
 //! `EditorHandle::update`, so each is one undoable step.
 
@@ -141,6 +142,33 @@ pub(super) fn open_below(state: &EditorState, index: usize) -> Option<Transactio
         return None;
     }
     let at = boundary(doc, index + 1);
+    let blank = empty_paragraph(state)?;
+    let mut tr = state.tr();
+    tr.replace_with(at, at, Fragment::from_node(blank)).ok()?;
+    tr.set_selection(Selection::cursor(Pos(at + 1)));
+    Some(tr)
+}
+
+/// Enter on a selected block atom (a figure or a separator): open an empty
+/// paragraph right after it, with the caret in it, and keep the node. The
+/// editor's own Enter replaces a selected node, which would throw a whole gallery
+/// away, and is the only way past one that ends the post. `None` for any other
+/// selection, and for an atom inside text (an inline image), which Enter replaces
+/// as usual.
+pub(super) fn paragraph_after_selected_block(state: &EditorState) -> Option<Transaction> {
+    let Selection::Node(selected) = &state.selection else {
+        return None;
+    };
+    if state
+        .doc
+        .resolve(selected.anchor)
+        .ok()?
+        .parent()
+        .is_textblock()
+    {
+        return None;
+    }
+    let at = selected.head.0;
     let blank = empty_paragraph(state)?;
     let mut tr = state.tr();
     tr.replace_with(at, at, Fragment::from_node(blank)).ok()?;
@@ -296,5 +324,61 @@ mod tests {
         let at_end = run(&st, open_below(&st, 1));
         assert_eq!(texts(&at_end.doc), ["one", "two", ""]);
         assert!(open_below(&st, 2).is_none());
+    }
+
+    fn with_rule(st: &EditorState) -> EditorState {
+        let rule = st
+            .schema()
+            .create_node("horizontal_rule", Default::default(), Fragment::empty())
+            .expect("rule");
+        let mut tr = st.tr();
+        tr.replace_with(4, 4, Fragment::from_node(rule))
+            .expect("insert");
+        st.apply(tr)
+    }
+
+    #[test]
+    fn enter_on_a_selected_block_atom_opens_a_paragraph_after_it() {
+        // [p "ab"][hr][p "cd"], the rule selected.
+        let mut st = with_rule(&state(&["ab", "cd"]));
+        st.selection = Selection::node_at(&st.doc, Pos(4)).expect("rule is selectable");
+        let after = run(&st, paragraph_after_selected_block(&st));
+        assert_eq!(after.doc.child_count(), 4);
+        assert_eq!(after.doc.child(1).type_name(), "horizontal_rule");
+        assert_eq!(texts(&after.doc), ["ab", "", "", "cd"]);
+        assert_eq!(after.selection, Selection::cursor(Pos(6)));
+    }
+
+    #[test]
+    fn enter_after_a_block_atom_that_ends_the_document() {
+        let mut st = with_rule(&state(&["ab"]));
+        assert_eq!(st.doc.child_count(), 2);
+        st.selection = Selection::node_at(&st.doc, Pos(4)).expect("rule is selectable");
+        let after = run(&st, paragraph_after_selected_block(&st));
+        assert_eq!(after.doc.child_count(), 3);
+        assert_eq!(after.doc.child(2).type_name(), "paragraph");
+        assert_eq!(after.selection, Selection::cursor(Pos(6)));
+    }
+
+    #[test]
+    fn enter_elsewhere_is_left_to_the_editor() {
+        // A caret in text.
+        let st = state(&["ab"]);
+        assert!(paragraph_after_selected_block(&st).is_none());
+        // A selected atom inside text (an inline image).
+        let image = st
+            .schema()
+            .create_node(
+                "image",
+                rinch_editor_core::Attrs::default().with("src", "/media/0a1b"),
+                Fragment::empty(),
+            )
+            .expect("image");
+        let mut tr = st.tr();
+        tr.replace_with(2, 2, Fragment::from_node(image))
+            .expect("insert");
+        let mut st = st.apply(tr);
+        st.selection = Selection::node_at(&st.doc, Pos(2)).expect("image is selectable");
+        assert!(paragraph_after_selected_block(&st).is_none());
     }
 }

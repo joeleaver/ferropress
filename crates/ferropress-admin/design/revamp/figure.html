@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ferropress admin · figure and gallery cards</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="figure.css">
+<style>body{background:var(--paper)} .sheet__col{max-width:42rem;margin:0 auto} p.doc{font:1.1rem/1.65 var(--ff-display);color:var(--ink-2)}</style>
+</head>
+<body>
+<main class="sheet"><div class="sheet__col">
+<p class="doc">A paragraph before the figure.</p>
+
+<figure class="figcard figcard--center" data-selected="true">
+  <div class="figcard__frame"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 260%22%3E%3Crect width=%22400%22 height=%22260%22 fill=%22%23b9c4c0%22/%3E%3Ccircle cx=%22300%22 cy=%2270%22 r=%2232%22 fill=%22%23e9d9a6%22/%3E%3Cpath d=%22M0 260 140 110 250 220 310 160 400 250V260Z%22 fill=%22%235f7a72%22/%3E%3C/svg%3E" width="420" alt=""></div>
+  <textarea class="figcard__caption" rows="1" placeholder="Write a caption">The harbour at dawn,
+photographed from the east pier</textarea>
+  <div class="figcard__bar">
+    <span>Align</span>
+    <div class="figcard__group" role="group" aria-label="Alignment">
+      <button aria-pressed="false">None</button><button aria-pressed="false">Left</button><button aria-pressed="true">Center</button><button aria-pressed="false">Right</button><button aria-pressed="false">Wide</button><button aria-pressed="false">Full</button>
+    </div>
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link">Replace</button>
+    <button class="figcard__link figcard__link--danger">Remove</button>
+  </div>
+  <div class="figcard__fields">
+    <label>Alt text <input value="Fishing boats moored in a calm harbour"></label>
+    <label>Link <input placeholder="https://…" value="https://example.com/harbour"></label>
+    <label>Width (px) <input inputmode="numeric" placeholder="Natural" value="420"></label>
+  </div>
+</figure>
+
+<p class="doc">A paragraph between.</p>
+
+<figure class="figcard">
+  <div class="figcard__grid" style="--cols:3">
+    <div class="figcard__cell"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 260%22%3E%3Crect width=%22400%22 height=%22260%22 fill=%22%23b9c4c0%22/%3E%3Ccircle cx=%22300%22 cy=%2270%22 r=%2232%22 fill=%22%23e9d9a6%22/%3E%3Cpath d=%22M0 260 140 110 250 220 310 160 400 250V260Z%22 fill=%22%235f7a72%22/%3E%3C/svg%3E" alt=""><div class="figcard__cell-tools"><button disabled>‹</button><button>›</button><button>✕</button></div><textarea class="figcard__caption" rows="1" placeholder="Caption">First</textarea></div>
+    <div class="figcard__cell"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 260%22%3E%3Crect width=%22400%22 height=%22260%22 fill=%22%23b9c4c0%22/%3E%3Ccircle cx=%22300%22 cy=%2270%22 r=%2232%22 fill=%22%23e9d9a6%22/%3E%3Cpath d=%22M0 260 140 110 250 220 310 160 400 250V260Z%22 fill=%22%235f7a72%22/%3E%3C/svg%3E" alt=""><div class="figcard__cell-tools"><button>‹</button><button>›</button><button>✕</button></div><textarea class="figcard__caption" rows="1" placeholder="Caption"></textarea></div>
+    <div class="figcard__cell"><img src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 260%22%3E%3Crect width=%22400%22 height=%22260%22 fill=%22%23b9c4c0%22/%3E%3Ccircle cx=%22300%22 cy=%2270%22 r=%2232%22 fill=%22%23e9d9a6%22/%3E%3Cpath d=%22M0 260 140 110 250 220 310 160 400 250V260Z%22 fill=%22%235f7a72%22/%3E%3C/svg%3E" alt=""><div class="figcard__cell-tools"><button>‹</button><button disabled>›</button><button>✕</button></div><textarea class="figcard__caption" rows="1" placeholder="Caption">Third</textarea></div>
+    <button class="figcard__add">+ Add image</button>
+  </div>
+  <div class="figcard__bar">
+    <span>Gallery · 3 images</span>
+    <span class="figcard__spacer"></span>
+    <div class="figcard__fields" style="margin:0;grid-template-columns:8rem"><label>Columns <select><option>Theme’s choice</option><option>1</option><option>2</option><option selected>3</option><option>4</option></select></label></div>
+    <button class="figcard__link figcard__link--danger">Remove gallery</button>
+  </div>
+</figure>
+<p class="doc">The end.</p>
+</div></main>
+</body>
+</html>

@@ -40,23 +40,45 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             format!("<{tag}>{items}</{tag}>")
         }
 
-        BlockKind::Image { media, alt } => {
-            // No DB access here (the renderer is pure): the image ships `src`-less,
-            // carrying only its media-reference token in `data-media-id`; the serve
-            // layer rewrites that into a real `src` (see `ferropress_core::MEDIA_ID_ATTR`
-            // + the `ferropress-serve` rewrite). Both `media` and `alt` come from
-            // author-controlled content → attribute-escaped so a hand-crafted token can
-            // never inject markup (the rewrite additionally ignores non-token values).
-            // `loading="lazy"` is emitted here (pure, no DB) and rides through the
-            // serve-layer `src` rewrite untouched — the rewrite only reconstructs the
-            // `<img … data-media-id="TOKEN"` opener and copies the rest of the tag
-            // (`alt`, `loading`, …) through verbatim. `data-media-id` MUST stay the
-            // first attribute so the rewrite needle still matches.
-            let attr = ferropress_core::MEDIA_ID_ATTR;
-            let media = html_escape::encode_double_quoted_attribute(media);
-            let alt = html_escape::encode_double_quoted_attribute(alt);
-            format!("<figure><img {attr}=\"{media}\" alt=\"{alt}\" loading=\"lazy\"></figure>")
+        BlockKind::Image {
+            media,
+            alt,
+            caption,
+            align,
+            href,
+            width,
+        } => render_image(
+            media,
+            alt,
+            caption,
+            align.as_deref(),
+            href.as_deref(),
+            *width,
+        ),
+
+        BlockKind::Gallery { columns } => {
+            // Only images belong in a gallery (`BlockTree::validate` refuses anything
+            // else on save); a stored tree that still holds something else renders
+            // without it rather than breaking the grid. An empty gallery renders
+            // nothing at all.
+            let mut items = String::new();
+            for child in &block.children {
+                if matches!(child.kind, BlockKind::Image { .. }) {
+                    items.push_str(render_block(child, mode, custom).as_str());
+                }
+            }
+            if items.is_empty() {
+                String::new()
+            } else {
+                let columns = columns
+                    .filter(|c| ferropress_core::GALLERY_COLUMNS_RANGE.contains(c))
+                    .map(|c| format!(" data-columns=\"{c}\""))
+                    .unwrap_or_default();
+                format!("<figure class=\"fp-gallery\"{columns}>{items}</figure>")
+            }
         }
+
+        BlockKind::Separator {} => "<hr>".to_owned(),
 
         BlockKind::Code { language, source } => {
             let class = match language {
@@ -126,6 +148,56 @@ fn is_renderable_href(href: &str) -> bool {
     !href.is_empty() && ferropress_core::is_safe_href(href)
 }
 
+/// An image block as a `<figure class="fp-image …">`: the `<img>` (wrapped in an
+/// `<a>` when it links somewhere), then its `<figcaption>`. Every optional part is
+/// left out when absent, and a value the renderer can't trust — an alignment it
+/// doesn't know, an unsafe link, a width out of range (all refused on save by
+/// `BlockTree::validate`, so only a hand-stored tree has one) — is left out too.
+fn render_image(
+    media: &str,
+    alt: &str,
+    caption: &[InlineRun],
+    align: Option<&str>,
+    href: Option<&str>,
+    width: Option<u32>,
+) -> String {
+    // No DB access here (the renderer is pure): the image ships `src`-less,
+    // carrying only its media-reference token in `data-media-id`; the serve
+    // layer rewrites that into a real `src` (see `ferropress_core::MEDIA_ID_ATTR`
+    // + the `ferropress-serve` rewrite). Both `media` and `alt` come from
+    // author-controlled content → attribute-escaped so a hand-crafted token can
+    // never inject markup (the rewrite additionally ignores non-token values).
+    // `loading="lazy"` (and `width`) are emitted here and ride through the
+    // serve-layer `src` rewrite untouched — the rewrite only reconstructs the
+    // `<img … data-media-id="TOKEN"` opener and copies the rest of the tag
+    // through verbatim. `data-media-id` MUST stay the first attribute so the
+    // rewrite needle still matches.
+    let attr = ferropress_core::MEDIA_ID_ATTR;
+    let media = html_escape::encode_double_quoted_attribute(media);
+    let alt = html_escape::encode_double_quoted_attribute(alt);
+    let width = width
+        .filter(|w| ferropress_core::IMAGE_WIDTH_RANGE.contains(w))
+        .map(|w| format!(" width=\"{w}\""))
+        .unwrap_or_default();
+    let mut img = format!("<img {attr}=\"{media}\" alt=\"{alt}\" loading=\"lazy\"{width}>");
+    if let Some(href) = href.filter(|h| is_renderable_href(h)) {
+        let href = html_escape::encode_double_quoted_attribute(href);
+        img = format!("<a href=\"{href}\">{img}</a>");
+    }
+    // The class names come from the fixed list, never the stored string.
+    let class =
+        match align.and_then(|a| ferropress_core::IMAGE_ALIGNMENTS.iter().find(|k| **k == a)) {
+            Some(a) => format!("fp-image fp-align-{a}"),
+            None => "fp-image".to_owned(),
+        };
+    let caption = if caption.is_empty() {
+        String::new()
+    } else {
+        format!("<figcaption>{}</figcaption>", render_runs(caption))
+    };
+    format!("<figure class=\"{class}\">{img}{caption}</figure>")
+}
+
 /// Render a sequence of inline runs (escaping text, applying marks and links).
 ///
 /// Unknown marks are dropped rather than emitted, so a hostile or unrecognized
@@ -133,7 +205,9 @@ fn is_renderable_href(href: &str) -> bool {
 fn render_runs(runs: &[InlineRun]) -> String {
     let mut out = String::new();
     for run in runs {
-        let mut piece = html_escape::encode_text(&run.text).into_owned();
+        // Escape first, THEN turn each line break (a `\n`, see `InlineRun`) into
+        // `<br>`: the `<br>` is ours, never the author's text.
+        let mut piece = html_escape::encode_text(&run.text).replace('\n', "<br>");
         for mark in &run.marks {
             piece = match mark.as_str() {
                 "bold" | "strong" => format!("<strong>{piece}</strong>"),
