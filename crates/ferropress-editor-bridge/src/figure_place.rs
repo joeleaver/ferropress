@@ -143,6 +143,36 @@ mod tests {
     }
 
     #[test]
+    fn replacing_empty_in_a_list_item_puts_the_figure_in_the_item() {
+        use crate::to_doc::branch;
+        let schema = Schema::starter_kit();
+        let item = branch(
+            "list_item",
+            BTreeMap::new(),
+            vec![branch("paragraph", BTreeMap::new(), Vec::new())],
+        );
+        let list = branch("bullet_list", BTreeMap::new(), vec![item]);
+        let doc = schema
+            .node_from_doc(&branch("doc", BTreeMap::new(), vec![list]))
+            .unwrap();
+        let s = EditorState::create(Rc::new(schema), doc, Vec::new());
+        let mut tr = s.tr();
+        // Inside doc > bullet_list > list_item > paragraph.
+        tr.set_selection(Selection::cursor(Pos(3)));
+        let s = s.apply(tr);
+        let s = placed(&s, Placement::ReplacingEmpty);
+        let list = &s.doc.content().children()[0];
+        let item = &list.content().children()[0];
+        let kinds: Vec<_> = item
+            .content()
+            .children()
+            .iter()
+            .map(|n| n.type_name().to_owned())
+            .collect();
+        assert_eq!(kinds, ["embed"]);
+    }
+
+    #[test]
     fn replacing_empty_leaves_a_paragraph_with_text_alone() {
         let s = state(&["before", "after"], 1);
         assert_eq!(
