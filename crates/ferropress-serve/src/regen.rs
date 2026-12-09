@@ -255,6 +255,17 @@ impl ServeEngine {
             return Ok(());
         }
 
+        // A `MediaAlias` change (or a `Media` delete) updates the live alias table in place:
+        // one row's worth of reads, never a full reload, since an import writes thousands
+        // (see `media_aliases`). It evicts nothing: an alias answers before any page is
+        // read. A `Media` change goes on to its other effects.
+        if let Some(aliases) = &self.media_aliases
+            && aliases.apply_change(&self.store, change).await?
+            && change.type_name.as_str() == MEDIA_ALIAS_TYPE
+        {
+            return Ok(());
+        }
+
         // A `Redirect` change reloads the live redirect table the HTTP read path 301s a moved
         // URL from — NOT a page-cache eviction. A rename records a `Redirect` row whose
         // create/delete rides the feed to EVERY instance, so each node honors (or retires) the

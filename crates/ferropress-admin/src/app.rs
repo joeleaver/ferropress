@@ -50,6 +50,7 @@ mod link_popover;
 mod login;
 mod media_browse;
 mod media_library;
+mod media_old_paths;
 mod media_picker;
 mod media_upload;
 mod menus;

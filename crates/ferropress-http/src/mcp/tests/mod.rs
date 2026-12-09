@@ -49,6 +49,14 @@ mod widgets;
 /// Seed a user with `role` and mint them a token; return the secret.
 pub(crate) async fn token_for(store: &Arc<dyn RhypeStore>, slug: &str, role: &str) -> String {
     let user = seed_user(store, slug, "hunter2hunter2", role).await;
+    token_of(store, user).await
+}
+
+/// Issue an API token for the existing user `user`; returns its secret.
+pub(crate) async fn token_of(
+    store: &Arc<dyn RhypeStore>,
+    user: ferropress_core::value::ObjectId,
+) -> String {
     let minted = api_token::mint();
     api_tokens::issue(
         store.as_ref(),

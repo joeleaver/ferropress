@@ -97,7 +97,7 @@ since you read it.
 | You | `whoami`, `update_profile` (your display name) |
 | Posts | `list_posts`, `get_post`, `create_post`, `update_post`, `publish_post`, `schedule_post`, `unpublish_post`, `delete_post` (to the trash), `list_trashed_posts`, `restore_post` (back as a draft), `delete_post_permanently` (only from the trash) |
 | Pages | `list_pages`, `get_page`, `create_page`, `update_page`, `publish_page`, `schedule_page`, `unpublish_page`, `delete_page` (to the trash), `list_trashed_pages`, `restore_page`, `delete_page_permanently` (only from the trash; refused while it has child pages), `list_page_templates` |
-| Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `delete_media` |
+| Media | `upload_media`, `list_media`, `get_media`, `set_media_alt`, `set_media_aliases`, `delete_media` |
 | Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |

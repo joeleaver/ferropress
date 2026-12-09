@@ -30,6 +30,7 @@ pub mod hook;
 pub mod id_fence;
 pub mod ids;
 pub mod input;
+pub mod media_aliases;
 pub mod plugin_caps;
 pub mod ports;
 pub mod publish;
