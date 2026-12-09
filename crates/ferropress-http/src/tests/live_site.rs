@@ -14,9 +14,9 @@ use ferropress_auth::SigningKey;
 use ferropress_core::value::now_millis;
 use ferropress_render::NoCustomBlocks;
 use ferropress_serve::{
-    ContentIndexHandle, MenuHandle, RedirectHandle, ServeEngine, SettingsHandle, TaxonomyHandle,
-    WidgetHandle, load_content_index, load_menus, load_redirects, load_site_settings,
-    load_taxonomies, load_widget_board,
+    ContentIndexHandle, MediaAliasHandle, MenuHandle, RedirectHandle, ServeEngine, SettingsHandle,
+    TaxonomyHandle, WidgetHandle, load_content_index, load_media_aliases, load_menus,
+    load_redirects, load_site_settings, load_taxonomies, load_widget_board,
 };
 
 use super::*;
@@ -57,6 +57,8 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
     let settings = SettingsHandle::new(load_site_settings(&store).await.expect("settings"));
     let authors = AuthorsHandle::new(load_author_directory(&store).await.expect("authors"));
     let redirects = RedirectHandle::new(load_redirects(&store).await.expect("redirects"));
+    let media_aliases =
+        MediaAliasHandle::new(load_media_aliases(&store).await.expect("media aliases"));
     let menus = MenuHandle::new(load_menus(&store).await.expect("menus"));
     let content_index =
         ContentIndexHandle::new(load_content_index(&store).await.expect("content index"));
@@ -71,6 +73,7 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
     .with_settings(settings.clone())
     .with_authors(authors.clone())
     .with_redirects(redirects.clone())
+    .with_media_aliases(media_aliases.clone())
     .with_theme(theme.clone())
     .with_menus(menus.clone())
     .with_content_index(content_index.clone())
@@ -82,6 +85,7 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
         .with_settings(settings)
         .with_authors(authors)
         .with_redirects(redirects)
+        .with_media_aliases(media_aliases)
         .with_menus(menus)
         .with_content_index(content_index)
         .with_taxonomies(taxonomies)

@@ -46,10 +46,11 @@ use ferropress_secrets_env::EnvSecretStore;
 use ferropress_serve::themes::live::LiveThemes;
 use ferropress_serve::themes::stored::StoredThemes;
 use ferropress_serve::{
-    AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MenuHandle, RedirectHandle,
-    ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle, ThemeRegistry,
-    WidgetHandle, backfill_page_paths, load_author_directory, load_content_index, load_menus,
-    load_redirects, load_site_settings, load_taxonomies, load_widget_board,
+    AuthorsHandle, Clock, ContentIndexHandle, HookBridge, MediaAliasHandle, MenuHandle,
+    RedirectHandle, ScheduledPublisher, ServeEngine, SettingsHandle, TaxonomyHandle, ThemeHandle,
+    ThemeRegistry, WidgetHandle, backfill_page_paths, load_author_directory, load_content_index,
+    load_media_aliases, load_menus, load_redirects, load_site_settings, load_taxonomies,
+    load_widget_board,
 };
 
 /// The `SecretStore` key holding the admin session signing secret. When unset, the
@@ -161,6 +162,13 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // which reloads it on a `Redirect` change) — so a page rename's 301 is honored on the public
     // site with NO page regeneration.
     let redirects = RedirectHandle::new(load_redirects(&store).await.context("loading redirects")?);
+    // The live media-alias table (a media item's old upload paths), shared the same way; the
+    // regen loop applies each `MediaAlias` change to it in place.
+    let media_aliases = MediaAliasHandle::new(
+        load_media_aliases(&store)
+            .await
+            .context("loading media aliases")?,
+    );
 
     // Seed the live nav-menu set + content index from the store ONCE at boot. Both handles are
     // shared with the HTTP read path (`AppState`) and the regen loop (`ServeEngine`): the loop
@@ -277,6 +285,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_settings(settings.clone())
         .with_authors(authors.clone())
         .with_redirects(redirects.clone())
+        .with_media_aliases(media_aliases.clone())
         .with_theme(theme.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
@@ -292,6 +301,7 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         .with_settings(settings.clone())
         .with_authors(authors.clone())
         .with_redirects(redirects.clone())
+        .with_media_aliases(media_aliases.clone())
         .with_menus(menus.clone())
         .with_content_index(content_index.clone())
         .with_taxonomies(taxonomies.clone())

@@ -23,7 +23,7 @@ async fn seed_media_row(store: &Arc<dyn RhypeStore>, uuid: &str, blob_key: &str,
 }
 
 /// GET `path` → (status, headers, body bytes).
-async fn fetch(state: &AppState, path: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
+pub(super) async fn fetch(state: &AppState, path: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
     let request = Request::builder()
         .uri(path)
         .body(Body::empty())

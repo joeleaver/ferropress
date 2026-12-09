@@ -31,6 +31,21 @@ pub(super) struct UploadMedia {
     /// Alt text describing the image for people who can't see it.
     #[serde(default)]
     pub alt: String,
+    /// Old URL paths this image used to be served at, e.g. after a migration
+    /// ("/wp-content/uploads/2016/06/photo.jpg" and each size variant). A request for one
+    /// redirects (301) to the image's url. Optional.
+    #[serde(default)]
+    pub aliases: Vec<String>,
+}
+
+/// `set_media_aliases` arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct SetAliases {
+    /// The media item's id.
+    pub id: u64,
+    /// Every old URL path the item should answer for (paths starting with /, no query);
+    /// replaces the ones it has. [] removes them all.
+    pub aliases: Vec<String>,
 }
 
 /// `list_media` arguments.
@@ -59,7 +74,7 @@ pub(super) struct SetAlt {
 #[tool_router(router = media_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "Upload an image to the media library. Answers its id and public url; put the url in a body as ![alt](url) to show it, or use the id as a featured image."
+        description = "Upload an image to the media library, optionally with the old URL paths it used to be served at. Answers its id and public url; put the url in a body as ![alt](url) to show it, or use the id as a featured image."
     )]
     async fn upload_media(
         &self,
@@ -75,6 +90,7 @@ impl FerropressMcp {
             bytes,
             filename: args.filename,
             alt: args.alt,
+            aliases: args.aliases,
         };
         reply(service::upload(&self.state, &who, input).await)
     }
@@ -98,7 +114,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Get one media item: its fields, who uploaded it, and where it is used.",
+        description = "Get one media item: its fields, who uploaded it, where it is used, and its old URL paths (aliases).",
         annotations(read_only_hint = true)
     )]
     async fn get_media(
@@ -118,6 +134,18 @@ impl FerropressMcp {
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
         reply(service::set_alt(&self.state, &who, id, &alt).await)
+    }
+
+    #[tool(
+        description = "Set a media item's old URL paths (aliases), replacing the ones it has: a request for any of them redirects (301) to the item's url. For keeping a migrated site's old upload links (and their size variants) working. Answers the item."
+    )]
+    async fn set_media_aliases(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(SetAliases { id, aliases }): Parameters<SetAliases>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        reply(service::set_aliases(&self.state, &who, id, &aliases).await)
     }
 
     #[tool(
