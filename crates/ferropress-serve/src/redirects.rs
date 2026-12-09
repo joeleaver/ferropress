@@ -21,10 +21,13 @@
 //! cache work. A `Redirect` create/update/delete rides the feed to EVERY instance, so
 //! the HTTP read path answers it on every node with no page regeneration — the
 //! multi-instance-correct property the per-instance alternatives (an in-memory old-path map,
-//! or an admin-only local eviction) could not offer. [`load_redirects`] seeds it at boot and
-//! fully reloads it on each `Redirect` change, folding every change already queued into one
-//! reload (a full rescan sidesteps any incremental-staleness worry — the same discipline the
-//! settings snapshot uses — and a burst of writes costs a few rescans, not one each).
+//! or an admin-only local eviction) could not offer.
+//! [`ServeEngine::start_regen`](crate::ServeEngine::start_regen) seeds it with
+//! [`load_redirects`] (after subscribing, before the server answers a request), and the
+//! follower fully reloads it on each `Redirect` change, folding every change already queued
+//! into one reload (a full rescan sidesteps any incremental-staleness worry — the same
+//! discipline the settings snapshot uses — and a burst of writes costs one rescan, not one
+//! each).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
