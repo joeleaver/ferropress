@@ -23,14 +23,14 @@ use crate::{RedirectHandle, RegenFeed, ResyncBackoff};
 
 /// A [`BlobStore`] whose versioned writes (every regen-loop cache write and eviction) park
 /// while it is wedged, as a cache disk that has fallen far behind would hold the loop.
-struct WedgedBlobs {
+pub(super) struct WedgedBlobs {
     inner: Arc<dyn BlobStore>,
-    wedged: watch::Sender<bool>,
-    parked: Notify,
+    pub(super) wedged: watch::Sender<bool>,
+    pub(super) parked: Notify,
 }
 
 impl WedgedBlobs {
-    fn new(inner: Arc<dyn BlobStore>) -> Arc<Self> {
+    pub(super) fn new(inner: Arc<dyn BlobStore>) -> Arc<Self> {
         Arc::new(Self {
             inner,
             wedged: watch::Sender::new(false),
@@ -218,6 +218,7 @@ async fn the_regen_loop_fails_when_the_redirect_feed_ends() {
         engine.run_regen(RegenFeed {
             stream: Box::pin(UnboundedReceiverStream::new(loop_rx)),
             redirects: Some(Box::pin(UnboundedReceiverStream::new(redirect_rx))),
+            media_aliases: None,
         }),
     )
     .await

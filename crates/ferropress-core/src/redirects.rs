@@ -368,7 +368,7 @@ pub fn check_no_loop(
 /// Validate a typed local path (`raw` starts with one `/`, has no query or fragment): no
 /// whitespace or control character, escapes that decode to UTF-8, no empty or `.`/`..`
 /// segment. Returns it decoded once and written in the escaped form ([`path_from_decoded`]).
-fn local_path(field: &'static str, raw: &str) -> Result<String, InvalidInput> {
+pub(crate) fn local_path(field: &'static str, raw: &str) -> Result<String, InvalidInput> {
     let err = |m: &str| InvalidInput::new(field, m);
     if !raw.starts_with('/') || raw.starts_with("//") {
         return Err(err("a path starts with a single /"));
@@ -404,7 +404,7 @@ fn split_suffix(s: &str) -> (&str, &str) {
 }
 
 /// Refuse an over-long value.
-fn check_length(field: &'static str, s: &str) -> Result<(), InvalidInput> {
+pub(crate) fn check_length(field: &'static str, s: &str) -> Result<(), InvalidInput> {
     if s.chars().count() > MAX_REDIRECT_CHARS {
         return Err(InvalidInput::new(
             field,
@@ -415,7 +415,7 @@ fn check_length(field: &'static str, s: &str) -> Result<(), InvalidInput> {
 }
 
 /// Whether `s` starts with `http://` or `https://`, case-insensitively.
-fn has_web_scheme(s: &str) -> bool {
+pub(crate) fn has_web_scheme(s: &str) -> bool {
     let lower = s.get(..8).unwrap_or(s).to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")
 }

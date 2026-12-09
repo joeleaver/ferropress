@@ -3,10 +3,11 @@
 //!
 //! | Route | Does |
 //! |---|---|
-//! | `POST /admin/api/media` (multipart) | upload an image (`file`, optional `alt`) |
+//! | `POST /admin/api/media` (multipart) | upload an image (`file`, optional `alt`, any number of `alias`) |
 //! | `GET /admin/api/media?page=&per_page=&q=` | one page of the library, newest first |
 //! | `GET /admin/api/media/{id}` | one item's details + where it is used |
 //! | `PUT /admin/api/media/{id}` | edit its alt text |
+//! | `PUT /admin/api/media/{id}/aliases` | set its old URL paths (`{"aliases": [...]}`) |
 //! | `DELETE /admin/api/media/{id}` | delete it — refused (409) while it is used |
 //!
 //! The handlers here only parse the request and shape the response; every rule, write
@@ -36,6 +37,16 @@
 //! `uploaded_by` (a CLI or legacy upload) belongs to no one, so only Editor+ reach it. An
 //! Author asking for someone else's item gets 403, the same answer the post routes give.
 //!
+//! ## Old URL paths (aliases)
+//!
+//! An item can answer for the paths it used to be served at before a migration
+//! (`/wp-content/uploads/2016/06/photo.jpg` and its size variants): a request for one is a
+//! `301` to the item's current URL. The detail lists them; `PUT …/aliases` replaces them as
+//! a set; an upload may carry them (`alias` parts), checked before anything is stored.
+//! Each is a public redirect, so setting them (or uploading with any) needs
+//! `ManageRedirects` (Administrator) as well. See [`aliases`] and
+//! [`ferropress_core::media_aliases`].
+//!
 //! ## Deleting media that is still used
 //!
 //! Refused with 409 naming each use ([`media_usage`](super::media_usage) explains
@@ -54,6 +65,7 @@ use super::media_usage::MediaUse;
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
+mod aliases;
 mod image;
 pub mod service;
 
@@ -89,6 +101,8 @@ pub struct UploadResponse {
     pub width: u32,
     pub height: u32,
     pub mime_type: String,
+    /// The item's old URL paths, in their stored form (empty when none were given).
+    pub aliases: Vec<String>,
 }
 
 /// One row in the media library: the object `id` (echoed back by a picker to set a
@@ -148,6 +162,14 @@ pub struct MediaDetail {
     /// The uploader's display name, or `None` for an unattributed upload.
     pub uploaded_by: Option<String>,
     pub usage: Vec<MediaUse>,
+    /// Old URL paths that `301` to this item (stored form, sorted).
+    pub aliases: Vec<String>,
+}
+
+/// `PUT /admin/api/media/{id}/aliases` body: every old path the item should have.
+#[derive(Deserialize)]
+pub struct SetAliasesRequest {
+    pub aliases: Vec<String>,
 }
 
 /// `PUT /admin/api/media/{id}` body. Only the alt text is editable for now.
@@ -182,6 +204,7 @@ pub async fn upload(
     let mut file_bytes: Option<Vec<u8>> = None;
     let mut filename = String::new();
     let mut alt = String::new();
+    let mut aliases = Vec::new();
 
     while let Some(field) = multipart
         .next_field()
@@ -213,6 +236,14 @@ pub async fn upload(
                     .await
                     .map_err(|e| multipart_error("reading alt text", e))?;
             }
+            Some("alias") => {
+                aliases.push(
+                    field
+                        .text()
+                        .await
+                        .map_err(|e| multipart_error("reading an alias", e))?,
+                );
+            }
             // Ignore any other fields rather than failing (forward-compatible).
             _ => {}
         }
@@ -224,6 +255,7 @@ pub async fn upload(
         bytes,
         filename,
         alt,
+        aliases,
     };
     service::upload(&state, &who, input).await.map(Json)
 }
@@ -254,6 +286,18 @@ pub async fn update(
     AdminJson(body): AdminJson<UpdateMediaRequest>,
 ) -> Result<Json<MediaDetail>, AdminError> {
     service::set_alt(&state, &who, id, &body.alt)
+        .await
+        .map(Json)
+}
+
+/// `PUT /admin/api/media/{id}/aliases` — see [`service::set_aliases`].
+pub async fn set_aliases(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<u64>,
+    AdminJson(body): AdminJson<SetAliasesRequest>,
+) -> Result<Json<MediaDetail>, AdminError> {
+    service::set_aliases(&state, &who, id, &body.aliases)
         .await
         .map(Json)
 }

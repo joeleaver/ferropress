@@ -7,8 +7,9 @@
 //! taxonomy set, the widget board) and the prerender cache. Both are maintained
 //! incrementally, one change at a time, so both are only correct if the loop saw
 //! every change since they were last built from the store. (The redirect table
-//! is kept beside the loop, on its own feed, see [`crate::redirect_feed`];
-//! startup opens that feed and loads the table in the same order.)
+//! and the media-alias table are kept beside the loop, each on its own feed, see
+//! [`crate::redirect_feed`] and [`crate::media_alias_feed`]; startup opens each
+//! feed and loads its table in the same order.)
 //!
 //!   * **Startup** ([`ServeEngine::start_regen`]): the feed is subscribed FIRST,
 //!     then the whole prerender cache is invalidated and every wired handle is
@@ -42,6 +43,8 @@ use futures_core::stream::BoxStream;
 use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::content_index::{ContentIndex, load_content_index};
+use crate::media_alias_feed;
+use crate::media_aliases::load_media_aliases;
 use crate::menus::{MenuSet, load_menus};
 use crate::redirect_feed;
 use crate::redirects::load_redirects;
@@ -78,6 +81,9 @@ pub struct RegenFeed {
     /// The redirect table's own feed, when a redirect handle is wired
     /// ([`crate::redirect_feed`]).
     pub(crate) redirects: Option<BoxStream<'static, FeedEvent>>,
+    /// The media-alias table's own feed, when a media-alias handle is wired
+    /// ([`crate::media_alias_feed`]).
+    pub(crate) media_aliases: Option<BoxStream<'static, FeedEvent>>,
 }
 
 /// Everything a rebuild reads, loaded before any of it is published so the
@@ -115,6 +121,15 @@ impl ServeEngine {
             }
             None => None,
         };
+        // The media-alias table's feed, then its load, in the same order.
+        let media_aliases = match &self.media_aliases {
+            Some(handle) => {
+                let feed = media_alias_feed::subscribe(&self.store).await?;
+                handle.set(load_media_aliases(&self.store).await?);
+                Some(feed)
+            }
+            None => None,
+        };
         let floor = self.cache.supersede_all().await?;
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
@@ -125,7 +140,11 @@ impl ServeEngine {
         }
         self.cache.advance_to(floor);
         tracing::info!("prerender cache invalidated and live state reloaded after subscribing");
-        Ok(RegenFeed { stream, redirects })
+        Ok(RegenFeed {
+            stream,
+            redirects,
+            media_aliases,
+        })
     }
 
     /// Rebuild every piece of feed-derived state from the store.
@@ -133,8 +152,8 @@ impl ServeEngine {
     /// Invalidates the whole prerender cache (every cached page may be stale: the
     /// gap could have hidden any write, and a cache miss just re-renders on demand
     /// from the store) and reloads each wired live handle. Only wired handles are
-    /// read. The redirect table is not among them: its own feed reports its own
-    /// gaps ([`crate::redirect_feed`]). Each step that fails is retried with capped
+    /// read. The redirect and media-alias tables are not among them: each one's own
+    /// feed reports its own gaps ([`crate::redirect_feed`], [`crate::media_alias_feed`]). Each step that fails is retried with capped
     /// exponential backoff until it succeeds: giving up would leave the site serving state from
     /// before the gap with nothing left to correct it, since no further event is
     /// owed for the changes that were missed. Changes that arrive meanwhile wait

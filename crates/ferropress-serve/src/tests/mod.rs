@@ -269,6 +269,7 @@ mod listing_bodies;
 mod live_regen;
 mod live_site;
 mod live_terms;
+mod media_alias_feed;
 mod pages;
 mod pagination;
 mod permalink_cache;

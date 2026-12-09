@@ -27,8 +27,8 @@ use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, TypeName, Value};
 use ferropress_core::{
-    BlockTree, COMMENT_TYPE, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE,
-    REDIRECT_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
+    BlockTree, COMMENT_TYPE, MEDIA_ALIAS_TYPE, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE,
+    PAGE_TYPE, POST_TYPE, REDIRECT_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
 };
 use ferropress_render::CustomBlockRenderer;
 
@@ -40,8 +40,11 @@ pub mod content_index;
 pub mod datefmt;
 mod evict;
 pub mod feed;
+mod feed_follower;
 pub mod hierarchy;
 pub mod hook_bridge;
+mod media_alias_feed;
+pub mod media_aliases;
 pub mod menus;
 mod recent_comments;
 mod redirect_feed;
@@ -75,6 +78,7 @@ pub use feed::{
 };
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
 pub use hook_bridge::{HookBridge, HookFeed};
+pub use media_aliases::{MediaAliasHandle, MediaAliasMap, load_media_aliases};
 pub use menus::{MAX_NAV_DEPTH, MenuHandle, MenuItemCtx, MenuNode, MenuSet, load_menus};
 pub use redirects::{RedirectHandle, RedirectMap, RedirectTarget, load_redirects};
 pub use resync::{RegenFeed, ResyncBackoff};
@@ -288,6 +292,13 @@ pub struct ServeEngine {
     /// (tests, a boot without redirects wired) skips the reload; the table stays empty. Same
     /// handle the HTTP read path holds.
     redirects: Option<RedirectHandle>,
+    /// The live media-alias table the HTTP read path 301s a media item's old upload paths
+    /// from. When present, [`start_regen`](Self::start_regen) opens a feed of `MediaAlias`
+    /// changes and `Media` deletes, and [`run_regen`](Self::run_regen) follows it beside the
+    /// loop, applying each change to the table in place ([`media_alias_feed`]) — so an alias
+    /// is answered without waiting for the loop's queued cache work. `None` (tests, a boot
+    /// without aliases wired) skips it. Same handle the HTTP read path holds.
+    media_aliases: Option<MediaAliasHandle>,
     /// The live public theme the read path frames pages with. When present, an
     /// `appearance.theme` change on the feed rebuilds + swaps it (see
     /// [`apply_change`](Self::apply_change)) — so switching theme takes effect with no
@@ -346,6 +357,7 @@ impl ServeEngine {
             settings: None,
             authors: None,
             redirects: None,
+            media_aliases: None,
             theme: None,
             menus: None,
             content_index: None,
@@ -387,6 +399,14 @@ impl ServeEngine {
     /// without any page regeneration.
     pub fn with_redirects(mut self, redirects: RedirectHandle) -> Self {
         self.redirects = Some(redirects);
+        self
+    }
+
+    /// Wire the live [`MediaAliasHandle`] so it is kept current off its own feed, followed
+    /// beside the regen loop (see [`run_regen`](Self::run_regen)). Pass the SAME handle the
+    /// HTTP read path holds, so an alias written on any instance is answered on every one.
+    pub fn with_media_aliases(mut self, aliases: MediaAliasHandle) -> Self {
+        self.media_aliases = Some(aliases);
         self
     }
 
