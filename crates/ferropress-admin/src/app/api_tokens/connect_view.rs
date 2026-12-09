@@ -244,8 +244,10 @@ fn code_steps(copy: NodeHandle, command: Memo<String>) -> NodeHandle {
                     pre { class: "cc__code", {move || command.get()} }
                     {copy}
                 }
-                p { class: "cc__note",
-                    "The command holds your token, so your terminal\u{2019}s history keeps it too. Clear that history if others use this computer."
+                if !command.get().is_empty() {
+                    p { class: "cc__note",
+                        "The command holds your token, so your terminal\u{2019}s history keeps it too. Clear that history if others use this computer."
+                    }
                 }
             }
             li { "Start " code { "claude" } " in any folder and ask away. Type " code { "/mcp" } " to check that your site is connected." }
