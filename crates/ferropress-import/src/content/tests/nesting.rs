@@ -171,9 +171,11 @@ fn shortcodes_around_code_are_linear_and_still_expand() {
         "<code>x ".repeat(20_000),
         "<PRE>x</PRE> ".repeat(20_000),
     ] {
+        // Seconds when linear, minutes when quadratic; the bound allows for the
+        // other timed tests running alongside, as the crate's other bounds do.
         let started = Instant::now();
         fx.convert_str(&body, 1);
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 
     // An unclosed `<code>` hides no later shortcode.
