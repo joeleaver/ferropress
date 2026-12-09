@@ -58,10 +58,7 @@
 //! which a theme's delete and a settings save that makes it the site's theme both bump, so
 //! the site never names a deleted theme; `ferropress_serve::themes::stored`'s `active`
 //! module) is new in 0.5.0 the same way: a remote server needs it added before this build
-//! connects. `MediaAlias` (a legacy URL path a media item used to be served at,
-//! `ferropress_core::media_aliases`) is new in 0.6.0 the same way, together with its
-//! `@inverse` on `Media` (`aliases: [MediaAlias] @inverse(MediaAlias.media)`): a remote
-//! server needs both added before this build connects. A `Comment` attaches to EITHER a
+//! connects. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -154,13 +151,6 @@ type Media {
         @index(hnsw, metric: cosine, quantization: turboquant_3bit)
 
     uploaded_by: User @on_delete(remove)
-    aliases: [MediaAlias] @inverse(MediaAlias.media)
-}
-
-type MediaAlias {
-    path: String @unique
-
-    media: Media @on_delete(cascade)
 }
 
 type Taxonomy {
@@ -468,10 +458,9 @@ mod tests {
         assert!(schema.get_type("ThemeBase").is_some());
         assert!(schema.get_type("ThemeActivation").is_some());
         assert!(schema.get_type("IdFence").is_some());
-        assert!(schema.get_type("MediaAlias").is_some());
-        // 14 content types, media aliases, the API tokens, the theme audit trail, the six stored-theme
+        // 14 content types, the API tokens, the theme audit trail, the six stored-theme
         // records, the id fence and the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 25);
+        assert_eq!(schema.types.len(), 24);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

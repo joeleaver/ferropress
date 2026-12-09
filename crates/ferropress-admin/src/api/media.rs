@@ -117,9 +117,6 @@ pub struct MediaDetail {
     pub uploaded_by: Option<String>,
     #[serde(default)]
     pub usage: Vec<MediaUse>,
-    /// The old URL paths that redirect (301) to this item, sorted.
-    #[serde(default)]
-    pub aliases: Vec<String>,
 }
 
 /// `GET /admin/api/media?page=&per_page=&q=` — `page` is 1-based; an empty `q`
@@ -153,21 +150,6 @@ pub async fn update_media_alt(id: u64, alt: &str) -> Result<MediaDetail, ApiErro
     let req = Request::put(&format!("/admin/api/media/{id}"))
         .credentials(RequestCredentials::SameOrigin)
         .json(&UpdateMediaBody { alt })
-        .map_err(|e| ApiError::Message(e.to_string()))?;
-    read(send(req).await?).await
-}
-
-#[derive(Serialize)]
-struct SetAliasesBody<'a> {
-    aliases: &'a [String],
-}
-
-/// `PUT /admin/api/media/{id}/aliases` — replace the item's old URL paths (an empty
-/// list removes them all); returns the fresh detail.
-pub async fn set_media_aliases(id: u64, aliases: &[String]) -> Result<MediaDetail, ApiError> {
-    let req = Request::put(&format!("/admin/api/media/{id}/aliases"))
-        .credentials(RequestCredentials::SameOrigin)
-        .json(&SetAliasesBody { aliases })
         .map_err(|e| ApiError::Message(e.to_string()))?;
     read(send(req).await?).await
 }
@@ -222,7 +204,7 @@ mod tests {
     fn detail_reads_the_servers_flattened_shape() {
         let json = r#"{"id":7,"url":"/media/u","filename":"a.png","alt":"x",
             "mime_type":"image/png","width":3,"height":4,"byte_size":99,
-            "uploaded_at":5,"uploaded_by":"Ada","aliases":["/old/a.png"],
+            "uploaded_at":5,"uploaded_by":"Ada",
             "usage":[{"kind":"featured","entity":"post","id":2,"label":"Hi",
                       "status":"draft","hidden":false},
                      {"kind":"inline","entity":"page","id":null,"label":"",
@@ -233,6 +215,5 @@ mod tests {
         assert_eq!(d.uploaded_by.as_deref(), Some("Ada"));
         assert_eq!(d.usage[0].kind, UseKind::Featured);
         assert!(d.usage[1].hidden && d.usage[1].id.is_none());
-        assert_eq!(d.aliases, ["/old/a.png"]);
     }
 }

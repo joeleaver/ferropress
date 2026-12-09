@@ -282,17 +282,7 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         .await
     {
         Resolved::Found(html) => (StatusCode::OK, Html(html)).into_response(),
-        // Nothing at this path: a media item's old upload path is the last thing tried
-        // before the not-found page, so an alias never shadows a route, an archive, a
-        // redirect or content (`ferropress_core::media_aliases`, "Precedence").
-        Resolved::NotFound => match state.media_aliases.lookup(&path) {
-            Some(location) => (
-                StatusCode::MOVED_PERMANENTLY,
-                [(axum::http::header::LOCATION, location)],
-            )
-                .into_response(),
-            None => error_pages::page_not_found(&state, &path).await,
-        },
+        Resolved::NotFound => error_pages::page_not_found(&state, &path).await,
         Resolved::Error(err) => {
             // Log the real cause; return a generic body so internals never leak.
             tracing::error!(%path, error = %err, "page render failed");

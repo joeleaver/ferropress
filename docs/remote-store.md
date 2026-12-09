@@ -48,19 +48,6 @@ server's schema from `GET {rhypedb-http}/schema` at connect and after every
 reconnect, and refuses to run against a different one, printing a per-type,
 per-field diff.
 
-## Schema changes when upgrading
-
-An embedded store adds a release's new types and fields itself the first time
-the new binary opens it. A remote server does not: before you point a new
-release at it, add that release's schema additions to the server, or Ferropress
-refuses to connect and prints the diff. The module docs of
-`crates/ferropress-schema-sdl` record each addition and the release that made it.
-
-- **0.6.0:** a new type, `MediaAlias` (`path: String @unique`,
-  `media: Media @on_delete(cascade)`), and a new back-relation on `Media`,
-  `aliases: [MediaAlias] @inverse(MediaAlias.media)`. They hold the old URL paths
-  a media item redirects from.
-
 ## What happens with an older server
 
 - **At connect.** Ferropress sends an empty transaction right after it dials. A

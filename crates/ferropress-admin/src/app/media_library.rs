@@ -1,6 +1,6 @@
 //! The Media screen (`View::Media`): every image the user may manage, a page at a
 //! time, with search and upload; selecting one opens the inspector beside the grid
-//! (its facts, its alt text, its old URLs, where it is used, and Delete).
+//! (its facts, its alt text, where it is used, and Delete).
 //!
 //! Delete is offered only while nothing uses the image. The server refuses a delete
 //! of media still in use (409, naming each use) because a cascade would leave
@@ -15,7 +15,6 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::media_browse::{Browser, count_label, media_search, proof_grid, proof_name};
-use super::media_old_paths::old_paths;
 use super::media_upload::{ImageFile, human_size, open_image_picker, upload};
 use super::{AuthCtx, Load, View, api, confirm, focus_field};
 
@@ -528,7 +527,6 @@ fn inspector(screen: MediaScreen, d: api::MediaDetail) -> NodeHandle {
                         }
                     }
                 }
-                {old_paths(__scope, d.summary.id, d.aliases.clone(), screen.auth)}
                 div {
                     span { class: "media-label", "Used in" }
                     {used_in}

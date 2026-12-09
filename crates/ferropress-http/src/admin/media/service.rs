@@ -17,7 +17,6 @@ use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_mi
 
 use super::super::media_usage::{describe, usage_of};
 use super::super::{AdminError, AuthedUser};
-use super::aliases;
 use super::image::{image_mime_ext, search_text, slugify_filename};
 use super::{
     ListQuery, MAX_ALT_BYTES, MAX_IMAGE_DIMENSION, MAX_PER_PAGE, MAX_UPLOAD_BYTES, MediaDetail,
@@ -34,30 +33,22 @@ pub struct UploadInput {
     pub filename: String,
     /// The accessibility text (may be empty).
     pub alt: String,
-    /// Old URL paths the item is to answer for (`ferropress_core::media_aliases`); may be
-    /// empty. Checked before anything is stored, and written with the item.
-    pub aliases: Vec<String>,
 }
 
 /// Store an uploaded image: sniff its real type and size from the bytes, write the
 /// original to the blob store, create the `Media` row and attribute it to `who`. Any
 /// failure leaves neither an orphan row nor orphan bytes. Needs
-/// [`Capability::UploadMedia`] (Author+), and [`Capability::ManageRedirects`] as well when
-/// `aliases` is not empty: each old path is a public redirect.
+/// [`Capability::UploadMedia`] (Author+).
 pub async fn upload(
     state: &AppState,
     who: &AuthedUser,
     input: UploadInput,
 ) -> Result<UploadResponse, AdminError> {
     who.require(Capability::UploadMedia)?;
-    if !input.aliases.is_empty() {
-        who.require(Capability::ManageRedirects)?;
-    }
     let UploadInput {
         bytes,
         filename,
         alt,
-        aliases,
     } = input;
     if bytes.len() > MAX_UPLOAD_BYTES {
         return Err(AdminError::BadRequest(format!(
@@ -94,10 +85,6 @@ pub async fn upload(
             dims.width, dims.height
         )));
     }
-    // Old paths are checked before anything is stored, so a bad one refuses the whole
-    // upload cleanly. A clash that lands in between is caught by the write below.
-    let alias_set = aliases::check_paths(state, None, &aliases, &HashMap::new()).await?;
-
     // Safe casts: both are now ≤ MAX_IMAGE_DIMENSION, well within u32.
     let width = dims.width as u32;
     let height = dims.height as u32;
@@ -165,26 +152,16 @@ pub async fn upload(
         id,
         field: "uploaded_by".to_owned(),
     };
-    let linked = state
-        .store
-        .link(&edge, who.id, FieldMap::new())
-        .await
-        .map_err(AdminError::from);
-    // Then its old paths, if any were given.
-    let written = match linked {
-        Ok(()) if !alias_set.is_empty() => aliases::replace(state, id, &alias_set).await,
-        other => other,
-    };
-    if let Err(e) = written {
+    if let Err(e) = state.store.link(&edge, who.id, FieldMap::new()).await {
         if let Err(rb) =
             delete_retiring_id(state.store.as_ref(), &TypeName::from(MEDIA_TYPE), id).await
         {
-            tracing::error!(error = %rb, "failed to roll back media row after a failed upload");
+            tracing::error!(error = %rb, "failed to roll back media row after uploaded_by link failure");
         }
         if let Err(cleanup) = state.blobs.delete(&BlobKey(blob_key)).await {
-            tracing::error!(error = %cleanup, "failed to clean up media blob after a failed upload");
+            tracing::error!(error = %cleanup, "failed to clean up media blob after link failure");
         }
-        return Err(e);
+        return Err(e.into());
     }
 
     Ok(UploadResponse {
@@ -194,7 +171,6 @@ pub async fn upload(
         width,
         height,
         mime_type: mime.to_owned(),
-        aliases: alias_set,
     })
 }
 
@@ -290,25 +266,8 @@ pub async fn set_alt(
     detail(state, who, &fresh).await
 }
 
-/// `PUT /admin/api/media/{id}/aliases` — make the item's old URL paths exactly `paths`
-/// (an empty list removes them all). See [`aliases`] for what is refused. Each old path is
-/// a public redirect, so this needs [`Capability::ManageRedirects`] (Administrator) on top
-/// of managing the item. Returns the fresh detail.
-pub async fn set_aliases(
-    state: &AppState,
-    who: &AuthedUser,
-    id: u64,
-    paths: &[String],
-) -> Result<MediaDetail, AdminError> {
-    who.require(Capability::ManageRedirects)?;
-    let obj = load_managed(state, who, ObjectId(id)).await?;
-    aliases::replace(state, obj.id, paths).await?;
-    detail(state, who, &obj).await
-}
-
 /// `DELETE /admin/api/media/{id}` — delete the row, then its bytes. 409 (with every
-/// use named) while anything still uses it. Its old URL paths go with it (the alias rows'
-/// `media` relation cascades), so they answer the not-found page again.
+/// use named) while anything still uses it.
 ///
 /// The usage check and the delete are two steps, so a post saved in between with
 /// this image as its featured image would lose it to the store's cascade without
@@ -415,7 +374,6 @@ async fn detail(
         summary: media_summary(obj),
         uploaded_by,
         usage: usage_of(state, who, obj.id, &uuid).await?,
-        aliases: aliases::aliases_of(state, obj.id).await?,
     })
 }
 
