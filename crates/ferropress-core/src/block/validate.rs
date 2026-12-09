@@ -5,8 +5,13 @@
 //! A save — from the admin editor, the admin API or MCP — additionally runs
 //! [`BlockTree::validate`], which refuses a value the renderer would otherwise
 //! have to quietly drop: an image alignment it doesn't know, an unsafe image link,
-//! a gallery holding something other than images. The error names the block by
-//! its path (`blocks[2].children[0]`) so an author or agent can find it.
+//! a gallery holding something other than images, an image holding children
+//! (hidden on the page, yet indexed by search), an empty gallery. Each block's
+//! `uid` is its identity, so two blocks sharing one is refused too (the editor
+//! tells a gallery's images apart by it). The error names the block by its path
+//! (`blocks[2].children[0]`) so an author or agent can find it.
+
+use std::collections::HashMap;
 
 use super::{
     Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE,
@@ -17,14 +22,19 @@ impl BlockTree {
     /// Check the rules a tree must meet to be saved (see the module docs):
     ///
     /// - an `image`'s `align` is one of [`IMAGE_ALIGNMENTS`], its `href` is
-    ///   non-empty and passes [`crate::is_safe_href`], and its `width` is within
-    ///   [`IMAGE_WIDTH_RANGE`];
-    /// - a `gallery`'s children are all `image` blocks, and its `columns` is within
-    ///   [`GALLERY_COLUMNS_RANGE`];
-    /// - a `separator` has no children.
+    ///   non-empty and passes [`crate::is_safe_href`], its `width` is within
+    ///   [`IMAGE_WIDTH_RANGE`], and it has no children;
+    /// - a `gallery` holds at least one block, all of them `image`s, and its
+    ///   `columns` is within [`GALLERY_COLUMNS_RANGE`];
+    /// - a `separator` has no children;
+    /// - no two blocks anywhere in the tree share a `uid`.
     pub fn validate(&self) -> Result<()> {
         for (i, block) in self.blocks.iter().enumerate() {
             block.validate(&format!("blocks[{i}]"))?;
+        }
+        let mut seen = HashMap::new();
+        for (i, block) in self.blocks.iter().enumerate() {
+            block.unique_uids(&format!("blocks[{i}]"), &mut seen)?;
         }
         Ok(())
     }
@@ -61,6 +71,13 @@ impl Block {
                         format!("href {href:?} is not a safe link"),
                     ));
                 }
+                if !self.children.is_empty() {
+                    return Err(invalid(
+                        path,
+                        "image",
+                        "an image holds no children".to_owned(),
+                    ));
+                }
                 if let Some(width) = width
                     && !IMAGE_WIDTH_RANGE.contains(width)
                 {
@@ -87,6 +104,13 @@ impl Block {
                             GALLERY_COLUMNS_RANGE.start(),
                             GALLERY_COLUMNS_RANGE.end()
                         ),
+                    ));
+                }
+                if self.children.is_empty() {
+                    return Err(invalid(
+                        path,
+                        "gallery",
+                        "a gallery holds at least one image".to_owned(),
                     ));
                 }
                 if let Some((i, other)) = self
@@ -124,6 +148,25 @@ impl Block {
         }
         for (i, child) in self.children.iter().enumerate() {
             child.validate(&format!("{path}.children[{i}]"))?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a `uid` that a block met earlier in the walk (`seen`: uid → its path)
+    /// already has.
+    fn unique_uids<'a>(&'a self, path: &str, seen: &mut HashMap<&'a str, String>) -> Result<()> {
+        if let Some(first) = seen.insert(self.uid.as_str(), path.to_owned()) {
+            return Err(invalid(
+                path,
+                self.kind.type_name(),
+                format!(
+                    "uid {:?} is already {first}'s; each block needs its own",
+                    self.uid
+                ),
+            ));
+        }
+        for (i, child) in self.children.iter().enumerate() {
+            child.unique_uids(&format!("{path}.children[{i}]"), seen)?;
         }
         Ok(())
     }

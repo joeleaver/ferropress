@@ -7,9 +7,12 @@ fn run(text: &str) -> InlineRun {
         href: None,
     }
 }
+/// A block with a uid of its own (validation refuses two blocks sharing one).
 fn block(kind: BlockKind, children: Vec<Block>) -> Block {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     Block {
-        uid: "u".to_owned(),
+        uid: format!("u{}", NEXT.fetch_add(1, Ordering::Relaxed)),
         kind,
         children,
     }
@@ -339,7 +342,11 @@ fn validate_holds_a_gallery_to_images_and_its_column_range() {
     )
     .unwrap();
     for c in [0, 9] {
-        let err = validate_one(BlockKind::Gallery { columns: Some(c) }, vec![]).unwrap_err();
+        let err = validate_one(
+            BlockKind::Gallery { columns: Some(c) },
+            vec![block(image("a"), vec![])],
+        )
+        .unwrap_err();
         assert!(err.contains("columns"), "{err}");
     }
     let err = validate_one(
@@ -367,4 +374,87 @@ fn validate_walks_children_and_refuses_a_separator_with_children() {
     )
     .unwrap_err();
     assert!(err.contains("blocks[0].children[0] (separator)"), "{err}");
+}
+
+#[test]
+fn validate_refuses_an_image_with_children() {
+    // A child of an image is never shown, but search would index its text.
+    let err = validate_one(
+        image("m"),
+        vec![block(
+            BlockKind::Paragraph {
+                runs: vec![run("hidden")],
+            },
+            vec![],
+        )],
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("blocks[0] (image)") && err.contains("holds no children"),
+        "{err}"
+    );
+}
+
+#[test]
+fn validate_refuses_an_empty_gallery() {
+    let err = validate_one(BlockKind::Gallery { columns: None }, vec![]).unwrap_err();
+    assert!(
+        err.contains("blocks[0] (gallery)") && err.contains("at least one image"),
+        "{err}"
+    );
+}
+
+fn with_uid(uid: &str, kind: BlockKind, children: Vec<Block>) -> Block {
+    Block {
+        uid: uid.to_owned(),
+        kind,
+        children,
+    }
+}
+
+#[test]
+fn validate_refuses_two_images_of_a_gallery_sharing_a_uid() {
+    let tree = BlockTree::from_blocks(vec![with_uid(
+        "g",
+        BlockKind::Gallery { columns: None },
+        vec![
+            with_uid("same", image("a"), vec![]),
+            with_uid("same", image("b"), vec![]),
+        ],
+    )]);
+    let err = tree.validate().unwrap_err().to_string();
+    assert!(
+        err.contains("blocks[0].children[1] (image)")
+            && err.contains("\"same\" is already blocks[0].children[0]'s"),
+        "{err}"
+    );
+}
+
+#[test]
+fn validate_refuses_a_uid_shared_anywhere_in_the_tree() {
+    let para = || BlockKind::Paragraph {
+        runs: vec![run("x")],
+    };
+    // Two top-level blocks, and a list item sharing its list's uid.
+    for tree in [
+        BlockTree::from_blocks(vec![
+            with_uid("one", para(), vec![]),
+            with_uid("one", image("a"), vec![]),
+        ]),
+        BlockTree::from_blocks(vec![with_uid(
+            "one",
+            BlockKind::List { ordered: false },
+            vec![with_uid("one", para(), vec![])],
+        )]),
+    ] {
+        let err = tree.validate().unwrap_err().to_string();
+        assert!(err.contains("\"one\" is already blocks[0]'s"), "{err}");
+    }
+    // Distinct uids pass.
+    BlockTree::from_blocks(vec![
+        with_uid("one", para(), vec![]),
+        with_uid("two", para(), vec![]),
+    ])
+    .validate()
+    .unwrap();
 }

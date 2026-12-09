@@ -124,46 +124,115 @@ async fn figures_galleries_separators_and_line_breaks_round_trip_and_render() {
     assert_eq!(html.matches(url.as_str()).count(), 3, "{html}");
 }
 
+/// Block trees that break a block's rules: one per rule.
+fn bad_trees(media: &str) -> Vec<Value> {
+    let para = |uid: &str| json!({ "uid": uid, "kind": { "type": "paragraph", "runs": [{ "text": "hi" }] } });
+    let gallery = |children: Vec<Value>| {
+        json!({ "uid": "01J00000000000000000000GAL", "kind": { "type": "gallery" },
+            "children": children })
+    };
+    let img = |uid: &str| image(uid, media, json!({}));
+    let mut with_child = img("01J00000000000000000000IMG");
+    with_child["children"] = json!([para("01J00000000000000000000PAR")]);
+    let blocks = [
+        vec![image(
+            "01J00000000000000000000IMG",
+            media,
+            json!({ "align": "sideways" }),
+        )],
+        vec![image(
+            "01J00000000000000000000IMG",
+            media,
+            json!({ "href": "javascript:alert(1)" }),
+        )],
+        vec![image(
+            "01J00000000000000000000IMG",
+            media,
+            json!({ "width": 0 }),
+        )],
+        vec![json!({ "uid": "01J00000000000000000000GAL",
+            "kind": { "type": "gallery", "columns": 9 },
+            "children": [img("01J00000000000000000000IMG")] })],
+        vec![gallery(vec![para("01J00000000000000000000PAR")])],
+        // An image's children would be indexed by search but never shown.
+        vec![with_child],
+        // A gallery with no images.
+        vec![gallery(Vec::new())],
+        // Two images of a gallery sharing a uid, and two blocks anywhere.
+        vec![gallery(vec![
+            img("01J00000000000000000000IMG"),
+            img("01J00000000000000000000IMG"),
+        ])],
+        vec![
+            para("01J00000000000000000000PAR"),
+            img("01J00000000000000000000PAR"),
+        ],
+    ];
+    blocks
+        .into_iter()
+        .map(|blocks| json!({ "schema_version": 1, "blocks": blocks }))
+        .collect()
+}
+
+/// Every tool that writes a body refuses a tree that breaks a block's rules, and
+/// writes nothing: `create_post`, `update_post`, `create_page`, `update_page`.
 #[tokio::test]
 async fn a_tree_that_breaks_a_blocks_rules_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state) = boot(dir.path());
-    let token = token_for(&store, "ann", "author").await;
+    let token = token_for(&store, "eve", "editor").await;
     let (media, _) = uploaded(&state, &token).await;
-    let para = json!({ "uid": "01J00000000000000000000PAR",
-        "kind": { "type": "paragraph", "runs": [{ "text": "hi" }] } });
-    let bad = [
-        image(
-            "01J00000000000000000000IMG",
-            &media,
-            json!({ "align": "sideways" }),
-        ),
-        image(
-            "01J00000000000000000000IMG",
-            &media,
-            json!({ "href": "javascript:alert(1)" }),
-        ),
-        image("01J00000000000000000000IMG", &media, json!({ "width": 0 })),
-        json!({ "uid": "01J00000000000000000000GAL",
-            "kind": { "type": "gallery", "columns": 9 } }),
-        json!({ "uid": "01J00000000000000000000GAL",
-            "kind": { "type": "gallery" }, "children": [para] }),
-    ];
-    for block in bad {
-        let tree = json!({ "schema_version": 1, "blocks": [block] });
-        let (is_error, answer) = call(
-            &state,
-            &token,
-            "create_post",
-            json!({ "title": "Bad", "block_tree": tree }),
-        )
-        .await;
-        assert!(is_error, "{block} should have been refused: {answer}");
-        assert!(
-            answer.to_string().contains("invalid block tree"),
-            "{block}: {answer}"
-        );
+    let post = ok(
+        &state,
+        &token,
+        "create_post",
+        json!({ "title": "Kept", "markdown": "Kept." }),
+    )
+    .await["id"]
+        .clone();
+    let page = ok(
+        &state,
+        &token,
+        "create_page",
+        json!({ "title": "Kept page", "markdown": "Kept." }),
+    )
+    .await["id"]
+        .clone();
+    let posts_before = ok(&state, &token, "list_posts", json!({})).await;
+    let pages_before = ok(&state, &token, "list_pages", json!({})).await;
+
+    for tree in bad_trees(&media) {
+        for (tool, args) in [
+            ("create_post", json!({ "title": "Bad", "block_tree": tree })),
+            ("update_post", json!({ "id": post, "block_tree": tree })),
+            ("create_page", json!({ "title": "Bad", "block_tree": tree })),
+            ("update_page", json!({ "id": page, "block_tree": tree })),
+        ] {
+            let (is_error, answer) = call(&state, &token, tool, args).await;
+            assert!(
+                is_error,
+                "{tool}: {tree} should have been refused: {answer}"
+            );
+            assert!(
+                answer.to_string().contains("invalid block tree"),
+                "{tool}: {tree}: {answer}"
+            );
+        }
     }
+
+    // Nothing was written: no new entries, and the bodies are as they were.
+    assert_eq!(
+        ok(&state, &token, "list_posts", json!({})).await,
+        posts_before
+    );
+    assert_eq!(
+        ok(&state, &token, "list_pages", json!({})).await,
+        pages_before
+    );
+    let read = ok(&state, &token, "get_post", json!({ "id": post })).await;
+    assert_eq!(read["content"]["markdown"], "Kept.", "{read}");
+    let read = ok(&state, &token, "get_page", json!({ "id": page })).await;
+    assert_eq!(read["content"]["markdown"], "Kept.", "{read}");
 }
 
 #[tokio::test]
