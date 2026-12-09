@@ -18,7 +18,8 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use super::counting_store::CountingStore;
 use super::*;
-use crate::{RedirectHandle, ResyncBackoff};
+use crate::redirects::RedirectTarget;
+use crate::{RedirectHandle, RegenFeed, ResyncBackoff};
 
 /// A [`BlobStore`] whose versioned writes (every regen-loop cache write and eviction) park
 /// while it is wedged, as a cache disk that has fallen far behind would hold the loop.
@@ -99,6 +100,18 @@ async fn seed_redirect(store: &Arc<dyn RhypeStore>, from: &str, to: &str) {
         .expect("seeding a redirect must succeed");
 }
 
+/// Wait (up to ten seconds) for `handle` to serve a redirect from `path`, as the follower
+/// reloads the table off its feed.
+pub(super) async fn served_soon(handle: &RedirectHandle, path: &str) -> Option<RedirectTarget> {
+    for _ in 0..2000 {
+        if let Some(target) = handle.lookup(path) {
+            return Some(target);
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    None
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_redirect_is_served_while_the_regen_loop_is_still_on_earlier_changes() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -124,15 +137,9 @@ async fn a_redirect_is_served_while_the_regen_loop_is_still_on_earlier_changes()
 
     // A redirect committed now is served now, not once the loop has caught up.
     seed_redirect(&store, "/old-hello", "/hello").await;
-    let mut served = None;
-    for _ in 0..2000 {
-        served = redirects.lookup("/old-hello");
-        if served.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    let served = served.expect("the redirect must not wait for the regen loop's cache work");
+    let served = served_soon(&redirects, "/old-hello")
+        .await
+        .expect("the redirect must not wait for the regen loop's cache work");
     assert_eq!((served.to.as_str(), served.status), ("/hello", 301));
 
     wedge.wedged.send_replace(false);
@@ -190,4 +197,36 @@ async fn a_burst_of_queued_redirect_changes_costs_one_reload() {
     );
     assert_eq!(redirects.current().len(), 556);
     assert_eq!(redirects.lookup("/old-555").expect("served").to, "/new");
+}
+
+/// A follower that stops while the loop runs would leave the redirect table frozen with
+/// nothing to say so. Its feed ending must end the regen loop with an error, as a dead loop
+/// is surfaced: the cache clock is poisoned, so request renders stop filling the cache.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_regen_loop_fails_when_the_redirect_feed_ends() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, _theme) = boot(dir.path());
+    let engine = ServeEngine::new(Arc::clone(&store), blobs, Arc::new(NoCustomBlocks))
+        .with_redirects(RedirectHandle::default());
+
+    // The loop's own feed stays open (its sender is held); the redirect feed ends at once.
+    let (_loop_tx, loop_rx) = tokio::sync::mpsc::unbounded_channel::<FeedEvent>();
+    let (redirect_tx, redirect_rx) = tokio::sync::mpsc::unbounded_channel::<FeedEvent>();
+    drop(redirect_tx);
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        engine.run_regen(RegenFeed {
+            stream: Box::pin(UnboundedReceiverStream::new(loop_rx)),
+            redirects: Some(Box::pin(UnboundedReceiverStream::new(redirect_rx))),
+        }),
+    )
+    .await
+    .expect("the regen loop must not keep running once the redirect feed has ended");
+
+    assert!(result.is_err(), "a stopped redirect follower is an error");
+    assert_eq!(
+        engine.prerender_cache().begin_render().tag(),
+        None,
+        "the loop ended as a dead loop does: the cache clock is poisoned"
+    );
 }

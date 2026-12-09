@@ -245,6 +245,11 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     // STRIPPED pagination base (see `path_is_front_or_archive_owned`), not just the raw path —
     // otherwise only an archive's bare page-1 path counted as "owned" and a stale 301 recorded
     // at `{archive}/page/{n}` would shadow the archive's own later pages.
+    //
+    // The table is kept on its own feed, ahead of the regen loop (`ferropress_serve`'s
+    // `redirect_feed`), so a redirect can run ahead of the content it points to: after a rename
+    // /a → /b committed while the loop is behind, /a 301s to /b at once but /b can 404 until the
+    // loop applies the page's own change. That corrects itself when the loop catches up.
     if !path_is_front_or_archive_owned(&state.taxonomies, &path)
         && let Some(target) = state.redirects.lookup(&path)
     {

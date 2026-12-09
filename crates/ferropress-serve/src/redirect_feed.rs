@@ -20,13 +20,25 @@
 //! ([`FeedEvent::Resync`]) is answered the same way, since a full reload is exactly what a
 //! gap needs.
 //!
+//! Redirects can now run ahead of the content they point to. If a page is renamed `/a` →
+//! `/b` while the loop is behind, `/a` 301s to `/b` at once, but `/b` can answer 404 until
+//! the loop applies the page's own change and its new permalink resolves. It corrects
+//! itself when the loop catches up, and it is the lesser fault: before, `/a` 404ed for
+//! that whole time as well.
+//!
+//! The follower lives exactly as long as the loop. If its feed ends or its task panics
+//! while the loop is still running, the table would freeze with nothing left to reload
+//! it, so [`ServeEngine::run_regen`] ends with an error then ([`Following::ended`]), the
+//! same way a dead loop is surfaced: the cache clock is poisoned and the caller sees the
+//! loop exit.
+//!
 //! [`ServeEngine::start_regen`]: crate::ServeEngine::start_regen
 //! [`ServeEngine::run_regen`]: crate::ServeEngine::run_regen
 
 use std::sync::Arc;
 
 use ferropress_core::REDIRECT_TYPE;
-use ferropress_core::error::Result;
+use ferropress_core::error::{CoreError, Result};
 use ferropress_core::query::{FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::TypeName;
@@ -65,13 +77,32 @@ impl Following {
     }
 }
 
+impl Following {
+    /// Wait for the follower to stop: its feed ended or its task panicked. Either way
+    /// nothing reloads the redirect table any more, so this is reported as an error for the
+    /// regen loop to end with. The follower never stops of its own accord otherwise.
+    pub(crate) async fn ended(&mut self) -> CoreError {
+        match (&mut self.0).await {
+            Ok(()) => CoreError::Unavailable(
+                "the redirect change feed ended; the redirect table is no longer kept current"
+                    .to_owned(),
+            ),
+            Err(e) => CoreError::Unavailable(format!(
+                "the redirect table's feed follower stopped ({e}); the redirect table is no \
+                 longer kept current"
+            )),
+        }
+    }
+}
+
 impl Drop for Following {
     fn drop(&mut self) {
         self.0.abort();
     }
 }
 
-/// Keep `handle` current from `stream` (opened by [`subscribe`]) until the stream ends:
+/// Keep `handle` current from `stream` (opened by [`subscribe`]) until the stream ends
+/// (which [`Following::ended`] reports as an error):
 /// on each event, fold in everything already queued and reload the whole table. A reload
 /// that fails is retried with `backoff` until it succeeds: no later event is owed for the
 /// changes it would have picked up.
@@ -101,5 +132,5 @@ pub(crate) async fn follow(
             break;
         }
     }
-    tracing::info!("redirect change feed ended");
+    tracing::warn!("redirect change feed ended");
 }

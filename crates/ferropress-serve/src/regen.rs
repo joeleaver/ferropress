@@ -52,13 +52,16 @@ impl ServeEngine {
     ///
     /// The redirect table's feed, when [`start_regen`](Self::start_regen) opened one, is
     /// followed on a task of its own for as long as this call runs, reloading the table on
-    /// each `Redirect` change, so a redirect never waits for the loop's cache work.
+    /// each `Redirect` change, so a redirect never waits for the loop's cache work (see
+    /// [`crate::redirect_feed`] for what that trades away). If that follower stops while
+    /// the loop runs (its feed ended, or it panicked), this returns an error: the table
+    /// would otherwise freeze unnoticed, so it ends the same way a dead loop does.
     pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
         let _running = self.cache.regen_running();
         let RegenFeed { stream, redirects } = feed;
         // Stopped when this call ends, however it ends (the loop's feed ended, or the call
         // was dropped).
-        let _following = match (redirects, &self.redirects) {
+        let following = match (redirects, &self.redirects) {
             (Some(feed), Some(handle)) => Some(redirect_feed::Following::spawn(
                 Arc::clone(&self.store),
                 handle.clone(),
@@ -67,7 +70,16 @@ impl ServeEngine {
             )),
             _ => None,
         };
-        self.apply_feed(stream).await
+        match following {
+            Some(mut following) => tokio::select! {
+                result = self.apply_feed(stream) => result,
+                stopped = following.ended() => {
+                    tracing::error!(error = %stopped, "redirect feed follower stopped; ending the regen loop");
+                    Err(stopped)
+                }
+            },
+            None => self.apply_feed(stream).await,
+        }
     }
 
     /// The regen loop proper: apply each change on `stream` until it ends.
@@ -287,7 +299,10 @@ impl ServeEngine {
         // A `Redirect` change has nothing for the loop to do. The redirect table is kept on
         // its own feed beside the loop ([`crate::redirect_feed`]), so a redirect is served
         // without waiting for whatever cache work is queued ahead of it here; and no cached
-        // page holds a redirect, so there is nothing to evict.
+        // page holds a redirect, so there is nothing to evict. The trade: a redirect can now be
+        // served before the content it points to (a rename /a → /b while this loop is behind
+        // 301s /a at once, while /b 404s until this loop applies the page change). It corrects
+        // itself; see that module's docs.
         if change.type_name.as_str() == REDIRECT_TYPE {
             return Ok(());
         }
