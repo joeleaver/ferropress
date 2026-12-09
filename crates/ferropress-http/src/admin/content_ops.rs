@@ -45,6 +45,23 @@ const REDIRECT_STATUS: u32 = 301;
 /// `/page/{N}` anywhere; content paths only ever collide at the ROOT.
 const RESERVED_TOP_LEVEL_SLUGS: &[&str] = &["page", "feed", "robots.txt", "sitemap.xml", "mcp"];
 
+/// Whole public paths a page may not take: the comments feed's (served by the page fallback
+/// ahead of content, see [`ferropress_serve::feed_route`]). Only these exact paths — a page
+/// called `comments` is fine.
+const RESERVED_PATHS: &[&str] = &["comments/feed", "comments/feed/atom"];
+
+/// Reject a page path that is one of the [`RESERVED_PATHS`]. Checked on every path a page
+/// create or move produces — the page's own and each descendant's — since a parent's rename
+/// can carry a child onto one.
+pub(super) fn ensure_unreserved_path(path_key: &str) -> Result<(), AdminError> {
+    if RESERVED_PATHS.contains(&path_key) {
+        return Err(AdminError::BadRequest(format!(
+            "the path {path_key:?} is reserved (the comments feed)"
+        )));
+    }
+    Ok(())
+}
+
 /// Reject a public path whose ROOT segment is a reserved URL base. `path_key` is a
 /// trimmed path key (a Post slug, or a Page's full materialized path) — only its
 /// first segment is checked, so a nested `about/page` stays legal.

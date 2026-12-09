@@ -203,6 +203,21 @@ pub fn schema_for_settings(themes: &[Choice]) -> FormSchema {
                         visible_when: None,
                     },
                     Field {
+                        key: "reading.date_archives".to_owned(),
+                        label: "Date archives".to_owned(),
+                        help: Some(
+                            "Lists of the posts published in a year, month or day, at /2024, \
+                             /2024/03 and /2024/03/15. A post or page at the same address \
+                             takes precedence."
+                                .to_owned(),
+                        ),
+                        default: Value::Bool(true),
+                        widget: ControlKind::Toggle {
+                            text: Some("Serve archives by year, month and day".to_owned()),
+                        },
+                        visible_when: None,
+                    },
+                    Field {
                         key: "reading.search_engine_visible".to_owned(),
                         label: "Search engines".to_owned(),
                         help: Some(

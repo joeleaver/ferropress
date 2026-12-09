@@ -92,8 +92,25 @@ pub(crate) fn archive(
     ctx["is_home"] = json!(false);
     ctx["pager"] = pager;
     set_rows(&mut ctx, rows, total);
-    ctx["archive"] = json!({"name": name, "description": description, "total": total});
+    ctx["archive"] = term_archive_heading(name, description, total);
     ctx
+}
+
+/// A term archive's heading in the real context's shape.
+pub(crate) fn term_archive_heading(name: &str, description: Option<&str>, total: usize) -> Value {
+    crate::content::sample_term_archive(
+        name,
+        description,
+        total,
+        "category",
+        true,
+        "/category/contract-probe",
+    )
+}
+
+/// A month archive's heading in the real context's shape.
+pub(crate) fn date_archive_heading(name: &str, total: usize) -> Value {
+    crate::content::sample_date_archive(name, total, 2024, Some(3), None)
 }
 
 /// The listing-body probe's text and its opening tag (see [`listing_with_probe_body`]).

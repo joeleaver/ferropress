@@ -180,15 +180,108 @@ impl MetaCtx {
     }
 }
 
-/// The term-archive heading: name + description + the FULL rolled-up post count (before
-/// pagination slicing). Resolved LIVE from the current [`TaxonomySet`] at compose time — the
-/// envelope bakes only `term_id` (see [`CachedTermArchive`]), so a rename/re-parent needs no
-/// regeneration.
+/// A listing archive's heading (`archive` in the home template): a term archive's or a date
+/// archive's. Resolved LIVE at compose time — a term archive's envelope bakes only `term_id`
+/// (see [`CachedTermArchive`]) and a date archive's only its period, so a term rename or a
+/// date-format change needs no regeneration.
 #[derive(Serialize)]
-pub(super) struct ArchiveCtx {
-    pub(super) name: String,
-    pub(super) description: Option<String>,
-    pub(super) total: usize,
+pub(crate) struct ArchiveCtx {
+    /// Which kind of archive this is: `"term"` or `"date"`.
+    pub(crate) kind: ArchiveKind,
+    /// The heading: the term's name, or the period's display name ("2024", "March 2024", or
+    /// the day in the site's date format).
+    pub(crate) name: String,
+    /// The term's description, if it has one (always `None` on a date archive).
+    pub(crate) description: Option<String>,
+    /// Every post the archive lists, across all its pages.
+    pub(crate) total: usize,
+    /// A term archive's taxonomy key (`"category"`, `"tag"`, …); `None` on a date archive.
+    pub(crate) taxonomy: Option<String>,
+    /// Whether a term archive's taxonomy is hierarchical (false on a date archive).
+    pub(crate) hierarchical: bool,
+    /// A date archive's period; `None` on a term archive.
+    pub(crate) period: Option<PeriodCtx>,
+    /// The archive's own feeds (a term archive's); `None` when it has none.
+    pub(crate) feed: Option<ArchiveFeedCtx>,
+}
+
+/// [`ArchiveCtx::kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ArchiveKind {
+    Term,
+    Date,
+}
+
+/// A date archive's period: `month` and `day` are set as deep as the archive goes.
+#[derive(Serialize)]
+pub(crate) struct PeriodCtx {
+    pub(crate) year: i32,
+    pub(crate) month: Option<u8>,
+    pub(crate) day: Option<u8>,
+}
+
+/// The root-relative hrefs of an archive's own feeds.
+#[derive(Serialize)]
+pub(crate) struct ArchiveFeedCtx {
+    pub(crate) rss: String,
+    pub(crate) atom: String,
+}
+
+impl ArchiveFeedCtx {
+    /// The feeds of the archive at `base_href`: `{base}/feed` (RSS) and `{base}/feed/atom`.
+    pub(crate) fn under(base_href: &str) -> Self {
+        let base = base_href.trim_end_matches('/');
+        ArchiveFeedCtx {
+            rss: format!("{base}/feed"),
+            atom: format!("{base}/feed/atom"),
+        }
+    }
+}
+
+/// A term archive's heading in the exact shape `compose_archive` gives themes — for the theme
+/// samples and the contract probes, so they can never drift from the real context.
+pub(crate) fn sample_term_archive(
+    name: &str,
+    description: Option<&str>,
+    total: usize,
+    taxonomy: &str,
+    hierarchical: bool,
+    href: &str,
+) -> serde_json::Value {
+    serde_json::to_value(ArchiveCtx {
+        kind: ArchiveKind::Term,
+        name: name.to_owned(),
+        description: description.map(str::to_owned),
+        total,
+        taxonomy: Some(taxonomy.to_owned()),
+        hierarchical,
+        period: None,
+        feed: Some(ArchiveFeedCtx::under(href)),
+    })
+    .expect("an archive heading serializes")
+}
+
+/// A date archive's heading in the exact shape the date archive gives themes (see
+/// [`sample_term_archive`]).
+pub(crate) fn sample_date_archive(
+    name: &str,
+    total: usize,
+    year: i32,
+    month: Option<u8>,
+    day: Option<u8>,
+) -> serde_json::Value {
+    serde_json::to_value(ArchiveCtx {
+        kind: ArchiveKind::Date,
+        name: name.to_owned(),
+        description: None,
+        total,
+        taxonomy: None,
+        hierarchical: false,
+        period: Some(PeriodCtx { year, month, day }),
+        feed: None,
+    })
+    .expect("an archive heading serializes")
 }
 
 /// One row in the front-page galley OR a term-archive listing (`compose_front` / `compose_archive`).

@@ -62,7 +62,10 @@ pub const BASE_SRC: &str = r##"<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml">
 <link rel="alternate" type="application/atom+xml" title="Atom feed" href="/feed.atom">
-<title>{{ page_title }}</title>
+<link rel="alternate" type="application/rss+xml" title="Comments feed" href="/comments/feed">
+{% if archive and archive.feed %}<link rel="alternate" type="application/rss+xml" title="{{ archive.name }} — RSS feed" href="{{ archive.feed.rss }}">
+<link rel="alternate" type="application/atom+xml" title="{{ archive.name }} — Atom feed" href="{{ archive.feed.atom }}">
+{% endif %}<title>{{ page_title }}</title>
 {% if page_description %}<meta name="description" content="{{ page_description }}">
 {% endif %}{% if site.noindex %}<meta name="robots" content="noindex, nofollow">
 {% endif %}{% if canonical %}<link rel="canonical" href="{{ canonical }}">
@@ -593,7 +596,7 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
 {% block main %}
     {% if archive %}
     <header class="archive-head">
-      <p class="eyebrow">{{ archive.total }} {% if archive.total == 1 %}Proof{% else %}Proofs{% endif %} on file</p>
+      <p class="eyebrow">{% if archive.kind == "date" %}Set in type · {% endif %}{{ archive.total }} {% if archive.total == 1 %}Proof{% else %}Proofs{% endif %} on file</p>
       <h1 class="archive-head__title">{{ archive.name }}</h1>
       {% if archive.description %}<p class="archive-head__desc">{{ archive.description }}</p>{% endif %}
     </header>

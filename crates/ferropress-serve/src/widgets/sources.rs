@@ -13,8 +13,8 @@ use ferropress_core::error::{CoreError, Result};
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
 use ferropress_core::{
-    COMMENT_TYPE, CommentStatus, MEDIA_TYPE, MENU_ITEM_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE,
-    SETTING_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE, is_media_token, media_url,
+    COMMENT_TYPE, MEDIA_TYPE, MENU_ITEM_TYPE, MENU_TYPE, PAGE_TYPE, POST_TYPE, SETTING_TYPE,
+    TAXONOMY_TYPE, TERM_TYPE, USER_TYPE, is_media_token, media_url,
 };
 use ferropress_render_form::SiteSettings;
 
@@ -336,68 +336,29 @@ async fn load_term_counts(
     Ok((direct, rollup))
 }
 
-/// How many approved comments to resolve per batch while looking for
-/// [`MAX_LIST_ITEMS`] on published content.
-const COMMENT_BATCH: usize = 50;
-
-/// The newest approved comments whose post or page is published, at most
-/// [`MAX_LIST_ITEMS`]. Approved-ness is filtered BEFORE the cap, and a comment on an
-/// unpublished target is skipped (never shown, never counted), so pending spam or a
-/// drafted post can never crowd real comments out of the list.
+/// The newest approved comments on published content, at most [`MAX_LIST_ITEMS`], with each
+/// one's author name resolved: the registered user's display name, else the guest name, else
+/// "Anonymous".
 async fn load_recent_comments(
     store: &Arc<dyn RhypeStore>,
     index: &ContentIndex,
     authors: &AuthorDirectory,
 ) -> Result<Vec<CommentItem>> {
-    let comment_type = TypeName::from(COMMENT_TYPE);
-    let mut approved: Vec<Object> = store
-        .scan(&comment_type)
-        .await?
+    let recent =
+        crate::recent_comments::recent_approved_comments(store, index, MAX_LIST_ITEMS).await?;
+    Ok(recent
         .into_iter()
-        .filter(|c| str_field(c, "status") == CommentStatus::Approved.as_str())
-        .collect();
-    approved.sort_by(|a, b| {
-        let key = |o: &Object| {
-            (
-                o.get("created_at")
-                    .and_then(Value::as_datetime)
-                    .unwrap_or(i64::MIN),
-                o.id,
-            )
-        };
-        key(b).cmp(&key(a))
-    });
-
-    let mut out = Vec::new();
-    for batch in approved.chunks(COMMENT_BATCH) {
-        let ids: Vec<ObjectId> = batch.iter().map(|c| c.id).collect();
-        let posts = store.get_links_many(&comment_type, &ids, "post").await?;
-        let pages = store.get_links_many(&comment_type, &ids, "page").await?;
-        let users = store.get_links_many(&comment_type, &ids, "author").await?;
-        for (((comment, post), page), user) in batch.iter().zip(posts).zip(pages).zip(users) {
-            let target = match (post.first(), page.first()) {
-                (Some(id), _) => index.post(id.0),
-                (None, Some(id)) => index.page(id.0),
-                (None, None) => None,
-            };
-            let Some(target) = target else { continue };
-            let author = user
-                .first()
-                .and_then(|id| authors.name(id.0))
+        .map(|c| CommentItem {
+            author: c
+                .user_id
+                .and_then(|id| authors.name(id))
                 .map(str::to_owned)
                 .or_else(|| {
-                    Some(str_field(comment, "author_name")).filter(|n| !n.trim().is_empty())
+                    Some(str_field(&c.comment, "author_name")).filter(|n| !n.trim().is_empty())
                 })
-                .unwrap_or_else(|| "Anonymous".to_owned());
-            out.push(CommentItem {
-                author,
-                target_title: target.title.clone(),
-                target_href: target.href.clone(),
-            });
-            if out.len() == MAX_LIST_ITEMS {
-                return Ok(out);
-            }
-        }
-    }
-    Ok(out)
+                .unwrap_or_else(|| "Anonymous".to_owned()),
+            target_title: c.target.title,
+            target_href: c.target.href,
+        })
+        .collect())
 }

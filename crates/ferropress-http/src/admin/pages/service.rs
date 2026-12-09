@@ -308,6 +308,10 @@ pub async fn save(
     let mut subtree: Vec<ObjectId> = vec![ObjectId(id)];
     subtree.extend(descendants.iter().map(|(cid, _, _)| *cid));
     for path in std::iter::once(&new_path).chain(descendants.iter().map(|(_, _, d)| d)) {
+        // Only a path that moves can land on a reserved one (an unmoved page keeps its own).
+        if moved {
+            content_ops::ensure_unreserved_path(path).on_field(path_field)?;
+        }
         if content_ops::is_taken(state, path, &subtree).await? {
             return Err(content_ops::in_use(state, "path", path, &subtree)
                 .await?

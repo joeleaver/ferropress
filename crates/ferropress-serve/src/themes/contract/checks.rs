@@ -185,7 +185,7 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
     }
 
     let mut archive = non_archive.clone();
-    archive["archive"] = json!({"name": PROBE_NAME, "description": null, "total": 30});
+    archive["archive"] = probes::term_archive_heading(PROBE_NAME, None, 30);
     archive["total"] = 30.into();
     archive["pager"] = probes::archive_pager();
     if let Some(html) = f.render(HOME_TEMPLATE, "archive", &archive) {
@@ -209,9 +209,23 @@ pub(super) fn archive_identity(theme: &ThemeUnderCheck) -> Vec<Finding> {
         }
     }
 
+    // A date archive is the same branch with a period instead of a term: its name surfaces too.
+    let mut date_archive = non_archive.clone();
+    date_archive["archive"] = probes::date_archive_heading(PROBE_NAME, 1);
+    if let Some(html) = f.render(HOME_TEMPLATE, "date archive", &date_archive)
+        && !html.contains(PROBE_NAME)
+    {
+        f.push(
+            HOME_TEMPLATE,
+            "date archive name",
+            "the injected archive.name must surface SOMEWHERE on a date archive too".to_owned(),
+            Some(&html),
+        );
+    }
+
     let mut archive_empty = non_archive;
     probes::set_rows(&mut archive_empty, Vec::new(), 0);
-    archive_empty["archive"] = json!({"name": PROBE_NAME, "description": null, "total": 0});
+    archive_empty["archive"] = probes::term_archive_heading(PROBE_NAME, None, 0);
     f.render(HOME_TEMPLATE, "empty archive", &archive_empty);
     f.into_vec()
 }

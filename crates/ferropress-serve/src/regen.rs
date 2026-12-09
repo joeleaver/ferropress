@@ -211,6 +211,9 @@ impl ServeEngine {
             if setting_reshapes_pagination(change) {
                 self.evict_term_archives(change.version).await?;
             }
+            if setting_reshapes_date_archives(change) {
+                self.evict_date_archives(change.version).await?;
+            }
             // `reading.feed_items` is the ONE `Setting` that reshapes the cached FEED's content
             // (how many entries it lists — the feed analogue of `reading.posts_per_page`
             // reshaping `/`). Every other setting composes live in the feed (title/description/
@@ -219,6 +222,9 @@ impl ServeEngine {
             // Evict for that key so the next request rebuilds with the new count.
             if setting_reshapes_feed(change) {
                 self.evict_feed(change.version).await?;
+                self.evict_comments_feed(change.version).await?;
+                // Every term archive's own feed lives in the term-archive subtree.
+                self.evict_term_archives(change.version).await?;
             }
             // A plugin CONFIG change (`plugin.{id}.*`) is the ONE `Setting` sub-case that
             // reshapes baked CONTENT, not just live chrome: a plugin's custom-block output
@@ -312,6 +318,13 @@ impl ServeEngine {
             return Ok(());
         }
 
+        // The comments feed lists the newest approved comments: any comment change (a new one,
+        // a moderation decision, an edit, a delete) can reshape it.
+        if ty == COMMENT_TYPE {
+            self.evict_comments_feed(change.version).await?;
+            return Ok(());
+        }
+
         // Only content types map to a page in permalinks v1.
         if ty != POST_TYPE && ty != PAGE_TYPE {
             return Ok(());
@@ -347,6 +360,10 @@ impl ServeEngine {
         // slug-gated handling below so a slug-less delete still evicts; the read path rebuilds.
         self.evict_sitemap(change.version).await?;
 
+        // The comments feed bakes each comment's target title and href, and lists only comments
+        // on published posts and pages: any post or page change can reshape it.
+        self.evict_comments_feed(change.version).await?;
+
         // The syndication feed lists PUBLISHED POSTS only (never pages), so ONLY a post change
         // can reshape it — a create/update/delete/publish/unpublish, or a newer post pushing an
         // older one out of the `feed_items` window (that newer post's OWN change is the trigger;
@@ -363,6 +380,9 @@ impl ServeEngine {
         if ty == POST_TYPE {
             self.evict_feed(change.version).await?;
             self.evict_term_archives(change.version).await?;
+            // A post's period membership (its status and `published_at`) moves with any post
+            // change, and the date archives list posts only — blunt, like the term archives.
+            self.evict_date_archives(change.version).await?;
         }
 
         match change.kind {
@@ -512,6 +532,26 @@ fn setting_reshapes_pagination(change: &Change) -> bool {
         .and_then(|v| v.as_str())
     {
         Some(key) => key == "reading.posts_per_page",
+        None => true,
+    }
+}
+
+/// Whether a `Setting` change altered a key that reshapes every cached DATE archive: the page
+/// size (`reading.posts_per_page`), the timezone whose calendar files posts into periods
+/// (`site.timezone`), or the toggle itself (`reading.date_archives` — turned back on, it must
+/// not serve pages cached before it was turned off). The heading's date format composes live.
+/// Fails OPEN on an absent key, like [`setting_reshapes_pagination`].
+fn setting_reshapes_date_archives(change: &Change) -> bool {
+    match change
+        .fields
+        .as_ref()
+        .and_then(|f| f.get("key"))
+        .and_then(|v| v.as_str())
+    {
+        Some(key) => matches!(
+            key,
+            "reading.posts_per_page" | "site.timezone" | "reading.date_archives"
+        ),
         None => true,
     }
 }

@@ -180,3 +180,24 @@ pub(crate) struct CachedTermArchive {
     /// The 1-based page number this envelope holds. Always `1` in D1.
     pub page: usize,
 }
+
+/// The cached, content-stable render of ONE page of a date archive (`/{yyyy}`, `/{yyyy}/{mm}`,
+/// `/{yyyy}/{mm}/{dd}`): the published posts whose publish instant falls in that period, in the
+/// site's timezone, newest first. The heading (the period's display name) is composed live from
+/// the period and the current settings; the rows bake exactly what a term archive's rows do.
+///
+/// The period is baked so a hit can be checked against the path that read it, like
+/// [`CachedTermArchive::term_id`]. `deny_unknown_fields` for the shared fail-closed self-heal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CachedDateArchive {
+    /// The period this archive lists.
+    pub period: DatePeriod,
+    /// This page's rows (the same row shape as the galley and term archives).
+    pub rows: Vec<CachedHomePost>,
+    /// Every published post in the period (before slicing to one page): the heading's count and
+    /// the pager's arithmetic. Never 0 — an empty period is a 404, not an empty archive.
+    pub total: usize,
+    /// The 1-based page number this envelope holds.
+    pub page: usize,
+}

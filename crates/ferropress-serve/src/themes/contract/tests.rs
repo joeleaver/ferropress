@@ -164,6 +164,24 @@ fn an_archive_name_never_shown_fails() {
 }
 
 #[test]
+fn a_date_archive_without_its_name_fails() {
+    let theme = minimal_with(
+        "home.html",
+        "<h1>Posts from {{ archive.name }}</h1>",
+        "<h1>Posts from the archive</h1>",
+    );
+    let findings = failing(&theme, Check::ArchiveIdentity);
+    assert!(
+        findings.iter().any(|f| f.subject == "date archive name"),
+        "{findings:?}"
+    );
+    assert!(
+        !findings.iter().any(|f| f.subject == "archive name"),
+        "the term archive still shows its name: {findings:?}"
+    );
+}
+
+#[test]
 fn a_listing_chip_without_its_name_fails() {
     let theme = minimal_with(
         "home.html",

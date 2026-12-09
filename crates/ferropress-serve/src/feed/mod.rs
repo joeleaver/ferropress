@@ -54,13 +54,23 @@ use ferropress_core::value::Value;
 use ferropress_render::{CustomBlockRenderer, RenderMode};
 use ferropress_render_form::SiteSettings;
 use serde::{Deserialize, Serialize};
-use time::format_description::well_known::{Rfc2822, Rfc3339};
 
 use crate::authors::AuthorDirectory;
 use crate::cache::RenderTicket;
 use crate::content;
-use crate::datefmt;
-use crate::site_url::{abs_url, resolve_base, xml_escape};
+use crate::site_url::{abs_url, resolve_base};
+
+use self::doc::{Channel, Entry};
+use self::xml::absolutize_root_relative;
+
+mod comments;
+mod doc;
+mod term;
+mod xml;
+
+pub(crate) use self::comments::comments_feed_cache_key;
+pub use self::comments::serve_comments_feed;
+pub use self::term::serve_term_feed;
 
 /// Which syndication format to serialize a [`CachedFeed`] into. Both share one cached envelope
 /// and differ only in the compose step.
@@ -169,9 +179,21 @@ pub(crate) async fn build_feed(
     // galley/single-page chip resolution) and a `total` (for the pager), both ignored here.
     let (objects, links, _total) =
         content::recent_published_posts(store, 0, settings.feed_items as usize).await?;
+    Ok(CachedFeed {
+        items: items_from_posts(&objects, &links.authors, custom),
+    })
+}
 
+/// Project published posts (newest first) and their positionally aligned author links into
+/// feed items — the one item-shaping rule the site feed and every term feed share. A post with
+/// no block tree, or one that does not parse (logged), is skipped: there is nothing to syndicate.
+pub(crate) fn items_from_posts(
+    objects: &[ferropress_core::Object],
+    authors: &[Vec<ferropress_core::value::ObjectId>],
+    custom: &dyn CustomBlockRenderer,
+) -> Vec<CachedFeedItem> {
     let mut items = Vec::with_capacity(objects.len());
-    for (obj, author_ids) in objects.iter().zip(links.authors.iter()) {
+    for (obj, author_ids) in objects.iter().zip(authors.iter()) {
         let tree = match obj.get("block_tree") {
             Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
                 Ok(tree) => tree,
@@ -197,7 +219,7 @@ pub(crate) async fn build_feed(
             author_id: author_ids.first().map(|id| id.0),
         });
     }
-    Ok(CachedFeed { items })
+    items
 }
 
 /// Cache-first resolution of the syndication feed — the static-first hot path, mirroring
@@ -227,35 +249,11 @@ pub async fn serve_feed(
 ) -> Result<String, CoreError> {
     let key = feed_cache_key();
 
-    let cached = match cache.get(&key).await {
-        Ok(bytes) => match serde_json::from_slice::<CachedFeed>(&bytes) {
-            Ok(feed) => Some(feed),
-            Err(e) => {
-                tracing::warn!(error = %e, "feed cache entry not in the current format; re-rendering");
-                None
-            }
-        },
-        Err(CoreError::NotFound { .. }) => None,
-        Err(e) => {
-            tracing::warn!(error = %e, "feed cache read failed; falling back to a live build");
-            None
-        }
-    };
-
-    let feed = match cached {
+    let feed = match read_cached::<CachedFeed>(cache, &key, "site").await {
         Some(feed) => feed,
         None => {
             let built = build_feed(store, custom, settings).await?;
-            match serde_json::to_vec(&built) {
-                Ok(bytes) => {
-                    if let Err(e) = cache.fill(&key, bytes).await {
-                        tracing::warn!(error = %e, "feed cache write-through failed; serving uncached build");
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "could not serialize the feed envelope for the cache; serving uncached build");
-                }
-            }
+            write_through(cache, &key, &built, "site").await;
             built
         }
     };
@@ -267,6 +265,44 @@ pub async fn serve_feed(
     })
 }
 
+// ─── feed routes ──────────────────────────────────────────────────────────────────────────
+
+/// A feed the page fallback answers (the site feeds have explicit routes of their own).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeedRoute {
+    /// `/comments/feed` (RSS) or `/comments/feed/atom`.
+    Comments(FeedFormat),
+    /// `{archive}/feed` (RSS) or `{archive}/feed/atom`: the feed of the live term archive
+    /// `term_path` (its trimmed chain), which is term `term_id`.
+    Term {
+        term_id: u64,
+        term_path: String,
+        format: FeedFormat,
+    },
+}
+
+/// The feed `path` names, if any. A trailing slash is accepted (`/comments/feed/` is the same
+/// feed). A term feed is claimed only when its archive resolves live — `feed` is a reserved
+/// term slug at every level, so no term archive can sit at a feed's own path.
+pub fn feed_route(taxonomies: &crate::taxonomies::TaxonomySet, path: &str) -> Option<FeedRoute> {
+    let key = content::slug_from_path(path);
+    match key {
+        "comments/feed" => return Some(FeedRoute::Comments(FeedFormat::Rss)),
+        "comments/feed/atom" => return Some(FeedRoute::Comments(FeedFormat::Atom)),
+        _ => {}
+    }
+    let (base, format) = match key.strip_suffix("/feed/atom") {
+        Some(base) => (base, FeedFormat::Atom),
+        None => (key.strip_suffix("/feed")?, FeedFormat::Rss),
+    };
+    let term_id = taxonomies.resolve_archive_path(base)?;
+    Some(FeedRoute::Term {
+        term_id,
+        term_path: base.to_owned(),
+        format,
+    })
+}
+
 // ─── feed identity ────────────────────────────────────────────────────────────────────────
 
 /// A stable, ABSOLUTE identity IRI for the Atom feed `<id>` (RFC 4287 §4.2.6 requires an
@@ -275,111 +311,73 @@ pub async fn serve_feed(
 /// `site.url` is configured (unlike the navigational base, identity must NOT follow the request
 /// host, which would re-identify the feed per access host).
 fn feed_identity(settings: &SiteSettings) -> String {
+    feed_identity_at(settings, FeedFormat::Atom.path())
+}
+
+/// [`feed_identity`] for the Atom document at root-relative `atom_path` — every feed's
+/// identity is its Atom URL on `site.url`, else the same fixed `tag:` URI scheme.
+pub(super) fn feed_identity_at(settings: &SiteSettings, atom_path: &str) -> String {
     let site = settings.url.trim().trim_end_matches('/');
     if site.is_empty() {
-        "tag:ferropress,2020:/feed.atom".to_owned()
+        format!("tag:ferropress,2020:{atom_path}")
     } else {
-        format!("{site}/feed.atom")
+        format!("{site}{atom_path}")
     }
 }
 
-// ─── XML helpers ──────────────────────────────────────────────────────────────────────────
-
-/// Absolutize root-relative `src`/`href` attribute values in a rendered HTML body against
-/// `base`, at COMPOSE time (never baked — keeps the cached body base-independent).
-///
-/// A feed is fetched off-origin, so a reader has no base URI to resolve `src="/media/{uuid}"` or
-/// `href="/slug"` against → images and internal links break. This prefixes `base` onto any
-/// `src`/`href` value that begins with a single `/`. Left untouched: protocol-relative `//host`,
-/// fragments `#`, `mailto:`/`https:`/other schemes, and already-absolute URLs (none start with a
-/// lone `/`). A no-op when `base` is empty (degraded relative feed).
-///
-/// **Only rewrites inside a start tag** (`<…>`). The rewrite is done per-tag, never over the
-/// text between tags: the renderer escapes literal angle brackets in TEXT and CODE to
-/// `&lt;`/`&gt;` (`html_escape::encode_text`), so a `src="/…"` a reader typed as prose or pasted
-/// into a code sample is never inside a real tag and is correctly skipped — only genuine element
-/// attributes absolutize. (Within a tag, attribute VALUES have their `"` escaped to `&quot;`, so
-/// a literal `src="/` there can't occur either; the only matches are real attributes.)
-///
-/// Runs BEFORE [`xml_escape`] (an HTML-level rewrite on the raw body, then the whole string is
-/// text-escaped into the content element).
-fn absolutize_root_relative(html: &str, base: &str) -> String {
-    if base.is_empty() {
-        return html.to_owned();
-    }
-    let mut out = String::with_capacity(html.len() + 64);
-    let mut rest = html;
-    while let Some(lt) = rest.find('<') {
-        // Text before the tag (prose / escaped code) is NEVER rewritten.
-        out.push_str(&rest[..lt]);
-        let from_lt = &rest[lt..];
-        match from_lt.find('>') {
-            Some(gt) => {
-                // Rewrite `src`/`href` only within this `<…>` start tag.
-                let tag = &from_lt[..=gt];
-                let step = prefix_root_relative(tag, "src", base);
-                out.push_str(&prefix_root_relative(&step, "href", base));
-                rest = &from_lt[gt + 1..];
+/// Read a cached feed envelope at `key`: `None` on a miss, or on an entry not in the current
+/// format (logged; the caller rebuilds and the cache self-heals).
+pub(super) async fn read_cached<T: serde::de::DeserializeOwned>(
+    cache: &RenderTicket,
+    key: &BlobKey,
+    what: &str,
+) -> Option<T> {
+    match cache.get(key).await {
+        Ok(bytes) => match serde_json::from_slice::<T>(&bytes) {
+            Ok(envelope) => Some(envelope),
+            Err(e) => {
+                tracing::warn!(feed = what, error = %e, "feed cache entry not in the current format; re-rendering");
+                None
             }
-            // Unterminated `<` (not expected from the renderer): emit the remainder verbatim.
-            None => {
-                out.push_str(from_lt);
-                return out;
-            }
+        },
+        Err(CoreError::NotFound { .. }) => None,
+        Err(e) => {
+            tracing::warn!(feed = what, error = %e, "feed cache read failed; falling back to a live build");
+            None
         }
     }
-    out.push_str(rest);
-    out
 }
 
-/// Prefix `base` onto every `{attr}="/..."` value that is root-relative (a single leading `/`,
-/// not protocol-relative `//`). One pass; leaves all other values untouched. Helper for
-/// [`absolutize_root_relative`].
-fn prefix_root_relative(html: &str, attr: &str, base: &str) -> String {
-    let head = format!("{attr}=\"");
-    let needle = format!("{head}/"); // e.g. `src="/`
-    if !html.contains(&needle) {
-        return html.to_owned();
-    }
-    let mut out = String::with_capacity(html.len() + base.len());
-    let mut rest = html;
-    while let Some(pos) = rest.find(&needle) {
-        let after = pos + needle.len(); // index just past the leading '/'
-        if rest[after..].starts_with('/') {
-            // Protocol-relative `//host` — leave untouched; copy through the needle and advance.
-            out.push_str(&rest[..after]);
-            rest = &rest[after..];
-            continue;
+/// Write a freshly built feed envelope through to the cache, best-effort (a failure is logged
+/// and the uncached build is served).
+pub(super) async fn write_through<T: Serialize>(
+    cache: &RenderTicket,
+    key: &BlobKey,
+    envelope: &T,
+    what: &str,
+) {
+    match serde_json::to_vec(envelope) {
+        Ok(bytes) => {
+            if let Err(e) = cache.fill(key, bytes).await {
+                tracing::warn!(feed = what, error = %e, "feed cache write-through failed; serving uncached build");
+            }
         }
-        // Rewrite `{attr}="/...` -> `{attr}="{base}/...`.
-        out.push_str(&rest[..pos]);
-        out.push_str(&head);
-        out.push_str(base);
-        out.push('/');
-        rest = &rest[after..];
+        Err(e) => {
+            tracing::warn!(feed = what, error = %e, "could not serialize the feed envelope for the cache; serving uncached build");
+        }
     }
-    out.push_str(rest);
-    out
-}
-
-/// Format epoch millis as an RFC-2822 date (RSS `<pubDate>` / `<lastBuildDate>`), or `None` if
-/// the instant is out of the formatter's range (clamp-to-epoch already applied). A `None` lets
-/// the caller OMIT the optional date element rather than crash — no stored date can 500 the feed.
-fn rfc2822(millis: i64) -> Option<String> {
-    datefmt::millis_to_utc(millis).format(&Rfc2822).ok()
-}
-
-/// Format epoch millis as an RFC-3339 date (Atom `<published>` / `<updated>`), or `None` on a
-/// range error. See [`rfc2822`].
-fn rfc3339(millis: i64) -> Option<String> {
-    datefmt::millis_to_utc(millis).format(&Rfc3339).ok()
 }
 
 /// The feed-level modified instant = the max of each item's `updated_at` (coalesced with
 /// `published_at`); the Unix epoch when the feed is empty. Content-derived and deterministic
 /// (NOT request-time "now"), so two composes of the same cached envelope agree.
 fn feed_updated_millis(feed: &CachedFeed) -> i64 {
-    feed.items
+    items_updated_millis(&feed.items)
+}
+
+/// [`feed_updated_millis`] over any list of post items.
+fn items_updated_millis(items: &[CachedFeedItem]) -> i64 {
+    items
         .iter()
         .filter_map(|i| i.updated_at.or(i.published_at))
         .max()
@@ -412,174 +410,82 @@ fn author_name<'a>(item: &CachedFeedItem, authors: &'a AuthorDirectory) -> Optio
     item.author_id.and_then(|id| authors.name(id))
 }
 
-// ─── RSS 2.0 ────────────────────────────────────────────────────────────────────────────────
+// ─── the site feed's documents ──────────────────────────────────────────────────────────
 
-/// Compose the RSS 2.0 document from the cached envelope, live. Channel metadata comes from the
-/// current settings; dates, byline names, and absolute URLs are composed here.
+/// The site feed's channel, composed live from the current settings: the site's title and
+/// tagline (the title again when there is no tagline, so the feed is never subtitle-less).
+fn site_channel(
+    settings: &SiteSettings,
+    feed: &CachedFeed,
+    base: &str,
+    format: FeedFormat,
+) -> Channel {
+    let title = settings.title_or_default().to_owned();
+    let description = if settings.tagline.trim().is_empty() {
+        title.clone()
+    } else {
+        settings.tagline.clone()
+    };
+    Channel {
+        author: title.clone(),
+        title,
+        description,
+        link: if base.is_empty() {
+            "/".to_owned()
+        } else {
+            base.to_owned()
+        },
+        self_link: abs_url(base, format.path()),
+        id: feed_identity(settings),
+        updated: feed_updated_millis(feed),
+    }
+}
+
+/// A post feed's entries: each item's permalink, id and byline, composed live.
+fn post_entries<'a>(
+    items: &'a [CachedFeedItem],
+    authors: &'a AuthorDirectory,
+    base: &str,
+) -> Vec<Entry<'a>> {
+    items
+        .iter()
+        .map(|item| {
+            let (id, id_is_permalink) = item_id(item, base);
+            Entry {
+                title: item.title.clone(),
+                link: abs_url(base, &format!("/{}", item.slug)),
+                id,
+                id_is_permalink,
+                published: item.published_at,
+                updated: item.updated_at,
+                author: author_name(item, authors).map(str::to_owned),
+                summary: &item.excerpt,
+                content: absolutize_root_relative(&item.content, base),
+            }
+        })
+        .collect()
+}
+
+/// Compose the site's RSS 2.0 document from the cached envelope, live.
 fn compose_rss(
     settings: &SiteSettings,
     authors: &AuthorDirectory,
     feed: &CachedFeed,
     base: &str,
 ) -> String {
-    let title = settings.title_or_default();
-    // A fresh site has an empty tagline; fall back to the title so the feed is never subtitle-less.
-    let description = if settings.tagline.trim().is_empty() {
-        title
-    } else {
-        settings.tagline.as_str()
-    };
-    let site_link = if base.is_empty() { "/" } else { base };
-    let self_link = abs_url(base, FeedFormat::Rss.path());
-
-    let mut s = String::with_capacity(1024 + feed.items.len() * 512);
-    s.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-    s.push_str(
-        "<rss version=\"2.0\" \
-xmlns:content=\"http://purl.org/rss/1.0/modules/content/\" \
-xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \
-xmlns:atom=\"http://www.w3.org/2005/Atom\">\n",
-    );
-    s.push_str("<channel>\n");
-    s.push_str(&format!("<title>{}</title>\n", xml_escape(title)));
-    s.push_str(&format!("<link>{}</link>\n", xml_escape(site_link)));
-    s.push_str(&format!(
-        "<description>{}</description>\n",
-        xml_escape(description)
-    ));
-    s.push_str("<language>en</language>\n");
-    s.push_str("<generator>Ferropress</generator>\n");
-    s.push_str(&format!(
-        "<atom:link href=\"{}\" rel=\"self\" type=\"application/rss+xml\"/>\n",
-        xml_escape(&self_link)
-    ));
-    if let Some(built) = rfc2822(feed_updated_millis(feed)) {
-        s.push_str(&format!(
-            "<lastBuildDate>{}</lastBuildDate>\n",
-            xml_escape(&built)
-        ));
-    }
-
-    for item in &feed.items {
-        let permalink = abs_url(base, &format!("/{}", item.slug));
-        let (id, is_permalink) = item_id(item, base);
-        let body = xml_escape(&absolutize_root_relative(&item.content, base));
-
-        s.push_str("<item>\n");
-        s.push_str(&format!("<title>{}</title>\n", xml_escape(&item.title)));
-        s.push_str(&format!("<link>{}</link>\n", xml_escape(&permalink)));
-        s.push_str(&format!(
-            "<guid isPermaLink=\"{}\">{}</guid>\n",
-            is_permalink,
-            xml_escape(&id)
-        ));
-        if let Some(date) = item.published_at.or(item.updated_at).and_then(rfc2822) {
-            s.push_str(&format!("<pubDate>{}</pubDate>\n", xml_escape(&date)));
-        }
-        if let Some(name) = author_name(item, authors) {
-            s.push_str(&format!("<dc:creator>{}</dc:creator>\n", xml_escape(name)));
-        }
-        if !item.excerpt.trim().is_empty() {
-            s.push_str(&format!(
-                "<description>{}</description>\n",
-                xml_escape(&item.excerpt)
-            ));
-        }
-        s.push_str(&format!("<content:encoded>{body}</content:encoded>\n"));
-        s.push_str("</item>\n");
-    }
-
-    s.push_str("</channel>\n</rss>\n");
-    s
+    let channel = site_channel(settings, feed, base, FeedFormat::Rss);
+    doc::rss(&channel, &post_entries(&feed.items, authors, base))
 }
 
-// ─── Atom 1.0 (RFC 4287) ───────────────────────────────────────────────────────────────────
-
-/// Compose the Atom 1.0 document from the cached envelope, live.
+/// Compose the site's Atom 1.0 document from the cached envelope, live.
 fn compose_atom(
     settings: &SiteSettings,
     authors: &AuthorDirectory,
     feed: &CachedFeed,
     base: &str,
 ) -> String {
-    let title = settings.title_or_default();
-    let subtitle = if settings.tagline.trim().is_empty() {
-        title
-    } else {
-        settings.tagline.as_str()
-    };
-    let site_link = if base.is_empty() { "/" } else { base };
-    let self_link = abs_url(base, FeedFormat::Atom.path());
-    // Feed-level <updated> is REQUIRED; feed_updated_millis is never absent (epoch fallback).
-    let updated =
-        rfc3339(feed_updated_millis(feed)).unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned());
-
-    let mut s = String::with_capacity(1024 + feed.items.len() * 512);
-    s.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-    s.push_str("<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"en\">\n");
-    s.push_str(&format!("<title>{}</title>\n", xml_escape(title)));
-    s.push_str(&format!("<subtitle>{}</subtitle>\n", xml_escape(subtitle)));
-    s.push_str(&format!(
-        "<id>{}</id>\n",
-        xml_escape(&feed_identity(settings))
-    ));
-    s.push_str(&format!("<updated>{}</updated>\n", xml_escape(&updated)));
-    s.push_str(&format!(
-        "<link rel=\"self\" type=\"application/atom+xml\" href=\"{}\"/>\n",
-        xml_escape(&self_link)
-    ));
-    s.push_str(&format!(
-        "<link rel=\"alternate\" href=\"{}\"/>\n",
-        xml_escape(site_link)
-    ));
-    s.push_str("<generator>Ferropress</generator>\n");
-    // Feed-level author: satisfies RFC 4287 §4.1.1 unconditionally, so an author-less ENTRY can
-    // never invalidate the feed (a hard MUST). The site title is the natural feed-wide author.
-    s.push_str(&format!(
-        "<author><name>{}</name></author>\n",
-        xml_escape(title)
-    ));
-
-    for item in &feed.items {
-        let permalink = abs_url(base, &format!("/{}", item.slug));
-        let (id, _) = item_id(item, base);
-        let body = xml_escape(&absolutize_root_relative(&item.content, base));
-        // <updated> is a REQUIRED entry child: coalesce to published_at, then the epoch.
-        let entry_updated = rfc3339(item.updated_at.or(item.published_at).unwrap_or(0))
-            .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_owned());
-
-        s.push_str("<entry>\n");
-        s.push_str(&format!("<title>{}</title>\n", xml_escape(&item.title)));
-        s.push_str(&format!("<id>{}</id>\n", xml_escape(&id)));
-        s.push_str(&format!(
-            "<updated>{}</updated>\n",
-            xml_escape(&entry_updated)
-        ));
-        if let Some(date) = item.published_at.and_then(rfc3339) {
-            s.push_str(&format!("<published>{}</published>\n", xml_escape(&date)));
-        }
-        s.push_str(&format!(
-            "<link rel=\"alternate\" href=\"{}\"/>\n",
-            xml_escape(&permalink)
-        ));
-        if let Some(name) = author_name(item, authors) {
-            s.push_str(&format!(
-                "<author><name>{}</name></author>\n",
-                xml_escape(name)
-            ));
-        }
-        if !item.excerpt.trim().is_empty() {
-            s.push_str(&format!(
-                "<summary>{}</summary>\n",
-                xml_escape(&item.excerpt)
-            ));
-        }
-        s.push_str(&format!("<content type=\"html\">{body}</content>\n"));
-        s.push_str("</entry>\n");
-    }
-
-    s.push_str("</feed>\n");
-    s
+    let channel = site_channel(settings, feed, base, FeedFormat::Atom);
+    doc::atom(&channel, &post_entries(&feed.items, authors, base))
 }
 
 #[cfg(test)]

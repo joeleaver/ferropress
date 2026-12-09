@@ -100,6 +100,14 @@ impl ServeEngine {
         self.cache.evict(&feed::feed_cache_key(), commit).await
     }
 
+    /// Evict the comments-feed prerender cache entry (`prerender/listing/comments-feed.json`)
+    /// at commit `commit`; harmless if it was never cached.
+    pub(super) async fn evict_comments_feed(&self, commit: u64) -> CoreResult<()> {
+        self.cache
+            .evict(&feed::comments_feed_cache_key(), commit)
+            .await
+    }
+
     /// Evict the sitemap prerender cache entry (`prerender/listing/sitemap.json`) at commit
     /// `commit` — a tombstone no older build can replace. Called for every `Post`, `Page`,
     /// `Taxonomy` and `Term` change: any of them can add, drop, move or re-date a sitemap URL
@@ -117,6 +125,15 @@ impl ServeEngine {
     /// subtree just gets the floor).
     pub(super) async fn evict_term_archives(&self, commit: u64) -> CoreResult<()> {
         let prefix = BlobKey(TERM_ARCHIVE_CACHE_PREFIX.to_owned());
+        self.cache.evict_prefix(&prefix, commit).await
+    }
+
+    /// Blunt-evict the ENTIRE date-archive cache subtree ([`DATE_ARCHIVE_CACHE_PREFIX`]) at
+    /// commit `commit`. Any post change can move a post into or out of a period (a publish, an
+    /// unpublish, a re-dated `published_at`), and the settings that move every period's pages
+    /// (posts per page, the timezone, the toggle) reshape all of them; they rebuild lazily.
+    pub(super) async fn evict_date_archives(&self, commit: u64) -> CoreResult<()> {
+        let prefix = BlobKey(DATE_ARCHIVE_CACHE_PREFIX.to_owned());
         self.cache.evict_prefix(&prefix, commit).await
     }
 
@@ -221,6 +238,7 @@ impl ServeEngine {
             self.evict_feed(commit).await?;
             self.evict_home_pagination(commit).await?;
             self.evict_term_archives(commit).await?;
+            self.evict_date_archives(commit).await?;
         }
 
         tracing::debug!(

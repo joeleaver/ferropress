@@ -2,9 +2,9 @@
 {% block main %}
 {% if archive %}
 <header class="archive">
-  <h1>{{ archive.name }}</h1>
+  {% if archive.kind == "date" %}<h1>Posts from {{ archive.name }}</h1>{% else %}<h1>{{ archive.name }}</h1>{% endif %}
   {% if archive.description %}<p>{{ archive.description }}</p>{% endif %}
-  <p class="meta">{{ archive.total }} {% if archive.total == 1 %}post{% else %}posts{% endif %}</p>
+  <p class="meta">{{ archive.total }} {% if archive.total == 1 %}post{% else %}posts{% endif %}{% if archive.feed %} · <a href="{{ archive.feed.rss }}">Subscribe</a>{% endif %}</p>
 </header>
 {% endif %}
 {% if posts %}

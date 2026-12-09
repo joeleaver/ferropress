@@ -306,6 +306,7 @@ async fn serve_page_resolves_byline_live_from_the_author_directory() {
 
 mod archives;
 mod comment_moderation;
+mod date_archives;
 mod error_pages;
 mod feeds;
 pub(crate) mod live_site;
