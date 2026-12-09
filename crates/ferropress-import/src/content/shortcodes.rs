@@ -18,6 +18,8 @@
 //!   kept as text (Note `shortcode_kept_as_text`).
 //! - `[[name]]` is WordPress's escape for showing a shortcode as text: it becomes
 //!   `[name]`.
+//! - Shortcodes inside markup (a tag's attribute values, a comment, CDATA,
+//!   `<pre>` / `<code>`) are left as written ([`super::markup`]).
 
 use std::collections::HashMap;
 
@@ -26,6 +28,7 @@ use scraper::ElementRef;
 
 use super::figures::{ImageHint, find_image, text_around_image};
 use super::html::{Flow, Mode};
+use super::markup::Markup;
 use super::{Converter, block, embeds};
 use crate::report::{Issue, Level};
 
@@ -198,45 +201,6 @@ fn whole_shortcode<'s>(
     Some((tag, end))
 }
 
-/// Where the markup starting at the `<` at `start` ends: after a tag (quoted
-/// attribute values may hold `>`), after a comment, or after the whole of a
-/// `<pre>` or `<code>` element. A `<` that starts no tag is one character.
-fn skip_markup(s: &str, start: usize) -> usize {
-    let rest = &s[start..];
-    if rest.starts_with("<!--") {
-        return rest.find("-->").map_or(s.len(), |e| start + e + 3);
-    }
-    let after = &rest[1..];
-    if !after.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
-        return start + 1;
-    }
-    let mut quote = None;
-    let mut tag_end = s.len();
-    for (i, c) in after.char_indices() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '>') => {
-                tag_end = start + 1 + i + 1;
-                break;
-            }
-            _ => {}
-        }
-    }
-    let name: String = after
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    if matches!(name.as_str(), "pre" | "code") {
-        let closer = format!("</{name}");
-        let lower = s[tag_end..].to_ascii_lowercase();
-        return lower.find(&closer).map_or(s.len(), |e| tag_end + e);
-    }
-    tag_end
-}
-
 impl Converter<'_, '_> {
     /// Replace the shortcodes in `content` with placeholders (or with their
     /// content, or nothing); returns the HTML and the shortcodes by placeholder
@@ -254,15 +218,15 @@ impl Converter<'_, '_> {
         }
         let mut out = String::with_capacity(s.len());
         let mut closers = Closers::default();
+        let mut markup = Markup::default();
         let mut i = 0;
         while let Some(rel) = s[i..].find(['[', '<']) {
             let start = i + rel;
             out.push_str(&s[i..start]);
             i = if s[start..].starts_with('<') {
-                // Markup is copied as written: a shortcode inside a tag's attribute
-                // is not expanded (a placeholder there would break the tag), nor
-                // is one inside `<pre>` or `<code>`, which shows text as written.
-                let end = skip_markup(s, start);
+                // Markup is copied as written (see [`super::markup`] for what
+                // that covers).
+                let end = markup.skip(s, start);
                 out.push_str(&s[start..end]);
                 end
             } else {

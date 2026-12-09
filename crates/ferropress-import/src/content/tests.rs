@@ -6,6 +6,8 @@ use super::*;
 use crate::media::AttachmentFiles;
 use crate::wxr::{self, Export};
 
+mod nesting;
+
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");
 
 /// What a test import made: attachments 20 and 21 imported, posts 11 and 12 at
@@ -420,41 +422,6 @@ fn self_referencing_reusable_blocks_show_once() {
     );
     let out = fx.convert_str("<!-- wp:block {\"ref\":71} /-->", 1);
     assert_eq!(kinds(&out.tree.blocks), vec!["p"; 21]);
-}
-
-#[test]
-fn hostile_nesting_is_cut_off_and_reported() {
-    let fx = Fixture::new();
-    let deep = format!(
-        "{}text{}",
-        "<div>".repeat(200_000),
-        "</div>".repeat(200_000)
-    );
-    let out = fx.convert_str(&deep, 1);
-    assert!(codes(&out).contains(&"nesting_too_deep"));
-
-    let deep = format!("{}x", "<em>".repeat(200_000));
-    let out = fx.convert_str(&format!("<p>{deep}</p>"), 1);
-    assert!(codes(&out).contains(&"nesting_too_deep"));
-
-    let openers: String = (0..50_000).map(|i| format!("[a{i} x=1]")).collect();
-    let closers: String = (0..50_000).rev().map(|i| format!("[/a{i}]")).collect();
-    let nested = format!("{openers}core{closers}");
-    let out = fx.convert_str(&nested, 1);
-    assert!(codes(&out).contains(&"nesting_too_deep"));
-
-    let groups = "<!-- wp:group --><div>".repeat(20_000);
-    let out = fx.convert_str(&format!("{groups}<p>inside</p>"), 1);
-    let texts: Vec<_> = out
-        .tree
-        .blocks
-        .iter()
-        .filter_map(|b| match &b.kind {
-            BlockKind::Paragraph { runs } => Some(text(runs)),
-            _ => None,
-        })
-        .collect();
-    assert!(texts.is_empty() || texts == ["inside"], "{texts:?}");
 }
 
 #[test]

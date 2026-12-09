@@ -18,4 +18,5 @@ percent-encoding = { workspace = true }
 roxmltree = { workspace = true }
 scraper = { workspace = true }
 ego-tree = { workspace = true }
+html5ever = { workspace = true }
 uuid = { workspace = true }

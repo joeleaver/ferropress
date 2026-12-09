@@ -150,13 +150,15 @@ could not be imported).
 | `page_break_dropped` | Warning | `<!--nextpage-->` → removed; the pages become one |
 | `footnotes_as_list` | Note | block-editor footnotes → a numbered list at the end |
 | `footnotes_unreadable` | Warning | footnotes meta that is not valid JSON → not imported |
-| `nesting_too_deep` | Warning | markup, blocks or shortcodes nested past 128 levels (no real post does; hostile input can) → the deeper tags are removed, their text kept. This bounds the importer's time and stack on any input |
+| `nesting_too_deep` | Warning | markup or shortcodes nested past 128 levels (no real post does; hostile input can; block-editor blocks nested past 64 are read as plain HTML, one level up) → flattened past that depth: the structure deeper in (paragraphs, lists, links, marks) is lost, but all its text is kept. Markup is bounded while the HTML parser builds its tree (an element opened past the limit is closed again at once, its content going beside it), so comments, CDATA, attribute values and raw text such as `<script>` are read exactly as without the bound. This bounds the importer's time (linear in the body) and stack on any input |
 
 Shortcodes understood: `[caption]` / `[wp_caption]` (image with caption, alignment,
 width, link), `[gallery]` (ids / include / exclude, or the post's attached images
 in menu order; columns, default 3, 0 = all in one row; `link="none"` for no
 links), `[embed]`, `[code]` / `[sourcecode]` (language), `[audio]`, `[video]`,
-`[playlist]`. Shortcodes inside a tag's attributes, or inside `<pre>` / `<code>`,
-are left as written. `[[name]]` is WordPress's escape and becomes the text `[name]`. A URL
+`[playlist]`. Shortcodes inside a tag (in its attribute values, read as a browser
+reads them, so a quoted value may hold `>`), a comment, a CDATA section, or a
+`<pre>` / `<code>` element are left as written; a `<pre>` / `<code>` that is never
+closed protects only its own tag. `[[name]]` is WordPress's escape and becomes the text `[name]`. A URL
 alone on a line in classic content becomes an embed when it is a known provider's
 (WordPress's autoembed).

@@ -177,10 +177,12 @@ impl Converter<'_, '_> {
     }
 
     /// A node met at block level. Every element the walk enters, at block level or
-    /// inline, counts one level against [`super::MAX_NESTING`].
+    /// inline, counts one level against [`super::MAX_NESTING`]; past that, an
+    /// element's text is kept as plain text ([`Self::flat_text`]).
     pub(crate) fn block_node(&mut self, node: NodeRef<Node>, f: &mut Flow) {
         if node.value().is_element() {
             if !self.enter() {
+                self.flat_text(node, &Style::default(), f);
                 return;
             }
             self.block_element(node, f);
@@ -216,9 +218,8 @@ impl Converter<'_, '_> {
             }
             "ul" | "ol" => {
                 self.flush(f);
-                if let Some(list) = self.list(el, f) {
-                    f.out.push(list);
-                }
+                let list = self.list(el, f);
+                f.out.extend(list);
             }
             "blockquote" => {
                 self.flush(f);
@@ -309,6 +310,7 @@ impl Converter<'_, '_> {
     pub(crate) fn inline_node(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
         if node.value().is_element() {
             if !self.enter() {
+                self.flat_text(node, style, f);
                 return;
             }
             self.inline_element(node, style, f);
@@ -370,6 +372,49 @@ impl Converter<'_, '_> {
         }
     }
 
+    /// The text of an element nested past [`super::MAX_NESTING`], in `style`, as
+    /// lines of the flow: its markup is not followed (the walk would recurse as
+    /// deep as the markup goes), but none of its text is lost. Elements whose
+    /// content never shows are still left out, and reported.
+    pub(crate) fn flat_text(&mut self, node: NodeRef<Node>, style: &Style, f: &mut Flow) {
+        enum Step<'a> {
+            Visit(NodeRef<'a, Node>),
+            EndBlock,
+        }
+        let mut steps = vec![Step::Visit(node)];
+        while let Some(step) = steps.pop() {
+            let node = match step {
+                Step::Visit(node) => node,
+                Step::EndBlock => {
+                    f.runs.separate(style);
+                    continue;
+                }
+            };
+            match node.value() {
+                Node::Text(t) => self.text(t, style, f),
+                Node::Element(e) => {
+                    let name = e.name();
+                    if DROPPED.contains(&name) {
+                        if let Some(el) = ElementRef::wrap(node) {
+                            self.dropped(el);
+                        }
+                        continue;
+                    }
+                    if name == "br" {
+                        f.runs.line_break(style);
+                        continue;
+                    }
+                    if LINE_CONTAINERS.contains(&name) || BREAKOUT.contains(&name) {
+                        f.runs.separate(style);
+                        steps.push(Step::EndBlock);
+                    }
+                    steps.extend(node.children().rev().map(Step::Visit));
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// A text node, by the flow's rules.
     fn text(&mut self, text: &str, style: &Style, f: &mut Flow) {
         if f.pre {
@@ -383,6 +428,12 @@ impl Converter<'_, '_> {
         // wpautop: count the newlines between pieces of text; two or more (a blank
         // line) end the paragraph, one is a line break.
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if !text.contains('\n') {
+            // No line in it: plain text, a space between two inline elements
+            // included (`<a>link</a> <b>bold</b>`).
+            f.runs.text(style, &text);
+            return;
+        }
         let mut newlines = 0;
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {

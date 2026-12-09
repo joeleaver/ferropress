@@ -1834,6 +1834,7 @@ version = "0.6.0"
 dependencies = [
  "ego-tree",
  "ferropress-core",
+ "html5ever",
  "percent-encoding",
  "roxmltree",
  "scraper",

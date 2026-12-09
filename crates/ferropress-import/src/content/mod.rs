@@ -23,6 +23,7 @@ mod figures;
 mod gutenberg;
 mod html;
 mod inline;
+mod markup;
 mod shortcodes;
 mod structure;
 
@@ -95,10 +96,11 @@ pub struct Converted {
 /// or through others, is refused before this, as WordPress refuses it).
 const MAX_REUSABLE_DEPTH: usize = 8;
 
-/// How deep the HTML walker follows nested elements (and the shortcode expander
-/// nested shortcodes). Real content stays far below this; past it, what is deeper
-/// is not imported and the report says so, instead of the walk exhausting the
-/// stack on hostile input.
+/// How deep content may nest: elements in the HTML parser ([`depth`]) and the
+/// walker, shortcodes in the expander. Real content stays far below this; past it,
+/// what is deeper is flattened (its text kept, its structure not) and the report
+/// says so, so that hostile input can neither exhaust the stack nor take time that
+/// grows faster than its length.
 pub(crate) const MAX_NESTING: usize = 128;
 
 /// Convert a post body.
@@ -205,7 +207,8 @@ impl<'c, 'a> Converter<'c, 'a> {
         true
     }
 
-    /// Report (once per body) that content nested past [`MAX_NESTING`] was cut.
+    /// Report (once per body) that content nested past [`MAX_NESTING`] was
+    /// flattened.
     pub(crate) fn report_too_deep(&mut self) {
         if !self.too_deep_reported {
             self.too_deep_reported = true;

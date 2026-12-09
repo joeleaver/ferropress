@@ -13,14 +13,18 @@ use super::{Converter, block, block_with};
 use crate::report::{Issue, Level};
 
 impl Converter<'_, '_> {
-    /// A list; `None` when it has no items.
-    pub(crate) fn list(&mut self, el: ElementRef, f: &Flow) -> Option<ferropress_core::Block> {
+    /// A list (nothing when it has no items). Nested past
+    /// [`super::MAX_NESTING`], its text instead, as paragraphs.
+    pub(crate) fn list(&mut self, el: ElementRef, f: &Flow) -> Vec<ferropress_core::Block> {
         if !self.enter() {
-            return None;
+            let mut text = f.nested();
+            self.flat_text(*el, &Style::default(), &mut text);
+            self.flush(&mut text);
+            return text.out;
         }
         let list = self.list_items(el, f);
         self.leave();
-        list
+        list.into_iter().collect()
     }
 
     fn list_items(&mut self, el: ElementRef, f: &Flow) -> Option<ferropress_core::Block> {
@@ -41,9 +45,8 @@ impl Converter<'_, '_> {
                         match nested {
                             Some(nested) => {
                                 self.flush(&mut item);
-                                if let Some(list) = self.list(nested, f) {
-                                    item.out.push(list);
-                                }
+                                let list = self.list(nested, f);
+                                item.out.extend(list);
                             }
                             None => self.inline_node(node, &Style::default(), &mut item),
                         }
