@@ -291,16 +291,32 @@ fn categories_spec() -> WidgetSpec {
         schema: one_section(
             "categories",
             None,
-            vec![Field {
-                key: "show_counts".to_owned(),
-                label: "Show counts".to_owned(),
-                help: None,
-                default: serde_json::Value::Bool(false),
-                widget: ControlKind::Toggle {
-                    text: Some("Show a published-post count beside each category".to_owned()),
+            vec![
+                Field {
+                    key: "show_counts".to_owned(),
+                    label: "Show counts".to_owned(),
+                    help: None,
+                    default: serde_json::Value::Bool(false),
+                    widget: ControlKind::Toggle {
+                        text: Some("Show a published-post count beside each category".to_owned()),
+                    },
+                    visible_when: None,
                 },
-                visible_when: None,
-            }],
+                Field {
+                    key: "top_level_only".to_owned(),
+                    label: "Top level only".to_owned(),
+                    help: Some(
+                        "Each top-level category then counts and links the posts of its \
+                         subcategories too, as its archive does."
+                            .to_owned(),
+                    ),
+                    default: serde_json::Value::Bool(false),
+                    widget: ControlKind::Toggle {
+                        text: Some("Show only top-level categories, not subcategories".to_owned()),
+                    },
+                    visible_when: None,
+                },
+            ],
         ),
         needs: Needs::TERMS,
         render: render::categories,

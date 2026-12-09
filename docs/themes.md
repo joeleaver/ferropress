@@ -604,8 +604,16 @@ Ferropress ships a checker for the structural contract above: that every theme f
 archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders, and that every literal `asset_url` reference resolves.
-It asserts nothing about your copy, class names or styling. Each failure names the check (such
-as `pager-hooks`), the template, and what in it failed (such as `page 1 data-fp-next`).
+It asserts nothing about your copy, class names or styling.
+
+The values it injects have the same shape as the real context, so a theme may branch or
+filter on any documented field. For term chips it hands both a category-like chip
+(`hierarchical: true`) and a tag-like one (`hierarchical: false`), and passes when at least
+one of them shows its name and link: a theme that shows only categories
+(`terms | selectattr("hierarchical")`) passes, one that shows no chips at all fails.
+
+Each failure names the check (such as `pager-hooks`), the template, and what in it failed
+(such as `page 1 data-fp-next`).
 
 Point it at the folder that **contains** your theme folders (the themes dir, not the theme
 itself), from a Ferropress checkout:

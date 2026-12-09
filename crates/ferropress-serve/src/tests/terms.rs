@@ -116,41 +116,7 @@ pub(super) async fn seed_child_term(
     slug: &str,
     name: &str,
 ) -> ObjectId {
-    let mut f: HashMap<String, Value> = HashMap::new();
-    f.insert("slug".to_owned(), Value::String(slug.to_owned()));
-    f.insert("name".to_owned(), Value::String(name.to_owned()));
-    f.insert("description".to_owned(), Value::String(String::new()));
-    f.insert("plaintext".to_owned(), Value::String(name.to_owned()));
-    f.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
-    let term_id = store
-        .create(&TypeName::from(ferropress_core::TERM_TYPE), f)
-        .await
-        .expect("seed child term");
-
-    let tax_links = store
-        .get_links(&Edge {
-            type_name: TypeName::from(ferropress_core::TERM_TYPE),
-            id: parent_id,
-            field: "taxonomy".to_owned(),
-        })
-        .await
-        .expect("read the parent term's taxonomy link");
-    let tax_id = tax_links
-        .first()
-        .expect("the parent term must have a taxonomy")
-        .0;
-    store
-        .link(
-            &Edge {
-                type_name: TypeName::from(ferropress_core::TERM_TYPE),
-                id: term_id,
-                field: "taxonomy".to_owned(),
-            },
-            tax_id,
-            HashMap::new(),
-        )
-        .await
-        .expect("link child term to the parent's taxonomy");
+    let term_id = seed_term_beside(store, parent_id, slug, name).await;
     store
         .link(
             &Edge {
@@ -163,6 +129,52 @@ pub(super) async fn seed_child_term(
         )
         .await
         .expect("link child term to its parent");
+    term_id
+}
+
+/// Seed a root Term in the SAME taxonomy as `sibling` (which [`seed_term`], creating a
+/// taxonomy per call, can't produce). Returns its id.
+pub(super) async fn seed_term_beside(
+    store: &Arc<dyn RhypeStore>,
+    sibling: ObjectId,
+    slug: &str,
+    name: &str,
+) -> ObjectId {
+    let mut f: HashMap<String, Value> = HashMap::new();
+    f.insert("slug".to_owned(), Value::String(slug.to_owned()));
+    f.insert("name".to_owned(), Value::String(name.to_owned()));
+    f.insert("description".to_owned(), Value::String(String::new()));
+    f.insert("plaintext".to_owned(), Value::String(name.to_owned()));
+    f.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
+    let term_id = store
+        .create(&TypeName::from(ferropress_core::TERM_TYPE), f)
+        .await
+        .expect("seed term");
+
+    let tax_links = store
+        .get_links(&Edge {
+            type_name: TypeName::from(ferropress_core::TERM_TYPE),
+            id: sibling,
+            field: "taxonomy".to_owned(),
+        })
+        .await
+        .expect("read the sibling term's taxonomy link");
+    let tax_id = tax_links
+        .first()
+        .expect("the sibling term must have a taxonomy")
+        .0;
+    store
+        .link(
+            &Edge {
+                type_name: TypeName::from(ferropress_core::TERM_TYPE),
+                id: term_id,
+                field: "taxonomy".to_owned(),
+            },
+            tax_id,
+            HashMap::new(),
+        )
+        .await
+        .expect("link the term to the sibling's taxonomy");
     term_id
 }
 

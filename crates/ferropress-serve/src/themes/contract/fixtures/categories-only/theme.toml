@@ -1,0 +1,6 @@
+# A contract-check fixture: a theme that files each post under its categories only, the
+# WordPress look. Its chip loops keep the chips whose taxonomy is hierarchical
+# (`selectattr("hierarchical")`) and drop tags, so it passes the contract check only while
+# the probe chips carry the same fields real chips do.
+id = "categories-only"
+name = "Categories only (contract fixture)"

@@ -152,6 +152,10 @@ pub(crate) struct Sources {
     pub(crate) taxonomies: TaxonomySet,
     /// Published posts directly in each term (no roll-up to parents), by term id.
     pub(crate) term_counts: HashMap<u64, usize>,
+    /// Distinct published posts in each ROOT term of a hierarchical taxonomy or any of its
+    /// descendants, by term id: what the term's archive lists (an archive rolls its subterms
+    /// up). Other terms have no entry.
+    pub(crate) term_rollup_counts: HashMap<u64, usize>,
     /// Each named menu's item forest, by menu id. A missing id is a deleted menu.
     pub(crate) menus: HashMap<u64, Vec<MenuNode>>,
     /// Each named media original, by media id. A missing id is deleted media.
@@ -170,6 +174,7 @@ impl Default for Sources {
             index: ContentIndex::default(),
             taxonomies: TaxonomySet::default(),
             term_counts: HashMap::new(),
+            term_rollup_counts: HashMap::new(),
             menus: HashMap::new(),
             media: HashMap::new(),
             search: false,
@@ -215,7 +220,8 @@ pub(crate) async fn load_sources(
             .collect();
         if needs.terms {
             let ids: HashSet<ObjectId> = published.iter().map(|o| o.id).collect();
-            sources.term_counts = load_term_counts(store, &sources.taxonomies, &ids).await?;
+            (sources.term_counts, sources.term_rollup_counts) =
+                load_term_counts(store, &sources.taxonomies, &ids).await?;
         }
         if needs.recent_posts {
             crate::content::sort_newest_first(&mut published);
@@ -272,30 +278,62 @@ pub(crate) async fn load_sources(
     Ok(sources)
 }
 
-/// Published posts directly in each term, in one batched link read over every term.
+/// Published posts in each term, in one batched link read over every term: directly (no
+/// roll-up), and, for each root term of a hierarchical taxonomy, rolled up over its
+/// descendants (distinct posts), by term id.
 async fn load_term_counts(
     store: &Arc<dyn RhypeStore>,
     taxonomies: &TaxonomySet,
     published: &HashSet<ObjectId>,
-) -> Result<HashMap<u64, usize>> {
+) -> Result<(HashMap<u64, usize>, HashMap<u64, usize>)> {
     let term_ids: Vec<ObjectId> = taxonomies
         .taxonomy_keys()
         .flat_map(|key| taxonomies.terms_of(key).iter().map(|&id| ObjectId(id)))
         .collect();
     if term_ids.is_empty() {
-        return Ok(HashMap::new());
+        return Ok((HashMap::new(), HashMap::new()));
     }
     let members = store
         .get_links_many(&TypeName::from(TERM_TYPE), &term_ids, "objects")
         .await?;
-    Ok(term_ids
+    let direct: HashMap<u64, HashSet<ObjectId>> = term_ids
         .iter()
         .zip(members)
         .map(|(term, posts)| {
-            let count = posts.iter().filter(|id| published.contains(id)).count();
-            (term.0, count)
+            let posts = posts
+                .into_iter()
+                .filter(|id| published.contains(id))
+                .collect();
+            (term.0, posts)
         })
-        .collect())
+        .collect();
+    // Only a root of a hierarchical taxonomy is ever shown rolled up (the Categories widget's
+    // "Top level only"), so only those are counted: one walk of each root's subtree.
+    let rollup = direct
+        .iter()
+        .filter(|&(&term, _)| {
+            taxonomies.term(term).is_some_and(|entry| {
+                entry.parent.is_none()
+                    && taxonomies
+                        .taxonomy(&entry.taxonomy_key)
+                        .is_some_and(|t| t.hierarchical)
+            })
+        })
+        .map(|(&term, own)| {
+            let mut posts: HashSet<ObjectId> = own.clone();
+            for descendant in taxonomies.descendants(term) {
+                if let Some(theirs) = direct.get(&descendant) {
+                    posts.extend(theirs);
+                }
+            }
+            (term, posts.len())
+        })
+        .collect();
+    let direct = direct
+        .into_iter()
+        .map(|(term, posts)| (term, posts.len()))
+        .collect();
+    Ok((direct, rollup))
 }
 
 /// How many approved comments to resolve per batch while looking for

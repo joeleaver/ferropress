@@ -276,3 +276,90 @@ async fn widget_tools_refuse_bad_input_and_missing_widgets() {
     assert!(is_error, "{answer}");
     assert_eq!(answer["error"], "invalid_input", "{answer}");
 }
+
+/// An agent turns on the Categories widget's "Top level only": the sidebar then lists the
+/// root category, counted by its subcategory's post, and leaves the subcategory out.
+#[tokio::test]
+async fn an_agent_sets_the_categories_widget_to_top_level_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let site = boot_live(dir.path()).await;
+    let token = token_for(&site.store, "eve", "editor").await;
+    seed_taxonomy(&site.store, "category", true, true).await;
+
+    let board = ok(&site.state, &token, "list_widgets", json!({})).await;
+    let kind = board["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["id"] == "categories")
+        .unwrap_or_else(|| panic!("the categories kind is listed: {board}"));
+    assert!(
+        kind["schema"].to_string().contains("top_level_only"),
+        "the option is in the kind's schema: {kind}"
+    );
+
+    let term = |args: Value| {
+        let state = site.state.clone();
+        let token = token.clone();
+        async move { ok(&state, &token, "create_term", args).await["id"].clone() }
+    };
+    let regions = term(json!({ "taxonomy": "category", "name": "Regions" })).await;
+    let north =
+        term(json!({ "taxonomy": "category", "name": "Northshire", "parent": regions })).await;
+    ok(
+        &site.state,
+        &token,
+        "create_post",
+        json!({ "title": "Up north", "markdown": "Cold.", "status": "published", "terms": [north] }),
+    )
+    .await;
+
+    let created = ok(
+        &site.state,
+        &token,
+        "create_widget",
+        json!({ "area": "sidebar", "kind": "categories", "title": "Sections",
+                "config": { "show_counts": true, "top_level_only": true } }),
+    )
+    .await;
+    assert_eq!(
+        created["config"],
+        json!({ "show_counts": true, "top_level_only": true })
+    );
+
+    let body = front_until(&site, "the root category in the sidebar", |body| {
+        categories_list(body).contains(">Regions</a> <span class=\"fp-widget-count\">(1)</span>")
+    })
+    .await;
+    let list = categories_list(&body);
+    assert!(
+        !list.contains(">Northshire</a>"),
+        "subcategories are left out: {list}"
+    );
+
+    // Off again: the subcategory lists, the empty-in-itself root does not.
+    let id = created["id"].clone();
+    ok(
+        &site.state,
+        &token,
+        "update_widget",
+        json!({ "id": id, "expected_rev": 0, "config": { "show_counts": true, "top_level_only": false } }),
+    )
+    .await;
+    let body = front_until(&site, "the subcategory in the sidebar", |body| {
+        categories_list(body).contains(">Northshire</a>")
+    })
+    .await;
+    let list = categories_list(&body);
+    assert!(!list.contains(">Regions</a>"), "{list}");
+}
+
+/// The Categories widget's list in `body` (empty when it is not rendered), apart from the
+/// post chips that also link categories.
+fn categories_list(body: &str) -> &str {
+    let Some(start) = body.find(r#"data-fp-widget="categories""#) else {
+        return "";
+    };
+    let rest = &body[start..];
+    &rest[..rest.find("</ul>").unwrap_or(rest.len())]
+}

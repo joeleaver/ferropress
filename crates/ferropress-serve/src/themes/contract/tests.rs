@@ -175,6 +175,51 @@ fn a_listing_chip_without_its_name_fails() {
     assert_eq!(findings[0].subject, "listing row");
 }
 
+/// The `categories-only` fixture: a theme whose chip loops keep only hierarchical
+/// (category-like) chips, as a WordPress-look theme files a post under its categories.
+fn categories_only() -> ThemeUnderCheck {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/themes/contract/fixtures");
+    let registry = ThemeRegistry::load_dir(&dir);
+    ThemeUnderCheck::from_registry(&registry, "categories-only")
+        .expect("the categories-only fixture loads")
+}
+
+#[test]
+fn a_theme_that_shows_only_category_chips_passes() {
+    // It filters chips on the real `hierarchical` field, so it passes only while the probe
+    // chips carry every field a real chip does.
+    let report = check(&categories_only());
+    assert!(
+        report.passed(),
+        "{:?}",
+        report.findings_of(Check::TermChips).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_theme_that_filters_out_every_chip_fails() {
+    let theme = minimal_with(
+        "home.html",
+        "{% for term in post.terms %}",
+        r#"{% for term in post.terms | selectattr("taxonomy", "eq", "no-such-taxonomy") %}"#,
+    );
+    let findings = failing(&theme, Check::TermChips);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "listing row");
+}
+
+#[test]
+fn a_single_page_that_filters_out_every_chip_fails() {
+    let theme = minimal_with(
+        "single.html",
+        "{% for term in terms %}",
+        r#"{% for term in terms | selectattr("taxonomy", "eq", "no-such-taxonomy") %}"#,
+    );
+    let findings = failing(&theme, Check::TermChips);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "single");
+}
+
 #[test]
 fn a_search_mount_without_a_backend_fails() {
     let theme = minimal_with(

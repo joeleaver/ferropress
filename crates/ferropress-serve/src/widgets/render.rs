@@ -12,7 +12,7 @@
 //! as an empty box (an image whose media was deleted, a menu that no longer exists, a list
 //! with no entries yet).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use ferropress_core::{sanitize_href, sanitize_widget_html};
 use serde_json::{Map, Value as JsonValue};
@@ -22,6 +22,7 @@ use crate::content::escape_html;
 use crate::content_index::ContentEntry;
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, compose_forest};
+use crate::taxonomies::TermEntry;
 
 /// One stored widget config (the `Widget.config` JSON object).
 pub(crate) type WidgetConfig = Map<String, JsonValue>;
@@ -198,10 +199,25 @@ pub(crate) fn recent_comments(config: &WidgetConfig, sources: &Sources) -> Optio
 
 /// Every category with at least one published post, in the taxonomy's pinned name order.
 /// Empty categories are hidden (WordPress's default), so a link never leads to an empty
-/// archive.
+/// archive. With `top_level_only` (WordPress's "Show only top level categories") only root
+/// categories are listed, each shown and counted by what its archive lists: its own posts and
+/// its subcategories', each post once. So a parent whose posts are all filed under its
+/// subcategories still appears.
 pub(crate) fn categories(config: &WidgetConfig, sources: &Sources) -> Option<String> {
     let show_counts = cfg_bool(config, "show_counts");
-    let items: String = term_links(sources, CATEGORY_TAXONOMY)
+    let links: Vec<(&str, String, usize)> = if cfg_bool(config, "top_level_only") {
+        term_links_where(
+            sources,
+            CATEGORY_TAXONOMY,
+            &sources.term_rollup_counts,
+            |entry| entry.parent.is_none(),
+        )
+        .collect()
+    } else {
+        term_links(sources, CATEGORY_TAXONOMY).collect()
+    };
+    let items: String = links
+        .into_iter()
         .map(|(name, href, count)| {
             let count = if show_counts {
                 format!(r#" <span class="fp-widget-count">({count})</span>"#)
@@ -252,18 +268,31 @@ pub(crate) fn tag_cloud(config: &WidgetConfig, sources: &Sources) -> Option<Stri
 }
 
 /// `(name, archive href, published count)` for every term of `taxonomy` with at least one
-/// published post and a live archive, in the taxonomy's pinned name order.
+/// published post directly in it and a live archive, in the taxonomy's pinned name order.
 fn term_links<'a>(
     sources: &'a Sources,
     taxonomy: &'a str,
+) -> impl Iterator<Item = (&'a str, String, usize)> + 'a {
+    term_links_where(sources, taxonomy, &sources.term_counts, |_| true)
+}
+
+/// [`term_links`] over the terms `keep` accepts, counted by `counts` (direct or rolled up).
+fn term_links_where<'a>(
+    sources: &'a Sources,
+    taxonomy: &'a str,
+    counts: &'a HashMap<u64, usize>,
+    keep: impl Fn(&TermEntry) -> bool + 'a,
 ) -> impl Iterator<Item = (&'a str, String, usize)> + 'a {
     sources
         .taxonomies
         .terms_of(taxonomy)
         .iter()
         .filter_map(move |&id| {
-            let count = sources.term_counts.get(&id).copied().unwrap_or(0);
+            let count = counts.get(&id).copied().unwrap_or(0);
             let entry = sources.taxonomies.term(id)?;
+            if !keep(entry) {
+                return None;
+            }
             let href = sources.taxonomies.archive_href(id)?;
             (count > 0).then_some((entry.name.as_str(), href, count))
         })
