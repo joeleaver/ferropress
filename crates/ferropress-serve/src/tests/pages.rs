@@ -285,7 +285,7 @@ async fn seed_redirect(store: &Arc<dyn RhypeStore>, from: &str, to: &str, status
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn regen_reloads_the_redirect_table_on_a_redirect_change() {
+async fn the_redirect_follower_reloads_the_table_on_a_redirect_change() {
     let dir = tempfile::tempdir().unwrap();
     let (store, blobs, _theme) = boot(dir.path());
     // One redirect from before the loop starts: the startup load serves it.
@@ -308,17 +308,12 @@ async fn regen_reloads_the_redirect_table_on_a_redirect_change() {
         async move { engine.run_regen(feed).await }
     });
 
-    // A rename records a Redirect; its change reloads the whole table off the store.
+    // A rename records a Redirect; the follower beside the loop reloads the whole table off
+    // the store on its change.
     seed_redirect(&store, "/about", "/company", 301).await;
-    let mut hit = None;
-    for _ in 0..2000 {
-        hit = handle.lookup("/about");
-        if hit.is_some() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    let hit = hit.expect("redirect present after the feed reload");
+    let hit = super::redirect_feed::served_soon(&handle, "/about")
+        .await
+        .expect("redirect present after the follower's reload");
     assert_eq!(hit.to, "/company");
     assert_eq!(hit.status, 301);
     // A trailing slash still matches (normalized keying).
