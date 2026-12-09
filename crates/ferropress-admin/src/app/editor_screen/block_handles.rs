@@ -25,6 +25,7 @@ use super::block_moves::{
 use crate::app::image_insert::{pick_gallery, pick_image};
 use crate::app::media_picker::Picker;
 use crate::app::{Icon, icon};
+use ferropress_editor_bridge::figure_place::Placement;
 
 /// How far outside the blocks (in CSS px) the pointer still counts as beside one.
 const SLACK: f32 = 12.0;
@@ -339,7 +340,13 @@ pub(super) fn block_handles(
                 editor.get().command(command);
             }
             match choice {
-                AddChoice::Image => pick_image(editor, editor_session, notice, picker),
+                AddChoice::Image => pick_image(
+                    editor,
+                    editor_session,
+                    notice,
+                    picker,
+                    Placement::ReplacingEmpty,
+                ),
                 AddChoice::Gallery => pick_gallery(editor, editor_session, notice, picker),
                 _ => {}
             }

@@ -77,6 +77,7 @@ use rinch_editor_core::{Node, Schema};
 
 pub mod figure_clipboard;
 pub mod figure_edit;
+pub mod figure_place;
 #[cfg(test)]
 mod figure_store_tests;
 pub mod figures;
