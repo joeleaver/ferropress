@@ -56,7 +56,7 @@ release at it, add that release's schema additions to the server, or Ferropress
 refuses to connect and prints the diff. The module docs of
 `crates/ferropress-schema-sdl` record each addition and the release that made it.
 
-- **0.6.0:** a new type, `MediaAlias` (`path: String @unique`,
+- **0.7.0:** a new type, `MediaAlias` (`path: String @unique`,
   `media: Media @on_delete(cascade)`), and a new back-relation on `Media`,
   `aliases: [MediaAlias] @inverse(MediaAlias.media)`. They hold the old URL paths
   a media item redirects from.
