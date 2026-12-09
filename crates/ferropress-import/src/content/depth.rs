@@ -5,161 +5,53 @@
 //! the square of its depth: a one-megabyte body of `<div>`s never finishes. No real
 //! post nests anywhere near [`MAX_NESTING`], so the parse is bounded while the tree
 //! is built: html5ever's own tokenizer and tree builder run as usual, and after each
-//! token, every element that token opened deeper than the limit is closed again at
-//! once (by handing the tree builder its end tag). What would have gone inside it
-//! goes beside it instead, one level up, so the tree builder's stack never grows
-//! past the limit by more than one token's worth of elements.
+//! token that created elements, while the tree builder's current node (the top of
+//! its stack of open elements) lies deeper than the limit, it is closed again (by
+//! handing the tree builder its end tag). What would have gone inside it goes
+//! beside it instead, one level up, so the tree builder's stack never grows past
+//! the limit by more than a few elements.
 //!
+//! Only the current node is ever closed, so an end tag never reaches past it to a
+//! shallower element of the same name. It is found by asking the tree builder
+//! where a comment would go, which is always the current node (the comment itself
+//! never reaches the tree); the open elements under it are read from the handles
+//! the tree builder traces. When the markup's own end tag for an element closed
+//! early comes, it has nothing left to close, so it is dropped rather than left
+//! to close a shallower element of that name.
+//!
+//! An element is closed only where what follows is read the same way where it
+//! lands ([`Reading`]): SVG, MathML and their integration points
+//! (`<foreignObject>`, `<mi>`, `<annotation-xml encoding="text/html">`…) change
+//! whether `<script>` is raw text and whether CDATA is text, and tables, their
+//! parts, `<select>` and `<template>` change the tree builder's insertion mode.
+//! Such an element is closed together with the open elements under it down to
+//! the nearest one that reads content as it does, or else stays open. A table,
+//! its body or a row always stays open, as text there goes before the table.
+
 //! Nothing is taken out of the markup, so no text, comment, CDATA section or
 //! attribute value can be lost or altered, and the tokenizer reads raw text
 //! (`<script>`, `<textarea>`…) exactly as the tree builder tells it to. Only the
 //! nesting changes: a deep element keeps its attributes but not its content, which
 //! the converter walks as if the element were not there, and reports.
 
-use std::borrow::Cow;
-use std::cell::{Cell, Ref, RefCell};
+mod reading;
+mod sink;
+
+use std::cell::{Cell, RefCell};
 
 use ego_tree::NodeId;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
-use html5ever::tree_builder::{
-    ElementFlags, NodeOrText, QuirksMode, TreeBuilder, TreeBuilderOpts, TreeSink, create_element,
-};
-use html5ever::{Attribute, LocalName, QualName, TokenizerResult, local_name, ns};
-use scraper::{Html, HtmlTreeSink};
+use html5ever::tree_builder::{TreeBuilder, TreeBuilderOpts, TreeSink, create_element};
+use html5ever::{LocalName, QualName, TokenizerResult, local_name, ns};
+use scraper::node::Element;
+use scraper::{Html, HtmlTreeSink, Node};
 
 use super::{Converter, MAX_NESTING};
-
-/// HTML elements the tree builder inserts without opening: they never hold
-/// anything, so they are never closed.
-const NEVER_OPEN: [&str; 19] = [
-    "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input",
-    "keygen", "link", "meta", "param", "source", "track", "wbr", "form",
-];
-
-/// The formatting elements, which an end tag may re-create (the adoption agency
-/// algorithm): of the elements an end tag creates, only these are left open.
-const FORMATTING: [&str; 14] = [
-    "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
-];
-
-/// scraper's tree sink, noting each element it creates so the parse can check
-/// where it ended up.
-struct Recording {
-    inner: HtmlTreeSink,
-    created: RefCell<Vec<NodeId>>,
-}
-
-impl TreeSink for Recording {
-    type Handle = NodeId;
-    type Output = Html;
-    type ElemName<'a> = Ref<'a, QualName>;
-
-    fn finish(self) -> Html {
-        self.inner.finish()
-    }
-    fn parse_error(&self, msg: Cow<'static, str>) {
-        self.inner.parse_error(msg);
-    }
-    fn get_document(&self) -> NodeId {
-        self.inner.get_document()
-    }
-    fn elem_name<'a>(&'a self, target: &'a NodeId) -> Ref<'a, QualName> {
-        self.inner.elem_name(target)
-    }
-    fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> NodeId {
-        let id = self.inner.create_element(name, attrs, flags);
-        self.created.borrow_mut().push(id);
-        id
-    }
-    fn create_comment(&self, text: StrTendril) -> NodeId {
-        self.inner.create_comment(text)
-    }
-    fn create_pi(&self, target: StrTendril, data: StrTendril) -> NodeId {
-        self.inner.create_pi(target, data)
-    }
-    fn append(&self, parent: &NodeId, child: NodeOrText<NodeId>) {
-        self.inner.append(parent, child);
-    }
-    fn append_based_on_parent_node(
-        &self,
-        element: &NodeId,
-        prev_element: &NodeId,
-        child: NodeOrText<NodeId>,
-    ) {
-        self.inner
-            .append_based_on_parent_node(element, prev_element, child);
-    }
-    fn append_doctype_to_document(
-        &self,
-        name: StrTendril,
-        public_id: StrTendril,
-        system_id: StrTendril,
-    ) {
-        self.inner
-            .append_doctype_to_document(name, public_id, system_id);
-    }
-    fn mark_script_already_started(&self, node: &NodeId) {
-        self.inner.mark_script_already_started(node);
-    }
-    fn pop(&self, node: &NodeId) {
-        self.inner.pop(node);
-    }
-    fn get_template_contents(&self, target: &NodeId) -> NodeId {
-        self.inner.get_template_contents(target)
-    }
-    fn same_node(&self, x: &NodeId, y: &NodeId) -> bool {
-        self.inner.same_node(x, y)
-    }
-    fn set_quirks_mode(&self, mode: QuirksMode) {
-        self.inner.set_quirks_mode(mode);
-    }
-    fn append_before_sibling(&self, sibling: &NodeId, new_node: NodeOrText<NodeId>) {
-        self.inner.append_before_sibling(sibling, new_node);
-    }
-    fn add_attrs_if_missing(&self, target: &NodeId, attrs: Vec<Attribute>) {
-        self.inner.add_attrs_if_missing(target, attrs);
-    }
-    fn associate_with_form(
-        &self,
-        target: &NodeId,
-        form: &NodeId,
-        nodes: (&NodeId, Option<&NodeId>),
-    ) {
-        self.inner.associate_with_form(target, form, nodes);
-    }
-    fn remove_from_parent(&self, target: &NodeId) {
-        self.inner.remove_from_parent(target);
-    }
-    fn reparent_children(&self, node: &NodeId, new_parent: &NodeId) {
-        self.inner.reparent_children(node, new_parent);
-    }
-    fn is_mathml_annotation_xml_integration_point(&self, handle: &NodeId) -> bool {
-        self.inner
-            .is_mathml_annotation_xml_integration_point(handle)
-    }
-    fn set_current_line(&self, line_number: u64) {
-        self.inner.set_current_line(line_number);
-    }
-    fn allow_declarative_shadow_roots(&self, intended_parent: &NodeId) -> bool {
-        self.inner.allow_declarative_shadow_roots(intended_parent)
-    }
-    fn attach_declarative_shadow(
-        &self,
-        location: &NodeId,
-        template: &NodeId,
-        attrs: &[Attribute],
-    ) -> bool {
-        self.inner
-            .attach_declarative_shadow(location, template, attrs)
-    }
-    fn maybe_clone_an_option_into_selectedcontent(&self, option: &NodeId) {
-        self.inner
-            .maybe_clone_an_option_into_selectedcontent(option);
-    }
-}
+use reading::{Mode, READINGS, Reading};
+use sink::{Recording, Traced};
 
 /// The tree builder, with every element a token opens too deep closed again.
 struct Bounded {
@@ -169,44 +61,42 @@ struct Bounded {
     raw: Cell<bool>,
     /// Whether any element was closed early.
     flattened: Cell<bool>,
+    /// The elements closed early that the markup has not closed yet, outermost
+    /// first, each with the element their content went into instead.
+    ghosts: RefCell<Vec<(NodeId, LocalName)>>,
 }
 
 impl TokenSink for Bounded {
     type Handle = NodeId;
 
     fn process_token(&self, token: Token, line_number: u64) -> TokenSinkResult<NodeId> {
-        let (start, end, self_closing) = match &token {
-            Token::TagToken(tag) => (
-                tag.kind == TagKind::StartTag,
-                tag.kind == TagKind::EndTag,
-                tag.self_closing,
-            ),
-            _ => (false, false, false),
-        };
+        let end = matches!(&token, Token::TagToken(tag) if tag.kind == TagKind::EndTag);
         let eof = matches!(token, Token::EOFToken);
+        if let Token::TagToken(tag) = &token
+            && end
+            && !self.raw.get()
+            && self.ends_closed_early(&tag.name)
+        {
+            return TokenSinkResult::Continue;
+        }
         let result = self.builder.process_token(token, line_number);
         if self.raw.get() {
             // Raw text goes on until its element's end tag (or, after
             // `<plaintext>`, for ever).
             if end {
                 self.raw.set(false);
-                self.close_deep(&Opened::default());
+                self.close_deep();
             }
         } else if !matches!(
             result,
             TokenSinkResult::Continue | TokenSinkResult::Script(_)
         ) {
             // The token opened a raw-text element: the tree builder must see its
-            // text and end tag before anything else. What else the token opened is
-            // checked then; the raw-text element itself (the token's own, so the
-            // last created) holds no elements and is left alone.
+            // text and end tag before anything else, so what else the token opened
+            // is checked then.
             self.raw.set(true);
-            self.builder.sink.created.borrow_mut().pop();
         } else if !eof {
-            self.close_deep(&Opened {
-                by_end_tag: end,
-                self_closing: start && self_closing,
-            });
+            self.close_deep();
         }
         result
     }
@@ -221,68 +111,162 @@ impl TokenSink for Bounded {
     }
 }
 
-/// What the token that created the elements was.
-#[derive(Default)]
-struct Opened {
-    /// An end tag: it creates elements only to close them (`</p>` with no `<p>`
-    /// open), except the formatting elements it re-creates.
-    by_end_tag: bool,
-    /// A self-closing start tag: in SVG or MathML, its element is never opened.
-    self_closing: bool,
-}
-
 impl Bounded {
-    /// Close, deepest first, each element the last tokens opened past the limit.
-    fn close_deep(&self, opened: &Opened) {
-        let created = std::mem::take(&mut *self.builder.sink.created.borrow_mut());
-        let last = created.last().copied();
-        let deep: Vec<LocalName> = {
-            let html = self.builder.sink.inner.0.borrow();
-            created
-                .iter()
-                .rev()
-                .filter_map(|&id| {
-                    let node = html.tree.get(id)?;
-                    let el = node.value().as_element()?;
-                    let name = &el.name;
-                    let is_html = name.ns == ns!(html);
-                    let never_open = (is_html && NEVER_OPEN.contains(&&*name.local))
-                        || (opened.self_closing && !is_html && Some(id) == last)
-                        || (opened.by_end_tag && !(is_html && FORMATTING.contains(&&*name.local)));
-                    // An element in another namespace than its parent (`<svg>`,
-                    // `<math>`, HTML inside `<foreignObject>`) changes how what
-                    // follows is read (CDATA is text only in SVG and MathML), so
-                    // it stays; its own children are bounded in their turn.
-                    let boundary = node
-                        .parent()
-                        .and_then(|p| p.value().as_element().map(|p| p.name.ns != name.ns))
-                        .unwrap_or(false);
-                    let depth = node
-                        .ancestors()
-                        .filter(|a| a.value().is_element())
-                        .take(MAX_NESTING + 1)
-                        .count();
-                    (!never_open && !boundary && depth > MAX_NESTING)
-                        .then(|| LocalName::from(name.local.to_ascii_lowercase()))
-                })
-                .collect()
-        };
-        for name in deep {
-            self.flattened.set(true);
-            let close = Tag {
-                kind: TagKind::EndTag,
-                name,
-                self_closing: false,
-                attrs: Vec::new(),
-                had_duplicate_attributes: false,
-            };
-            // An end tag never switches the tokenizer's state.
-            let _ = self.builder.process_token(Token::TagToken(close), 0);
+    /// While the last tokens left a current node past the limit, close it (with the
+    /// elements above it that read content otherwise, see [`Reading`]).
+    fn close_deep(&self) {
+        let sink = &self.builder.sink;
+        // Only a token that created elements can have pushed one past the limit.
+        if !sink.created.replace(false) {
+            return;
         }
-        // What those end tags created (formatting elements re-created out of
-        // order) is not followed further: the next token's own elements land
-        // below them and are closed in their turn.
-        self.builder.sink.created.borrow_mut().clear();
+        // Innermost first.
+        let mut closed = Vec::new();
+        'closing: while let Some(chain) = self.current().and_then(|cur| self.closing(cur)) {
+            for (id, name) in chain {
+                if self.current() != Some(id) {
+                    break 'closing;
+                }
+                self.flattened.set(true);
+                let close = Tag {
+                    kind: TagKind::EndTag,
+                    name: name.clone(),
+                    self_closing: false,
+                    attrs: Vec::new(),
+                    had_duplicate_attributes: false,
+                };
+                // An end tag never switches the tokenizer's state.
+                let _ = self.builder.process_token(Token::TagToken(close), 0);
+                if self.current() == Some(id) {
+                    // Its end tag did not close it: leave it for a later token.
+                    break 'closing;
+                }
+                closed.push(name);
+            }
+        }
+        sink.created.set(false);
+        if let Some(landed) = (!closed.is_empty()).then(|| self.current()).flatten() {
+            let mut ghosts = self.ghosts.borrow_mut();
+            ghosts.extend(closed.into_iter().rev().map(|name| (landed, name)));
+        }
+    }
+
+    /// Whether the markup's end tag `name` is for an element closed early, which
+    /// it still has open: then that end tag has nothing left to close, and must
+    /// not close an element of the same name further up instead (a `</template>`
+    /// ending the template around it, so that what follows lands elsewhere).
+    fn ends_closed_early(&self, name: &LocalName) -> bool {
+        let mut ghosts = self.ghosts.borrow_mut();
+        if ghosts.is_empty() {
+            return false;
+        }
+        let Some(cur) = self.current() else {
+            return false;
+        };
+        // Only those whose content went into the current node count: the end tag
+        // would close whatever opened since. Those whose content went into an
+        // element since closed are forgotten.
+        let mut open = None;
+        while let Some(&(landed, _)) = ghosts.last() {
+            if landed == cur {
+                break;
+            }
+            let open = open.get_or_insert_with(|| self.open_elements(cur).unwrap_or_default());
+            if open.contains(&landed) {
+                return false;
+            }
+            ghosts.pop();
+        }
+        let here = ghosts
+            .iter()
+            .rposition(|&(landed, _)| landed != cur)
+            .map_or(0, |at| at + 1);
+        match ghosts[here..].iter().rposition(|(_, n)| n == name) {
+            Some(at) => {
+                ghosts.truncate(here + at);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The tree builder's current node: where a comment would go.
+    fn current(&self) -> Option<NodeId> {
+        let sink = &self.builder.sink;
+        sink.probing.set(true);
+        sink.probed.set(None);
+        let _ = self
+            .builder
+            .process_token(Token::CommentToken(StrTendril::new()), 0);
+        sink.probing.set(false);
+        let parent = sink.probed.take()?;
+        let html = sink.inner.0.borrow();
+        let node = html.tree.get(parent)?;
+        match node.value() {
+            Node::Element(_) => Some(parent),
+            // A template's content goes in a fragment inside the template.
+            Node::Fragment => node
+                .parent()
+                .filter(|t| t.value().is_element())
+                .map(|t| t.id()),
+            _ => None,
+        }
+    }
+
+    /// The stack of open elements, the current node `cur` last. The tree builder
+    /// traces the document, then its open elements in order, then other elements
+    /// it keeps (formatting elements, the form), so the stack runs from the
+    /// first handle after the document up to `cur`, which it holds once.
+    fn open_elements(&self, cur: NodeId) -> Option<Vec<NodeId>> {
+        let traced = Traced(RefCell::default());
+        self.builder.trace_handles(&traced);
+        let traced = traced.0.into_inner();
+        let top = traced.iter().skip(1).position(|&id| id == cur)?;
+        Some(traced[1..=top + 1].to_vec())
+    }
+
+    /// The elements to close, current node first, when it lies past the limit:
+    /// it and the open elements under it down to the nearest one that reads
+    /// content as it does (see [`Reading`]). `None` when it is shallow enough or
+    /// none such is near.
+    fn closing(&self, cur: NodeId) -> Option<Vec<(NodeId, LocalName)>> {
+        let stack = self.open_elements(cur)?;
+        let html = self.builder.sink.inner.0.borrow();
+        let node = html.tree.get(cur)?;
+        let depth = node
+            .ancestors()
+            .filter(|a| a.value().is_element())
+            .take(MAX_NESTING + 1)
+            .count();
+        if depth <= MAX_NESTING {
+            return None;
+        }
+        let mut open = Vec::with_capacity(stack.len());
+        let mut mode = Mode::Body;
+        for &id in &stack {
+            let node = html.tree.get(id)?;
+            let el = node.value().as_element()?;
+            if el.name.ns == ns!(html) {
+                mode = Mode::set_by(node, el).unwrap_or(mode);
+            }
+            open.push((id, el, Reading::of(el, mode)));
+        }
+        let (_, _, reading) = *open.last()?;
+        if reading == Reading::Fostering {
+            // What follows goes before the table: closing this would put it
+            // before a shallower one, out of order. Inside a table, cells or
+            // captions come between such elements and are closed in their turn.
+            return None;
+        }
+        let lower = |el: &Element| LocalName::from(el.name.local.to_ascii_lowercase());
+        let mut chain = Vec::new();
+        for &(id, el, r) in open.iter().rev().take(READINGS + 1) {
+            if r == reading && !chain.is_empty() {
+                return Some(chain);
+            }
+            chain.push((id, lower(el)));
+        }
+        None
     }
 }
 
@@ -291,7 +275,9 @@ impl Bounded {
 pub(crate) fn parse_bounded(html: &str) -> (Html, bool) {
     let sink = Recording {
         inner: HtmlTreeSink::new(Html::new_fragment()),
-        created: RefCell::new(Vec::new()),
+        created: Cell::new(false),
+        probing: Cell::new(false),
+        probed: Cell::new(None),
     };
     let context = create_element(
         &sink,
@@ -299,7 +285,7 @@ pub(crate) fn parse_bounded(html: &str) -> (Html, bool) {
         Vec::new(),
     );
     let builder = TreeBuilder::new_for_fragment(sink, context, None, TreeBuilderOpts::default());
-    builder.sink.created.borrow_mut().clear();
+    builder.sink.created.set(false);
     let tokenizer_opts = TokenizerOpts {
         initial_state: Some(builder.tokenizer_state_for_context_elem(false)),
         ..TokenizerOpts::default()
@@ -309,6 +295,7 @@ pub(crate) fn parse_bounded(html: &str) -> (Html, bool) {
             builder,
             raw: Cell::new(false),
             flattened: Cell::new(false),
+            ghosts: RefCell::default(),
         },
         tokenizer_opts,
     );
@@ -333,94 +320,4 @@ impl Converter<'_, '_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The deepest element nesting in a parsed fragment (its root counts 0).
-    fn max_depth(doc: &Html) -> usize {
-        doc.tree
-            .nodes()
-            .filter(|n| n.value().is_element())
-            .map(|n| n.ancestors().filter(|a| a.value().is_element()).count())
-            .max()
-            .unwrap_or(0)
-    }
-
-    fn same_as_unbounded(html: &str) {
-        let (doc, flattened) = parse_bounded(html);
-        assert!(!flattened, "{html}");
-        assert_eq!(doc.html(), Html::parse_fragment(html).html(), "{html}");
-    }
-
-    #[test]
-    fn ordinary_markup_parses_as_scraper_parses_it() {
-        same_as_unbounded("<div><p>a<p>b</div><ul><li>1<li>2</ul>");
-        same_as_unbounded("<p><b>bold <i>both</b> italic</i></p><table><td>cell</table>");
-        same_as_unbounded("<script>if (a<b && c>d) {}</script><textarea><div></textarea>");
-        same_as_unbounded("<svg><g/><circle r=1></circle></svg><br/><img src=x>1 < 2");
-        same_as_unbounded(&"<p>unclosed ".repeat(10_000));
-    }
-
-    #[test]
-    fn deep_markup_is_flattened_keeping_its_text() {
-        let html = format!("{}<p>deep</p>", "<div>".repeat(MAX_NESTING + 10));
-        let (doc, flattened) = parse_bounded(&html);
-        assert!(flattened);
-        assert!(max_depth(&doc) <= MAX_NESTING + 1);
-        assert!(doc.root_element().text().any(|t| t == "deep"));
-    }
-
-    #[test]
-    fn deep_markup_keeps_comments_cdata_and_attributes() {
-        let inner = concat!(
-            "<!-- </div> <p>x -->",
-            "<svg><text><![CDATA[ a < b </div> ]]></text></svg>",
-            r#"<a title="a > b <div> 'q'" data-x='say "hi"' href="/x">link</a>"#,
-        );
-        let (doc, flattened) = parse_bounded(&format!("{}{inner}", "<div>".repeat(300)));
-        assert!(flattened);
-        let (shallow, _) = parse_bounded(inner);
-        let comments = |doc: &Html| -> Vec<String> {
-            doc.tree
-                .nodes()
-                .filter_map(|n| n.value().as_comment().map(|c| c.to_string()))
-                .collect()
-        };
-        assert_eq!(comments(&doc), [" </div> <p>x "]);
-        assert!(doc.root_element().text().any(|t| t == " a < b </div> "));
-        let a = |doc: &Html| -> Vec<(String, String)> {
-            let sel = scraper::Selector::parse("a").expect("a selector");
-            let a = doc.select(&sel).next().expect("the link");
-            a.value()
-                .attrs()
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .collect()
-        };
-        assert_eq!(a(&doc), a(&shallow));
-        assert_eq!(comments(&doc), comments(&shallow));
-    }
-
-    #[test]
-    fn deep_markup_is_linear() {
-        for deep in [
-            "<div>".repeat(20_000) + "text",
-            "<b>".repeat(20_000) + "text",
-            "<div><b id=x>".repeat(20_000) + "text",
-            "<table><tr><td>".repeat(10_000) + "text",
-            "<svg><g>".repeat(20_000) + "text",
-            "<svg><foreignObject><div>".repeat(10_000) + "text",
-            "<math><mi><svg><desc>".repeat(10_000) + "text",
-        ] {
-            let started = std::time::Instant::now();
-            let (doc, flattened) = parse_bounded(&deep);
-            assert!(flattened);
-            assert!(doc.root_element().text().any(|t| t.contains("text")));
-            assert!(
-                max_depth(&doc) <= 2 * MAX_NESTING + 2,
-                "{}",
-                max_depth(&doc)
-            );
-            assert!(started.elapsed() < std::time::Duration::from_secs(20));
-        }
-    }
-}
+mod tests;
