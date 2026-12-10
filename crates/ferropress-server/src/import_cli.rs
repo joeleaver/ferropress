@@ -93,7 +93,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
     let state = app_state(&store, &args.blob_dir).await?;
     let who = import::acting_as(&state, &args.as_user)
         .await
-        .map_err(|e| anyhow::anyhow!("--as {}: {e:?}", args.as_user))?;
+        .map_err(|e| anyhow::anyhow!("--as {}: {}", args.as_user, import::describe(&e)))?;
 
     let opts = Options {
         author_role: args.author_role.clone(),

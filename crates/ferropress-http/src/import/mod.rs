@@ -321,8 +321,8 @@ pub(super) fn decode_slug(slug: &str) -> String {
         .into_owned()
 }
 
-/// A service's refusal in words, for the report.
-pub(super) fn describe(e: &AdminError) -> String {
+/// A service's refusal in words, for the report or a command's error.
+pub fn describe(e: &AdminError) -> String {
     match e {
         AdminError::BadRequest(m) | AdminError::Conflict(m) | AdminError::NotFoundBecause(m) => {
             m.clone()

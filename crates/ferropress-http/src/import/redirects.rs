@@ -100,13 +100,22 @@ fn collect(run: &mut Run<'_>) -> BTreeMap<String, Wanted> {
 }
 
 /// The path of an item's old permalink on the old site, `None` for a permalink that
-/// is only a query (`/?p=123`, `/?page_id=7`), which no redirect can match.
+/// is only a query (`/?p=123`, `/?page_id=7`), which no redirect can match. Runs of
+/// `/` are one, as WordPress reads them (`//greek/x` is `/greek/x`).
 fn old_path(run: &Run<'_>, item: &Item) -> Option<String> {
     let local = run.urls.site().local(&item.link)?;
-    if local.path == "/" {
-        return None;
+    let path = collapse_slashes(&local.path);
+    (path != "/").then_some(path)
+}
+
+fn collapse_slashes(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        if !(c == '/' && out.ends_with('/')) {
+            out.push(c);
+        }
     }
-    Some(local.path)
+    out
 }
 
 /// The old permalink path with its last segment, the slug, replaced by an old slug.
@@ -215,6 +224,12 @@ fn stamp_of(r: &RedirectRow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_of_slashes_are_one() {
+        assert_eq!(collapse_slashes("//greek//x"), "/greek/x");
+        assert_eq!(collapse_slashes("/a/b"), "/a/b");
+    }
 
     #[test]
     fn an_old_slug_replaces_the_last_segment() {

@@ -5,6 +5,7 @@
 //! bodies that link to it converted against the wrong path: those are converted
 //! again and saved.
 
+mod paths;
 mod source;
 mod write;
 
@@ -101,11 +102,23 @@ struct Written {
 
 pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     let zone = site_zone(run.state);
-    let entries = source::select(run, &zone);
+    let mut entries = source::select(run, &zone);
     source::report_unread_meta(run, &entries);
-    let mut paths = predict_paths(&entries);
+    let (mut paths, renamed) = paths::settle_paths(&mut entries);
+    for r in renamed {
+        let e = &entries[r.index];
+        run.push(
+            Level::Warning,
+            "slug_changed",
+            &e.subject,
+            format!(
+                "another item in the export has the address of its slug {:?}; it is {:?}",
+                r.was, e.slug
+            ),
+        );
+    }
     let mut written: Vec<Written> = Vec::new();
-    for idx in write_order(&entries) {
+    for idx in paths::write_order(&entries) {
         if let Some(w) = import_one(run, &entries[idx], idx, &mut paths).await? {
             written.push(w);
         }
@@ -497,64 +510,4 @@ fn build_request(run: &mut Run<'_>, entry: &Entry<'_>, converted: &Converted) ->
 
 fn tree_json(converted: &Converted) -> serde_json::Value {
     serde_json::to_value(&converted.tree).expect("a block tree serializes")
-}
-
-/// Every entry's new path as it will be if each is written as asked: `/slug` for a
-/// post; a page's under its parent page's.
-fn predict_paths(entries: &[Entry<'_>]) -> HashMap<u64, String> {
-    let by_id: HashMap<u64, &Entry<'_>> = entries.iter().map(|e| (e.item.id, e)).collect();
-    let mut out = HashMap::new();
-    for e in entries {
-        let mut segments = vec![e.slug.as_str()];
-        if e.kind == Kind::Page {
-            let mut parent = e.item.parent;
-            // Bounded: a cycle in the export can't loop forever.
-            for _ in 0..entries.len() {
-                match by_id.get(&parent) {
-                    Some(p) if p.kind == Kind::Page && parent != 0 => {
-                        segments.push(p.slug.as_str());
-                        parent = p.item.parent;
-                    }
-                    _ => break,
-                }
-            }
-        }
-        segments.reverse();
-        out.insert(e.item.id, format!("/{}", segments.join("/")));
-    }
-    out
-}
-
-/// Posts in export order, then pages parents first.
-fn write_order(entries: &[Entry<'_>]) -> Vec<usize> {
-    let depth = |e: &Entry<'_>| -> usize {
-        let mut d = 0;
-        let mut parent = e.item.parent;
-        while parent != 0 && d < entries.len() {
-            match entries
-                .iter()
-                .find(|p| p.item.id == parent && p.kind == Kind::Page)
-            {
-                Some(p) => {
-                    d += 1;
-                    parent = p.item.parent;
-                }
-                None => break,
-            }
-        }
-        d
-    };
-    let mut order: Vec<(usize, usize, usize)> = entries
-        .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            (
-                usize::from(e.kind == Kind::Page),
-                if e.kind == Kind::Page { depth(e) } else { 0 },
-                i,
-            )
-        })
-        .collect();
-    order.sort();
-    order.into_iter().map(|(_, _, i)| i).collect()
 }
