@@ -36,7 +36,7 @@ export.xml ──wxr::parse──▶ Export ──┬─ media::AttachmentFiles 
 
 ## Input
 
-WXR 1.0–1.2 (`http://wordpress.org/export/1.x/`). The XML is read with DTDs
+WXR 1.0–1.2 (`http://wordpress.org/export/1.x/`, or the same over `https`). The XML is read with DTDs
 refused, so entity-expansion bombs are rejected rather than expanded. An item's
 malformed number or date fails the parse with the item named; a `0000-00-00`
 date (an unscheduled draft) is "no date".
