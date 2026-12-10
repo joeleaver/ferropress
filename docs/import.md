@@ -76,7 +76,10 @@ another); WordPress roles are not in the export.
 
 A login Ferropress does not accept as a username (WordPress allows spaces, `@` and
 dots) becomes its slug form (`Jane Doe` → `jane-doe`), reported as
-`author_renamed`. An author with no usable email gets `<username>@import.invalid`
+`author_renamed`; when another author of the same export already took that form, it
+gets the first free `-2`, `-3`… suffix. An account matched by username alone whose
+email is not the export's is still adopted, with `author_matched_by_login`, as it
+may be someone else's. An author with no usable email gets `<username>@import.invalid`
 (the `.invalid` name can never deliver mail), reported as `author_email_missing`, so
 an administrator can set the real one.
 
@@ -104,7 +107,8 @@ type ImportRecord {
 A re-run:
 
 - skips an object whose source is unchanged (a second run of the same file writes
-  nothing),
+  nothing), and keeps the stamp it recorded, so an edit made in Ferropress meanwhile
+  is still an edit when the source later changes,
 - updates one whose source changed, unless the Ferropress copy was edited since the
   import (its stamp no longer matches), which is reported as `edited_locally` and
   left alone (`--overwrite` to replace it),
@@ -113,6 +117,13 @@ A re-run:
 - never changes an adopted object, nor a user the import created (an account is its
   person's to edit); a media item's file is not fetched again, only its alt text
   and old upload paths are updated.
+
+A post's or page's fingerprint also covers what its references resolved to on this
+site: its author, featured image, terms and parent page, each attachment its body
+names, and the path of each entry it links to. A re-run whose source is unchanged
+still writes the entry again when one of those now resolves differently, such as an
+image that failed to download last time, or a linked post that failed and was
+imported now, with the same `edited_locally` rule.
 
 Block uids are fresh on every conversion, so the fingerprint is of the source,
 not of the converted tree. Each field is fed to the hash length-prefixed, so it is
@@ -211,10 +222,12 @@ media, posts and pages, comments, menus, redirects.
   a publish act like `published`); a trashed one is created as a draft and moved to
   the trash. An excerpt over the 1000-character limit is cut (`excerpt_truncated`).
   Page templates are not carried (theme templates differ); `_wp_page_template` is
-  listed with the other unread meta.
+  listed with the other unread meta. A template chosen in Ferropress is kept when
+  the import updates the page, and choosing one counts as a local edit.
 - **Comments** are plain text in Ferropress: a body is converted like classic content
   and stored as its text, paragraphs separated by a blank line
-  (`comment_as_text` when it had links, formatting or images). They are written by
+  (`comment_as_text` when it had links, formatting or images), cut to 10,000
+  characters (`comment_truncated`). They are written by
   the moderator service (`CommentModerate`) with their WordPress status, date,
   author name, email, URL and IP, parents first; a comment whose parent is not in the
   export becomes top-level (`comment_parent_missing`), and one left by a WordPress
@@ -242,6 +255,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `edited_locally` | Warning | the source changed but so did the Ferropress copy since the import → left alone (`--overwrite` replaces it) |
 | `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
+| `author_matched_by_login` | Warning | an account matched by its username alone, whose email differs from the export's |
 | `author_email_missing` | Warning | an author with no usable email → `<username>@import.invalid` |
 | `author_failed` | Error | the user service refused the account → content by them is the importing user's (`author_missing`) |
 | `author_missing` | Warning | an item's author is not an imported user → the importing user is its author |
@@ -270,6 +284,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `comment_parent_missing` | Warning | a reply whose parent is not in the export → top level |
 | `comment_field_dropped` | Warning | an email, URL or IP Ferropress would not accept from a visitor, or a name over 100 characters → dropped |
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |
+| `comment_truncated` | Warning | a comment longer than Ferropress's 10,000 characters → its first 10,000 |
 | `comment_failed` | Error | the comment service refused the comment |
 | `pingback_skipped` | Note | pingbacks and trackbacks → not imported, counted once |
 | `menu_adopted` | Note | a menu slug Ferropress already has → that menu kept as it is |
