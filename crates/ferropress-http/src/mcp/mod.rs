@@ -41,6 +41,7 @@ mod appearance;
 mod comments;
 mod content;
 mod edit;
+mod import;
 mod media;
 mod menus;
 mod pages;
@@ -64,12 +65,17 @@ mod widgets;
 /// takes ([`MAX_DRAFT_WRITE_BYTES`](crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES)),
 /// and a theme archive arrives base64-encoded too (the import route's limit,
 /// [`MAX_IMPORT_ARCHIVE_BYTES`](crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES),
-/// at 4/3), so whatever a person can upload or write in the admin, an agent can send here.
+/// at 4/3), as may a WordPress export
+/// ([`MAX_EXPORT_BYTES`](crate::import::jobs::MAX_EXPORT_BYTES), at 4/3), so whatever a person can upload or write in the admin, an agent can send here.
 const MAX_REQUEST_BYTES: usize = {
     let media = crate::admin::media::MAX_UPLOAD_BYTES.div_ceil(3) * 4;
     let draft = crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
     let archive = crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES.div_ceil(3) * 4;
+    let export = crate::import::jobs::MAX_EXPORT_BYTES.div_ceil(3) * 4;
     let mut largest = media;
+    if export > largest {
+        largest = export;
+    }
     if draft > largest {
         largest = draft;
     }
@@ -192,7 +198,7 @@ fn unauthorized(error: Option<&str>) -> Response {
 
 /// The MCP server: the site's state and the tools, which are split by area
 /// ([`posts`], [`pages`], [`media`], [`menus`], [`site`], [`terms`], [`comments`],
-/// [`redirects`], [`users`], [`appearance`], [`plugins`], [`preview`], [`widgets`],
+/// [`redirects`], [`import`], [`users`], [`appearance`], [`plugins`], [`preview`], [`widgets`],
 /// [`themes`]) and
 /// combined here.
 #[derive(Clone)]
@@ -213,6 +219,7 @@ impl FerropressMcp {
                 + Self::terms_router()
                 + Self::comments_router()
                 + Self::redirects_router()
+                + Self::import_router()
                 + Self::users_router()
                 + Self::appearance_router()
                 + Self::plugins_router()

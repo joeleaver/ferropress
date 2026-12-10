@@ -20,6 +20,8 @@ mod appearance;
 mod blocks;
 mod comments;
 mod content;
+/// WordPress import over MCP: jobs, uploads by id, refusals.
+mod import;
 mod media_and_settings;
 mod menus;
 mod plugins;

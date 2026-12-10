@@ -12,7 +12,7 @@ use ferropress_core::actor::Credential;
 use ferropress_core::role::Role;
 use ferropress_import::wxr::{self, Export};
 
-pub(super) const SAMPLE: &str =
+pub(crate) const SAMPLE: &str =
     include_str!("../../../../ferropress-import/tests/fixtures/sample.wxr");
 
 /// Every file is the same tiny PNG.
@@ -24,7 +24,7 @@ impl MediaSource for Png {
     }
 }
 
-pub(super) async fn site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
+pub(crate) async fn site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
     let (store, state) = harness::boot(dir);
     ferropress_core::seed::provision_defaults(store.as_ref())
         .await
@@ -65,7 +65,7 @@ pub(super) fn tally(o: &Outcome, kind: &str) -> import::Tally {
     o.tally.get(kind).cloned().unwrap_or_default()
 }
 
-pub(super) async fn count(store: &Arc<dyn RhypeStore>, ty: &str) -> usize {
+pub(crate) async fn count(store: &Arc<dyn RhypeStore>, ty: &str) -> usize {
     store.scan(&TypeName::from(ty)).await.expect("scan").len()
 }
 

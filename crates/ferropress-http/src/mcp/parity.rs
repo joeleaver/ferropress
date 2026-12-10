@@ -180,6 +180,28 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/redirects/{id}",
         Tools(&["delete_redirect"]),
     ),
+    // An export reaches MCP inside the call that runs it (or by the upload_id an
+    // earlier call answered), so the upload is part of import_wordpress.
+    e(
+        "POST",
+        "/admin/api/import/uploads",
+        Tools(&["import_wordpress"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/import/jobs",
+        Tools(&["list_import_jobs"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/import/jobs",
+        Tools(&["import_wordpress"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/import/jobs/{id}",
+        Tools(&["get_import_job"]),
+    ),
     e("GET", "/admin/api/taxonomies", Tools(&["list_taxonomies"])),
     // get_term reads one row of this list by id alone (an agent holding a post's term
     // id needn't know its taxonomy); the admin reads the same row from the list.

@@ -111,6 +111,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         dry_run: args.dry_run,
         overwrite: args.overwrite,
         skip_not_permitted: args.skip_not_permitted,
+        progress: None,
     };
     let source = Files {
         uploads_dir: args.uploads_dir.clone(),

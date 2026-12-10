@@ -12,14 +12,17 @@ mod authors;
 mod comments;
 mod content;
 mod fetch;
+pub mod jobs;
 mod ledger;
 mod media;
 mod menus;
 mod permits;
+mod progress;
 mod redirects;
 mod terms;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -35,6 +38,7 @@ use crate::admin::{AdminError, AuthedUser};
 pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
 pub use ledger::Tally;
 pub use permits::{Denied, capability_name};
+pub use progress::{Progress, ProgressSnapshot, STEPS};
 
 /// How an import runs.
 #[derive(Debug, Clone)]
@@ -49,6 +53,8 @@ pub struct Options {
     /// `not_permitted`). Without it, a run that would be refused anything writes nothing
     /// and answers what it would be refused ([`Outcome::stopped`]).
     pub skip_not_permitted: bool,
+    /// Where the run reports how far it has got, if anyone watches.
+    pub progress: Option<Arc<Progress>>,
 }
 
 impl Default for Options {
@@ -58,6 +64,7 @@ impl Default for Options {
             dry_run: false,
             overwrite: false,
             skip_not_permitted: false,
+            progress: None,
         }
     }
 }
@@ -205,7 +212,7 @@ pub async fn apply<M: MediaSource>(
             dry_run: true,
             ..opts.clone()
         };
-        let pre = apply_once(state, who, export, &dry, source).await?;
+        let pre = apply_once(state, who, export, &dry, source, true).await?;
         if !pre.not_permitted.is_empty() {
             return Ok(Outcome {
                 stopped: true,
@@ -213,18 +220,21 @@ pub async fn apply<M: MediaSource>(
             });
         }
     }
-    apply_once(state, who, export, opts, source).await
+    apply_once(state, who, export, opts, source, false).await
 }
 
+/// One pass over the export; `checking` when it is the permission preflight.
 async fn apply_once<M: MediaSource>(
     state: &AppState,
     who: &AuthedUser,
     export: &Export,
     opts: &Options,
     source: &M,
+    checking: bool,
 ) -> Result<Outcome, AdminError> {
     let key = source_key(export);
-    let ledger = ledger::Ledger::load(state, &key, opts.dry_run, opts.overwrite).await?;
+    let mut ledger = ledger::Ledger::load(state, &key, opts.dry_run, opts.overwrite).await?;
+    ledger.progress = opts.progress.clone();
     let mut report = Report::default();
     let attachments = attachment_files(export, &mut report);
     let urls = UrlIndex::build(export, &attachments);
@@ -253,12 +263,26 @@ async fn apply_once<M: MediaSource>(
         next_placeholder: u64::MAX,
     };
 
+    let sizes = StepSizes::of(export, run.attachments.len());
+    let step = |name: &'static str, total: usize| {
+        if let Some(p) = &opts.progress {
+            p.step(checking, name, total);
+        }
+    };
+    step("authors", export.authors.len());
     authors::run(&mut run).await?;
+    step("terms", sizes.terms);
     terms::run(&mut run).await?;
+    step("media", sizes.media);
     media::run(&mut run, source).await?;
+    step("entries", sizes.entries);
     content::run(&mut run).await?;
+    step("comments", sizes.comments);
     comments::run(&mut run).await?;
+    step("menus", sizes.menus);
     menus::run(&mut run).await?;
+    // How many old addresses need a redirect is known only as the step finds them.
+    step("redirects", 0);
     redirects::run(&mut run).await?;
     report_skipped_types(&mut run);
 
@@ -270,6 +294,39 @@ async fn apply_once<M: MediaSource>(
         report: run.report,
         tally: run.ledger.tally,
     })
+}
+
+/// About how many objects each step has, for progress: what a step counts can differ
+/// a little (an item it leaves out, a term it finds twice), and the count grows to fit.
+struct StepSizes {
+    terms: usize,
+    media: usize,
+    entries: usize,
+    comments: usize,
+    menus: usize,
+}
+
+impl StepSizes {
+    fn of(export: &Export, media: usize) -> Self {
+        let menus = export
+            .terms
+            .iter()
+            .filter(|t| t.taxonomy == "nav_menu")
+            .count();
+        let entries = || {
+            export
+                .items
+                .iter()
+                .filter(|i| i.post_type == "post" || i.post_type == "page")
+        };
+        StepSizes {
+            terms: export.terms.len() - menus,
+            media,
+            entries: entries().count(),
+            comments: entries().map(|i| i.comments.len()).sum(),
+            menus,
+        }
+    }
 }
 
 /// Every attachment's files, with what its metadata got wrong reported.

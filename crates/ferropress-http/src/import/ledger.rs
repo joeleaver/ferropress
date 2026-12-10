@@ -2,6 +2,9 @@
 //! the `ImportRecord`s of the source, the fingerprint and stamp hashes, the re-run
 //! rules (`docs/import.md`, *Idempotency*), and the tally of what happened.
 
+use std::sync::Arc;
+
+use super::progress::Progress;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
@@ -142,6 +145,8 @@ pub(super) struct Ledger {
     overwrite: bool,
     now: i64,
     pub(super) tally: BTreeMap<&'static str, Tally>,
+    /// Told of every object counted, for whoever watches the run.
+    pub(super) progress: Option<Arc<Progress>>,
 }
 
 impl Ledger {
@@ -158,6 +163,7 @@ impl Ledger {
             overwrite,
             now: state.clock.now_millis(),
             tally: BTreeMap::new(),
+            progress: None,
         })
     }
 
@@ -186,6 +192,9 @@ impl Ledger {
     /// Count `did` for `kind`.
     pub(super) fn count(&mut self, kind: &'static str, did: Did) {
         self.tally.entry(kind).or_default().add(did);
+        if let Some(p) = &self.progress {
+            p.tick();
+        }
     }
 
     /// Apply the re-run rules to `kind` `id`, whose source now hashes to `fingerprint`.

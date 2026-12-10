@@ -276,6 +276,27 @@ media, posts and pages, comments, menus, redirects.
   out (`menu_item_dropped`). A menu whose items are still refused is not kept
   (`menu_failed`), so a later run makes it whole.
 
+### In the admin and over MCP
+
+Tools › Import in the admin, and MCP's `import_wordpress` ([docs/mcp.md](mcp.md#wordpress-import)),
+run the same apply as the CLI, as the signed-in user (or the token's), who needs
+`import_content` (Authors and up). An export of up to 64 MiB is uploaded once
+(`POST /admin/api/import/uploads`), parsed at once (a file that is not an export is refused
+then), and held in memory for its owner for an hour after its last use; a new upload replaces
+theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
+**job** in the background. Its progress is the step it is on (of seven: authors, terms, media,
+entries, comments, menus, redirects) and how many of that step's objects are done; the
+preflight's dry run shows as `checking`. When it finishes it holds the outcome: the tally, the
+findings (paged, or by level), `not_permitted` and `stopped`. One import runs at a time on a
+site; another meanwhile is refused (409). A job is visible to whoever started it and to
+Administrators, and kept for an hour after it finishes (the newest 20).
+
+Uploads and jobs live in the server's memory: a restart forgets them, and stops a running
+import partway, as stopping the CLI would. Running the export again finishes it, since re-runs
+pick up where the records say. A job keeps the role its user had when it started. Media is
+fetched from public addresses only; the CLI's `--allow-private-hosts` has no admin or MCP
+counterpart.
+
 ### Media downloads
 
 The URLs fetched come from the export, which is whoever started the import's input,

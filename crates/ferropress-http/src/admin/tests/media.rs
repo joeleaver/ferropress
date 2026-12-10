@@ -7,7 +7,7 @@ use super::*;
 
 /// A valid 1×1 PNG (the smallest real image `imagesize` can sniff a type + size
 /// from). Decoded from base64 so the fixture stays readable.
-pub(super) fn tiny_png() -> Vec<u8> {
+pub(crate) fn tiny_png() -> Vec<u8> {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD
         .decode(

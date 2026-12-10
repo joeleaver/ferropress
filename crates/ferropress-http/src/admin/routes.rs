@@ -89,6 +89,17 @@ pub fn api_routes() -> Router<AppState> {
             "/admin/api/redirects/{id}",
             put(redirects::update).delete(redirects::delete),
         )
+        // WordPress import (Tools › Import): upload an export, run it as a job, watch
+        // the job. `ImportContent` (Author+); see [`import`].
+        .route(
+            "/admin/api/import/uploads",
+            post(import::upload).layer(DefaultBodyLimit::max(import::MAX_EXPORT_BYTES + (1 << 20))),
+        )
+        .route(
+            "/admin/api/import/jobs",
+            get(import::list).post(import::start),
+        )
+        .route("/admin/api/import/jobs/{id}", get(import::get))
         // Taxonomies + terms (WP Categories/Tags). Reads are open to any content
         // editor (the assignment panel needs the vocabulary); term writes are
         // `ManageTerms` (Editor+). Taxonomy rows have NO create/delete endpoint —
