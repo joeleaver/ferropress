@@ -135,6 +135,8 @@ impl ImportScreen {
     /// Forget the upload, the job and its report.
     fn start_over(self) {
         self.generation.update(|g| *g += 1);
+        // An unanswered start belongs to the generation just left behind.
+        self.starting.set(false);
         self.upload.set(None);
         self.sending.set(None);
         self.job.set(None);
@@ -192,6 +194,8 @@ impl ImportScreen {
         };
         self.generation.update(|g| *g += 1);
         self.starting.set(true);
+        // The last run's report and bar give way to this one's.
+        self.job.set(None);
         self.error.set(None);
         self.findings.set(Vec::new());
         let generation = self.generation.get();
