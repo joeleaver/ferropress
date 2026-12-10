@@ -18,6 +18,7 @@ use web_sys::RequestCredentials;
 use gloo_net::http::{Request, Response};
 
 mod comments;
+mod import;
 mod media;
 mod menus;
 mod pages;
@@ -32,6 +33,7 @@ mod users;
 mod widgets;
 
 pub use comments::*;
+pub use import::*;
 pub use media::*;
 pub use menus::*;
 pub use pages::*;

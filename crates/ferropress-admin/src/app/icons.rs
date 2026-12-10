@@ -18,6 +18,7 @@ pub(super) enum Icon {
     Brush,
     Plug,
     Redirect,
+    Import,
     Users,
     Gear,
     Moon,
@@ -65,6 +66,10 @@ impl Icon {
             Icon::Brush => "M14 4l6 6-8 8-6-6z M6 12l-2 8 8-2",
             Icon::Plug => "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
             Icon::Redirect => "M4 7h11a5 5 0 0 1 0 10H8 M11 14l-3 3 3 3",
+            // An arrow coming down into a tray.
+            Icon::Import => {
+                "M12 3v11 M7.5 9.5 12 14l4.5-4.5 M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"
+            }
             Icon::Users => {
                 "M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0 M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"
             }

@@ -49,6 +49,8 @@ pub(super) enum NavTarget {
     Plugins,
     /// Redirects from old addresses (Tools → Redirection, in WordPress terms).
     Redirects,
+    /// Bring a WordPress site in from its export (Tools → Import, in WordPress terms).
+    Import,
     Settings,
 }
 
@@ -70,6 +72,7 @@ impl NavTarget {
             NavTarget::Users => "users".to_owned(),
             NavTarget::Plugins => "plugins".to_owned(),
             NavTarget::Redirects => "redirects".to_owned(),
+            NavTarget::Import => "import".to_owned(),
             NavTarget::Settings => "settings".to_owned(),
         }
     }
@@ -233,6 +236,11 @@ const NAV: &[Row] = &[
         NavGroup::Site,
     ),
     row(
+        Slot::Screen(NavTarget::Import, "Import"),
+        Access::AuthorPlus,
+        NavGroup::Site,
+    ),
+    row(
         Slot::Screen(NavTarget::Users, "Users"),
         Access::Admin,
         NavGroup::Admin,
@@ -328,6 +336,7 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Media => Some(NavTarget::Media),
         View::Users => Some(NavTarget::Users),
         View::Redirects => Some(NavTarget::Redirects),
+        View::Import => Some(NavTarget::Import),
         // Opened from your name at the foot of the sidebar, not a nav entry.
         View::Profile => None,
         View::Themes => Some(NavTarget::ThemeEditor),

@@ -22,6 +22,7 @@ mod figure;
 mod forms;
 mod foundation;
 mod home;
+mod import;
 mod lists;
 mod login;
 mod media;
@@ -75,6 +76,7 @@ fn append_style(doc: &Document) {
             terms::TERMS_CSS,
             comments::COMMENTS_CSS,
             redirects::REDIRECTS_CSS,
+            import::IMPORT_CSS,
             themes::THEMES_CSS,
             themes_editor::THEMES_EDITOR_CSS,
             themes_editor::THEMES_PORT_CSS,

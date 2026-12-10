@@ -84,15 +84,27 @@ impl Resolver for Guarded {
         let addrs = DefaultResolver::default().resolve(uri, config, timeout)?;
         if let Some(refused) = addrs.iter().find(|a| !self.0.allows(a.ip())) {
             let host = uri.host().unwrap_or_default();
+            let ip = refused.ip().to_string();
+            // An address given as an IP needs no "is at".
+            let what = if host.trim_matches(['[', ']']) == ip {
+                ip
+            } else {
+                format!("{host} is at {ip}, which")
+            };
             return Err(ureq::Error::Other(
-                format!(
-                    "{host} is at {}, which is not a public address; the import does not fetch from it",
-                    refused.ip()
-                )
-                .into(),
+                format!("{what} is not a public address; the import does not fetch from it").into(),
             ));
         }
         Ok(addrs)
+    }
+}
+
+/// A failed request in words: the refusal itself for one [`Guarded`] made, rather
+/// than ureq's `other: …` wrapping of it.
+fn describe(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Other(inner) => inner.to_string(),
+        e => e.to_string(),
     }
 }
 
@@ -123,7 +135,7 @@ fn download_within(
     let response = agent
         .get(url)
         .call()
-        .map_err(|e| format!("fetching {url}: {e}"))?;
+        .map_err(|e| format!("fetching {url}: {}", describe(e)))?;
     let declared = response
         .headers()
         .get("content-length")

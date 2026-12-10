@@ -96,7 +96,17 @@ fn a_loopback_or_metadata_address_is_refused_before_any_connection() {
     ] {
         let err = download(&url, 1024, HostPolicy::PublicOnly).unwrap_err();
         assert!(err.contains("not a public address"), "{url}: {err}");
+        assert!(
+            !err.contains("other:"),
+            "the refusal is said as it is: {err}"
+        );
     }
+    let err = download("http://169.254.169.254/x", 1024, HostPolicy::PublicOnly).unwrap_err();
+    assert_eq!(
+        err,
+        "fetching http://169.254.169.254/x: 169.254.169.254 is not a public address; \
+         the import does not fetch from it"
+    );
     assert_eq!(hits.load(Ordering::SeqCst), 0, "no connection was made");
 }
 
