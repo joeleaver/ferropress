@@ -41,7 +41,7 @@ use crate::AppState;
 
 pub mod api_tokens;
 pub mod auth;
-mod authorship;
+pub(crate) mod authorship;
 pub mod comments;
 mod content_ops;
 pub mod media;

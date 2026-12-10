@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use super::{AdminError, AuthedUser};
 use crate::AppState;
 
+pub mod create;
 mod rows;
 pub mod service;
 mod transitions;

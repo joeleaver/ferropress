@@ -18,7 +18,7 @@ use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
-use super::super::authorship::{AuthorNames, Authored};
+use super::super::authorship::{AuthorNames, Authored, authorize_author};
 use super::super::publish_date::{self, PublishDateDto};
 use super::super::trash::{self, Kind, PurgeResponse, TrashResponse};
 use super::super::{AdminError, AuthedUser, OnField, content_ops};
@@ -360,23 +360,38 @@ pub async fn create(
     who: &AuthedUser,
     body: CreateRequest,
 ) -> Result<CreateResponse, AdminError> {
+    create_by(state, who, body, who.id).await
+}
+
+/// [`create`], with `author` as the post's author rather than its creator. Writing in
+/// someone else's name needs [`Capability::EditOthersContent`], and publishing it
+/// [`Capability::PublishOthersContent`] ([`authorize_author`]). An import uses it to
+/// keep each post's own author.
+pub async fn create_by(
+    state: &AppState,
+    who: &AuthedUser,
+    body: CreateRequest,
+    author: ObjectId,
+) -> Result<CreateResponse, AdminError> {
     // Anyone who can edit their own content may create (Contributor+); a Subscriber
     // is forbidden.
     who.require(Capability::EditOwnContent)?;
+    authorize_author(state, who, author).await?;
 
     let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     content_ops::ensure_unreserved_root(&slug).on_field("slug")?;
     let status = initial_status(body.status.as_deref()).on_field("status")?;
     let date_choice = publish_date::parse_choice(state, &body.publish_date)?;
     let now = state.clock.now_millis();
-    let publish = publish_date::resolve(who, Some(who.id), status, date_choice, None, now)?;
+    let publish = publish_date::resolve(who, Some(author), status, date_choice, None, now)?;
     let status = publish.status;
     publish_date::ensure_schedulable(state, &publish)?;
-    // A new post born directly into a published state is a publish act — gate it. The
-    // creator is the post's author, so authorize as the owner: a Contributor may create
-    // a Draft/Pending but not a Published post; an Author (PublishOwnContent) may.
+    // A new post born directly into a published state is a publish act — gate it, with
+    // the post's author as the owner: a Contributor may create a Draft/Pending but not a
+    // Published post; an Author (PublishOwnContent) may publish their own, and only an
+    // Editor (PublishOthersContent) someone else's.
     if status.is_publish_state() {
-        who.require_publish(Some(who.id))?;
+        who.require_publish(Some(author))?;
     }
     let tree = BlockTree::from_json_value(body.block_tree.clone())
         .and_then(|tree| tree.validate().map(|()| tree))
@@ -429,18 +444,23 @@ pub async fn create(
         .create(&TypeName::from(POST_TYPE), fields)
         .await?;
 
-    // Attribute the post to its creator. `author` is a to-one RELATION, set via
+    // Attribute the post to its author (its creator unless `create_by` named another).
+    // `author` is a to-one RELATION, set via
     // the link API (not a scalar field). If the link fails — e.g. the signed-in
     // user was deleted mid-session, so the link target no longer exists — roll the
     // just-created post back rather than leave an unattributed orphan, then report
     // the cause. (A later slice reads `author` for per-author `EditOwnContent`
     // scoping, so every created post must carry it.)
-    let author = Edge {
+    let author_edge = Edge {
         type_name: TypeName::from(POST_TYPE),
         id,
         field: "author".to_owned(),
     };
-    if let Err(e) = state.store.link(&author, who.id, FieldMap::new()).await {
+    if let Err(e) = state
+        .store
+        .link(&author_edge, author, FieldMap::new())
+        .await
+    {
         if let Err(rollback) =
             delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
         {

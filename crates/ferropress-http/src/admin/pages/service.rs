@@ -27,7 +27,7 @@ use super::{
 use crate::AppState;
 use crate::fields::{i32_field, json_field, str_field};
 
-pub use super::create::create;
+pub use super::create::{create, create_by};
 
 /// The Pages service's view of the trash ([`trash`](super::super::trash)).
 const KIND: Kind = Kind {

@@ -1,15 +1,88 @@
-//! Who wrote each entry of a content list: one batched `author` link read over the
-//! listed ids (the scoping filter for an own-content role) and the authors' names,
-//! for the list's Author column. Shared by the Post and Page lists, which the admin
-//! and the MCP `list_posts`/`list_pages` tools both answer from.
+//! Who wrote each entry: one batched `author` link read over a list's ids (the scoping
+//! filter for an own-content role) and the authors' names, for the list's Author column,
+//! shared by the Post and Page lists, which the admin and the MCP
+//! `list_posts`/`list_pages` tools both answer from; and the gate and the write for
+//! giving an entry an author other than its creator (an import keeps each post's own
+//! author).
 
 use std::collections::HashMap;
 
-use ferropress_core::USER_TYPE;
-use ferropress_core::value::{Object, ObjectId, TypeName, Value};
+use ferropress_core::query::Edge;
+use ferropress_core::role::Capability;
+use ferropress_core::status::Status;
+use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
+use ferropress_core::{PAGE_TYPE, POST_TYPE, USER_TYPE};
 
+use super::posts::parse_status;
 use super::{AdminError, AuthedUser};
 use crate::AppState;
+use crate::fields::str_field;
+
+/// Authorize writing an entry in `author`'s name. One's own needs only what creating
+/// needs; anyone else's needs [`Capability::EditOthersContent`] (Editor+, as WordPress's
+/// author box), and `author` must be an existing user (a 400 on `author` otherwise). The
+/// publish gate is the caller's, made with `author` as the owner, so publishing in
+/// someone else's name needs [`Capability::PublishOthersContent`].
+pub(super) async fn authorize_author(
+    state: &AppState,
+    who: &AuthedUser,
+    author: ObjectId,
+) -> Result<(), AdminError> {
+    if author == who.id {
+        return Ok(());
+    }
+    who.require(Capability::EditOthersContent)?;
+    match state.store.get(&TypeName::from(USER_TYPE), author).await {
+        Ok(_) => Ok(()),
+        Err(ferropress_core::error::CoreError::NotFound { .. }) => Err(AdminError::BadRequest(
+            format!("no user has the id {}", author.0),
+        )
+        .on_field("author")),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Make `author` the author of the post or page `id` (`type_name` is [`POST_TYPE`] or
+/// [`PAGE_TYPE`]). Changing who wrote an entry is editing others' content
+/// ([`Capability::EditOthersContent`]), and for an entry in a published state also
+/// publishing it ([`Capability::PublishOthersContent`]). Ends with a scalar write, so the
+/// change feed carries it and the entry's byline is rebuilt.
+pub async fn set_author(
+    state: &AppState,
+    who: &AuthedUser,
+    type_name: &'static str,
+    id: u64,
+    author: ObjectId,
+) -> Result<(), AdminError> {
+    debug_assert!(type_name == POST_TYPE || type_name == PAGE_TYPE);
+    who.require(Capability::EditOthersContent)?;
+    let ty = TypeName::from(type_name);
+    let current = state.store.get(&ty, ObjectId(id)).await?;
+    let status = str_field(&current, "status")
+        .and_then(|s| parse_status(&s))
+        .unwrap_or(Status::Draft);
+    if status.is_publish_state() {
+        who.require(Capability::PublishOthersContent)?;
+    }
+    authorize_author(state, who, author).await?;
+    let edge = Edge {
+        type_name: ty.clone(),
+        id: ObjectId(id),
+        field: "author".to_owned(),
+    };
+    let links = state.store.get_links(&edge).await?;
+    if links.len() == 1 && links[0].0 == author {
+        return Ok(());
+    }
+    for (old, _) in links {
+        state.store.unlink(&edge, old).await?;
+    }
+    state.store.link(&edge, author, FieldMap::new()).await?;
+    let mut patch = FieldMap::new();
+    patch.insert("updated_at".to_owned(), Value::DateTime(now_millis()));
+    state.store.update(&ty, ObjectId(id), patch).await?;
+    Ok(())
+}
 
 /// The listed entries of one content type, each with the user ids of its `author`
 /// link (normally one; none for a CLI-seeded or legacy entry).

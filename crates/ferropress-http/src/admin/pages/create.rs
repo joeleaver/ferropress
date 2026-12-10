@@ -10,6 +10,7 @@ use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
 use ferropress_serve::join_page_path;
 
+use super::super::authorship::authorize_author;
 use super::super::posts::{ensure_media_exists, initial_status};
 use super::super::publish_date::{self, DateEdit, PublishDateDto};
 use super::super::{AdminError, AuthedUser, OnField, content_ops, terms as term_ops};
@@ -70,17 +71,30 @@ pub async fn create(
     who: &AuthedUser,
     body: CreateRequest,
 ) -> Result<CreateResponse, AdminError> {
+    create_by(state, who, body, who.id).await
+}
+
+/// [`create`], with `author` as the page's author rather than its creator. Writing in
+/// someone else's name needs [`Capability::EditOthersContent`], and publishing it
+/// [`Capability::PublishOthersContent`]. An import uses it to keep each page's own author.
+pub async fn create_by(
+    state: &AppState,
+    who: &AuthedUser,
+    body: CreateRequest,
+    author: ObjectId,
+) -> Result<CreateResponse, AdminError> {
     who.require(Capability::EditOwnContent)?;
+    authorize_author(state, who, author).await?;
 
     let slug = content_ops::resolve_slug(&body.slug, &body.title).on_field("slug")?;
     let status = initial_status(body.status.as_deref()).on_field("status")?;
     let date_choice = publish_date::parse_choice(state, &body.publish_date)?;
     let now = state.clock.now_millis();
-    let publish = publish_date::resolve(who, Some(who.id), status, date_choice, None, now)?;
+    let publish = publish_date::resolve(who, Some(author), status, date_choice, None, now)?;
     let status = publish.status;
     publish_date::ensure_schedulable(state, &publish)?;
     if status.is_publish_state() {
-        who.require_publish(Some(who.id))?;
+        who.require_publish(Some(author))?;
     }
     let tree = BlockTree::from_json_value(body.block_tree.clone())
         .and_then(|tree| tree.validate().map(|()| tree))
@@ -159,10 +173,10 @@ pub async fn create(
         .create(&TypeName::from(PAGE_TYPE), fields)
         .await?;
 
-    // Attribute to the creator (rollback the orphan on a link failure).
+    // Attribute to the author (rollback the orphan on a link failure).
     if let Err(e) = state
         .store
-        .link(&author_edge(id), who.id, FieldMap::new())
+        .link(&author_edge(id), author, FieldMap::new())
         .await
     {
         rollback(state, id).await;
