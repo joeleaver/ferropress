@@ -92,6 +92,7 @@ ferropress-plugin-host     = { path = "crates/ferropress-plugin-host" }
 ferropress-serve           = { path = "crates/ferropress-serve" }
 ferropress-http            = { path = "crates/ferropress-http" }
 ferropress-editor-bridge   = { path = "crates/ferropress-editor-bridge" }
+ferropress-import          = { path = "crates/ferropress-import" }
 # NB: ferropress-islands, ferropress-admin and ferropress-form-view are NOT listed
 # here — they are excluded from the workspace (see [workspace].exclude) and declare
 # their deps directly, pinning rinch by git rev.

@@ -84,7 +84,7 @@ impl PublishDateDto {
 }
 
 /// The site's time zone name, as the render resolves it.
-pub(super) fn site_zone(state: &AppState) -> String {
+pub(crate) fn site_zone(state: &AppState) -> String {
     wallclock::zone_name(&state.settings.current().timezone).to_owned()
 }
 

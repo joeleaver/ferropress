@@ -245,8 +245,7 @@ async fn a_moderator_adds_comments_in_any_status_with_their_date_and_thread() {
         },
     )
     .await
-    .err()
-    .expect("cross-post parent");
+    .expect_err("cross-post parent");
     assert!(
         matches!(&err, AdminError::Field { field, .. } if field == "parent"),
         "{err:?}"
@@ -283,8 +282,7 @@ async fn comment_fields_follow_the_visitor_rules_and_the_gate_is_moderation() {
     };
     let err = comment_create::create(&state, &ed, new(bad_url))
         .await
-        .err()
-        .expect("bad url");
+        .expect_err("bad url");
     assert!(
         matches!(&err, AdminError::Field { field, .. } if field == "author_url"),
         "{err:?}"
@@ -295,8 +293,7 @@ async fn comment_fields_follow_the_visitor_rules_and_the_gate_is_moderation() {
     };
     let err = comment_create::create(&state, &ed, new(no_user))
         .await
-        .err()
-        .expect("no user");
+        .expect_err("no user");
     assert!(
         matches!(&err, AdminError::Field { field, .. } if field == "user"),
         "{err:?}"

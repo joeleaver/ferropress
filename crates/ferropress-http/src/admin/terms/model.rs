@@ -18,7 +18,7 @@ pub struct TaxonomyDto {
 
 /// One term row in the management list: flat-with-depth (the admin renders the
 /// hierarchy by indenting `depth`, the menus/pages idiom), siblings name-sorted.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct TermDto {
     pub id: u64,
     pub slug: String,

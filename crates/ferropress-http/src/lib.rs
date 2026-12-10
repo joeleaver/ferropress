@@ -34,6 +34,7 @@ mod comment_fields;
 mod error_pages;
 pub mod feed;
 mod fields;
+pub mod import;
 pub mod island;
 pub mod mcp;
 pub mod media;

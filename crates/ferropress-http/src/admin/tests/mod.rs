@@ -172,6 +172,7 @@ pub(crate) mod themes_api_zip;
 mod themes_preview;
 
 /// The services an import writes through: author override, `private` first, comment create/edit.
+mod import_apply;
 mod import_services;
 
 /// Booting the app and driving its router.
