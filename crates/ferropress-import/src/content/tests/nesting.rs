@@ -158,8 +158,8 @@ fn within_the_first_pass_limit_the_walk_never_stops() {
     for html in [
         format!("{}<p>{IMG}x", deep(LIMIT - 1)),
         format!("<ul>{}<li>{IMG}x", "<ul>".repeat(LIMIT - 2)),
-        // A formatting element counts three.
-        format!("<ul><li>{}<p><b>x", deep(LIMIT - 6)),
+        // A formatting element counts twice: open, and in the list.
+        format!("<ul><li>{}<p><b>x", deep(LIMIT - 5)),
     ] {
         assert!(super::super::bound::within_limit(&html), "{}", &html[..40]);
         let out = fx.convert_str(&html, 1);
@@ -374,4 +374,30 @@ fn markup_ends_where_the_html_tokenizer_ends_it() {
     // Inside SVG, CDATA is a section, which keeps its shortcodes as written.
     let out = fx.convert_str("<svg><![CDATA[ x >[gallery ids=\"20\"] ]]></svg>", 1);
     assert!(!kinds(&out.tree.blocks).contains(&"gallery"));
+}
+
+#[test]
+fn ghosts_behind_markers_and_captions_are_bounded_and_linear() {
+    let fx = Fixture::new();
+    // A paragraph's `b` left in the list of active formatting elements, which
+    // the cell's marker hides from the `</b>` in it; and links, `nobr` and
+    // paragraphs left open in captions and cells.
+    let ghosts = |n: usize| -> String {
+        let units: String = (0..n)
+            .map(|k| format!("<p><b id={k}>x</p><table><hr><td></b></td></table>"))
+            .collect();
+        format!("<dd>{units}")
+    };
+    for (html, xs) in [
+        (ghosts(200), 200),
+        (ghosts(5_000), 5_000),
+        ("<b><nobr><a href=2><table><caption><p>".repeat(100), 0),
+        ("<b><nobr><a href=2><table><caption><p>".repeat(38), 0),
+        ("<dd>".to_owned() + &"<table><hr><td><p><a>".repeat(100), 0),
+    ] {
+        let out = timed(&fx, &format!("{html}tail"));
+        let text = all_text(&out.tree.blocks);
+        assert_eq!(text.matches('x').count(), xs, "{}", &html[..40]);
+        assert!(text.contains("tail"), "{}", &html[..40]);
+    }
 }
