@@ -71,6 +71,11 @@ pub struct WordpressArgs {
     #[arg(long)]
     pub overwrite: bool,
 
+    /// Import what the `--as` user may write and skip the rest. Without it, an import
+    /// they would be refused anything for writes nothing and says what.
+    #[arg(long)]
+    pub skip_not_permitted: bool,
+
     /// Which store backs the content (and where it is). With the embedded store,
     /// stop the server first.
     #[command(flatten)]
@@ -105,6 +110,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         author_role: args.author_role.clone(),
         dry_run: args.dry_run,
         overwrite: args.overwrite,
+        skip_not_permitted: args.skip_not_permitted,
     };
     let source = Files {
         uploads_dir: args.uploads_dir.clone(),
@@ -122,7 +128,24 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
 
     print!("{}", outcome.report.render_text());
     println!();
-    if outcome.dry_run {
+    if outcome.stopped {
+        println!(
+            "Nothing was imported: {} may not do all the import needs.",
+            args.as_user
+        );
+        for d in &outcome.not_permitted {
+            println!(
+                "  {} {}: {} needs {}",
+                d.count,
+                d.kind,
+                d.what,
+                import::capability_name(d.capability)
+            );
+        }
+        println!(
+            "Run it as a user who may, or with --skip-not-permitted to import the rest. What it would do:"
+        );
+    } else if outcome.dry_run {
         println!("Dry run of {}: nothing was written.", outcome.source);
     } else {
         println!("Imported {}.", outcome.source);

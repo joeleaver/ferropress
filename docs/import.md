@@ -176,7 +176,7 @@ command line:
 ```sh
 ferropress-server import wordpress export.xml --as admin \
     [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
-    [--author-role author] [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--blob-dir …]
+    [--author-role author] [--dry-run] [--overwrite] [--skip-not-permitted] [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
 - `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
@@ -184,11 +184,37 @@ ferropress-server import wordpress export.xml --as admin \
 - `--as` names the existing user the import acts as. Every write is that user's,
   authorized by the services exactly as their own request would be (the credential
   is recorded as `cli`). Creating users, other people's posts and redirects needs
-  an Administrator.
+  an Administrator; see *Who may import what* for the preflight and
+  `--skip-not-permitted`.
 - It opens the store the way the other one-shot commands do; with the embedded store,
   stop the server first. Scheduled posts are armed by the server's publisher, which
   picks up every Scheduled entry when it starts, so restart a server that was running
   against a remote store after an import that brought scheduled posts.
+
+### Who may import what
+
+Every write goes through the services as the importing user, so what they may import
+is what their role may do: making or matching accounts needs `manage_users`
+(Administrator); categories and tags `manage_terms`, comments `comment_moderate` and
+menus `manage_menus` (Editor and up); images `upload_media` (Author and up), and
+keeping their old upload paths as aliases `manage_redirects`, as redirects do
+(Administrator); a post or page needs `edit_own_content`, and
+`publish_own_content` when it is published, scheduled or private, or the
+`…_others_content` pair when it is (or now is) another author's. An image another
+user uploaded can be kept as it is, but updating it needs `edit_others_content`.
+
+A user who lacks any of these gets a **preflight** before the first write: the whole
+import as a dry run, asking the same question before each write it would make. Each
+object they may not write is a `not_permitted` finding, and the outcome lists them
+by kind and capability. If there are any, nothing is written: the outcome is
+`stopped`, its report and tally the dry run's, so the user sees at once everything
+they would be refused and everything else the import would do. They can then run it
+as someone who may, or choose to skip those objects (`--skip-not-permitted`; a
+checkbox in the admin, `skip_not_permitted` over MCP): the import then writes
+everything else. Skipped accounts leave their entries the importing user's
+(`author_missing`); images without aliases are recorded so, and a later run by an
+Administrator adds them. An Administrator holds every one of these capabilities, so
+their import has no preflight.
 
 The steps run in this order, each needing ids from the ones before: authors, terms,
 media, posts and pages, comments, menus, redirects.
@@ -278,6 +304,7 @@ object not imported; the rest were imported with what is said changed or left ou
 
 | Code | Level | Case → what happens |
 |---|---|---|
+| `not_permitted` | Warning | the importing user may not write it (see *Who may import what*) → not written; with no choice to skip, nothing at all is |
 | `edited_locally` | Warning | the source changed but so did the Ferropress copy since the import → left alone (`--overwrite` replaces it) |
 | `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |

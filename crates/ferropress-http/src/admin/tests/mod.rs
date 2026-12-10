@@ -175,6 +175,8 @@ mod themes_preview;
 mod import_apply;
 /// The importer's guards: the permission preflight, deleted authors, refused media hosts.
 mod import_hardening;
+/// The permission preflight: everything a user may not do, before anything is written.
+mod import_preflight;
 mod import_services;
 
 /// Booting the app and driving its router.

@@ -15,6 +15,7 @@ mod fetch;
 mod ledger;
 mod media;
 mod menus;
+mod permits;
 mod redirects;
 mod terms;
 
@@ -33,6 +34,7 @@ use crate::admin::{AdminError, AuthedUser};
 
 pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
 pub use ledger::Tally;
+pub use permits::{Denied, capability_name};
 
 /// How an import runs.
 #[derive(Debug, Clone)]
@@ -43,6 +45,10 @@ pub struct Options {
     pub dry_run: bool,
     /// Replace objects edited in Ferropress since the import, and bring back deleted ones.
     pub overwrite: bool,
+    /// Import what the importing user may write and skip the rest (each reported
+    /// `not_permitted`). Without it, a run that would be refused anything writes nothing
+    /// and answers what it would be refused ([`Outcome::stopped`]).
+    pub skip_not_permitted: bool,
 }
 
 impl Default for Options {
@@ -51,6 +57,7 @@ impl Default for Options {
             author_role: "author".to_owned(),
             dry_run: false,
             overwrite: false,
+            skip_not_permitted: false,
         }
     }
 }
@@ -68,6 +75,13 @@ pub trait MediaSource {
 pub struct Outcome {
     pub source: String,
     pub dry_run: bool,
+    /// The importing user may not do everything the export needs and did not choose to
+    /// skip it: nothing was written, and the report and tally are the preflight's dry
+    /// run, which says what a run would do and what it would be refused.
+    pub stopped: bool,
+    /// What the importing user may not do, by kind and capability (each object is a
+    /// `not_permitted` finding in the report).
+    pub not_permitted: Vec<Denied>,
     pub report: Report,
     pub tally: BTreeMap<&'static str, Tally>,
 }
@@ -146,6 +160,8 @@ struct Run<'a> {
     pub media: HashMap<u64, media::MediaRef>,
     /// Post or page id → what it became.
     pub items: HashMap<u64, content::Placed>,
+    /// What the importing user was refused.
+    denied: permits::Denials,
     /// Placeholder ids a dry run hands out for objects it would create.
     next_placeholder: u64,
 }
@@ -171,7 +187,36 @@ impl Run<'_> {
 
 /// Apply `export` as `who`. Errors that stop the run (the store failing) are returned;
 /// an object that could not be imported is a finding in the report and the run goes on.
+///
+/// A user who lacks a capability some import needs gets a preflight first: a dry run,
+/// which finds everything they would be refused. If it finds anything and the caller
+/// did not choose to skip it ([`Options::skip_not_permitted`]), nothing is written and
+/// the preflight's outcome is answered, [`Outcome::stopped`].
 pub async fn apply<M: MediaSource>(
+    state: &AppState,
+    who: &AuthedUser,
+    export: &Export,
+    opts: &Options,
+    source: &M,
+) -> Result<Outcome, AdminError> {
+    let may_all = permits::IMPORT_CAPS.iter().all(|c| who.role.has(*c));
+    if !opts.dry_run && !opts.skip_not_permitted && !may_all {
+        let dry = Options {
+            dry_run: true,
+            ..opts.clone()
+        };
+        let pre = apply_once(state, who, export, &dry, source).await?;
+        if !pre.not_permitted.is_empty() {
+            return Ok(Outcome {
+                stopped: true,
+                ..pre
+            });
+        }
+    }
+    apply_once(state, who, export, opts, source).await
+}
+
+async fn apply_once<M: MediaSource>(
     state: &AppState,
     who: &AuthedUser,
     export: &Export,
@@ -204,6 +249,7 @@ pub async fn apply<M: MediaSource>(
         terms: HashMap::new(),
         media: HashMap::new(),
         items: HashMap::new(),
+        denied: permits::Denials::default(),
         next_placeholder: u64::MAX,
     };
 
@@ -219,6 +265,8 @@ pub async fn apply<M: MediaSource>(
     Ok(Outcome {
         source: key,
         dry_run: opts.dry_run,
+        stopped: false,
+        not_permitted: run.denied.into_list(),
         report: run.report,
         tally: run.ledger.tally,
     })
