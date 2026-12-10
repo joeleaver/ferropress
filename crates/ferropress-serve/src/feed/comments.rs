@@ -133,7 +133,13 @@ pub async fn serve_comments_feed(
                 .unwrap_or_else(|| "Anonymous".to_owned());
             Entry {
                 title: format!("Comment on {} by {author}", item.target_title),
-                link: abs_url(&base, &format!("{}#fp-comments", item.target_href)),
+                link: abs_url(
+                    &base,
+                    &format!(
+                        "{}#fp-comments",
+                        ferropress_core::encode_path(&item.target_href)
+                    ),
+                ),
                 // Stable and absolute, and independent of the target's (renameable) URL.
                 id: format!(
                     "{}#comment-{}",

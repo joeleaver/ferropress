@@ -312,6 +312,7 @@ mod feeds;
 pub(crate) mod live_site;
 mod media_aliases;
 mod media_serving;
+mod non_ascii_paths;
 mod plugins;
 mod publish_flow;
 mod redirect_admin;

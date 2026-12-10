@@ -24,14 +24,15 @@ enum State {
 /// One search result (extracted so each item owns its strings — same rinch
 /// per-item rendering idiom as the comment rows). The excerpt is optional.
 #[component]
-fn ResultItem(slug: String, title: String, excerpt: String) -> NodeHandle {
+fn ResultItem(url: String, title: String, excerpt: String) -> NodeHandle {
     let has_excerpt = !excerpt.is_empty();
     // `excerpt` is read inside the reactive `if`, so hold it in a `Copy` Signal
-    // (Rule 4); `slug`/`title` are one-shot outside any conditional.
+    // (Rule 4); `url`/`title` are one-shot outside any conditional. `url` is the
+    // server-encoded permalink, never a path built here from the slug.
     let excerpt = Signal::new(excerpt);
     rsx! {
         li { class: "fp-result",
-            a { href: format!("/{slug}"), {title} }
+            a { href: url, {title} }
             if has_excerpt {
                 span { class: "fp-excerpt", {move || excerpt.get()} }
             }
@@ -113,7 +114,7 @@ pub fn search_island() -> NodeHandle {
                 for hit in results.get() {
                     ResultItem {
                         key: hit.id,
-                        slug: hit.slug,
+                        url: hit.url,
                         title: hit.title,
                         excerpt: hit.excerpt,
                     }

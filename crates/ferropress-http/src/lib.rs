@@ -200,19 +200,31 @@ pub(crate) async fn healthz() -> impl IntoResponse {
 /// best-effort inside `serve_path`, so a blob fault degrades to SSR rather than a
 /// 500. The real cause of a 500 is logged but never leaked.
 pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> Response {
-    let path = req.uri().path().to_owned();
+    // The path as the request line carries it (percent-encoded, or raw UTF-8), and the same
+    // path decoded exactly once: the form slugs, page paths and term chains are stored and
+    // compared in (`ferropress_core::url`'s `request_path` module). Everything below resolves
+    // the decoded path; the redirect and media-alias tables take the raw one and key it with
+    // the same decoding themselves (`ferropress_core::redirects::lookup_key`). `None` is a
+    // path no stored path can equal (bad UTF-8, an encoded `/`, a control character, a dot
+    // segment): it is answered as not found once the namespace and method checks have run.
+    let raw = req.uri().path().to_owned();
+    let decoded = ferropress_core::decode_request_path(&raw);
+    let namespace_path = decoded.as_deref().unwrap_or(&raw);
 
     // An unknown path under a machine-API namespace is a JSON 404 whatever the method — never
     // an HTML page, never routed through the redirect table or the page resolver.
-    if error_pages::is_api_path(&path) {
+    if error_pages::is_api_path(namespace_path) {
         return error_pages::api_not_found();
     }
     // Pages are read-only: anything but GET/HEAD is a 405 naming the methods that work. This
     // runs BEFORE the redirect table on purpose: a recorded 301 forwards a *page read*, and
     // a POST to a moved page's old path must not be bounced onward as if it were one.
     if !error_pages::is_page_method(req.method()) {
-        return error_pages::page_method_not_allowed(&state, &path);
+        return error_pages::page_method_not_allowed(&state, namespace_path);
     }
+    let Some(path) = decoded else {
+        return error_pages::page_not_found(&state, &raw).await;
+    };
 
     // A structural `/page/1` suffix is redundant — page 1's canonical URL is the bare base
     // (no suffix; `ferropress_serve`'s own routing never even treats "n == 1" as a pagination
@@ -253,7 +265,7 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     // /a → /b committed while the loop is behind, /a 301s to /b at once but /b can 404 until the
     // loop applies the page's own change. That corrects itself when the loop catches up.
     if !path_is_front_or_archive_owned(&state.taxonomies, &path)
-        && let Some(target) = state.redirects.lookup(&path)
+        && let Some(target) = state.redirects.lookup(&raw)
     {
         let status = StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
         return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
@@ -288,7 +300,7 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         // Nothing at this path: a media item's old upload path is the last thing tried
         // before the not-found page, so an alias never shadows a route, an archive, a
         // redirect or content (`ferropress_core::media_aliases`, "Precedence").
-        Resolved::NotFound => match state.media_aliases.lookup(&path) {
+        Resolved::NotFound => match state.media_aliases.lookup(&raw) {
             Some(location) => (
                 StatusCode::MOVED_PERMANENTLY,
                 [(axum::http::header::LOCATION, location)],
@@ -326,11 +338,15 @@ fn strip_bare_page_one_suffix(path: &str) -> Option<&str> {
 /// destination, where dropping the query is defensible — the query string is carried
 /// across, exactly as WordPress's own canonical redirect does: params (UTM tags, etc.) on
 /// `/page/1?utm=...` survive the hop to `/?utm=...`.
+///
+/// `base` is decoded (a stored term chain, or a decoded request path), so the `Location` is
+/// it percent-encoded once ([`ferropress_core::encode_path`]): `/category/café/page/1` goes to
+/// `/category/caf%C3%A9`.
 fn page_one_to_base(req: &Request, base: &str) -> Response {
     let location = if base.is_empty() {
         "/".to_owned()
     } else {
-        format!("/{base}")
+        ferropress_core::encode_path(&format!("/{base}"))
     };
     let location = match req.uri().query() {
         Some(q) if !q.is_empty() => format!("{location}?{q}"),

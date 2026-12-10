@@ -28,7 +28,9 @@ use ferropress_core::error::Result;
 use ferropress_core::query::Edge;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
-use ferropress_core::{LinkTarget, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, sanitize_href};
+use ferropress_core::{
+    LinkTarget, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE, encode_path, sanitize_href,
+};
 use parking_lot::RwLock;
 use serde::Serialize;
 
@@ -143,7 +145,14 @@ pub struct MenuItemCtx {
 
 /// A target resolved to its live href + (for content) its live title.
 struct ResolvedTarget {
+    /// For a Post, Page or Term, the site path in the decoded form paths are stored and
+    /// compared in (`ferropress_core::url`'s `request_path` module): the theme receives it
+    /// percent-encoded, and the current-item check compares it as it is. For a `Custom` URL,
+    /// the URL as typed (after the scheme allow-list): sent and compared as written.
     href: String,
+    /// Whether `href` is a site path this resolution built (Post, Page, Term), not a
+    /// `Custom` URL.
+    local: bool,
     /// The target's current title — used as the label when the item's own label is blank.
     /// `None` for a `Custom` URL (whose blank-label fallback is the URL itself).
     live_title: Option<String>,
@@ -161,10 +170,12 @@ fn resolve_target(
     match target {
         LinkTarget::Post { id } => index.post(*id).map(|e| ResolvedTarget {
             href: e.href.clone(),
+            local: true,
             live_title: Some(e.title.clone()),
         }),
         LinkTarget::Page { id } => index.page(*id).map(|e| ResolvedTarget {
             href: e.href.clone(),
+            local: true,
             live_title: Some(e.title.clone()),
         }),
         // The term's own canonical archive href (the full ancestor chain) + its live name —
@@ -176,11 +187,13 @@ fn resolve_target(
             let href = taxonomies.archive_href(*id)?;
             Some(ResolvedTarget {
                 href,
+                local: true,
                 live_title: Some(name),
             })
         }
         LinkTarget::Custom { url } => sanitize_href(url).map(|href| ResolvedTarget {
             href,
+            local: false,
             live_title: None,
         }),
     }
@@ -230,11 +243,17 @@ fn compose_node(
                 node.label.clone()
             };
             let aria_current = current_path
-                .map(|cp| href_is_current(&resolved.href, cp))
+                .map(|cp| href_is_current(&resolved.href, resolved.local, cp))
                 .unwrap_or(false);
+            // A site path is sent percent-encoded once; a custom URL exactly as written.
+            let href = if resolved.local {
+                encode_path(&resolved.href)
+            } else {
+                resolved.href
+            };
             Some(MenuItemCtx {
                 label,
-                href: Some(resolved.href),
+                href: Some(href),
                 new_tab: node.new_tab,
                 aria_current,
                 children,
@@ -273,11 +292,19 @@ pub(crate) fn compose_forest(
 }
 
 /// Whether `href` addresses the current page: EXACT equality of the two normalized paths
-/// (never a prefix, so `/` isn't "current" on every page). The href's `?query`/`#fragment`
-/// is stripped first; an external URL simply never equals the site-relative request path.
-fn href_is_current(href: &str, current_path: &str) -> bool {
+/// (never a prefix, so `/` isn't "current" on every page). `current_path` is decoded (the
+/// request path as the page fallback decoded it, or a listing's own decoded href). A `local`
+/// href is a decoded site path, compared as it is; a custom URL is written as a link would be
+/// (`/caf%C3%A9`, or `/café`), so its path is decoded first exactly as a request for it would
+/// be, after its `?query`/`#fragment` is stripped. An external URL never equals the
+/// site-relative request path.
+fn href_is_current(href: &str, local: bool, current_path: &str) -> bool {
+    if local {
+        return normalize_path(href) == normalize_path(current_path);
+    }
     let path_only = href.split(['#', '?']).next().unwrap_or(href);
-    normalize_path(path_only) == normalize_path(current_path)
+    ferropress_core::decode_request_path(path_only)
+        .is_some_and(|decoded| normalize_path(&decoded) == normalize_path(current_path))
 }
 
 /// Read the whole menu set from the store: scan [`MenuLocation`](ferropress_core::MenuLocation)

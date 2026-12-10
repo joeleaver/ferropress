@@ -221,7 +221,7 @@ pub(crate) struct PeriodCtx {
     pub(crate) day: Option<u8>,
 }
 
-/// The root-relative hrefs of an archive's own feeds.
+/// The root-relative hrefs of an archive's own feeds, percent-encoded for sending.
 #[derive(Serialize)]
 pub(crate) struct ArchiveFeedCtx {
     pub(crate) rss: String,
@@ -229,12 +229,14 @@ pub(crate) struct ArchiveFeedCtx {
 }
 
 impl ArchiveFeedCtx {
-    /// The feeds of the archive at `base_href`: `{base}/feed` (RSS) and `{base}/feed/atom`.
+    /// The feeds of the archive at `base_href` (decoded, as [`TaxonomySet::archive_href`]
+    /// builds it): `{base}/feed` (RSS) and `{base}/feed/atom`, each percent-encoded once
+    /// ([`ferropress_core::encode_path`]).
     pub(crate) fn under(base_href: &str) -> Self {
         let base = base_href.trim_end_matches('/');
         ArchiveFeedCtx {
-            rss: format!("{base}/feed"),
-            atom: format!("{base}/feed/atom"),
+            rss: encode_path(&format!("{base}/feed")),
+            atom: encode_path(&format!("{base}/feed/atom")),
         }
     }
 }
@@ -301,7 +303,8 @@ pub(super) struct PostSummary {
     pub(super) featured_image: Option<String>,
 }
 
-/// One resolved term chip: display name + canonical archive href. Both fields are resolved
+/// One resolved term chip: display name + canonical archive href (percent-encoded for
+/// sending, [`ferropress_core::encode_path`]). Both fields are resolved
 /// LIVE from the current [`TaxonomySet`] at compose time (see [`resolve_chips`]) — the
 /// envelope bakes only the term *id*, so a term rename or re-parent is reflected on the next
 /// request with no page regeneration, the same discipline as the byline name.
@@ -348,7 +351,7 @@ pub(super) fn resolve_chips(taxonomies: &TaxonomySet, term_ids: &[u64]) -> Vec<T
         .iter()
         .filter_map(|&id| {
             let entry = taxonomies.term(id)?;
-            let href = taxonomies.archive_href(id)?;
+            let href = encode_path(&taxonomies.archive_href(id)?);
             let hierarchical = taxonomies
                 .taxonomy(&entry.taxonomy_key)
                 .is_some_and(|t| t.hierarchical);
