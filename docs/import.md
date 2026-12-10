@@ -170,8 +170,8 @@ command line:
 
 ```sh
 ferropress-server import wordpress export.xml --as admin \
-    [--uploads-dir /path/to/wp-content/uploads] [--author-role author] \
-    [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--blob-dir …]
+    [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
+    [--author-role author] [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
 - `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
@@ -197,7 +197,7 @@ media, posts and pages, comments, menus, redirects.
   `_wp_attached_file`, as in a WordPress.com export, the path after
   `/wp-content/uploads/` in its URL, else its year and month folders and name) when
   given, else fetched
-  from the attachment's URL over HTTP(S), at most 25 MiB. The alt text is
+  from the attachment's URL over HTTP(S) (see *Media downloads*). The alt text is
   `_wp_attachment_image_alt`. The attachment's excerpt, its caption, goes where
   WordPress shows it: into the image and gallery blocks that use the attachment (a
   Ferropress media item has no caption of its own). An attachment
@@ -244,6 +244,27 @@ media, posts and pages, comments, menus, redirects.
   (`javascript:` and other unsafe schemes) and items past the 500-item limit are left
   out (`menu_item_dropped`). A menu whose items are still refused is not kept
   (`menu_failed`), so a later run makes it whole.
+
+### Media downloads
+
+The URLs fetched come from the export, which is whoever started the import's input,
+so a download must not reach what the server can reach and they cannot: its own
+loopback services, the cloud metadata service at `169.254.169.254`, the network
+behind it. Every connection a download makes resolves its host first and is refused
+unless every address the host has is a public one: not loopback, private (`10/8`,
+`172.16/12`, `192.168/16`), shared (`100.64/10`), link-local (`169.254/16`,
+`fe80::/10`), unique-local (`fc00::/7`), multicast, reserved, documentation or
+benchmarking space, nor IPv6 outside global unicast or embedding such an IPv4
+address (`::ffff:…`, 6to4). An address written in the URL goes through the same
+check, and so does each redirect hop, since every hop resolves through it; the
+connection is then made to the address checked, so a name cannot answer differently
+in between. No proxy from the environment is used. A download follows at most 5
+redirects, takes at most 2 minutes (15 seconds to connect) and 25 MiB; a refused or
+failed one is `media_failed` with the reason, and the import goes on.
+
+The admin screen and the MCP tool always refuse non-public hosts. The command line
+does too unless `--allow-private-hosts` is given, for an old site on the operator's
+own network; `--uploads-dir` reads files from disk and fetches nothing.
 
 ### What the apply layer reports
 

@@ -21,9 +21,6 @@ ferropress-store-remote = { workspace = true }
 ferropress-serve = { workspace = true }
 ferropress-http = { workspace = true }
 ferropress-import = { workspace = true }
-# `import wordpress` fetches an attachment's file from the old site; the fresh-install
-# e2e drives the real binary's admin API over HTTP.
-ureq = { workspace = true }
 ferropress-plugin-host = { workspace = true }
 
 # The concrete adapters this root selects (the ONLY crate that names all four).
@@ -44,6 +41,8 @@ uuid = { workspace = true }
 time = { workspace = true }
 
 [dev-dependencies]
+# The fresh-install e2e drives the real binary's admin API over HTTP.
+ureq = { workspace = true }
 # A map-backed `SecretStore` in the bootstrap-admin tests (the port is an
 # `async_trait`), so they never touch the process environment.
 async-trait = { workspace = true }

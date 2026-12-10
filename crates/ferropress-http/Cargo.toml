@@ -56,6 +56,9 @@ ferropress-import = { workspace = true }
 sha2 = { workspace = true }
 # WordPress slugs are stored percent-encoded; the importer decodes them.
 percent-encoding = { workspace = true }
+# The importer downloads attachments from the old site: the workspace's outbound client,
+# every connection through a resolver that refuses non-public addresses (`import::fetch`).
+ureq = { workspace = true }
 
 [dev-dependencies]
 # `time::macros::datetime!` for the importer's date tests.

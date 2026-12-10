@@ -11,6 +11,7 @@
 mod authors;
 mod comments;
 mod content;
+mod fetch;
 mod ledger;
 mod media;
 mod menus;
@@ -30,6 +31,7 @@ use ferropress_import::wxr::{Export, Item};
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
 
+pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
 pub use ledger::Tally;
 
 /// How an import runs.
