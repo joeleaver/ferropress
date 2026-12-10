@@ -61,7 +61,9 @@
 //! connects. `MediaAlias` (a legacy URL path a media item used to be served at,
 //! `ferropress_core::media_aliases`) is new in 0.7.0 the same way, together with its
 //! `@inverse` on `Media` (`aliases: [MediaAlias] @inverse(MediaAlias.media)`): a remote
-//! server needs both added before this build connects. A `Comment` attaches to EITHER a
+//! server needs both added before this build connects. `ImportRecord` (what an import made
+//! of each object it read, and the fingerprint and stamp a re-run compares,
+//! `docs/import.md`) is new in 0.7.0 the same way. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -421,6 +423,18 @@ type ThemeActivation {
     n: u64
 }
 
+type ImportRecord {
+    key: String @unique
+    source: String @indexed
+    kind: String
+    target_type: String
+    target_id: u64
+    fingerprint: String
+    stamp: String
+    adopted: Bool
+    imported_at: DateTime
+}
+
 type IdFence {
     retired: u64
 }
@@ -469,9 +483,11 @@ mod tests {
         assert!(schema.get_type("ThemeActivation").is_some());
         assert!(schema.get_type("IdFence").is_some());
         assert!(schema.get_type("MediaAlias").is_some());
+        assert!(schema.get_type("ImportRecord").is_some());
         // 14 content types, media aliases, the API tokens, the theme audit trail, the six stored-theme
-        // records, the id fence and the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 25);
+        // records, the import records, the id fence and the feed heartbeat; single-site (no
+        // tenancy types).
+        assert_eq!(schema.types.len(), 26);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently
