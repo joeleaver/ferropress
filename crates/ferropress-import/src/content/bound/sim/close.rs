@@ -121,7 +121,8 @@ impl Sim {
         }
         // (A table closes a `p` too: a fragment is parsed in no-quirks mode,
         // which only a DOCTYPE read before any content could change.)
-        if closes_p(name) {
+        // A `<form>` with the form element pointer set is ignored.
+        if closes_p(name) && !(name == "form" && self.form_may_be_set) {
             settled.p = match self.close_in_scope(&["p"], Scope::Button, Ends::Pops) {
                 Closing::Closed | Closing::None => true,
                 Closing::Unsure => {

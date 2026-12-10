@@ -380,6 +380,21 @@ fn what_builds_up_is_counted() {
         let html = unit.repeat(500) + "m0_";
         check(&html, &["m0_".to_owned()]);
     }
+    // With the form element pointer set (by a form since closed, too),
+    // `<form>` is ignored and closes no `p`.
+    let spans = "<span>".repeat(8);
+    for html in [
+        format!("<form><p>{spans}<form>{spans}x"),
+        format!("<div><form></div><p>{spans}<form>{spans}x"),
+    ] {
+        check(&html, &[]);
+    }
+    // `</form>` clears it: the `<form>` then closes the `p` and its spans
+    // before it opens (or it would count ten, the form above them).
+    assert_eq!(
+        peak_cost(&format!("<form></form><p>{spans}<form>x")),
+        Some(9)
+    );
 }
 
 #[test]

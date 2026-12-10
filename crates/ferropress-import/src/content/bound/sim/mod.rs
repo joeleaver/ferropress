@@ -188,6 +188,11 @@ pub(super) struct Sim {
     /// A `<col>` was read while a template may be open: its content may be read
     /// as a column group, where most start tags are ignored.
     col_in_template: bool,
+    /// The tree builder's form element pointer may be set: a `<form>` read as
+    /// HTML may have set it, and only a `</form>` read by the `<body>` rules
+    /// outside a template certainly clears it. While it may be set, a `<form>`
+    /// may be ignored, closing no `p`.
+    form_may_be_set: bool,
     /// Formatting elements that left the model while the tree builder may still
     /// have them in its list of active formatting elements, once a marker may be
     /// stale (see `super`): counted for good.
@@ -300,6 +305,9 @@ impl Sim {
         } else {
             Settled::default()
         };
+        if readings.html && name == "form" {
+            self.form_may_be_set = true;
+        }
         let mut low = None;
         if readings.html {
             low = self.html_start_closes(name, settled);
@@ -416,6 +424,15 @@ impl Sim {
         let name = &*tag.name;
         let readings = self.readings(Read::End);
         let html_only = readings.single() == Some(Ns::Html);
+        if html_only
+            && name == "form"
+            && !self.col_in_template
+            && self
+                .lowest(|e| e.maybe_html() && e.is(&["select", "template"]))
+                .is_none()
+        {
+            self.form_may_be_set = false;
+        }
         if html_only && matches!(name, "tr" | "tbody" | "thead" | "tfoot" | "table") {
             self.close_cell_for(name);
         }
