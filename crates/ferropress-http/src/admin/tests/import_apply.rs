@@ -7,6 +7,7 @@ use crate::admin::AuthedUser;
 use crate::admin::media::service as media;
 use crate::admin::redirects::service as redirects;
 use crate::import::{self, MediaSource, Options, Outcome};
+use ferropress_core::TERM_TYPE;
 use ferropress_core::actor::Credential;
 use ferropress_core::role::Role;
 use ferropress_import::wxr::{self, Export};
@@ -70,6 +71,19 @@ async fn by_field(store: &Arc<dyn RhypeStore>, ty: &str, field: &str, value: &st
         .into_iter()
         .find(|o| o.get(field) == Some(&Value::String(value.to_owned())))
         .map(|o| o.id.0)
+}
+
+/// Every object of `ty`, each as its id and fields, in id order, to compare runs.
+async fn snapshot(store: &Arc<dyn RhypeStore>, ty: &str) -> Vec<String> {
+    let mut all = store.scan(&TypeName::from(ty)).await.expect("scan");
+    all.sort_by_key(|o| o.id.0);
+    all.iter()
+        .map(|o| {
+            let mut fields: Vec<_> = o.fields.iter().map(|(k, v)| format!("{k}={v:?}")).collect();
+            fields.sort();
+            format!("{}: {}", o.id.0, fields.join(", "))
+        })
+        .collect()
 }
 
 #[tokio::test]
@@ -174,9 +188,14 @@ async fn an_export_is_imported_and_a_second_run_writes_nothing() {
     }
 
     let posts_before = count(&store, POST_TYPE).await;
+    let records_before = snapshot(&store, "ImportRecord").await;
+    let posts_snapshot = snapshot(&store, POST_TYPE).await;
     let second = apply(&state, &who, &export, &Options::default()).await;
     assert!(!second.wrote(), "{}", second.render_tally());
     assert_eq!(count(&store, POST_TYPE).await, posts_before);
+    // Not a record rewritten, not a post touched.
+    assert_eq!(snapshot(&store, "ImportRecord").await, records_before);
+    assert_eq!(snapshot(&store, POST_TYPE).await, posts_snapshot);
     assert_eq!(
         tally(&second, "post").unchanged,
         5,
@@ -325,4 +344,138 @@ async fn a_menu_link_ferropress_refuses_drops_that_item_not_the_menu() {
         .await
         .expect("menu");
     assert_eq!(detail.items.len(), 1, "only the page link is left");
+}
+
+/// No file can be fetched.
+struct Offline;
+
+impl MediaSource for Offline {
+    async fn fetch(&self, _file: &str, _url: &str, _limit: usize) -> Result<Vec<u8>, String> {
+        Err("offline".to_owned())
+    }
+}
+
+async fn set(store: &Arc<dyn RhypeStore>, ty: &str, id: u64, field: &str, value: &str) {
+    let mut fields: FieldMap = HashMap::new();
+    fields.insert(field.to_owned(), Value::String(value.to_owned()));
+    store
+        .update(&TypeName::from(ty), ObjectId(id), fields)
+        .await
+        .unwrap();
+}
+
+async fn field(store: &Arc<dyn RhypeStore>, ty: &str, id: u64, name: &str) -> Option<Value> {
+    store
+        .get(&TypeName::from(ty), ObjectId(id))
+        .await
+        .unwrap()
+        .get(name)
+        .cloned()
+}
+
+#[tokio::test]
+async fn a_term_edited_here_stays_an_edit_through_an_unchanged_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &sample(), &Options::default()).await;
+    let travel = by_field(&store, TERM_TYPE, "slug", "travel")
+        .await
+        .expect("the category");
+    set(&store, TERM_TYPE, travel, "description", "Mine").await;
+
+    // An unchanged run keeps it, and must not take the edit in as the import's own.
+    let o = apply(&state, &who, &sample(), &Options::default()).await;
+    assert_eq!(tally(&o, "term").conflicts, 0, "{}", o.render_tally());
+
+    // The export then changes it: a conflict, and the edit stays.
+    let changed = wxr::parse(&SAMPLE.replace("Going places", "Going further")).expect("parses");
+    let o = apply(&state, &who, &changed, &Options::default()).await;
+    assert_eq!(tally(&o, "term").conflicts, 1, "{}", o.render_tally());
+    assert!(o.report.findings.iter().any(|f| f.code == "edited_locally"));
+    assert_eq!(
+        field(&store, TERM_TYPE, travel, "description").await,
+        Some(Value::String("Mine".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn a_page_keeps_the_template_chosen_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &sample(), &Options::default()).await;
+    let about = by_field(&store, PAGE_TYPE, "slug", "about")
+        .await
+        .expect("the page");
+    set(&store, PAGE_TYPE, about, "template", "page-wide").await;
+    let wide = Some(Value::String("page-wide".to_owned()));
+
+    // Choosing a template is an edit: a change in the export is then a conflict.
+    let changed = wxr::parse(&SAMPLE.replace("Who we are.", "Who we are now.")).expect("parses");
+    let o = apply(&state, &who, &changed, &Options::default()).await;
+    assert_eq!(tally(&o, "page").conflicts, 1, "{}", o.render_tally());
+    assert_eq!(field(&store, PAGE_TYPE, about, "template").await, wide);
+
+    // Overwritten, the page takes the export's body and keeps its template.
+    let over = Options {
+        overwrite: true,
+        ..Options::default()
+    };
+    let o = apply(&state, &who, &changed, &over).await;
+    assert_eq!(tally(&o, "page").updated, 1, "{}", o.render_tally());
+    assert_eq!(field(&store, PAGE_TYPE, about, "template").await, wide);
+    let tree = format!("{:?}", field(&store, PAGE_TYPE, about, "block_tree").await);
+    assert!(tree.contains("Who we are now."), "{tree}");
+}
+
+#[tokio::test]
+async fn an_image_that_failed_is_used_once_a_later_run_imports_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let export = sample();
+    let first = import::apply(&state, &who, &export, &Options::default(), &Offline)
+        .await
+        .expect("the import runs");
+    assert_eq!(tally(&first, "media").failed, 2, "{}", first.render_tally());
+    let post = by_field(&store, POST_TYPE, "slug", "night-train-north")
+        .await
+        .expect("the post");
+    let featured = || async {
+        store
+            .get_links(&Edge {
+                type_name: TypeName::from(POST_TYPE),
+                id: ObjectId(post),
+                field: "featured_media".to_owned(),
+            })
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!(featured().await, 0);
+
+    // The source is unchanged, but its image now resolves: the post is written again.
+    let second = apply(&state, &who, &export, &Options::default()).await;
+    assert_eq!(
+        tally(&second, "media").created,
+        2,
+        "{}",
+        second.render_tally()
+    );
+    assert!(
+        tally(&second, "post").updated >= 1,
+        "{}",
+        second.render_tally()
+    );
+    assert_eq!(featured().await, 1);
+
+    // And a third run writes nothing.
+    let third = apply(&state, &who, &export, &Options::default()).await;
+    for kind in ["post", "page", "media", "term"] {
+        let t = tally(&third, kind);
+        assert_eq!(
+            (t.created, t.updated, t.conflicts),
+            (0, 0, 0),
+            "{kind}: {}",
+            third.render_tally()
+        );
+    }
 }

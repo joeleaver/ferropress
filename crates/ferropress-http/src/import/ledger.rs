@@ -171,6 +171,19 @@ impl Ledger {
     }
 
     /// Count `did` for `kind`.
+    /// Whether a conflict is to be overwritten (`--overwrite`).
+    pub(super) fn overwrite(&self) -> bool {
+        self.overwrite
+    }
+
+    /// The stamp the record of `kind` `id` holds: what a kept object is recorded with
+    /// again, so keeping it never takes in an edit made in Ferropress since.
+    pub(super) fn recorded_stamp(&self, kind: &str, id: &str) -> String {
+        self.record(kind, id)
+            .map(|r| r.stamp.clone())
+            .unwrap_or_default()
+    }
+
     pub(super) fn count(&mut self, kind: &'static str, did: Did) {
         self.tally.entry(kind).or_default().add(did);
     }

@@ -114,7 +114,14 @@ async fn import_one(
             } else {
                 Did::Unchanged
             };
-            (target, did, current.unwrap_or_default(), adopted)
+            // The recorded stamp, not the current one: an edit made in Ferropress since
+            // stays an edit (a later change in the export is then a conflict).
+            (
+                target,
+                did,
+                run.ledger.recorded_stamp(KIND, &id_key),
+                adopted,
+            )
         }
         Plan::Create => {
             if let Some(t) = existing.iter().find(|t| t.slug == source.slug) {

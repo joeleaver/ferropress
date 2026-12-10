@@ -106,7 +106,8 @@ pub(super) async fn update(
                 featured_media: req.featured,
                 parent: req.parent,
                 menu_order: req.menu_order,
-                template: None,
+                // Templates are not imported: the page keeps the one chosen here.
+                template: current_template(run, id).await?,
                 publish_date: req.date,
             };
             pages::service::save(run.state, run.who, id, body)
@@ -118,6 +119,16 @@ pub(super) async fn update(
         set_author(run.state, run.who, kind.type_name(), id, author).await?;
     }
     Ok(path)
+}
+
+/// A page's template as it stands (`None` when it has the default).
+async fn current_template(run: &Run<'_>, id: u64) -> Result<Option<String>, AdminError> {
+    let obj = run
+        .state
+        .store
+        .get(&TypeName::from(Kind::Page.type_name()), ObjectId(id))
+        .await?;
+    Ok(str_field(&obj, "template").filter(|t| !t.is_empty()))
 }
 
 /// Move the entry to the trash.
@@ -216,7 +227,9 @@ fn stamp(
             Some(Value::I64(n)) => *n,
             _ => 0,
         };
-        h.i64(order);
+        // Choosing a template here is an edit like any other (templates are not imported).
+        h.i64(order)
+            .str(&str_field(obj, "template").unwrap_or_default());
     }
     h.finish()
 }

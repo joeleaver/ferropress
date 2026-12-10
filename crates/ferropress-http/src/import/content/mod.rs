@@ -6,6 +6,7 @@
 //! again and saved.
 
 mod paths;
+mod request;
 mod source;
 mod write;
 
@@ -14,21 +15,21 @@ use std::collections::{BTreeMap, HashMap};
 
 use ferropress_core::value::{TypeName, Value};
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
-use ferropress_import::content::{self as convert, Context, Converted, Resolve, plain_text};
+use ferropress_import::content::{self as convert, Context, Converted, Resolve};
 use ferropress_import::report::{Issue, Level};
 
 use super::ledger::{Did, Plan};
 use super::media::MediaRef;
-use super::terms::taxonomy_of;
-use super::{Run, decode_slug, describe, is_fatal};
+use super::{Run, describe, is_fatal};
 use crate::admin::AdminError;
 use crate::admin::publish_date::site_zone;
+use request::{build_request, links_hash, main_fingerprint};
 use source::Entry;
 pub(super) use source::{Kind, wall_clock};
 use write::Request;
 
 /// The longest excerpt Ferropress keeps, in characters.
-const EXCERPT_MAX_CHARS: usize = 1000;
+pub(super) const EXCERPT_MAX_CHARS: usize = 1000;
 
 /// What an imported post or page became.
 #[derive(Debug, Clone)]
@@ -40,16 +41,21 @@ pub(super) struct Placed {
 }
 
 /// Rewrites old-site links against the paths and media known so far, remembering
-/// which entries it was asked about and what it answered.
+/// which entries and attachments it was asked about and what it answered.
 struct Resolver<'r> {
     media: &'r HashMap<u64, MediaRef>,
     paths: &'r HashMap<u64, String>,
     asked: RefCell<BTreeMap<u64, Option<String>>>,
+    media_asked: RefCell<BTreeMap<u64, Option<String>>>,
 }
 
 impl Resolve for Resolver<'_> {
     fn media(&self, attachment: u64) -> Option<String> {
-        self.media.get(&attachment).map(|m| m.token.clone())
+        let token = self.media.get(&attachment).map(|m| m.token.clone());
+        self.media_asked
+            .borrow_mut()
+            .insert(attachment, token.clone());
+        token
     }
 
     fn upload(&self, _file: &str) -> Option<String> {
@@ -64,10 +70,11 @@ impl Resolve for Resolver<'_> {
     }
 }
 
-/// A conversion and the entry paths it used.
+/// A conversion and the entry paths and media it used.
 struct Conversion {
     converted: Converted,
     asked: BTreeMap<u64, Option<String>>,
+    media: BTreeMap<u64, Option<String>>,
 }
 
 fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>) -> Conversion {
@@ -75,6 +82,7 @@ fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>)
         media: &run.media,
         paths,
         asked: RefCell::new(BTreeMap::new()),
+        media_asked: RefCell::new(BTreeMap::new()),
     };
     let ctx = Context {
         urls: &run.urls,
@@ -88,16 +96,35 @@ fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>)
     Conversion {
         converted,
         asked: resolver.asked.into_inner(),
+        media: resolver.media_asked.into_inner(),
     }
 }
 
-/// An entry this run created or updated: what the fix-up pass needs.
-struct Written {
+/// An entry this run wrote, or kept as it was: what the pass over links needs.
+struct Done {
     entry: usize,
     target: u64,
+    /// `None` when written; for a kept entry, whether it was adopted.
+    kept: Option<bool>,
     request: Request,
     asked: BTreeMap<u64, Option<String>>,
+    /// The fingerprint of the source and its resolved references.
+    main: String,
+    /// The request's own findings (author, featured image, …).
+    request_issues: Vec<Issue>,
     issues: Vec<Issue>,
+}
+
+impl Done {
+    fn fingerprint(&self) -> String {
+        format!("{}|{}", self.main, links_hash(&self.asked))
+    }
+}
+
+/// The part of a recorded fingerprint that is the links' hash.
+fn stored_links(run: &Run<'_>, kind: Kind, wp_id: u64) -> Option<String> {
+    let r = run.ledger.record(kind.ledger_kind(), &wp_id.to_string())?;
+    r.fingerprint.split_once('|').map(|(_, l)| l.to_owned())
 }
 
 pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
@@ -117,35 +144,59 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
             ),
         );
     }
-    let mut written: Vec<Written> = Vec::new();
+    let mut done: Vec<Done> = Vec::new();
     for idx in paths::write_order(&entries) {
-        if let Some(w) = import_one(run, &entries[idx], idx, &mut paths).await? {
-            written.push(w);
+        if let Some(d) = import_one(run, &entries[idx], idx, &mut paths).await? {
+            done.push(d);
         }
     }
-    // Every body converted against a path that turned out different: again.
-    for w in &mut written {
-        let stale = w
+    // Every body converted against a path that turned out different: again. A kept
+    // entry is written again when its links now resolve otherwise than when it was
+    // last written (an entry it links to that failed then and was imported now).
+    for d in &mut done {
+        let entry = &entries[d.entry];
+        let stale = d
             .asked
             .iter()
             .any(|(id, used)| paths.get(id) != used.as_ref());
-        if !stale {
-            continue;
+        if stale {
+            let again = convert_entry(run, entry, &paths);
+            d.request.tree = tree_json(&again.converted);
+            d.asked = again.asked;
+            d.issues = again.converted.issues;
+            d.issues.extend(d.request_issues.iter().cloned());
         }
-        let entry = &entries[w.entry];
-        let again = convert_entry(run, entry, &paths);
-        w.issues = again.converted.issues.clone();
-        if run.ledger.dry_run() {
-            continue;
-        }
-        w.request.tree = tree_json(&again.converted);
-        let saved = write::update(run, entry.kind, w.target, w.request.clone()).await;
-        match saved {
-            Ok(_) => {
-                record(run, entry, w.target).await?;
+        match d.kept {
+            None => {
+                if stale && !run.ledger.dry_run() {
+                    rewrite_links(run, entry, d).await?;
+                }
             }
-            Err(e) if is_fatal(&e) => return Err(e),
-            Err(e) => run.push(
+            Some(adopted) => keep_or_relink(run, entry, d, adopted).await?,
+        }
+    }
+    for d in done {
+        if d.kept.is_none() || !d.issues.is_empty() {
+            let subject = entries[d.entry].subject.clone();
+            run.report.extend_issues(&subject, d.issues);
+        }
+    }
+    Ok(())
+}
+
+/// Save a written entry again with its links converted against the final paths.
+async fn rewrite_links(run: &mut Run<'_>, entry: &Entry<'_>, d: &Done) -> Result<(), AdminError> {
+    match write::update(run, entry.kind, d.target, d.request.clone()).await {
+        Ok(_) => {
+            record(run, entry, d.target, &d.fingerprint()).await?;
+        }
+        Err(e) if is_fatal(&e) => return Err(e),
+        Err(e) => {
+            let before = run
+                .ledger
+                .recorded_stamp(entry.kind.ledger_kind(), &entry.item.id.to_string());
+            restamp_if_written(run, entry, d.target, &before).await?;
+            run.push(
                 Level::Warning,
                 "links_not_updated",
                 &entry.subject,
@@ -153,12 +204,120 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                     "its links to entries whose path changed were not updated: {}",
                     describe(&e)
                 ),
-            ),
+            );
         }
     }
-    for w in written {
-        let subject = entries[w.entry].subject.clone();
-        run.report.extend_issues(&subject, w.issues);
+    Ok(())
+}
+
+/// After an update that failed part way (the body saved, the byline refused): record
+/// what the import did write as its own, keeping the old fingerprint, so the next run
+/// tries again rather than taking the import's own write for a local edit. Nothing is
+/// recorded when nothing changed (`before` is the stamp from before the update).
+async fn restamp_if_written(
+    run: &mut Run<'_>,
+    entry: &Entry<'_>,
+    id: u64,
+    before: &str,
+) -> Result<(), AdminError> {
+    let kind = entry.kind.ledger_kind();
+    let key = entry.item.id.to_string();
+    let Some(fingerprint) = run.ledger.record(kind, &key).map(|r| r.fingerprint.clone()) else {
+        return Ok(());
+    };
+    let Some(now) = write::current(run, entry.kind, id).await? else {
+        return Ok(());
+    };
+    if now.stamp == before {
+        return Ok(());
+    }
+    run.ledger
+        .save(
+            run.state,
+            kind,
+            &key,
+            entry.kind.type_name(),
+            id,
+            &fingerprint,
+            &now.stamp,
+            false,
+        )
+        .await
+}
+
+/// A kept entry: unchanged when its links resolve as they did when it was written;
+/// otherwise written again, unless it was edited (or trashed) in Ferropress since.
+async fn keep_or_relink(
+    run: &mut Run<'_>,
+    entry: &Entry<'_>,
+    d: &mut Done,
+    adopted: bool,
+) -> Result<(), AdminError> {
+    let kind = entry.kind.ledger_kind();
+    let links = links_hash(&d.asked);
+    if adopted || stored_links(run, entry.kind, entry.item.id).as_deref() == Some(links.as_str()) {
+        run.ledger.count(
+            kind,
+            if adopted {
+                Did::Adopted
+            } else {
+                Did::Unchanged
+            },
+        );
+        d.issues.clear();
+        return Ok(());
+    }
+    let recorded = run
+        .ledger
+        .record(kind, &entry.item.id.to_string())
+        .map(|r| r.stamp.clone())
+        .unwrap_or_default();
+    let current = write::current(run, entry.kind, d.target)
+        .await?
+        .ok_or(AdminError::NotFound)?;
+    if current.status == "trashed" {
+        run.push(
+            Level::Warning,
+            "trashed_not_updated",
+            &entry.subject,
+            "its links changed, but it is in the Ferropress trash; restore it to take the changes",
+        );
+        run.ledger.count(kind, Did::Conflict);
+        d.issues.clear();
+        return Ok(());
+    }
+    if current.stamp != recorded && !run.ledger.overwrite() {
+        run.push(
+            Level::Warning,
+            "edited_locally",
+            &entry.subject,
+            "its links changed, but it was edited in Ferropress since it was imported; left as it is (--overwrite to replace it)",
+        );
+        run.ledger.count(kind, Did::Conflict);
+        d.issues.clear();
+        return Ok(());
+    }
+    if run.ledger.dry_run() {
+        run.ledger.count(kind, Did::Updated);
+        return Ok(());
+    }
+    match write::update(run, entry.kind, d.target, d.request.clone()).await {
+        Ok(_) => {
+            record(run, entry, d.target, &d.fingerprint()).await?;
+            run.ledger.count(kind, Did::Updated);
+        }
+        Err(e) if is_fatal(&e) => return Err(e),
+        Err(e) => {
+            restamp_if_written(run, entry, d.target, &current.stamp).await?;
+            run.push(
+                Level::Error,
+                "item_failed",
+                &entry.subject,
+                format!("its links were not updated: {}", describe(&e)),
+            );
+            run.ledger.count(kind, Did::Failed);
+            d.issues.clear();
+        }
     }
     Ok(())
 }
@@ -168,36 +327,57 @@ async fn import_one(
     entry: &Entry<'_>,
     idx: usize,
     paths: &mut HashMap<u64, String>,
-) -> Result<Option<Written>, AdminError> {
+) -> Result<Option<Done>, AdminError> {
     let kind = entry.kind;
     let ledger_kind = kind.ledger_kind();
     let wp_id = entry.item.id;
     let id_key = wp_id.to_string();
+
+    // Converted first: what the references resolve to is part of the fingerprint.
+    let conversion = convert_entry(run, entry, paths);
+    let (request, request_issues) = build_request(run, entry, &conversion.converted);
+    let main = main_fingerprint(entry, &request, &conversion.media);
+    let mut issues = conversion.converted.issues.clone();
+    issues.extend(request_issues.iter().cloned());
+    let mut d = Done {
+        entry: idx,
+        target: 0,
+        kept: None,
+        request,
+        asked: conversion.asked,
+        main,
+        request_issues,
+        issues,
+    };
+
     let current = match run.ledger.record(ledger_kind, &id_key) {
         Some(r) => write::current(run, kind, r.target_id).await?,
         None => None,
     };
+    // The links are compared once every path is final (in `run`): the plan compares
+    // the source and its resolved references only.
+    let planned = format!(
+        "{}|{}",
+        d.main,
+        stored_links(run, kind, wp_id).unwrap_or_default()
+    );
+    // The stamp of an entry about to be updated, as it stood.
+    let mut before = String::new();
     let plan = run.ledger.plan(
         &mut run.report,
         &entry.subject,
         ledger_kind,
         &id_key,
-        &entry.fingerprint,
+        &planned,
         current.as_ref().map(|c| c.stamp.as_str()),
     );
     let target = match plan {
         Plan::Keep { target, adopted } => {
             let c = current.expect("a kept entry exists");
-            run.ledger.count(
-                ledger_kind,
-                if adopted {
-                    Did::Adopted
-                } else {
-                    Did::Unchanged
-                },
-            );
             place(run, paths, wp_id, kind, target, c.path);
-            return Ok(None);
+            d.target = target;
+            d.kept = Some(adopted);
+            return Ok(Some(d));
         }
         Plan::Conflict => {
             match current {
@@ -219,6 +399,7 @@ async fn import_one(
         }
         Plan::Update { target } => {
             let c = current.expect("an updated entry exists");
+            before = c.stamp.clone();
             if c.status == "trashed" {
                 run.push(
                     Level::Warning,
@@ -235,10 +416,6 @@ async fn import_one(
         Plan::Create => None,
     };
 
-    let conversion = convert_entry(run, entry, paths);
-    let request = build_request(run, entry, &conversion.converted);
-    let issues = conversion.converted.issues.clone();
-
     if run.ledger.dry_run() {
         let (id, did) = match target {
             Some(t) => (t, Did::Updated),
@@ -254,20 +431,15 @@ async fn import_one(
         run.ledger.count(ledger_kind, did);
         let path = paths.get(&wp_id).cloned().unwrap_or_default();
         place(run, paths, wp_id, kind, id, path);
-        return Ok(Some(Written {
-            entry: idx,
-            target: id,
-            request,
-            asked: conversion.asked,
-            issues,
-        }));
+        d.target = id;
+        return Ok(Some(d));
     }
 
     let outcome = match target {
-        None => write::create(run, kind, request.clone())
+        None => write::create(run, kind, d.request.clone())
             .await
             .map(|(id, _)| (id, Did::Created)),
-        Some(t) => write::update(run, kind, t, request.clone())
+        Some(t) => write::update(run, kind, t, d.request.clone())
             .await
             .map(|_| (t, Did::Updated)),
     };
@@ -275,6 +447,9 @@ async fn import_one(
         Ok(done) => done,
         Err(e) if is_fatal(&e) => return Err(e),
         Err(e) => {
+            if let Some(t) = target {
+                restamp_if_written(run, entry, t, &before).await?;
+            }
             if target.is_none() && is_slug_conflict(&e) {
                 slug_taken(run, entry, paths, &describe(&e));
             } else {
@@ -309,19 +484,19 @@ async fn import_one(
         );
     }
     run.ledger.count(ledger_kind, did);
-    let path = record(run, entry, id).await?;
+    let path = record(run, entry, id, &d.fingerprint()).await?;
     place(run, paths, wp_id, kind, id, path);
-    Ok(Some(Written {
-        entry: idx,
-        target: id,
-        request,
-        asked: conversion.asked,
-        issues,
-    }))
+    d.target = id;
+    Ok(Some(d))
 }
 
 /// Save the entry's record from how it now stands; answers its path.
-async fn record(run: &mut Run<'_>, entry: &Entry<'_>, id: u64) -> Result<String, AdminError> {
+async fn record(
+    run: &mut Run<'_>,
+    entry: &Entry<'_>,
+    id: u64,
+    fingerprint: &str,
+) -> Result<String, AdminError> {
     let c = write::current(run, entry.kind, id)
         .await?
         .ok_or(AdminError::NotFound)?;
@@ -332,7 +507,7 @@ async fn record(run: &mut Run<'_>, entry: &Entry<'_>, id: u64) -> Result<String,
             &entry.item.id.to_string(),
             entry.kind.type_name(),
             id,
-            &entry.fingerprint,
+            fingerprint,
             &c.stamp,
             false,
         )
@@ -403,111 +578,6 @@ async fn path_holder(
     Ok(None)
 }
 
-/// Everything the write takes besides the body.
-fn build_request(run: &mut Run<'_>, entry: &Entry<'_>, converted: &Converted) -> Request {
-    let item = entry.item;
-    let subject = &entry.subject;
-    let author = match run.authors.get(item.creator.trim()) {
-        Some(id) => *id,
-        None => {
-            run.push(
-                Level::Warning,
-                "author_missing",
-                subject,
-                format!(
-                    "its author {:?} was not imported; it is the importing user's",
-                    item.creator
-                ),
-            );
-            run.who.id
-        }
-    };
-    let featured = item
-        .meta("_thumbnail_id")
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|id| *id != 0)
-        .and_then(|att| {
-            let found = run.media.get(&att).map(|m| m.id);
-            if found.is_none() {
-                run.report.push(
-                    Level::Warning,
-                    "featured_image_missing",
-                    subject.clone(),
-                    format!("its featured image (attachment {att}) was not imported"),
-                );
-            }
-            found
-        });
-    let mut terms = Vec::new();
-    for t in &item.terms {
-        let Some(taxonomy) = taxonomy_of(&t.domain) else {
-            continue;
-        };
-        if entry.kind == Kind::Page {
-            run.push(
-                Level::Note,
-                "page_terms_dropped",
-                subject,
-                "Ferropress pages have no categories or tags; its terms are not kept",
-            );
-            break;
-        }
-        if let Some(id) = run.terms.get(&(taxonomy, decode_slug(&t.slug))) {
-            terms.push(*id);
-        }
-    }
-    terms.sort_unstable();
-    terms.dedup();
-    let parent = if entry.kind == Kind::Page && item.parent != 0 {
-        let found = run
-            .items
-            .get(&item.parent)
-            .filter(|p| p.kind == Kind::Page)
-            .map(|p| p.id);
-        if found.is_none() {
-            run.push(
-                Level::Warning,
-                "page_parent_missing",
-                subject,
-                format!(
-                    "its parent (item {}) is not an imported page; it is a top-level page",
-                    item.parent
-                ),
-            );
-        }
-        found
-    } else {
-        None
-    };
-    let mut excerpt = plain_text(&item.excerpt);
-    if excerpt.chars().count() > EXCERPT_MAX_CHARS {
-        excerpt = excerpt.chars().take(EXCERPT_MAX_CHARS).collect();
-        run.push(
-            Level::Warning,
-            "excerpt_truncated",
-            subject,
-            format!("the excerpt is cut to {EXCERPT_MAX_CHARS} characters"),
-        );
-    }
-    Request {
-        title: plain_text(&item.title),
-        slug: entry.slug.clone(),
-        status: entry.status,
-        tree: tree_json(converted),
-        excerpt,
-        featured,
-        terms,
-        parent,
-        menu_order: item.menu_order,
-        date: entry.date.clone(),
-        author: if run.ledger.dry_run() {
-            run.who.id
-        } else {
-            author
-        },
-    }
-}
-
-fn tree_json(converted: &Converted) -> serde_json::Value {
+pub(super) fn tree_json(converted: &Converted) -> serde_json::Value {
     serde_json::to_value(&converted.tree).expect("a block tree serializes")
 }

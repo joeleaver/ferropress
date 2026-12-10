@@ -124,7 +124,9 @@ async fn import_one<M: MediaSource>(
             } else {
                 Did::Unchanged
             };
-            (media_ref(&d), did, stamp_of(&d))
+            // The recorded stamp, not the current one: an edit made in Ferropress since
+            // stays an edit (a later change in the export is then a conflict).
+            (media_ref(&d), did, run.ledger.recorded_stamp(KIND, &id_key))
         }
         Plan::Create if run.ledger.dry_run() => {
             let id = run.placeholder();
