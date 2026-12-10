@@ -15,9 +15,11 @@ pub(crate) enum Parsed {
 }
 
 impl Converter<'_, '_> {
-    /// Parse a fragment, reporting when it is kept as plain text.
+    /// Parse a fragment, reporting when it is kept as plain text: when its tree,
+    /// walked from the depth the conversion is at, may go past
+    /// [`super::MAX_NESTING`].
     pub(crate) fn parse_html(&mut self, html: &str) -> Parsed {
-        if bound::within_limit(html) {
+        if bound::within_from(html, self.depth) {
             Parsed::Tree(Html::parse_fragment(html))
         } else {
             self.report_too_deep(Some(html));

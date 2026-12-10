@@ -139,6 +139,205 @@ pub(super) fn breaks_out(tag: &Tag) -> bool {
                 .any(|a| matches!(&*a.name.local, "color" | "face" | "size")))
 }
 
+/// The elements html5ever counts special (all HTML: it counts no SVG or MathML
+/// element special, though the standard counts some). The adoption agency and
+/// an end tag closed by name never close one but the one named, and `<li>`,
+/// `<dd>` and `<dt>` look for their own element past none but `address`, `div`
+/// and `p`.
+pub(super) fn is_special(name: &str) -> bool {
+    matches!(
+        name,
+        "address"
+            | "applet"
+            | "area"
+            | "article"
+            | "aside"
+            | "base"
+            | "basefont"
+            | "bgsound"
+            | "blockquote"
+            | "body"
+            | "br"
+            | "button"
+            | "caption"
+            | "center"
+            | "col"
+            | "colgroup"
+            | "dd"
+            | "details"
+            | "dir"
+            | "div"
+            | "dl"
+            | "dt"
+            | "embed"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "frame"
+            | "frameset"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "head"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "html"
+            | "iframe"
+            | "img"
+            | "input"
+            | "isindex"
+            | "li"
+            | "link"
+            | "listing"
+            | "main"
+            | "marquee"
+            | "menu"
+            | "meta"
+            | "nav"
+            | "noembed"
+            | "noframes"
+            | "noscript"
+            | "object"
+            | "ol"
+            | "p"
+            | "param"
+            | "plaintext"
+            | "pre"
+            | "script"
+            | "section"
+            | "select"
+            | "source"
+            | "style"
+            | "summary"
+            | "table"
+            | "tbody"
+            | "td"
+            | "template"
+            | "textarea"
+            | "tfoot"
+            | "th"
+            | "thead"
+            | "title"
+            | "tr"
+            | "track"
+            | "ul"
+            | "wbr"
+            | "xmp"
+    )
+}
+
+/// Whether a start tag read as HTML may make the tree builder reopen
+/// formatting elements: every one but those its rules for `<body>` (which the
+/// table modes fall back on) insert without doing so, or ignore.
+pub(super) fn reconstructs(name: &str) -> bool {
+    // `<xmp>` closes a `p` but reopens them; every other tag that closes a `p`
+    // does not.
+    name == "xmp"
+        || !(closes_p(name)
+            || matches!(
+                name,
+                "html"
+                    | "base"
+                    | "basefont"
+                    | "bgsound"
+                    | "link"
+                    | "meta"
+                    | "noframes"
+                    | "script"
+                    | "style"
+                    | "template"
+                    | "title"
+                    | "body"
+                    | "frameset"
+                    | "param"
+                    | "source"
+                    | "track"
+                    | "textarea"
+                    | "iframe"
+                    | "noembed"
+                    | "rb"
+                    | "rtc"
+                    | "rp"
+                    | "rt"
+                    | "caption"
+                    | "col"
+                    | "colgroup"
+                    | "frame"
+                    | "head"
+                    | "tbody"
+                    | "td"
+                    | "tfoot"
+                    | "th"
+                    | "thead"
+                    | "tr"
+            ))
+}
+
+/// End tags the tree builder's rules for `<body>` close by a rule of their own
+/// (scope, implied end tags), or ignore, rather than as any other end tag (an
+/// adoption agency's, or by name, past no special element). Formatting
+/// elements' end tags are neither: they run the adoption agency.
+pub(super) fn closes_by_rule(name: &str) -> bool {
+    BLOCK_ENDS.contains(&name)
+        || HEADINGS.contains(&name)
+        || TABLE_OPEN.contains(&name)
+        || matches!(
+            name,
+            "form"
+                | "p"
+                | "li"
+                | "dd"
+                | "dt"
+                | "applet"
+                | "marquee"
+                | "object"
+                | "br"
+                | "body"
+                | "html"
+                | "template"
+                | "col"
+        )
+}
+
+/// End tags that close their element (in default scope) with everything above
+/// it, implied end tags first.
+pub(super) const BLOCK_ENDS: [&str; 28] = [
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "button",
+    "center",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "header",
+    "hgroup",
+    "listing",
+    "main",
+    "menu",
+    "nav",
+    "ol",
+    "pre",
+    "search",
+    "section",
+    "select",
+    "summary",
+    "ul",
+];
+
 /// Elements the HTML rules insert and close at once (never left open).
 pub(super) fn is_void(name: &str) -> bool {
     matches!(

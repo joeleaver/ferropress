@@ -8,14 +8,22 @@
 //! of these plus elements the tree builder makes without a start tag of their own
 //! (reopened formatting elements, and the `tbody`, `tr` or `colgroup` a table
 //! implies), which [`Sim::cost`] counts apart.
+//!
+//! [`close`] has the rules by which tags close entries, and [`afe`] the model of
+//! the tree builder's list of active formatting elements.
+
+mod afe;
+mod close;
 
 use html5ever::LocalName;
 use html5ever::tokenizer::Tag;
 
 use super::names::{
-    FORMATTING, HEADINGS, IMPLIED, TABLE_OPEN, TABLE_PARTS, breaks_out, closes_p, ignored_in_body,
-    is_void, math_text_point, svg_html_point,
+    FORMATTING, HEADINGS, TABLE_OPEN, breaks_out, closes_by_rule, ignored_in_body, is_special,
+    is_void, math_text_point, reconstructs, svg_html_point,
 };
+use afe::{Ghosts, KeyId, Keys};
+use close::Settled;
 
 /// The namespace an open element is in, as far as the model knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +46,15 @@ pub(super) struct Open {
     /// The tree builder may have opened elements of its own (formatting clones)
     /// right above it.
     clones_above: bool,
+    /// A formatting element's name and attributes, as the list of active
+    /// formatting elements compares them.
+    key: Option<KeyId>,
+    /// A marker element's: the formatting elements after its marker in that list
+    /// that may be closed (see [`afe`]).
+    ghosts: Ghosts,
+    /// A formatting element the model reopened from a ghost: the tree builder
+    /// may have it open, or only in its list.
+    reopened: bool,
 }
 
 impl Open {
@@ -53,6 +70,17 @@ impl Open {
     /// An element that puts a marker in the list of active formatting elements.
     fn marker(&self) -> bool {
         self.is(&MARKERS) && !matches!(self.ns, Ns::Svg | Ns::Math)
+    }
+
+    /// Certainly an HTML element html5ever counts special (one no adoption
+    /// agency or end tag of another name closes).
+    fn special(&self) -> bool {
+        self.ns == Ns::Html && is_special(&self.name)
+    }
+
+    /// May be an HTML element.
+    fn maybe_html(&self) -> bool {
+        !matches!(self.ns, Ns::Svg | Ns::Math)
     }
 }
 
@@ -161,13 +189,24 @@ pub(super) struct Sim {
     /// as a column group, where most start tags are ignored.
     col_in_template: bool,
     /// Formatting elements that left the model while the tree builder may still
-    /// have them in its list of active formatting elements (see `super`).
+    /// have them in its list of active formatting elements, once a marker may be
+    /// stale (see `super`): counted for good.
     ghosts: usize,
+    /// Those by name and attributes.
+    stale_ghosts: Ghosts,
     /// The tree builder may have a marker in that list whose element is closed:
     /// a marker element may have been closed by another's end tag, or by tokens
     /// the model could not follow. Clearing the list then stops at that marker,
     /// short of the entries the model takes off.
     stale_marker: bool,
+    /// Before that: the formatting elements closed while the tree builder kept
+    /// them in its list, by the marker they follow ([`Open::ghosts`], or these
+    /// for none), at most three alike after one marker ([`afe`]).
+    base_ghosts: Ghosts,
+    /// How many those are, in all.
+    loose: usize,
+    /// The formatting elements' names and attributes seen.
+    keys: Keys,
 }
 
 impl Sim {
@@ -175,13 +214,14 @@ impl Sim {
     /// elements it can reopen) given this model: the entries, the table parts
     /// their tables, templates (read as tables) and sections imply, for each
     /// formatting element its clone and the reparenting the adoption agency does
-    /// around it, and ghosts.
+    /// around it, and ghosts (each an entry in that list, its clone and the
+    /// adoption agency's).
     pub(super) fn cost(&self) -> usize {
         self.open.len()
             + 2 * (self.tables + self.templates)
             + self.sections
             + 2 * self.formatting
-            + 3 * self.ghosts
+            + 3 * (self.ghosts + self.loose)
     }
 
     /// How the tree builder may read `read`: by the rules of its adjusted
@@ -211,13 +251,13 @@ impl Sim {
     /// open. Its list holds only elements still in the model and ghosts (see
     /// `super`), so only an entry that is not sure, or a ghost, can be one.
     fn may_reopen(&self) -> bool {
-        self.unsure_formatting > 0 || self.ghosts > 0
+        self.unsure_formatting > 0 || self.ghosts > 0 || self.loose > 0
     }
 
     /// Text (or a NUL) read.
     pub(super) fn text(&mut self) {
-        if self.readings(Read::Text).html && self.may_reopen() {
-            self.clones_on_top();
+        if self.readings(Read::Text).html {
+            self.reconstruct();
         }
     }
 
@@ -254,23 +294,40 @@ impl Sim {
         {
             return None;
         }
+        // What the tag certainly closes, then what it may.
+        let settled = if single == Some(Ns::Html) {
+            self.close_by_start(name)
+        } else {
+            Settled::default()
+        };
         let mut low = None;
         if readings.html {
-            low = min(low, self.html_start_closes(name));
+            low = self.html_start_closes(name, settled);
         }
         if breakout && as_read.foreign() {
             low = min(low, self.lowest(|e| e.ns != Ns::Html));
         }
-        if single == Some(Ns::Html) {
-            self.close_by_start(name);
-        }
         if let Some(low) = low {
             self.mark_unsure(low);
+        }
+        // `<a>` and `<nobr>` may run the adoption agency.
+        if readings.html
+            && matches!(name, "a" | "nobr")
+            && !settled.own
+            && let Some(at) = self.lowest_named(&[name])
+        {
+            self.adopted_above(at, single == Some(Ns::Html), name);
         }
         if readings.html && name == "col" && self.templates > 0 {
             self.col_in_template = true;
         }
-        let reopen = readings.html && self.may_reopen();
+        if readings.html {
+            if reconstructs(name) {
+                self.reconstruct();
+            } else if self.may_reopen() {
+                self.clones_on_top();
+            }
+        }
         let pushed = match single {
             Some(Ns::Html) => {
                 let ns = match name {
@@ -280,7 +337,8 @@ impl Sim {
                 };
                 let opens = !(is_void(name)
                     || ignored_in_body(name)
-                    || (ns != Ns::Html && tag.self_closing));
+                    || (ns != Ns::Html && tag.self_closing)
+                    || self.ignored_table_part(name));
                 opens.then(|| (ns, self.html_push_is_sure(name)))
             }
             Some(ns) => (!tag.self_closing).then_some((ns, true)),
@@ -289,72 +347,12 @@ impl Sim {
                 (html_opens || !tag.self_closing).then_some((Ns::Unknown, false))
             }
         };
-        if reopen {
-            self.clones_on_top();
-        }
         if let Some((ns, sure)) = pushed {
-            self.push(tag.name.clone(), ns, sure);
+            let key = (FORMATTING.contains(&name) && !matches!(ns, Ns::Svg | Ns::Math))
+                .then(|| self.keys.id(tag));
+            self.push(tag.name.clone(), ns, sure, key);
         }
         Some(single.unwrap_or(Ns::Unknown))
-    }
-
-    /// The lowest entry the HTML rules for a start tag `name` may close.
-    fn html_start_closes(&self, name: &str) -> Option<usize> {
-        let mut low = self.lowest_named(&["colgroup"]);
-        if closes_p(name) {
-            low = min(low, self.lowest_named(&["p"]));
-        }
-        let names: &[&str] = match name {
-            n if HEADINGS.contains(&n) => &HEADINGS,
-            "li" => &["li"],
-            "dd" | "dt" => &["dd", "dt"],
-            "a" => &["a"],
-            "nobr" => &["nobr"],
-            "button" => &["button"],
-            "select" | "input" => &["select"],
-            "hr" | "option" | "optgroup" | "rb" | "rtc" | "rp" | "rt" => &IMPLIED,
-            n if TABLE_PARTS.contains(&n) || matches!(n, "tr" | "table") => &["table", "template"],
-            _ => &[],
-        };
-        min(low, self.lowest_named(names))
-    }
-
-    /// The closing a start tag read as HTML certainly does to the top entries.
-    fn close_by_start(&mut self, name: &str) {
-        match name {
-            "li" => self.pop_chain(&[&["p"], &["li"]]),
-            "dd" | "dt" => self.pop_chain(&[&["p"], &["dd", "dt"]]),
-            "td" | "th" => self.pop_chain(&[&["td", "th"]]),
-            "tr" => {
-                self.pop_chain(&[&["td", "th"]]);
-                self.pop_chain(&[&["tr"]]);
-            }
-            "tbody" | "thead" | "tfoot" => {
-                self.pop_chain(&[&["td", "th"]]);
-                self.pop_chain(&[&["tr"]]);
-                self.pop_chain(&[&["tbody", "thead", "tfoot"]]);
-            }
-            _ => {}
-        }
-        // A table closes a `p` only outside quirks mode, so it is not counted.
-        if closes_p(name) && name != "table" {
-            self.pop_chain(&[&["p"]]);
-        }
-    }
-
-    /// Pop the top entries when they are, from the top down, one named in each
-    /// group (the first groups may be missing, the last may not).
-    fn pop_chain(&mut self, groups: &[&[&str]]) {
-        let mut at = self.open.len();
-        for (i, names) in groups.iter().enumerate() {
-            let last = i + 1 == groups.len();
-            match at.checked_sub(1).map(|t| &self.open[t]) {
-                Some(e) if e.ns == Ns::Html && e.is(names) => at -= 1,
-                _ if last => return,
-                _ => {}
-            }
-        }
-        self.truncate(at);
     }
 
     /// Whether the HTML rules certainly push an element for start tag `name`
@@ -365,14 +363,51 @@ impl Sim {
             return false;
         }
         match name {
+            // Ignored outside a table (or a template), and in one inserted.
+            "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" => self.in_table_mode(),
             // Ignored outside a table (or a template), or with a form open.
-            "caption" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "form" => {
-                false
-            }
+            "caption" | "colgroup" | "form" => false,
             // A `<select>` in a select closes it instead.
             "select" => self.lowest_named(&["select"]).is_none(),
             _ => true,
         }
+    }
+
+    /// Whether the tree builder certainly ignores table part `name`: no entry
+    /// may set a table, template, column group or select mode, so it reads the
+    /// tag by the `<body>` rules, which ignore it.
+    fn ignored_table_part(&self, name: &str) -> bool {
+        matches!(
+            name,
+            "caption" | "colgroup" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr"
+        ) && !self.col_in_template
+            && !self.open.iter().any(|e| {
+                e.maybe_html()
+                    && e.is(&[
+                        "caption", "colgroup", "select", "table", "tbody", "td", "template",
+                        "tfoot", "th", "thead", "tr",
+                    ])
+            })
+    }
+
+    /// Whether the tree builder certainly reads a table part's start tag in one
+    /// of its table modes, which insert it: the entry it would read it by, the
+    /// topmost that sets the mode, is a sure table, section, row or cell. (Not a
+    /// template, whose mode turns to the `<body>` rules, which ignore table
+    /// parts, at the first start tag of any other kind; nor a column group or
+    /// caption, which ignore or close on them.)
+    fn in_table_mode(&self) -> bool {
+        let mode = self.open.iter().rev().find(|e| {
+            e.maybe_html()
+                && e.is(&[
+                    "caption", "colgroup", "select", "table", "tbody", "td", "template", "tfoot",
+                    "th", "thead", "tr",
+                ])
+        });
+        !self.col_in_template
+            && mode.is_some_and(|e| {
+                e.sure && e.ns == Ns::Html && !e.is(&["caption", "colgroup", "select", "template"])
+            })
     }
 
     /// An end tag (which switches no tokenizer state, so how it is read only
@@ -380,120 +415,106 @@ impl Sim {
     pub(super) fn end(&mut self, tag: &Tag) {
         let name = &*tag.name;
         let readings = self.readings(Read::End);
-        let mut low = None;
-        if readings.html || readings.foreign() {
-            // Foreign content's end tags close the matching element, or are read
-            // as HTML from the first HTML element down. (`html` is never opened
-            // by the HTML rules.)
-            let names: &[&str] = match name {
-                n if HEADINGS.contains(&n) => &HEADINGS,
-                "td" | "th" => &["td", "th"],
-                n if TABLE_OPEN.contains(&n) => &TABLE_OPEN,
-                "body" | "html" | "br" => &[],
-                _ => std::slice::from_ref(&name),
-            };
-            low = min(self.lowest_named(names), self.lowest_named(&["colgroup"]));
+        let html_only = readings.single() == Some(Ns::Html);
+        if html_only && matches!(name, "tr" | "tbody" | "thead" | "tfoot" | "table") {
+            self.close_cell_for(name);
         }
-        if readings.foreign() {
-            // The walk through foreign elements closes one of the same name,
-            // whatever its namespace.
-            low = min(low, self.lowest(|e| &*e.name == name));
-        }
-        if matches!(name, "br" | "p") && readings.foreign() {
-            low = min(low, self.lowest(|e| e.ns != Ns::Html));
-        }
-        self.close_by_end(name);
-        if let Some(low) = low {
-            self.mark_unsure(low);
+        if html_only
+            && ((name == "table" && self.close_table())
+                || self.close_by_rule(name)
+                || self.close_by_name(name)
+                || self.adopt(name))
+        {
+            // Closed what it closes; any end tag may close a column group too.
+            if let Some(low) = self.lowest_named(&["colgroup"]) {
+                self.mark_unsure(low);
+            }
+        } else {
+            let mut low = None;
+            let mut adopted = None;
+            if readings.html || readings.foreign() {
+                // Foreign content's end tags close the matching element, or are
+                // read as HTML from the first HTML element down. (`html` is never
+                // opened by the HTML rules.)
+                // A row's, section's or table's end tag read in a cell closes the
+                // cell first.
+                let names: &[&str] = match name {
+                    n if HEADINGS.contains(&n) => &HEADINGS,
+                    "tr" => &["td", "th", "tr"],
+                    "tbody" | "thead" | "tfoot" => &["td", "th", "tr", "tbody", "thead", "tfoot"],
+                    "table" => &TABLE_OPEN,
+                    "body" | "html" | "br" => &[],
+                    _ => std::slice::from_ref(&name),
+                };
+                // Read as HTML, the adoption agency (or closing by name) closes
+                // no special element.
+                if html_only && !closes_by_rule(name) {
+                    adopted = self.lowest_named(names);
+                } else if html_only && TABLE_OPEN.contains(&name) {
+                    // Table parts close only in table scope: none below a sure
+                    // table or template but that table.
+                    let floor = self
+                        .open
+                        .iter()
+                        .rposition(|e| e.ns == Ns::Html && e.sure && e.is(&["table", "template"]))
+                        .unwrap_or(0);
+                    low = (floor..self.open.len())
+                        .find(|&i| self.open[i].is(names) && self.open[i].maybe_html());
+                } else {
+                    low = self.lowest_named(names);
+                }
+                low = min(low, self.lowest_named(&["colgroup"]));
+            }
+            if readings.foreign() {
+                // The walk through foreign elements closes one of the same name,
+                // whatever its namespace.
+                low = min(low, self.lowest(|e| &*e.name == name));
+            }
+            if matches!(name, "br" | "p") && readings.foreign() {
+                low = min(low, self.lowest(|e| e.ns != Ns::Html));
+            }
+            self.close_by_end(name);
+            if let Some(low) = low {
+                self.mark_unsure(low);
+            }
+            if let Some(at) = adopted {
+                self.adopted_above(at, true, name);
+            }
         }
         // `</br>` is read as `<br>`, which reopens formatting elements.
-        if name == "br" && self.may_reopen() {
-            self.clones_on_top();
+        if name == "br" {
+            self.reconstruct();
         }
     }
 
-    /// The closing an end tag certainly does: the top entry when it is the one
-    /// named, or one that is sure with only entries above it that the tree
-    /// builder closes with it.
-    fn close_by_end(&mut self, name: &str) {
-        if self.open.last().is_some_and(|e| &*e.name == name) {
-            // A formatting element's end tag runs the adoption agency, which takes
-            // it off the list too.
-            self.close(self.open.len() - 1, false);
-            return;
-        }
-        // A sure HTML element under only SVG or MathML elements, none of which
-        // bounds a scope or has the tree builder's elements above it: its end tag
-        // passes them (their names differ) to the HTML rules, which close it,
-        // with them (none is special), as if it were current. Not a form, whose
-        // end tag takes it out of the stack alone, nor a column group, whose end
-        // tag is ignored unless it is current.
-        let plain_foreign = |e: &Open| {
-            matches!(e.ns, Ns::Svg | Ns::Math)
-                && !e.clones_above
-                && &*e.name != name
-                && !e.is(&SCOPE_POINTS)
-        };
-        if let Some(at) = self.open.iter().rposition(|e| !plain_foreign(e))
-            && at + 1 < self.open.len()
-            && &*self.open[at].name == name
-            && self.open[at].ns == Ns::Html
-            && self.open[at].sure
-            && !matches!(name, "form" | "colgroup")
-        {
-            self.close(at, false);
-            return;
-        }
-        let Some(above) = closed_with(name) else {
-            return;
-        };
-        let Some(at) = self.open.iter().rposition(|e| &*e.name == name) else {
-            return;
-        };
-        let target = &self.open[at];
-        if target.sure && target.ns == Ns::Html && self.open[at + 1..].iter().all(above) {
-            self.close(at, true);
-        }
-    }
-
-    /// Take the entries from `at` up off, as an end tag for the one at `at`
-    /// closes them; `clears` when it also clears the list of active formatting
-    /// elements back to the last marker, which is its own unless a marker
-    /// element above it is closed with it, or a stale marker is in the way.
-    /// (Otherwise it is a formatting element's, the adoption agency's.)
-    fn close(&mut self, at: usize, clears: bool) {
-        let markers_above = self.open[at + 1..].iter().any(Open::marker);
-        let lost = self.stale_marker || (clears && markers_above);
-        if lost {
-            self.ghosts += self.open[at..].iter().filter(|e| e.formatting()).count();
-        }
-        if markers_above {
-            self.stale_marker = true;
-        }
-        self.truncate(at);
-    }
-
-    fn push(&mut self, name: LocalName, ns: Ns, sure: bool) {
+    fn push(&mut self, name: LocalName, ns: Ns, sure: bool, key: Option<KeyId>) {
         let e = Open {
             name,
             ns,
             sure,
             clones_above: false,
+            key,
+            ghosts: Ghosts::new(),
+            reopened: false,
         };
         // A marker element the tree builder may or may not have opened (cells
         // and captions are certain whenever they are certainly read as HTML:
         // the tree builder opens them in a table, and ignores them elsewhere).
         if e.marker() && !sure && (ns == Ns::Unknown || !e.is(&["td", "th", "caption"])) {
-            self.stale_marker = true;
+            self.go_stale();
         }
         self.count(&e, 1);
         self.open.push(e);
     }
 
+    /// Take the entries from `len` up off. Formatting elements closed after a
+    /// marker element's marker may still be in the list: they now follow the
+    /// marker below.
     fn truncate(&mut self, len: usize) {
         while self.open.len() > len {
             let e = self.open.pop().expect("longer than len");
             self.count(&e, -1);
+            self.merge_ghosts(e.ghosts);
         }
     }
 
@@ -516,68 +537,40 @@ impl Sim {
 
     /// Entries from `low` up may have been closed.
     fn mark_unsure(&mut self, low: usize) {
-        for e in &mut self.open[low..] {
-            if e.sure {
-                e.sure = false;
-                if e.formatting() {
-                    self.unsure_formatting += 1;
-                }
-                if e.marker() {
-                    self.stale_marker = true;
-                }
+        for i in low..self.open.len() {
+            self.unsure(i);
+        }
+    }
+
+    fn unsure(&mut self, i: usize) {
+        let e = &mut self.open[i];
+        if e.sure {
+            e.sure = false;
+            let (formatting, marker) = (e.formatting(), e.marker());
+            if formatting {
+                self.unsure_formatting += 1;
+            }
+            if marker {
+                self.go_stale();
             }
         }
     }
-}
 
-/// For an end tag the tree builder handles by closing everything above its
-/// element (when that is open and in scope): which entries above it it
-/// certainly closes. Formatting elements only where the end tag also clears the
-/// list of active formatting elements back to its element (see `super`).
-fn closed_with(name: &str) -> Option<fn(&Open) -> bool> {
-    fn implied(e: &Open) -> bool {
-        e.ns == Ns::Html && e.is(&IMPLIED)
+    /// Entries from `low` up may have been closed or moved by an adoption
+    /// agency, or an end tag closing by name (`name`), read as HTML (`html`):
+    /// neither closes a special element but the one named, though the adoption
+    /// agency may put an element right above one. (Column groups are left out:
+    /// in a column group any tag may close one.)
+    fn adopted_above(&mut self, low: usize, html: bool, name: &str) {
+        for i in low..self.open.len() {
+            let e = &mut self.open[i];
+            if html && e.special() && &*e.name != name && &*e.name != "colgroup" {
+                e.clones_above = true;
+            } else {
+                self.unsure(i);
+            }
+        }
     }
-    fn in_row(e: &Open) -> bool {
-        implied(e) || (e.ns == Ns::Html && e.is(&["td", "th"]))
-    }
-    fn in_section(e: &Open) -> bool {
-        in_row(e) || (e.ns == Ns::Html && e.is(&["tr"]))
-    }
-    fn in_table(e: &Open) -> bool {
-        in_section(e)
-            || (e.ns == Ns::Html && e.is(&["tbody", "thead", "tfoot", "caption", "colgroup"]))
-    }
-    /// In a cell or caption: anything but table structure (table scope ends at a
-    /// table or template).
-    fn in_cell(e: &Open) -> bool {
-        !e.is(&TABLE_OPEN) && !e.is(&["template", "tr"])
-    }
-    /// In an applet, marquee or object: anything that does not end the default
-    /// scope.
-    fn in_marker(e: &Open) -> bool {
-        !e.is(&[
-            "applet", "caption", "html", "table", "td", "th", "marquee", "object", "select",
-            "template",
-        ]) && !e.is(&SCOPE_POINTS)
-    }
-    fn anything(_: &Open) -> bool {
-        true
-    }
-    Some(match name {
-        "address" | "article" | "aside" | "blockquote" | "button" | "center" | "details"
-        | "dialog" | "dir" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer"
-        | "header" | "hgroup" | "listing" | "main" | "menu" | "nav" | "ol" | "pre" | "search"
-        | "section" | "select" | "summary" | "ul" | "li" | "dd" | "dt" | "h1" | "h2" | "h3"
-        | "h4" | "h5" | "h6" => implied,
-        "td" | "th" | "caption" => in_cell,
-        "tr" => in_row,
-        "tbody" | "thead" | "tfoot" => in_section,
-        "table" => in_table,
-        "applet" | "marquee" | "object" => in_marker,
-        "template" => anything,
-        _ => return None,
-    })
 }
 
 /// The elements that put a marker in the list of active formatting elements.

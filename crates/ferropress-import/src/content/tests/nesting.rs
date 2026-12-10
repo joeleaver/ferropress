@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::super::bound::LIMIT;
 use super::*;
 
 /// Every word of text in the blocks, depth first, one space apart (flattening may
@@ -119,15 +120,12 @@ fn hostile_nesting_keeps_its_text_and_is_reported() {
 #[test]
 fn just_past_the_limit_text_is_kept() {
     let fx = Fixture::new();
-    for n in [
-        MAX_NESTING - 2,
-        MAX_NESTING,
-        MAX_NESTING + 2,
-        MAX_NESTING * 3,
-    ] {
+    for n in [LIMIT - 2, LIMIT - 1, LIMIT, LIMIT + 2, MAX_NESTING * 3] {
+        // The `<div>`s and the `p`: within the first pass's limit, which keeps
+        // the walk within its own.
         let out = fx.convert_str(&format!("{}<p>deep</p>", deep(n)), 1);
         assert_eq!(all_text(&out.tree.blocks), "deep", "{n} divs");
-        assert_eq!(too_deep(&out), n >= MAX_NESTING, "{n} divs");
+        assert_eq!(too_deep(&out), n + 1 > LIMIT, "{n} divs");
         let ems = "<em>".repeat(n * 4);
         let out = fx.convert_str(&format!("<p>{ems}x</p>"), 1);
         assert_eq!(all_text(&out.tree.blocks), "x", "{n} ems");
@@ -145,6 +143,60 @@ fn just_past_the_limit_text_is_kept() {
     let out = fx.convert_str(&"<p>para ".repeat(1_000), 1);
     assert!(!too_deep(&out));
     assert_eq!(out.tree.blocks.len(), 1_000);
+}
+
+/// An image in the uploads the fixture knows.
+const IMG: &str =
+    r#"<img class="wp-image-20" src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg">"#;
+
+#[test]
+fn within_the_first_pass_limit_the_walk_never_stops() {
+    let fx = Fixture::new();
+    // As deep as the first pass lets through, with an element never left open
+    // below the deepest open one, and lists (the walk enters the outermost
+    // twice).
+    for html in [
+        format!("{}<p>{IMG}x", deep(LIMIT - 1)),
+        format!("<ul>{}<li>{IMG}x", "<ul>".repeat(LIMIT - 2)),
+        // A formatting element counts three.
+        format!("<ul><li>{}<p><b>x", deep(LIMIT - 6)),
+    ] {
+        assert!(super::super::bound::within_limit(&html), "{}", &html[..40]);
+        let out = fx.convert_str(&html, 1);
+        assert!(!too_deep(&out), "{}", &html[..40]);
+        assert_eq!(all_text(&out.tree.blocks), "x");
+    }
+    // Markup read where the walk is already some levels down (a caption
+    // shortcode's content, read as it is walked) is held to what is left.
+    let html = format!("{}[caption]{}<p>x</p>[/caption]", deep(10), deep(LIMIT - 1));
+    let out = fx.convert_str(&html, 1);
+    assert_eq!(all_text(&out.tree.blocks), "x");
+    // Kept as text by the first pass (which reports the markup), not cut short
+    // by the walk.
+    let issue = out.issues.iter().find(|i| i.code == "nesting_too_deep");
+    assert!(issue.is_some_and(|i| i.detail.is_some()));
+}
+
+#[test]
+fn sloppy_paragraphs_keep_their_structure() {
+    let fx = Fixture::new();
+    // Paragraphs left with a span open, after a heading and an image: the tree
+    // builder keeps that shallow, so the post is parsed, not flattened.
+    let html = format!("<h2>Title</h2><p>{IMG}</p>") + &"<p><span class=x>para</p>".repeat(150);
+    let out = fx.convert_str(&html, 1);
+    assert!(!too_deep(&out), "{:?}", codes(&out));
+    let kinds = kinds(&out.tree.blocks);
+    assert_eq!(kinds[..2], ["h", "img"]);
+    assert_eq!(kinds.len(), 152);
+    for unit in [
+        "<p><b>bold<p>plain",
+        "<li><a href=\"/x\">link",
+        "<p><em>x</p>",
+        "<h2>T<h3>s",
+    ] {
+        let out = fx.convert_str(&unit.repeat(2_000), 1);
+        assert!(!too_deep(&out), "{unit}");
+    }
 }
 
 #[test]
@@ -223,19 +275,19 @@ fn raw_text_elements_are_not_mistaken_for_markup() {
         "<b><math></b><script>var s='<!--';</script>",
         "<a href=x><svg></a><textarea><!-- x</textarea>",
     ] {
-        for n in [MAX_NESTING - 8, MAX_NESTING + 1] {
+        for n in [LIMIT - 8, LIMIT + 1] {
             let html = format!("{}{inner}<p>real content</p><p>more</p>", deep(n));
             let out = timed(&fx, &html);
             let text = all_text(&out.tree.blocks);
             assert!(text.ends_with("real content more"), "{n}: {inner}: {text}");
-            assert_eq!(too_deep(&out), n > MAX_NESTING, "{n}: {inner}");
+            assert_eq!(too_deep(&out), n > LIMIT, "{n}: {inner}");
         }
     }
     // An element that is a scope boundary between foreign content and the end
     // tag that would close it.
     let html = format!(
         "{}<object><svg></div><script>var s='<!--';</script><p>real content</p><p>more</p>",
-        deep(MAX_NESTING + 1)
+        deep(LIMIT + 1)
     );
     let out = timed(&fx, &html);
     assert!(all_text(&out.tree.blocks).contains("real content more"));
@@ -266,7 +318,7 @@ fn comments_cdata_and_attributes_survive_the_bound() {
     // Attribute values holding `<`, `>` and quotes: links within the limit are
     // kept whole; past it, their text is.
     let link = r#"<a title="a > b <div> 'q'" data-x='say "hi"' href="https://x.org/?a=1&amp;b=2">link</a>"#;
-    let html = format!("{}<p>{link} and {link}</p>", deep(MAX_NESTING - 8));
+    let html = format!("{}<p>{link} and {link}</p>", deep(LIMIT - 8));
     let out = fx.convert_str(&html, 1);
     assert_eq!(all_text(&out.tree.blocks), "link and link");
     let hrefs: Vec<_> = runs(&out.tree.blocks)

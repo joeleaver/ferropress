@@ -447,3 +447,5 @@ fn seeded_tag_soup_is_bounded_or_kept_as_text() {
         "within {within}, over {over}"
     );
 }
+
+mod sloppy;
