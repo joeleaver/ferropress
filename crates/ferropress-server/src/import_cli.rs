@@ -5,6 +5,7 @@
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
@@ -184,18 +185,33 @@ fn read_upload(dir: &Path, file: &str, limit: usize) -> Result<Vec<u8>, String> 
     if file.is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
         return Err(format!("{file:?} is not a path inside the uploads folder"));
     }
-    let path = dir.join(rel);
+    // Resolved, so a link in the folder cannot lead out of it.
+    let shown = |e: std::io::Error| format!("{}: {e}", dir.join(rel).display());
+    let root = dir.canonicalize().map_err(shown)?;
+    let path = dir.join(rel).canonicalize().map_err(shown)?;
+    if !path.starts_with(&root) {
+        return Err(format!("{file:?} leads outside the uploads folder"));
+    }
     let f = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     read_limited(f, limit).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// GET `url` (HTTP or HTTPS only), at most `limit` bytes.
+/// How long one file's download may take, all told.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// GET `url` (HTTP or HTTPS only), at most `limit` bytes, within [`DOWNLOAD_TIMEOUT`].
 fn download(url: &str, limit: usize) -> Result<Vec<u8>, String> {
     let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
     if !matches!(scheme.as_deref(), Some("http" | "https")) {
         return Err(format!("{url:?} is not an http(s) URL"));
     }
-    let response = ureq::get(url)
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .build()
+        .into();
+    let response = agent
+        .get(url)
         .call()
         .map_err(|e| format!("fetching {url}: {e}"))?;
     let reader = response.into_body().into_reader();
@@ -230,6 +246,15 @@ mod tests {
         assert!(read_upload(dir.path(), "2024/03/a.png", 4).is_err());
         assert!(read_upload(dir.path(), "../etc/passwd", 10).is_err());
         assert!(read_upload(dir.path(), "/etc/passwd", 10).is_err());
+        // A link out of the folder is not followed.
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("secret"), b"x").unwrap();
+            let link = dir.path().join("2024/03/b.png");
+            std::os::unix::fs::symlink(outside.path().join("secret"), link).unwrap();
+            assert!(read_upload(dir.path(), "2024/03/b.png", 10).is_err());
+        }
     }
 
     #[test]

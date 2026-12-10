@@ -2,6 +2,8 @@
 //! user by email, then by login, and adopted; otherwise a user is created with no
 //! password. An account is its person's to edit, so a re-run never changes one.
 
+use std::collections::HashSet;
+
 use ferropress_core::USER_TYPE;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_import::report::{Level, Subject};
@@ -10,6 +12,7 @@ use ferropress_import::wxr::Author;
 use super::Run;
 use super::ledger::{Did, Hasher, Plan};
 use crate::admin::AdminError;
+use crate::admin::users::UserRow;
 use crate::admin::users::service::{self as users, NewAccount};
 
 const KIND: &str = "author";
@@ -19,6 +22,8 @@ const NO_EMAIL_DOMAIN: &str = "import.invalid";
 
 pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     let existing = users::list(run.state, run.who).await?.users;
+    // Usernames this run created: a second login of the same slug form gets a suffix.
+    let mut made: HashSet<String> = HashSet::new();
     for author in &run.export.authors {
         let login = author.login.trim();
         if login.is_empty() {
@@ -52,13 +57,26 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                     !author.email.trim().is_empty()
                         && u.email.eq_ignore_ascii_case(author.email.trim())
                 });
-                let username = username_for(login);
+                let mut username = username_for(login);
+                let by_email = matched.is_some();
                 let matched = matched.or_else(|| {
                     existing
                         .iter()
                         .find(|u| u.username.eq_ignore_ascii_case(&username))
                 });
                 if let Some(user) = matched {
+                    let email = author.email.trim();
+                    if !by_email && !email.is_empty() && !user.email.eq_ignore_ascii_case(email) {
+                        run.push(
+                            Level::Warning,
+                            "author_matched_by_login",
+                            &subject,
+                            format!(
+                                "matched to the account {:?} by its login; that account's email is not the export's {email:?}",
+                                user.username
+                            ),
+                        );
+                    }
                     run.ledger.count(KIND, Did::Adopted);
                     let id = ObjectId(user.id);
                     run.ledger
@@ -75,8 +93,10 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                         .await?;
                     id
                 } else {
+                    username = free_username(&username, &existing, &made);
                     match create(run, author, &subject, &username).await? {
                         Some(id) => {
+                            made.insert(username.to_lowercase());
                             run.ledger.count(KIND, Did::Created);
                             run.ledger
                                 .save(
@@ -169,6 +189,31 @@ async fn create(
     }
 }
 
+/// `username`, or, when an account this run made has it already (two logins of one
+/// slug form, `Jane Doe` and `jane-doe`), it with the first free `-2`, `-3`… suffix.
+fn free_username(username: &str, existing: &[UserRow], made: &HashSet<String>) -> String {
+    let taken = |name: &str| {
+        made.contains(&name.to_lowercase())
+            || existing
+                .iter()
+                .any(|u| u.username.eq_ignore_ascii_case(name))
+    };
+    if !made.contains(&username.to_lowercase()) {
+        return username.to_owned();
+    }
+    (2..)
+        .map(|n| {
+            let suffix = format!("-{n}");
+            let keep = ferropress_core::users::MAX_USERNAME_CHARS - suffix.len();
+            format!(
+                "{}{suffix}",
+                username.chars().take(keep).collect::<String>()
+            )
+        })
+        .find(|name| !taken(name))
+        .expect("some suffix is free")
+}
+
 /// The username for a WordPress login: the login itself when Ferropress accepts it,
 /// else its slug form (`Jane Doe` → `jane-doe`).
 fn username_for(login: &str) -> String {
@@ -208,6 +253,16 @@ fn fingerprint(author: &Author) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_login_of_one_slug_form_gets_a_suffix() {
+        let mut made = HashSet::new();
+        assert_eq!(free_username("jane-doe", &[], &made), "jane-doe");
+        made.insert("jane-doe".to_owned());
+        assert_eq!(free_username("jane-doe", &[], &made), "jane-doe-2");
+        made.insert("jane-doe-2".to_owned());
+        assert_eq!(free_username("Jane-Doe", &[], &made), "Jane-Doe-3");
+    }
 
     #[test]
     fn logins_ferropress_refuses_become_their_slug_form() {

@@ -65,17 +65,20 @@ pub(super) fn settle_paths(entries: &mut [Entry<'_>]) -> (HashMap<u64, String>, 
 
 /// Posts in export order, then pages parents first.
 pub(super) fn write_order(entries: &[Entry<'_>]) -> Vec<usize> {
+    let pages: HashMap<u64, u64> = entries
+        .iter()
+        .filter(|e| e.kind == Kind::Page)
+        .map(|e| (e.item.id, e.item.parent))
+        .collect();
+    // Bounded by the page count, so a parent cycle ends.
     let depth = |e: &Entry<'_>| -> usize {
         let mut d = 0;
         let mut parent = e.item.parent;
-        while parent != 0 && d < entries.len() {
-            match entries
-                .iter()
-                .find(|p| p.item.id == parent && p.kind == Kind::Page)
-            {
-                Some(p) => {
+        while parent != 0 && d < pages.len() {
+            match pages.get(&parent) {
+                Some(next) => {
                     d += 1;
-                    parent = p.item.parent;
+                    parent = *next;
                 }
                 None => break,
             }

@@ -21,6 +21,7 @@ use crate::admin::comments::create::{self as comments, CommentOn, CommentText, N
 use crate::admin::comments::service::moderate;
 use crate::admin::publish_date::site_zone;
 use crate::comment_fields;
+use crate::comment_fields::MAX_BODY_LEN;
 use crate::fields::str_field;
 
 const KIND: &str = "comment";
@@ -238,7 +239,21 @@ fn comment_text(
             "its author name was cut to its first 100 characters",
         );
     }
-    let (body, formatted) = body_text(run, item, &c.content);
+    let (mut body, formatted) = body_text(run, item, &c.content);
+    if body.chars().count() > MAX_BODY_LEN {
+        body = body
+            .chars()
+            .take(MAX_BODY_LEN)
+            .collect::<String>()
+            .trim_end()
+            .to_owned();
+        run.push(
+            Level::Warning,
+            "comment_truncated",
+            subject,
+            format!("its text is cut to Ferropress's {MAX_BODY_LEN} characters"),
+        );
+    }
     if formatted {
         run.push(
             Level::Note,
