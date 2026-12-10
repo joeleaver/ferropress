@@ -6,7 +6,7 @@ use time::macros::format_description;
 
 use super::{Author, Comment, Export, Item, ItemTerm, Meta, PostDate, Term};
 
-/// The namespaces WXR uses besides WordPress's own (`http://wordpress.org/export/1.x/`).
+/// The namespaces WXR uses besides WordPress's own (`http(s)://wordpress.org/export/1.x/`).
 const NS_CONTENT: &str = "http://purl.org/rss/1.0/modules/content/";
 const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 
@@ -190,18 +190,27 @@ fn meta(node: Node) -> Meta {
     }
 }
 
-/// Whether `node` is in a WordPress export namespace (`http://wordpress.org/export/1.x/`),
-/// not counting the excerpt namespace nested under it.
+/// Whether `ns` is a WordPress export namespace: `http://wordpress.org/export/1.x/`,
+/// or the same over `https` (WordPress's own theme test data declares that one,
+/// and its importer reads whatever URI the file binds to `wp:`).
+fn is_export_ns(ns: &str) -> bool {
+    ns.strip_prefix("http://")
+        .or_else(|| ns.strip_prefix("https://"))
+        .is_some_and(|rest| rest.starts_with("wordpress.org/export/"))
+}
+
+/// Whether `node` is in a WordPress export namespace, not counting the excerpt
+/// namespace nested under it.
 fn is_wp(node: Node) -> bool {
-    node.tag_name().namespace().is_some_and(|ns| {
-        ns.starts_with("http://wordpress.org/export/") && !ns.ends_with("/excerpt/")
-    })
+    node.tag_name()
+        .namespace()
+        .is_some_and(|ns| is_export_ns(ns) && !ns.ends_with("/excerpt/"))
 }
 
 fn is_excerpt(node: Node) -> bool {
-    node.tag_name().namespace().is_some_and(|ns| {
-        ns.starts_with("http://wordpress.org/export/") && ns.ends_with("/excerpt/")
-    })
+    node.tag_name()
+        .namespace()
+        .is_some_and(|ns| is_export_ns(ns) && ns.ends_with("/excerpt/"))
 }
 
 fn child<'a, 'i>(node: Node<'a, 'i>, pred: impl Fn(Node) -> bool) -> Option<Node<'a, 'i>> {

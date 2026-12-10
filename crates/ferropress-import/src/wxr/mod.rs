@@ -8,7 +8,8 @@
 //! (the REST API, a database read) can produce the same [`Export`] and reuse it all.
 //!
 //! WXR versions 1.0 to 1.2 differ only in their namespace URIs
-//! (`http://wordpress.org/export/1.x/`), which [`parse`](parse::parse) accepts alike.
+//! (`http://wordpress.org/export/1.x/`, or the same over `https`), which
+//! [`parse`](parse::parse) accepts alike.
 
 mod parse;
 

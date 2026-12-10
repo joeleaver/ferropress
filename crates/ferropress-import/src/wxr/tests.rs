@@ -124,3 +124,15 @@ fn older_export_namespaces_are_read() {
     assert_eq!(export.items.len(), parse(SAMPLE).unwrap().items.len());
     assert_eq!(item(&export, 10).excerpt, "A <em>night</em> train.");
 }
+
+/// WordPress's own theme test data binds its namespaces over `https`.
+#[test]
+fn https_export_namespaces_are_read() {
+    let xml = SAMPLE.replace(
+        "http://wordpress.org/export/",
+        "https://wordpress.org/export/",
+    );
+    let export = parse(&xml).unwrap();
+    assert_eq!(export.items.len(), parse(SAMPLE).unwrap().items.len());
+    assert_eq!(item(&export, 10).excerpt, "A <em>night</em> train.");
+}
