@@ -168,6 +168,44 @@ fn counted(n: usize, one: &str, many: &str) -> String {
     }
 }
 
+/// The banner over a report whose run met things the user's role may not do.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct DenialBanner {
+    pub(super) title: &'static str,
+    pub(super) lead: &'static str,
+    /// The button that runs it again leaving those things out, if that is still to do.
+    pub(super) action: Option<&'static str>,
+}
+
+/// The banner for `result`'s denials (none without any). An import stops before
+/// writing; a dry run says the import would; a run that left them out says so, with
+/// no button.
+pub(super) fn denial_banner(job: &ImportJob, result: &ImportResult) -> Option<DenialBanner> {
+    if result.not_permitted.is_empty() {
+        return None;
+    }
+    let lead = "This export needs some things your role may not do:";
+    Some(if job.skip_not_permitted {
+        DenialBanner {
+            title: "Left out: what your role may not do",
+            lead: "These were not imported; someone whose role may do them can run it again:",
+            action: None,
+        }
+    } else if job.dry_run {
+        DenialBanner {
+            title: "An import would stop here: your role can\u{2019}t do all of it",
+            lead,
+            action: Some("Dry run the rest"),
+        }
+    } else {
+        DenialBanner {
+            title: "Nothing was imported: your role can\u{2019}t do all of it",
+            lead,
+            action: Some("Import the rest"),
+        }
+    })
+}
+
 /// One line of the stop banner, "Authors (2): matching or creating its account", and
 /// the capability it needs.
 pub(super) fn denial_line(d: &NotPermitted) -> (String, String) {

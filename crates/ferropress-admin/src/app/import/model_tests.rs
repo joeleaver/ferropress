@@ -133,3 +133,27 @@ fn the_source_line_drops_what_is_missing() {
     assert_eq!(subject_ref("menu_item", Some(4)), "menu item 4");
     assert_eq!(subject_ref("site", None), "site");
 }
+
+#[test]
+fn the_denial_banner_matches_what_the_run_did() {
+    let mut r = ImportResult::default();
+    let mut j = job(false);
+    assert_eq!(denial_banner(&j, &r), None, "nothing refused: no banner");
+    r.not_permitted.push(NotPermitted::default());
+    r.stopped = true;
+    assert_eq!(
+        denial_banner(&j, &r).unwrap().action,
+        Some("Import the rest")
+    );
+    r.stopped = false;
+    j.dry_run = true;
+    let dry = denial_banner(&j, &r).unwrap();
+    assert!(dry.title.starts_with("An import would stop"));
+    assert_eq!(dry.action, Some("Dry run the rest"));
+    j.skip_not_permitted = true;
+    assert_eq!(
+        denial_banner(&j, &r).unwrap().action,
+        None,
+        "already left out"
+    );
+}

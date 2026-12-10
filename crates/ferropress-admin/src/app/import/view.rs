@@ -255,9 +255,8 @@ fn run_box(screen: ImportScreen) -> NodeHandle {
 /// The ended job's report.
 #[component]
 fn report(screen: ImportScreen, job: ImportJob, result: ImportResult) -> NodeHandle {
-    let stop = result
-        .stopped
-        .then(|| stop_banner(__scope, screen, &job, &result));
+    let stop = model::denial_banner(&job, &result)
+        .map(|banner| stop_banner(__scope, screen, &job, &result, banner));
     let rows = model::tally_rows(&result);
     let failed = job
         .error
@@ -327,8 +326,14 @@ fn stop_banner(
     screen: ImportScreen,
     job: &ImportJob,
     result: &ImportResult,
+    banner: model::DenialBanner,
 ) -> NodeHandle {
     let dry_run = job.dry_run;
+    let model::DenialBanner {
+        title,
+        lead,
+        action,
+    } = banner;
     let lines: Vec<(String, String)> = result
         .not_permitted
         .iter()
@@ -336,19 +341,21 @@ fn stop_banner(
         .collect();
     rsx! {
         div { class: "imp__stop", role: "alert",
-            p { class: "imp__stop-title", "Nothing was imported: your role can\u{2019}t do all of it" }
-            p { "This export needs some things your role may not do:" }
+            p { class: "imp__stop-title", {title} }
+            p { {lead} }
             ul {
                 for (line, capability) in lines.clone() {
                     li { key: line.clone(), {format!("{line}, which needs ")} code { {capability.clone()} } }
                 }
             }
-            button {
-                class: "btn btn--primary",
-                r#type: "button",
-                disabled: {move || screen.running()},
-                onclick: move || screen.run(dry_run, true),
-                {if dry_run { "Dry run the rest" } else { "Import the rest" }}
+            if let Some(label) = action {
+                button {
+                    class: "btn btn--primary",
+                    r#type: "button",
+                    disabled: {move || screen.running()},
+                    onclick: move || screen.run(dry_run, true),
+                    {label}
+                }
             }
         }
     }
