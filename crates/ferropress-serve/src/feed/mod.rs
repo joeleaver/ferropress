@@ -394,6 +394,9 @@ fn items_updated_millis(items: &[CachedFeedItem]) -> i64 {
 ///     relative `/slug` here would violate RFC 4287 §4.2.6 (atom:id MUST be an absolute IRI) and
 ///     would misrepresent an RSS guid as a resolvable permalink; the `tag:` fallback keeps the id
 ///     absolute in every configuration, mirroring [`feed_identity`].
+///
+/// Both fallbacks use the encoded path ([`item_path`]), since a permalink guid must resolve. A
+/// uuid-less post with a non-ASCII slug therefore changed id once, when links began to be encoded.
 fn item_id(item: &CachedFeedItem, base: &str) -> (String, bool) {
     if !item.uuid.trim().is_empty() {
         (format!("urn:uuid:{}", item.uuid), false)
