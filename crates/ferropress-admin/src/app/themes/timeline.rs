@@ -8,6 +8,7 @@ use crate::api::themes::{Issue, Rev, RevertTo};
 pub(crate) fn source_tag(source: &str) -> (&'static str, &'static str) {
     match source {
         "mcp" => ("MCP", "tag src--mcp"),
+        "cli" => ("CLI", "tag src--cli"),
         "deploy" => ("Deploy", "tag src--deploy"),
         "revert" => ("Revert", "tag src--revert"),
         "fork" => ("Fork", "tag src--fork"),
@@ -278,6 +279,7 @@ mod tests {
     fn sources_read_as_the_mockup_tags_them() {
         assert_eq!(source_tag("admin"), ("Admin", "tag src--admin"));
         assert_eq!(source_tag("mcp").0, "MCP");
+        assert_eq!(source_tag("cli").0, "CLI");
         assert_eq!(source_tag("deploy").1, "tag src--deploy");
         assert_eq!(source_tag("import"), ("Import", "tag src--import"));
         let mut r = rev(5, "revert");

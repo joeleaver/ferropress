@@ -30,6 +30,8 @@ pub enum Source {
     Deploy,
     Admin,
     Mcp,
+    /// A one-shot server command (`Credential::Cli`).
+    Cli,
     Revert,
     Fork,
     Import,
@@ -37,11 +39,13 @@ pub enum Source {
 
 impl Source {
     /// The source of a person's publish: the channel their credential came through
-    /// (`admin` for the session cookie, `mcp` for an API token; section 5.3).
+    /// (`admin` for the session cookie, `mcp` for an API token, `cli` for a server
+    /// command; section 5.3).
     pub fn of(credential: &Credential) -> Self {
         match credential {
             Credential::Session => Self::Admin,
             Credential::Token(_) => Self::Mcp,
+            Credential::Cli => Self::Cli,
         }
     }
 
@@ -50,6 +54,7 @@ impl Source {
             Self::Deploy => "deploy",
             Self::Admin => "admin",
             Self::Mcp => "mcp",
+            Self::Cli => "cli",
             Self::Revert => "revert",
             Self::Fork => "fork",
             Self::Import => "import",
@@ -61,6 +66,7 @@ impl Source {
             "deploy" => Self::Deploy,
             "admin" => Self::Admin,
             "mcp" => Self::Mcp,
+            "cli" => Self::Cli,
             "revert" => Self::Revert,
             "fork" => Self::Fork,
             "import" => Self::Import,

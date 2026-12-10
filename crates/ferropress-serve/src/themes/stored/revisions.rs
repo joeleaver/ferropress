@@ -94,7 +94,7 @@ impl RevisionMeta {
             Source::Revert => ThemeAction::Revert,
             Source::Fork => ThemeAction::Fork,
             Source::Import => ThemeAction::Import,
-            Source::Deploy | Source::Admin | Source::Mcp => ThemeAction::Publish,
+            Source::Deploy | Source::Admin | Source::Mcp | Source::Cli => ThemeAction::Publish,
         }
     }
 

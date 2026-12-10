@@ -65,6 +65,7 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .tag--builtin{--tag:var(--rule-ink)}
 .te .src--admin{--tag:var(--ink-2)}
 .te .src--mcp{--tag:var(--blue)}
+.te .src--cli{--tag:var(--ink-2)}
 .te .src--deploy{--tag:var(--green)}
 .te .src--revert{--tag:var(--minium)}
 .te .src--fork{--tag:var(--ochre)}

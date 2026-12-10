@@ -21,10 +21,11 @@ use crate::api;
 use crate::api::themes::{At, Rev, preview_page_path};
 
 /// The source filters: label and wire value.
-const SOURCES: [(&str, Option<&str>); 7] = [
+const SOURCES: [(&str, Option<&str>); 8] = [
     ("All", None),
     ("Admin", Some("admin")),
     ("MCP", Some("mcp")),
+    ("CLI", Some("cli")),
     ("Deploy", Some("deploy")),
     ("Revert", Some("revert")),
     ("Fork", Some("fork")),
