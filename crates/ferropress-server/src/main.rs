@@ -19,6 +19,7 @@ mod accounts;
 mod bootstrap;
 mod commands;
 mod config;
+mod import_cli;
 mod store_select;
 mod theme_bases;
 mod theme_cli;
@@ -71,6 +72,7 @@ async fn main() -> Result<()> {
         Command::ListTokens(args) => tokens::list_tokens_cmd(args).await,
         Command::RevokeToken(args) => tokens::revoke_token_cmd(args).await,
         Command::Theme(args) => theme_cli::run(args).await,
+        Command::Import(args) => import_cli::run(args).await,
     }
 }
 

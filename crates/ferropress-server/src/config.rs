@@ -201,6 +201,9 @@ pub enum Command {
     /// patch or into a folder, then exit. Never edits or reverts a theme: the admin and MCP
     /// do that.
     Theme(crate::theme_cli::ThemeArgs),
+    /// Import another system's content (a WordPress export), then exit. Safe to run
+    /// again: a re-run writes only what changed.
+    Import(crate::import_cli::ImportArgs),
 }
 
 /// Arguments for `create-user`: seed a user with a password + role.

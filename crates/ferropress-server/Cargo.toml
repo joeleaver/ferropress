@@ -20,6 +20,10 @@ ferropress-store-embedded = { workspace = true }
 ferropress-store-remote = { workspace = true }
 ferropress-serve = { workspace = true }
 ferropress-http = { workspace = true }
+ferropress-import = { workspace = true }
+# `import wordpress` fetches an attachment's file from the old site; the fresh-install
+# e2e drives the real binary's admin API over HTTP.
+ureq = { workspace = true }
 ferropress-plugin-host = { workspace = true }
 
 # The concrete adapters this root selects (the ONLY crate that names all four).
@@ -48,5 +52,3 @@ async-trait = { workspace = true }
 # subsystems this crate already depends on — no new production edge.
 tempfile = { workspace = true }
 serde_json = { workspace = true }
-# The fresh-install e2e drives the real binary's admin API over HTTP.
-ureq = { workspace = true }
