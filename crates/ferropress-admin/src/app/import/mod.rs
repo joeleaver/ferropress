@@ -38,8 +38,11 @@ pub(super) struct ImportScreen {
     sending: Signal<Option<String>>,
     /// The last job started on this upload (running, or ended).
     job: Signal<Option<ImportJob>>,
-    /// Whether a dry run of this upload has ended (the second stage is done).
+    /// Whether a dry run of this upload, with the options as they are, has ended (the
+    /// second stage is done).
     tried: Signal<bool>,
+    /// A run has been asked for and the server hasn't answered yet.
+    starting: Signal<bool>,
     overwrite: Signal<bool>,
     author_role: Signal<String>,
     /// The findings tab showing (`error`, `warning`, `note`).
@@ -64,6 +67,7 @@ impl ImportScreen {
             sending: Signal::new(None),
             job: Signal::new(None),
             tried: Signal::new(false),
+            starting: Signal::new(false),
             overwrite: Signal::new(false),
             author_role: Signal::new(model::DEFAULT_ROLE.to_owned()),
             level: Signal::new("warning".to_owned()),
@@ -111,10 +115,21 @@ impl ImportScreen {
         });
     }
 
-    /// Whether a job is running.
+    /// Whether a job is running, or one has been asked for and not yet answered.
     fn running(self) -> bool {
-        self.job
-            .with(|j| j.as_ref().is_some_and(|j| j.status == "running"))
+        self.starting.get()
+            || self
+                .job
+                .with(|j| j.as_ref().is_some_and(|j| j.status == "running"))
+    }
+
+    /// Change an option. A dry run done with the old options no longer vouches for
+    /// the import, so it is to be run again.
+    fn set_option(self, apply: impl FnOnce(Self)) {
+        if !self.running() {
+            apply(self);
+            self.tried.set(false);
+        }
     }
 
     /// Forget the upload, the job and its report.
@@ -176,6 +191,7 @@ impl ImportScreen {
             skip_not_permitted,
         };
         self.generation.update(|g| *g += 1);
+        self.starting.set(true);
         self.error.set(None);
         self.findings.set(Vec::new());
         let generation = self.generation.get();
@@ -184,6 +200,7 @@ impl ImportScreen {
             if !self.job.is_alive() || self.generation.get() != generation {
                 return;
             }
+            self.starting.set(false);
             match started {
                 Ok(job) => self.follow(job),
                 Err(SaveError::Unauthorized) => self.auth.session_expired(),

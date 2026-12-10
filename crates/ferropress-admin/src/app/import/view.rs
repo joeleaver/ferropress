@@ -162,7 +162,7 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                                 r#type: "checkbox",
                                 checked: {move || overwrite.get()},
                                 disabled: {move || screen.running()},
-                                oninput: move |v: String| overwrite.set(v == "true"),
+                                oninput: move |v: String| screen.set_option(|s| s.overwrite.set(v == "true")),
                             }
                             " Replace what was edited here"
                         }
@@ -178,7 +178,7 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                             class: "input",
                             disabled: {move || screen.running()},
                             value: {move || author_role.get()},
-                            oninput: move |v: String| author_role.set(v),
+                            oninput: move |v: String| screen.set_option(|s| s.author_role.set(v)),
                             for (value, label) in ROLES {
                                 option { key: value, value: value, {label} }
                             }

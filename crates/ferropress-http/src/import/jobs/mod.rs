@@ -143,14 +143,21 @@ impl ImportJobs {
         let info = UploadInfo::of(&id, name, size, &export);
         let mut inner = self.lock();
         inner.expire();
-        inner.uploads.retain(|_, u| u.owner != who.id.0);
-        let held: usize = inner.uploads.values().map(|u| u.info.size).sum();
+        // Everyone else's: this user's earlier export is replaced, so it doesn't count,
+        // and it is kept if this one is refused.
+        let held: usize = inner
+            .uploads
+            .values()
+            .filter(|u| u.owner != who.id.0)
+            .map(|u| u.info.size)
+            .sum();
         if held + size > MAX_HELD_BYTES {
             return Err(AdminError::Conflict(
                 "too many exports are waiting to be imported on this site; try again within the hour"
                     .to_owned(),
             ));
         }
+        inner.uploads.retain(|_, u| u.owner != who.id.0);
         inner.uploads.insert(
             id,
             Upload {
