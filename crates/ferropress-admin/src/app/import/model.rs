@@ -126,8 +126,10 @@ pub(super) fn verdict_title(job: &ImportJob, result: &ImportResult) -> &'static 
         "Nothing was imported"
     } else if job.dry_run {
         "The dry run"
-    } else {
+    } else if result.wrote {
         "Imported"
+    } else {
+        "Already up to date"
     }
 }
 
@@ -142,11 +144,19 @@ pub(super) fn verdict_line(job: &ImportJob, result: &ImportResult) -> String {
     } else {
         "Nothing needed changing: the site already had all of it."
     };
-    format!(
-        "{changed} {}, {}, {}.",
+    let counts = format!(
+        "{}, {}, {}.",
         counted(result.errors, "error", "errors"),
         counted(result.warnings, "warning", "warnings"),
         counted(result.notes, "note", "notes"),
+    );
+    // A sentence of its own, so it starts with a capital ("No errors").
+    let mut chars = counts.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    format!(
+        "{changed} {}{}",
+        first.map(String::from).unwrap_or_default(),
+        chars.as_str()
     )
 }
 

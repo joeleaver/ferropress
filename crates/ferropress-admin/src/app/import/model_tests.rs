@@ -63,12 +63,13 @@ fn the_verdict_says_whether_anything_changed() {
     assert_eq!(verdict_title(&job(true), &r), "The dry run");
     assert_eq!(
         verdict_line(&job(true), &r),
-        "Nothing was changed; this is what an import would do. no errors, 41 warnings, 1 note."
+        "Nothing was changed; this is what an import would do. No errors, 41 warnings, 1 note."
     );
     r.wrote = true;
     assert_eq!(verdict_title(&job(false), &r), "Imported");
     assert!(verdict_line(&job(false), &r).starts_with("The site now has"));
     r.wrote = false;
+    assert_eq!(verdict_title(&job(false), &r), "Already up to date");
     assert!(verdict_line(&job(false), &r).starts_with("Nothing needed changing"));
     r.stopped = true;
     assert_eq!(verdict_title(&job(false), &r), "Nothing was imported");
