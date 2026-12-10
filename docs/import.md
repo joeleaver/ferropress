@@ -119,8 +119,9 @@ not of the converted tree. Each field is fed to the hash length-prefixed, so it 
 stable across Ferropress versions: a newer converter does not by itself rewrite posts
 imported by an older one. The editor's bookkeeping meta (`_edit_lock`, `_edit_last`,
 `_pingme`, `_encloseme`, `_wp_trash_meta_*`, `_wp_desired_post_slug`,
-`_wp_old_date`) is not part of the fingerprint and is not listed in the report: it
-records who had the editor open and when, not content. A Scheduled post that has gone
+`_wp_old_date`) and the oEmbed caches (`_oembed_*`) are not part of the fingerprint
+and are not listed in the report: they record who had the editor open and when, or
+cache what an embed's provider answered, not content. A Scheduled post that has gone
 live since the import still counts as unchanged.
 
 `--dry-run` does the whole conversion and prints the full report, and writes
@@ -139,6 +140,9 @@ size variant WordPress made (`name-300x200.jpg`, `name-scaled.jpg`,
 `name-rotated.jpg`, edited copies `name-e1700000000000.jpg`, the pre-`-scaled`
 original) — become media aliases of the imported media item, under each uploads
 folder the old site served from its own hosts, so links from elsewhere keep working.
+(Uploads served from another host, as a WordPress.com site's are from
+`<site>.files.wordpress.com`, get no aliases: requests for them never reach the new
+site.) An old permalink's runs of `/` are read as one, as WordPress reads them.
 `?p=123` links cannot be redirected (a query string is not a path), so they are
 rewritten wherever they appear in imported content. A redirect whose old path is
 taken by content or by a redirect the import did not make is not created
@@ -156,9 +160,11 @@ command line:
 ```sh
 ferropress-server import wordpress export.xml --as admin \
     [--uploads-dir /path/to/wp-content/uploads] [--author-role author] \
-    [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--media-dir …]
+    [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
+- `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
+  `serve`): the imported images are written there.
 - `--as` names the existing user the import acts as. Every write is that user's,
   authorized by the services exactly as their own request would be (the credential
   is recorded as `cli`). Creating users, other people's posts and redirects needs
@@ -176,7 +182,10 @@ media, posts and pages, comments, menus, redirects.
   Terms of other taxonomies (`post_format`, a plugin's) are not imported, reported
   once per taxonomy as `taxonomy_skipped`; `nav_menu` terms become menus.
 - **Media**: images only (the type is sniffed from the bytes). The file is read from
-  `--uploads-dir` by its uploads path (`2024/03/cat.jpg`) when given, else fetched
+  `--uploads-dir` by its uploads path (`2024/03/cat.jpg`; for an attachment with no
+  `_wp_attached_file`, as in a WordPress.com export, the path after
+  `/wp-content/uploads/` in its URL, else its year and month folders and name) when
+  given, else fetched
   from the attachment's URL over HTTP(S), at most 25 MiB. The alt text is
   `_wp_attachment_image_alt`. The attachment's excerpt, its caption, goes where
   WordPress shows it: into the image and gallery blocks that use the attachment (a
@@ -191,8 +200,11 @@ media, posts and pages, comments, menus, redirects.
   first. When a path turns out different (a slug that was taken, an item that
   failed), the posts that link to it are converted again and saved. The slug is
   WordPress's, decoded; an empty one (a draft never named) comes from the title, and
-  from `post-<id>` / `page-<id>` when the title has none. A slug held by content the
-  import did not make is `slug_taken`, and that item is not imported. The author is
+  from `post-<id>` / `page-<id>` when the title has none. Two items of the export at
+  one address (posts and pages share one address space) keep the first in write
+  order there; the next gets the first free `-2`, `-3`… suffix, as WordPress would
+  give it (`slug_changed`). A slug held by content the import did not make is
+  `slug_taken`, and that item is not imported. The author is
   the imported user (creating in someone else's name needs `EditOthersContent`, and
   publishing it `PublishOthersContent`, the services' own gates). A private post is
   created private directly (the create services accept `private` as a first status,
@@ -211,7 +223,62 @@ media, posts and pages, comments, menus, redirects.
   (`comment_field_dropped`).
 - **Menus**: one per `nav_menu` term, its items in order and nesting. An item that
   points at a post, page or term the import did not bring keeps the old URL as a
-  custom link (`menu_item_unresolved`).
+  custom link (`menu_item_unresolved`). A menu whose slug Ferropress already has,
+  with no record of the import making it, is adopted and its items left alone
+  (`menu_adopted`). What a Ferropress menu cannot hold is fitted to it rather than
+  losing the menu: an item nested deeper than menus go moves up to the deepest level
+  under its ancestor there (`menu_flattened`); a link the menu service refuses
+  (`javascript:` and other unsafe schemes) and items past the 500-item limit are left
+  out (`menu_item_dropped`). A menu whose items are still refused is not kept
+  (`menu_failed`), so a later run makes it whole.
+
+### What the apply layer reports
+
+Besides the conversion codes below, writing the export reports these. An Error is an
+object not imported; the rest were imported with what is said changed or left out.
+
+| Code | Level | Case → what happens |
+|---|---|---|
+| `edited_locally` | Warning | the source changed but so did the Ferropress copy since the import → left alone (`--overwrite` replaces it) |
+| `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
+| `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
+| `author_email_missing` | Warning | an author with no usable email → `<username>@import.invalid` |
+| `author_failed` | Error | the user service refused the account → content by them is the importing user's (`author_missing`) |
+| `author_missing` | Warning | an item's author is not an imported user → the importing user is its author |
+| `term_parent_missing` | Warning | a category whose parent is not in the export → top level |
+| `term_failed` | Error | the term service refused the term |
+| `taxonomy_skipped` | Warning | a taxonomy Ferropress does not have (`post_format`, a plugin's) → its terms are not imported, once per taxonomy |
+| `post_type_skipped` | Warning | a custom post type → not imported, once per type with a count |
+| `attachment_metadata_unreadable` | Warning | an attachment's serialized metadata does not decode → its size variants are unknown (no aliases for them) |
+| `non_image_attachment` | Warning | an attachment that is not an image → not imported |
+| `media_failed` | Error | an image that could not be read, fetched or stored |
+| `aliases_refused` | Warning | an image's old upload paths clash with an existing alias → imported without them |
+| `aliases_truncated` | Warning | more than 200 old upload paths → the first 200 kept |
+| `password_removed` | Warning | a password-protected post → Private when published or scheduled; otherwise its password is dropped |
+| `sticky_dropped` | Note | a sticky post → an ordinary one |
+| `meta_skipped` | Note | post meta Ferropress has no field for → listed once per key |
+| `slug_changed` | Warning | another item of the export has its address → the next free `-2`, `-3`… suffix |
+| `slug_taken` | Error | its address is held by content the import did not make → not imported |
+| `item_failed` | Error | the post or page service refused it |
+| `not_trashed` | Warning | a trashed item was imported but could not be moved to the trash |
+| `trashed_not_updated` | Warning | the source changed but the Ferropress copy is in the trash → left alone |
+| `links_not_updated` | Warning | a post linking to an item whose path changed could not be saved again → its links point at the predicted path |
+| `featured_image_missing` | Warning | the featured image was not imported → none set |
+| `page_terms_dropped` | Note | a page with categories or tags → Ferropress pages have no terms |
+| `page_parent_missing` | Warning | a page whose parent was not imported → top level |
+| `excerpt_truncated` | Warning | an excerpt over 1000 characters → cut |
+| `comment_parent_missing` | Warning | a reply whose parent is not in the export → top level |
+| `comment_field_dropped` | Warning | an email, URL or IP Ferropress would not accept from a visitor, or a name over 100 characters → dropped |
+| `comment_as_text` | Note | a comment with links, formatting or images → its text |
+| `comment_failed` | Error | the comment service refused the comment |
+| `pingback_skipped` | Note | pingbacks and trackbacks → not imported, counted once |
+| `menu_adopted` | Note | a menu slug Ferropress already has → that menu kept as it is |
+| `menu_item_unresolved` | Warning | an item pointing at something not imported → the old URL as a custom link, or left out when it has none |
+| `menu_flattened` | Warning | items nested deeper than menus go → moved up to the deepest level |
+| `menu_item_dropped` | Warning | a link the menu service refuses, or items past 500 → left out |
+| `menu_failed` | Error | the menu service refused the menu or its items |
+| `old_slug_not_redirected` | Warning | an old slug whose permalink does not end in the slug → no redirect for it |
+| `redirect_refused` | Warning | an old path held by content or a redirect the import did not make → no redirect |
 
 ## Content conversion
 
