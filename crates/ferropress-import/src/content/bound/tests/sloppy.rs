@@ -186,8 +186,8 @@ fn block(r: &mut Rng, out: &mut String, nest: usize) {
 /// cannot follow the tree builder it keeps an entry that may be closed, and on
 /// ordinary posts those must not build up, or long sloppy posts would be kept
 /// as plain text for no reason. The generator below makes such posts; over three seeds
-/// of 20,000 posts the pass counted at most 2.62 times what the tree builder
-/// held (202 for 77). Three times is the line: an entry kept where the tree
+/// of 100,000 posts the pass counted at most 2.52 times what the tree builder
+/// held (136 for 54). Three times is the line: an entry kept where the tree
 /// builder certainly closed it, a missing rule, shows up past it as the post
 /// grows.
 fn slack(held: usize) -> usize {

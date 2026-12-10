@@ -20,10 +20,15 @@
 //! few enough for it to get past them all and pop it. If the tree builder has
 //! it in the list but not open, the agency drops it from the list; if in
 //! neither, there is nothing to do. Either way the element is gone from both,
-//! and the entry comes off, no ghost. If, besides, the entry is sure, no entry
-//! above it may be special, and none from it up has clones above, the agency
-//! pops it with every element above it, which the model then does too, the
-//! formatting entries among them leaving ghosts.
+//! and the entry comes off, no ghost.
+//!
+//! In another it knows more: the topmost entry that may be such an element is
+//! sure and paired, no ghost has its name, none from it up has clones above,
+//! and none above it may be special or bound the default scope. Its element is
+//! then open and listed, and the last of its name listed (an element listed
+//! after it is an entry above it, or a ghost); in scope, with no special
+//! element above it, the agency pops it with every element above, which the
+//! model then does too, the formatting entries among them leaving ghosts.
 
 use super::body::Scope;
 use super::{Entry, Model};
@@ -38,25 +43,31 @@ impl Model {
         let Some(low) = found.next() else {
             return false;
         };
-        let alone = found.next().is_none();
+        let top = found.next_back();
+        let alone = top.is_none();
+        let t = top.unwrap_or(low);
+        if self.open[t].sure_html()
+            && self.open[t].paired
+            && !self.ghost_named(name)
+            && !self.open[t..].iter().any(|e| e.clones_above)
+            && !self.open[t + 1..]
+                .iter()
+                .any(|e| may_special(e) || Scope::Default.may_bound(e))
+        {
+            // The topmost entry of that name is the last element of that name
+            // listed (invariant 5), open, in scope, with no special element
+            // above it: popped, with every element above.
+            self.truncate(t + 1, false);
+            let e = self.open.pop().expect("the element");
+            self.formatting -= usize::from(e.key.is_some());
+            return true;
+        }
         let above = &self.open[low + 1..];
         let known = alone
             && self.open[low].paired
             && !self.ghost_named(name)
             && !above.iter().any(|e| Scope::Default.may_bound(e))
             && above.iter().filter(|e| may_special(e)).count() < 8;
-        if known
-            && self.open[low].sure_html()
-            && !above.iter().any(may_special)
-            && !self.open[low..].iter().any(|e| e.clones_above)
-        {
-            // Open, with no special element above it: popped, with every
-            // element above.
-            self.truncate(low + 1, false);
-            let e = self.open.pop().expect("the element");
-            self.formatting -= usize::from(e.key.is_some());
-            return true;
-        }
         for j in low + 1..self.open.len() {
             if self.open[j].sure_html() && is_special(&self.open[j].name) {
                 self.open[j].clones_above = true;

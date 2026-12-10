@@ -80,13 +80,17 @@
 //!   popped, and unlisted, either way the tree builder reads the tag. With the
 //!   top entry the only one of that name after the floor, no clones anywhere
 //!   above the floor and no ghost of that name, the tag pops its element if
-//!   open, unlists it if listed, or finds nothing: the entry comes off. With
-//!   one paired entry of that name, no ghost of it, nothing above it that may
-//!   bound the scope and fewer than eight entries that may be special, the
-//!   adoption agency takes that element (if open, it is listed by 2), moves it
-//!   past each special element, and pops it: the entry comes off; if it is
-//!   sure with no special entry above and no clones, the agency pops everything
-//!   above it too (ghosts for the formatting ones). Otherwise the entries from
+//!   open, unlists it if listed, or finds nothing: the entry comes off.
+//!   Otherwise the adoption agency runs. With the topmost entry of that name
+//!   sure and paired, no ghost of it, no clones from it up, and nothing above
+//!   it that may be special or bound the scope, by 2 and 5 its element is open
+//!   and the last of its name listed: the agency pops it with everything above
+//!   (ghosts for the formatting ones). Failing that, with one paired entry of
+//!   that name, no ghost of it, nothing above it that may bound the scope and
+//!   fewer than eight entries that may be special, the agency takes that
+//!   element (if open, it is listed by 2), moves it past each special element,
+//!   and pops it: the entry comes off, and the entries above it stop being
+//!   sure (sure special ones have clones above). Otherwise the entries from
 //!   the lowest of that name up stop being sure, and sure special ones among
 //!   them have clones above.
 //! * **`<a>` with a link listed** goes through the agency the same way; with no
