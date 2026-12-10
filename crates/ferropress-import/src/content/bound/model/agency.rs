@@ -58,8 +58,7 @@ impl Model {
             // listed (invariant 5), open, in scope, with no special element
             // above it: popped, with every element above.
             self.truncate(t + 1, false);
-            let e = self.open.pop().expect("the element");
-            self.formatting -= usize::from(e.key.is_some());
+            self.open.pop().expect("the element");
             return true;
         }
         let above = &self.open[low + 1..];
@@ -77,7 +76,6 @@ impl Model {
         }
         if known {
             let e = self.open.remove(low);
-            self.formatting -= 1;
             self.foreign -= usize::from(e.ns != super::Ns::Html);
         } else {
             self.unsure_from_one(low);
@@ -105,8 +103,7 @@ impl Model {
             t >= from && e.sure_html() && e.is(&[name]) && !e.clones_above
         });
         if certain && (alone || self.lone_top(name)) && !self.ghost_named(name) {
-            let e = self.open.pop().expect("a top entry");
-            self.formatting -= usize::from(e.key.is_some());
+            self.open.pop().expect("a top entry");
         } else if certain {
             self.adopt(name);
         } else if let Some(low) =

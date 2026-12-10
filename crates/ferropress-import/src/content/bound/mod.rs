@@ -121,6 +121,12 @@
 //! * **`<form>`** sets `form`, and is never followed further: whether the tree
 //!   builder ignores it depends on F, so it closes no `p` for sure.
 //!
+//! The count is the entries, plus, for the list, of each name and attributes
+//! the fewer of: the formatting entries and ghosts alike (1), and three for
+//! each marker entry and three before the first (the Noah's Ark clause, with 4).
+//! So a sloppy post that leaves the same formatting element open again and
+//! again (`<p>a <em>b</p>`, repeated) costs one entry for each, not two.
+//!
 //! An entry that stops being sure stays counted; that is what makes the model
 //! crude, and it can only count more. The fuzz in this module's tests holds
 //! the tree builder itself to the bound after every token, on seeded tag soup,

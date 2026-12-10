@@ -231,3 +231,16 @@ fn ordinary_posts_are_counted_closely() {
     assert!(within * 10 > cases * 9, "{within} of {cases}");
     eprintln!("worst: counted {}, held {}", worst.0, worst.1);
 }
+
+/// The same formatting element left open in paragraph after paragraph nests
+/// one level a time in the tree builder, and is counted one a time too: the
+/// list holds at most three alike, so the reopened elements are not counted
+/// twice. 250 repeats are as deep as the limit allows, and parse in full.
+#[test]
+fn a_formatting_element_left_open_again_and_again_counts_once() {
+    let html = "<p>a <em>b</p>\n".repeat(250);
+    assert!(peak_cost(&html).is_some_and(|c| c <= LIMIT));
+    assert!(check(&html, &[]));
+    let (doc, _) = parse_peak(&html);
+    assert!(depth(&doc) <= LIMIT);
+}

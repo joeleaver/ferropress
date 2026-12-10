@@ -23,7 +23,7 @@ pub(super) type KeyId = usize;
 pub(super) type Ghosts = Vec<(KeyId, usize)>;
 
 /// The most elements alike the tree builder keeps after one marker.
-const ARK: usize = 3;
+pub(super) const ARK: usize = 3;
 
 /// Interns formatting elements' names and attributes, as the list compares
 /// them (the attributes in any order).
@@ -81,19 +81,10 @@ impl Model {
     /// entry, see [`Model::truncate`]).
     pub(super) fn add_ghost(&mut self, key: KeyId) {
         let live = self.live();
-        let added = match live.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, n)) if *n < ARK => {
-                *n += 1;
-                true
-            }
-            Some(_) => false,
-            None => {
-                live.push((key, 1));
-                true
-            }
-        };
-        if added {
-            self.ghosts += 1;
+        match live.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, n)) if *n < ARK => *n += 1,
+            Some(_) => {}
+            None => live.push((key, 1)),
         }
     }
 
@@ -138,7 +129,6 @@ impl Model {
             if live[i].1 == 0 {
                 live.remove(i);
             }
-            self.ghosts -= 1;
         }
     }
 
@@ -159,7 +149,6 @@ impl Model {
         }
         let live = std::mem::take(self.live());
         for (key, n) in live {
-            self.ghosts -= n;
             let name = self.keys.name(key).clone();
             for _ in 0..n {
                 self.push(name.clone(), Ns::Html, false, Some(key));

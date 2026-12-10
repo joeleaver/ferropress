@@ -197,10 +197,6 @@ pub(super) struct Model {
     open: Vec<Entry>,
     /// The ghosts after no marker.
     base: Ghosts,
-    /// How many ghosts there are, in all.
-    ghosts: usize,
-    /// How many entries are formatting elements.
-    formatting: usize,
     /// How many entries are not certainly HTML.
     foreign: usize,
     /// A `<form>` was read: the tree builder's form element pointer may hold
@@ -214,10 +210,43 @@ pub(super) struct Model {
 
 impl Model {
     /// The most the tree builder can hold: its open elements but the root
-    /// (`html`, one for each entry), its active formatting elements (one for
-    /// each formatting entry and ghost), and its form element.
+    /// (`html`, one for each entry), its active formatting elements
+    /// ([`Model::listed`]), and its form element.
     pub(super) fn cost(&self) -> usize {
-        self.open.len() + self.formatting + self.ghosts + usize::from(self.form)
+        self.open.len() + self.listed() + usize::from(self.form)
+    }
+
+    /// The most active formatting elements (markers aside) the tree builder
+    /// can list. By invariant 1 each one is the element of a different
+    /// formatting entry or a ghost alike; and after each marker it lists at
+    /// most three alike (Noah's Ark, comparing names and attributes in any
+    /// order, as [`ghosts::Keys`] does), where by invariant 4 its markers are
+    /// those of the marker entries. So of each name and attributes it lists no
+    /// more than there are entries and ghosts alike, nor more than three for
+    /// each marker entry and three before the first. Linear: the stack is never
+    /// longer than the limit allows.
+    fn listed(&self) -> usize {
+        let mut alike: Vec<(ghosts::KeyId, usize)> = Vec::new();
+        let mut tally =
+            |key: ghosts::KeyId, n: usize| match alike.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, m)) => *m += n,
+                None => alike.push((key, n)),
+            };
+        let mut segments = 1;
+        for &(key, n) in &self.base {
+            tally(key, n);
+        }
+        for e in &self.open {
+            segments += usize::from(e.marker());
+            if let Some(key) = e.key {
+                tally(key, 1);
+            }
+            for &(key, n) in &e.ghosts {
+                tally(key, n);
+            }
+        }
+        let cap = ghosts::ARK * segments;
+        alike.iter().map(|&(_, n)| n.min(cap)).sum()
     }
 
     /// How the tree builder may read `read`: by the rules of its adjusted
@@ -404,7 +433,6 @@ impl Model {
             // which ghosts follow which marker.
             self.over = true;
         }
-        self.formatting += usize::from(e.key.is_some());
         self.foreign += usize::from(e.ns != Ns::Html);
         self.open.push(e);
     }
@@ -429,9 +457,7 @@ impl Model {
         }
         while self.open.len() > low {
             let e = self.open.pop().expect("longer than low");
-            self.formatting -= usize::from(e.key.is_some());
             self.foreign -= usize::from(e.ns != Ns::Html);
-            self.ghosts -= e.ghosts.iter().map(|&(_, n)| n).sum::<usize>();
             if let (Some(key), false) = (e.key, clear) {
                 self.add_ghost(key);
             }
