@@ -114,6 +114,11 @@ A re-run:
   left alone (`--overwrite` to replace it),
 - does not bring back an object deleted in Ferropress since the import
   (`deleted_locally`; `--overwrite` imports it again),
+- leaves alone a post or page whose author's account was deleted in Ferropress
+  since the import (`author_deleted`): deleting the account gave its entries to
+  someone, and rewriting them would take that back. A new entry of theirs is the
+  importing user's, with the same code. `--overwrite` imports the author again, and
+  their entries with them,
 - never changes an adopted object, nor a user the import created (an account is its
   person's to edit); a media item's file is not fetched again, only its alt text
   and old upload paths are updated.
@@ -170,8 +175,8 @@ command line:
 
 ```sh
 ferropress-server import wordpress export.xml --as admin \
-    [--uploads-dir /path/to/wp-content/uploads] [--author-role author] \
-    [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--blob-dir …]
+    [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
+    [--author-role author] [--dry-run] [--overwrite] [--skip-not-permitted] [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
 - `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
@@ -179,11 +184,37 @@ ferropress-server import wordpress export.xml --as admin \
 - `--as` names the existing user the import acts as. Every write is that user's,
   authorized by the services exactly as their own request would be (the credential
   is recorded as `cli`). Creating users, other people's posts and redirects needs
-  an Administrator.
+  an Administrator; see *Who may import what* for the preflight and
+  `--skip-not-permitted`.
 - It opens the store the way the other one-shot commands do; with the embedded store,
   stop the server first. Scheduled posts are armed by the server's publisher, which
   picks up every Scheduled entry when it starts, so restart a server that was running
   against a remote store after an import that brought scheduled posts.
+
+### Who may import what
+
+Every write goes through the services as the importing user, so what they may import
+is what their role may do: making or matching accounts needs `manage_users`
+(Administrator); categories and tags `manage_terms`, comments `comment_moderate` and
+menus `manage_menus` (Editor and up); images `upload_media` (Author and up), and
+keeping their old upload paths as aliases `manage_redirects`, as redirects do
+(Administrator); a post or page needs `edit_own_content`, and
+`publish_own_content` when it is published, scheduled or private, or the
+`…_others_content` pair when it is (or now is) another author's. An image another
+user uploaded can be kept as it is, but updating it needs `edit_others_content`.
+
+A user who lacks any of these gets a **preflight** before the first write: the whole
+import as a dry run, asking the same question before each write it would make. Each
+object they may not write is a `not_permitted` finding, and the outcome lists them
+by kind and capability. If there are any, nothing is written: the outcome is
+`stopped`, its report and tally the dry run's, so the user sees at once everything
+they would be refused and everything else the import would do. They can then run it
+as someone who may, or choose to skip those objects (`--skip-not-permitted`; a
+checkbox in the admin, `skip_not_permitted` over MCP): the import then writes
+everything else. Skipped accounts leave their entries the importing user's
+(`author_missing`); images without aliases are recorded so, and a later run by an
+Administrator adds them. An Administrator holds every one of these capabilities, so
+their import has no preflight.
 
 The steps run in this order, each needing ids from the ones before: authors, terms,
 media, posts and pages, comments, menus, redirects.
@@ -197,7 +228,7 @@ media, posts and pages, comments, menus, redirects.
   `_wp_attached_file`, as in a WordPress.com export, the path after
   `/wp-content/uploads/` in its URL, else its year and month folders and name) when
   given, else fetched
-  from the attachment's URL over HTTP(S), at most 25 MiB. The alt text is
+  from the attachment's URL over HTTP(S) (see *Media downloads*). The alt text is
   `_wp_attachment_image_alt`. The attachment's excerpt, its caption, goes where
   WordPress shows it: into the image and gallery blocks that use the attachment (a
   Ferropress media item has no caption of its own). An attachment
@@ -245,6 +276,48 @@ media, posts and pages, comments, menus, redirects.
   out (`menu_item_dropped`). A menu whose items are still refused is not kept
   (`menu_failed`), so a later run makes it whole.
 
+### In the admin and over MCP
+
+Tools › Import in the admin, and MCP's `import_wordpress` ([docs/mcp.md](mcp.md#wordpress-import)),
+run the same apply as the CLI, as the signed-in user (or the token's), who needs
+`import_content` (Authors and up). An export of up to 64 MiB is uploaded once
+(`POST /admin/api/import/uploads`), parsed at once (a file that is not an export is refused
+then), and held in memory for its owner for an hour after its last use; a new upload replaces
+theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
+**job** in the background. Its progress is the step it is on (of seven: authors, terms, media,
+entries, comments, menus, redirects) and how many of that step's objects are done; the
+preflight's dry run shows as `checking`. When it finishes it holds the outcome: the tally, the
+findings (paged, or by level), `not_permitted` and `stopped`. One import runs at a time on a
+site; another meanwhile is refused (409). A job is visible to whoever started it and to
+Administrators, and kept for an hour after it finishes (the newest 20).
+
+Uploads and jobs live in the server's memory: a restart forgets them, and stops a running
+import partway, as stopping the CLI would. Running the export again finishes it, since re-runs
+pick up where the records say. A job keeps the role its user had when it started. Media is
+fetched from public addresses only; the CLI's `--allow-private-hosts` has no admin or MCP
+counterpart.
+
+### Media downloads
+
+The URLs fetched come from the export, which is whoever started the import's input,
+so a download must not reach what the server can reach and they cannot: its own
+loopback services, the cloud metadata service at `169.254.169.254`, the network
+behind it. Every connection a download makes resolves its host first and is refused
+unless every address the host has is a public one: not loopback, private (`10/8`,
+`172.16/12`, `192.168/16`), shared (`100.64/10`), link-local (`169.254/16`,
+`fe80::/10`), unique-local (`fc00::/7`), multicast, reserved, documentation or
+benchmarking space, nor IPv6 outside global unicast or embedding such an IPv4
+address (`::ffff:…`, 6to4). An address written in the URL goes through the same
+check, and so does each redirect hop, since every hop resolves through it; the
+connection is then made to the address checked, so a name cannot answer differently
+in between. No proxy from the environment is used. A download follows at most 5
+redirects, takes at most 2 minutes (15 seconds to connect) and 25 MiB; a refused or
+failed one is `media_failed` with the reason, and the import goes on.
+
+The admin screen and the MCP tool always refuse non-public hosts. The command line
+does too unless `--allow-private-hosts` is given, for an old site on the operator's
+own network; `--uploads-dir` reads files from disk and fetches nothing.
+
 ### What the apply layer reports
 
 Besides the conversion codes below, writing the export reports these. An Error is an
@@ -252,12 +325,14 @@ object not imported; the rest were imported with what is said changed or left ou
 
 | Code | Level | Case → what happens |
 |---|---|---|
+| `not_permitted` | Warning | the importing user may not write it (see *Who may import what*) → not written; with no choice to skip, nothing at all is |
 | `edited_locally` | Warning | the source changed but so did the Ferropress copy since the import → left alone (`--overwrite` replaces it) |
 | `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
 | `author_matched_by_login` | Warning | an account matched by its username alone, whose email differs from the export's |
 | `author_email_missing` | Warning | an author with no usable email → `<username>@import.invalid` |
 | `author_failed` | Error | the user service refused the account → content by them is the importing user's (`author_missing`) |
+| `author_deleted` | Warning | the item's author was deleted in Ferropress since the import → an imported entry is left as it is; a new one is the importing user's |
 | `author_missing` | Warning | an item's author is not an imported user → the importing user is its author |
 | `term_parent_missing` | Warning | a category whose parent is not in the export → top level |
 | `term_failed` | Error | the term service refused the term |

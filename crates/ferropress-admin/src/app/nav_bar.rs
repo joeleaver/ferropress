@@ -18,6 +18,7 @@ use super::comments::CommentsScreen;
 use super::drawer::{Drawer, SIDE_ID};
 use super::home::HomeScreen;
 use super::icons::{Icon, icon};
+use super::import::ImportScreen;
 use super::media_library::MediaScreen;
 use super::nav::{self, NavEntry, NavTarget, Route};
 use super::plugins::PluginsScreen;
@@ -62,6 +63,7 @@ pub(super) struct NavCtx {
     pub(super) home: HomeScreen,
     pub(super) users: UsersScreen,
     pub(super) redirects: RedirectsScreen,
+    pub(super) import: ImportScreen,
     pub(super) profile: ProfileScreen,
     pub(super) plugins: PluginsScreen,
     pub(super) settings: SettingsScreen,
@@ -150,6 +152,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Comments => ctx.comments.open(),
         NavTarget::Users => ctx.users.open(),
         NavTarget::Redirects => ctx.redirects.open(),
+        NavTarget::Import => ctx.import.open(),
         NavTarget::Plugins => ctx.plugins.open(),
         NavTarget::Settings => ctx.settings.open_site(),
         NavTarget::Appearance => ctx.settings.open_appearance(),
@@ -236,6 +239,7 @@ fn entry_icon(target: &NavTarget) -> Icon {
         NavTarget::Users => Icon::Users,
         NavTarget::Plugins => Icon::Plug,
         NavTarget::Redirects => Icon::Redirect,
+        NavTarget::Import => Icon::Import,
         NavTarget::Settings => Icon::Gear,
     }
 }

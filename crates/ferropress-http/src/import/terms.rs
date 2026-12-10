@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use ferropress_core::TERM_TYPE;
+use ferropress_core::role::Capability;
 use ferropress_import::content::plain_text;
 use ferropress_import::report::{Level, Subject};
 
@@ -99,6 +100,24 @@ async fn import_one(
         &fingerprint,
         current.as_deref(),
     );
+    let adopts = matches!(plan, Plan::Create) && existing.iter().any(|t| t.slug == source.slug);
+    if !adopts
+        && !run.may_write(
+            &plan,
+            Capability::ManageTerms,
+            KIND,
+            &subject,
+            "creating or updating a category or tag",
+        )
+    {
+        run.ledger.count(KIND, Did::Skipped);
+        // An earlier run's term stays on the posts that have it.
+        if let Plan::Update { target } = plan {
+            run.terms
+                .insert((source.taxonomy, source.slug.clone()), target);
+        }
+        return Ok(());
+    }
     let (id, did, stamp, adopted) = match plan {
         Plan::Conflict => {
             // Still map it, so posts keep their terms.

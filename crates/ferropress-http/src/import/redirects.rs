@@ -5,11 +5,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ferropress_core::MEDIA_URL_PREFIX;
+use ferropress_core::role::Capability;
+use ferropress_core::{MEDIA_URL_PREFIX, REDIRECT_TYPE};
 use ferropress_import::report::{Level, Subject};
 use ferropress_import::wxr::Item;
 
 use super::ledger::{Did, Hasher, Plan};
+use super::permits::plan_unreadable;
 use super::{Run, decode_slug, describe, is_fatal, subject};
 use crate::admin::AdminError;
 use crate::admin::redirects::RedirectRow;
@@ -27,6 +29,22 @@ struct Wanted {
 pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     let wanted = collect(run);
     if wanted.is_empty() {
+        return Ok(());
+    }
+    if !run.who.role.has(Capability::ManageRedirects) {
+        for w in wanted.values() {
+            plan_unreadable(
+                run,
+                KIND,
+                &w.from,
+                &fingerprint(w),
+                REDIRECT_TYPE,
+                &w.subject,
+                Capability::ManageRedirects,
+                "redirecting its old address",
+            )
+            .await?;
+        }
         return Ok(());
     }
     let rows: HashMap<u64, RedirectRow> = redirects::list(run.state, run.who)
@@ -127,12 +145,16 @@ fn old_slug_path(path: &str, slug: &str, old_slug: &str) -> Option<String> {
     (last == slug).then(|| format!("{head}/{old_slug}"))
 }
 
+fn fingerprint(w: &Wanted) -> String {
+    Hasher::new(KIND).str(&w.from).str(&w.to).finish()
+}
+
 async fn import_one(
     run: &mut Run<'_>,
     w: &Wanted,
     rows: &HashMap<u64, RedirectRow>,
 ) -> Result<(), AdminError> {
-    let fingerprint = Hasher::new(KIND).str(&w.from).str(&w.to).finish();
+    let fingerprint = fingerprint(w);
     let current = run
         .ledger
         .record(KIND, &w.from)

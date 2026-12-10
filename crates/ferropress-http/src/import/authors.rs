@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use ferropress_core::USER_TYPE;
+use ferropress_core::role::Capability;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_import::report::{Level, Subject};
 use ferropress_import::wxr::Author;
@@ -21,7 +22,9 @@ const KIND: &str = "author";
 const NO_EMAIL_DOMAIN: &str = "import.invalid";
 
 pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
-    let existing = users::list(run.state, run.who).await?.users;
+    // Read only when an account is to be matched or made (listing accounts is the
+    // Users screen's, `ManageUsers`).
+    let mut accounts: Option<Vec<UserRow>> = None;
     // Usernames this run created: a second login of the same slug form gets a suffix.
     let mut made: HashSet<String> = HashSet::new();
     for author in &run.export.authors {
@@ -51,8 +54,25 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                 run.ledger.count(KIND, Did::Unchanged);
                 ObjectId(target)
             }
-            Plan::Conflict => continue,
+            Plan::Conflict => {
+                // Deleted here since the import (a user's stamp never differs).
+                run.deleted_authors.insert(login.to_owned());
+                continue;
+            }
             Plan::Create => {
+                if !run.permitted(
+                    Capability::ManageUsers,
+                    KIND,
+                    &subject,
+                    "matching or creating its account",
+                ) {
+                    run.ledger.count(KIND, Did::Skipped);
+                    continue;
+                }
+                if accounts.is_none() {
+                    accounts = Some(users::list(run.state, run.who).await?.users);
+                }
+                let existing = accounts.as_deref().unwrap_or_default();
                 let matched = existing.iter().find(|u| {
                     !author.email.trim().is_empty()
                         && u.email.eq_ignore_ascii_case(author.email.trim())
@@ -93,7 +113,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                         .await?;
                     id
                 } else {
-                    username = free_username(&username, &existing, &made);
+                    username = free_username(&username, existing, &made);
                     match create(run, author, &subject, &username).await? {
                         Some(id) => {
                             made.insert(username.to_lowercase());

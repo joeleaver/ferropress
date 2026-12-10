@@ -6,12 +6,14 @@ use std::collections::HashMap;
 
 use ferropress_core::LinkTarget;
 use ferropress_core::MENU_TYPE;
+use ferropress_core::role::Capability;
 use ferropress_import::report::{Level, Subject};
 use ferropress_import::urls::LinkTarget as OldTarget;
 use ferropress_import::wxr::Item;
 
 use super::content::Kind;
 use super::ledger::{Did, Hasher, Plan};
+use super::permits::plan_unreadable;
 use super::terms::taxonomy_of;
 use super::{Run, decode_slug, describe, is_fatal};
 use crate::admin::AdminError;
@@ -33,6 +35,24 @@ struct Source<'e> {
 pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     let sources = collect(run.export);
     if sources.is_empty() {
+        return Ok(());
+    }
+    if !run.who.role.has(Capability::ManageMenus) {
+        for src in &sources {
+            let subject = Subject::new("menu", None, src.name.clone());
+            let fingerprint = fingerprint(run, src);
+            plan_unreadable(
+                run,
+                KIND,
+                &src.slug,
+                &fingerprint,
+                MENU_TYPE,
+                &subject,
+                Capability::ManageMenus,
+                "importing a menu",
+            )
+            .await?;
+        }
         return Ok(());
     }
     let existing: HashMap<String, u64> = match menus::list(run.state, run.who).await {

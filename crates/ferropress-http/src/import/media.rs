@@ -4,6 +4,8 @@
 //! and the aliases are updated.
 
 use ferropress_core::media_aliases::{MAX_ALIASES_PER_MEDIA, validate_alias};
+use ferropress_core::role::Capability;
+use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_core::{MEDIA_TYPE, MEDIA_URL_PREFIX};
 use ferropress_import::media::{AttachmentFiles, strip_variant_suffix};
 use ferropress_import::report::{Level, Subject};
@@ -13,6 +15,7 @@ use super::{MediaSource, Run, describe, is_fatal, subject};
 use crate::admin::AdminError;
 use crate::admin::media::service::{self as media, UploadInput};
 use crate::admin::media::{MAX_UPLOAD_BYTES, MediaDetail};
+use crate::fields::str_field;
 
 const KIND: &str = "media";
 
@@ -90,18 +93,18 @@ async fn import_one<M: MediaSource>(
         .trim()
         .to_owned();
     let aliases = alias_paths(run, &subject, bases, att);
-    let fingerprint = Hasher::new(KIND)
-        .str(&att.url)
-        .str(&att.attached_file)
-        .str(&alt)
-        .strs(&aliases)
-        .finish();
+    let fingerprint = fingerprint_of(att, &alt, &aliases);
     let id_key = att.id.to_string();
     let current = match run.ledger.record(KIND, &id_key) {
-        Some(r) => detail(run, r.target_id).await?,
+        Some(r) => existing(run, r.target_id).await?,
         None => None,
     };
-    let current_stamp = current.as_ref().map(stamp_of);
+    // Another user's image, which the importing user may not manage, is taken as the
+    // import left it: changing it is refused below anyway.
+    let recorded = run.ledger.recorded_stamp(KIND, &id_key);
+    let current_stamp = current
+        .as_ref()
+        .map(|e| e.stamp.clone().unwrap_or_else(|| recorded.clone()));
     let plan = run.ledger.plan(
         &mut run.report,
         &subject,
@@ -110,15 +113,72 @@ async fn import_one<M: MediaSource>(
         &fingerprint,
         current_stamp.as_deref(),
     );
+    if !run.may_write(
+        &plan,
+        Capability::UploadMedia,
+        KIND,
+        &subject,
+        "importing an image",
+    ) {
+        run.ledger.count(KIND, Did::Skipped);
+        // An earlier run's image stays in the posts that use it.
+        if let (Plan::Update { .. }, Some(e)) = (&plan, &current) {
+            run.media.insert(att.id, e.made.clone());
+        }
+        return Ok(());
+    }
+    if let (Plan::Update { .. }, Some(e)) = (&plan, &current)
+        && e.stamp.is_none()
+    {
+        run.permitted(
+            Capability::EditOthersContent,
+            KIND,
+            &subject,
+            "updating an image another user uploaded",
+        );
+        run.ledger.count(KIND, Did::Skipped);
+        run.media.insert(att.id, e.made.clone());
+        return Ok(());
+    }
+    // Old upload paths are public redirects (`ManageRedirects`): without it the image
+    // is imported without them, and recorded so, so that a run by someone who may
+    // adds them.
+    let (plan, aliases, fingerprint) = if matches!(plan, Plan::Create | Plan::Update { .. })
+        && !aliases.is_empty()
+        && !run.permitted(
+            Capability::ManageRedirects,
+            KIND,
+            &subject,
+            "keeping its old upload paths as aliases",
+        ) {
+        let without = fingerprint_of(att, &alt, &[]);
+        let plan = match plan {
+            Plan::Update { target }
+                if run
+                    .ledger
+                    .record(KIND, &id_key)
+                    .is_some_and(|r| r.fingerprint == without) =>
+            {
+                Plan::Keep {
+                    target,
+                    adopted: false,
+                }
+            }
+            other => other,
+        };
+        (plan, Vec::new(), without)
+    } else {
+        (plan, aliases, fingerprint)
+    };
     let (made, did, stamp) = match plan {
         Plan::Conflict => {
-            if let Some(d) = &current {
-                run.media.insert(att.id, media_ref(d));
+            if let Some(e) = &current {
+                run.media.insert(att.id, e.made.clone());
             }
             return Ok(());
         }
         Plan::Keep { adopted, .. } => {
-            let d = current.expect("a kept media item exists");
+            let e = current.expect("a kept media item exists");
             let did = if adopted {
                 Did::Adopted
             } else {
@@ -126,7 +186,7 @@ async fn import_one<M: MediaSource>(
             };
             // The recorded stamp, not the current one: an edit made in Ferropress since
             // stays an edit (a later change in the export is then a conflict).
-            (media_ref(&d), did, run.ledger.recorded_stamp(KIND, &id_key))
+            (e.made, did, run.ledger.recorded_stamp(KIND, &id_key))
         }
         Plan::Create if run.ledger.dry_run() => {
             let id = run.placeholder();
@@ -158,10 +218,9 @@ async fn import_one<M: MediaSource>(
                 }
             }
         }
-        Plan::Update { target } if run.ledger.dry_run() => {
-            let d = current.expect("an updated media item exists");
-            let _ = target;
-            (media_ref(&d), Did::Updated, String::new())
+        Plan::Update { .. } if run.ledger.dry_run() => {
+            let e = current.expect("an updated media item exists");
+            (e.made, Did::Updated, String::new())
         }
         Plan::Update { target } => {
             let d = match media::set_alt(run.state, run.who, target, &alt).await {
@@ -176,8 +235,8 @@ async fn import_one<M: MediaSource>(
                     );
                     run.ledger.count(KIND, Did::Failed);
                     // Still mapped as it stands, so posts keep using it.
-                    if let Some(d) = &current {
-                        run.media.insert(att.id, media_ref(d));
+                    if let Some(e) = &current {
+                        run.media.insert(att.id, e.made.clone());
                     }
                     return Ok(());
                 }
@@ -315,6 +374,51 @@ fn alias_paths(
     }
     out.sort();
     out
+}
+
+/// The fingerprint of an attachment: its file, alt text and the aliases written.
+fn fingerprint_of(att: &AttachmentFiles, alt: &str, aliases: &[String]) -> String {
+    Hasher::new(KIND)
+        .str(&att.url)
+        .str(&att.attached_file)
+        .str(alt)
+        .strs(aliases)
+        .finish()
+}
+
+/// A media item an earlier run made, as the import sees it.
+struct Existing {
+    made: MediaRef,
+    /// Its stamp; `None` when it is another user's, which the importing user may not
+    /// manage (nor read through the media service).
+    stamp: Option<String>,
+}
+
+/// The media item `id` as it stands, `None` when it is gone.
+async fn existing(run: &Run<'_>, id: u64) -> Result<Option<Existing>, AdminError> {
+    match media::get(run.state, run.who, id).await {
+        Ok(d) => Ok(Some(Existing {
+            made: media_ref(&d),
+            stamp: Some(stamp_of(&d)),
+        })),
+        Err(AdminError::NotFound) => Ok(None),
+        Err(AdminError::Forbidden) => {
+            // Read for its URL token only, which every page showing it carries.
+            let ty = TypeName::from(MEDIA_TYPE);
+            match run.state.store.get(&ty, ObjectId(id)).await {
+                Ok(obj) => Ok(Some(Existing {
+                    made: MediaRef {
+                        id,
+                        token: str_field(&obj, "uuid").unwrap_or_default(),
+                    },
+                    stamp: None,
+                })),
+                Err(ferropress_core::error::CoreError::NotFound { .. }) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The media item `id` as it stands, `None` when it is gone.

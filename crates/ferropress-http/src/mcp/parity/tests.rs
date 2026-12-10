@@ -11,7 +11,7 @@ use crate::mcp::tests::boot;
 use crate::router;
 
 /// The source of `admin::api_routes`, the one place admin routes are registered.
-const ADMIN_MOD: &str = include_str!("../../admin/mod.rs");
+const ADMIN_MOD: &str = include_str!("../../admin/routes.rs");
 
 /// Every `(METHOD, path)` `api_routes` registers, read from its source: each
 /// `.route("<path>", <method>(…).<method>(…))`. Axum can't list a router's routes, so

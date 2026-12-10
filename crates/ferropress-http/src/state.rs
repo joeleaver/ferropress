@@ -201,6 +201,9 @@ pub struct AppState {
     /// The theme trees loaded for previews (theme-editing design, section 4.3), shared by a
     /// preview page and its assets.
     pub theme_previews: crate::theme_preview::ThemePreviews,
+    /// WordPress exports uploaded in the admin or over MCP, and the imports running on
+    /// them ([`crate::import::jobs`]).
+    pub imports: crate::import::jobs::ImportJobs,
 }
 
 impl AppState {
@@ -237,6 +240,7 @@ impl AppState {
             clock: Clock::system(),
             publisher: None,
             theme_previews: crate::theme_preview::ThemePreviews::default(),
+            imports: crate::import::jobs::ImportJobs::default(),
         }
     }
 

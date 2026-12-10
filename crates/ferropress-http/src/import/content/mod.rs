@@ -20,6 +20,7 @@ use ferropress_import::report::{Issue, Level};
 
 use super::ledger::{Did, Plan};
 use super::media::MediaRef;
+use super::permits::{is_public_status, may_write_entry};
 use super::{Run, describe, is_fatal};
 use crate::admin::AdminError;
 use crate::admin::publish_date::site_zone;
@@ -356,6 +357,28 @@ async fn import_one(
         Some(r) => write::current(run, kind, r.target_id).await?,
         None => None,
     };
+    // An entry whose author was deleted here since the import is left as it is: the
+    // deletion gave it to someone, and rewriting it would take that back.
+    if let Some(c) = &current
+        && run.deleted_authors.contains(entry.item.creator.trim())
+    {
+        run.push(
+            Level::Warning,
+            "author_deleted",
+            &entry.subject,
+            format!(
+                "its author {:?} was deleted in Ferropress since the import; left as it is (--overwrite imports the author and it again)",
+                entry.item.creator.trim()
+            ),
+        );
+        run.ledger.count(ledger_kind, Did::Conflict);
+        let target = run
+            .ledger
+            .record(ledger_kind, &id_key)
+            .map_or(0, |r| r.target_id);
+        place(run, paths, wp_id, kind, target, c.path.clone());
+        return Ok(None);
+    }
     // The links are compared once every path is final (in `run`): the plan compares
     // the source and its resolved references only.
     let planned = format!(
@@ -374,6 +397,25 @@ async fn import_one(
         &planned,
         current.as_ref().map(|c| c.stamp.as_str()),
     );
+    let me = run.who.id.0;
+    let own = d.request.author.0 == me && current.as_ref().is_none_or(|c| c.author == Some(me));
+    let publishes = is_public_status(d.request.status)
+        || current
+            .as_ref()
+            .is_some_and(|c| is_public_status(&c.status));
+    if !may_write_entry(run, &plan, ledger_kind, &entry.subject, own, publishes) {
+        run.ledger.count(ledger_kind, Did::Skipped);
+        match (&plan, &current) {
+            // Placed where it stands, so its children and the links to it keep it.
+            (Plan::Update { target }, Some(c)) => {
+                place(run, paths, wp_id, kind, *target, c.path.clone())
+            }
+            _ => {
+                paths.remove(&wp_id);
+            }
+        }
+        return Ok(None);
+    }
     let target = match plan {
         Plan::Keep { target, adopted } => {
             let c = current.expect("a kept entry exists");

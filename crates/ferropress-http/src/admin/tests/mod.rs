@@ -32,7 +32,7 @@ pub(crate) use seed_terms::{seed_taxonomy, seed_term};
 mod slug_and_fields;
 
 /// Media: upload, serving, and the library (list, detail + usage, alt edit, delete).
-mod media;
+pub(crate) mod media;
 
 /// The media library: paged list, detail + usage, alt edit, delete.
 mod media_library;
@@ -172,7 +172,13 @@ pub(crate) mod themes_api_zip;
 mod themes_preview;
 
 /// The services an import writes through: author override, `private` first, comment create/edit.
-mod import_apply;
+pub(crate) mod import_apply;
+/// The importer's guards: the permission preflight, deleted authors, refused media hosts.
+mod import_hardening;
+/// The Import API: uploads, jobs, who may start and see them.
+mod import_jobs;
+/// The permission preflight: everything a user may not do, before anything is written.
+mod import_preflight;
 mod import_services;
 
 /// Booting the app and driving its router.

@@ -64,6 +64,17 @@ pub(super) fn build_request(
     let item = entry.item;
     let author = match run.authors.get(item.creator.trim()) {
         Some(id) => *id,
+        None if run.deleted_authors.contains(item.creator.trim()) => {
+            issues.push(Issue::new(
+                Level::Warning,
+                "author_deleted",
+                format!(
+                    "its author {:?} was deleted in Ferropress since the import; it is the importing user's",
+                    item.creator
+                ),
+            ));
+            run.who.id
+        }
         None => {
             issues.push(Issue::new(
                 Level::Warning,

@@ -1,0 +1,438 @@
+//! The Import screen's view: the masthead, the three stages, the export (a drop zone
+//! before one is chosen, then what it holds), the options and the run buttons, the
+//! running job's bar, and the ended job's report. State and requests: the parent
+//! module.
+
+use rinch::prelude::*;
+
+use super::super::media_upload::human_size;
+use super::ImportScreen;
+use super::model::{self, LEVELS, ROLES, STEPS};
+use crate::api::{ImportJob, ImportResult};
+
+/// The whole Import view.
+#[component]
+pub(in super::super) fn import_view(screen: ImportScreen) -> NodeHandle {
+    let error = screen.error;
+    rsx! {
+        div {
+            header { class: "masthead",
+                div { class: "ruler" }
+                div { class: "masthead__bar",
+                    span { class: "masthead__here", "Import from WordPress" }
+                    span { class: "masthead__spacer" }
+                }
+            }
+            div { class: "wrap imp",
+                p { class: "imp__intro",
+                    "Bring a WordPress site\u{2019}s posts, pages, images, comments and menus here from \
+                     its export file (in WordPress: Tools \u{203a} Export \u{203a} All content). Try it \
+                     first: a dry run shows everything the import would do and changes nothing. \
+                     Running it again later brings only what changed."
+                }
+                {stages(__scope, screen)}
+                {chooser(__scope, screen)}
+                if let Some(message) = error.get() {
+                    p { class: "imp__err", role: "alert", {message} }
+                }
+                {controls(__scope, screen)}
+                if screen.running() {
+                    {run_box(__scope, screen)}
+                }
+                if let Some((job, result)) = screen.report() {
+                    {report(__scope, screen, job, result)}
+                }
+            }
+        }
+    }
+}
+
+impl ImportScreen {
+    /// The ended job and its report.
+    fn report(self) -> Option<(ImportJob, ImportResult)> {
+        self.job.with(|j| {
+            let j = j.as_ref().filter(|j| j.status != "running")?;
+            Some((j.clone(), j.result.clone()?))
+        })
+    }
+
+    /// Whether the last import (not a dry run) went through.
+    fn imported(self) -> bool {
+        self.report()
+            .is_some_and(|(job, result)| !job.dry_run && !result.stopped)
+    }
+}
+
+/// "1 Choose the export · 2 Dry run · 3 Import", each marked done or under way.
+#[component]
+fn stages(screen: ImportScreen) -> NodeHandle {
+    let class = move |stage: usize| {
+        let has_upload = screen.upload.with(Option::is_some);
+        let tried = screen.tried.get();
+        let (done, now) = match stage {
+            1 => (has_upload, !has_upload),
+            2 => (tried, has_upload && !tried),
+            _ => (screen.imported(), tried && !screen.imported()),
+        };
+        if done {
+            "imp__stage imp__stage--done"
+        } else if now {
+            "imp__stage imp__stage--now"
+        } else {
+            "imp__stage"
+        }
+    };
+    rsx! {
+        ol { class: "imp__stages",
+            li { class: {move || class(1)}, b { "1" } " Choose the export" }
+            li { class: {move || class(2)}, b { "2" } " Dry run" }
+            li { class: {move || class(3)}, b { "3" } " Import" }
+        }
+    }
+}
+
+/// Before an export: the drop zone. After: its name, its source and what it holds.
+#[component]
+fn chooser(screen: ImportScreen) -> NodeHandle {
+    let ImportScreen {
+        upload, sending, ..
+    } = screen;
+    rsx! {
+        div {
+            if let Some(name) = sending.get() {
+                div { class: "imp__drop", role: "status",
+                    span { class: "imp__drop-title", "Reading the export\u{2026}" }
+                    span { class: "imp__drop-note", {name} }
+                }
+            } else if let Some(u) = upload.get() {
+                div { class: "imp__file",
+                    span { class: "imp__file-name", {u.name.clone()} }
+                    span { class: "imp__file-site",
+                        {[model::source_line(&u.title, &u.site_url), human_size(u.size)]
+                            .into_iter()
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" \u{b7} ")}
+                    }
+                    button {
+                        class: "btn btn--quiet",
+                        r#type: "button",
+                        disabled: {move || screen.running()},
+                        onclick: move || screen.choose(),
+                        "Choose another"
+                    }
+                    ul { class: "imp__holds",
+                        for (n, what) in model::holds(&u.counts) {
+                            li { key: what, b { {n.to_string()} } {format!(" {what}")} }
+                        }
+                    }
+                }
+            } else {
+                button {
+                    class: "imp__drop",
+                    r#type: "button",
+                    onclick: move || screen.choose(),
+                    span { class: "imp__drop-title", "Choose a WordPress export" }
+                    span { class: "imp__drop-note",
+                        "An .xml file, up to 64 MB. Larger exports go through the command line."
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The options and the run buttons, once an export is here.
+#[component]
+fn controls(screen: ImportScreen) -> NodeHandle {
+    let ImportScreen {
+        upload,
+        tried,
+        overwrite,
+        author_role,
+        ..
+    } = screen;
+    rsx! {
+        div {
+            if upload.with(Option::is_some) {
+                div { class: "imp__opts",
+                    div { class: "imp__opt",
+                        label {
+                            input {
+                                r#type: "checkbox",
+                                checked: {move || overwrite.get()},
+                                disabled: {move || screen.running()},
+                                oninput: move |v: String| screen.set_option(|s| s.overwrite.set(v == "true")),
+                            }
+                            " Replace what was edited here"
+                        }
+                        small {
+                            "Posts and pages changed on this site since an earlier import are left \
+                             alone unless you tick this."
+                        }
+                    }
+                    div { class: "imp__opt",
+                        label { r#for: "imp-role", "Role for new authors" }
+                        select {
+                            id: "imp-role",
+                            class: "input",
+                            disabled: {move || screen.running()},
+                            value: {move || author_role.get()},
+                            oninput: move |v: String| screen.set_option(|s| s.author_role.set(v)),
+                            for (value, label) in ROLES {
+                                option { key: value, value: value, {label} }
+                            }
+                        }
+                    }
+                }
+                div { class: "imp__go",
+                    button {
+                        class: {move || if tried.get() { "btn btn--ghost" } else { "btn btn--primary" }},
+                        r#type: "button",
+                        disabled: {move || screen.running()},
+                        onclick: move || screen.run(true, false),
+                        {move || if tried.get() { "Dry run again" } else { "Dry run" }}
+                    }
+                    button {
+                        class: "btn btn--primary",
+                        r#type: "button",
+                        disabled: {move || screen.running() || !tried.get()},
+                        onclick: move || screen.run(false, false),
+                        "Import"
+                    }
+                    span { class: "imp__go-note",
+                        {move || if tried.get() {
+                            "The dry run\u{2019}s report is below: importing does what it shows."
+                        } else {
+                            "Start with a dry run: it changes nothing."
+                        }}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The running job: what it is doing, and a bar of seven steps.
+#[component]
+fn run_box(screen: ImportScreen) -> NodeHandle {
+    let job = screen.job;
+    let progress = move || job.with(|j| j.as_ref().map(|j| j.progress.clone()).unwrap_or_default());
+    rsx! {
+        section { class: "imp__run", aria-live: "polite",
+            div { class: "imp__run-head",
+                span { class: "imp__run-title",
+                    {move || job.with(|j| j.as_ref().map_or("", model::run_title))}
+                }
+                span { class: "imp__run-count", {move || model::run_count(&progress())} }
+            }
+            div { class: "imp__bar",
+                for (index, (name, _)) in STEPS.into_iter().enumerate() {
+                    div {
+                        key: name,
+                        class: {move || if model::step_fill(&progress(), index) == 100 {
+                            "imp__seg imp__seg--done"
+                        } else {
+                            "imp__seg"
+                        }},
+                        i { style: {move || format!("width:{}%", model::step_fill(&progress(), index))} }
+                    }
+                }
+            }
+            div { class: "imp__steps",
+                for (index, (name, label)) in STEPS.into_iter().enumerate() {
+                    span {
+                        key: name,
+                        class: {move || if progress().step_number == index + 1 { "is-now" } else { "" }},
+                        {label}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The ended job's report.
+#[component]
+fn report(screen: ImportScreen, job: ImportJob, result: ImportResult) -> NodeHandle {
+    let stop = model::denial_banner(&job, &result)
+        .map(|banner| stop_banner(__scope, screen, &job, &result, banner));
+    let rows = model::tally_rows(&result);
+    let failed = job
+        .error
+        .clone()
+        .map(|e| rsx! { p { class: "imp__err", role: "alert", {e} } });
+    rsx! {
+        section { class: "imp__report",
+            div { class: "imp__verdict",
+                h2 { {model::verdict_title(&job, &result)} }
+                p { {model::verdict_line(&job, &result)} }
+            }
+            {failed}
+            {stop}
+            if !rows.is_empty() {
+                table { class: "table imp__tally",
+                    thead {
+                        tr {
+                            th { "What" }
+                            th { class: "t-num", "New" }
+                            th { class: "t-num", "Updated" }
+                            th { class: "t-num", "Unchanged" }
+                            th { class: "t-num", "Conflicts" }
+                            th { class: "t-num", "Failed" }
+                            th { class: "t-num", "Skipped" }
+                        }
+                    }
+                    tbody {
+                        for (kind, counts) in rows.clone() {
+                            tr { key: kind.clone(),
+                                td { class: "imp__kind", {kind.clone()} }
+                                for (column, n) in counts.into_iter().enumerate() {
+                                    td { key: column, class: tally_class(column, n), {n.to_string()} }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            {findings(__scope, screen, result)}
+        }
+    }
+}
+
+/// A tally cell's class: zero fades, new is marked, conflicts and failures stand out.
+fn tally_class(column: usize, n: usize) -> &'static str {
+    match (column, n) {
+        (_, 0) => "t-num is-zero",
+        (0, _) => "t-num is-made",
+        (3, _) => "t-num is-conflict",
+        (4, _) => "t-num is-failed",
+        _ => "t-num",
+    }
+}
+
+/// The findings tabs: position, level, words.
+fn level_tabs() -> Vec<(usize, &'static str, &'static str)> {
+    LEVELS
+        .iter()
+        .enumerate()
+        .map(|(index, (value, label))| (index, *value, *label))
+        .collect()
+}
+
+/// What the user's role can't do, and the button that runs the rest.
+fn stop_banner(
+    __scope: &mut RenderScope,
+    screen: ImportScreen,
+    job: &ImportJob,
+    result: &ImportResult,
+    banner: model::DenialBanner,
+) -> NodeHandle {
+    let dry_run = job.dry_run;
+    let model::DenialBanner {
+        title,
+        lead,
+        action,
+    } = banner;
+    let lines: Vec<(String, String)> = result
+        .not_permitted
+        .iter()
+        .map(model::denial_line)
+        .collect();
+    rsx! {
+        div { class: "imp__stop", role: "alert",
+            p { class: "imp__stop-title", {title} }
+            p { {lead} }
+            ul {
+                for (line, capability) in lines.clone() {
+                    li { key: line.clone(), {format!("{line}, which needs ")} code { {capability.clone()} } }
+                }
+            }
+            if let Some(label) = action {
+                button {
+                    class: "btn btn--primary",
+                    r#type: "button",
+                    disabled: {move || screen.running()},
+                    onclick: move || screen.run(dry_run, true),
+                    {label}
+                }
+            }
+        }
+    }
+}
+
+/// The findings, a tab per level, with the codes of the tab showing and a page at a time.
+#[component]
+fn findings(screen: ImportScreen, result: ImportResult) -> NodeHandle {
+    let ImportScreen {
+        level,
+        findings,
+        reading,
+        ..
+    } = screen;
+    let total: usize = result.errors + result.warnings + result.notes;
+    let counts = LEVELS.map(|(l, _)| model::level_count(&result, l));
+    let codes = result.codes.clone();
+    rsx! {
+        div {
+            if total == 0 {
+                p { class: "imp__empty", "Nothing to report: every item came across as it was." }
+            } else {
+                div { class: "imp__tabs", role: "tablist",
+                    for (index, value, label) in level_tabs() {
+                        button {
+                            key: value,
+                            class: "imp__tab",
+                            role: "tab",
+                            r#type: "button",
+                            aria-selected: {move || if level.get() == value { "true" } else { "false" }},
+                            onclick: move || screen.show_level(str::to_owned(value)),
+                            {label} " " span { {format!("{}", counts[index])} }
+                        }
+                    }
+                }
+                div { class: "imp__codes",
+                    for c in codes.iter().filter(|c| c.level == level.get()).cloned().collect::<Vec<_>>() {
+                        span { key: format!("{}:{}", c.level, c.code), class: "imp__code",
+                            {c.code.clone()} " " b { {c.count.to_string()} }
+                        }
+                    }
+                }
+                ul { class: "imp__findings",
+                    for (index, badge, word, f) in findings.get().into_iter().enumerate().map(|(i, f)| {
+                        (i, format!("imp__lvl imp__lvl--{}", f.level), model::level_word(&f.level), f)
+                    }) {
+                        li { key: index, class: "imp__finding",
+                            span { class: badge, {word} }
+                            span { class: "imp__subject",
+                                {f.subject.label.clone()} " "
+                                small { {model::subject_ref(&f.subject.kind, f.subject.wp_id)} }
+                            }
+                            span { class: "imp__msg", {f.message.clone()} }
+                            if let Some(detail) = f.detail.clone() {
+                                code { class: "imp__detail", {detail} }
+                            }
+                        }
+                    }
+                }
+                div { class: "imp__more",
+                    if findings.with(Vec::len) < counts[LEVELS.iter().position(|(l, _)| *l == level.get()).unwrap_or(0)] {
+                        button {
+                            class: "btn btn--ghost",
+                            r#type: "button",
+                            disabled: {move || reading.get()},
+                            onclick: move || screen.read_findings(),
+                            {format!("Show {} more", model::PAGE)}
+                        }
+                    }
+                    span {
+                        {move || {
+                            let of = LEVELS.iter().position(|(l, _)| *l == level.get()).map_or(0, |i| counts[i]);
+                            format!("Showing {} of {of}", findings.with(Vec::len))
+                        }}
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2,10 +2,8 @@
 //! (`docs/import.md`, *Applying an export*) to the store, as an existing user, then
 //! print the report and what was done to each kind of object.
 
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
@@ -13,7 +11,7 @@ use clap::{Args, Subcommand};
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_core::store::RhypeStore;
 use ferropress_http::AppState;
-use ferropress_http::import::{self, MediaSource, Options};
+use ferropress_http::import::{self, HostPolicy, MediaSource, Options, WebFetch};
 use ferropress_sched_tokiocron::TokioCronScheduler;
 use ferropress_serve::{
     Clock, ContentIndexHandle, MediaAliasHandle, RedirectHandle, ScheduledPublisher,
@@ -53,6 +51,13 @@ pub struct WordpressArgs {
     #[arg(long)]
     pub uploads_dir: Option<PathBuf>,
 
+    /// Let downloads reach hosts on private, loopback and other non-public addresses
+    /// (an old site on the local network). Off by default: an export names the URLs
+    /// fetched, so an export from elsewhere could point them at this machine's own
+    /// services.
+    #[arg(long)]
+    pub allow_private_hosts: bool,
+
     /// The role an imported author's new account gets.
     #[arg(long, default_value = "author")]
     pub author_role: String,
@@ -65,6 +70,11 @@ pub struct WordpressArgs {
     /// what was deleted there.
     #[arg(long)]
     pub overwrite: bool,
+
+    /// Import what the `--as` user may write and skip the rest. Without it, an import
+    /// they would be refused anything for writes nothing and says what.
+    #[arg(long)]
+    pub skip_not_permitted: bool,
 
     /// Which store backs the content (and where it is). With the embedded store,
     /// stop the server first.
@@ -100,9 +110,18 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         author_role: args.author_role.clone(),
         dry_run: args.dry_run,
         overwrite: args.overwrite,
+        skip_not_permitted: args.skip_not_permitted,
+        progress: None,
     };
     let source = Files {
         uploads_dir: args.uploads_dir.clone(),
+        web: WebFetch {
+            policy: if args.allow_private_hosts {
+                HostPolicy::Any
+            } else {
+                HostPolicy::PublicOnly
+            },
+        },
     };
     let outcome = import::apply(&state, &who, &export, &opts, &source)
         .await
@@ -110,7 +129,24 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
 
     print!("{}", outcome.report.render_text());
     println!();
-    if outcome.dry_run {
+    if outcome.stopped {
+        println!(
+            "Nothing was imported: {} may not do all the import needs.",
+            args.as_user
+        );
+        for d in &outcome.not_permitted {
+            println!(
+                "  {} {}: {} needs {}",
+                d.count,
+                d.kind,
+                d.what,
+                import::capability_name(d.capability)
+            );
+        }
+        println!(
+            "Run it as a user who may, or with --skip-not-permitted to import the rest. What it would do:"
+        );
+    } else if outcome.dry_run {
         println!("Dry run of {}: nothing was written.", outcome.source);
     } else {
         println!("Imported {}.", outcome.source);
@@ -162,18 +198,14 @@ async fn app_state(store: &Arc<dyn RhypeStore>, blob_dir: &Path) -> Result<AppSt
 /// the attachment's URL.
 struct Files {
     uploads_dir: Option<PathBuf>,
+    web: WebFetch,
 }
 
 impl MediaSource for Files {
     async fn fetch(&self, file: &str, url: &str, limit: usize) -> Result<Vec<u8>, String> {
         match &self.uploads_dir {
             Some(dir) => read_upload(dir, file, limit),
-            None => {
-                let url = url.to_owned();
-                tokio::task::spawn_blocking(move || download(&url, limit))
-                    .await
-                    .map_err(|e| e.to_string())?
-            }
+            None => self.web.fetch(file, url, limit).await,
         }
     }
 }
@@ -193,41 +225,7 @@ fn read_upload(dir: &Path, file: &str, limit: usize) -> Result<Vec<u8>, String> 
         return Err(format!("{file:?} leads outside the uploads folder"));
     }
     let f = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    read_limited(f, limit).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-/// How long one file's download may take, all told.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
-
-/// GET `url` (HTTP or HTTPS only), at most `limit` bytes, within [`DOWNLOAD_TIMEOUT`].
-fn download(url: &str, limit: usize) -> Result<Vec<u8>, String> {
-    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
-    if !matches!(scheme.as_deref(), Some("http" | "https")) {
-        return Err(format!("{url:?} is not an http(s) URL"));
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_global(Some(DOWNLOAD_TIMEOUT))
-        .build()
-        .into();
-    let response = agent
-        .get(url)
-        .call()
-        .map_err(|e| format!("fetching {url}: {e}"))?;
-    let reader = response.into_body().into_reader();
-    read_limited(reader, limit).map_err(|e| format!("fetching {url}: {e}"))
-}
-
-fn read_limited(reader: impl Read, limit: usize) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    reader
-        .take(limit as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() > limit {
-        return Err(format!("larger than {} MiB", limit / (1024 * 1024)));
-    }
-    Ok(bytes)
+    ferropress_http::import::read_limited(f, limit).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]
@@ -255,10 +253,5 @@ mod tests {
             std::os::unix::fs::symlink(outside.path().join("secret"), link).unwrap();
             assert!(read_upload(dir.path(), "2024/03/b.png", 10).is_err());
         }
-    }
-
-    #[test]
-    fn only_web_urls_are_fetched() {
-        assert!(download("file:///etc/passwd", 10).is_err());
     }
 }

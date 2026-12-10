@@ -49,6 +49,7 @@ mod home_model;
 mod home_view;
 mod icons;
 mod image_insert;
+mod import;
 mod link_popover;
 mod login;
 mod media_browse;
@@ -111,6 +112,7 @@ use editor_screen::editor_view;
 use home::{HomeScreen, ListCtx};
 use home_view::home_view;
 use icons::{Icon, icon};
+use import::{ImportScreen, import_view};
 use login::login_plate;
 use media_library::{MediaScreen, media_view};
 use media_picker::{Chosen, Picker, media_picker};
@@ -158,6 +160,8 @@ enum View {
     Users,
     /// Every redirect, and one redirect's form (`redirects`, Administrator-only).
     Redirects,
+    /// Bring a WordPress site in from its export (`import`, Authors and up).
+    Import,
     /// Your own display name and password (`profile`, every role).
     Profile,
     /// The theme editor (`themes`, Administrator-only, under Appearance): the
@@ -272,6 +276,7 @@ pub fn app() -> NodeHandle {
     let media_screen = MediaScreen::new(notice, view, auth);
     let users_screen = UsersScreen::new(view, me_user, auth);
     let redirects_screen = RedirectsScreen::new(view, auth);
+    let import_screen = ImportScreen::new(view, auth);
     let profile_screen = ProfileScreen::new(view, me_user, auth);
 
     // Taxonomy vocabulary + the open post's live category/tag assignment (Inc 3).
@@ -438,6 +443,7 @@ pub fn app() -> NodeHandle {
         home,
         users: users_screen,
         redirects: redirects_screen,
+        import: import_screen,
         profile: profile_screen,
         plugins,
         settings,
@@ -504,6 +510,7 @@ pub fn app() -> NodeHandle {
                             View::Comments => div { {comments_view(__scope, comments_screen)} },
                             View::Users => div { {users_view(__scope, users_screen)} },
                             View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
+                            View::Import => div { {import_view(__scope, import_screen)} },
                             View::Profile => div { {profile_view(__scope, profile_screen)} },
                             View::Themes => div { {themes_view(__scope, themes)} },
                             View::Menus => div { {menus_view(__scope, menu)} },

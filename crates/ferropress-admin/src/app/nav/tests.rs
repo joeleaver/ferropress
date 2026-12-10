@@ -55,6 +55,7 @@ fn an_administrator_sees_every_screen_and_every_taxonomy() {
             "Theme editor",
             "Plugins",
             "Redirects",
+            "Import",
             "Users",
             "Settings"
         ],
@@ -81,7 +82,8 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
             "Media",
             "Comments",
             "Menus",
-            "Widgets"
+            "Widgets",
+            "Import"
         ],
     );
 }
@@ -89,7 +91,10 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
 #[test]
 fn an_author_sees_posts_pages_and_media() {
     let entries = nav_entries(&user("author"), VocabLoad::Ready, &vocab());
-    assert_eq!(labels(&entries), ["Home", "Posts", "Pages", "Media"]);
+    assert_eq!(
+        labels(&entries),
+        ["Home", "Posts", "Pages", "Media", "Import"]
+    );
 }
 
 #[test]
@@ -119,7 +124,8 @@ fn an_unloaded_vocabulary_shows_one_taxonomies_entry() {
                 "Media",
                 "Comments",
                 "Menus",
-                "Widgets"
+                "Widgets",
+                "Import"
             ],
             "{load:?}"
         );
@@ -133,7 +139,7 @@ fn a_site_without_taxonomies_has_no_taxonomy_entries() {
     assert_eq!(
         labels(&entries),
         [
-            "Home", "Posts", "Pages", "Media", "Comments", "Menus", "Widgets"
+            "Home", "Posts", "Pages", "Media", "Comments", "Menus", "Widgets", "Import"
         ]
     );
 }
@@ -191,6 +197,7 @@ fn every_signed_in_view_marks_its_screen() {
         (View::Comments, Some(NavTarget::Comments)),
         (View::Users, Some(NavTarget::Users)),
         (View::Redirects, Some(NavTarget::Redirects)),
+        (View::Import, Some(NavTarget::Import)),
         (View::Profile, None),
         (View::Themes, Some(NavTarget::ThemeEditor)),
         (View::Boot, None),
@@ -252,6 +259,7 @@ fn exactly_one_entry_is_active_on_every_screen() {
         View::Comments,
         View::Users,
         View::Redirects,
+        View::Import,
         View::Plugins,
         View::Settings,
     ] {
@@ -307,7 +315,8 @@ fn a_session_end_makes_the_next_session_refetch_the_vocabulary() {
                 "Media",
                 "Comments",
                 "Menus",
-                "Widgets"
+                "Widgets",
+                "Import"
             ]
         );
     });
@@ -364,6 +373,7 @@ fn an_administrators_sidebar_groups_content_site_and_admin() {
                     ("Appearance", vec!["Menus", "Widgets", "Theme editor"]),
                     ("Plugins", vec![]),
                     ("Redirects", vec![]),
+                    ("Import", vec![]),
                 ]
             ),
             (
@@ -390,7 +400,10 @@ fn an_editor_without_appearance_gets_menus_and_widgets_at_the_top_of_site() {
                     ("Comments", vec![]),
                 ]
             ),
-            (NavGroup::Site, vec![("Menus", vec![]), ("Widgets", vec![])]),
+            (
+                NavGroup::Site,
+                vec![("Menus", vec![]), ("Widgets", vec![]), ("Import", vec![])]
+            ),
         ]
     );
 }
