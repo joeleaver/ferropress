@@ -406,9 +406,10 @@ pub fn describe(e: &AdminError) -> String {
 }
 
 /// Whether `e` stops the whole run rather than failing one object: the store failing
-/// (an import can't go on past it), or the importing user being refused (which no
-/// service does to an Administrator, so it means their role changed under the run). A
-/// refusal of one object's input is only that object's.
+/// (an import can't go on past it), or the importing user being refused. A run acts with
+/// the role its `Importer` was authorized with, which holds every capability, so a
+/// refusal means a service denied an Administrator something; going on would only be
+/// refused again. A refusal of one object's input is only that object's.
 pub(super) fn is_fatal(e: &AdminError) -> bool {
     use ferropress_core::error::CoreError;
     match e {

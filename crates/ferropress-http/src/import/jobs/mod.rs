@@ -275,7 +275,8 @@ impl ImportJobs {
     }
 
     /// Job `id` (whoever started it), once it finishes or `wait` passes, whichever is
-    /// first.
+    /// first. `_importer` is the proof that the caller may import: unused otherwise,
+    /// but it is what keeps a non-Administrator out.
     pub async fn get(
         &self,
         _importer: &Importer,
@@ -298,7 +299,8 @@ impl ImportJobs {
         Ok(job.view(query))
     }
 
-    /// The site's jobs, newest first, without their findings.
+    /// The site's jobs, newest first, without their findings. `_importer` is the
+    /// caller's proof that they may import, as for [`ImportJobs::get`].
     pub fn list(&self, _importer: &Importer) -> Vec<JobView> {
         let mut inner = self.lock();
         inner.expire();
