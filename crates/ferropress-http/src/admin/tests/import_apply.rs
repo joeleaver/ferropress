@@ -56,7 +56,8 @@ pub(super) async fn apply(
     export: &Export,
     opts: &Options,
 ) -> Outcome {
-    import::apply(state, who, export, opts, &Png)
+    let importer = import::Importer::authorize(who).expect("an Administrator");
+    import::apply(state, &importer, export, opts, &Png)
         .await
         .expect("the import runs")
 }
@@ -443,7 +444,8 @@ async fn an_image_that_failed_is_used_once_a_later_run_imports_it() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state, who) = site(dir.path()).await;
     let export = sample();
-    let first = import::apply(&state, &who, &export, &Options::default(), &Offline)
+    let importer = import::Importer::authorize(&who).expect("an Administrator");
+    let first = import::apply(&state, &importer, &export, &Options::default(), &Offline)
         .await
         .expect("the import runs");
     assert_eq!(tally(&first, "media").failed, 2, "{}", first.render_tally());

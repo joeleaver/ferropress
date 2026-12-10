@@ -1,17 +1,16 @@
 //! The admin **Import** API: a WordPress export uploaded, then run as jobs (a dry run
-//! first, then the import) that the Tools › Import screen watches. Authors and up
-//! ([`Capability::ImportContent`](ferropress_core::role::Capability::ImportContent));
-//! what an import writes is still only what the user's role may write
-//! (docs/import.md, *Who may import what*).
+//! first, then the import) that the Tools › Import screen watches. Administrators only
+//! ([`Importer`]): every route answers anyone else 403, "only Administrators can import
+//! a WordPress export" (docs/import.md, *Who may import*).
 //!
 //! * `POST /admin/api/import/uploads?name=<file name>` — the export's bytes as the body
 //!   (at most [`MAX_EXPORT_BYTES`]). 201 with `{ "upload": UploadInfo }`: its id and what
 //!   it holds. A file that is not a WordPress export is a 400.
 //! * `POST /admin/api/import/jobs` — `{ "upload_id", "dry_run", "overwrite",
-//!   "author_role", "skip_not_permitted" }`. 202 with `{ "job": JobView }`, running. A 409
+//!   "author_role" }`. 202 with `{ "job": JobView }`, running. A 409
 //!   while another import runs on the site.
 //! * `GET /admin/api/import/jobs` — `{ "jobs": [JobView] }`, newest first, without their
-//!   findings: the caller's, or everyone's for an Administrator.
+//!   findings: every import on the site, whoever started it.
 //! * `GET /admin/api/import/jobs/{id}?offset=&limit=&level=` — `{ "job": JobView }`:
 //!   its progress while it runs, then what it did and a page of its findings.
 //!
@@ -27,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
+use crate::import::Importer;
 use crate::import::jobs::{FindingsQuery, JobView, StartImport, UploadInfo};
 
 pub use crate::import::jobs::MAX_EXPORT_BYTES;
@@ -65,8 +65,6 @@ pub struct StartBody {
     pub overwrite: bool,
     #[serde(default)]
     pub author_role: Option<String>,
-    #[serde(default)]
-    pub skip_not_permitted: bool,
 }
 
 /// A file name as kept: trimmed, its folders dropped, at most [`MAX_NAME_CHARS`].
@@ -92,8 +90,12 @@ pub async fn upload(
     Query(query): Query<UploadQuery>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<UploadResponse>), AdminError> {
+    let importer = Importer::authorize(&who)?;
     let name = file_name(query.name.as_deref());
-    let upload = state.imports.upload(&who, &name, body.to_vec()).await?;
+    let upload = state
+        .imports
+        .upload(&importer, &name, body.to_vec())
+        .await?;
     Ok((StatusCode::CREATED, Json(UploadResponse { upload })))
 }
 
@@ -103,15 +105,15 @@ pub async fn start(
     who: AuthedUser,
     AdminJson(body): AdminJson<StartBody>,
 ) -> Result<(StatusCode, Json<JobResponse>), AdminError> {
+    let importer = Importer::authorize(&who)?;
     let job = state.imports.start(
         &state,
-        &who,
+        &importer,
         StartImport {
             upload_id: body.upload_id,
             dry_run: body.dry_run,
             overwrite: body.overwrite,
             author_role: body.author_role,
-            skip_not_permitted: body.skip_not_permitted,
         },
     )?;
     Ok((StatusCode::ACCEPTED, Json(JobResponse { job })))
@@ -122,9 +124,9 @@ pub async fn list(
     State(state): State<AppState>,
     who: AuthedUser,
 ) -> Result<Json<JobList>, AdminError> {
-    who.require(ferropress_core::role::Capability::ImportContent)?;
+    let importer = Importer::authorize(&who)?;
     Ok(Json(JobList {
-        jobs: state.imports.list(&who),
+        jobs: state.imports.list(&importer),
     }))
 }
 
@@ -135,7 +137,10 @@ pub async fn get(
     Path(id): Path<String>,
     Query(query): Query<FindingsQuery>,
 ) -> Result<Json<JobResponse>, AdminError> {
-    who.require(ferropress_core::role::Capability::ImportContent)?;
-    let job = state.imports.get(&who, &id, &query, Duration::ZERO).await?;
+    let importer = Importer::authorize(&who)?;
+    let job = state
+        .imports
+        .get(&importer, &id, &query, Duration::ZERO)
+        .await?;
     Ok(Json(JobResponse { job }))
 }

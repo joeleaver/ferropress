@@ -59,10 +59,12 @@ pub enum Capability {
     /// WordPress's Redirection plugin gates its screen on `manage_options`): a
     /// redirect can send any of the site's URLs to another site.
     ManageRedirects,
-    /// Start a WordPress import from the admin or over MCP (Author tier): uploading
-    /// an export and running it. The import writes only through the services, as the
-    /// importing user, so what it writes is still what their role may write; a user
-    /// who may not do all an export needs is told before anything is written.
+    /// Import a WordPress export from the admin, over MCP or from the command line
+    /// (Administrator tier, as WordPress's importers need `import`, which only
+    /// Administrators hold): uploading an export, running it and reading its jobs. An
+    /// import makes accounts, menus and redirects and writes in every author's name, so
+    /// only the role that may do all of that holds it; the import services take an
+    /// `Importer`, which proves it.
     ImportContent,
 }
 
@@ -92,6 +94,7 @@ impl Role {
                     ManageThemes,
                     ManageSettings,
                     ManageRedirects,
+                    ImportContent,
                 ]);
                 caps.extend(Role::Editor.capabilities());
             }
@@ -107,7 +110,7 @@ impl Role {
                 caps.extend(Role::Author.capabilities());
             }
             Role::Author => {
-                caps.extend([PublishOwnContent, UploadMedia, ImportContent]);
+                caps.extend([PublishOwnContent, UploadMedia]);
                 caps.extend(Role::Contributor.capabilities());
             }
             Role::Contributor => {
@@ -192,12 +195,16 @@ mod tests {
     }
 
     #[test]
-    fn import_content_is_author_plus() {
-        assert!(!Role::Subscriber.has(Capability::ImportContent));
-        assert!(!Role::Contributor.has(Capability::ImportContent));
-        for role in [Role::Author, Role::Editor, Role::Administrator] {
-            assert!(role.has(Capability::ImportContent), "{role:?}");
+    fn import_content_is_administrator_only() {
+        for role in [
+            Role::Subscriber,
+            Role::Contributor,
+            Role::Author,
+            Role::Editor,
+        ] {
+            assert!(!role.has(Capability::ImportContent), "{role:?}");
         }
+        assert!(Role::Administrator.has(Capability::ImportContent));
     }
 
     #[test]

@@ -82,8 +82,7 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
             "Media",
             "Comments",
             "Menus",
-            "Widgets",
-            "Import"
+            "Widgets"
         ],
     );
 }
@@ -91,10 +90,20 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
 #[test]
 fn an_author_sees_posts_pages_and_media() {
     let entries = nav_entries(&user("author"), VocabLoad::Ready, &vocab());
-    assert_eq!(
-        labels(&entries),
-        ["Home", "Posts", "Pages", "Media", "Import"]
-    );
+    assert_eq!(labels(&entries), ["Home", "Posts", "Pages", "Media"]);
+}
+
+#[test]
+fn only_an_administrator_sees_import() {
+    for role in ["editor", "author", "contributor", "subscriber"] {
+        let entries = nav_entries(&user(role), VocabLoad::Ready, &vocab());
+        assert!(
+            !entries.iter().any(|e| e.target == NavTarget::Import),
+            "{role}"
+        );
+    }
+    let entries = nav_entries(&user("administrator"), VocabLoad::Ready, &vocab());
+    assert!(entries.iter().any(|e| e.target == NavTarget::Import));
 }
 
 #[test]
@@ -124,8 +133,7 @@ fn an_unloaded_vocabulary_shows_one_taxonomies_entry() {
                 "Media",
                 "Comments",
                 "Menus",
-                "Widgets",
-                "Import"
+                "Widgets"
             ],
             "{load:?}"
         );
@@ -139,7 +147,7 @@ fn a_site_without_taxonomies_has_no_taxonomy_entries() {
     assert_eq!(
         labels(&entries),
         [
-            "Home", "Posts", "Pages", "Media", "Comments", "Menus", "Widgets", "Import"
+            "Home", "Posts", "Pages", "Media", "Comments", "Menus", "Widgets"
         ]
     );
 }
@@ -315,8 +323,7 @@ fn a_session_end_makes_the_next_session_refetch_the_vocabulary() {
                 "Media",
                 "Comments",
                 "Menus",
-                "Widgets",
-                "Import"
+                "Widgets"
             ]
         );
     });
@@ -400,10 +407,7 @@ fn an_editor_without_appearance_gets_menus_and_widgets_at_the_top_of_site() {
                     ("Comments", vec![]),
                 ]
             ),
-            (
-                NavGroup::Site,
-                vec![("Menus", vec![]), ("Widgets", vec![]), ("Import", vec![])]
-            ),
+            (NavGroup::Site, vec![("Menus", vec![]), ("Widgets", vec![])]),
         ]
     );
 }

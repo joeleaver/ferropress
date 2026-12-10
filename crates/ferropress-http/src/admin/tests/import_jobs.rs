@@ -1,5 +1,6 @@
 //! The admin Import API: an export uploaded, run as jobs (a dry run, the import, a
-//! re-run) and watched; who may start and see them; one import at a time.
+//! re-run) and watched; only Administrators may start and see them; one import at a
+//! time.
 
 use std::time::Duration;
 
@@ -44,7 +45,7 @@ async fn start(
 
 /// Wait for job `id` to finish (through the jobs, as MCP does), then read it over HTTP.
 async fn finished(state: &AppState, cookie: &str, id: &str, query: &str) -> serde_json::Value {
-    // An Administrator sees every job.
+    // Every Administrator sees every job.
     let watcher = crate::admin::AuthedUser {
         id: ferropress_core::value::ObjectId(0),
         role: ferropress_core::role::Role::Administrator,
@@ -52,6 +53,7 @@ async fn finished(state: &AppState, cookie: &str, id: &str, query: &str) -> serd
         display_name: String::new(),
         credential: ferropress_core::actor::Credential::Cli,
     };
+    let watcher = crate::import::Importer::authorize(&watcher).expect("an Administrator");
     state
         .imports
         .get(
@@ -179,68 +181,77 @@ async fn one_import_runs_at_a_time() {
 }
 
 #[tokio::test]
-async fn uploads_and_jobs_are_their_owners() {
+async fn only_administrators_may_import_over_the_api() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state, admin) = jobs_site(dir.path()).await;
-    seed_user(&store, "writer", "hunter2hunter2", "author").await;
-    seed_user(&store, "helper", "hunter2hunter2", "contributor").await;
-    let writer = login_cookie(&state, "writer").await;
-    let helper = login_cookie(&state, "helper").await;
-
-    // A contributor may not import at all.
-    let (status, _) = upload(&state, &helper, SAMPLE).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, _) = send(&state, "GET", "/admin/api/import/jobs", &helper, None).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-
-    // An author may, and is told before anything is written what they may not do.
-    let (_, body) = upload(&state, &writer, SAMPLE).await;
+    // An upload and a job of the Administrator's, which the others try to reach.
+    let (_, body) = upload(&state, &admin, SAMPLE).await;
     let theirs = body["upload"]["id"].as_str().unwrap().to_owned();
-    let (status, _) = start(&state, &admin, json!({ "upload_id": theirs })).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "another user's upload");
-    let (_, body) = start(&state, &writer, json!({ "upload_id": theirs })).await;
-    let id = body["job"]["id"].as_str().unwrap().to_owned();
-    let job = finished(&state, &writer, &id, "").await;
-    assert_eq!(job["result"]["stopped"], true, "{job}");
-    assert!(
-        !job["result"]["not_permitted"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(count(&store, POST_TYPE).await, 0);
-
-    // Their job is theirs and the Administrators'.
-    let (status, body) = send(&state, "GET", "/admin/api/import/jobs", &admin, None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["jobs"].as_array().unwrap().len(), 1);
-    let (status, _) = send(
+    let (_, body) = start(
         &state,
-        "GET",
-        &format!("/admin/api/import/jobs/{id}"),
         &admin,
-        None,
+        json!({ "upload_id": theirs, "dry_run": true }),
     )
     .await;
+    let id = body["job"]["id"].as_str().unwrap().to_owned();
+    finished(&state, &admin, &id, "").await;
+
+    for role in ["editor", "author", "contributor"] {
+        seed_user(&store, role, "hunter2hunter2", role).await;
+        let cookie = login_cookie(&state, role).await;
+        let refused = |(status, body): (StatusCode, serde_json::Value)| {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{role}: {body}");
+            assert_eq!(
+                body["error"],
+                crate::import::ONLY_ADMINISTRATORS,
+                "{role}: {body}"
+            );
+        };
+        refused(upload(&state, &cookie, SAMPLE).await);
+        refused(start(&state, &cookie, json!({ "upload_id": theirs })).await);
+        refused(send(&state, "GET", "/admin/api/import/jobs", &cookie, None).await);
+        refused(
+            send(
+                &state,
+                "GET",
+                &format!("/admin/api/import/jobs/{id}"),
+                &cookie,
+                None,
+            )
+            .await,
+        );
+    }
+    assert_eq!(count(&store, POST_TYPE).await, 0, "nothing was imported");
+}
+
+#[tokio::test]
+async fn uploads_are_their_owners_and_jobs_every_administrators() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, admin) = jobs_site(dir.path()).await;
+    seed_user(&store, "second", "hunter2hunter2", "administrator").await;
+    let second = login_cookie(&state, "second").await;
+
+    let (_, body) = upload(&state, &admin, SAMPLE).await;
+    let theirs = body["upload"]["id"].as_str().unwrap().to_owned();
+    let (status, _) = start(&state, &second, json!({ "upload_id": theirs })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "another user's upload");
+    let (status, body) = start(&state, &admin, json!({ "upload_id": theirs })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let id = body["job"]["id"].as_str().unwrap().to_owned();
+    finished(&state, &admin, &id, "").await;
+    assert_eq!(count(&store, POST_TYPE).await, 5);
+
+    // Every Administrator sees every import.
+    let (status, body) = send(&state, "GET", "/admin/api/import/jobs", &second, None).await;
     assert_eq!(status, StatusCode::OK);
-    seed_user(&store, "other", "hunter2hunter2", "editor").await;
-    let other = login_cookie(&state, "other").await;
-    let (status, _) = send(
-        &state,
-        "GET",
-        &format!("/admin/api/import/jobs/{id}"),
-        &other,
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (_, body) = send(&state, "GET", "/admin/api/import/jobs", &other, None).await;
-    assert!(body["jobs"].as_array().unwrap().is_empty());
+    assert_eq!(body["jobs"].as_array().unwrap().len(), 1, "{body}");
+    let job = finished(&state, &second, &id, "").await;
+    assert_eq!(job["started_by"], "jane", "{job}");
 
     // An unknown role for new authors is refused, naming the field.
     let (status, body) = start(
         &state,
-        &writer,
+        &admin,
         json!({ "upload_id": theirs, "author_role": "owner" }),
     )
     .await;

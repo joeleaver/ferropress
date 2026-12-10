@@ -1,7 +1,7 @@
 //! The Import screen's words and rules, kept pure so they are unit-tested: what an
 //! export holds, how far a run has got, what the report says.
 
-use crate::api::{ExportCounts, ImportJob, ImportProgress, ImportResult, NotPermitted};
+use crate::api::{ExportCounts, ImportJob, ImportProgress, ImportResult};
 
 /// The steps a run goes through, in order, as the server names them, with their words.
 pub(super) const STEPS: [(&str, &str); 7] = [
@@ -98,11 +98,9 @@ pub(super) fn step_fill(p: &ImportProgress, index: usize) -> u32 {
     }
 }
 
-/// The line over the bar: "Checking what your role allows…", "Importing…".
+/// The line over the bar: "Dry run…", "Importing…".
 pub(super) fn run_title(job: &ImportJob) -> &'static str {
-    if job.progress.checking {
-        "Checking what your role allows\u{2026}"
-    } else if job.dry_run {
+    if job.dry_run {
         "Dry run\u{2026}"
     } else {
         "Importing\u{2026}"
@@ -122,9 +120,7 @@ pub(super) fn run_count(p: &ImportProgress) -> String {
 
 /// The report's heading.
 pub(super) fn verdict_title(job: &ImportJob, result: &ImportResult) -> &'static str {
-    if result.stopped {
-        "Nothing was imported"
-    } else if job.dry_run {
+    if job.dry_run {
         "The dry run"
     } else if result.wrote {
         "Imported"
@@ -135,9 +131,7 @@ pub(super) fn verdict_title(job: &ImportJob, result: &ImportResult) -> &'static 
 
 /// The report's first line: what changed, and how many findings of each level.
 pub(super) fn verdict_line(job: &ImportJob, result: &ImportResult) -> String {
-    let changed = if result.stopped {
-        "Nothing was changed."
-    } else if job.dry_run {
+    let changed = if job.dry_run {
         "Nothing was changed; this is what an import would do."
     } else if result.wrote {
         "The site now has what the export holds."
@@ -166,53 +160,6 @@ fn counted(n: usize, one: &str, many: &str) -> String {
         1 => format!("1 {one}"),
         n => format!("{n} {many}"),
     }
-}
-
-/// The banner over a report whose run met things the user's role may not do.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct DenialBanner {
-    pub(super) title: &'static str,
-    pub(super) lead: &'static str,
-    /// The button that runs it again leaving those things out, if that is still to do.
-    pub(super) action: Option<&'static str>,
-}
-
-/// The banner for `result`'s denials (none without any). An import stops before
-/// writing; a dry run says the import would; a run that left them out says so, with
-/// no button.
-pub(super) fn denial_banner(job: &ImportJob, result: &ImportResult) -> Option<DenialBanner> {
-    if result.not_permitted.is_empty() {
-        return None;
-    }
-    let lead = "This export needs some things your role may not do:";
-    Some(if job.skip_not_permitted {
-        DenialBanner {
-            title: "Left out: what your role may not do",
-            lead: "These were not imported; someone whose role may do them can run it again:",
-            action: None,
-        }
-    } else if job.dry_run {
-        DenialBanner {
-            title: "An import would stop here: your role can\u{2019}t do all of it",
-            lead,
-            action: Some("Dry run the rest"),
-        }
-    } else {
-        DenialBanner {
-            title: "Nothing was imported: your role can\u{2019}t do all of it",
-            lead,
-            action: Some("Import the rest"),
-        }
-    })
-}
-
-/// One line of the stop banner, "Authors (2): matching or creating its account", and
-/// the capability it needs.
-pub(super) fn denial_line(d: &NotPermitted) -> (String, String) {
-    (
-        format!("{} ({}): {}", kind_label(&d.kind), d.count, d.what),
-        d.capability.clone(),
-    )
 }
 
 /// The tally's row name for a kind.

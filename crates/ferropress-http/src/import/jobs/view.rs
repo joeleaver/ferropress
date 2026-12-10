@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::{Job, JobState};
 use crate::admin::AuthedUser;
 use crate::import::progress::ProgressSnapshot;
-use crate::import::{Denied, Options, Tally};
+use crate::import::{Options, Tally};
 
 /// The most findings one answer carries; page through the rest.
 pub const MAX_FINDINGS_PAGE: usize = 500;
@@ -102,7 +102,6 @@ pub struct JobView {
     pub upload: UploadInfo,
     pub dry_run: bool,
     pub overwrite: bool,
-    pub skip_not_permitted: bool,
     pub author_role: String,
     /// Epoch milliseconds.
     pub started_at: i64,
@@ -118,17 +117,12 @@ pub struct JobView {
 /// What a finished import did.
 #[derive(Debug, Clone, Serialize)]
 pub struct ResultView {
-    /// Nothing was written: the importing user may not do all the export needs
-    /// (`not_permitted`), and did not choose to skip it. The tally and findings are
-    /// what the import would do.
-    pub stopped: bool,
     /// Whether it changed anything on the site.
     pub wrote: bool,
     /// Per kind of object (`author`, `term`, `media`, `post`, `page`, `comment`,
     /// `menu`, `redirect`): created, updated, unchanged, adopted, conflicts, failed,
     /// skipped.
     pub tally: BTreeMap<&'static str, Tally>,
-    pub not_permitted: Vec<Denied>,
     /// How many findings of each level.
     pub errors: usize,
     pub warnings: usize,
@@ -156,7 +150,6 @@ pub(super) struct JobInfo {
     upload: UploadInfo,
     dry_run: bool,
     overwrite: bool,
-    skip_not_permitted: bool,
     author_role: String,
     started_at: i64,
     pub(super) finished_at: Option<i64>,
@@ -176,7 +169,6 @@ impl JobInfo {
             upload,
             dry_run: opts.dry_run,
             overwrite: opts.overwrite,
-            skip_not_permitted: opts.skip_not_permitted,
             author_role: opts.author_role.clone(),
             started_at: now,
             finished_at: None,
@@ -199,7 +191,6 @@ impl Job {
             upload: i.upload.clone(),
             dry_run: i.dry_run,
             overwrite: i.overwrite,
-            skip_not_permitted: i.skip_not_permitted,
             author_role: i.author_role.clone(),
             started_at: i.started_at,
             finished_at: i.finished_at,
@@ -250,10 +241,8 @@ fn result(o: &crate::import::Outcome, query: &FindingsQuery) -> ResultView {
         .unwrap_or(DEFAULT_FINDINGS_PAGE)
         .min(MAX_FINDINGS_PAGE);
     ResultView {
-        stopped: o.stopped,
         wrote: !o.dry_run && o.wrote(),
         tally: o.tally.clone(),
-        not_permitted: o.not_permitted.clone(),
         errors: o.report.count(Level::Error),
         warnings: o.report.count(Level::Warning),
         notes: o.report.count(Level::Note),

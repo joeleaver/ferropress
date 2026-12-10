@@ -1,7 +1,7 @@
 //! The Import screen's view: the masthead, the three stages, the export (a drop zone
 //! before one is chosen, then what it holds), the options and the run buttons, the
-//! running job's bar, and the ended job's report. State and requests: the parent
-//! module.
+//! running job's bar, and the ended job's report; for anyone but an Administrator, only
+//! a notice that they can't import. State and requests: the parent module.
 
 use rinch::prelude::*;
 
@@ -23,24 +23,37 @@ pub(in super::super) fn import_view(screen: ImportScreen) -> NodeHandle {
                     span { class: "masthead__spacer" }
                 }
             }
-            div { class: "wrap imp",
-                p { class: "imp__intro",
-                    "Bring a WordPress site\u{2019}s posts, pages, images, comments and menus here from \
-                     its export file (in WordPress: Tools \u{203a} Export \u{203a} All content). Try it \
-                     first: a dry run shows everything the import would do and changes nothing. \
-                     Running it again later brings only what changed."
+            if !screen.may_import() {
+                div { class: "wrap imp",
+                    div { class: "imp__denied", role: "alert",
+                        p { class: "imp__denied-title", "Only Administrators can import." }
+                        p {
+                            "Importing a WordPress site makes accounts, categories, menus and \
+                             redirects, and writes posts in every author\u{2019}s name, so it is for \
+                             Administrators. Ask one to run it."
+                        }
+                    }
                 }
-                {stages(__scope, screen)}
-                {chooser(__scope, screen)}
-                if let Some(message) = error.get() {
-                    p { class: "imp__err", role: "alert", {message} }
-                }
-                {controls(__scope, screen)}
-                if screen.running() {
-                    {run_box(__scope, screen)}
-                }
-                if let Some((job, result)) = screen.report() {
-                    {report(__scope, screen, job, result)}
+            } else {
+                div { class: "wrap imp",
+                    p { class: "imp__intro",
+                        "Bring a WordPress site\u{2019}s posts, pages, images, comments and menus here from \
+                         its export file (in WordPress: Tools \u{203a} Export \u{203a} All content). Try it \
+                         first: a dry run shows everything the import would do and changes nothing. \
+                         Running it again later brings only what changed."
+                    }
+                    {stages(__scope, screen)}
+                    {chooser(__scope, screen)}
+                    if let Some(message) = error.get() {
+                        p { class: "imp__err", role: "alert", {message} }
+                    }
+                    {controls(__scope, screen)}
+                    if screen.running() {
+                        {run_box(__scope, screen)}
+                    }
+                    if let Some((job, result)) = screen.report() {
+                        {report(__scope, screen, job, result)}
+                    }
                 }
             }
         }
@@ -58,8 +71,7 @@ impl ImportScreen {
 
     /// Whether the last import (not a dry run) went through.
     fn imported(self) -> bool {
-        self.report()
-            .is_some_and(|(job, result)| !job.dry_run && !result.stopped)
+        self.report().is_some_and(|(job, _)| !job.dry_run)
     }
 }
 
@@ -190,14 +202,14 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                         class: {move || if tried.get() { "btn btn--ghost" } else { "btn btn--primary" }},
                         r#type: "button",
                         disabled: {move || screen.running()},
-                        onclick: move || screen.run(true, false),
+                        onclick: move || screen.run(true),
                         {move || if tried.get() { "Dry run again" } else { "Dry run" }}
                     }
                     button {
                         class: "btn btn--primary",
                         r#type: "button",
                         disabled: {move || screen.running() || !tried.get()},
-                        onclick: move || screen.run(false, false),
+                        onclick: move || screen.run(false),
                         "Import"
                     }
                     span { class: "imp__go-note",
@@ -255,8 +267,6 @@ fn run_box(screen: ImportScreen) -> NodeHandle {
 /// The ended job's report.
 #[component]
 fn report(screen: ImportScreen, job: ImportJob, result: ImportResult) -> NodeHandle {
-    let stop = model::denial_banner(&job, &result)
-        .map(|banner| stop_banner(__scope, screen, &job, &result, banner));
     let rows = model::tally_rows(&result);
     let failed = job
         .error
@@ -269,7 +279,6 @@ fn report(screen: ImportScreen, job: ImportJob, result: ImportResult) -> NodeHan
                 p { {model::verdict_line(&job, &result)} }
             }
             {failed}
-            {stop}
             if !rows.is_empty() {
                 table { class: "table imp__tally",
                     thead {
@@ -318,47 +327,6 @@ fn level_tabs() -> Vec<(usize, &'static str, &'static str)> {
         .enumerate()
         .map(|(index, (value, label))| (index, *value, *label))
         .collect()
-}
-
-/// What the user's role can't do, and the button that runs the rest.
-fn stop_banner(
-    __scope: &mut RenderScope,
-    screen: ImportScreen,
-    job: &ImportJob,
-    result: &ImportResult,
-    banner: model::DenialBanner,
-) -> NodeHandle {
-    let dry_run = job.dry_run;
-    let model::DenialBanner {
-        title,
-        lead,
-        action,
-    } = banner;
-    let lines: Vec<(String, String)> = result
-        .not_permitted
-        .iter()
-        .map(model::denial_line)
-        .collect();
-    rsx! {
-        div { class: "imp__stop", role: "alert",
-            p { class: "imp__stop-title", {title} }
-            p { {lead} }
-            ul {
-                for (line, capability) in lines.clone() {
-                    li { key: line.clone(), {format!("{line}, which needs ")} code { {capability.clone()} } }
-                }
-            }
-            if let Some(label) = action {
-                button {
-                    class: "btn btn--primary",
-                    r#type: "button",
-                    disabled: {move || screen.running()},
-                    onclick: move || screen.run(dry_run, true),
-                    {label}
-                }
-            }
-        }
-    }
 }
 
 /// The findings, a tab per level, with the codes of the tab showing and a page at a time.

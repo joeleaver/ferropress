@@ -1,5 +1,5 @@
-//! The importer's guards: what the importing user may not do is found before anything
-//! is written, and a re-run leaves alone the entries of an author deleted here.
+//! The importer's guards: a re-run leaves alone the entries of an author deleted here,
+//! and a new entry of theirs becomes the importing user's.
 
 use super::import_apply::{SAMPLE, apply, by_field, sample, site, snapshot, tally};
 use super::*;

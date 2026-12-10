@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 
 use ferropress_core::block::{Block, BlockKind, BlockTree};
 use ferropress_core::query::Edge;
-use ferropress_core::role::Capability;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_core::{COMMENT_TYPE, CommentStatus};
 use ferropress_import::content::{self as convert, Context, Resolve};
@@ -119,19 +118,6 @@ async fn import_one(
         &fingerprint,
         current.as_ref().map(|c| c.stamp.as_str()),
     );
-    if !run.may_write(
-        &plan,
-        Capability::CommentModerate,
-        KIND,
-        &subject,
-        "writing a comment with its status",
-    ) {
-        run.ledger.count(KIND, Did::Skipped);
-        return Ok(match plan {
-            Plan::Update { target } => Some(target),
-            _ => None,
-        });
-    }
     let (id, did) = match plan {
         Plan::Keep { target, adopted } => {
             run.ledger.count(

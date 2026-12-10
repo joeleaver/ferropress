@@ -36,7 +36,6 @@ fn the_bar_fills_steps_before_the_current_one() {
         steps: 7,
         done: 14,
         total: 32,
-        ..ImportProgress::default()
     };
     assert_eq!(step_fill(&p, 0), 100);
     assert_eq!(step_fill(&p, 1), 100);
@@ -71,8 +70,6 @@ fn the_verdict_says_whether_anything_changed() {
     r.wrote = false;
     assert_eq!(verdict_title(&job(false), &r), "Already up to date");
     assert!(verdict_line(&job(false), &r).starts_with("Nothing needed changing"));
-    r.stopped = true;
-    assert_eq!(verdict_title(&job(false), &r), "Nothing was imported");
 }
 
 #[test]
@@ -106,23 +103,6 @@ fn a_report_opens_on_its_most_serious_level() {
 }
 
 #[test]
-fn a_denial_reads_as_a_sentence_with_its_capability() {
-    let d = NotPermitted {
-        kind: "author".to_owned(),
-        capability: "manage_users".to_owned(),
-        what: "matching or creating its account".to_owned(),
-        count: 2,
-    };
-    assert_eq!(
-        denial_line(&d),
-        (
-            "Authors (2): matching or creating its account".to_owned(),
-            "manage_users".to_owned()
-        )
-    );
-}
-
-#[test]
 fn the_source_line_drops_what_is_missing() {
     assert_eq!(
         source_line("Blog", "https://a.example"),
@@ -132,28 +112,4 @@ fn the_source_line_drops_what_is_missing() {
     assert_eq!(source_line(" ", ""), "");
     assert_eq!(subject_ref("menu_item", Some(4)), "menu item 4");
     assert_eq!(subject_ref("site", None), "site");
-}
-
-#[test]
-fn the_denial_banner_matches_what_the_run_did() {
-    let mut r = ImportResult::default();
-    let mut j = job(false);
-    assert_eq!(denial_banner(&j, &r), None, "nothing refused: no banner");
-    r.not_permitted.push(NotPermitted::default());
-    r.stopped = true;
-    assert_eq!(
-        denial_banner(&j, &r).unwrap().action,
-        Some("Import the rest")
-    );
-    r.stopped = false;
-    j.dry_run = true;
-    let dry = denial_banner(&j, &r).unwrap();
-    assert!(dry.title.starts_with("An import would stop"));
-    assert_eq!(dry.action, Some("Dry run the rest"));
-    j.skip_not_permitted = true;
-    assert_eq!(
-        denial_banner(&j, &r).unwrap().action,
-        None,
-        "already left out"
-    );
 }

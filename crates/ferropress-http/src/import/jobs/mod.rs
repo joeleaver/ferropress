@@ -8,8 +8,9 @@
 //!   replaces theirs) for [`UPLOAD_TTL`] after it was last used.
 //! * One import runs at a time on the site: two at once would plan against the same
 //!   records and both write. Another start meanwhile is a conflict.
-//! * A job is visible to whoever started it, and to Administrators. A finished one is
-//!   kept for [`FINISHED_TTL`] (at most [`MAX_FINISHED`] of them).
+//! * Only Administrators import: every call takes an [`Importer`]. Each upload is its
+//!   owner's; a job is visible to every Administrator, as all of them may import. A
+//!   finished one is kept for [`FINISHED_TTL`] (at most [`MAX_FINISHED`] of them).
 //! * All of it is in memory: a restart forgets uploads and finished jobs, and stops a
 //!   running one partway, as stopping the CLI would. Running it again finishes it
 //!   (re-runs are idempotent: docs/import.md).
@@ -20,14 +21,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use ferropress_core::role::{Capability, Role};
+use ferropress_core::role::Role;
 use ferropress_import::wxr::{self, Export};
 use tokio::sync::watch;
 
 use super::progress::Progress;
-use super::{MediaSource, Options, Outcome, WebFetch, apply, describe};
+use super::{Importer, MediaSource, Options, Outcome, WebFetch, apply, describe};
 use crate::AppState;
-use crate::admin::{AdminError, AuthedUser};
+use crate::admin::AdminError;
 
 pub use view::{ExportCounts, FindingsQuery, JobView, ResultView, UploadInfo};
 
@@ -64,7 +65,6 @@ struct Upload {
 }
 
 struct Job {
-    owner: u64,
     info: view::JobInfo,
     progress: Arc<Progress>,
     state: JobState,
@@ -111,7 +111,6 @@ pub struct StartImport {
     pub overwrite: bool,
     /// The role new authors' accounts get; `None` is `author`.
     pub author_role: Option<String>,
-    pub skip_not_permitted: bool,
 }
 
 impl ImportJobs {
@@ -124,14 +123,15 @@ impl ImportJobs {
         }
     }
 
-    /// Take an export `bytes` (named `name`) from `who`, replacing their earlier one.
+    /// Take an export `bytes` (named `name`) from `importer`, replacing their earlier
+    /// one.
     pub async fn upload(
         &self,
-        who: &AuthedUser,
+        importer: &Importer,
         name: &str,
         bytes: Vec<u8>,
     ) -> Result<UploadInfo, AdminError> {
-        who.require(Capability::ImportContent)?;
+        let who = importer.user();
         if bytes.len() > MAX_EXPORT_BYTES {
             return Err(too_large());
         }
@@ -170,14 +170,14 @@ impl ImportJobs {
         Ok(info)
     }
 
-    /// Start a job on one of `who`'s uploads.
+    /// Start a job on one of `importer`'s uploads.
     pub fn start(
         &self,
         state: &AppState,
-        who: &AuthedUser,
+        importer: &Importer,
         req: StartImport,
     ) -> Result<JobView, AdminError> {
-        who.require(Capability::ImportContent)?;
+        let who = importer.user();
         let author_role = req.author_role.unwrap_or_else(|| "author".to_owned());
         if author_role.parse::<Role>().is_err() {
             return Err(AdminError::BadRequest(format!(
@@ -216,7 +216,6 @@ impl ImportJobs {
             author_role,
             dry_run: req.dry_run,
             overwrite: req.overwrite,
-            skip_not_permitted: req.skip_not_permitted,
             progress: Some(Arc::clone(&progress)),
         };
         let info = view::JobInfo::new(&id, who, upload_info, &opts, state.clock.now_millis());
@@ -224,7 +223,6 @@ impl ImportJobs {
         inner.jobs.insert(
             id.clone(),
             Job {
-                owner: who.id.0,
                 info,
                 progress,
                 state: JobState::Running,
@@ -234,14 +232,14 @@ impl ImportJobs {
         );
         let view = inner.jobs[&id].view(&FindingsQuery::default());
         drop(inner);
-        self.spawn(state.clone(), who.clone(), export, opts, id, tx);
+        self.spawn(state.clone(), importer.clone(), export, opts, id, tx);
         Ok(view)
     }
 
     fn spawn(
         &self,
         state: AppState,
-        who: AuthedUser,
+        importer: Importer,
         export: Arc<Export>,
         opts: Options,
         id: String,
@@ -249,7 +247,8 @@ impl ImportJobs {
     ) {
         let source = self.source.clone();
         let clock = state.clock.clone();
-        let run = tokio::spawn(async move { apply(&state, &who, &export, &opts, &source).await });
+        let run =
+            tokio::spawn(async move { apply(&state, &importer, &export, &opts, &source).await });
         let jobs = self.clone();
         tokio::spawn(async move {
             let state = match run.await {
@@ -275,11 +274,12 @@ impl ImportJobs {
         });
     }
 
-    /// Job `id`, as `who` may see it, once it finishes or `wait` passes, whichever is
-    /// first. A job another user started is not found, unless `who` is an Administrator.
+    /// Job `id` (whoever started it), once it finishes or `wait` passes, whichever is
+    /// first. `_importer` is the proof that the caller may import: unused otherwise,
+    /// but it is what keeps a non-Administrator out.
     pub async fn get(
         &self,
-        who: &AuthedUser,
+        _importer: &Importer,
         id: &str,
         query: &FindingsQuery,
         wait: Duration,
@@ -287,11 +287,7 @@ impl ImportJobs {
         let mut done = {
             let mut inner = self.lock();
             inner.expire();
-            let job = inner
-                .jobs
-                .get(id)
-                .filter(|j| may_see(who, j))
-                .ok_or(AdminError::NotFound)?;
+            let job = inner.jobs.get(id).ok_or(AdminError::NotFound)?;
             job.done.clone()
         };
         if !wait.is_zero() {
@@ -303,20 +299,16 @@ impl ImportJobs {
         Ok(job.view(query))
     }
 
-    /// The jobs `who` may see, newest first, without their findings.
-    pub fn list(&self, who: &AuthedUser) -> Vec<JobView> {
+    /// The site's jobs, newest first, without their findings. `_importer` is the
+    /// caller's proof that they may import, as for [`ImportJobs::get`].
+    pub fn list(&self, _importer: &Importer) -> Vec<JobView> {
         let mut inner = self.lock();
         inner.expire();
         let none = FindingsQuery {
             limit: Some(0),
             ..FindingsQuery::default()
         };
-        let mut jobs: Vec<JobView> = inner
-            .jobs
-            .values()
-            .filter(|j| may_see(who, j))
-            .map(|j| j.view(&none))
-            .collect();
+        let mut jobs: Vec<JobView> = inner.jobs.values().map(|j| j.view(&none)).collect();
         jobs.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
         jobs
     }
@@ -325,10 +317,6 @@ impl ImportJobs {
         // Nothing here is left half-updated by a panic: take the state as it is.
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
-}
-
-fn may_see(who: &AuthedUser, job: &Job) -> bool {
-    job.owner == who.id.0 || who.role.has(Capability::ManageUsers)
 }
 
 impl Inner {

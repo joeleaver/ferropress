@@ -41,8 +41,8 @@ pub struct WordpressArgs {
     /// The WordPress export (WXR) file.
     pub file: PathBuf,
 
-    /// The existing user the import acts as; every write is authorized as theirs.
-    /// Creating users, other people's posts and redirects needs an administrator.
+    /// The existing user the import acts as; every write is authorized as theirs. Only
+    /// an Administrator may import: anyone else is refused before anything is written.
     #[arg(long = "as", value_name = "USERNAME")]
     pub as_user: String,
 
@@ -71,11 +71,6 @@ pub struct WordpressArgs {
     #[arg(long)]
     pub overwrite: bool,
 
-    /// Import what the `--as` user may write and skip the rest. Without it, an import
-    /// they would be refused anything for writes nothing and says what.
-    #[arg(long)]
-    pub skip_not_permitted: bool,
-
     /// Which store backs the content (and where it is). With the embedded store,
     /// stop the server first.
     #[command(flatten)]
@@ -102,7 +97,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
     let store: Arc<dyn RhypeStore> = Arc::clone(&selected.store);
     seed_on_start(store.as_ref()).await?;
     let state = app_state(&store, &args.blob_dir).await?;
-    let who = import::acting_as(&state, &args.as_user)
+    let importer = import::acting_as(&state, &args.as_user)
         .await
         .map_err(|e| anyhow::anyhow!("--as {}: {}", args.as_user, import::describe(&e)))?;
 
@@ -110,7 +105,6 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         author_role: args.author_role.clone(),
         dry_run: args.dry_run,
         overwrite: args.overwrite,
-        skip_not_permitted: args.skip_not_permitted,
         progress: None,
     };
     let source = Files {
@@ -123,30 +117,13 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
             },
         },
     };
-    let outcome = import::apply(&state, &who, &export, &opts, &source)
+    let outcome = import::apply(&state, &importer, &export, &opts, &source)
         .await
         .map_err(|e| anyhow::anyhow!("the import stopped: {e:?}"))?;
 
     print!("{}", outcome.report.render_text());
     println!();
-    if outcome.stopped {
-        println!(
-            "Nothing was imported: {} may not do all the import needs.",
-            args.as_user
-        );
-        for d in &outcome.not_permitted {
-            println!(
-                "  {} {}: {} needs {}",
-                d.count,
-                d.kind,
-                d.what,
-                import::capability_name(d.capability)
-            );
-        }
-        println!(
-            "Run it as a user who may, or with --skip-not-permitted to import the rest. What it would do:"
-        );
-    } else if outcome.dry_run {
+    if outcome.dry_run {
         println!("Dry run of {}: nothing was written.", outcome.source);
     } else {
         println!("Imported {}.", outcome.source);

@@ -1,7 +1,9 @@
 //! WordPress import tools. They run the jobs the admin's Tools › Import screen runs
-//! ([`crate::import::jobs`]), as the token's user (`ImportContent`: Authors and up), so
-//! an import writes only what that user's role may write, and a refusal reads as it
-//! does in the admin.
+//! ([`crate::import::jobs`]), as the token's user. Only Administrators may import
+//! ([`Importer`]): every tool answers anyone else `forbidden`, "only Administrators can
+//! import a WordPress export", as the admin's routes do. The tools stay in `tools/list`
+//! for every token, as every role-gated tool does: the server's tool list is the same
+//! for all callers.
 //!
 //! An import can take minutes (every image is downloaded), longer than an MCP call
 //! should block. `import_wordpress` starts the job and waits up to [`WAIT`] for it; a
@@ -22,6 +24,7 @@ use serde_json::json;
 
 use crate::admin::AdminError;
 use crate::admin::import::file_name;
+use crate::import::Importer;
 use crate::import::jobs::{FindingsQuery, MAX_EXPORT_BYTES, StartImport};
 
 use super::FerropressMcp;
@@ -59,14 +62,9 @@ pub(super) struct ImportWordpress {
     #[serde(default)]
     pub overwrite: bool,
     /// The role a new author's account gets: subscriber, contributor, author (the
-    /// default), editor or administrator. Making accounts needs an administrator.
+    /// default), editor or administrator.
     #[serde(default)]
     pub author_role: Option<String>,
-    /// Import what you may and skip the rest. Without it, an import you would be
-    /// refused anything (accounts, categories, menus, redirects, other authors' posts)
-    /// writes nothing and answers result.stopped with result.not_permitted.
-    #[serde(default)]
-    pub skip_not_permitted: bool,
     /// Findings per answer (default 50, at most 500).
     #[serde(default)]
     pub findings_limit: Option<usize>,
@@ -91,7 +89,7 @@ pub(super) struct GetImportJob {
 #[tool_router(router = import_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "Import a WordPress export (WXR, from WordPress › Tools › Export) into this site: its authors, categories and tags, images, posts and pages, comments, menus, and redirects from the old addresses. Run it with dry_run first: it plans everything and writes nothing, and its report says what would be created, updated or skipped and what would change on the way (findings: error = not imported, warning = changed or lost, note = carried over in another form). Then run it again without dry_run (pass the upload_id the dry run answered instead of the file). Running it again later changes only what changed in the export; what was edited here since is a conflict, left alone unless overwrite. Images are downloaded from their URLs (public addresses only). Waits up to 20 seconds: a job still running is answered with status \"running\" and its progress; call get_import_job until it is \"done\". Answers the job: result.tally per kind of object, result.codes (each finding code and how often), result.not_permitted, and a page of findings. If result.stopped, nothing was written: you may not do all the import needs (not_permitted says what); run it with skip_not_permitted to import the rest. One import runs at a time on a site. Authors and up; exports up to 64 MiB."
+        description = "Import a WordPress export (WXR, from WordPress › Tools › Export) into this site: its authors, categories and tags, images, posts and pages, comments, menus, and redirects from the old addresses. Run it with dry_run first: it plans everything and writes nothing, and its report says what would be created, updated or skipped and what would change on the way (findings: error = not imported, warning = changed or lost, note = carried over in another form). Then run it again without dry_run (pass the upload_id the dry run answered instead of the file). Running it again later changes only what changed in the export; what was edited here since is a conflict, left alone unless overwrite. Images are downloaded from their URLs (public addresses only). Waits up to 20 seconds: a job still running is answered with status \"running\" and its progress; call get_import_job until it is \"done\". Answers the job: result.tally per kind of object, result.codes (each finding code and how often), and a page of findings. One import runs at a time on a site. Administrators only; exports up to 64 MiB."
     )]
     async fn import_wordpress(
         &self,
@@ -99,6 +97,10 @@ impl FerropressMcp {
         Parameters(args): Parameters<ImportWordpress>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
+        let importer = match Importer::authorize(&who) {
+            Ok(i) => i,
+            Err(e) => return Ok(refused(e)),
+        };
         let jobs = &self.state.imports;
         let given = [
             args.content.is_some(),
@@ -113,7 +115,7 @@ impl FerropressMcp {
         let name = file_name(args.file_name.as_deref());
         let (upload_id, upload) = match (args.content, args.content_base64, args.upload_id) {
             (_, _, Some(id)) => (id, None),
-            (Some(text), _, _) => match jobs.upload(&who, &name, text.into_bytes()).await {
+            (Some(text), _, _) => match jobs.upload(&importer, &name, text.into_bytes()).await {
                 Ok(u) => (u.id.clone(), Some(u)),
                 Err(e) => return Ok(refused(e.on_field("content"))),
             },
@@ -122,7 +124,7 @@ impl FerropressMcp {
                     Ok(b) => b,
                     Err(e) => return Ok(refused(e)),
                 };
-                match jobs.upload(&who, &name, bytes).await {
+                match jobs.upload(&importer, &name, bytes).await {
                     Ok(u) => (u.id.clone(), Some(u)),
                     Err(e) => return Ok(refused(e.on_field("content_base64"))),
                 }
@@ -131,13 +133,12 @@ impl FerropressMcp {
         };
         let started = jobs.start(
             &self.state,
-            &who,
+            &importer,
             StartImport {
                 upload_id,
                 dry_run: args.dry_run,
                 overwrite: args.overwrite,
                 author_role: args.author_role,
-                skip_not_permitted: args.skip_not_permitted,
             },
         );
         let job = match started {
@@ -156,14 +157,14 @@ impl FerropressMcp {
             level: None,
         };
         reply(
-            jobs.get(&who, &job.id, &query, WAIT)
+            jobs.get(&importer, &job.id, &query, WAIT)
                 .await
                 .map(|job| json!({ "job": job })),
         )
     }
 
     #[tool(
-        description = "An import job (job_id from import_wordpress or list_import_jobs). While it runs, waits up to 20 seconds for it to finish and answers its status (\"running\", \"done\" or \"failed\") and progress (the step, and how many of its objects are done). Once done, answers what it did (result: tally, codes, not_permitted, stopped) and a page of its findings: page with findings_offset and findings_limit, or ask for one level (error, warning, note). Your own jobs; an administrator sees everyone's. Finished jobs are kept for an hour.",
+        description = "An import job (job_id from import_wordpress or list_import_jobs). While it runs, waits up to 20 seconds for it to finish and answers its status (\"running\", \"done\" or \"failed\") and progress (the step, and how many of its objects are done). Once done, answers what it did (result: tally, codes) and a page of its findings: page with findings_offset and findings_limit, or ask for one level (error, warning, note). Any import on the site, whoever started it. Administrators only. Finished jobs are kept for an hour.",
         annotations(read_only_hint = true)
     )]
     async fn get_import_job(
@@ -172,9 +173,10 @@ impl FerropressMcp {
         Parameters(args): Parameters<GetImportJob>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        if let Err(e) = who.require(ferropress_core::role::Capability::ImportContent) {
-            return Ok(refused(e));
-        }
+        let importer = match Importer::authorize(&who) {
+            Ok(i) => i,
+            Err(e) => return Ok(refused(e)),
+        };
         let query = FindingsQuery {
             offset: args.findings_offset,
             limit: Some(args.findings_limit.unwrap_or(DEFAULT_FINDINGS)),
@@ -183,14 +185,14 @@ impl FerropressMcp {
         reply(
             self.state
                 .imports
-                .get(&who, &args.job_id, &query, WAIT)
+                .get(&importer, &args.job_id, &query, WAIT)
                 .await
                 .map(|job| json!({ "job": job })),
         )
     }
 
     #[tool(
-        description = "The import jobs on this site from the last hour, newest first, without their findings: your own, or everyone's for an administrator. Each has its id (for get_import_job), status, whether it was a dry run, its export, and its result's tally.",
+        description = "The import jobs on this site from the last hour, newest first, without their findings, whoever started them. Administrators only. Each has its id (for get_import_job), status, whether it was a dry run, its export, and its result's tally.",
         annotations(read_only_hint = true)
     )]
     async fn list_import_jobs(
@@ -198,11 +200,12 @@ impl FerropressMcp {
         Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        if let Err(e) = who.require(ferropress_core::role::Capability::ImportContent) {
-            return Ok(refused(e));
-        }
+        let importer = match Importer::authorize(&who) {
+            Ok(i) => i,
+            Err(e) => return Ok(refused(e)),
+        };
         reply(Ok::<_, AdminError>(
-            json!({ "jobs": self.state.imports.list(&who) }),
+            json!({ "jobs": self.state.imports.list(&importer) }),
         ))
     }
 }

@@ -160,7 +160,7 @@ enum View {
     Users,
     /// Every redirect, and one redirect's form (`redirects`, Administrator-only).
     Redirects,
-    /// Bring a WordPress site in from its export (`import`, Authors and up).
+    /// Bring a WordPress site in from its export (`import`, Administrator-only).
     Import,
     /// Your own display name and password (`profile`, every role).
     Profile,

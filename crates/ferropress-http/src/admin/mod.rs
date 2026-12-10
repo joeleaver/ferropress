@@ -202,6 +202,9 @@ pub enum AdminError {
     Unauthorized,
     /// 403 — authenticated but the role lacks the capability.
     Forbidden,
+    /// 403 with a message saying who may do it (the import services name the role);
+    /// the message is client-safe.
+    ForbiddenBecause(String),
     /// 404 — no such resource.
     NotFound,
     /// 404 with a message saying what is missing (the theme services name the theme,
@@ -343,6 +346,7 @@ impl AdminError {
                 StatusCode::FORBIDDEN,
                 "you don't have access to that".to_owned(),
             ),
+            AdminError::ForbiddenBecause(m) => (StatusCode::FORBIDDEN, m),
             AdminError::NotFound => (StatusCode::NOT_FOUND, "not found".to_owned()),
             AdminError::NotFoundBecause(m) => (StatusCode::NOT_FOUND, m),
             AdminError::Conflict(m) => (StatusCode::CONFLICT, m),
