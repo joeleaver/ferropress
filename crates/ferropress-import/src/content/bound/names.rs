@@ -10,23 +10,6 @@ pub(super) const FORMATTING: [&str; 14] = [
     "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
 ];
 
-/// Elements whose end tags the tree builder generates where it closes others
-/// ("generate implied end tags").
-pub(super) const IMPLIED: [&str; 10] = [
-    "dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc",
-];
-
-/// The parts of a table: a start tag of one of these, in a table or template,
-/// may close any of them (and a table) that are open; their end tags likewise.
-pub(super) const TABLE_PARTS: [&str; 9] = [
-    "caption", "col", "colgroup", "table", "tbody", "td", "tfoot", "th", "thead",
-];
-
-/// The table parts and rows, for closing.
-pub(super) const TABLE_OPEN: [&str; 9] = [
-    "caption", "colgroup", "table", "tbody", "td", "tfoot", "th", "thead", "tr",
-];
-
 /// Start tags that close a `p` element in button scope.
 const P_CLOSERS: [&str; 39] = [
     "address",
@@ -72,9 +55,8 @@ const P_CLOSERS: [&str; 39] = [
 
 pub(super) const HEADINGS: [&str; 6] = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
-/// Whether a start tag closes a `p` in button scope. `dt` too; `table` only
-/// outside quirks mode, which a fragment never is, but it is counted as one that
-/// may (see [`super::sim`]).
+/// Whether a start tag closes a `p` in button scope: those, `dt`, and `table`
+/// (outside quirks mode, which a fragment parsed for `<body>` never is).
 pub(super) fn closes_p(name: &str) -> bool {
     P_CLOSERS.contains(&name) || name == "dt" || name == "table"
 }
@@ -277,32 +259,6 @@ pub(super) fn reconstructs(name: &str) -> bool {
                     | "thead"
                     | "tr"
             ))
-}
-
-/// End tags the tree builder's rules for `<body>` close by a rule of their own
-/// (scope, implied end tags), or ignore, rather than as any other end tag (an
-/// adoption agency's, or by name, past no special element). Formatting
-/// elements' end tags are neither: they run the adoption agency.
-pub(super) fn closes_by_rule(name: &str) -> bool {
-    BLOCK_ENDS.contains(&name)
-        || HEADINGS.contains(&name)
-        || TABLE_OPEN.contains(&name)
-        || matches!(
-            name,
-            "form"
-                | "p"
-                | "li"
-                | "dd"
-                | "dt"
-                | "applet"
-                | "marquee"
-                | "object"
-                | "br"
-                | "body"
-                | "html"
-                | "template"
-                | "col"
-        )
 }
 
 /// End tags that close their element (in default scope) with everything above

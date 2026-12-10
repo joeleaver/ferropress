@@ -47,7 +47,7 @@ fn sloppy_markup_the_parser_keeps_shallow_is_parsed() {
         };
         // Within the limit however often it repeats, and counted closely.
         let cost = peak_cost(&html);
-        let (_, held) = parse_counted(&html);
+        let (_, held) = parse_peak(&html);
         assert!(
             cost.is_some_and(|c| c <= slack(held)),
             "{unit:?}: {cost:?}, {held}"
@@ -69,7 +69,7 @@ fn sloppy_markup_the_parser_nests_is_over_the_limit() {
         let html = unit.repeat(LIMIT) + "m_end_";
         assert!(!check(&html, &["m_end_".to_owned()]), "{unit:?}");
         // As the tree builder does.
-        let (doc, _) = parse_counted(&html);
+        let (doc, _) = parse_peak(&html);
         assert!(depth(&doc) > LIMIT, "{unit:?}");
     }
 }
@@ -178,28 +178,26 @@ fn block(r: &mut Rng, out: &mut String, nest: usize) {
 }
 
 /// The most the pass may count, on ordinary markup, for what the tree builder
-/// holds at most (its open elements and active formatting elements).
+/// holds at most (its open elements and active formatting elements, each a
+/// handle, so a formatting element open and listed is two).
 ///
-/// The pass counts each formatting element three times (itself, the clone the
-/// tree builder may make of it, and the element an adoption agency may put
-/// between a block and its children), and each formatting element a tag closed
-/// while the tree builder may keep it in its list three times as well (up to
-/// three alike after each marker). The tree builder holds at least one handle
-/// on each of these (the element open, or in the list), and four of its own
-/// (the document, its root, the context element and the template contents,
-/// none counted by the pass), so on markup the model follows exactly the pass
-/// counts at most three times what the tree builder holds. Anything past that
-/// is an entry the model kept where the tree builder certainly closed it: a
-/// missing rule, which this catches.
+/// Nothing proves this one: the pass only proves it never counts less than
+/// the tree builder holds (see the `bound` module documentation). Where it
+/// cannot follow the tree builder it keeps an entry that may be closed, and on
+/// ordinary posts those must not build up, or long sloppy posts would be kept
+/// as plain text for no reason. The generator below makes such posts; over three seeds
+/// of 20,000 posts the pass counted at most 2.62 times what the tree builder
+/// held (202 for 77). Three times is the line: an entry kept where the tree
+/// builder certainly closed it, a missing rule, shows up past it as the post
+/// grows.
 fn slack(held: usize) -> usize {
     3 * held
 }
 
-/// The same against the depth of the tree, which can be lower than what the
-/// tree builder holds (elements left in its list, siblings it closed): four a
-/// level, plus eight for the elements of the tree builder's own and the
-/// formatting elements that sit beside the deepest path rather than on it.
-/// (The most seen, over 900,000 generated posts, is four a level plus four.)
+/// The same against the depth of the tree: four a level, plus eight for the
+/// tree builder's own elements and the formatting elements beside the deepest
+/// path rather than on it. Measured too, not proved (over 300,000 generated
+/// posts, never past four a level).
 fn depth_slack(depth: usize) -> usize {
     4 * depth + 8
 }
@@ -208,7 +206,7 @@ fn depth_slack(depth: usize) -> usize {
 fn ordinary_posts_are_counted_closely() {
     let mut r = Rng(setting("BOUND_FUZZ_SEED", 0x0dd5_eed5_0ff0_0d00).max(1));
     let cases = setting("BOUND_FUZZ_CASES", 3_000) / 3;
-    let (mut within, mut worst) = (0, (0, 0));
+    let (mut within, mut worst) = (0, (0, 1));
     for _ in 0..cases {
         let mut html = String::new();
         for _ in 0..1 + r.below(150) {
@@ -218,7 +216,7 @@ fn ordinary_posts_are_counted_closely() {
             continue;
         };
         within += 1;
-        let (doc, held) = parse_counted(&html);
+        let (doc, held) = parse_peak(&html);
         let deep = depth(&doc);
         assert!(cost <= slack(held), "counted {cost}, held {held}: {html:?}");
         assert!(

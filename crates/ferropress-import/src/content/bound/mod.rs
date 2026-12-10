@@ -4,78 +4,132 @@
 //! The HTML parser's tree builder checks its stack of open elements and its list
 //! of active formatting elements as it handles each tag, so markup that keeps
 //! hundreds of thousands of elements open costs time that grows with the square
-//! of its length, and its tree is as deep as that. No real post comes near
-//! [`LIMIT`]. So before a fragment is parsed, html5ever's own tokenizer reads it
-//! once, with a model of the tree builder ([`sim`]) in place of the tree builder,
-//! and the fragment is parsed only when the model shows the tree builder can
-//! never hold more than [`LIMIT`] elements; otherwise its text is kept as plain
-//! paragraphs ([`super::flat`]). The model costs a bounded amount per token (it
-//! stops at the limit), so the pass is linear, and so is the parse after it.
+//! of its length. No real post comes near [`LIMIT`]. So before a fragment is
+//! parsed, html5ever's own tokenizer reads it once, with a crude model of the
+//! tree builder ([`model`]) in place of the tree builder, and the fragment is
+//! parsed only when the model shows the tree builder never holds more than
+//! [`LIMIT`] elements; otherwise its text is kept as plain paragraphs
+//! ([`super::flat`]). The model costs a bounded amount per token (it stops at
+//! the limit), so the pass is linear, and so is the parse after it.
 //!
-//! # Why the model's count bounds the tree builder's
+//! # The bound
 //!
-//! The model keeps a stack of every element the tree builder *may* have open:
-//! an entry for every start tag it may push (not for void elements, nor for tags
-//! it ignores in a `<body>` fragment), taken off only when the tree builder
-//! certainly closes that element or certainly never opened it. The tree
-//! builder's own stack is then, in order, some of these entries plus elements it
-//! makes without a start tag: formatting elements it reopens (clones), the
-//! `tbody` and `tr` a table or template implies (or its `colgroup`), the `tr` a
-//! table section implies. Entries come off only where the tree builder
-//! certainly closes the element too, or certainly never had it
-//! ([`sim::Open::sure`]: the tree builder certainly pushed it and no token
-//! since could have closed it; every token that may close elements the model
-//! cannot follow marks the entries from the lowest it may close upward):
+//! After every token, what the tree builder holds is at most what the model
+//! counts ([`model::Model::cost`]): with O its stack of open elements, A the
+//! elements in its list of active formatting elements and F its form element
+//! pointer,
 //!
-//! * when an end tag names the top entry: the tree builder closes that element
-//!   if it has it open, since above it there can only be elements it made
-//!   itself, none of which ends a scope or is special;
-//! * when a tag closes an element in scope with everything above it (`</p>`,
-//!   `</div>`, `</li>`, `</h2>`, and `<p>`, `<li>`, `<td>`, `<tr>`, a heading
-//!   after a heading), read as HTML, and the topmost entry it may close is sure
-//!   with no entry above it that may end that scope: the tree builder has that
-//!   element open and in scope, the topmost of its name, and closes it with all
-//!   above;
-//! * when any other end tag, read as HTML, names a sure entry with no entry
-//!   above it that may be special (the tree builder walks down to it), or a
-//!   formatting element's end tag names a sure one, in scope, with no special
-//!   entry above it (the adoption agency then has no furthest block, and closes
-//!   it with all above);
-//! * when `<a>`, read as HTML, finds the only `a` after the last marker as an
-//!   entry in scope: the tree builder takes that element out of its stack (and
-//!   when it is sure, with fewer than eight special elements above it, closes
-//!   everything above the topmost of those, or above the `a` when there is
-//!   none);
-//! * when an end tag names a sure HTML entry under only SVG and MathML entries
-//!   that neither bound a scope nor share its name, or closes everything above
-//!   its sure element where only elements it closes with it lie above (cells
-//!   and rows in a table, anything in a template).
+//! ```text
+//! (|O| - 1) + |A| + [F set]  <=  entries + formatting entries + ghosts + [form]
+//! ```
 //!
-//! The list of active formatting elements must stay bounded too, and it keeps
-//! formatting elements closed by another element's end tag (`</p>` in
-//! `<p><b>x</p>`), which the tree builder reopens, as clones, before the next
-//! text or most start tags. The model keeps those as *ghosts* ([`sim`]'s `afe`
-//! module): every formatting entry that comes off is one, unless the tag that
-//! closed it also took it out of the list (its own end tag through the adoption
-//! agency, or a tag clearing the list back to a marker). While every marker in
-//! the list belongs to an open element, ghosts are kept by the marker they
-//! follow and by name and attributes, three alike at most after one marker:
-//! before the tree builder adds a fourth, it drops the earliest (the parser's
-//! "Noah's Ark" clause). Text and start tags reopen them, as entries that may
-//! not be there. A marker can belong to a closed element (an `<object>` closed
-//! by `</template>`) and stop later clearing and adoption short of the entries
-//! before it; once one may, every ghost is counted for good. The list then
-//! holds only elements that have an entry, and ghosts, which bounds both it and
-//! the clones made from it. [`sim::Sim::cost`] counts entries, implied table
-//! parts (two for each table and template, one for each section), formatting
-//! entries twice more (a clone each, and the adoption agency, which can put one
-//! element between a block and its children for each formatting element it
-//! reparents) and ghosts three times: a bound on the open elements, the active
-//! formatting elements, the template insertion modes (one per open template)
-//! and the depth of the tree.
+//! (`- 1` for the root `html`; the document and the context element are the
+//! tree builder's own three handles more. Templates are never followed, so its
+//! stack of template modes stays empty.) The model is crude on purpose: it
+//! follows the tree builder exactly only where it can prove what the tree
+//! builder does, and everywhere else keeps whatever may still be there.
 //!
-//! That argument is checked against the tree builder itself, by a seeded fuzz of
-//! tag soup that counts what it holds after every token (this module's tests).
+//! The model keeps a stack of *entries*, one for each element the tree builder
+//! may have open, and *ghosts*: formatting elements the tree builder may have
+//! closed but still list, kept by the marker they follow, by name and
+//! attributes, three alike at most (the parser's "Noah's Ark" clause never lets
+//! a fourth stay). An entry is *sure* when the tree builder certainly has its
+//! element open; *clones above* when the tree builder may have opened elements
+//! (clones of formatting elements, or one the adoption agency moved) right
+//! above its element. These invariants hold after every token:
+//!
+//! 1. **Count.** Each element in O but the root is the element of a different
+//!    entry; each element in A is that of a different formatting entry, or of a
+//!    ghost (no more alike after a marker than the model has ghosts alike
+//!    there); F set means `form`.
+//! 2. **Sure.** A sure entry's element is open. A sure formatting entry that is
+//!    *paired* is also listed.
+//! 3. **Order.** Above a sure entry's element in O are only elements of later
+//!    entries, or, when an entry at or above it has clones above, elements of
+//!    entries that are not sure. Only formatting elements are ever cloned or
+//!    moved in O, so the element of a non-formatting entry sits in O as the
+//!    entries do.
+//! 4. **Markers.** The markers in A are exactly those of the marker entries
+//!    (`applet`, `caption`, `marquee`, `object`, `td`, `th`), all sure: the
+//!    topmost marker entry (the *floor*) has the last marker.
+//! 5. **Listed after.** An element listed in A after a sure formatting entry's
+//!    element was made after it: it is the element of an entry above it, or
+//!    one of the ghosts.
+//!
+//! The model keeps them so, token by token (each rule cites the tree builder
+//! step it follows; anything it can't follow is the last case of its list):
+//!
+//! * **Start tags push** an entry, sure only when the tag is certainly read as
+//!   HTML (or certainly as SVG or MathML) by a mode the model knows, in which it
+//!   certainly pushes an element. A marker entry that would not be sure is over
+//!   the limit (4). Before a formatting entry is pushed, if three alike may
+//!   already follow the floor, the earliest may be dropped from A: every alike
+//!   entry stops being paired (2).
+//! * **Implied closes** (`p` by a block, `li`, `dd`, `dt`, a heading after a
+//!   heading, `</p>`, `</li>`, `</dd>`, `</dt>`, headings, block end tags, and
+//!   any other end tag walking down to its element) pop entries only when the
+//!   topmost entry that may be that element is sure HTML and no entry above it
+//!   may bound the scope or be special: by 3, that element is in scope and the
+//!   topmost of its name, and the tree builder pops it with everything above,
+//!   whose formatting elements stay listed (they become ghosts, so 1 holds;
+//!   popping a marker entry this way is over the limit). Otherwise the entries
+//!   from the lowest that may be closed up stop being sure.
+//! * **Formatting end tags** ([`model`]'s `agency` module): with the top entry
+//!   a sure HTML element of that name, no clones above, and no ghost of that
+//!   name, by 3 and 5 it is the current node and the last of its name listed:
+//!   popped, and unlisted, either way the tree builder reads the tag. With the
+//!   top entry the only one of that name after the floor, no clones anywhere
+//!   above the floor and no ghost of that name, the tag pops its element if
+//!   open, unlists it if listed, or finds nothing: the entry comes off. With
+//!   one paired entry of that name, no ghost of it, nothing above it that may
+//!   bound the scope and fewer than eight entries that may be special, the
+//!   adoption agency takes that element (if open, it is listed by 2), moves it
+//!   past each special element, and pops it: the entry comes off; if it is
+//!   sure with no special entry above and no clones, the agency pops everything
+//!   above it too (ghosts for the formatting ones). Otherwise the entries from
+//!   the lowest of that name up stop being sure, and sure special ones among
+//!   them have clones above.
+//! * **`<a>` with a link listed** goes through the agency the same way; with no
+//!   entry that may be that link, it was a ghost, and when all the ghosts of
+//!   that name are alike one of them goes.
+//! * **Reopening** (text, most start tags): when no ghost follows the floor
+//!   and the topmost formatting entry above the floor is sure and paired (with
+//!   no clones above anything over it), by 5 the tree builder's last listed
+//!   element is open, and it reopens nothing. Otherwise each ghost becomes an
+//!   entry that is not sure, and if a formatting entry above the floor is not
+//!   sure, the top entry has clones above (the tree builder's clones are the
+//!   elements of those entries now).
+//! * **Markers** come off only with the tag that clears A back to them (a
+//!   cell, a caption, `</object>`): any other way of closing one, or a marker
+//!   entry that stops being sure, is over the limit (4).
+//! * **Tables** follow the table modes while the mode is known: the topmost
+//!   entry that may set it is sure HTML, as are the table elements below it
+//!   that mode needs. Their implied elements
+//!   (`tbody`, `tr`, `colgroup`) get entries too. With the mode unknown, a
+//!   table tag makes every entry from the lowest table element up not sure, and
+//!   `<td>`, `<th>` and `<caption>` are over the limit. Templates are over the
+//!   limit.
+//! * **Foreign content**: tags read as SVG or MathML push and pop by the
+//!   foreign rules only when every entry they pass is surely foreign; a tag
+//!   that breaks out pops entries that are certainly foreign and no integration
+//!   point. Anything less sure makes entries not sure, from the lowest the tag
+//!   may close.
+//! * **`<form>`** sets `form`, and is never followed further: whether the tree
+//!   builder ignores it depends on F, so it closes no `p` for sure.
+//!
+//! An entry that stops being sure stays counted; that is what makes the model
+//! crude, and it can only count more. The fuzz in this module's tests holds
+//! the tree builder itself to the bound after every token, on seeded tag soup,
+//! on units repeated thousands of times, and on every markup found in review to
+//! break an earlier model.
+//!
+//! # The depth of the tree
+//!
+//! The conversion's walk stops at [`super::MAX_NESTING`] levels on its own
+//! (keeping the text of anything deeper), so the depth of the tree is not what
+//! the bound protects. The tests still check that it stays within the peak
+//! count plus two for everything within the limit, which keeps real posts
+//! whole.
 //!
 //! # Reading tokens as the tree builder would
 //!
@@ -87,12 +141,10 @@
 //! differently could hide markup from the model, so the model answers only when
 //! every element that may be the tree builder's current node (the entries down to
 //! the first sure one, and the HTML elements it may have made above them) reads
-//! the token alike; when they do not, or a template may be reading its content
-//! as a column group (where such tags are ignored), the fragment counts as over
-//! the limit.
+//! the token alike; when they do not, the fragment counts as over the limit.
 
+mod model;
 pub(crate) mod names;
-mod sim;
 
 use std::cell::{Cell, RefCell};
 
@@ -101,29 +153,29 @@ use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
 
+use model::{Model, Ns, Read, whitespace};
 use names::raw_state;
-use sim::{Ns, Read, Sim};
 
-/// The most elements the tree builder may hold open (counted as
-/// [`sim::Sim::cost`] counts them) for a fragment to be parsed into a tree.
+/// The most the tree builder may hold (counted as [`Model::cost`] counts it)
+/// for a fragment to be parsed into a tree.
 ///
 /// Two under [`super::MAX_NESTING`], the most levels the conversion's walk of the
-/// tree enters, so that a fragment within the limit never meets that bound: the
-/// tree is at most two deeper than the count (its root, which the walk does not
-/// enter, and an element never left open, such as an `<img>`, below the deepest
-/// one), and the walk enters one level more than the tree has at most once (the
-/// outermost list, whose items it does not enter).
+/// tree enters.
 pub(crate) const LIMIT: usize = super::MAX_NESTING - 2;
 
 /// The first pass's token sink.
 struct Measure {
-    sim: RefCell<Sim>,
+    model: RefCell<Model>,
     /// The most the cost may reach.
     limit: usize,
     /// Over the limit, or read in a way the model could not follow.
     over: Cell<bool>,
     /// The highest cost seen.
     peak: Cell<usize>,
+    /// The cost after each token (for the tests, which hold the tree builder
+    /// to it).
+    #[cfg(test)]
+    trace: RefCell<Vec<usize>>,
 }
 
 impl TokenSink for Measure {
@@ -133,35 +185,37 @@ impl TokenSink for Measure {
         if self.over.get() {
             return TokenSinkResult::Continue;
         }
-        let mut sim = self.sim.borrow_mut();
+        let mut model = self.model.borrow_mut();
         let mut result = TokenSinkResult::Continue;
         match token {
-            Token::TagToken(tag) if tag.kind == TagKind::StartTag => match sim.start(&tag) {
-                None => self.over.set(true),
-                Some(Ns::Html) => {
-                    if let Some(raw) = raw_state(&tag.name) {
-                        result = raw;
-                    }
+            Token::TagToken(tag) if tag.kind == TagKind::StartTag => {
+                if model.start(&tag) == Some(Ns::Html)
+                    && let Some(raw) = raw_state(&tag.name)
+                {
+                    result = raw;
                 }
-                Some(_) => {}
-            },
-            Token::TagToken(tag) => sim.end(&tag),
-            Token::CharacterTokens(_) | Token::NullCharacterToken => sim.text(),
+            }
+            Token::TagToken(tag) => model.end(&tag),
+            Token::CharacterTokens(text) => model.text(whitespace(&text)),
+            Token::NullCharacterToken => model.text(false),
             Token::CommentToken(_)
             | Token::DoctypeToken(_)
             | Token::ParseError(_)
             | Token::EOFToken => {}
         }
-        let cost = sim.cost();
+        let cost = model.cost();
+        #[cfg(test)]
+        self.trace.borrow_mut().push(cost);
         self.peak.set(self.peak.get().max(cost));
-        if cost > self.limit {
+        if model.over || cost > self.limit {
             self.over.set(true);
         }
         result
     }
 
     fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
-        match self.sim.borrow().readings(Read::Cdata).single() {
+        let single = self.model.borrow().readings(Read::Cdata).single();
+        match single {
             Some(Ns::Html) => false,
             Some(_) => true,
             None => {
@@ -172,21 +226,16 @@ impl TokenSink for Measure {
     }
 }
 
-/// The highest cost the model reaches for `html`, or `None` when that is over
-/// [`LIMIT`] (or the model could not follow the markup).
-#[cfg(test)]
-pub(crate) fn peak_cost(html: &str) -> Option<usize> {
-    peak_cost_within(html, LIMIT)
-}
-
-/// The same, for a limit of `limit`.
-fn peak_cost_within(html: &str, limit: usize) -> Option<usize> {
+/// Run the first pass over `html` with a limit of `limit`.
+fn measure(html: &str, limit: usize) -> Measure {
     let tokenizer = Tokenizer::new(
         Measure {
-            sim: RefCell::default(),
+            model: RefCell::default(),
             limit,
             over: Cell::new(false),
             peak: Cell::new(0),
+            #[cfg(test)]
+            trace: RefCell::default(),
         },
         TokenizerOpts::default(),
     );
@@ -194,8 +243,22 @@ fn peak_cost_within(html: &str, limit: usize) -> Option<usize> {
     input.push_back(StrTendril::from(html));
     let _ = tokenizer.feed(&input);
     tokenizer.end();
-    let measure = tokenizer.sink;
-    (!measure.over.get()).then(|| measure.peak.get())
+    tokenizer.sink
+}
+
+/// The highest cost the model reaches for `html`, or `None` when that is over
+/// [`LIMIT`] (or the model could not follow the markup).
+#[cfg(test)]
+pub(crate) fn peak_cost(html: &str) -> Option<usize> {
+    let m = measure(html, LIMIT);
+    (!m.over.get()).then(|| m.peak.get())
+}
+
+/// The cost after each token, or `None` when it goes over [`LIMIT`].
+#[cfg(test)]
+pub(crate) fn cost_trace(html: &str) -> Option<Vec<usize>> {
+    let m = measure(html, LIMIT);
+    (!m.over.get()).then(|| m.trace.take())
 }
 
 /// Whether `html` may be parsed into a tree (see the module documentation).
@@ -210,7 +273,7 @@ pub(crate) fn within_from(html: &str, depth: usize) -> bool {
 }
 
 fn within(html: &str, limit: usize) -> bool {
-    peak_cost_within(html, limit).is_some()
+    !measure(html, limit).over.get()
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 //! more than the pass counted, and for every one it stops, that the plain-text
 //! path keeps all its text, in order.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use ego_tree::NodeRef;
 use html5ever::TokenizerResult;
@@ -20,7 +20,7 @@ use crate::content::flat;
 /// open elements, its active formatting elements, its form and context elements.
 struct Counted {
     tb: TreeBuilder<ego_tree::NodeId, HtmlTreeSink>,
-    peak: Cell<usize>,
+    held: RefCell<Vec<usize>>,
 }
 
 struct Count<'c>(&'c Cell<usize>);
@@ -39,7 +39,7 @@ impl TokenSink for Counted {
         let result = self.tb.process_token(token, line);
         let n = Cell::new(0);
         self.tb.trace_handles(&Count(&n));
-        self.peak.set(self.peak.get().max(n.get()));
+        self.held.borrow_mut().push(n.get());
         result
     }
 
@@ -53,9 +53,9 @@ impl TokenSink for Counted {
     }
 }
 
-/// Parse as [`Html::parse_fragment`] does, returning the tree and the most
-/// handles the tree builder held at once.
-fn parse_counted(html: &str) -> (Html, usize) {
+/// Parse as [`Html::parse_fragment`] does, returning the tree and how many
+/// handles the tree builder held after each token.
+fn parse_counted(html: &str) -> (Html, Vec<usize>) {
     let sink = HtmlTreeSink::new(Html::new_fragment());
     let context = create_element(
         &sink,
@@ -70,7 +70,7 @@ fn parse_counted(html: &str) -> (Html, usize) {
     let tokenizer = Tokenizer::new(
         Counted {
             tb,
-            peak: Cell::new(0),
+            held: RefCell::default(),
         },
         opts,
     );
@@ -78,8 +78,14 @@ fn parse_counted(html: &str) -> (Html, usize) {
     input.push_back(StrTendril::from(html));
     while let TokenizerResult::Script(_) = tokenizer.feed(&input) {}
     tokenizer.end();
-    let peak = tokenizer.sink.peak.get();
-    (tokenizer.sink.tb.sink.finish(), peak)
+    let held = tokenizer.sink.held.take();
+    (tokenizer.sink.tb.sink.finish(), held)
+}
+
+/// [`parse_counted`], with the most handles the tree builder held at once.
+fn parse_peak(html: &str) -> (Html, usize) {
+    let (doc, held) = parse_counted(html);
+    (doc, held.into_iter().max().unwrap_or(0))
 }
 
 /// How deep elements nest in the tree.
@@ -252,20 +258,32 @@ fn soup(r: &mut Rng, tokens: usize) -> (String, Vec<String>) {
     (html, markers)
 }
 
-/// Check one fragment: within the limit, the tree builder holds no more than
-/// counted and builds no deeper; over it, every marker is kept, in source order.
+/// What the tree builder holds besides what [`Model::cost`] counts: the
+/// document, the root `html` and the context element.
+const UNCOUNTED: usize = 3;
+
+/// Check one fragment: within the limit, after every token, the tree builder
+/// holds no more than counted (its open elements but the root, its active
+/// formatting elements and its form element), and builds no deeper than the
+/// peak count allows; over it, every marker is kept, in source order.
 fn check(html: &str, markers: &[String]) -> bool {
-    match peak_cost(html) {
-        Some(cost) => {
-            assert!(cost <= LIMIT);
+    match cost_trace(html) {
+        Some(costs) => {
             let (doc, held) = parse_counted(html);
-            // The document, the root `html`, the context and form elements.
-            assert!(held <= cost + 4, "held {held}, counted {cost}: {html}");
+            assert_eq!(costs.len(), held.len(), "tokens read differently: {html}");
+            for (i, (&cost, &held)) in costs.iter().zip(&held).enumerate() {
+                assert!(cost <= LIMIT);
+                assert!(
+                    held <= cost + UNCOUNTED,
+                    "token {i}: held {held}, counted {cost}: {html}"
+                );
+            }
+            let peak = costs.iter().copied().max().unwrap_or(0);
             // The root `html`, and an element never left open (`<img>`, `<svg/>`)
             // below the deepest open one.
             assert!(
-                depth(&doc) <= cost + 2,
-                "depth {}, counted {cost}: {html}",
+                depth(&doc) <= peak + 2,
+                "depth {}, counted {peak}: {html}",
                 depth(&doc)
             );
             assert_eq!(doc.html(), Html::parse_fragment(html).html());
@@ -389,12 +407,12 @@ fn what_builds_up_is_counted() {
     ] {
         check(&html, &[]);
     }
-    // `</form>` clears it: the `<form>` then closes the `p` and its spans
-    // before it opens (or it would count ten, the form above them).
-    assert_eq!(
-        peak_cost(&format!("<form></form><p>{spans}<form>x")),
-        Some(9)
-    );
+    // `</form>` clears it, and the `<form>` then closes the `p` and its
+    // spans. The model does not follow the pointer, so it keeps them as may be
+    // open (with the form above them), which counts more, never less.
+    let html = format!("<form></form><p>{spans}<form>x");
+    check(&html, &[]);
+    assert_eq!(peak_cost(&html), Some(12));
 }
 
 #[test]
@@ -464,3 +482,5 @@ fn seeded_tag_soup_is_bounded_or_kept_as_text() {
 }
 
 mod sloppy;
+
+mod review;
