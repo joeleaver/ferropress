@@ -289,16 +289,18 @@ pub async fn create(
     service::create(&state, &who, body).await.map(Json)
 }
 
-/// Validate the initial status of a NEW post. A post is born a `Draft`; an
+/// Validate the initial status of a NEW post or page. An entry is born a `Draft`; an
 /// explicit status must be a legal departure from `Draft` (so `Published`,
-/// `Pending`, `Scheduled` are allowed) and never `Trashed`. Absent/empty → `Draft`.
+/// `Pending`, `Scheduled` are allowed), or `Private` (published for logged-in readers
+/// only: a publish act the caller gates like `Published`, so an imported private post
+/// needn't pass through public), and never `Trashed`. Absent/empty → `Draft`.
 pub(super) fn initial_status(raw: Option<&str>) -> Result<Status, AdminError> {
     match raw.map(str::trim) {
         None | Some("") => Ok(Status::Draft),
         Some(s) => {
             let status = parse_status(s)
                 .ok_or_else(|| AdminError::BadRequest(format!("unknown status {s:?}")))?;
-            if status == Status::Draft {
+            if status == Status::Draft || status == Status::Private {
                 return Ok(status);
             }
             if status == Status::Trashed || !Status::Draft.can_transition_to(status) {

@@ -156,14 +156,30 @@ impl AttachmentFiles {
     }
 }
 
-/// The uploads-relative path in a URL that is under `/wp-content/uploads/`, for an
-/// attachment whose meta does not name its file.
+/// The uploads-relative path of an attachment whose meta does not name its file (a
+/// WordPress.com export has no `_wp_attached_file`): the path after
+/// `/wp-content/uploads/`, else the year and month folders WordPress files uploads
+/// under and the name (`2012/06/cat.jpg`, as `files.wordpress.com` serves them).
 fn file_from_url(url: &str) -> String {
     let path = crate::urls::normalize_path(url.split(['?', '#']).next().unwrap_or_default());
-    match path.find("/wp-content/uploads/") {
-        Some(i) => path[i + "/wp-content/uploads/".len()..].to_owned(),
-        None => String::new(),
+    if let Some(i) = path.find("/wp-content/uploads/") {
+        return path[i + "/wp-content/uploads/".len()..].to_owned();
     }
+    let segments: Vec<&str> = path.rsplitn(4, '/').collect();
+    match segments.as_slice() {
+        [name, month, year, _] if is_year(year) && is_month(month) && !name.is_empty() => {
+            format!("{year}/{month}/{name}")
+        }
+        _ => String::new(),
+    }
+}
+
+fn is_year(s: &str) -> bool {
+    s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_month(s: &str) -> bool {
+    matches!(s.parse::<u8>(), Ok(1..=12)) && s.len() == 2
 }
 
 /// The file a WordPress copy was made from, by its name: `cat-150x150.jpg`,
@@ -301,6 +317,32 @@ mod tests {
         assert!(files.variants.is_empty());
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].key, "_wp_attachment_metadata");
+    }
+
+    #[test]
+    fn a_file_with_no_meta_is_found_by_its_year_and_month_folders() {
+        let item = Item {
+            id: 7,
+            attachment_url: "https://site.files.wordpress.com/2012/06/cat.jpg".into(),
+            ..Item::default()
+        };
+        let (files, errors) = AttachmentFiles::from_item(&item);
+        assert!(errors.is_empty());
+        assert_eq!(files.attached_file, "2012/06/cat.jpg");
+        assert_eq!(
+            files.uploads_base_url().as_deref(),
+            Some("https://site.files.wordpress.com/")
+        );
+        let no_folders = Item {
+            attachment_url: "https://example.org/media/cat.jpg".into(),
+            ..item.clone()
+        };
+        assert_eq!(AttachmentFiles::from_item(&no_folders).0.attached_file, "");
+        let not_a_month = Item {
+            attachment_url: "https://example.org/2012/13/cat.jpg".into(),
+            ..item
+        };
+        assert_eq!(AttachmentFiles::from_item(&not_a_month).0.attached_file, "");
     }
 
     #[test]

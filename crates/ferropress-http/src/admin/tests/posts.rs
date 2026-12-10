@@ -580,9 +580,9 @@ async fn create_rejects_bad_input() {
         .0,
         StatusCode::BAD_REQUEST
     );
-    // A status that isn't a legal birth state (private/trashed are not reachable
-    // directly from a fresh draft).
-    for bad in ["private", "trashed"] {
+    // A status that isn't a legal birth state: nothing is born in the trash. (Private
+    // is: a publish act, covered in `import_services`.)
+    for bad in ["trashed"] {
         assert_eq!(
             do_create(
                 &state,

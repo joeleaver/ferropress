@@ -68,5 +68,7 @@ pub const REDIRECT_TYPE: &str = "Redirect";
 pub const WIDGET_TYPE: &str = "Widget";
 pub const API_TOKEN_TYPE: &str = "ApiToken";
 pub const THEME_CHANGE_TYPE: &str = "ThemeChange";
+/// What an import made of each object it read ([`crate::import_records`]).
+pub const IMPORT_RECORD_TYPE: &str = "ImportRecord";
 /// The rows that keep deleted ids from coming back ([`crate::id_fence`]).
 pub const ID_FENCE_TYPE: &str = "IdFence";

@@ -286,7 +286,7 @@ pub struct Rev {
     pub number: u64,
     #[serde(default)]
     pub parent: u64,
-    /// `"deploy"`, `"admin"`, `"mcp"`, `"revert"`, `"fork"` or `"import"`.
+    /// `"deploy"`, `"admin"`, `"mcp"`, `"cli"`, `"revert"`, `"fork"` or `"import"`.
     #[serde(default)]
     pub source: String,
     #[serde(default)]

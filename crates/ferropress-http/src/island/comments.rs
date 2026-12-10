@@ -42,15 +42,10 @@ use ferropress_core::value::{
 use ferropress_core::{COMMENT_TYPE, CommentStatus, PAGE_TYPE, POST_TYPE};
 
 use crate::AppState;
+use crate::comment_fields;
 use crate::fields::{datetime_field, str_field};
 use crate::island::{ApiError, ApiJson, ApiQuery, status_is};
 
-/// Defensive field-length caps — the POST endpoint is public and unauthenticated.
-const MAX_BODY_LEN: usize = 10_000;
-const MAX_NAME_LEN: usize = 100;
-/// RFC 5321 max email length.
-const MAX_EMAIL_LEN: usize = 254;
-const MAX_URL_LEN: usize = 2_048;
 /// User-Agent is stored verbatim for moderation; cap it so a hostile client can't
 /// store an unbounded header.
 const MAX_UA_LEN: usize = 512;
@@ -283,61 +278,17 @@ pub async fn create(
         return Err(ApiError::BadRequest("`slug` is required".to_owned()));
     }
 
-    let author_name = body.author_name.as_deref().unwrap_or("").trim();
-    if author_name.is_empty() {
-        return Err(ApiError::BadRequest("`author_name` is required".to_owned()));
-    }
-    if author_name.chars().count() > MAX_NAME_LEN {
-        return Err(ApiError::BadRequest(format!(
-            "`author_name` exceeds {MAX_NAME_LEN} characters"
-        )));
-    }
-    // No control characters (incl. CR/LF) in a stored name.
-    if has_control(author_name) {
-        return Err(ApiError::BadRequest(
-            "`author_name` contains control characters".to_owned(),
-        ));
-    }
-
-    let comment_body = body.body.as_deref().unwrap_or("").trim();
-    if comment_body.is_empty() {
-        return Err(ApiError::BadRequest("`body` is required".to_owned()));
-    }
-    if comment_body.chars().count() > MAX_BODY_LEN {
-        return Err(ApiError::BadRequest(format!(
-            "`body` exceeds {MAX_BODY_LEN} characters"
-        )));
-    }
-
-    let author_email = match opt_trimmed(&body.author_email) {
-        Some(email) => {
-            if email.chars().count() > MAX_EMAIL_LEN || !looks_like_email(email) {
-                return Err(ApiError::BadRequest(
-                    "`author_email` is not a valid email".to_owned(),
-                ));
-            }
-            Some(email.to_owned())
-        }
-        None => None,
-    };
-
-    let author_url = match opt_trimmed(&body.author_url) {
-        Some(url) => {
-            // Reject control/whitespace and a non-http(s) scheme. The scheme guard
-            // is a stored-XSS defense: `author_url` is echoed in public list output,
-            // so a `javascript:` URL must never be persisted.
-            if url.chars().count() > MAX_URL_LEN
-                || has_control_or_space(url)
-                || !(url.starts_with("http://") || url.starts_with("https://"))
-            {
-                return Err(ApiError::BadRequest(
-                    "`author_url` must be an http(s) URL".to_owned(),
-                ));
-            }
-            Some(url.to_owned())
-        }
-        None => None,
-    };
+    // The field rules are shared with the admin's comment create (`comment_fields`).
+    let author_name = comment_fields::author_name(body.author_name.as_deref().unwrap_or(""))
+        .map_err(ApiError::BadRequest)?;
+    let comment_body =
+        comment_fields::body(body.body.as_deref().unwrap_or("")).map_err(ApiError::BadRequest)?;
+    let author_email = comment_fields::author_email(body.author_email.as_deref())
+        .map_err(ApiError::BadRequest)?
+        .map(str::to_owned);
+    let author_url = comment_fields::author_url(body.author_url.as_deref())
+        .map_err(ApiError::BadRequest)?
+        .map(str::to_owned);
 
     // --- resolve the target (published Post / Page) ---
     let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, slug)
@@ -493,45 +444,4 @@ pub async fn create(
             message,
         }),
     ))
-}
-
-/// Trim an optional string and drop it if it is empty after trimming.
-fn opt_trimmed(value: &Option<String>) -> Option<&str> {
-    value.as_deref().map(str::trim).filter(|s| !s.is_empty())
-}
-
-/// Whether `s` contains any control character (incl. CR/LF). Stored values must
-/// be free of control bytes so a downstream consumer (e.g. a moderation mailer)
-/// can never be tricked into header injection by a CR/LF in the data.
-fn has_control(s: &str) -> bool {
-    s.chars().any(char::is_control)
-}
-
-/// Whether `s` contains any control character OR whitespace. Used for fields that
-/// must be a single unbroken token (email, URL).
-fn has_control_or_space(s: &str) -> bool {
-    s.chars().any(|c| c.is_control() || c.is_whitespace())
-}
-
-/// Minimal email sanity check: exactly one `@`, a non-empty local part, a domain
-/// that contains a dot and is not dot-bounded, and NO control/whitespace anywhere
-/// (so a CR/LF can't smuggle into the stored PII). Deliberately permissive on the
-/// structural side — full RFC 5322 validation is neither possible with a simple
-/// check nor useful here; the goal is to reject obvious garbage and unsafe bytes,
-/// not to guarantee deliverability.
-fn looks_like_email(s: &str) -> bool {
-    if has_control_or_space(s) {
-        return false;
-    }
-    let mut parts = s.split('@');
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(local), Some(domain), None) => {
-            !local.is_empty()
-                && !domain.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-        }
-        _ => false,
-    }
 }

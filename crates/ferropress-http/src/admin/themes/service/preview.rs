@@ -107,6 +107,9 @@ pub async fn mint(
             }
         }
         Credential::Token(token) => PreviewBinding::ApiToken { id: token.id.0 },
+        // A preview link is opened in a browser and dies with the credential it is bound
+        // to; a server command has neither, so it gets none.
+        Credential::Cli => return Err(AdminError::Forbidden),
     };
     let claims = PreviewClaims::new(who.id.0, bound, theme_id, target, state.clock.now_millis());
     Ok(preview_token::mint(&claims, &admin.signing_key))

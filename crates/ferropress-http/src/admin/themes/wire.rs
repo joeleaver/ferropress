@@ -182,7 +182,7 @@ pub struct Rev {
     pub number: u64,
     /// The revision live when it was made; 0 for r1.
     pub parent: u64,
-    /// `"deploy"`, `"admin"`, `"mcp"`, `"revert"`, `"fork"` or `"import"`.
+    /// `"deploy"`, `"admin"`, `"mcp"`, `"cli"`, `"revert"`, `"fork"` or `"import"`.
     pub source: &'static str,
     pub message: String,
     /// The author's name as it was then; `None` for the system (a deploy).

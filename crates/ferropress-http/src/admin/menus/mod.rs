@@ -30,6 +30,7 @@
 mod auto_add;
 mod display;
 mod forest;
+pub(crate) use forest::{MAX_MENU_DEPTH, MAX_MENU_ITEMS};
 mod model;
 pub mod service;
 mod store;

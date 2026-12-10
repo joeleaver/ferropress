@@ -60,6 +60,11 @@ refuses to connect and prints the diff. The module docs of
   `media: Media @on_delete(cascade)`), and a new back-relation on `Media`,
   `aliases: [MediaAlias] @inverse(MediaAlias.media)`. They hold the old URL paths
   a media item redirects from.
+- **0.7.0:** a new type, `ImportRecord` (`key: String @unique`,
+  `source: String @indexed`, `kind: String`, `target_type: String`,
+  `target_id: u64`, `fingerprint: String`, `stamp: String`, `adopted: Bool`,
+  `imported_at: DateTime`): what an import (`docs/import.md`) made of each object it
+  read, so a re-run changes only what changed.
 
 ## What happens with an older server
 

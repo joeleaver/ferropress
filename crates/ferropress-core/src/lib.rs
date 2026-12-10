@@ -29,6 +29,7 @@ pub mod error;
 pub mod hook;
 pub mod id_fence;
 pub mod ids;
+pub mod import_records;
 pub mod input;
 pub mod media_aliases;
 pub mod plugin_caps;

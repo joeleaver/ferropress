@@ -16,24 +16,28 @@ pub enum Credential {
     Session,
     /// An API token, named by its row id and hint. Never its secret.
     Token(TokenRef),
+    /// A command run on the server's own machine (`ferropress-server import …`), as
+    /// the user it names: whoever can run it already holds the store.
+    Cli,
 }
 
 impl Credential {
     /// The channel a change came through, as a theme revision's `source`
-    /// records it: `admin` for a session, `mcp` for a token. API tokens are
+    /// records it: `admin` for a session, `mcp` for a token, `cli` for a command. API tokens are
     /// accepted only by the MCP endpoint and the admin's own routes take only
     /// the session cookie, so the credential decides the channel.
     pub fn channel(&self) -> &'static str {
         match self {
             Credential::Session => "admin",
             Credential::Token(_) => "mcp",
+            Credential::Cli => "cli",
         }
     }
 
     /// The token, if the caller used one.
     pub fn token(&self) -> Option<&TokenRef> {
         match self {
-            Credential::Session => None,
+            Credential::Session | Credential::Cli => None,
             Credential::Token(token) => Some(token),
         }
     }
