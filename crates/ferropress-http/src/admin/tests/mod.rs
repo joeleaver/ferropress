@@ -173,6 +173,8 @@ mod themes_preview;
 
 /// The services an import writes through: author override, `private` first, comment create/edit.
 mod import_apply;
+/// The importer's guards: the permission preflight, deleted authors, refused media hosts.
+mod import_hardening;
 mod import_services;
 
 /// Booting the app and driving its router.

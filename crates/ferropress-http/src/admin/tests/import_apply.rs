@@ -12,10 +12,11 @@ use ferropress_core::actor::Credential;
 use ferropress_core::role::Role;
 use ferropress_import::wxr::{self, Export};
 
-const SAMPLE: &str = include_str!("../../../../ferropress-import/tests/fixtures/sample.wxr");
+pub(super) const SAMPLE: &str =
+    include_str!("../../../../ferropress-import/tests/fixtures/sample.wxr");
 
 /// Every file is the same tiny PNG.
-struct Png;
+pub(super) struct Png;
 
 impl MediaSource for Png {
     async fn fetch(&self, _file: &str, _url: &str, _limit: usize) -> Result<Vec<u8>, String> {
@@ -23,7 +24,7 @@ impl MediaSource for Png {
     }
 }
 
-async fn site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
+pub(super) async fn site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
     let (store, state) = harness::boot(dir);
     ferropress_core::seed::provision_defaults(store.as_ref())
         .await
@@ -45,25 +46,35 @@ async fn site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
     (store, state, who)
 }
 
-fn sample() -> Export {
+pub(super) fn sample() -> Export {
     wxr::parse(SAMPLE).expect("the sample parses")
 }
 
-async fn apply(state: &AppState, who: &AuthedUser, export: &Export, opts: &Options) -> Outcome {
+pub(super) async fn apply(
+    state: &AppState,
+    who: &AuthedUser,
+    export: &Export,
+    opts: &Options,
+) -> Outcome {
     import::apply(state, who, export, opts, &Png)
         .await
         .expect("the import runs")
 }
 
-fn tally(o: &Outcome, kind: &str) -> import::Tally {
+pub(super) fn tally(o: &Outcome, kind: &str) -> import::Tally {
     o.tally.get(kind).cloned().unwrap_or_default()
 }
 
-async fn count(store: &Arc<dyn RhypeStore>, ty: &str) -> usize {
+pub(super) async fn count(store: &Arc<dyn RhypeStore>, ty: &str) -> usize {
     store.scan(&TypeName::from(ty)).await.expect("scan").len()
 }
 
-async fn by_field(store: &Arc<dyn RhypeStore>, ty: &str, field: &str, value: &str) -> Option<u64> {
+pub(super) async fn by_field(
+    store: &Arc<dyn RhypeStore>,
+    ty: &str,
+    field: &str,
+    value: &str,
+) -> Option<u64> {
     store
         .scan(&TypeName::from(ty))
         .await
@@ -74,7 +85,7 @@ async fn by_field(store: &Arc<dyn RhypeStore>, ty: &str, field: &str, value: &st
 }
 
 /// Every object of `ty`, each as its id and fields, in id order, to compare runs.
-async fn snapshot(store: &Arc<dyn RhypeStore>, ty: &str) -> Vec<String> {
+pub(super) async fn snapshot(store: &Arc<dyn RhypeStore>, ty: &str) -> Vec<String> {
     let mut all = store.scan(&TypeName::from(ty)).await.expect("scan");
     all.sort_by_key(|o| o.id.0);
     all.iter()

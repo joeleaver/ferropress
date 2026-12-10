@@ -114,6 +114,11 @@ A re-run:
   left alone (`--overwrite` to replace it),
 - does not bring back an object deleted in Ferropress since the import
   (`deleted_locally`; `--overwrite` imports it again),
+- leaves alone a post or page whose author's account was deleted in Ferropress
+  since the import (`author_deleted`): deleting the account gave its entries to
+  someone, and rewriting them would take that back. A new entry of theirs is the
+  importing user's, with the same code. `--overwrite` imports the author again, and
+  their entries with them,
 - never changes an adopted object, nor a user the import created (an account is its
   person's to edit); a media item's file is not fetched again, only its alt text
   and old upload paths are updated.
@@ -279,6 +284,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `author_matched_by_login` | Warning | an account matched by its username alone, whose email differs from the export's |
 | `author_email_missing` | Warning | an author with no usable email → `<username>@import.invalid` |
 | `author_failed` | Error | the user service refused the account → content by them is the importing user's (`author_missing`) |
+| `author_deleted` | Warning | the item's author was deleted in Ferropress since the import → an imported entry is left as it is; a new one is the importing user's |
 | `author_missing` | Warning | an item's author is not an imported user → the importing user is its author |
 | `term_parent_missing` | Warning | a category whose parent is not in the export → top level |
 | `term_failed` | Error | the term service refused the term |

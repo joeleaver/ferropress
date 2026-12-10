@@ -51,7 +51,11 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                 run.ledger.count(KIND, Did::Unchanged);
                 ObjectId(target)
             }
-            Plan::Conflict => continue,
+            Plan::Conflict => {
+                // Deleted here since the import (a user's stamp never differs).
+                run.deleted_authors.insert(login.to_owned());
+                continue;
+            }
             Plan::Create => {
                 let matched = existing.iter().find(|u| {
                     !author.email.trim().is_empty()

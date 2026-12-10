@@ -356,6 +356,28 @@ async fn import_one(
         Some(r) => write::current(run, kind, r.target_id).await?,
         None => None,
     };
+    // An entry whose author was deleted here since the import is left as it is: the
+    // deletion gave it to someone, and rewriting it would take that back.
+    if let Some(c) = &current
+        && run.deleted_authors.contains(entry.item.creator.trim())
+    {
+        run.push(
+            Level::Warning,
+            "author_deleted",
+            &entry.subject,
+            format!(
+                "its author {:?} was deleted in Ferropress since the import; left as it is (--overwrite imports the author and it again)",
+                entry.item.creator.trim()
+            ),
+        );
+        run.ledger.count(ledger_kind, Did::Conflict);
+        let target = run
+            .ledger
+            .record(ledger_kind, &id_key)
+            .map_or(0, |r| r.target_id);
+        place(run, paths, wp_id, kind, target, c.path.clone());
+        return Ok(None);
+    }
     // The links are compared once every path is final (in `run`): the plan compares
     // the source and its resolved references only.
     let planned = format!(

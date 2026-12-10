@@ -18,7 +18,7 @@ mod menus;
 mod redirects;
 mod terms;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -137,6 +137,9 @@ struct Run<'a> {
     pub reusable: HashMap<u64, String>,
     /// Export author login → user id.
     pub authors: HashMap<String, ferropress_core::value::ObjectId>,
+    /// Logins of authors whose account was deleted here since the import: their
+    /// entries are left as they are (`author_deleted`).
+    pub deleted_authors: HashSet<String>,
     /// (`category` | `tag`, decoded slug) → term id.
     pub terms: HashMap<(&'static str, String), u64>,
     /// Attachment id → the media item made of it.
@@ -197,6 +200,7 @@ pub async fn apply<M: MediaSource>(
             .collect(),
         attachments,
         authors: HashMap::new(),
+        deleted_authors: HashSet::new(),
         terms: HashMap::new(),
         media: HashMap::new(),
         items: HashMap::new(),
