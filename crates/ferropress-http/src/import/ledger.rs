@@ -170,7 +170,6 @@ impl Ledger {
         self.records.get(&record_key(&self.source, kind, id))
     }
 
-    /// Count `did` for `kind`.
     /// Whether a conflict is to be overwritten (`--overwrite`).
     pub(super) fn overwrite(&self) -> bool {
         self.overwrite
@@ -184,6 +183,7 @@ impl Ledger {
             .unwrap_or_default()
     }
 
+    /// Count `did` for `kind`.
     pub(super) fn count(&mut self, kind: &'static str, did: Did) {
         self.tally.entry(kind).or_default().add(did);
     }

@@ -479,3 +479,86 @@ async fn an_image_that_failed_is_used_once_a_later_run_imports_it() {
         );
     }
 }
+
+#[tokio::test]
+async fn an_image_whose_update_fails_stays_in_the_posts_that_use_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &sample(), &Options::default()).await;
+    let post = by_field(&store, POST_TYPE, "slug", "night-train-north")
+        .await
+        .expect("the post");
+
+    // Alt text the media service refuses: the image's update fails.
+    let long = "a".repeat(crate::admin::media::MAX_ALT_BYTES + 1);
+    let changed = wxr::parse(&SAMPLE.replace("A cat on a seat", &long)).expect("parses");
+    let o = apply(&state, &who, &changed, &Options::default()).await;
+    assert_eq!(tally(&o, "media").failed, 1, "{}", o.render_tally());
+    // The posts using it keep it (they may take the new alt text in their blocks).
+    assert_eq!(tally(&o, "post").conflicts, 0, "{}", o.render_tally());
+    let tree = format!("{:?}", field(&store, POST_TYPE, post, "block_tree").await);
+    assert!(
+        !tree.contains("example.org/wp-content/uploads/2024/03/cat"),
+        "{tree}"
+    );
+    let featured = store
+        .get_links(&Edge {
+            type_name: TypeName::from(POST_TYPE),
+            id: ObjectId(post),
+            field: "featured_media".to_owned(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(featured.len(), 1);
+}
+
+#[tokio::test]
+async fn a_kept_post_is_relinked_when_what_it_links_to_moved_unless_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let export = sample();
+    apply(&state, &who, &export, &Options::default()).await;
+    let post = by_field(&store, POST_TYPE, "slug", "night-train-north")
+        .await
+        .expect("the post");
+    let about = by_field(&store, PAGE_TYPE, "slug", "about")
+        .await
+        .expect("the page");
+
+    // The page it links to is deleted here, and the post edited: left as it is.
+    store
+        .delete(&TypeName::from(PAGE_TYPE), ObjectId(about))
+        .await
+        .unwrap();
+    set(&store, POST_TYPE, post, "title", "Mine now").await;
+    let o = apply(&state, &who, &export, &Options::default()).await;
+    assert_eq!(tally(&o, "post").conflicts, 1, "{}", o.render_tally());
+    assert!(o.report.findings.iter().any(|f| f.code == "edited_locally"));
+    assert_eq!(
+        field(&store, POST_TYPE, post, "title").await,
+        Some(Value::String("Mine now".to_owned()))
+    );
+
+    // Unedited, the post is written again with that link back to the old site; the
+    // run after writes nothing.
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &export, &Options::default()).await;
+    let post = by_field(&store, POST_TYPE, "slug", "night-train-north")
+        .await
+        .expect("the post");
+    let about = by_field(&store, PAGE_TYPE, "slug", "about")
+        .await
+        .expect("the page");
+    store
+        .delete(&TypeName::from(PAGE_TYPE), ObjectId(about))
+        .await
+        .unwrap();
+    let o = apply(&state, &who, &export, &Options::default()).await;
+    assert_eq!(tally(&o, "post").updated, 1, "{}", o.render_tally());
+    let tree = format!("{:?}", field(&store, POST_TYPE, post, "block_tree").await);
+    assert!(tree.contains("https://www.example.org/about/"), "{tree}");
+    let again = apply(&state, &who, &export, &Options::default()).await;
+    let t = tally(&again, "post");
+    assert_eq!((t.created, t.updated), (0, 0), "{}", again.render_tally());
+}

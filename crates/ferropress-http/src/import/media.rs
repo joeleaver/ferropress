@@ -175,6 +175,10 @@ async fn import_one<M: MediaSource>(
                         format!("the alt text could not be set: {}", describe(&e)),
                     );
                     run.ledger.count(KIND, Did::Failed);
+                    // Still mapped as it stands, so posts keep using it.
+                    if let Some(d) = &current {
+                        run.media.insert(att.id, media_ref(d));
+                    }
                     return Ok(());
                 }
             };

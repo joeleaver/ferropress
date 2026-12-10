@@ -363,6 +363,7 @@ async fn import_one(
     );
     // The stamp of an entry about to be updated, as it stood.
     let mut before = String::new();
+    let mut before_path = String::new();
     let plan = run.ledger.plan(
         &mut run.report,
         &entry.subject,
@@ -400,6 +401,7 @@ async fn import_one(
         Plan::Update { target } => {
             let c = current.expect("an updated entry exists");
             before = c.stamp.clone();
+            before_path = c.path.clone();
             if c.status == "trashed" {
                 run.push(
                     Level::Warning,
@@ -449,6 +451,8 @@ async fn import_one(
         Err(e) => {
             if let Some(t) = target {
                 restamp_if_written(run, entry, t, &before).await?;
+                // Still placed as it stands, so its children and links keep it.
+                place(run, paths, wp_id, kind, t, before_path);
             }
             if target.is_none() && is_slug_conflict(&e) {
                 slug_taken(run, entry, paths, &describe(&e));

@@ -172,7 +172,12 @@ async fn import_one(
                         let dto = refreshed(existing, &t, &source.description);
                         (t.id, Did::Updated, stamp_of(&dto), false)
                     }
-                    Err(e) => return failed(run, &subject, e),
+                    Err(e) => {
+                        // Still mapped as it stands, so posts keep their terms.
+                        run.terms
+                            .insert((source.taxonomy, source.slug.clone()), target);
+                        return failed(run, &subject, e);
+                    }
                 }
             }
         }
