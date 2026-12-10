@@ -302,3 +302,27 @@ async fn an_author_is_matched_to_an_account_by_email() {
         .collect();
     assert_eq!(authors, vec![mine]);
 }
+
+#[tokio::test]
+async fn a_menu_link_ferropress_refuses_drops_that_item_not_the_menu() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let export =
+        wxr::parse(&SAMPLE.replace("https://elsewhere.example.net/", "javascript:alert(1)"))
+            .expect("parses");
+    let o = apply(&state, &who, &export, &Options::default()).await;
+    assert_eq!(tally(&o, "menu").created, 1, "{}", o.render_tally());
+    assert!(
+        o.report
+            .findings
+            .iter()
+            .any(|f| f.code == "menu_item_dropped")
+    );
+    let menu = by_field(&store, "Menu", "slug", "main")
+        .await
+        .expect("the menu");
+    let detail = crate::admin::menus::service::get_one(&state, &who, menu)
+        .await
+        .expect("menu");
+    assert_eq!(detail.items.len(), 1, "only the page link is left");
+}

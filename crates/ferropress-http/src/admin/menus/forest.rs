@@ -14,10 +14,10 @@ use crate::admin::AdminError;
 /// menu deeper than the public theme can render: the nav is composed live into a recursive
 /// template macro bounded by the theme sandbox's recursion limit, and a menu past that bound would
 /// 500 every page site-wide. Real nav menus are 2-3 levels, so this is still generous.
-pub(super) const MAX_MENU_DEPTH: usize = ferropress_serve::MAX_NAV_DEPTH - 1;
+pub(crate) const MAX_MENU_DEPTH: usize = ferropress_serve::MAX_NAV_DEPTH - 1;
 
 /// A hard cap on items per menu — a runaway/abusive submission guard.
-pub(super) const MAX_MENU_ITEMS: usize = 500;
+pub(crate) const MAX_MENU_ITEMS: usize = 500;
 
 /// Validate the submitted forest in memory: unique non-empty client ids, every
 /// `parent_client_id` present in the payload, no cycle, depth ≤ [`MAX_MENU_DEPTH`],

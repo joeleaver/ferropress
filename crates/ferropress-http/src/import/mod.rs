@@ -92,6 +92,15 @@ impl Outcome {
     }
 }
 
+/// The importing user: the account named `username`, acting with its stored role and
+/// the command line's credential (`cli`). `NotFoundBecause` when there is no such user.
+pub async fn acting_as(state: &AppState, username: &str) -> Result<AuthedUser, AdminError> {
+    let user = ferropress_core::users::find_user_by(state.store.as_ref(), "slug", username)
+        .await?
+        .ok_or_else(|| AdminError::NotFoundBecause(format!("no user named {username:?}")))?;
+    crate::admin::caller_of(&user, ferropress_core::actor::Credential::Cli)
+}
+
 /// The source key of an export: `wp:` and the old site's host and install path
 /// (`wp:example.com/blog`), so two sites' records never mix.
 pub fn source_key(export: &Export) -> String {

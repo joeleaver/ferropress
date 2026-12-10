@@ -19,6 +19,7 @@ use crate::admin::menus::service as menus;
 use crate::admin::menus::{
     CreateMenuRequest, MenuDetail, MenuItemNode, SaveItemsRequest, UpdateMenuRequest,
 };
+use crate::admin::menus::{MAX_MENU_DEPTH, MAX_MENU_ITEMS};
 
 const KIND: &str = "menu";
 
@@ -143,7 +144,12 @@ async fn import_one(
             match menus::create(run.state, run.who, &body).await {
                 Ok(made) => match save(run, src, &subject, made.id).await? {
                     true => (made.id, Did::Created, false),
-                    false => return Ok(()),
+                    false => {
+                        // Its items were refused (reported): take the empty menu away
+                        // again, so a later run makes it whole instead of adopting it.
+                        menus::delete(run.state, run.who, made.id).await?;
+                        return Ok(());
+                    }
                 },
                 Err(e) => return failed(run, &subject, e),
             }
@@ -253,6 +259,20 @@ fn items(run: &mut Run<'_>, src: &Source<'_>, subject: &Subject) -> Vec<MenuItem
                 LinkTarget::Custom { url }
             }
         };
+        if let LinkTarget::Custom { url } = &target
+            && ferropress_core::sanitize_href(url).is_none()
+        {
+            run.push(
+                Level::Warning,
+                "menu_item_dropped",
+                subject,
+                format!(
+                    "item {:?} links to {url:?}, which a Ferropress menu does not allow; left out",
+                    item.title
+                ),
+            );
+            continue;
+        }
         let label = ferropress_import::content::plain_text(&item.title);
         let label = if label.trim().is_empty() {
             title
@@ -273,6 +293,18 @@ fn items(run: &mut Run<'_>, src: &Source<'_>, subject: &Subject) -> Vec<MenuItem
             resolved: None,
         });
     }
+    if out.len() > MAX_MENU_ITEMS {
+        run.push(
+            Level::Warning,
+            "menu_item_dropped",
+            subject,
+            format!(
+                "{} items; a Ferropress menu holds at most {MAX_MENU_ITEMS}, the rest are left out",
+                out.len()
+            ),
+        );
+        out.truncate(MAX_MENU_ITEMS);
+    }
     // A child whose parent was left out goes to the top level.
     let kept: Vec<String> = out.iter().map(|n| n.client_id.clone()).collect();
     for n in &mut out {
@@ -283,7 +315,49 @@ fn items(run: &mut Run<'_>, src: &Source<'_>, subject: &Subject) -> Vec<MenuItem
             n.parent_client_id = None;
         }
     }
+    let moved = flatten_deep(&mut out);
+    if moved > 0 {
+        run.push(
+            Level::Warning,
+            "menu_flattened",
+            subject,
+            format!(
+                "{moved} item(s) nested deeper than Ferropress menus go ({MAX_MENU_DEPTH} levels below the top) moved up to the deepest level"
+            ),
+        );
+    }
     out
+}
+
+/// Ferropress menus nest at most [`MAX_MENU_DEPTH`] levels below the top; an item
+/// deeper than that moves up to the deepest level, under its ancestor there, so its
+/// place in the order is kept. A parent cycle is broken at the top level. Answers how
+/// many moved.
+fn flatten_deep(nodes: &mut [MenuItemNode]) -> usize {
+    let parents: HashMap<String, Option<String>> = nodes
+        .iter()
+        .map(|n| (n.client_id.clone(), n.parent_client_id.clone()))
+        .collect();
+    let mut moved = 0usize;
+    for n in nodes.iter_mut() {
+        // Its ancestors, nearest first.
+        let mut chain: Vec<String> = Vec::new();
+        let mut cur = n.parent_client_id.clone();
+        while let Some(p) = cur {
+            if p == n.client_id || chain.contains(&p) {
+                chain.clear();
+                n.parent_client_id = None;
+                break;
+            }
+            cur = parents.get(&p).cloned().flatten();
+            chain.push(p);
+        }
+        if chain.len() > MAX_MENU_DEPTH {
+            n.parent_client_id = Some(chain[chain.len() - MAX_MENU_DEPTH].clone());
+            moved += 1;
+        }
+    }
+    moved
 }
 
 /// What a menu item points at now, and that target's title (the label of an item
@@ -429,4 +503,44 @@ fn stamp_of(d: &MenuDetail) -> String {
             .bool(n.new_tab);
     }
     h.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: u32, parent: Option<u32>) -> MenuItemNode {
+        MenuItemNode {
+            id: None,
+            client_id: id.to_string(),
+            parent_client_id: parent.map(|p| p.to_string()),
+            label: id.to_string(),
+            target: LinkTarget::Custom {
+                url: "/".to_owned(),
+            },
+            new_tab: false,
+            resolved: None,
+        }
+    }
+
+    #[test]
+    fn items_too_deep_move_up_to_the_deepest_level() {
+        // A chain 0 → 1 → … → 8, each under the one before.
+        let mut nodes: Vec<MenuItemNode> = (0..9).map(|i| node(i, i.checked_sub(1))).collect();
+        let moved = flatten_deep(&mut nodes);
+        assert_eq!(moved, 9 - 1 - MAX_MENU_DEPTH);
+        let deepest_parent = (MAX_MENU_DEPTH - 1).to_string();
+        for n in &nodes[MAX_MENU_DEPTH..] {
+            assert_eq!(n.parent_client_id.as_deref(), Some(deepest_parent.as_str()));
+        }
+        // The levels above are as they were.
+        assert_eq!(nodes[1].parent_client_id.as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn a_parent_cycle_is_broken() {
+        let mut nodes = vec![node(1, Some(2)), node(2, Some(1))];
+        flatten_deep(&mut nodes);
+        assert!(nodes.iter().any(|n| n.parent_client_id.is_none()));
+    }
 }

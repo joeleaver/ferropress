@@ -166,8 +166,8 @@ pub(crate) fn wall_clock(at: PrimitiveDateTime) -> String {
     )
 }
 
-/// Meta only the WordPress editor uses: who had it open and when. Not content, so not
-/// in the fingerprint and not reported.
+/// Meta that is the WordPress editor's bookkeeping (who had it open and when) or a cache. Not
+/// content, so not in the fingerprint and not reported.
 fn is_bookkeeping(key: &str) -> bool {
     matches!(
         key,
@@ -178,6 +178,8 @@ fn is_bookkeeping(key: &str) -> bool {
             | "_wp_desired_post_slug"
             | "_wp_old_date"
     ) || key.starts_with("_wp_trash_meta_")
+        // oEmbed response caches, one per embedded URL.
+        || key.starts_with("_oembed_")
 }
 
 /// Meta the import reads.

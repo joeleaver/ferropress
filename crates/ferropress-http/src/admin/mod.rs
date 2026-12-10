@@ -55,6 +55,7 @@ pub mod profile;
 pub mod publish_date;
 pub mod redirects;
 mod session;
+pub(crate) use session::caller_of;
 mod setting_refs;
 mod setting_store;
 pub mod settings;
