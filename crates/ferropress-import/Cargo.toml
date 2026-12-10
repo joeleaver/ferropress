@@ -1,0 +1,22 @@
+[package]
+name = "ferropress-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ferropress importers: reads a WordPress export (WXR) and maps it onto Ferropress content — block trees, media variants, old URLs — with a structured report. Pure: no store, no network."
+
+[lints]
+workspace = true
+
+[dependencies]
+ferropress-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+time = { workspace = true, features = ["macros"] }
+percent-encoding = { workspace = true }
+roxmltree = { workspace = true }
+scraper = { workspace = true }
+ego-tree = { workspace = true }
+html5ever = { workspace = true }
+uuid = { workspace = true }

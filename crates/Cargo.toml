@@ -58,6 +58,7 @@ exclude = [
     "ferropress-core",
     "ferropress-editor-bridge",
     "ferropress-http",
+    "ferropress-import",
     "ferropress-plugin-host",
     "ferropress-render",
     "ferropress-render-form",
