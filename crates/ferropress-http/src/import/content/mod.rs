@@ -214,22 +214,23 @@ async fn rewrite_links(run: &mut Run<'_>, entry: &Entry<'_>, d: &Done) -> Result
 /// what the import did write as its own, keeping the old fingerprint, so the next run
 /// tries again rather than taking the import's own write for a local edit. Nothing is
 /// recorded when nothing changed (`before` is the stamp from before the update).
+/// Answers the entry's path as it now stands, `None` when it is gone.
 async fn restamp_if_written(
     run: &mut Run<'_>,
     entry: &Entry<'_>,
     id: u64,
     before: &str,
-) -> Result<(), AdminError> {
+) -> Result<Option<String>, AdminError> {
     let kind = entry.kind.ledger_kind();
     let key = entry.item.id.to_string();
-    let Some(fingerprint) = run.ledger.record(kind, &key).map(|r| r.fingerprint.clone()) else {
-        return Ok(());
-    };
     let Some(now) = write::current(run, entry.kind, id).await? else {
-        return Ok(());
+        return Ok(None);
+    };
+    let Some(fingerprint) = run.ledger.record(kind, &key).map(|r| r.fingerprint.clone()) else {
+        return Ok(Some(now.path));
     };
     if now.stamp == before {
-        return Ok(());
+        return Ok(Some(now.path));
     }
     run.ledger
         .save(
@@ -242,7 +243,8 @@ async fn restamp_if_written(
             &now.stamp,
             false,
         )
-        .await
+        .await?;
+    Ok(Some(now.path))
 }
 
 /// A kept entry: unchanged when its links resolve as they did when it was written;
@@ -450,9 +452,10 @@ async fn import_one(
         Err(e) if is_fatal(&e) => return Err(e),
         Err(e) => {
             if let Some(t) = target {
-                restamp_if_written(run, entry, t, &before).await?;
-                // Still placed as it stands, so its children and links keep it.
-                place(run, paths, wp_id, kind, t, before_path);
+                // Still placed as it stands (a save that went through before the
+                // failure may have moved it), so its children and links keep it.
+                let path = restamp_if_written(run, entry, t, &before).await?;
+                place(run, paths, wp_id, kind, t, path.unwrap_or(before_path));
             }
             if target.is_none() && is_slug_conflict(&e) {
                 slug_taken(run, entry, paths, &describe(&e));

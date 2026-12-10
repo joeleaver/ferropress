@@ -562,3 +562,59 @@ async fn a_kept_post_is_relinked_when_what_it_links_to_moved_unless_edited() {
     let t = tally(&again, "post");
     assert_eq!((t.created, t.updated), (0, 0), "{}", again.render_tally());
 }
+
+#[tokio::test]
+async fn a_term_whose_update_fails_stays_on_the_posts_that_have_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &sample(), &Options::default()).await;
+    let trains = by_field(&store, TERM_TYPE, "slug", "trains")
+        .await
+        .expect("the category");
+    // A top-level `trains` made here: moving the export's to the top is refused.
+    crate::admin::terms::service::create(
+        &state,
+        &who,
+        &crate::admin::terms::CreateTermRequest {
+            taxonomy: "category".to_owned(),
+            name: "Trains here".to_owned(),
+            slug: Some("trains".to_owned()),
+            description: String::new(),
+            parent: None,
+        },
+    )
+    .await
+    .expect("a top-level trains");
+    let before = snapshot(&store, POST_TYPE).await;
+    let moved = SAMPLE.replace(
+        "<wp:category_parent><![CDATA[travel]]></wp:category_parent>",
+        "<wp:category_parent><![CDATA[]]></wp:category_parent>",
+    );
+    let o = apply(
+        &state,
+        &who,
+        &wxr::parse(&moved).expect("parses"),
+        &Options::default(),
+    )
+    .await;
+    assert_eq!(tally(&o, "term").failed, 1, "{}", o.render_tally());
+    // The posts in it are not rewritten without it.
+    let t = tally(&o, "post");
+    assert_eq!((t.updated, t.conflicts), (0, 0), "{}", o.render_tally());
+    assert_eq!(snapshot(&store, POST_TYPE).await, before);
+    let post = by_field(&store, POST_TYPE, "slug", "night-train-north")
+        .await
+        .expect("the post");
+    let terms: Vec<u64> = store
+        .get_links(&Edge {
+            type_name: TypeName::from(POST_TYPE),
+            id: ObjectId(post),
+            field: "terms".to_owned(),
+        })
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(id, _)| id.0)
+        .collect();
+    assert!(terms.contains(&trains), "{terms:?}");
+}
