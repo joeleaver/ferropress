@@ -2,6 +2,7 @@
 //! `ferropress-import` crate reads and converts it, this module writes the result
 //! through the admin services as the importing user, so every write is validated and
 //! authorized exactly as that user's own request would be. There is no other way in.
+//! Only Administrators may import ([`Importer`]).
 //!
 //! The steps run in order, each needing ids from the ones before: authors, terms,
 //! media, posts and pages, comments, menus, redirects. Each object's
@@ -12,11 +13,11 @@ mod authors;
 mod comments;
 mod content;
 mod fetch;
+mod importer;
 pub mod jobs;
 mod ledger;
 mod media;
 mod menus;
-mod permits;
 mod progress;
 mod redirects;
 mod terms;
@@ -36,8 +37,8 @@ use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
 
 pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
+pub use importer::{Importer, ONLY_ADMINISTRATORS};
 pub use ledger::Tally;
-pub use permits::{Denied, capability_name};
 pub use progress::{Progress, ProgressSnapshot, STEPS};
 
 /// How an import runs.
@@ -49,10 +50,6 @@ pub struct Options {
     pub dry_run: bool,
     /// Replace objects edited in Ferropress since the import, and bring back deleted ones.
     pub overwrite: bool,
-    /// Import what the importing user may write and skip the rest (each reported
-    /// `not_permitted`). Without it, a run that would be refused anything writes nothing
-    /// and answers what it would be refused ([`Outcome::stopped`]).
-    pub skip_not_permitted: bool,
     /// Where the run reports how far it has got, if anyone watches.
     pub progress: Option<Arc<Progress>>,
 }
@@ -63,7 +60,6 @@ impl Default for Options {
             author_role: "author".to_owned(),
             dry_run: false,
             overwrite: false,
-            skip_not_permitted: false,
             progress: None,
         }
     }
@@ -82,13 +78,6 @@ pub trait MediaSource {
 pub struct Outcome {
     pub source: String,
     pub dry_run: bool,
-    /// The importing user may not do everything the export needs and did not choose to
-    /// skip it: nothing was written, and the report and tally are the preflight's dry
-    /// run, which says what a run would do and what it would be refused.
-    pub stopped: bool,
-    /// What the importing user may not do, by kind and capability (each object is a
-    /// `not_permitted` finding in the report).
-    pub not_permitted: Vec<Denied>,
     pub report: Report,
     pub tally: BTreeMap<&'static str, Tally>,
 }
@@ -116,12 +105,14 @@ impl Outcome {
 }
 
 /// The importing user: the account named `username`, acting with its stored role and
-/// the command line's credential (`cli`). `NotFoundBecause` when there is no such user.
-pub async fn acting_as(state: &AppState, username: &str) -> Result<AuthedUser, AdminError> {
+/// the command line's credential (`cli`). `NotFoundBecause` when there is no such user,
+/// and 403 ([`ONLY_ADMINISTRATORS`]) when it is not an Administrator.
+pub async fn acting_as(state: &AppState, username: &str) -> Result<Importer, AdminError> {
     let user = ferropress_core::users::find_user_by(state.store.as_ref(), "slug", username)
         .await?
         .ok_or_else(|| AdminError::NotFoundBecause(format!("no user named {username:?}")))?;
-    crate::admin::caller_of(&user, ferropress_core::actor::Credential::Cli)
+    let who = crate::admin::caller_of(&user, ferropress_core::actor::Credential::Cli)?;
+    Importer::authorize(&who)
 }
 
 /// The source key of an export: `wp:` and the old site's host and install path
@@ -167,8 +158,6 @@ struct Run<'a> {
     pub media: HashMap<u64, media::MediaRef>,
     /// Post or page id → what it became.
     pub items: HashMap<u64, content::Placed>,
-    /// What the importing user was refused.
-    denied: permits::Denials,
     /// Placeholder ids a dry run hands out for objects it would create.
     next_placeholder: u64,
 }
@@ -192,46 +181,17 @@ impl Run<'_> {
     }
 }
 
-/// Apply `export` as `who`. Errors that stop the run (the store failing) are returned;
-/// an object that could not be imported is a finding in the report and the run goes on.
-///
-/// A user who lacks a capability some import needs gets a preflight first: a dry run,
-/// which finds everything they would be refused. If it finds anything and the caller
-/// did not choose to skip it ([`Options::skip_not_permitted`]), nothing is written and
-/// the preflight's outcome is answered, [`Outcome::stopped`].
+/// Apply `export` as `importer`. Errors that stop the run (the store failing) are
+/// returned; an object that could not be imported is a finding in the report and the
+/// run goes on.
 pub async fn apply<M: MediaSource>(
     state: &AppState,
-    who: &AuthedUser,
+    importer: &Importer,
     export: &Export,
     opts: &Options,
     source: &M,
 ) -> Result<Outcome, AdminError> {
-    let may_all = permits::IMPORT_CAPS.iter().all(|c| who.role.has(*c));
-    if !opts.dry_run && !opts.skip_not_permitted && !may_all {
-        let dry = Options {
-            dry_run: true,
-            ..opts.clone()
-        };
-        let pre = apply_once(state, who, export, &dry, source, true).await?;
-        if !pre.not_permitted.is_empty() {
-            return Ok(Outcome {
-                stopped: true,
-                ..pre
-            });
-        }
-    }
-    apply_once(state, who, export, opts, source, false).await
-}
-
-/// One pass over the export; `checking` when it is the permission preflight.
-async fn apply_once<M: MediaSource>(
-    state: &AppState,
-    who: &AuthedUser,
-    export: &Export,
-    opts: &Options,
-    source: &M,
-    checking: bool,
-) -> Result<Outcome, AdminError> {
+    let who = importer.user();
     let key = source_key(export);
     let mut ledger = ledger::Ledger::load(state, &key, opts.dry_run, opts.overwrite).await?;
     ledger.progress = opts.progress.clone();
@@ -259,14 +219,13 @@ async fn apply_once<M: MediaSource>(
         terms: HashMap::new(),
         media: HashMap::new(),
         items: HashMap::new(),
-        denied: permits::Denials::default(),
         next_placeholder: u64::MAX,
     };
 
     let sizes = StepSizes::of(export, run.attachments.len());
     let step = |name: &'static str, total: usize| {
         if let Some(p) = &opts.progress {
-            p.step(checking, name, total);
+            p.step(name, total);
         }
     };
     step("authors", export.authors.len());
@@ -289,8 +248,6 @@ async fn apply_once<M: MediaSource>(
     Ok(Outcome {
         source: key,
         dry_run: opts.dry_run,
-        stopped: false,
-        not_permitted: run.denied.into_list(),
         report: run.report,
         tally: run.ledger.tally,
     })
@@ -442,14 +399,16 @@ pub fn describe(e: &AdminError) -> String {
         AdminError::Problems { error, .. } => describe(error),
         AdminError::Unauthorized => "not signed in".to_owned(),
         AdminError::Forbidden => "not allowed for the importing user".to_owned(),
+        AdminError::ForbiddenBecause(m) => m.clone(),
         AdminError::NotFound => "not found".to_owned(),
         AdminError::Internal(e) => e.to_string(),
     }
 }
 
 /// Whether `e` stops the whole run rather than failing one object: the store failing
-/// (an import can't go on past it), or the importing user not being allowed what every
-/// object of the kind needs. A refusal of one object's input is only that object's.
+/// (an import can't go on past it), or the importing user being refused (which no
+/// service does to an Administrator, so it means their role changed under the run). A
+/// refusal of one object's input is only that object's.
 pub(super) fn is_fatal(e: &AdminError) -> bool {
     use ferropress_core::error::CoreError;
     match e {
@@ -457,7 +416,8 @@ pub(super) fn is_fatal(e: &AdminError) -> bool {
             CoreError::Store(_) | CoreError::Unavailable(_) | CoreError::Conflict(_),
         )
         | AdminError::Unauthorized
-        | AdminError::Forbidden => true,
+        | AdminError::Forbidden
+        | AdminError::ForbiddenBecause(_) => true,
         AdminError::Field { error, .. } | AdminError::Problems { error, .. } => is_fatal(error),
         _ => false,
     }

@@ -19,8 +19,6 @@ pub const STEPS: [&str; 7] = [
 /// Where an import is, as last reported.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ProgressSnapshot {
-    /// The permission preflight's dry run, not the import itself.
-    pub checking: bool,
     /// The step under way (one of [`STEPS`]), empty before the first.
     pub step: &'static str,
     /// Its position in [`STEPS`], from 1; 0 before the first.
@@ -41,10 +39,9 @@ impl Progress {
     }
 
     /// A step begins, with `total` objects.
-    pub(super) fn step(&self, checking: bool, step: &'static str, total: usize) {
+    pub(super) fn step(&self, step: &'static str, total: usize) {
         let number = STEPS.iter().position(|s| *s == step).map_or(0, |i| i + 1);
         *self.lock() = ProgressSnapshot {
-            checking,
             step,
             step_number: number,
             steps: STEPS.len(),

@@ -1,4 +1,4 @@
-//! WordPress import (Authors and up). Mirrors `ferropress-http/src/admin/import.rs` and
+//! WordPress import (Administrators only). Mirrors `ferropress-http/src/admin/import.rs` and
 //! the job view in `ferropress-http/src/import/jobs/view.rs`.
 
 use std::collections::BTreeMap;
@@ -38,8 +38,6 @@ pub struct ImportUpload {
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ImportProgress {
-    /// The permission preflight's dry run.
-    pub checking: bool,
     pub step: String,
     pub step_number: usize,
     pub steps: usize,
@@ -58,16 +56,6 @@ pub struct ImportTally {
     pub conflicts: usize,
     pub failed: usize,
     pub skipped: usize,
-}
-
-/// One kind of thing the importing user may not do.
-#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct NotPermitted {
-    pub kind: String,
-    pub capability: String,
-    pub what: String,
-    pub count: usize,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
@@ -102,10 +90,8 @@ pub struct CodeCount {
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ImportResult {
-    pub stopped: bool,
     pub wrote: bool,
     pub tally: BTreeMap<String, ImportTally>,
-    pub not_permitted: Vec<NotPermitted>,
     pub errors: usize,
     pub warnings: usize,
     pub notes: usize,
@@ -126,7 +112,6 @@ pub struct ImportJob {
     pub upload: ImportUpload,
     pub dry_run: bool,
     pub overwrite: bool,
-    pub skip_not_permitted: bool,
     pub author_role: String,
     pub started_at: i64,
     pub finished_at: Option<i64>,
@@ -142,7 +127,6 @@ pub struct StartImport {
     pub dry_run: bool,
     pub overwrite: bool,
     pub author_role: String,
-    pub skip_not_permitted: bool,
 }
 
 #[derive(Deserialize)]
@@ -244,13 +228,12 @@ mod tests {
             "upload":{"id":"u1","name":"blog.xml","size":1200,"title":"Blog",
               "site_url":"https://old.example","counts":{"authors":2,"terms":3,"posts":5,
               "pages":1,"media":2,"comments":4,"menus":1}},
-            "dry_run":true,"overwrite":false,"skip_not_permitted":false,"author_role":"author",
+            "dry_run":true,"overwrite":false,"author_role":"author",
             "started_at":1,"finished_at":2,
-            "progress":{"checking":false,"step":"redirects","step_number":7,"steps":7,"done":3,"total":3},
+            "progress":{"step":"redirects","step_number":7,"steps":7,"done":3,"total":3},
             "error":null,
-            "result":{"stopped":true,"wrote":false,
+            "result":{"wrote":false,
               "tally":{"post":{"created":5,"updated":0,"unchanged":0,"adopted":0,"conflicts":0,"failed":0,"skipped":0}},
-              "not_permitted":[{"kind":"author","capability":"manage_users","what":"matching or creating its account","count":2}],
               "errors":0,"warnings":1,"notes":0,
               "codes":[{"code":"shortcode_removed","level":"warning","count":1}],
               "findings_total":1,"findings_offset":0,
@@ -261,9 +244,8 @@ mod tests {
         assert_eq!(job.upload.counts.posts, 5);
         assert_eq!(job.progress.step_number, 7);
         let result = job.result.unwrap();
-        assert!(result.stopped);
+        assert!(!result.wrote);
         assert_eq!(result.tally["post"].created, 5);
-        assert_eq!(result.not_permitted[0].capability, "manage_users");
         assert_eq!(result.findings[0].subject.wp_id, Some(12));
         assert_eq!(result.findings[0].detail.as_deref(), Some("[x]"));
     }
@@ -283,12 +265,11 @@ mod tests {
             dry_run: true,
             overwrite: false,
             author_role: "author".to_owned(),
-            skip_not_permitted: false,
         };
         assert_eq!(
             serde_json::to_value(&body).unwrap(),
             serde_json::json!({"upload_id":"u","dry_run":true,"overwrite":false,
-                "author_role":"author","skip_not_permitted":false})
+                "author_role":"author"})
         );
     }
 }

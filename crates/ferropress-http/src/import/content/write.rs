@@ -145,8 +145,6 @@ pub(super) async fn trash(run: &Run<'_>, kind: Kind, id: u64) -> Result<(), Admi
 
 /// An entry as it stands.
 pub(super) struct Current {
-    /// Its author's id, `None` when it has none.
-    pub author: Option<u64>,
     pub stamp: String,
     pub path: String,
     pub status: String,
@@ -180,7 +178,6 @@ pub(super) async fn current(
     }
     .unwrap_or_default();
     Ok(Some(Current {
-        author: author.first().copied(),
         stamp,
         path: format!("/{key}"),
         status,

@@ -5,7 +5,6 @@
 use std::collections::HashSet;
 
 use ferropress_core::USER_TYPE;
-use ferropress_core::role::Capability;
 use ferropress_core::value::{ObjectId, TypeName};
 use ferropress_import::report::{Level, Subject};
 use ferropress_import::wxr::Author;
@@ -60,15 +59,6 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                 continue;
             }
             Plan::Create => {
-                if !run.permitted(
-                    Capability::ManageUsers,
-                    KIND,
-                    &subject,
-                    "matching or creating its account",
-                ) {
-                    run.ledger.count(KIND, Did::Skipped);
-                    continue;
-                }
                 if accounts.is_none() {
                     accounts = Some(users::list(run.state, run.who).await?.users);
                 }
@@ -196,7 +186,7 @@ async fn create(
     .await;
     match made {
         Ok(row) => Ok(Some(ObjectId(row.id))),
-        Err(AdminError::Forbidden) => Err(AdminError::Forbidden),
+        Err(e) if super::is_fatal(&e) => Err(e),
         Err(e) => {
             run.push(
                 Level::Error,

@@ -1,6 +1,6 @@
 //! The Import screen's styles (Tools › Import): the three stages, the export's
-//! drop zone and summary, the run's seven-step bar, and the report (verdict, the
-//! preflight's stop banner, the tally table, findings by level).
+//! drop zone and summary, the run's seven-step bar, the report (verdict, the tally
+//! table, findings by level), and the notice other roles see in its place.
 
 pub(super) const IMPORT_CSS: &str = r#"
 .imp{max-width:58rem}
@@ -45,13 +45,10 @@ pub(super) const IMPORT_CSS: &str = r#"
 .imp__verdict{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem 1rem;margin:0 0 1rem}
 .imp__verdict h2{margin:0;font-family:var(--ff-display);font-size:1.45rem;font-weight:600;color:var(--ink)}
 .imp__verdict p{margin:0;font-size:.88rem;color:var(--steel)}
-.imp__stop{margin:0 0 1.2rem;padding:.9rem 1.1rem 1rem;background:var(--ochre-wash);border:1px solid var(--ochre-line);border-left:4px solid var(--ochre);border-radius:var(--radius)}
-.imp__stop-title{margin:0 0 .3rem;font-weight:600;color:var(--ink)}
-.imp__stop p{margin:0 0 .6rem;font-size:.87rem;color:var(--ink-2)}
-.imp__stop ul{margin:0 0 .8rem;padding-left:1.2rem;font-size:.87rem;color:var(--ink-2)}
-.imp__stop li{margin:.15rem 0}
-.imp__stop code{font-family:var(--ff-mono);font-size:.8rem;color:var(--ochre)}
-.imp__stop .btn{width:auto}
+.imp__denied{max-width:40rem;margin:1.5rem 0;padding:.9rem 1.1rem 1rem;background:var(--ochre-wash);border:1px solid var(--ochre-line);border-left:4px solid var(--ochre);border-radius:var(--radius)}
+.imp__denied-title{margin:0 0 .3rem;font-weight:600;color:var(--ink)}
+.imp__denied p{margin:0;font-size:.87rem;color:var(--ink-2)}
+.imp__denied p+p{margin-top:.3rem}
 .imp__tally{margin:0 0 1.4rem}
 .imp__tally td.t-num,.imp__tally th.t-num{text-align:right;width:6.5rem}
 .imp__tally .is-zero{color:var(--steel-2)}

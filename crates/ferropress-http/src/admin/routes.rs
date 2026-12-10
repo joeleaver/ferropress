@@ -90,7 +90,7 @@ pub fn api_routes() -> Router<AppState> {
             put(redirects::update).delete(redirects::delete),
         )
         // WordPress import (Tools › Import): upload an export, run it as a job, watch
-        // the job. `ImportContent` (Author+); see [`import`].
+        // the job. Administrators only (`Importer`); see [`import`].
         .route(
             "/admin/api/import/uploads",
             post(import::upload).layer(DefaultBodyLimit::max(import::MAX_EXPORT_BYTES + (1 << 20))),

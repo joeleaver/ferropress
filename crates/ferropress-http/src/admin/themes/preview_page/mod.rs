@@ -177,7 +177,7 @@ fn refusal(id: &str, error: AdminError) -> Response {
             "Sign in to preview",
             r#"Your admin session has ended. <a href="/admin">Sign in</a>, then open the preview again."#.to_owned(),
         ),
-        AdminError::Forbidden => (
+        AdminError::Forbidden | AdminError::ForbiddenBecause(_) => (
             StatusCode::FORBIDDEN,
             "You aren't allowed to preview themes",
             "Theme editing and its preview are for Administrators.".to_owned(),

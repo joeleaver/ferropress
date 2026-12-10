@@ -97,33 +97,58 @@ async fn an_agent_dry_runs_imports_and_reruns_an_export() {
 }
 
 #[tokio::test]
-async fn an_import_is_refused_what_it_may_not_do() {
+async fn only_an_administrator_may_import() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state) = import_site(dir.path()).await;
-    let helper = token_for(&store, "helper", "contributor").await;
-    let writer = token_for(&store, "writer", "author").await;
-
-    let refusal = refused(
+    let admin = token_for(&store, "root", "administrator").await;
+    // An Administrator's job, which the others try to read.
+    let answer = ok(
         &state,
-        &helper,
+        &admin,
         "import_wordpress",
-        json!({ "content": SAMPLE }),
+        json!({ "content": SAMPLE, "dry_run": true }),
     )
     .await;
-    assert_eq!(refusal, "forbidden");
-    assert_eq!(
-        refused(&state, &helper, "list_import_jobs", json!({})).await,
-        "forbidden"
-    );
+    let job = done(&state, &admin, answer).await;
+    let job_id = job["id"].as_str().unwrap().to_owned();
+    let upload_id = job["upload"]["id"].as_str().unwrap().to_owned();
+
+    for role in ["editor", "author", "contributor"] {
+        let token = token_for(&store, role, role).await;
+        for (tool, args) in [
+            ("import_wordpress", json!({ "content": SAMPLE })),
+            ("import_wordpress", json!({ "upload_id": upload_id })),
+            ("get_import_job", json!({ "job_id": job_id })),
+            ("list_import_jobs", json!({})),
+        ] {
+            let (is_error, answer) = call(&state, &token, tool, args).await;
+            assert!(is_error, "{role} {tool}: {answer}");
+            assert_eq!(answer["error"], "forbidden", "{role} {tool}: {answer}");
+            assert_eq!(
+                answer["message"],
+                crate::import::ONLY_ADMINISTRATORS,
+                "{role} {tool}: {answer}"
+            );
+        }
+    }
+    assert_eq!(count(&store, POST_TYPE).await, 0, "nothing was imported");
+}
+
+#[tokio::test]
+async fn an_import_is_refused_what_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = import_site(dir.path()).await;
+    let admin = token_for(&store, "root", "administrator").await;
+
     // Exactly one source.
     assert_eq!(
-        refused(&state, &writer, "import_wordpress", json!({})).await,
+        refused(&state, &admin, "import_wordpress", json!({})).await,
         "invalid_input"
     );
     assert_eq!(
         refused(
             &state,
-            &writer,
+            &admin,
             "import_wordpress",
             json!({ "content": SAMPLE, "upload_id": "x" })
         )
@@ -133,7 +158,7 @@ async fn an_import_is_refused_what_it_may_not_do() {
     assert_eq!(
         refused(
             &state,
-            &writer,
+            &admin,
             "import_wordpress",
             json!({ "content": "<rss><channel></channel></rss>" })
         )
@@ -143,41 +168,11 @@ async fn an_import_is_refused_what_it_may_not_do() {
     assert_eq!(
         refused(
             &state,
-            &writer,
+            &admin,
             "import_wordpress",
             json!({ "upload_id": "nope" })
         )
         .await,
         "not_found"
     );
-
-    // An author's import stops before writing, and says why; skipping imports the rest.
-    let answer = ok(
-        &state,
-        &writer,
-        "import_wordpress",
-        json!({ "content": SAMPLE }),
-    )
-    .await;
-    let stopped = done(&state, &writer, answer).await;
-    assert_eq!(stopped["result"]["stopped"], true, "{stopped}");
-    assert!(
-        stopped["result"]["not_permitted"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|d| d["capability"] == "manage_users")
-    );
-    assert_eq!(count(&store, POST_TYPE).await, 0);
-    let upload_id = stopped["upload"]["id"].as_str().unwrap();
-    let answer = ok(
-        &state,
-        &writer,
-        "import_wordpress",
-        json!({ "upload_id": upload_id, "skip_not_permitted": true }),
-    )
-    .await;
-    let rest = done(&state, &writer, answer).await;
-    assert_eq!(rest["result"]["stopped"], false);
-    assert_eq!(count(&store, POST_TYPE).await, 5);
 }

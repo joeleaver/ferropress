@@ -115,7 +115,7 @@ enum Access {
     /// `CommentModerate`).
     EditorPlus,
     /// Administrator only (`ManageUsers` / `ManagePlugins` / `ManageSettings` /
-    /// `ManageThemes`).
+    /// `ManageThemes` / `ManageRedirects` / `ImportContent`).
     Admin,
 }
 
@@ -237,7 +237,7 @@ const NAV: &[Row] = &[
     ),
     row(
         Slot::Screen(NavTarget::Import, "Import"),
-        Access::AuthorPlus,
+        Access::Admin,
         NavGroup::Site,
     ),
     row(

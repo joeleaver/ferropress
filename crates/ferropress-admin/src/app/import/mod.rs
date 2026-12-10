@@ -1,13 +1,13 @@
-//! The Import screen (`View::Import`, Authors and up, under the Site group): bring a
-//! WordPress site in from its export file.
+//! The Import screen (`View::Import`, Administrators only, under the Site group): bring
+//! a WordPress site in from its export file. Anyone else who reaches it is told only
+//! Administrators can import, and the screen does nothing for them (the server refuses
+//! them too).
 //!
 //! The file goes to the server as it is (`POST /admin/api/import/uploads`), which reads
 //! it and says what it holds. A dry run comes first: it shows everything the import
 //! would do and changes nothing. The import itself then runs as a job on the server;
 //! the screen reads its progress about once a second and, when it ends, its report:
-//! the tally per kind of object and the findings, a page at a time, by level. If the
-//! user's role can't do all of it, the run stops before writing anything and says
-//! what it needs; "Import the rest" runs it again, leaving those things out.
+//! the tally per kind of object and the findings, a page at a time, by level.
 //!
 //! A job runs on the server whatever the screen does: leaving and coming back finds
 //! it again (`open` reads the user's jobs). Pure rules and words live in [`model`];
@@ -84,7 +84,7 @@ impl ImportScreen {
     /// up again; otherwise the screen keeps what it showed last.
     pub(super) fn open(self) {
         self.view.set(View::Import);
-        if self.running() {
+        if !self.may_import() || self.running() {
             return;
         }
         let generation = self.generation.get();
@@ -113,6 +113,11 @@ impl ImportScreen {
                 Err(api::ApiError::Message(_)) => {}
             }
         });
+    }
+
+    /// Whether the signed-in user may import: an Administrator.
+    fn may_import(self) -> bool {
+        self.auth.me_user.with(super::is_admin)
     }
 
     /// Whether a job is running, or one has been asked for and not yet answered.
@@ -176,9 +181,8 @@ impl ImportScreen {
         });
     }
 
-    /// Run the upload: a dry run, or the import; `skip_not_permitted` leaves out what
-    /// the user's role may not do.
-    fn run(self, dry_run: bool, skip_not_permitted: bool) {
+    /// Run the upload: a dry run, or the import.
+    fn run(self, dry_run: bool) {
         if self.running() {
             return;
         }
@@ -190,7 +194,6 @@ impl ImportScreen {
             dry_run,
             overwrite: self.overwrite.get(),
             author_role: self.author_role.get(),
-            skip_not_permitted,
         };
         self.generation.update(|g| *g += 1);
         self.starting.set(true);
@@ -261,12 +264,7 @@ impl ImportScreen {
         }) else {
             return;
         };
-        let stopped = self.job.with(|j| {
-            j.as_ref()
-                .and_then(|j| j.result.as_ref())
-                .is_some_and(|r| r.stopped)
-        });
-        if dry_run && !stopped {
+        if dry_run {
             self.tried.set(true);
         }
         self.show_level(level);

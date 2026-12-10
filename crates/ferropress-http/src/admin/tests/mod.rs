@@ -171,14 +171,14 @@ pub(crate) mod themes_api_zip;
 /// The theme preview: its page, tokens, frame sandbox and refusals.
 mod themes_preview;
 
+/// Who may import: Administrators only, from every entry point's shared check.
+mod import_access;
 /// The services an import writes through: author override, `private` first, comment create/edit.
 pub(crate) mod import_apply;
-/// The importer's guards: the permission preflight, deleted authors, refused media hosts.
+/// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;
-/// The Import API: uploads, jobs, who may start and see them.
+/// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
-/// The permission preflight: everything a user may not do, before anything is written.
-mod import_preflight;
 mod import_services;
 
 /// Booting the app and driving its router.
