@@ -149,6 +149,11 @@ mod tests {
             validate_alias("/my%20photo.jpg").unwrap(),
             "/my%20photo.jpg"
         );
+        // A request's `%2F` is never a `/`, so an old path typed with one is refused.
+        assert_eq!(
+            validate_alias("/uploads%2Fa.jpg").unwrap_err().field,
+            ALIASES_FIELD
+        );
     }
 
     #[test]

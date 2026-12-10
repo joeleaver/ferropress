@@ -22,6 +22,14 @@
 //! `apply_terms`/`resolve_term_slug`) both call this SAME function, so a client
 //! guess ("will this become a new tag or reuse an existing one?") can never
 //! diverge from what the server actually decides.
+//!
+//! [`decode_request_path`] and [`encode_path`] are the two halves of the one form a site
+//! path takes on each side of the wire: stored and compared decoded, received decoded
+//! exactly once, sent encoded exactly once ([`request_path`]).
+
+mod request_path;
+pub use request_path::decode_request_path;
+pub(crate) use request_path::has_encoded_slash;
 
 /// Whether `href` is safe to emit as an `<a href>` target.
 ///
@@ -105,9 +113,10 @@ pub fn slugify(text: &str) -> Option<String> {
     if slug.is_empty() { None } else { Some(slug) }
 }
 
-/// Percent-encode a root-relative URL path for a place that requires RFC 3986 URLs (the
-/// sitemap protocol, a redirect's `Location` header). Every byte outside the unreserved set, `/`, and the sub-delims a path may
-/// carry literally is `%XX`-encoded, so a non-ASCII slug (`/café`) becomes `/caf%C3%A9`. An
+/// Percent-encode a root-relative URL path (in the decoded form paths are stored in) for
+/// sending: every link the site generates from a stored path, the sitemap, a `Location`
+/// header ([`request_path`]). Every byte outside the unreserved set, `/`, and the sub-delims
+/// a path may carry literally is `%XX`-encoded, so a non-ASCII slug (`/café`) becomes `/caf%C3%A9`. An
 /// already-encoded `%` is encoded again on purpose: slugs are stored decoded, so a literal `%`
 /// in one is data, not an escape.
 pub fn encode_path(path: &str) -> String {
