@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ferropress_core::{sanitize_href, sanitize_widget_html};
+use ferropress_core::{encode_path, sanitize_href, sanitize_widget_html};
 use serde_json::{Map, Value as JsonValue};
 
 use super::sources::{MAX_LIST_ITEMS, Sources};
@@ -23,6 +23,13 @@ use crate::content_index::ContentEntry;
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, compose_forest};
 use crate::taxonomies::TermEntry;
+
+/// A site path (a post's, page's or term archive's href, in the decoded form paths are
+/// stored and compared in) as an `href` attribute value: percent-encoded once
+/// ([`encode_path`]), then HTML-escaped.
+fn site_href(path: &str) -> String {
+    escape_html(&encode_path(path))
+}
 
 /// One stored widget config (the `Widget.config` JSON object).
 pub(crate) type WidgetConfig = Map<String, JsonValue>;
@@ -171,7 +178,7 @@ pub(crate) fn recent_posts(config: &WidgetConfig, sources: &Sources) -> Option<S
             };
             format!(
                 r#"<li><a href="{}">{}</a>{date}</li>"#,
-                escape_html(&post.href),
+                site_href(&post.href),
                 escape_html(&post.title)
             )
         })
@@ -189,7 +196,7 @@ pub(crate) fn recent_comments(config: &WidgetConfig, sources: &Sources) -> Optio
             format!(
                 r##"<li><span class="fp-widget-comment__author">{}</span> on <a href="{}#fp-comments">{}</a></li>"##,
                 escape_html(&c.author),
-                escape_html(&c.target_href),
+                site_href(&c.target_href),
                 escape_html(&c.target_title)
             )
         })
@@ -226,7 +233,7 @@ pub(crate) fn categories(config: &WidgetConfig, sources: &Sources) -> Option<Str
             };
             format!(
                 r#"<li><a href="{}">{}</a>{count}</li>"#,
-                escape_html(&href),
+                site_href(&href),
                 escape_html(name)
             )
         })
@@ -258,7 +265,7 @@ pub(crate) fn tag_cloud(config: &WidgetConfig, sources: &Sources) -> Option<Stri
             let noun = if *count == 1 { "post" } else { "posts" };
             format!(
                 r#"<a href="{}" style="font-size:{em:.2}em" aria-label="{} ({count} {noun})">{}</a> "#,
-                escape_html(href),
+                site_href(href),
                 escape_html(name),
                 escape_html(name)
             )
@@ -391,7 +398,7 @@ fn page_list(
         };
         out.push_str(&format!(
             r#"<li><a href="{}">{}</a>{}</li>"#,
-            escape_html(&entry.href),
+            site_href(&entry.href),
             escape_html(title),
             page_list(children, Some(entry.href.as_str()))
         ));

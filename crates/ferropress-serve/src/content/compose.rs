@@ -105,7 +105,7 @@ pub(super) async fn compose_single(
         .or_else(|| {
             current_path.map(|path| {
                 let base = crate::site_url::site_base(chrome.settings);
-                crate::site_url::abs_url(base, &canonical_path(chrome, path, is_home))
+                crate::site_url::abs_url(base, &encode_path(&canonical_path(chrome, path, is_home)))
             })
         });
     let meta = MetaCtx::new(
@@ -176,7 +176,8 @@ pub(super) fn post_summaries(chrome: &Chrome<'_>, rows: &[CachedHomePost]) -> Ve
     rows.iter()
         .map(|p| PostSummary {
             title: p.title.clone(),
-            url: p.url.clone(),
+            // Baked decoded (`/{slug}`), sent encoded.
+            url: encode_path(&p.url),
             excerpt: p.excerpt.clone(),
             body: p.body.clone(),
             dateline: p.published_at.map(|ms| {
@@ -379,9 +380,10 @@ pub(super) async fn compose_listing(
         page_title = format!("{page_title} — Page {page}");
     }
     // Self-URL canonical (never point at page 1) once there IS a current path to point at.
-    let canonical = current_path
-        .as_deref()
-        .map(|p| crate::site_url::abs_url(crate::site_url::site_base(chrome.settings), p));
+    // `current_path` is decoded (it is also the nav's current-item key); the URL is encoded.
+    let canonical = current_path.as_deref().map(|p| {
+        crate::site_url::abs_url(crate::site_url::site_base(chrome.settings), &encode_path(p))
+    });
     // An archive's description is its own (a term's); one without falls back to the site
     // tagline, so every listing still carries a description.
     let page_description = heading.description.clone().or_else(|| {
@@ -456,7 +458,8 @@ pub(super) fn total_pages(total: usize, posts_per_page: u32) -> usize {
 
 /// Build [`PagerCtx`] for one listing page. `base_href` is page 1's own href (`"/"` for home,
 /// the archive's own [`TaxonomySet::archive_href`] for a term); `paged_href(n)` builds page
-/// `n`'s href for `n >= 2`.
+/// `n`'s href for `n >= 2`. Both are decoded; the pager's hrefs are them percent-encoded once
+/// ([`ferropress_core::encode_path`]).
 pub(super) fn build_pager(
     page: usize,
     total: usize,
@@ -469,13 +472,13 @@ pub(super) fn build_pager(
         return None;
     }
     let newer = (page > 1).then(|| {
-        if page == 2 {
+        encode_path(&if page == 2 {
             base_href.to_owned()
         } else {
             paged_href(page - 1)
-        }
+        })
     });
-    let older = (page < total_pages).then(|| paged_href(page + 1));
+    let older = (page < total_pages).then(|| encode_path(&paged_href(page + 1)));
     Some(PagerCtx {
         older,
         newer,

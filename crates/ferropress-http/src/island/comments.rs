@@ -1,9 +1,12 @@
 //! The **live-comments** island API: list the approved comments on a published
 //! page, and accept a new comment (held for moderation).
 //!
-//! Both endpoints key off the public **path key** (the `slug` query param — a flat
-//! post slug like `hello`, or a nested page path like `about/team`; the island sends
-//! the full trimmed `location.pathname`) and resolve it through
+//! Both endpoints key off the page's **path** (the `slug` param — a flat post slug like
+//! `hello`, or a nested page path like `about/team`). It is the path as the page's URL
+//! carries it: the island sends the trimmed `location.pathname`, which the browser has
+//! percent-encoded (`caf%C3%A9`). It is decoded exactly as the page request was
+//! ([`ferropress_core::decode_request_path`], see [`page_key`]), so the thread is always the
+//! one of the page that was served, and resolved through
 //! [`ferropress_serve::resolve_published_entity`] — the SAME published-Post-then-Page
 //! rule the page read path uses. A comment can therefore only ever attach to (or be
 //! listed for) content that is actually publicly served; drafts and unknown keys are a
@@ -69,6 +72,15 @@ const PARENT_FIELD: &str = "parent";
 /// installed moderation plugin can classify it (e.g. set `status: "spam"`).
 const COMMENT_CREATE_HOOK: &str = "comment.create";
 
+/// The path key a `slug` param names: the page path decoded once exactly as the page
+/// request for it was ([`ferropress_core::decode_request_path`]; raw UTF-8 is accepted too),
+/// with its slashes trimmed. `None` for a path no page can be served at (an encoded `/`,
+/// bad UTF-8, …): the caller answers that 404, like the page itself.
+fn page_key(slug: &str) -> Option<String> {
+    ferropress_core::decode_request_path(slug)
+        .map(|decoded| ferropress_serve::slug_from_path(&decoded).to_owned())
+}
+
 /// `GET /api/comments?slug=…` query. `slug` is modeled as `Option` so a
 /// *missing* param is not an extractor rejection: the handler treats absent and
 /// blank identically and returns one uniform 400 JSON error.
@@ -129,7 +141,8 @@ pub async fn list(
     }
 
     // Only PUBLISHED content has a public comment thread.
-    let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, slug)
+    let key = page_key(slug).ok_or(ApiError::NotFound)?;
+    let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, &key)
         .await?
         .ok_or(ApiError::NotFound)?;
 
@@ -291,6 +304,8 @@ pub async fn create(
         .map(str::to_owned);
 
     // --- resolve the target (published Post / Page) ---
+    let key = page_key(slug).ok_or(ApiError::NotFound)?;
+    let slug = key.as_str();
     let (entity_type, entity) = ferropress_serve::resolve_published_entity(&state.store, slug)
         .await?
         .ok_or(ApiError::NotFound)?;

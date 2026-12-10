@@ -394,14 +394,24 @@ fn items_updated_millis(items: &[CachedFeedItem]) -> i64 {
 ///     relative `/slug` here would violate RFC 4287 §4.2.6 (atom:id MUST be an absolute IRI) and
 ///     would misrepresent an RSS guid as a resolvable permalink; the `tag:` fallback keeps the id
 ///     absolute in every configuration, mirroring [`feed_identity`].
+///
+/// Both fallbacks use the encoded path ([`item_path`]), since a permalink guid must resolve. A
+/// uuid-less post with a non-ASCII slug therefore changed id once, when links began to be encoded.
 fn item_id(item: &CachedFeedItem, base: &str) -> (String, bool) {
     if !item.uuid.trim().is_empty() {
         (format!("urn:uuid:{}", item.uuid), false)
     } else if base.is_empty() {
-        (format!("tag:ferropress,2020:/{}", item.slug), false)
+        (format!("tag:ferropress,2020:{}", item_path(item)), false)
     } else {
-        (abs_url(base, &format!("/{}", item.slug)), true)
+        (abs_url(base, &item_path(item)), true)
     }
+}
+
+/// A feed item's root-relative permalink: its decoded `/{slug}` percent-encoded once
+/// ([`ferropress_core::encode_path`]), so a non-ASCII slug or one holding `?`, `#` or `%`
+/// yields a URL (and an IRI) that leads back to the post.
+fn item_path(item: &CachedFeedItem) -> String {
+    ferropress_core::encode_path(&format!("/{}", item.slug))
 }
 
 /// The byline display name for a row, resolved LIVE from the author directory (`None` when the
@@ -453,7 +463,7 @@ fn post_entries<'a>(
             let (id, id_is_permalink) = item_id(item, base);
             Entry {
                 title: item.title.clone(),
-                link: abs_url(base, &format!("/{}", item.slug)),
+                link: abs_url(base, &item_path(item)),
                 id,
                 id_is_permalink,
                 published: item.published_at,

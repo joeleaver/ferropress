@@ -293,3 +293,79 @@ fn a_term_links_aria_current_is_an_exact_path_match() {
         "EXACT-match: a descendant archive path must NOT mark the parent term current"
     );
 }
+
+/// A post, page or term whose path is non-ASCII (or holds a `?`) is sent percent-encoded,
+/// and is still current on its own (decoded) path; a custom link is sent as written and is
+/// current when the path it names decodes to the current one, whichever way it was typed.
+#[test]
+fn site_paths_are_sent_encoded_and_compared_decoded() {
+    let handle = ContentIndexHandle::default();
+    for (ty, slug_field, key) in [
+        (POST_TYPE, "slug", "café?"),
+        (PAGE_TYPE, "path", "会社/チーム"),
+    ] {
+        handle.apply_content_change(&Change {
+            version: 1,
+            kind: ChangeKind::Create,
+            type_name: TypeName::from(ty),
+            object_id: ObjectId(1),
+            fields: Some(json!({ "status": "published", slug_field: key, "title": key })),
+            origin: None,
+        });
+    }
+    let index = handle.current();
+    let taxonomies = TaxonomySet::build(
+        [TaxonomyInfo {
+            id: 1,
+            key: "category".to_owned(),
+            label: "Category".to_owned(),
+            hierarchical: true,
+        }],
+        [(
+            5,
+            TermEntry {
+                taxonomy_key: "category".to_owned(),
+                slug: "ünï".to_owned(),
+                name: "Ünï".to_owned(),
+                description: String::new(),
+                parent: None,
+            },
+        )],
+    );
+    let custom = |url: &str| {
+        leaf(
+            "Custom",
+            LinkTarget::Custom {
+                url: url.to_owned(),
+            },
+        )
+    };
+    let set = MenuSet::from_locations([(
+        "primary".to_owned(),
+        vec![
+            leaf("Post", LinkTarget::Post { id: 1 }),
+            leaf("Page", LinkTarget::Page { id: 1 }),
+            leaf("Term", LinkTarget::Term { id: 5 }),
+            custom("/caf%C3%A9%3F"),
+            custom("/café%3F"),
+        ],
+    )]);
+
+    let nav = set.compose(&index, &taxonomies, Some("/café?"));
+    let items = &nav["primary"];
+    assert_eq!(items[0].href.as_deref(), Some("/caf%C3%A9%3F"));
+    assert_eq!(
+        items[1].href.as_deref(),
+        Some("/%E4%BC%9A%E7%A4%BE/%E3%83%81%E3%83%BC%E3%83%A0")
+    );
+    assert_eq!(items[2].href.as_deref(), Some("/category/%C3%BCn%C3%AF"));
+    assert_eq!(items[3].href.as_deref(), Some("/caf%C3%A9%3F"));
+    assert_eq!(items[4].href.as_deref(), Some("/café%3F"));
+    let current: Vec<bool> = items.iter().map(|i| i.aria_current).collect();
+    assert_eq!(current, [true, false, false, true, true]);
+
+    let nav = set.compose(&index, &taxonomies, Some("/会社/チーム"));
+    assert!(nav["primary"][1].aria_current);
+    let nav = set.compose(&index, &taxonomies, Some("/category/ünï"));
+    assert!(nav["primary"][2].aria_current);
+}

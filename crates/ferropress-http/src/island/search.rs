@@ -64,7 +64,11 @@ pub struct SearchParams {
 #[derive(Serialize)]
 pub struct SearchHit {
     id: u64,
+    /// The post's slug, as stored (decoded: `café`).
     slug: String,
+    /// The post's root-relative permalink, percent-encoded for use as an `href`
+    /// (`/caf%C3%A9`): the island links to this, never to a path it builds itself.
+    url: String,
     title: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     excerpt: String,
@@ -130,9 +134,11 @@ pub async fn search(
             if !status_is(obj, Status::Published.as_str()) {
                 return None;
             }
+            let slug = str_field(obj, "slug").unwrap_or_default();
             Some(SearchHit {
                 id: obj.id.0,
-                slug: str_field(obj, "slug").unwrap_or_default(),
+                url: ferropress_core::encode_path(&format!("/{slug}")),
+                slug,
                 title: str_field(obj, "title").unwrap_or_default(),
                 excerpt: str_field(obj, "excerpt").unwrap_or_default(),
                 distance: scored.distance,

@@ -29,6 +29,14 @@ fn lookup_key_decodes_a_request_path_once_into_the_escaped_form() {
     assert_eq!(key("/a%41"), "/aA");
     // Escapes that aren't UTF-8 match nothing, never a panic: not the literal `/bad%25FF`.
     assert_eq!(lookup_key("/bad%FF"), None);
+    // Hex digits in either case, and raw UTF-8, key the same row.
+    assert_eq!(key("/caf%c3%a9"), "/café");
+    assert_eq!(key("/café"), "/café");
+    // Double-encoded: the literal text `%C3%A9`, kept in the escaped form.
+    assert_eq!(key("/caf%25C3%25A9"), "/caf%25C3%25A9");
+    // An encoded `/` is never a separator: it matches nothing, not the row at `/a/b`.
+    assert_eq!(lookup_key("/a%2Fb"), None);
+    assert_eq!(lookup_key("/a%2fb"), None);
 }
 
 #[test]
@@ -60,6 +68,8 @@ fn a_source_is_stored_in_the_escaped_form_without_its_trailing_slash() {
     assert_eq!(validate_source("/x%3Fy").unwrap(), "/x%3Fy");
     assert_eq!(validate_source("/x%23y").unwrap(), "/x%23y");
     assert_eq!(validate_source("/100%25").unwrap(), "/100%25");
+    // A double-encoded slash is the literal text `%2F`, which a path may hold.
+    assert_eq!(validate_source("/a%252Fb").unwrap(), "/a%252Fb");
 }
 
 #[test]
@@ -82,6 +92,8 @@ fn a_source_must_be_a_plain_local_path() {
         "/./a",
         "/bad%FF",
         "/ctl%07",
+        "/a%2Fb",
+        "/a%2fb",
     ] {
         let err = validate_source(bad).expect_err(bad);
         assert_eq!(err.field, FROM_FIELD, "{bad}");

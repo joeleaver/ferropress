@@ -39,7 +39,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{
     BlockTree, Compare, FilterSpec, MEDIA_TYPE, Object, PAGE_TYPE, POST_TYPE, Seo, Status,
-    TERM_TYPE, is_media_token, media_url,
+    TERM_TYPE, encode_path, is_media_token, media_url,
 };
 use ferropress_render::{CustomBlockRenderer, RenderMode, render_with};
 use ferropress_render_form::SiteSettings;

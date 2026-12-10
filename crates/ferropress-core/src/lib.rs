@@ -74,5 +74,5 @@ pub use sanitize::{SANDBOX_TOKENS, sanitize_widget_html};
 pub use seo::{Robots, Seo};
 pub use status::{CommentStatus, Status};
 pub use store::RhypeStore;
-pub use url::{encode_path, is_safe_href, slugify};
+pub use url::{decode_request_path, encode_path, is_safe_href, slugify};
 pub use value::{FieldMap, Object, ObjectId, TypeName, Value};

@@ -275,6 +275,13 @@ each item of list `a`; `<location>` and `<area>` stand for the keys your manifes
 A test checks this table against the server's real context types in both directions, so it
 can't drift.
 
+Every URL the server gives a template for a page of the site (`canonical`, `meta.url`, each
+`href` and `url`, the pager and feed links) is already percent-encoded: a post slugged `café`
+arrives as `/caf%C3%A9`. Put it in an attribute as it is, and don't encode it again. The server
+decodes a request path once before matching it against slugs, so a browser's encoded request and
+the raw UTF-8 one both reach that post (`ferropress_core::url` documents the canonical form). A
+custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
+
 <!-- context-reference:start -->
 | Variable | Type | Templates | Meaning |
 | --- | --- | --- | --- |

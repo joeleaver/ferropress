@@ -30,8 +30,9 @@ pub struct CommentDto {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct SearchHit {
     pub id: u64,
+    /// The post's permalink, percent-encoded by the server: the result links here.
     #[serde(default)]
-    pub slug: String,
+    pub url: String,
     #[serde(default)]
     pub title: String,
     #[serde(default)]
@@ -49,10 +50,10 @@ pub struct NewComment<'a> {
     pub body: &'a str,
 }
 
-/// The path key of the current page, derived from the URL path — the same trim
-/// `ferropress_serve::slug_from_path` applies server-side, so it is the full key
-/// (a flat post slug like `hello`, or a nested page path like `about/team`) that
-/// `resolve_published_entity` matches. Empty when at the site root.
+/// The path of the current page, as its URL carries it (percent-encoded by the browser:
+/// `caf%C3%A9`), slashes trimmed: a flat post slug like `hello`, or a nested page path like
+/// `about/team`. The comments API decodes it exactly as it decoded the page request, so it
+/// names the page that was served. Empty when at the site root.
 pub fn current_slug() -> String {
     web_sys::window()
         .and_then(|w| w.location().pathname().ok())

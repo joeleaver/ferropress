@@ -29,8 +29,10 @@
 //! this form, and given this form they return it unchanged. So any client may send back
 //! what it was shown, and two paths are the same exactly when their escaped forms are equal.
 //!
-//! A browser sends a request path percent-encoded, so [`lookup_key`] decodes it once and
-//! writes it in the escaped form before matching. A local `Location` is the decoded path
+//! A browser sends a request path percent-encoded, so [`lookup_key`] decodes it once (with
+//! [`crate::decode_request_path`], as the page fallback does for content) and writes it in
+//! the escaped form before matching. An encoded `/` (`%2F`) is never read as a `/`, so a
+//! path typed with one is refused. A local `Location` is the decoded path
 //! re-encoded with [`crate::encode_path`]. A local destination's `?query#fragment` is kept
 //! as typed (non-ASCII bytes percent-encoded in the `Location`); an off-site destination is
 //! stored as the `url` crate serializes it (already encoded, ASCII host).
@@ -110,16 +112,17 @@ pub fn normalize_path(path: &str) -> String {
     }
 }
 
-/// The key a REQUEST path is looked up under: percent-decoded once, then written in the
-/// escaped form ([`path_from_decoded`]), so `/caf%C3%A9/` finds the row stored as `/café`
-/// and `/my%20old%20page` the one stored as `/my%20old%20page`. `None` for a path whose
-/// escapes don't decode to UTF-8: no stored path can be that (the field rules refuse it),
-/// and keying it as sent would let the bytes `/a%FF` match the literal path `/a%25FF`.
+/// The key a REQUEST path is looked up under: decoded once by
+/// [`crate::decode_request_path`] (the same function the page fallback reads content paths
+/// with, so the tables and content always agree on what path a request is for), then
+/// written in the escaped form ([`path_from_decoded`]). So `/caf%C3%A9/` and `/caf%c3%a9`
+/// find the row stored as `/café`, and `/my%20old%20page` the one stored as
+/// `/my%20old%20page`. `None` for a path that function refuses: escapes that don't decode
+/// to UTF-8, an encoded `/` (`%2F`), a control character or a `.`/`..` segment. No stored
+/// path can be any of those (the field rules refuse them), and keying such a path as sent
+/// would let the bytes `/a%FF` match the literal path `/a%25FF`.
 pub fn lookup_key(request_path: &str) -> Option<String> {
-    percent_decode_str(request_path)
-        .decode_utf8()
-        .ok()
-        .map(|decoded| path_from_decoded(&decoded))
+    crate::decode_request_path(request_path).map(|decoded| path_from_decoded(&decoded))
 }
 
 /// A decoded path (a request's, or a post's or page's `/slug`) in the escaped form every
@@ -375,6 +378,13 @@ pub(crate) fn local_path(field: &'static str, raw: &str) -> Result<String, Inval
     }
     if raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(err("a path can't contain spaces (write %20)"));
+    }
+    // A request's `%2F` is never read as a `/` (`crate::url::request_path`), so a path typed
+    // with one could never be matched: refuse it rather than store `/a/b` for `/a%2Fb`.
+    if crate::url::has_encoded_slash(raw) {
+        return Err(err(
+            "a path can't contain an encoded / (%2F): write the / itself",
+        ));
     }
     let decoded = percent_decode_str(raw)
         .decode_utf8()

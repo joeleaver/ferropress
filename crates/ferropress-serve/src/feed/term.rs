@@ -65,7 +65,8 @@ pub async fn serve_term_feed(
     };
 
     let base = resolve_base(settings, request_origin);
-    let archive_href = format!("/{term_path}");
+    // `term_path` is the decoded chain the request resolved; every URL below is sent encoded.
+    let archive_href = ferropress_core::encode_path(&format!("/{term_path}"));
     let self_path = |format: FeedFormat| match format {
         FeedFormat::Rss => format!("{archive_href}/feed"),
         FeedFormat::Atom => format!("{archive_href}/feed/atom"),
