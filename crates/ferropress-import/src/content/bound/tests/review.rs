@@ -215,15 +215,29 @@ const VOCABULARY: &[&str] = &[
     "</body>",
 ];
 
+/// `</col>` in a column group is ignored, so the colgroup stays open (it was
+/// counted closed, one fewer than the tree builder held).
+#[test]
+fn an_end_tag_a_column_group_ignores_closes_nothing() {
+    for html in [
+        "<table><col></col>x",
+        "<table><colgroup></col>x",
+        "<table><colgroup><col></col></col><col>x</table>",
+    ] {
+        check(html, &[]);
+    }
+}
+
 /// Short units of [`VOCABULARY`], after a short prefix, repeated a few times
 /// to some thousand: what one unit leaves behind builds up with each repeat.
 #[test]
 fn repeated_units_of_tag_soup_are_bounded() {
     let mut r = Rng(setting("BOUND_FUZZ_SEED", 0x1234_5678_9abc).max(1));
     let cases = setting("BOUND_FUZZ_CASES", 3_000) / 10;
+    let vocabulary = with_end_tags(VOCABULARY);
     let unit = |r: &mut Rng, n: usize| -> String {
         (0..n)
-            .map(|_| VOCABULARY[r.below(VOCABULARY.len())])
+            .map(|_| vocabulary[r.below(vocabulary.len())].as_str())
             .collect()
     };
     for _ in 0..cases {

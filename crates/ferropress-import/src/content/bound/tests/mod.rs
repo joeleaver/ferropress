@@ -241,13 +241,41 @@ const TOKENS: &[&str] = &[
     "<plaintext>",
 ];
 
+/// `tokens` and, for every element a start tag among them opens, its end tag
+/// too, so that the fuzz reads every end tag in every mode it reaches (a rule
+/// for an end tag never generated is a rule never checked).
+pub(super) fn with_end_tags(tokens: &[&str]) -> Vec<String> {
+    let mut all: Vec<String> = tokens.iter().map(|t| (*t).to_owned()).collect();
+    for t in tokens {
+        let Some(rest) = t.strip_prefix('<') else {
+            continue;
+        };
+        if t.ends_with("/>") || t.contains("</") {
+            continue;
+        }
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        if name.is_empty() || !name.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        let end = format!("</{name}>");
+        if !all.contains(&end) {
+            all.push(end);
+        }
+    }
+    all
+}
+
 /// Tag soup with a marker word (`m<i>_`) after some of its tokens; returns the
 /// soup and the markers.
 fn soup(r: &mut Rng, tokens: usize) -> (String, Vec<String>) {
+    let all = with_end_tags(TOKENS);
     let mut html = String::new();
     let mut markers = Vec::new();
     for i in 0..tokens {
-        html.push_str(TOKENS[r.below(TOKENS.len())]);
+        html.push_str(&all[r.below(all.len())]);
         if r.below(3) == 0 {
             let m = format!("m{i}_");
             html.push_str(&m);

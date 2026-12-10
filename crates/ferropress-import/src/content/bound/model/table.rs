@@ -272,7 +272,8 @@ impl Model {
                 self.html_end(name, certain);
             }
             (Kind::ColumnGroup, "colgroup") => self.cut(m, false, certain),
-            (Kind::ColumnGroup, "template") => {}
+            // `</col>` is ignored here: the colgroup stays open.
+            (Kind::ColumnGroup, "col" | "template") => {}
             (Kind::ColumnGroup, _) => {
                 self.cut(m, false, certain);
                 self.html_end(name, certain);
