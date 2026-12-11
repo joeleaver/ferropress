@@ -12,6 +12,13 @@ workspace = true
 name = "ferropress-server"
 path = "src/main.rs"
 
+[features]
+# Run the store-selection tests against a remote store on a real rhypedb-server
+# child too (they always run on the embedded store). Needs the server binary, as
+# `ferropress-store-conformance`'s `remote` feature does, and fails without it;
+# CI's remote-conformance job enables it.
+remote-store-tests = []
+
 [dependencies]
 # Ports + the owned subsystems.
 ferropress-core = { workspace = true }
@@ -51,3 +58,6 @@ async-trait = { workspace = true }
 # subsystems this crate already depends on — no new production edge.
 tempfile = { workspace = true }
 serde_json = { workspace = true }
+# The rhypedb-server child for the `remote-store-tests` half of the
+# store-selection tests (`store_select::tests`).
+ferropress-store-conformance = { workspace = true }

@@ -5,10 +5,12 @@
 //! ungranted (or un-backed) capability simply has no import in the guest.
 //!
 //! These are **synchronous** on purpose: the host calls them from inside a
-//! synchronous WASM host function, and the embedded engine is synchronous
-//! underneath (the async [`RhypeStore`](crate::store::RhypeStore) port only wraps
-//! it in `spawn_blocking`), so no async bridge is needed. The adapter implements
-//! the sync read directly over the engine.
+//! synchronous WASM host function, so no async bridge is needed. Both store
+//! adapters implement all three: the embedded one directly over its engine,
+//! which is synchronous underneath (the async
+//! [`RhypeStore`](crate::store::RhypeStore) port only wraps it in
+//! `spawn_blocking`), and the remote one over a blocking connection of its own
+//! to the rhypedb server.
 //!
 //! Capabilities ship incrementally: [`ContentReader`] (read published content),
 //! [`ContentWriter`] (a tight, typed write surface), and [`PluginSettingsReader`]
@@ -56,8 +58,8 @@ pub struct PublishedRef {
 /// Backs the `fp_lookup_slug` host function the plugin host exposes to plugins
 /// granted `read_store`.
 ///
-/// Synchronous (see the module docs). Implemented by the embedded store adapter
-/// over the engine; injected at the composition root.
+/// Synchronous (see the module docs): implemented by both store adapters;
+/// injected at the composition root.
 pub trait ContentReader: Send + Sync {
     /// Resolve a PUBLISHED entity by its public slug — Post first, then Page,
     /// mirroring the public read path's permalink rule — or `None` if no published
@@ -77,8 +79,8 @@ pub trait ContentReader: Send + Sync {
 /// like `slug`/`status`, so a plugin can't corrupt the content model or escalate).
 /// This keeps the blast radius of a write grant small and reviewable.
 ///
-/// Synchronous (see the module docs): implemented by the embedded store adapter
-/// directly over the engine; injected at the composition root.
+/// Synchronous (see the module docs): implemented by both store adapters;
+/// injected at the composition root.
 ///
 /// FEED-LOOP NOTE: a write here commits and therefore emits a `ChangeEvent`,
 /// which the action-hook bridge would otherwise re-dispatch — enabling a
@@ -131,8 +133,8 @@ pub trait ContentWriter: Send + Sync {
 /// Read-only in v1: an admin configures a plugin through the admin UI and the
 /// plugin reads the result; a plugin WRITING its own settings is a later increment.
 ///
-/// Synchronous (see the module docs): implemented by the embedded store adapter
-/// directly over the engine; injected at the composition root. A lookup error
+/// Synchronous (see the module docs): implemented by both store adapters;
+/// injected at the composition root. A lookup error
 /// degrades to `None` at the host-function boundary (a capability call never aborts
 /// the guest); the host overlays the plugin's schema default when the stored value
 /// is absent, so the guest always sees an *effective* value without re-embedding

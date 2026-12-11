@@ -266,6 +266,9 @@ jobs:
       # The stored-theme service's scenarios (records, drafts, publish races)
       # on the remote store; the embedded half runs in `test` above.
       - run: cargo test -p ferropress-serve --features remote-store-tests --lib themes::stored
+      # Store selection's wiring of the plugin capability ports, on the remote
+      # store; the embedded half runs in `test` above.
+      - run: cargo test -p ferropress-server --features remote-store-tests --bin ferropress-server store_select
       - if: ${{ github.ref == 'refs/heads/develop' && steps.model-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

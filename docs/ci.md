@@ -32,8 +32,9 @@ tier, and its header says which job does what.
   load the built plugins.
 - **`admin-wasm`**: the admin wasm workspace (`crates/Cargo.toml`): fmt, clippy for
   wasm32 and the host, its tests, and `build-admin`.
-- **`remote-conformance`** (landing only): the store conformance suite and the
-  stored-theme scenarios against a real `rhypedb-server` at the pinned rev, with
+- **`remote-conformance`** (landing only): the store conformance suite, the
+  stored-theme scenarios and store selection's plugin-port wiring against a real
+  `rhypedb-server` at the pinned rev, with
   real vector search. It needs the server built (minutes when its cache key
   changes), so it stays a job of its own and off the per-PR tier.
 - **`ci-pass`**: the summary. It fails unless every job of the run's tier
