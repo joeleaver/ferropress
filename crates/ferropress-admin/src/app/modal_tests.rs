@@ -11,7 +11,7 @@ use rinch_core::dom::mock::MockDomDocument;
 use rinch_core::dom::traits::DomTree;
 use rinch_core::events::dispatch_dismiss;
 
-use super::{close_on_escape, keep_focus_inside};
+use super::{close_on_escape, find_class, keep_focus_inside};
 
 /// A dialog like the menu picker's: a focusable root over a list of candidate
 /// rows that a reload replaces, and a Done button that stays put.
@@ -62,16 +62,7 @@ impl Dialog {
     }
 
     fn find(&self, class: &str) -> NodeHandle {
-        fn walk(node: &NodeHandle, class: &str) -> Option<NodeHandle> {
-            let has = node
-                .get_attribute("class")
-                .is_some_and(|c| c.split_whitespace().any(|c| c == class));
-            if has {
-                return Some(node.clone());
-            }
-            node.children().iter().find_map(|c| walk(c, class))
-        }
-        walk(&self.root, class).unwrap_or_else(|| panic!("no .{class} in the dialog"))
+        find_class(&self.root, class).unwrap_or_else(|| panic!("no .{class} in the dialog"))
     }
 
     fn focused(&self) -> Option<NodeId> {

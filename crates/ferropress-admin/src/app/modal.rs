@@ -21,6 +21,15 @@
 //!   it. Rinch's `Modal` moves the focus in when it opens and back when it
 //!   closes, but nothing returns it when the focused element is replaced while
 //!   the dialog stays open.
+//! - **The opener gets the focus back** when the overlay closes ([`Opener`]),
+//!   as a browser's `<dialog>` hands it back on `close()`. Rinch's own
+//!   `restore_focus` does this for its `Modal`, but it is a no-op on
+//!   rinch-core's headless test document, so the close paths here move the
+//!   focus with [`NodeHandle::focus`], which that document models, and are
+//!   tested there.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use rinch::components::overlay_focus::arm_trap_focus;
 use rinch::prelude::*;
@@ -58,7 +67,9 @@ pub(super) fn close_on_escape(
 /// Keep the keyboard inside a modal dialog mounted (only while open) at
 /// `root`: Tab cycles within it, and if the focused element is removed while
 /// the dialog is open, the focus returns to `root` rather than staying on the
-/// page behind. `root` must be focusable (`tabindex: "-1"`).
+/// page behind. `root` must be focusable (`tabindex: "-1"`). When the dialog
+/// is unmounted (closed), the focus goes back to whatever held it when the
+/// dialog was mounted (its [`Opener`]), if that is still on the page.
 ///
 /// The check runs after each reactive update has reached the DOM
 /// ([`rinch_core::subscribe_signal_change`]), so it sees the tree with the
@@ -71,6 +82,9 @@ pub(super) fn close_on_escape(
 /// modal also owns the keyboard while open, so a control outside it that takes
 /// the focus (none exists today) would lose it again at the next update.
 pub(super) fn keep_focus_inside(scope: &mut RenderScope, root: &NodeHandle) {
+    // Read before anything below can move the focus into the dialog.
+    let opener = Opener::default();
+    opener.remember(root);
     arm_trap_focus(scope, root, true, true, None);
     let dialog = root.clone();
     let watch = rinch_core::subscribe_signal_change(move || {
@@ -80,7 +94,40 @@ pub(super) fn keep_focus_inside(scope: &mut RenderScope, root: &NodeHandle) {
             dialog.focus();
         }
     });
-    scope.on_cleanup(move || drop(watch));
+    scope.on_cleanup(move || {
+        // The watch goes first: while the closing dialog is still attached it
+        // would pull the focus straight back off the opener.
+        drop(watch);
+        opener.restore();
+    });
+}
+
+/// Whatever held the keyboard when an overlay opened, to give it back when the
+/// overlay closes (a browser's `<dialog>` returns the focus the same way).
+///
+/// Rinch's web backend focuses a pressed button itself, so after a click the
+/// opener is the button that was clicked, in every browser. `None` (nothing
+/// rinch made held the focus) gives nothing back.
+#[derive(Clone, Default)]
+pub(super) struct Opener(Rc<RefCell<Option<NodeHandle>>>);
+
+impl Opener {
+    /// Remember the element focused now in `node`'s document.
+    pub(super) fn remember(&self, node: &NodeHandle) {
+        *self.0.borrow_mut() = node.active_element();
+    }
+
+    /// Focus the remembered element, once, if it is still on the page. One
+    /// that went with the overlay's own update (a row the dialog deleted) is
+    /// left alone rather than focused off-screen.
+    pub(super) fn restore(&self) {
+        let opener = self.0.borrow_mut().take();
+        if let Some(opener) = opener
+            && opener.is_connected()
+        {
+            opener.focus();
+        }
+    }
 }
 
 /// Whether the focused element of `root`'s document is `root` or inside it.
@@ -94,6 +141,20 @@ fn focus_within(root: &NodeHandle) -> bool {
         node = n.parent_node();
     }
     false
+}
+
+/// The first element at or under `node` whose class list holds `class`, for
+/// the tests that mount screens on rinch-core's headless document, which
+/// answers no CSS selectors.
+#[cfg(test)]
+pub(super) fn find_class(node: &NodeHandle, class: &str) -> Option<NodeHandle> {
+    let has = node
+        .get_attribute("class")
+        .is_some_and(|c| c.split_whitespace().any(|c| c == class));
+    if has {
+        return Some(node.clone());
+    }
+    node.children().iter().find_map(|c| find_class(c, class))
 }
 
 #[cfg(test)]
