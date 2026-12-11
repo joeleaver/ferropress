@@ -10,7 +10,9 @@
 //! the tally per kind of object and the findings, a page at a time, by level.
 //!
 //! A job runs on the server whatever the screen does: leaving and coming back finds
-//! it again (`open` reads the user's jobs). One import runs at a time on a site, so
+//! it again (`open` reads the user's jobs). The screen reads a running job only while
+//! it shows: each visit's reads stop when the user leaves, and the next visit starts
+//! its own. One import runs at a time on a site, so
 //! while someone else's runs the screen shows it (whose, of what, how far) in place of
 //! the run buttons, with Cancel; any Administrator may cancel any running job, which
 //! then ends `cancelled` with the report of what it did. Pure rules and words live in
@@ -28,6 +30,10 @@ use super::{AuthCtx, View, api};
 use crate::api::{Finding, ImportJob, ImportUpload, SaveError, StartError, StartImport};
 
 pub(super) use view::import_view;
+
+#[cfg(test)]
+#[path = "screen_tests.rs"]
+mod screen_tests;
 
 /// How long the screen waits between two reads of a running job.
 const POLL_MS: u32 = 1000;
@@ -63,6 +69,12 @@ pub(super) struct ImportScreen {
     /// Bumped whenever the screen starts over, so a read that lands after the user
     /// moved on touches nothing.
     generation: Signal<u64>,
+    /// Bumped each time the screen is opened: a loop reading a running job belongs to
+    /// one visit, and stops once the user has left it ([`Self::on_visit`]).
+    visit: Signal<u64>,
+    /// Bumped each time a loop starts following someone else's job, so only the
+    /// latest one goes on.
+    busy_poll: Signal<u64>,
     view: Signal<View>,
     auth: AuthCtx,
 }
@@ -84,6 +96,8 @@ impl ImportScreen {
             reading: Signal::new(false),
             error: Signal::new(None),
             generation: Signal::new(0),
+            visit: Signal::new(0),
+            busy_poll: Signal::new(0),
             view,
             auth,
         }
@@ -94,19 +108,35 @@ impl ImportScreen {
     /// otherwise the screen keeps what it showed last.
     pub(super) fn open(self) {
         self.view.set(View::Import);
-        if !self.may_import() || self.running() {
+        let visit = self.begin_visit();
+        if !self.may_import() || self.starting.get() {
+            // A start still unanswered follows its job when the answer comes.
+            return;
+        }
+        if let Some(job) = self
+            .job
+            .with(|j| j.as_ref().filter(|j| j.status == "running").cloned())
+        {
+            // The last visit's reads stopped when the user left: read it again.
+            self.follow(job);
             return;
         }
         let generation = self.generation.get();
         spawn_local(async move {
             let jobs = api::list_import_jobs().await;
-            if !self.job.is_alive() || self.generation.get() != generation || self.running() {
+            if !self.job.is_alive()
+                || !self.on_visit(visit)
+                || self.generation.get() != generation
+                || self.running()
+            {
                 return;
             }
             match jobs {
                 Ok(jobs) => {
                     let me = self.me();
                     let Some(job) = jobs.into_iter().find(|j| j.status == "running") else {
+                        // Someone else's shown on an earlier visit has ended since.
+                        self.busy.set(None);
                         return;
                     };
                     if model::is_mine(&job, me.as_deref()) {
@@ -122,6 +152,34 @@ impl ImportScreen {
                 Err(api::ApiError::Message(_)) => {}
             }
         });
+    }
+
+    /// Start a new visit to the screen; returns it.
+    fn begin_visit(self) -> u64 {
+        self.visit.update(|v| *v += 1);
+        self.visit.get()
+    }
+
+    /// Whether visit `visit` is still the one showing: the user hasn't left the
+    /// screen, nor opened it again since.
+    fn on_visit(self, visit: u64) -> bool {
+        self.visit.is_alive() && self.view.get() == View::Import && self.visit.get() == visit
+    }
+
+    /// Whether the loop [`Self::follow`] started in `generation` on `visit` goes on:
+    /// the screen still shows that job, on that visit.
+    fn following(self, generation: u64, visit: u64) -> bool {
+        self.job.is_alive() && self.generation.get() == generation && self.on_visit(visit)
+    }
+
+    /// Whether the loop [`Self::watch_busy`] started as `poll` on `visit`, reading
+    /// job `id`, goes on: it is the newest such loop, on that visit, and the job is
+    /// still the one shown.
+    fn watching_busy(self, poll: u64, visit: u64, id: &str) -> bool {
+        self.busy.is_alive()
+            && self.busy_poll.get() == poll
+            && self.on_visit(visit)
+            && self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id))
     }
 
     /// Whether the signed-in user may import: an Administrator.
@@ -240,32 +298,29 @@ impl ImportScreen {
     }
 
     /// Show someone else's running `job`, and read it again every [`POLL_MS`] until it
-    /// ends; then this user may run theirs.
+    /// ends (then this user may run theirs) or the user leaves the screen. A loop
+    /// started earlier for it gives way to this one.
     fn watch_busy(self, job: ImportJob) {
         if job.status != "running" {
             self.busy.set(None);
             return;
         }
         let id = job.id.clone();
-        let already = self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id));
         self.busy.set(Some(job));
-        if already {
-            // A loop already follows this one.
-            return;
-        }
+        self.busy_poll.update(|p| *p += 1);
+        let poll = self.busy_poll.get();
+        let visit = self.visit.get();
+        let shown = id.clone();
+        let current = move || self.watching_busy(poll, visit, &shown);
         spawn_local(async move {
             loop {
                 TimeoutFuture::new(POLL_MS).await;
-                if !self.busy.is_alive()
-                    || !self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id))
-                {
+                if !current() {
                     return;
                 }
                 match api::get_import_job(&id, 0, 0, "").await {
                     Ok(job) => {
-                        if !self.busy.is_alive()
-                            || !self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id))
-                        {
+                        if !current() {
                             return;
                         }
                         let ended = job.status != "running";
@@ -335,7 +390,8 @@ impl ImportScreen {
         });
     }
 
-    /// Show `job` and read it again every [`POLL_MS`] until it ends.
+    /// Show `job` and read it again every [`POLL_MS`] until it ends or the user
+    /// leaves the screen (`open` follows it again on the next visit).
     fn follow(self, job: ImportJob) {
         let id = job.id.clone();
         let ended = job.status != "running";
@@ -345,16 +401,18 @@ impl ImportScreen {
             return;
         }
         let generation = self.generation.get();
+        let visit = self.visit.get();
+        let current = move || self.following(generation, visit);
         spawn_local(async move {
             loop {
                 TimeoutFuture::new(POLL_MS).await;
-                if !self.job.is_alive() || self.generation.get() != generation {
+                if !current() {
                     return;
                 }
                 // Findings come once it has ended, by tab (`ended`).
                 match api::get_import_job(&id, 0, 0, "").await {
                     Ok(job) => {
-                        if !self.job.is_alive() || self.generation.get() != generation {
+                        if !current() {
                             return;
                         }
                         let running = job.status == "running";

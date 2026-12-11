@@ -12,6 +12,7 @@ use ferropress_import::content::{self as convert, Context, Resolve};
 use ferropress_import::report::{Level, Subject};
 use ferropress_import::wxr::{Comment, Item, PostDate};
 
+use super::comment_records::{self, Earlier, Found};
 use super::content::{Kind, Placed};
 use super::ledger::{Did, Hasher, Plan};
 use super::{Run, describe, is_fatal};
@@ -24,7 +25,7 @@ use crate::comment_fields;
 use crate::comment_fields::MAX_BODY_LEN;
 use crate::fields::str_field;
 
-const KIND: &str = "comment";
+pub(super) const KIND: &str = "comment";
 
 /// The name a comment with no author name is shown under.
 const ANONYMOUS: &str = "Anonymous";
@@ -38,6 +39,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         .iter()
         .filter_map(|a| Some((a.id?, *run.authors.get(&a.login)?)))
         .collect();
+    let earlier = Earlier::of(run);
     let mut pings = 0usize;
     'items: for item in &run.export.items {
         if item.comments.is_empty() || !matches!(item.post_type.as_str(), "post" | "page") {
@@ -61,7 +63,12 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                 run.ledger.count(KIND, Did::Skipped);
                 continue;
             };
-            if let Some(id) = import_one(run, item, placed, c, &made, &users, &zone).await? {
+            let to = Target {
+                item,
+                placed,
+                earlier: &earlier,
+            };
+            if let Some(id) = import_one(run, &to, c, &made, &users, &zone).await? {
                 made.insert(c.id, id);
             }
         }
@@ -77,15 +84,28 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     Ok(())
 }
 
+/// Where a comment goes: its post or page, what that became, and the records of
+/// earlier runs.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    item: &'a Item,
+    placed: &'a Placed,
+    earlier: &'a Earlier,
+}
+
 async fn import_one(
     run: &mut Run<'_>,
-    item: &Item,
-    placed: &Placed,
+    to: &Target<'_>,
     c: &Comment,
     made: &HashMap<u64, u64>,
     users: &HashMap<u64, ObjectId>,
     zone: &str,
 ) -> Result<Option<u64>, AdminError> {
+    let Target {
+        item,
+        placed,
+        earlier,
+    } = *to;
     let subject = Subject::new(
         "comment",
         Some(c.id),
@@ -109,42 +129,22 @@ async fn import_one(
         }
     };
     let fingerprint = fingerprint(item.id, c);
-    let id_key = c.id.to_string();
-    let current = match run.ledger.record(KIND, &id_key) {
-        Some(r) => current(run, r.target_id).await?,
-        None => None,
+    let key = comment_records::key(item.id, c.id);
+    let found = comment_records::find(run, earlier, item, placed, c, &subject).await?;
+    let (recorded_as, current, plan) = match found {
+        Found::Recorded { id, current } => {
+            let plan = run.ledger.plan(
+                &mut run.report,
+                &subject,
+                KIND,
+                &id,
+                &fingerprint,
+                current.as_ref().map(|c| c.stamp.as_str()),
+            );
+            (Some(id), current, plan)
+        }
+        Found::New => (None, None, Plan::Create),
     };
-    // A comment stays on the post it was made on (deleting the post deletes it), so a
-    // recorded comment on another post is another comment that had this id: an export
-    // of a different site at the same address, numbered from the same ids. Updating
-    // it would rewrite that other comment, and a reply to it would be refused by the
-    // comment service; the dry run decides this the same way, since a post it would
-    // create is no post a recorded comment is on.
-    if let Some(cur) = &current
-        && cur.on != Some((placed.kind, placed.id))
-    {
-        run.push(
-            Level::Error,
-            "comment_id_reused",
-            &subject,
-            format!(
-                "comment {} of this site was imported before, onto another post or page \
-                 (an earlier export from the same address numbered its comments the same); \
-                 not imported",
-                c.id
-            ),
-        );
-        run.ledger.count(KIND, Did::Failed);
-        return Ok(None);
-    }
-    let plan = run.ledger.plan(
-        &mut run.report,
-        &subject,
-        KIND,
-        &id_key,
-        &fingerprint,
-        current.as_ref().map(|c| c.stamp.as_str()),
-    );
     let (id, did) = match plan {
         Plan::Keep { target, adopted } => {
             run.ledger.count(
@@ -155,12 +155,15 @@ async fn import_one(
                     Did::Unchanged
                 },
             );
+            if let Some(legacy) = recorded_as.filter(|id| *id != key) {
+                // Kept under the key of an earlier version: kept under this one now.
+                comment_records::rekey(run, &legacy, &key).await?;
+            }
             return Ok(Some(target));
         }
         Plan::Conflict => {
-            return Ok(run
-                .ledger
-                .record(KIND, &id_key)
+            return Ok(recorded_as
+                .and_then(|id| run.ledger.record(KIND, &id))
                 .map(|r| r.target_id)
                 .filter(|_| current.is_some()));
         }
@@ -201,7 +204,7 @@ async fn import_one(
             .save(
                 run.state,
                 KIND,
-                &id_key,
+                &key,
                 COMMENT_TYPE,
                 id,
                 &fingerprint,
@@ -417,14 +420,14 @@ fn fingerprint(item: u64, c: &Comment) -> String {
 }
 
 /// A comment as it stands.
-struct Current {
-    stamp: String,
+pub(super) struct Current {
+    pub(super) stamp: String,
     status: String,
     /// The post or page it is on.
-    on: Option<(Kind, u64)>,
+    pub(super) on: Option<(Kind, u64)>,
 }
 
-async fn current(run: &Run<'_>, id: u64) -> Result<Option<Current>, AdminError> {
+pub(super) async fn current(run: &Run<'_>, id: u64) -> Result<Option<Current>, AdminError> {
     let obj = match run
         .state
         .store

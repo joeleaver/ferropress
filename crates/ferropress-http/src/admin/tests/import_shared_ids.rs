@@ -1,10 +1,15 @@
-//! Two different exports from the same address, numbering their comments from the
-//! same ids: the second's comments whose ids the first's took are refused, the same
-//! way in its dry run and its import, and the first's comments are left alone.
+//! Comment ids shared by two comments of one source. Two different exports from the
+//! same address (a site rebuilt there) number their comments from the same ids: each
+//! is its own comment, on its own post, the same in the dry run and the import, and
+//! the first's are left alone. A comment WordPress moved to another post is imported
+//! there and said to have moved. And a comment recorded by an earlier version, under
+//! its id alone, is still found as itself.
 
-use super::import_apply::{apply, sample, site, snapshot, tally};
+use super::import_apply::{SAMPLE, apply, sample, site, snapshot, tally};
 use crate::import::Options;
-use ferropress_core::COMMENT_TYPE;
+use ferropress_core::query::{Compare, FilterSpec};
+use ferropress_core::value::{FieldMap, TypeName, Value};
+use ferropress_core::{COMMENT_TYPE, IMPORT_RECORD_TYPE};
 use ferropress_import::report::Level;
 use ferropress_import::wxr;
 
@@ -91,7 +96,7 @@ fn comment_findings(o: &crate::import::Outcome) -> Vec<(Level, &'static str)> {
 }
 
 #[tokio::test]
-async fn reused_comment_ids_are_refused_alike_in_the_dry_run_and_the_import() {
+async fn reused_comment_ids_on_another_post_are_comments_of_their_own() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state, who) = site(dir.path()).await;
     apply(&state, &who, &sample(), &Options::default()).await;
@@ -110,35 +115,189 @@ async fn reused_comment_ids_are_refused_alike_in_the_dry_run_and_the_import() {
     .await;
     let real = apply(&state, &who, &other, &Options::default()).await;
 
-    // The dry run promised what the import did: 100 and 101 refused, and the reply
-    // to 100 (which this export's 100 never became) made a top-level comment.
+    // The dry run promised what the import did: all three are new, the reply on its
+    // own parent, and nothing is said of the first export's comments of those ids.
     let expected = crate::import::Tally {
-        created: 1,
-        failed: 2,
+        created: 3,
         ..Default::default()
     };
     assert_eq!(tally(&dry, "comment"), expected, "{}", dry.render_tally());
     assert_eq!(tally(&real, "comment"), expected, "{}", real.render_tally());
-    assert_eq!(comment_findings(&dry), comment_findings(&real));
-    assert_eq!(
-        comment_findings(&real)
-            .iter()
-            .filter(|(level, code)| *level == Level::Error && *code == "comment_id_reused")
-            .count(),
-        2,
-        "{:?}",
-        comment_findings(&real)
-    );
-    assert!(
-        comment_findings(&real).contains(&(Level::Warning, "comment_parent_missing")),
-        "{:?}",
-        comment_findings(&real)
-    );
+    assert_eq!(comment_findings(&dry), Vec::new());
+    assert_eq!(comment_findings(&real), Vec::new());
 
-    // The first export's comments are as they were; the new reply is the one more.
+    // The first export's comments are as they were; the three are more.
+    let after = snapshot(&store, COMMENT_TYPE).await;
+    assert_eq!(after.len(), before.len() + 3);
+    for comment in &before {
+        assert!(after.contains(comment), "changed: {comment}");
+    }
+
+    // Each export, run again, finds its own comments.
+    let again = apply(&state, &who, &other, &Options::default()).await;
+    assert_eq!(
+        tally(&again, "comment").unchanged,
+        3,
+        "{}",
+        again.render_tally()
+    );
+    let first = apply(&state, &who, &sample(), &Options::default()).await;
+    assert_eq!(
+        tally(&first, "comment").unchanged,
+        3,
+        "{}",
+        first.render_tally()
+    );
+    assert_eq!(snapshot(&store, COMMENT_TYPE).await, after);
+}
+
+/// The sample with comment 102 moved from "Night train north" (10) to "Packing list
+/// (classic)" (12), as WordPress moves a comment: its id kept.
+fn moved_comment() -> String {
+    let start = SAMPLE
+        .find("<wp:comment_id>102</wp:comment_id>")
+        .expect("comment 102");
+    let start = SAMPLE[..start].rfind("<wp:comment>").unwrap();
+    let end = start + SAMPLE[start..].find("</wp:comment>").unwrap() + "</wp:comment>".len();
+    let comment = &SAMPLE[start..end];
+    let without = format!("{}{}", &SAMPLE[..start], &SAMPLE[end..]);
+    let packing = without.find("<wp:post_id>12</wp:post_id>").unwrap();
+    let close = packing + without[packing..].find("</item>").unwrap();
+    format!("{}{comment}\n\t{}", &without[..close], &without[close..])
+}
+
+#[tokio::test]
+async fn a_comment_moved_in_wordpress_is_imported_on_its_new_post_and_said_to_have_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &sample(), &Options::default()).await;
+    let before = snapshot(&store, COMMENT_TYPE).await;
+    let moved = wxr::parse(&moved_comment()).expect("the moved export parses");
+
+    for dry_run in [true, false] {
+        let o = apply(
+            &state,
+            &who,
+            &moved,
+            &Options {
+                dry_run,
+                ..Options::default()
+            },
+        )
+        .await;
+        let expected = crate::import::Tally {
+            created: 1,
+            unchanged: 2,
+            skipped: 1,
+            ..Default::default()
+        };
+        assert_eq!(tally(&o, "comment"), expected, "{}", o.render_tally());
+        let said: Vec<&str> = o
+            .report
+            .findings
+            .iter()
+            .filter(|f| f.code == "comment_moved")
+            .map(|f| f.message.as_str())
+            .collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        for part in ["comment 102", "Night train north", "Packing list (classic)"] {
+            assert!(said[0].contains(part), "{part:?} not in {:?}", said[0]);
+        }
+    }
+
+    // The copy imported before stays; the moved one is one more comment.
     let after = snapshot(&store, COMMENT_TYPE).await;
     assert_eq!(after.len(), before.len() + 1);
     for comment in &before {
         assert!(after.contains(comment), "changed: {comment}");
+    }
+    // Once imported, it is found on its new post, and nothing more is said.
+    let again = apply(&state, &who, &moved, &Options::default()).await;
+    assert_eq!(
+        tally(&again, "comment").unchanged,
+        3,
+        "{}",
+        again.render_tally()
+    );
+    assert!(
+        again
+            .report
+            .findings
+            .iter()
+            .all(|f| f.code != "comment_moved"),
+        "{:?}",
+        again.report.findings
+    );
+}
+
+#[tokio::test]
+async fn a_comment_recorded_under_its_id_alone_is_found_as_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let first = apply(&state, &who, &sample(), &Options::default()).await;
+    let before = snapshot(&store, COMMENT_TYPE).await;
+
+    // Record the comments as an earlier version did: under `<source>:comment:<id>`.
+    let records = TypeName::from(IMPORT_RECORD_TYPE);
+    let rows = store
+        .filter(FilterSpec {
+            type_name: records.clone(),
+            field: "kind".to_owned(),
+            op: Compare::Eq,
+            value: Value::String("comment".to_owned()),
+            limit: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let Some(Value::String(key)) = row.get("key") else {
+            panic!("a record without a key: {row:?}");
+        };
+        let (comment_on, comment) = key.rsplit_once('/').expect("a post/comment key");
+        assert!(comment_on.starts_with(&format!("{}:comment:", first.source)));
+        let mut patch = FieldMap::new();
+        patch.insert(
+            "key".to_owned(),
+            Value::String(format!("{}:comment:{comment}", first.source)),
+        );
+        store.update(&records, row.id, patch).await.unwrap();
+    }
+
+    // Each is found as itself, and kept: nothing is made twice.
+    for dry_run in [true, false] {
+        let o = apply(
+            &state,
+            &who,
+            &sample(),
+            &Options {
+                dry_run,
+                ..Options::default()
+            },
+        )
+        .await;
+        assert_eq!(tally(&o, "comment").unchanged, 3, "{}", o.render_tally());
+        assert_eq!(tally(&o, "comment").created, 0, "{}", o.render_tally());
+        // Only the notes every run of the sample has (a body kept as its text).
+        assert_eq!(
+            comment_findings(&o),
+            [(Level::Note, "comment_as_text")],
+            "{}",
+            o.render_tally()
+        );
+    }
+    assert_eq!(snapshot(&store, COMMENT_TYPE).await, before);
+    // The import recorded each under its post as well, as it is: later runs find it
+    // there.
+    let prefix = format!("{}:comment:", first.source);
+    let records: Vec<String> =
+        ferropress_core::import_records::load_source(store.as_ref(), &first.source)
+            .await
+            .unwrap()
+            .into_keys()
+            .filter_map(|k| k.strip_prefix(&prefix).map(str::to_owned))
+            .collect();
+    for id in ["10/100", "10/101", "10/102", "100", "101", "102"] {
+        assert!(records.iter().any(|r| r == id), "{id} not in {records:?}");
     }
 }

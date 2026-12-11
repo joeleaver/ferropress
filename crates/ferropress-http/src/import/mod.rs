@@ -10,6 +10,7 @@
 //! write only what changed ([`ledger`]).
 
 mod authors;
+mod comment_records;
 mod comments;
 mod content;
 mod fetch;

@@ -1992,6 +1992,7 @@ dependencies = [
  "tracing-subscriber",
  "ureq",
  "uuid",
+ "wat",
 ]
 
 [[package]]

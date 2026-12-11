@@ -165,6 +165,9 @@ toml_edit = { version = "0.22", default-features = false, features = ["parse", "
 # raw engine later, but `ferropress-plugin-host` uses `extism`.
 wasmtime = "27"
 extism = "1"
+# WebAssembly text → binary, for tests that need a small hand-written plugin guest
+# (already in the graph through wasmtime, at the same version).
+wat = "1"
 
 # --- Templating / rendering --------------------------------------------------
 minijinja = { version = "2", features = ["loader"] }
