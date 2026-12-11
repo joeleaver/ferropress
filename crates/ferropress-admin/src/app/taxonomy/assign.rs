@@ -23,10 +23,11 @@ pub(in crate::app) fn commit_one_tag(terms: TermsCtx, taxonomy: &str, raw: &str)
     let Some(slug) = ferropress_core::slugify(raw) else {
         return;
     };
-    // The server's own reuse rule (`reusable_term`: stored slug first, else a name
-    // that slugifies the same), over the root terms it would consider.
+    // The server's own reuse rule (`reusable_term`: stored slug first, else the
+    // same name), over the root terms it would consider.
     let reuse = terms.suggestions.get().get(taxonomy).and_then(|list| {
         let id = ferropress_core::reusable_term(
+            raw.trim(),
             &slug,
             list.iter()
                 .filter(|t| t.parent.is_none())

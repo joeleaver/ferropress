@@ -194,13 +194,59 @@ async fn creating_a_term_named_like_a_sibling_is_refused_as_wordpress_does() {
         );
     }
 
-    // A tag of the same name with a slug of the caller's own is a deliberate
-    // second tag (WordPress allows it); a category of the same name under the same
-    // parent is not.
-    let (st, body) =
-        create(serde_json::json!({"taxonomy": "tag", "name": "Café", "slug": "cafe-2"})).await;
+    // A term of the same name with a slug of the caller's own is a deliberate
+    // second term (WordPress allows it), in either kind of taxonomy.
+    for tax in ["tag", "category"] {
+        let (st, body) =
+            create(serde_json::json!({"taxonomy": tax, "name": "Café", "slug": "cafe-2"})).await;
+        assert_eq!(st, StatusCode::OK, "{tax}: {body}");
+    }
+
+    // Names that only slugify alike are different terms: `C#` beside `C++`
+    // (slugged `cpp`) gets its own derived slug `c`.
+    for tax in ["tag", "category"] {
+        let (st, body) =
+            create(serde_json::json!({"taxonomy": tax, "name": "C++", "slug": "cpp"})).await;
+        assert_eq!(st, StatusCode::OK, "{tax}: {body}");
+        let (st, body) = create(serde_json::json!({"taxonomy": tax, "name": "C#"})).await;
+        assert_eq!(st, StatusCode::OK, "{tax}: {body}");
+        assert_eq!(body["slug"], "c", "{tax}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn an_inline_tag_reuses_only_a_term_of_the_same_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    seed_taxonomy(&store, "tag", false, true).await;
+    let cookie = admin_cookie(&state, &store).await;
+    let post = seed_post(&store, "tagged", Status::Draft).await;
+    let (st, cpp) = do_json(
+        &state,
+        "POST",
+        "/admin/api/terms",
+        &cookie,
+        Some(serde_json::json!({"taxonomy": "tag", "name": "C++", "slug": "cpp"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{cpp}");
+
+    // `C#` slugifies to `c` as `C++` does, but is another tag.
+    let (st, body) = do_json(
+        &state,
+        "PUT",
+        &format!("/admin/api/posts/{}", post.0),
+        &cookie,
+        Some(post_save_body(
+            "tagged",
+            serde_json::json!({"new_terms": [{"taxonomy": "tag", "name": "C#"}]}),
+        )),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{body}");
-    let (st, body) =
-        create(serde_json::json!({"taxonomy": "category", "name": "Café", "slug": "cafe-2"})).await;
-    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    let terms = body["terms"].as_array().unwrap();
+    assert_eq!(terms.len(), 1, "{body}");
+    assert_ne!(terms[0]["id"], cpp["id"], "a new tag, not C++: {body}");
+    assert_eq!(terms[0]["name"], "C#");
+    assert_eq!(terms[0]["slug"], "c");
 }

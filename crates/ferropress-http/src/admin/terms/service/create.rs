@@ -12,7 +12,7 @@ use super::super::fields::{bool_field, resolve_term_slug, term_edge, term_plaint
 use super::super::model::{CreateTermRequest, TermRef};
 use super::super::rev::touch_term;
 use super::super::tree::{
-    MAX_TERM_DEPTH, TermRow, archive_path, depth_of, load_term_rows, sibling_named_like,
+    MAX_TERM_DEPTH, TermRow, archive_path, depth_of, load_term_rows, sibling_named,
     sibling_slug_taken, taxonomy_by_key,
 };
 use crate::AppState;
@@ -107,14 +107,14 @@ pub(in crate::admin) async fn create_term_core(
             "a sibling term with the slug {slug:?} already exists"
         )));
     }
-    // A second term of the same name, as WordPress's `wp_insert_term` refuses it:
-    // always under one parent of a hierarchical taxonomy, and in a flat one unless
-    // the caller gave a slug of its own (a deliberate second tag of that name).
+    // A second term of the same name under one parent, as WordPress's
+    // `wp_insert_term` refuses it: unless the caller gave a slug of its own (a
+    // deliberate second term of that name; a slug already taken is refused above).
     let slug_given = slug_arg.is_some_and(|s| !s.trim().is_empty());
-    let named_twin = if bool_field(taxonomy, "hierarchical") || !slug_given {
-        sibling_named_like(rows, parent, name)
-    } else {
+    let named_twin = if slug_given {
         None
+    } else {
+        sibling_named(rows, parent, name)
     };
     if let Some(twin) = named_twin {
         return Err(AdminError::Conflict(format!(

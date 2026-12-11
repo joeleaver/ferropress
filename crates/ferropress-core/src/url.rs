@@ -31,7 +31,7 @@ mod request_path;
 mod slug;
 pub use request_path::decode_request_path;
 pub(crate) use request_path::has_encoded_slash;
-pub use slug::{reusable_term, slugify};
+pub use slug::{reusable_term, same_term_name, slugify};
 
 /// Whether `href` is safe to emit as an `<a href>` target.
 ///

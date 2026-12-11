@@ -142,8 +142,9 @@ it: lowercased, accented Latin letters folded to their base letters (`Café crè
 `Straße` → `strasse`, `Øre` → `ore`), letters and digits of other scripts kept (`日本語`,
 `привет-мир`), and every other run of characters one `-`. A title of only symbols or emoji has no
 slug, so give one. A tag in `new_terms` reuses the tag whose slug is the one its name makes, else a
-tag whose own name makes that slug (so a new `Café` reuses a `Café` whose slug is `caf`, from
-before accents were folded); otherwise it is created.
+tag of the same name, ignoring case (so a new `Café` reuses a `Café` whose slug is `caf`, from
+before accents were folded; `C#` does not reuse `C++`); otherwise it is created. `create_term`
+refuses a second term of the same name under one parent unless you give it a slug of its own.
 
 Publish dates are wall-clock times in the site's time zone, `YYYY-MM-DDTHH:MM:SS` (`whoami`
 tells you the zone). Publishing with a future date schedules the item.

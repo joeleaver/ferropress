@@ -166,7 +166,7 @@ pub(in crate::app) fn load_suggestions(
                 // instant we learn better, not just at reseed-after-save.
                 // Each staged chip is matched by `commit_one_tag`'s own rule —
                 // the server's `reusable_term` over this response's root terms
-                // (stored slug first, else a name that slugifies the same) —
+                // (stored slug first, else the same name) —
                 // so the promotion names the term the save would reuse.
                 let staged_now = terms.staged.get();
                 let mut promoted_cids: HashSet<u64> = HashSet::new();
@@ -176,6 +176,7 @@ pub(in crate::app) fn load_suggestions(
                         continue;
                     };
                     let Some(id) = ferropress_core::reusable_term(
+                        &s.name,
                         &s_slug,
                         resp.terms
                             .iter()

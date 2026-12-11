@@ -1,4 +1,4 @@
-use super::{reusable_term, slugify};
+use super::{reusable_term, same_term_name, slugify};
 
 fn check(cases: &[(&str, &str)]) {
     for (text, want) in cases {
@@ -231,13 +231,26 @@ fn idempotent_on_every_character() {
 }
 
 #[test]
-fn reusable_term_prefers_the_stored_slug_then_the_lowest_id_by_name() {
+fn reusable_term_prefers_the_stored_slug_then_the_lowest_id_of_the_same_name() {
     // A term slugged before accent folding (`Café` → `caf`) is reused by a new
-    // `Café` (slug `cafe`) through its name.
-    assert_eq!(reusable_term("cafe", [(7_u64, "caf", "Café")]), Some(7));
+    // `Café` (slug `cafe`) through its name, whatever the case.
+    assert_eq!(
+        reusable_term("Café", "cafe", [(7_u64, "caf", "Café")]),
+        Some(7)
+    );
+    assert_eq!(
+        reusable_term("CAFÉ", "cafe", [(7_u64, "caf", "café")]),
+        Some(7)
+    );
+    // Decomposed `é` is the same name.
+    assert_eq!(
+        reusable_term("Cafe\u{301}", "cafe", [(7_u64, "caf", "Café")]),
+        Some(7)
+    );
     // An exact stored slug wins over a name match, wherever it is in the list.
     assert_eq!(
         reusable_term(
+            "Sci Fi",
             "sci-fi",
             [(1_u64, "science-fiction", "Sci Fi"), (9, "sci-fi", "SF")]
         ),
@@ -245,10 +258,27 @@ fn reusable_term_prefers_the_stored_slug_then_the_lowest_id_by_name() {
     );
     // Several name matches: the lowest id, whatever the order.
     assert_eq!(
-        reusable_term("cafe", [(5_u64, "caf", "Café"), (3, "caf-2", "CAFÉ")]),
+        reusable_term(
+            "Café",
+            "cafe",
+            [(5_u64, "caf", "Café"), (3, "caf-2", "CAFÉ")]
+        ),
         Some(3)
     );
-    // A different word is not reused (`Caf` is not `Café`).
-    assert_eq!(reusable_term("cafe", [(1_u64, "caf", "Caf")]), None);
-    assert_eq!(reusable_term::<u64>("cafe", []), None);
+    // Names that only slugify alike are different tags.
+    assert_eq!(reusable_term("C#", "c", [(1_u64, "cpp", "C++")]), None);
+    assert_eq!(
+        reusable_term("Cafe", "cafe", [(1_u64, "caf", "Café")]),
+        None
+    );
+    assert_eq!(reusable_term("Café", "cafe", [(1_u64, "caf", "Caf")]), None);
+    assert_eq!(reusable_term::<u64>("Café", "cafe", []), None);
+}
+
+#[test]
+fn same_term_name_is_case_insensitive_and_exact_otherwise() {
+    assert!(same_term_name("Café", " café "));
+    assert!(same_term_name("ΟΔΟΣ", "οδος"));
+    assert!(!same_term_name("Café", "Cafe"));
+    assert!(!same_term_name("C++", "C#"));
 }

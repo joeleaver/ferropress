@@ -118,35 +118,45 @@ pub fn slugify(text: &str) -> Option<String> {
     Some(slug.to_lowercase().nfc().collect())
 }
 
-/// Which existing term a new tag named so that it slugifies to `slug` reuses, among
+/// Which existing term a new tag called `name`, slugged `slug`, reuses, among
 /// `candidates` given as `(id, stored slug, name)`: the term whose stored slug IS
 /// `slug`; else the one (lowest id first, so the answer never depends on iteration
-/// order) whose NAME slugifies to `slug`. `None` → create a new term.
+/// order) whose name is `name` ([`same_term_name`]). `None` → create a new term.
 ///
-/// The name half is what keeps a new tag from duplicating an older term whose slug
-/// was made differently: one an author gave a slug of their own (`Sci Fi` slugged
-/// `science-fiction` is still the tag `Sci-Fi`), and every term slugged before
-/// [`slugify`] folded accents, when `Café` became `caf` (a new `Café`, slug `cafe`,
-/// reuses it rather than minting a second `Café`). WordPress refuses a second term of
-/// the same name in a taxonomy for the same reason.
+/// The name half is what keeps a new tag from duplicating an older term of the same
+/// name whose slug was made differently: one an author gave a slug of their own, and
+/// every term slugged before [`slugify`] folded accents, when `Café` became `caf` (a
+/// new `Café`, slug `cafe`, reuses it rather than minting a second `Café`).
+/// WordPress's `wp_insert_term` matches names the same way. Names that merely slugify
+/// alike are different tags (`C++` and `C#` both slugify to `c`).
 ///
 /// LOCKSTEP like [`slugify`]: the server's inline tag creation decides reuse with
 /// this (`posts/terms.rs`), and the admin SPA predicts that decision with it, so its
 /// "will be created" chip agrees with what the save then does.
 pub fn reusable_term<'a, K: Ord + Copy>(
+    name: &str,
     slug: &str,
     candidates: impl IntoIterator<Item = (K, &'a str, &'a str)>,
 ) -> Option<K> {
     let mut by_name: Option<K> = None;
-    for (id, stored_slug, name) in candidates {
+    for (id, stored_slug, candidate_name) in candidates {
         if stored_slug == slug {
             return Some(id);
         }
-        if slugify(name).as_deref() == Some(slug) && by_name.is_none_or(|b| id < b) {
+        if same_term_name(candidate_name, name) && by_name.is_none_or(|b| id < b) {
             by_name = Some(id);
         }
     }
     by_name
+}
+
+/// Whether two term names are the same name, as WordPress compares them
+/// (`strtolower($a) === strtolower($b)`): equal once trimmed, lowercased and
+/// composed (NFC, so a decomposed `é` is the composed one). Accents and punctuation
+/// count: `Café` is not `Cafe`, and `C++` is not `C#`.
+pub fn same_term_name(a: &str, b: &str) -> bool {
+    let norm = |s: &str| -> String { s.trim().to_lowercase().nfc().collect() };
+    norm(a) == norm(b)
 }
 
 /// A Latin letter's ASCII spelling: its lowercase form's compatibility

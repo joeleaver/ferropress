@@ -123,9 +123,9 @@ pub async fn list(
     // the SAME term — a plain lowercased substring check alone never matches
     // a space against the stored hyphen. `slugify` returning `None` (an
     // all-symbol query) just means this half of the check never fires. The
-    // name's own slug is compared too, so the suggestion list holds every term the
-    // inline tag save would reuse (`ferropress_core::reusable_term`): `cafe` finds a
-    // `Café` slugged `caf` before accent folding.
+    // name's own slug is compared too, so a term slugged differently from its name
+    // is found by its name's slug form: `cafe` finds a `Café` slugged `caf` before
+    // accent folding.
     let needle_slug = query.q.as_deref().and_then(ferropress_core::slugify);
 
     let mut out = Vec::with_capacity(rows.len());

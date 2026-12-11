@@ -142,30 +142,32 @@ pub(super) fn sibling_slug_taken(
         .any(|(id, row)| Some(*id) != exclude && row.parent == parent && row.slug == slug)
 }
 
-/// A sibling (same `parent`) whose NAME slugifies as `name` does — the term a new
-/// one of that name would duplicate, as [`reusable_root`] would reuse it for an
-/// inline tag. Catches what [`sibling_slug_taken`] cannot: a term slugged
-/// differently from its name (a slug of the author's own, or one made before
-/// accents were folded, `Café` slugged `caf`). WordPress refuses a second term of
-/// the same name under one parent likewise.
-pub(super) fn sibling_named_like<'a>(
+/// A sibling (same `parent`) with the same name as `name` ([`ferropress_core::same_term_name`]:
+/// case-insensitive, as WordPress compares) — the term a new one of that name would
+/// duplicate. Catches what [`sibling_slug_taken`] cannot: a term slugged differently
+/// from its name (a slug of the author's own, or one made before accents were
+/// folded, `Café` slugged `caf`).
+pub(super) fn sibling_named<'a>(
     rows: &'a HashMap<u64, TermRow>,
     parent: Option<u64>,
     name: &str,
 ) -> Option<&'a TermRow> {
-    let wanted = ferropress_core::slugify(name)?;
-    rows.values().find(|row| {
-        row.parent == parent && ferropress_core::slugify(&row.name).as_deref() == Some(&wanted)
-    })
+    rows.values()
+        .find(|row| row.parent == parent && ferropress_core::same_term_name(&row.name, name))
 }
 
-/// The root term a new inline tag slugged `slug` reuses instead of being created:
-/// [`ferropress_core::reusable_term`] over the taxonomy's root terms (its stored slug
-/// first, else the lowest-id term whose name slugifies to `slug`). The ONE reuse
+/// The root term a new inline tag called `name`, slugged `slug`, reuses instead of
+/// being created: [`ferropress_core::reusable_term`] over the taxonomy's root terms
+/// (its stored slug first, else the lowest-id term of the same name). The ONE reuse
 /// rule of the post save's plan and apply passes, and the one the admin SPA's tag
 /// chips predict with.
-pub(in crate::admin) fn reusable_root(rows: &HashMap<u64, TermRow>, slug: &str) -> Option<u64> {
+pub(in crate::admin) fn reusable_root(
+    rows: &HashMap<u64, TermRow>,
+    name: &str,
+    slug: &str,
+) -> Option<u64> {
     ferropress_core::reusable_term(
+        name,
         slug,
         rows.iter()
             .filter(|(_, row)| row.parent.is_none())
