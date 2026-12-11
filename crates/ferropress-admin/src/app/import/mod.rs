@@ -366,10 +366,7 @@ impl ImportScreen {
                     }
                     Err(api::ApiError::Unauthorized) => return self.auth.session_expired(),
                     // A missed read: the next one tries again.
-                    Err(api::ApiError::Message(_)) => {
-                        self.busy.set(None);
-                        return;
-                    }
+                    Err(api::ApiError::Message(_)) => {}
                 }
             }
         });
