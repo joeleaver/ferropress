@@ -346,8 +346,8 @@ async fn resync_retries_until_the_store_reads_succeed() {
     );
 }
 
-/// Local-FS blobs whose whole-cache invalidation (`invalidate_prefix` with
-/// `Everything`) fails a set number of times, and which count the ones that
+/// Local-FS blobs whose whole-cache invalidation (a rebuild's `invalidate_prefix`)
+/// fails a set number of times, and which count the ones that
 /// succeeded (one per rebuild). The regen loop's own cache writes and evictions
 /// (`put_versioned`, `invalidate_prefix` with `OlderThan`) can be made to fail
 /// a set number of times too.
@@ -412,9 +412,9 @@ impl BlobStore for FlakyBlobs {
         prefix: &BlobKey,
         how: PrefixInvalidation,
     ) -> CoreResult<CellVersion> {
-        // Only a whole-cache drop (`Everything`) is a rebuild's; a regen eviction
-        // (`OlderThan`) passes straight through.
-        if !matches!(how, PrefixInvalidation::Everything { .. }) {
+        // Only a whole-cache drop (`OlderThanBounded`, or `Everything` once the store went
+        // back) is a rebuild's; a regen eviction (`OlderThan`) passes straight through.
+        if matches!(how, PrefixInvalidation::OlderThan(_)) {
             if take_failure(&self.failing_writes) {
                 return Err(CoreError::Store(
                     "injected cache eviction failure".to_owned(),
@@ -607,3 +607,6 @@ mod apply_failure;
 
 #[path = "health_tests.rs"]
 mod health;
+
+#[path = "head_floor_tests.rs"]
+mod head_floor;

@@ -253,6 +253,13 @@ back to the store as it was before the upgrade.
 - **Remote store:** back up through the rhypedb-server that holds it before the upgrade, and
   restore that backup to roll back.
 
+Whenever you put back an older copy of the store without the blob dir copied with it (a remote
+store's backup, say), stop every server first and delete the blob dir's `prerender/` directory
+before starting them again. Cached pages are versioned by the store's commit numbers, and a
+restored store reuses the numbers above its backup, so a page cached since then could be
+mistaken for a current one. A server that finds such pages hides the whole cache and logs an
+error, but it can't refill the cache until the store's commits pass those numbers.
+
 Don't work around the refusal: the error mentions an option that retires the unknown entries,
 which is one-way and takes the newer release's types and fields out of the schema for good.
 Ferropress doesn't expose it.

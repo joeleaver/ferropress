@@ -20,11 +20,15 @@
 //!     bake: the taxonomy forest, `posts_per_page`, the front page). So a tag is a truthful
 //!     lower bound: a render tagged below `(m, 0)` may predate commit `m`; one tagged at or
 //!     above it does not.
-//!   * A full rebuild (startup, a feed gap) invalidates the whole cache with
-//!     [`PrefixInvalidation::Everything`] and moves the clock to the floor it returns, an
-//!     epoch above this instance's clock and every version written so far. Every render
-//!     this instance had in flight is then refused. (Another instance's renders carry its
-//!     own clock, which is truthful for what that instance has applied.)
+//!   * A full rebuild (startup, a feed gap, a change that could not be fully applied)
+//!     reads the store's head commit `h` after subscribing to the feed, floors the whole
+//!     cache at `(h, 0)` ([`supersede_to_head`](PrerenderCache::supersede_to_head)),
+//!     reloads the live state, and moves the clock to the floor. The reloaded state
+//!     reflects every commit `<= h`, so the clock is truthful, and every commit above `h`
+//!     arrives on the feed. The floor hides every entry that could predate a commit
+//!     `<= h`, the ones this instance missed or failed to evict among them, and refuses
+//!     every render (this instance's in flight, or a lagging peer's) tagged below it. An
+//!     entry at or above `(h, 0)` already reflects every commit `<= h` and stays.
 //!
 //! Every commit is either applied by a regen loop at `(c, 0)`, which supersedes each render
 //! that could predate it, or covered by a rebuild's floor. So no write can put back bytes
@@ -56,12 +60,22 @@
 //!
 //! # Restart cost
 //!
-//! A rebuild's `Everything` floor is an epoch above every version this store has seen, so
-//! it refuses the fills of every other instance until that instance applies its next
-//! commit (its clock is at most `(c, 0)`, below `(c, e + 1)`). After a rolling restart only
-//! the last instance to start fills the cache until the next commit. A floor at the store's
-//! head commit would refuse exactly the renders that could be stale and no others; that
-//! needs the store to report its head commit, which the change-feed port does not yet do.
+//! A rebuild's floor is the store's head commit, so it refuses exactly the renders that
+//! could be stale: a peer that has applied the head keeps filling the cache, and the
+//! entries it already cached stay, across a rolling restart too.
+//!
+//! # Restoring the store
+//!
+//! Cell versions are the store's commit numbers, so they only order writes within one
+//! history. A store restored from an older backup goes back to an older head and then
+//! reuses the commit numbers above it. A rebuild that finds a version above the head's
+//! epochs (in the cache, or on this instance's clock) knows the store went back: it
+//! invalidates the whole cache above that version instead, so no entry from the gone
+//! history is served, and logs an error. That is not enough to keep the cache working,
+//! since every regen write stays below the floor until the store's commits pass it, and
+//! once they do a cell from the gone history can share a version with a current one. So
+//! restoring the store needs the cache cleared too, with every instance stopped (see
+//! `docs/releases.md`).
 //!
 //! # Tombstone growth
 //!
@@ -298,17 +312,43 @@ impl PrerenderCache {
             .map(drop)
     }
 
-    /// Invalidate the whole cache above every version written so far, returning the floor
-    /// the clock must reach once the live state is reloaded (module docs, "Versions").
-    pub(crate) async fn supersede_all(&self) -> CoreResult<CellVersion> {
-        self.blobs
-            .invalidate_prefix(
-                &BlobKey(CACHE_PREFIX.to_owned()),
-                PrefixInvalidation::Everything {
-                    newer_than: self.now(),
-                },
-            )
-            .await
+    /// Invalidate every entry that could predate the store's head commit `head`, returning
+    /// the floor the clock must reach once the live state is reloaded (module docs,
+    /// "Versions"). Read `head` after subscribing to the feed and before reloading.
+    ///
+    /// Entries at or above `(head, 0)` stay. If the cache or this instance's clock holds a
+    /// version above `head`'s epochs, the store went back (restored from an older
+    /// backup): those versions name commits of a history that is gone, so the whole cache
+    /// is invalidated above them instead, and the regression is logged as an error
+    /// (module docs, "Restoring the store").
+    pub(crate) async fn supersede_to_head(&self, head: u64) -> CoreResult<CellVersion> {
+        let floor = commit_version(head);
+        let ceiling = CellVersion(floor.0 | u128::from(u64::MAX));
+        let now = self.now();
+        let how = if now > ceiling {
+            PrefixInvalidation::Everything { newer_than: now }
+        } else {
+            PrefixInvalidation::OlderThanBounded {
+                older_than: floor,
+                ceiling,
+            }
+        };
+        let set = self
+            .blobs
+            .invalidate_prefix(&BlobKey(CACHE_PREFIX.to_owned()), how)
+            .await?;
+        if set > ceiling {
+            tracing::error!(
+                head,
+                floor = ?set,
+                "the prerender cache holds versions above the store's head commit: the \
+                 store went back (restored from an older backup?). The whole cache is \
+                 invalidated, but this instance's regen writes stay refused until the \
+                 store passes those versions; stop every instance and clear the cache's \
+                 `prerender/` directory"
+            );
+        }
+        Ok(set)
     }
 
     /// Compact the cache's tombstones below `bound` (module docs, "Tombstone growth"), then

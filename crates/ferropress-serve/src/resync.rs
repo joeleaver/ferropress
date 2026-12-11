@@ -12,8 +12,8 @@
 //! feed and loads its table in the same order.)
 //!
 //!   * **Startup** ([`ServeEngine::start_regen`]): the feed is subscribed FIRST,
-//!     then the whole prerender cache is invalidated and every wired handle is
-//!     reloaded. A write that lands after the subscription is in the feed; one
+//!     then the store's head is read, every prerender cache entry older than it is
+//!     invalidated, and every wired handle is reloaded. A write that lands after the subscription is in the feed; one
 //!     that landed before it is in the reload. So nothing falls between the
 //!     two: not a write in the window between a caller's initial handle load
 //!     and the subscription, and not a write made while this instance was down
@@ -28,13 +28,14 @@
 //!     committed before the rebuild reads the store, so the rebuild reflects
 //!     it. N queued reports cost one rebuild, not N.
 //!
-//! Both rebuild in the same order: invalidate the cache, reload the handles, then
-//! move the cache clock to the floor the invalidation returned (see
-//! [`PrerenderCache`]). The floor is above this instance's clock, so the
-//! invalidation refuses every request render this instance already has in flight.
-//! Renders that start after the clock moves read the reloaded handles. A
-//! render starting in between still carries the old clock, so it is refused too:
-//! the order leaves no window for a render of pre-rebuild state to be cached.
+//! Both rebuild in the same order: read the store's head `h`, invalidate the cache
+//! below `(h, 0)`, reload the handles, then move the cache clock to the floor the
+//! invalidation returned (see [`PrerenderCache`]). A request render this instance
+//! has in flight, or starts before the clock moves, carries the old clock: one
+//! below the floor is refused, and one at or above it (the loop had already applied
+//! `h`) reflects every commit up to `h`. Renders that start after the clock moves
+//! read the reloaded handles. So the order leaves no window for a render of state
+//! older than a commit the rebuild covers to be cached.
 
 use std::time::Duration;
 
@@ -132,7 +133,7 @@ impl ServeEngine {
             None => None,
         };
         let suspended = self.cache.suspend_reads();
-        let floor = self.cache.supersede_all().await?;
+        let floor = self.supersede_cache().await?;
         drop(suspended);
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
@@ -171,7 +172,7 @@ impl ServeEngine {
             self.resync_backoff,
             self.cache.stalls(),
             "invalidating the prerender cache after a feed gap",
-            || self.cache.supersede_all(),
+            || self.supersede_cache(),
         )
         .await;
         drop(suspended);
@@ -195,6 +196,17 @@ impl ServeEngine {
         }
         self.cache.advance_to(floor);
         tracing::info!("derived state rebuilt after the change feed gap");
+    }
+
+    /// Read the store's head, then invalidate every cache entry that could predate it
+    /// (see [`PrerenderCache::supersede_to_head`]). Called after the feed is subscribed and
+    /// before the live state is reloaded, so the reload reflects every commit up to the
+    /// head and every later one arrives on the feed.
+    async fn supersede_cache(
+        &self,
+    ) -> ferropress_core::error::Result<ferropress_core::ports::CellVersion> {
+        let head = self.store.head_version().await?;
+        self.cache.supersede_to_head(head).await
     }
 
     async fn load_snapshot(&self) -> ferropress_core::error::Result<Snapshot> {
