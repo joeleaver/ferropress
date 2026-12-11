@@ -2,18 +2,23 @@
 //! bounded queue.
 //!
 //! Renders never run on the caller's thread. An async caller ([`ThemeEngine::render_async`])
-//! awaits the result with the render's deadline, so a slow or refused render never holds an
-//! async runtime worker; a blocking caller ([`ThemeEngine::render`]) waits on a channel with
-//! the same deadline. The deadline counts from submission, so time spent queued is part of the
-//! render's [`SandboxLimits::render_timeout`].
+//! awaits the result without holding an async runtime worker; a blocking caller
+//! ([`ThemeEngine::render`]) waits on a channel. Either way the caller watches the render's
+//! budget ([`crate::budget`]): the CPU time of the pool thread running it, from when it starts
+//! there ([`SandboxLimits::render_cpu_time`]), and a wall-clock limit from submission
+//! ([`SandboxLimits::render_wall_time`]). A pool thread records when it starts a render in the
+//! job's [`RenderWatch`], so time a job spends queued never counts against its CPU budget.
 //!
 //! The pool bounds what a burst of slow renders can cost: at most one thread per core runs
 //! renders (each bounded by fuel), at most [`QUEUE_PER_THREAD`] renders per thread wait, and a
-//! render whose deadline passed while it waited is dropped without running. A panic inside a
+//! render whose caller has given up (or whose wall-clock limit passed) while it waited is
+//! dropped without running. A panic inside a
 //! render is caught, so it fails that render and never takes a pool thread down.
 //!
 //! [`ThemeEngine::render`]: crate::ThemeEngine::render
 //! [`ThemeEngine::render_async`]: crate::ThemeEngine::render_async
+//! [`SandboxLimits::render_cpu_time`]: crate::SandboxLimits::render_cpu_time
+//! [`SandboxLimits::render_wall_time`]: crate::SandboxLimits::render_wall_time
 
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -27,6 +32,7 @@ use tokio::sync::oneshot;
 
 use crate::ThemeError;
 use crate::budget::render_on_worker;
+use crate::cpu_clock::RenderStart;
 
 /// Stack for a render thread. MiniJinja recurses through includes and macros up to
 /// [`SandboxLimits::recursion_limit`](crate::SandboxLimits::recursion_limit) deep; this
@@ -37,7 +43,7 @@ const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 /// How many renders may wait per pool thread before a new one is refused with
 /// [`ThemeError::Overloaded`]. A queued render holds its serialized context; this keeps the
 /// queue's memory bounded under a flood while leaving far more room than a pool can work
-/// through within one render's time budget.
+/// through within one render's CPU-time budget.
 pub(crate) const QUEUE_PER_THREAD: usize = 64;
 
 /// The fewest and most render threads, whatever the machine reports.
@@ -67,19 +73,29 @@ impl Reply {
     }
 }
 
+/// What a render's caller and the pool thread running it share: whether the caller has given
+/// up, and when the render started running.
+#[derive(Debug, Default)]
+pub(crate) struct RenderWatch {
+    /// Set by the caller when it stops waiting; the render then stops at its next write, or
+    /// is dropped unrun if it has not started.
+    pub(crate) abandoned: AtomicBool,
+    /// Set by the pool thread as it starts the render; the CPU-time budget counts from here.
+    pub(crate) started: OnceLock<RenderStart>,
+}
+
 /// One render waiting for a pool thread.
 pub(crate) struct Job {
     pub(crate) env: Arc<Environment<'static>>,
     pub(crate) template: String,
     pub(crate) ctx: Value,
     pub(crate) max_output_bytes: usize,
-    /// Set by the caller when it stops waiting; the render then stops at its next write, or
-    /// is dropped unrun if it has not started.
-    pub(crate) abandoned: Arc<AtomicBool>,
-    /// When the caller stops waiting.
-    pub(crate) deadline: Instant,
-    /// The time budget `deadline` was computed from, for the error.
-    pub(crate) limit: Duration,
+    pub(crate) watch: Arc<RenderWatch>,
+    /// When the caller stops waiting however little CPU the render has used: submission plus
+    /// the wall-clock limit.
+    pub(crate) wall_deadline: Instant,
+    /// The wall-clock limit `wall_deadline` was computed from, for the error.
+    pub(crate) wall_limit: Duration,
     pub(crate) reply: Reply,
 }
 
@@ -155,31 +171,26 @@ impl Pool {
     }
 }
 
-/// Queue `job` on the process-wide pool, starting it on first use with one thread per core
-/// (within [`MIN_THREADS`]..=[`MAX_THREADS`]) and [`QUEUE_PER_THREAD`] waiting jobs per thread.
-/// A start that fails (not one thread could be spawned) is not remembered: that render fails
-/// with [`ThemeError::Worker`] and the next one tries again.
-pub(crate) fn submit(job: Job) -> Result<(), ThemeError> {
+/// The process-wide pool, started on first use with one thread per core (within
+/// [`MIN_THREADS`]..=[`MAX_THREADS`]) and [`QUEUE_PER_THREAD`] waiting jobs per thread. A start
+/// that fails (not one thread could be spawned) is not remembered: that render fails with
+/// [`ThemeError::Worker`] and the next one tries again.
+pub(crate) fn global() -> Result<&'static Pool, ThemeError> {
     static POOL: OnceLock<&'static Pool> = OnceLock::new();
     static STARTING: Mutex<()> = Mutex::new(());
-    let pool = match POOL.get() {
-        Some(pool) => pool,
-        None => {
-            let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
-            match POOL.get() {
-                Some(pool) => pool,
-                None => {
-                    let threads = thread::available_parallelism()
-                        .map_or(MIN_THREADS, usize::from)
-                        .clamp(MIN_THREADS, MAX_THREADS);
-                    let pool = Pool::start(threads, threads * QUEUE_PER_THREAD)
-                        .map_err(|e| ThemeError::Worker(std::io::Error::other(e)))?;
-                    POOL.get_or_init(|| pool)
-                }
-            }
-        }
-    };
-    pool.submit(job)
+    if let Some(pool) = POOL.get() {
+        return Ok(pool);
+    }
+    let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(pool) = POOL.get() {
+        return Ok(pool);
+    }
+    let threads = thread::available_parallelism()
+        .map_or(MIN_THREADS, usize::from)
+        .clamp(MIN_THREADS, MAX_THREADS);
+    let pool = Pool::start(threads, threads * QUEUE_PER_THREAD)
+        .map_err(|e| ThemeError::Worker(std::io::Error::other(e)))?;
+    Ok(POOL.get_or_init(|| pool))
 }
 
 /// Run one job, unless its caller has already given up on it.
@@ -189,19 +200,26 @@ fn run(job: Job) {
         template,
         ctx,
         max_output_bytes,
-        abandoned,
-        deadline,
-        limit,
+        watch,
+        wall_deadline,
+        wall_limit,
         reply,
     } = job;
-    if abandoned.load(Ordering::Relaxed) || Instant::now() >= deadline {
-        // Its caller timed out (or is about to); don't spend the pool on it. Say so, rather
-        // than dropping the reply, which a blocking caller would read as a panic.
-        reply.send(Err(ThemeError::Timeout { template, limit }));
+    if watch.abandoned.load(Ordering::Relaxed) || Instant::now() >= wall_deadline {
+        // It waited in the queue past its wall-clock limit (its caller has given up, or is
+        // about to), or its caller went away; don't spend the pool on it. Say so, rather than
+        // dropping the reply, which a blocking caller would read as a panic.
+        reply.send(Err(ThemeError::Stalled {
+            template,
+            limit: wall_limit,
+            cpu_used: None,
+        }));
         return;
     }
+    // A job is started at most once, so this is the first and only set.
+    let _ = watch.started.set(RenderStart::now());
     let result = catch_unwind(AssertUnwindSafe(|| {
-        render_on_worker(&env, &template, ctx, max_output_bytes, &abandoned)
+        render_on_worker(&env, &template, ctx, max_output_bytes, &watch.abandoned)
     }))
     .unwrap_or_else(|_| Err(ThemeError::WorkerPanicked { template }));
     reply.send(result);

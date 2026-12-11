@@ -20,12 +20,24 @@ pub struct SandboxLimits {
     /// spends it all fails with [`ThemeError::OutOfFuel`](crate::ThemeError::OutOfFuel).
     /// Values above `isize::MAX` are treated as `isize::MAX`.
     pub fuel: u64,
-    /// Wall-clock budget for one render, counted from when it is queued on the render pool;
-    /// when it passes, the caller gets [`ThemeError::Timeout`](crate::ThemeError::Timeout) at
+    /// CPU-time budget for one render: the CPU time of the pool thread running it, counted
+    /// from when it starts running there (not from when it was queued). When the render has
+    /// used it all, the caller gets [`ThemeError::Timeout`](crate::ThemeError::Timeout) at
     /// once and the pool thread is told to stop (it stops at its next write to the page, and
     /// the fuel budget bounds it in any case). This backs fuel up: one slow call can spend
-    /// little fuel and much time.
-    pub render_timeout: Duration,
+    /// little fuel and much time. Being CPU time, it does not count what the host does to the
+    /// thread (a paused VM, stolen vCPU time, other busy threads), so it fails a template
+    /// only for its own work. On platforms without a per-thread CPU clock (anything but Linux
+    /// and Android) it counts wall-clock time from the start of the render instead.
+    pub render_cpu_time: Duration,
+    /// Wall-clock limit on how long the caller waits for one render, counted from when it is
+    /// queued: the backstop that keeps a request from waiting forever on a render that never
+    /// gets the CPU (a stalled host, a pool backed up behind other renders). When it passes
+    /// first, the caller gets [`ThemeError::Stalled`](crate::ThemeError::Stalled), which is
+    /// the host's failure rather than the template's, and the render is told to stop. Keep it
+    /// far above [`render_cpu_time`](Self::render_cpu_time), so a render the host merely
+    /// slowed down still finishes.
+    pub render_wall_time: Duration,
     /// Maximum size of a rendered page, in bytes, enforced as the page is written: a render
     /// that would write more fails with
     /// [`ThemeError::OutputTooLarge`](crate::ThemeError::OutputTooLarge) without buffering
@@ -39,7 +51,8 @@ impl Default for SandboxLimits {
         Self {
             recursion_limit: 64,
             fuel: DEFAULT_FUEL,
-            render_timeout: Duration::from_millis(250),
+            render_cpu_time: Duration::from_millis(250),
+            render_wall_time: Duration::from_secs(10),
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
         }
     }
@@ -48,8 +61,8 @@ impl Default for SandboxLimits {
 /// The default [`SandboxLimits::fuel`]. The built-in theme's largest page (a hundred galley
 /// rows under a 500-item primary and footer menu, the ceilings a site can reach) spends about
 /// 58,000 units, and `ferropress-serve`'s budget tests hold it under a tenth of this. Spending
-/// all of it takes about 55 ms in a release build (150 ms in a debug one), so fuel normally
-/// stops a runaway loop before the 250 ms clock does.
+/// all of it takes about 55 ms of CPU in a release build (150 ms in a debug one), so fuel
+/// normally stops a runaway loop before the 250 ms CPU-time budget does.
 pub const DEFAULT_FUEL: u64 = 1_000_000;
 
 /// The default [`SandboxLimits::max_output_bytes`]: 8 MiB, far above any real page.

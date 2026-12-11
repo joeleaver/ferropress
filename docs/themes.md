@@ -221,16 +221,26 @@ Anything else (`debug()`, `| indent`, `| format`, …) fails the render as an un
 or filter. The load-time sample renders catch it in any branch they reach.
 
 Every render also has a budget: about a million template instructions (MiniJinja's fuel), 250 ms
-of wall-clock time, and 8 MiB of output. The built-in theme's largest page uses under a tenth of
+of CPU time, and 8 MiB of output. The built-in theme's largest page uses under a tenth of
 the instructions. A page that goes over is not served: the visitor gets a plain error page, and
 the server log names the page, the template and the limit it hit.
+
+The 250 ms are the CPU time of the thread running the render, counted from when the render starts
+on it. Time the render waits for a free render thread doesn't count, and neither does time the
+server takes the thread away (a busy machine, a paused or migrated virtual machine): a theme is
+only charged for its own work. (On platforms other than Linux, which have no per-thread CPU clock
+the server can read, the 250 ms are wall-clock time from when the render starts.)
 
 Renders run on their own pool of threads, apart from the threads that answer requests, so a
 slow render never holds up requests that don't render a page (assets, the API, health checks).
 The pool is shared by every page, though: a template that runs to its budget on a busy page can
-keep every render thread busy, and other pages then time out too. The 250 ms count from when a render is
-queued; under a flood of renders the server refuses new ones at once rather than queue them
-without bound, and those visitors get the same plain error page.
+keep every render thread busy, and other pages then wait for a thread. Under a flood of renders
+the server refuses new ones at once rather than queue them without bound. Behind the CPU budget,
+no render may take more than 10 seconds of wall-clock time from when it was queued. A render
+stopped by that limit had not used its CPU budget, so the server was stalled or overloaded rather
+than the template being slow: the log says so (`did not finish within its 10000 ms wall-clock
+limit`, and whether the render was still queued or how much CPU it had used), and a live theme's
+fallback revision is not served for it. Visitors refused either way get the same plain error page.
 
 There is no memory limit on a render. One expression can build an arbitrarily large value
 (`"x" * n`, or a string doubled in a loop): fuel counts steps, not how big a value gets, and
@@ -545,11 +555,12 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
 - **Assets come from the live revision**, under that revision's asset version (`immutable`, like
   any current asset). A request for another version gets the live file with `no-cache`.
 - **A template that fails at runtime falls back.** If the live revision's templates fail to
-  render a page (an error, or a render over its time, fuel or size budget), that request is
+  render a page (an error, or a render over its CPU time, fuel or size budget), that request is
   rendered with the revision that was live before it. The failure is logged, and each instance
   reports a count, the last path and the error to the store at most once a minute, for the admin
   to show. A page the fallback rendered links the fallback's assets, which stay current. A busy
-  render pool is not a template fault and does not fall back.
+  render pool, or a render the server stalled past the wall-clock limit, is not a template fault
+  and does not fall back.
 - **A live revision that does not load** (corrupt bytes, or a tree this server version refuses)
   is replaced by the newest earlier revision that does, or failing that the folder, and the
   error is logged. If its bytes are only not stored yet (another instance writes them just after

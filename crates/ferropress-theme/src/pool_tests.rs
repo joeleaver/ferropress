@@ -1,8 +1,8 @@
 //! Tests for the render pool and the async render path: awaiting never blocks the runtime, a
 //! dropped future abandons its render, panics are contained, a full queue refuses, and a job
-//! whose deadline passed while queued never runs.
+//! whose wall-clock deadline passed while queued never runs.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 use minijinja::{Environment, Value};
 
 use super::*;
-use crate::pool::{Job, Pool, Reply};
+use crate::pool::{Job, Pool, RenderWatch, Reply};
 
 #[derive(Serialize)]
 struct Empty {}
 
 /// Nested loops that write on every step: they run for minutes unless stopped, and a stop
 /// takes effect at the next write.
-const RUNAWAY: &str =
+pub(crate) const RUNAWAY: &str =
     "{% for i in range(100000) %}{% for j in range(100000) %}{{ tick() }}.{% endfor %}{% endfor %}";
 
 /// An engine holding `RUNAWAY` as `t` (and `{{ x }}` as `ok`), with fuel and output unbounded
@@ -26,7 +26,8 @@ fn runaway_engine(timeout: Duration) -> (ThemeEngine, Arc<AtomicUsize>) {
     let ticks = Arc::new(AtomicUsize::new(0));
     let mut engine = ThemeEngine::new(SandboxLimits {
         fuel: u64::MAX,
-        render_timeout: timeout,
+        render_cpu_time: timeout,
+        render_wall_time: Duration::from_secs(60),
         max_output_bytes: usize::MAX,
         ..SandboxLimits::default()
     });
@@ -95,7 +96,9 @@ async fn awaiting_a_slow_render_never_blocks_the_runtime() {
         Err(ThemeError::Timeout { limit, .. }) => assert_eq!(limit, budget),
         other => panic!("expected Timeout, got {other:?}"),
     }
-    assert!(waited < budget * 5, "waited {waited:?}");
+    // CPU time advances slower than wall time when the machine is oversubscribed (tests run in
+    // parallel), so allow far more than the budget; the runaway would run for minutes.
+    assert!(waited < Duration::from_secs(5), "waited {waited:?}");
     let beats = beats.load(Ordering::Relaxed);
     assert!(
         beats >= 10,
@@ -210,10 +213,10 @@ fn a_panicking_render_fails_alone_and_the_pool_survives() {
 }
 
 /// A job for `env`'s template `t`, replying on a blocking channel.
-fn job(
+pub(crate) fn job(
     env: &Arc<Environment<'static>>,
-    deadline: Instant,
-    abandoned: &Arc<AtomicBool>,
+    wall_deadline: Instant,
+    watch: &Arc<RenderWatch>,
 ) -> (Job, mpsc::Receiver<std::result::Result<String, ThemeError>>) {
     let (tx, rx) = mpsc::sync_channel(1);
     let job = Job {
@@ -221,16 +224,16 @@ fn job(
         template: "t".to_owned(),
         ctx: Value::from(()),
         max_output_bytes: usize::MAX,
-        abandoned: Arc::clone(abandoned),
-        deadline,
-        limit: Duration::from_secs(1),
+        watch: Arc::clone(watch),
+        wall_deadline,
+        wall_limit: Duration::from_secs(1),
         reply: Reply::Blocking(tx),
     };
     (job, rx)
 }
 
 /// An environment whose `t` is `source`, with fuel unbounded and `tick()` counting.
-fn env_with(source: &str, ticks: &Arc<AtomicUsize>) -> Arc<Environment<'static>> {
+pub(crate) fn env_with(source: &str, ticks: &Arc<AtomicUsize>) -> Arc<Environment<'static>> {
     let mut env = crate::sandbox::sandboxed_environment(&SandboxLimits {
         fuel: u64::MAX,
         ..SandboxLimits::default()
@@ -252,7 +255,7 @@ fn a_full_queue_refuses_with_overloaded() {
     let ticks = Arc::new(AtomicUsize::new(0));
     let env = env_with(RUNAWAY, &ticks);
     let pool = Pool::start(1, 1).expect("pool starts");
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(RenderWatch::default());
     let far = Instant::now() + Duration::from_secs(60);
     let (running, _r1) = job(&env, far, &stop);
     pool.submit(running).expect("the first job runs");
@@ -267,10 +270,11 @@ fn a_full_queue_refuses_with_overloaded() {
         Err(ThemeError::Overloaded { capacity, .. }) => assert_eq!(capacity, 1),
         other => panic!("expected Overloaded, got {other:?}"),
     }
-    stop.store(true, Ordering::Relaxed);
+    stop.abandoned.store(true, Ordering::Relaxed);
 }
 
-/// A job whose deadline passed while it waited is answered with `Timeout` and never runs.
+/// A job whose wall-clock deadline passed while it waited is answered with `Stalled` (it never
+/// started, so it used no CPU) and never runs.
 #[test]
 fn a_job_past_its_deadline_is_skipped() {
     let busy_ticks = Arc::new(AtomicUsize::new(0));
@@ -278,18 +282,18 @@ fn a_job_past_its_deadline_is_skipped() {
     let late_ticks = Arc::new(AtomicUsize::new(0));
     let late = env_with("{{ tick() }}", &late_ticks);
     let pool = Pool::start(1, 4).expect("pool starts");
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(RenderWatch::default());
     let (blocker, _r1) = job(&busy, Instant::now() + Duration::from_secs(60), &stop);
     pool.submit(blocker).expect("submit");
-    let never = Arc::new(AtomicBool::new(false));
+    let never = Arc::new(RenderWatch::default());
     let (expired, rx) = job(&late, Instant::now() + Duration::from_millis(20), &never);
     pool.submit(expired).expect("submit");
     // Let its deadline pass while the blocker holds the only thread, then free the thread.
     thread::sleep(Duration::from_millis(50));
-    stop.store(true, Ordering::Relaxed);
+    stop.abandoned.store(true, Ordering::Relaxed);
     match rx.recv_timeout(Duration::from_secs(10)) {
-        Ok(Err(ThemeError::Timeout { .. })) => {}
-        other => panic!("expected the skipped job's Timeout, got {other:?}"),
+        Ok(Err(ThemeError::Stalled { cpu_used: None, .. })) => {}
+        other => panic!("expected the skipped job's Stalled, got {other:?}"),
     }
     assert_eq!(late_ticks.load(Ordering::Relaxed), 0, "the expired job ran");
 }

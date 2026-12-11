@@ -131,7 +131,8 @@ fn letterpress_spends_under_a_tenth_of_the_default_fuel() {
     let engine = letterpress(SandboxLimits {
         fuel: DEFAULT_FUEL / 10,
         // Only fuel is under test; a slow machine must not fail this on time.
-        render_timeout: Duration::from_secs(30),
+        render_cpu_time: Duration::from_secs(30),
+        render_wall_time: Duration::from_secs(60),
         ..SandboxLimits::default()
     });
     for (template, ctx) in largest_pages() {

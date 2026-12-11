@@ -123,6 +123,7 @@ pub(crate) fn engine_location(error: &ThemeError) -> (Option<String>, Option<usi
         ThemeError::OutputTooLarge { template, .. }
         | ThemeError::OutOfFuel { template, .. }
         | ThemeError::Timeout { template, .. }
+        | ThemeError::Stalled { template, .. }
         | ThemeError::WorkerPanicked { template }
         | ThemeError::Overloaded { template, .. } => (Some(template.clone()), None),
         ThemeError::Worker(_) => (None, None),
