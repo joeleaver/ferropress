@@ -19,6 +19,16 @@ fn term_change(version: u64, term: ObjectId) -> Change {
     }
 }
 
+/// The tag a render starting now carries. A render that carries none (the loop is dead)
+/// writes nothing, so it would pass any `< Some(..)` comparison vacuously: insist on one.
+fn live_tag(engine: &ServeEngine) -> CellVersion {
+    engine
+        .prerender_cache()
+        .begin_render()
+        .tag()
+        .expect("a live cache clock tags its renders")
+}
+
 fn post_delete(version: u64, slug: &str) -> Change {
     Change {
         version,
@@ -98,7 +108,7 @@ async fn a_failed_reload_holds_the_cache_clock_back() {
         "a failed reload fails the change"
     );
     assert!(
-        engine.prerender_cache().begin_render().tag() < Some(commit_version(1_000)),
+        live_tag(&engine) < commit_version(1_000),
         "renders must not claim a change whose reload failed"
     );
 
@@ -126,7 +136,7 @@ async fn a_failed_cache_eviction_holds_the_cache_clock_back() {
         "a failed eviction fails the change"
     );
     assert!(
-        engine.prerender_cache().begin_render().tag() < Some(commit_version(7)),
+        live_tag(&engine) < commit_version(7),
         "renders must not claim a change whose eviction failed"
     );
 }

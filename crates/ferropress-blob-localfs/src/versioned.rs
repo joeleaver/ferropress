@@ -184,6 +184,18 @@ pub(crate) fn invalidate_prefix(
 /// invariant 1). Cells a hide floor already hides are removed too, the same way: the hide
 /// floor refuses everything they refused.
 pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> CoreResult<()> {
+    compact_observed(root, path, prefix, &mut |_| {})
+}
+
+/// [`compact_tombstones`], calling `removed` with each tombstone's key right after its
+/// removal, once its stripe lock is released: the point where a write racing the
+/// compaction finds neither the tombstone nor its lock, and only the floor refuses it.
+pub(crate) fn compact_observed(
+    root: &Path,
+    path: &Path,
+    prefix: &str,
+    removed: &mut dyn FnMut(&str),
+) -> CoreResult<()> {
     let found = cells_under(path, prefix)?;
     let floors = Floors::load(root)?;
     let mut tombstones = Vec::new();
@@ -202,6 +214,7 @@ pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> Core
                 Some(h) if h.is_tombstone() && h.version() <= highest => remove_if_present(&f.path),
                 _ => Ok(()),
             })?;
+            removed(&f.key);
         }
     }
     for f in &hidden {

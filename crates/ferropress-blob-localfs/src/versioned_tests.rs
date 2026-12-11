@@ -425,20 +425,34 @@ async fn fills_and_reads_never_wait_on_the_floors_lock() {
 }
 
 /// Writers and invalidations from separate store values (standing in for separate
-/// processes) race over one subtree. Whatever the interleaving, no cell below the final
-/// floor stays visible.
+/// processes) race over one subtree. Each round, every writer writes the same key at once,
+/// each at its own version, while an invalidator raises the subtree's floor. Whatever the
+/// interleaving, a key holds exactly its newest write if that write is at or above the
+/// final floor, and nothing otherwise: an older write never replaces a newer one (the
+/// compare-and-set under the stripe lock), and no cell below the floor stays visible.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
+async fn racing_fills_and_invalidations_keep_each_keys_newest_write_or_nothing() {
+    const WRITERS: u128 = 4;
+    const ROUNDS: u128 = 60;
+    // The invalidator trails the writers by a round and a half, so it lands among a
+    // round's writes, hiding the round before and part of the current one.
+    const LAG: u128 = WRITERS + WRITERS / 2;
     let dir = TempDir::new().unwrap();
+    let start = Arc::new(tokio::sync::Barrier::new(WRITERS as usize + 1));
     let mut tasks = Vec::new();
-    for writer in 0..4u128 {
+    for writer in 0..WRITERS {
         let store = LocalFsBlobStore::new(dir.path());
+        let start = Arc::clone(&start);
         tasks.push(tokio::spawn(async move {
-            for round in 0..40u128 {
-                let version = CellVersion(round * 4 + writer + 1);
-                let k = key(&format!("r/p{}.html", round % 5));
+            for round in 0..ROUNDS {
+                start.wait().await;
+                let version = CellVersion(round * WRITERS + writer + 1);
                 store
-                    .put_versioned(&k, version, bytes(&version.0.to_string()))
+                    .put_versioned(
+                        &key(&format!("r/p{round}.html")),
+                        version,
+                        bytes(&version.0.to_string()),
+                    )
                     .await
                     .unwrap();
             }
@@ -446,12 +460,11 @@ async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
     }
     let invalidator = LocalFsBlobStore::new(dir.path());
     tasks.push(tokio::spawn(async move {
-        for round in 0..20u128 {
+        for round in 0..ROUNDS {
+            start.wait().await;
+            let floor = CellVersion((round * WRITERS).saturating_sub(LAG));
             invalidator
-                .invalidate_prefix(
-                    &key("r"),
-                    PrefixInvalidation::OlderThan(CellVersion(round * 8)),
-                )
+                .invalidate_prefix(&key("r"), PrefixInvalidation::OlderThan(floor))
                 .await
                 .unwrap();
         }
@@ -465,12 +478,55 @@ async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
         .invalidate_prefix(&key("r"), PrefixInvalidation::OlderThan(CellVersion::ZERO))
         .await
         .unwrap();
-    assert_eq!(floor, CellVersion(19 * 8), "floors only rise");
-    for listed in store.list_prefix(&key("r")).await.unwrap() {
-        let version: u128 = read(&store, &listed.0).await.unwrap().parse().unwrap();
-        assert!(
-            CellVersion(version) >= floor,
-            "{listed:?} at {version} is visible below the floor {floor:?}"
+    assert_eq!(
+        floor,
+        CellVersion((ROUNDS - 1) * WRITERS - LAG),
+        "floors only rise"
+    );
+    let mut kept = 0;
+    for round in 0..ROUNDS {
+        let newest = CellVersion(round * WRITERS + WRITERS);
+        let expected = (newest >= floor).then(|| newest.0.to_string());
+        kept += usize::from(expected.is_some());
+        assert_eq!(
+            read(&store, &format!("r/p{round}.html")).await,
+            expected,
+            "round {round}: the newest write, or nothing below the floor {floor:?}"
         );
     }
+    assert!(kept > 0, "some rounds land above the final floor");
+}
+
+/// Compaction raises the refuse floor BEFORE it removes a tombstone, so a stale write
+/// arriving right after the removal (no tombstone left, no lock held) is still refused.
+/// Deterministic: the write runs at the exact moment the compaction reports a removal.
+#[tokio::test]
+async fn a_stale_write_racing_compaction_is_refused_once_the_tombstone_is_gone() {
+    let (dir, store) = store();
+    let gone = key("p/gone.html");
+    store
+        .put_versioned(&gone, CellVersion(9), CellWrite::Tombstone)
+        .await
+        .unwrap();
+    let (gone_path, gone_key) = store.resolve_normalized(&gone).unwrap();
+    let (prefix_path, prefix) = store.resolve_normalized(&key("p")).unwrap();
+
+    let mut raced = Vec::new();
+    crate::versioned::compact_observed(dir.path(), &prefix_path, &prefix, &mut |removed| {
+        assert_eq!(removed, gone_key);
+        assert!(!gone_path.exists(), "reported once the tombstone is gone");
+        let accepted = crate::versioned::put(
+            dir.path(),
+            &gone_path,
+            &gone_key,
+            CellVersion(8),
+            bytes("stale"),
+        )
+        .unwrap();
+        raced.push(accepted);
+    })
+    .unwrap();
+
+    assert_eq!(raced, [false], "the stale write is refused by the floor");
+    assert_eq!(read(&store, "p/gone.html").await, None);
 }
