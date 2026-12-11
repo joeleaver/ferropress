@@ -567,8 +567,12 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   its commit), or the server failed its load-time check renders (they stalled past the
   wall-clock limit, or the render queue was full, a few times in a row: the server's failure,
   not the revision's), the instance keeps serving what it served and tries again over the next
-  minute. A revision the server still cannot check after that is not treated as broken: what
-  is served stays until the theme next changes or the server restarts.
+  minute. Bytes still missing after that are given up on, as above. A revision the server still
+  cannot check is never treated as broken: what is served stays, and the instance tries again
+  every minute until the server recovers. The same goes for the revision a live one falls back
+  to: while the server cannot check it, the live revision serves without a fallback, and the
+  fallback is loaded once the server recovers. Meanwhile the instance's live status says what
+  it is waiting for.
 - **Checking an edit.** Every check of a theme (publishing, reverting, importing, a deploy's
   rebase, the quick check while editing) renders it. A check render the server fails on its
   own account (it stalled past the wall-clock limit, the render queue was full, or the render

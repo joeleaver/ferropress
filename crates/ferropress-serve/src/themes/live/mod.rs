@@ -22,17 +22,22 @@
 //! because its bytes are not stored yet (a writer stores them just after its commit,
 //! `theme-editing-history.md` section 11.8), or because the server failed its smoke renders
 //! through the loader's own retries (a stall or a full render queue, the host's failure and
-//! not the revision's: [`super::host_retry`]), the instance keeps serving what it served and
-//! tries again shortly, a bounded number of times; a store-owned theme with nothing served yet
-//! (one just made) meanwhile serves nothing and hides any folder of its id, as when none of
-//! its revisions loads. A revision that would load only after the last attempt (about a
-//! minute on) is picked up at the theme's next `ThemeState` change, the next change-feed gap,
-//! or a restart; until then the newest earlier revision that loads serves, except that a
-//! revision the server still fails to check is never decided on: what is served stays.
+//! not the revision's: [`super::host_retry`]), the instance keeps serving what it served, its
+//! [`LiveStatus::waiting`] says what it waits for, and it tries again ([`retry`]); a
+//! store-owned theme with nothing served yet (one just made) meanwhile serves nothing and
+//! hides any folder of its id, as when none of its revisions loads. Bytes still missing after
+//! the first attempts (about a minute) are given up on: the newest earlier revision that loads
+//! serves, and a revision whose bytes arrive later is picked up at the theme's next
+//! `ThemeState` change, the next change-feed gap, or a restart. A revision the server still
+//! fails to check is never decided on: what is served stays, and it is tried again every
+//! minute until the host recovers. The same holds for the live revision's fallback: while
+//! the server fails to check it, the live revision serves without one and the fallback is
+//! tried again.
 
 mod failures;
 mod load;
 mod registry;
+mod retry;
 mod serving;
 
 #[cfg(test)]
@@ -40,13 +45,13 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use ferropress_core::error::{CoreError, Result as CoreResult};
 use ferropress_core::query::Change;
 use ferropress_theme::SandboxLimits;
 
 use self::load::Loaded;
+use self::retry::RetryChains;
 
 pub use self::failures::{FailureLog, REPORT_INTERVAL};
 pub use self::registry::ServedAsset;
@@ -54,20 +59,6 @@ pub(crate) use self::serving::FallbackEngine;
 pub use self::serving::Serving;
 use super::stored::{STATE_TYPE, StoredThemeError, StoredThemes};
 use super::{ThemeHandle, ThemeSources};
-
-/// How long to wait before each new attempt at a live revision that may load later: its bytes
-/// are not stored yet, or the server failed its smoke renders. A writer stores the bytes right
-/// after its commit, so the first retry nearly always loads it; the last attempt, about a
-/// minute after the change, gives up and serves what loads.
-const LOAD_RETRIES: [Duration; 7] = [
-    Duration::from_millis(200),
-    Duration::from_millis(500),
-    Duration::from_secs(1),
-    Duration::from_secs(3),
-    Duration::from_secs(8),
-    Duration::from_secs(15),
-    Duration::from_secs(30),
-];
 
 /// What this instance serves for one theme with a stored lineage.
 #[derive(Clone)]
@@ -90,6 +81,10 @@ pub(in crate::themes) struct ServedTheme {
     /// A deleted store-owned theme: nothing of it is served, and it hides any folder of its
     /// id ([`ServedTheme::deleted`]).
     pub(in crate::themes) deleted: bool,
+    /// What this instance waits for and tries again, when it waits: the lineage's live
+    /// revision, which may load later (what is served is kept meanwhile), or the fallback of
+    /// the live revision served. Always `None` once everything that should serve does.
+    pub(in crate::themes) waiting: Option<String>,
 }
 
 /// A fallback revision's sources.
@@ -111,6 +106,11 @@ pub struct LiveStatus {
     pub fallback: Option<u64>,
     /// Why the live revision is not served, when it is not.
     pub load_error: Option<String>,
+    /// What this instance is waiting for and trying again, when it is: a live revision it
+    /// cannot load yet (its bytes are not stored, or the server failed to check it), while it
+    /// keeps serving what it served; or the fallback of the live revision it serves. `live`,
+    /// `served` and `fallback` describe what is served meanwhile.
+    pub waiting: Option<String>,
 }
 
 impl ServedTheme {
@@ -125,47 +125,54 @@ impl ServedTheme {
             load_error: None,
             hides_folder: true,
             deleted: true,
+            waiting: None,
         }
     }
 
-    /// What a store-owned theme with nothing served yet holds while its live revision is
-    /// waited for (its bytes are not stored yet, `super::stored`, history section 11.8; or the
-    /// server failed to check it): no revision, and its id withheld from any folder that has
-    /// it, as when none of its revisions loads. Its `load_error` says why (`why`), so the
-    /// next attempt loads it again.
-    fn waiting(live: u64, why: &str) -> Self {
-        Self {
-            live,
-            served: None,
-            sources: None,
-            fallback: None,
-            load_error: Some(format!("r{live}: {why}; trying again")),
-            hides_folder: true,
-            deleted: false,
+    /// What to serve for `state`'s theme while its live revision is waited for (its bytes
+    /// are not stored yet, `super::stored`, history section 11.8; or the server failed to
+    /// check it), `why` saying so: `current` (what this instance serves for it now) as it is,
+    /// noting the wait. With nothing served yet, no revision: a file theme's folder serves,
+    /// and a store-owned theme's id is withheld from any folder that has it, as when none of
+    /// its revisions loads.
+    fn while_waiting(state: &super::stored::ThemeState, current: Option<Self>, why: &str) -> Self {
+        let waiting = Some(format!("r{}: {why}; trying again", state.live));
+        match current {
+            Some(current) => Self { waiting, ..current },
+            None => Self {
+                live: state.live,
+                served: None,
+                sources: None,
+                fallback: None,
+                load_error: None,
+                hides_folder: state.origin == super::stored::Origin::Store,
+                deleted: false,
+                waiting,
+            },
         }
-    }
-
-    /// What to serve for `state`'s theme while its live revision is waited for (`why`):
-    /// `current` (what this instance serves for it now), else for a store-owned theme
-    /// [`ServedTheme::waiting`], so a folder of its id never shows in the meantime. `None`
-    /// for a file theme with nothing served, whose own folder serves.
-    fn while_waiting(
-        state: &super::stored::ThemeState,
-        current: Option<Self>,
-        why: &str,
-    ) -> Option<Self> {
-        current.or_else(|| {
-            (state.origin == super::stored::Origin::Store).then(|| Self::waiting(state.live, why))
-        })
     }
 
     /// Whether this already serves `state`'s live revision as it should, so loading it
-    /// again would change nothing.
+    /// again would change nothing. Never while something is waited for: a wait noted on
+    /// what is kept serving, even of the same `live`, is loaded again.
     fn serves_live_of(&self, state: &super::stored::ThemeState) -> bool {
         !self.deleted
             && state.deleted_at.is_none()
             && self.live == state.live
             && self.load_error.is_none()
+            && self.waiting.is_none()
+    }
+
+    /// Whether this serves `state`'s live revision itself and waits only for its fallback:
+    /// loading the fallback again is then all that is left to do.
+    fn awaits_fallback_of(&self, state: &super::stored::ThemeState) -> bool {
+        !self.deleted
+            && state.deleted_at.is_none()
+            && self.live == state.live
+            && self.served == Some(state.live)
+            && self.load_error.is_none()
+            && self.fallback.is_none()
+            && self.waiting.is_some()
     }
 
     pub(in crate::themes) fn status(&self) -> LiveStatus {
@@ -174,6 +181,7 @@ impl ServedTheme {
             served: self.served,
             fallback: self.fallback.as_ref().map(|f| f.revision),
             load_error: self.load_error.clone(),
+            waiting: self.waiting.clone(),
         }
     }
 }
@@ -185,9 +193,17 @@ pub struct LiveThemes {
     handle: ThemeHandle,
     /// Serializes loads, so an older read never replaces a newer one in the handle.
     loading: Arc<tokio::sync::Mutex<()>>,
+    /// Each theme's current chain of retries ([`retry`]).
+    retries: Arc<RetryChains>,
     /// The limits [`Self::load_limits`] gives, shared by the clones.
     #[cfg(test)]
     load_limits: Arc<std::sync::Mutex<SandboxLimits>>,
+    /// The schedule [`Self::retry_schedule`] gives, shared by the clones.
+    #[cfg(test)]
+    retry_schedule: Arc<std::sync::Mutex<retry::RetrySchedule>>,
+    /// How many retries have run (passed their chain's check), shared by the clones.
+    #[cfg(test)]
+    retries_run: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl LiveThemes {
@@ -196,8 +212,13 @@ impl LiveThemes {
             stored,
             handle,
             loading: Arc::new(tokio::sync::Mutex::new(())),
+            retries: Arc::default(),
             #[cfg(test)]
             load_limits: Arc::default(),
+            #[cfg(test)]
+            retry_schedule: Arc::default(),
+            #[cfg(test)]
+            retries_run: Arc::default(),
         }
     }
 
@@ -219,21 +240,28 @@ impl LiveThemes {
                 served.insert(theme_id.clone(), current);
             }
         }
-        let mut waiting = Vec::new();
         for state in &scan.states {
-            match self.load_one(state, false).await? {
-                Loaded::Serve(Some(theme)) => {
-                    served.insert(state.theme_id.clone(), *theme);
-                }
-                Loaded::Serve(None) => {}
+            let theme = match self.load_one(state, false).await? {
+                Loaded::Serve(theme) => theme.map(|t| *t),
+                // It may load later: keep what is served, and come back.
                 Loaded::Waiting(why) => {
-                    // It may load later: keep what is served, and come back.
                     let current = self.handle.served_theme(&state.theme_id);
-                    if let Some(theme) = ServedTheme::while_waiting(state, current, &why) {
-                        served.insert(state.theme_id.clone(), theme);
-                    }
-                    waiting.push(state.theme_id.clone());
+                    Some(ServedTheme::while_waiting(state, current, &why))
                 }
+            };
+            match theme {
+                Some(theme) => {
+                    served.insert(state.theme_id.clone(), theme);
+                }
+                None => self.retries.stop(&state.theme_id),
+            }
+        }
+        let mut waiting = Vec::new();
+        for (theme_id, theme) in &served {
+            if theme.waiting.is_some() {
+                waiting.push(theme_id.clone());
+            } else {
+                self.retries.stop(theme_id);
             }
         }
         self.handle.set_served(served);
@@ -269,7 +297,7 @@ impl LiveThemes {
     }
 
     /// One attempt at serving `theme_id`'s live revision. `retry` is the index of this
-    /// attempt among the [`LOAD_RETRIES`], `None` for one a change started.
+    /// attempt in the [`retry::RetrySchedule`], `None` for one a change started.
     async fn refresh_attempt(&self, theme_id: &str, retry: Option<usize>) -> CoreResult<()> {
         let _loading = self.loading.lock().await;
         let state = match self.stored.state(theme_id).await {
@@ -284,6 +312,7 @@ impl LiveThemes {
             }
         };
         let Some(state) = state else {
+            self.retries.stop(theme_id);
             self.handle.set_served_theme(theme_id, None);
             return Ok(());
         };
@@ -297,16 +326,32 @@ impl LiveThemes {
             tracing::debug!(theme = %theme_id, retry, "theme revision already served");
             return Ok(());
         }
-        let last_try = retry.is_some_and(|r| r + 1 >= LOAD_RETRIES.len());
-        match self.load_one(&state, last_try).await? {
-            Loaded::Serve(theme) => self.handle.set_served_theme(theme_id, theme.map(|t| *t)),
-            Loaded::Waiting(why) => {
-                if self.handle.served_theme(theme_id).is_none()
-                    && let Some(theme) = ServedTheme::while_waiting(&state, None, &why)
-                {
-                    self.handle.set_served_theme(theme_id, Some(theme));
+        let give_up = retry.is_some_and(|r| self.retry_schedule().gives_up(r));
+        let next = retry.map_or(0, |r| r + 1);
+        match self.load_one(&state, give_up).await? {
+            Loaded::Serve(theme) => {
+                let theme = theme.map(|t| *t);
+                let waiting = theme.as_ref().is_some_and(|t| t.waiting.is_some());
+                self.handle.set_served_theme(theme_id, theme);
+                if waiting {
+                    self.retry_later(theme_id.to_owned(), next);
+                } else {
+                    self.retries.stop(theme_id);
                 }
-                self.retry_later(theme_id.to_owned(), retry.map_or(0, |r| r + 1));
+            }
+            Loaded::Waiting(why) => {
+                match self.handle.served_theme(theme_id) {
+                    // What is served stays: only the note of what it waits for changes.
+                    Some(current) => {
+                        let note = ServedTheme::while_waiting(&state, Some(current), &why);
+                        self.handle.note_waiting(theme_id, note.waiting);
+                    }
+                    None => {
+                        let theme = ServedTheme::while_waiting(&state, None, &why);
+                        self.handle.set_served_theme(theme_id, Some(theme));
+                    }
+                }
+                self.retry_later(theme_id.to_owned(), next);
             }
         }
         Ok(())
@@ -323,13 +368,23 @@ impl LiveThemes {
         state: &super::stored::ThemeState,
         give_up: bool,
     ) -> CoreResult<Loaded> {
-        if let Some(current) = self.handle.served_theme(&state.theme_id)
+        let current = self.handle.served_theme(&state.theme_id);
+        if let Some(current) = &current
             && current.serves_live_of(state)
         {
-            return Ok(Loaded::Serve(Some(Box::new(current))));
+            return Ok(Loaded::Serve(Some(Box::new(current.clone()))));
         }
         let folder = self.handle.folder_registry();
         let limits = self.load_limits();
+        if let Some(current) = current
+            && current.awaits_fallback_of(state)
+        {
+            // The live revision serves already: only its fallback is left to load.
+            let theme =
+                load::reload_fallback(&self.stored, &folder, state, current, give_up, &limits)
+                    .await?;
+            return Ok(Loaded::Serve(Some(Box::new(theme))));
+        }
         load::load_lineage(&self.stored, &folder, state, give_up, &limits).await
     }
 
@@ -357,25 +412,6 @@ impl LiveThemes {
             .load_limits
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = limits;
-    }
-
-    /// Try `theme_id` again after the `attempt`th of the [`LOAD_RETRIES`].
-    fn retry_later(&self, theme_id: String, attempt: usize) {
-        let Some(delay) = LOAD_RETRIES.get(attempt).copied() else {
-            // Only a revision the server keeps failing to check is still waited for after
-            // the last attempt: it is tried again at the theme's next `ThemeState` change,
-            // the next change-feed gap, or a restart, and meanwhile what is served stays.
-            tracing::warn!(theme = %theme_id, "the live theme revision still could not be loaded after every retry; keeping what is served until the theme next changes");
-            return;
-        };
-        tracing::info!(theme = %theme_id, attempt, ?delay, "the live theme revision may load later; trying again");
-        let live = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(delay).await;
-            if let Err(e) = live.refresh_attempt(&theme_id, Some(attempt)).await {
-                tracing::error!(theme = %theme_id, error = %e, "loading the live theme revision again failed");
-            }
-        });
     }
 
     /// Write this instance's runtime failures to the store, at most once per

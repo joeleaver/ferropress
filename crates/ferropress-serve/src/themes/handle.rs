@@ -379,6 +379,19 @@ impl ThemeHandle {
         }
     }
 
+    /// Note on what is served for theme `id` what it waits for (`waiting`), changing nothing
+    /// it serves: the registry and the engines stay as they are. Nothing happens if nothing
+    /// is served for `id`.
+    pub(in crate::themes) fn note_waiting(&self, id: &str, waiting: Option<String>) {
+        let _writer = self.writer.lock();
+        let mut served = (**self.served.read()).clone();
+        let Some(theme) = served.get_mut(id) else {
+            return;
+        };
+        theme.waiting = waiting;
+        *self.served.write() = Arc::new(served);
+    }
+
     /// Lay `served` over `folder`, rebuild the active theme from the result, and publish
     /// all of it together: the folder registry, the served revisions, the registry served
     /// and the engines. On a build error nothing is published. The caller holds the `writer`
