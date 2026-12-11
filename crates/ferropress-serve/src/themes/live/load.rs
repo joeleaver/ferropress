@@ -138,7 +138,11 @@ pub(super) async fn load_lineage(
             // is unknown, so decide nothing and keep serving what is served.
             Err(e) if e.host_busy_reason().is_some() => {
                 tracing::warn!(theme = %theme_id, revision = number, error = %e.message(), "the server failed to check an earlier theme revision; keeping what is served");
-                let why = format!("r{number}: {}", e.host_busy_reason().unwrap_or_default());
+                let why = format!(
+                    "it does not load, and the server failed to check r{number}, the newest \
+                     earlier revision ({})",
+                    e.message()
+                );
                 return Ok(Loaded::Waiting(why));
             }
             Err(e) => {

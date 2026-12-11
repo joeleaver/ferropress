@@ -133,7 +133,12 @@ impl LiveThemes {
             live.retries_run
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if let Err(e) = live.refresh_attempt(&theme_id, Some(attempt)).await {
+                // The store could not be reached: nothing was decided, so keep trying.
                 tracing::error!(theme = %theme_id, error = %e, "loading the live theme revision again failed");
+                if live.retries.is_current(&theme_id, ticket) {
+                    live.retry_later(theme_id, attempt + 1);
+                    return;
+                }
             }
             // Still current only if that attempt neither served nor scheduled another.
             live.retries.end(&theme_id, ticket);

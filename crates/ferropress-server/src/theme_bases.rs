@@ -76,7 +76,12 @@ impl BaseCheck {
     /// the stored theme options the gate renders with cannot be read; a theme whose own check
     /// failed is listed in [`Checked::failed`].
     pub(crate) async fn run(&self, chrome: ChromeSnapshot) -> Result<Checked> {
-        let scan = scan_folders(&self.themes_dir);
+        // The scan smoke-renders every folder, which can take half a minute per folder while
+        // the host stalls: off the async runtime.
+        let dir = self.themes_dir.clone();
+        let scan = tokio::task::spawn_blocking(move || scan_folders(&dir))
+            .await
+            .context("scanning the themes dir for the theme base check")?;
         self.local.replace(LocalThemes::from_scan(&scan));
         let theme_values = ferropress_serve::load_theme_values(&self.store)
             .await
@@ -112,7 +117,16 @@ async fn retry_folders_and_check(
     theme: &ThemeHandle,
     app: &AppState,
 ) -> (Result<Checked>, bool) {
-    let registry_clear = theme.retry_host_failed_folders(&check.themes_dir);
+    // The re-scan smoke-renders every folder: off the async runtime.
+    let (registry, dir) = (theme.clone(), check.themes_dir.clone());
+    let registry_clear =
+        match tokio::task::spawn_blocking(move || registry.retry_host_failed_folders(&dir)).await {
+            Ok(clear) => clear,
+            Err(e) => {
+                tracing::error!(error = %e, "scanning the themes dir again failed");
+                false
+            }
+        };
     let checked = check.run(app.chrome()).await;
     let clear = registry_clear && checked.as_ref().map_or(true, |c| !c.host_failed);
     (checked, clear)

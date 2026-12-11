@@ -578,7 +578,8 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   times in a row), the folder is not served yet (the site falls back to the default theme if
   it is the selected one) and is not treated as broken: the server scans the themes dir again,
   after a delay that grows to a minute, until the check renders pass, then serves the folder
-  and runs its deploy check. A folder that fails on its own account (a template error, say) is
+  and runs its deploy check. Each such scan reads the whole themes dir, so it also picks up
+  any other change made there since boot. A folder that fails on its own account (a template error, say) is
   skipped as before.
 - **Checking an edit.** Every check of a theme (publishing, reverting, importing, a deploy's
   rebase, the quick check while editing) renders it. A check render the server fails on its
