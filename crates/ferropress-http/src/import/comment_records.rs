@@ -152,7 +152,9 @@ pub(super) async fn rekey(run: &mut Run<'_>, legacy: &str, key: &str) -> Result<
 }
 
 /// Say that `c` was imported before on another post, `from` (its WordPress id),
-/// when that post is in this export and no longer has it: WordPress moved it.
+/// when that post is in this export and no longer has it: WordPress moved it, or
+/// the site was rebuilt and numbered its posts and comments again (the export can't
+/// tell the two apart, so the warning names both).
 fn report_move(run: &mut Run<'_>, item: &Item, c: &Comment, from: u64, subject: &Subject) {
     let Some(old) = run.export.items.iter().find(|i| i.id == from) else {
         // That post isn't in this export: nothing says the comment left it.
@@ -162,9 +164,10 @@ fn report_move(run: &mut Run<'_>, item: &Item, c: &Comment, from: u64, subject: 
         return;
     }
     let message = format!(
-        "comment {} was imported before on \"{}\", which no longer has it: WordPress \
-         moved it to \"{}\". It is imported here, and the copy imported before is left \
-         on \"{}\" (delete it there if it should go)",
+        "comment {} was imported before on \"{}\", which no longer has it, and is now \
+         on \"{}\": WordPress moved it there, or the site was rebuilt and this is \
+         another comment with that id. It is imported here, and the comment imported \
+         before is left on \"{}\" (delete it there if it was moved)",
         c.id,
         old.title.trim(),
         item.title.trim(),

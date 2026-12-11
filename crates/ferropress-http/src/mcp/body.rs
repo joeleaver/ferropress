@@ -21,7 +21,10 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 /// The one tool whose request may be larger than the ordinary limit.
 pub(super) const IMPORT_TOOL: &str = "import_wordpress";
 
-/// Held while a request over the ordinary limit is read and handled.
+/// Held while a request over the ordinary limit is read and handled. Only an
+/// Administrator's import may hold it, and the site runs one import at a time
+/// anyway: an import whose upload is slow keeps another import-sized call waiting
+/// until it is done, and no other request.
 static LARGE: Semaphore = Semaphore::const_new(1);
 
 /// How large a caller's request may be.
@@ -286,7 +289,8 @@ mod tests {
         let last = r#"{"params":{"arguments":{"content":"x"},"name":"import_wordpress"},"id":1,"method":"tools/call","jsonrpc":"2.0"}"#;
         assert_eq!(verdict_of(last), (Verdict::Import, Verdict::Import));
         // Escaped keys and values read as what they say.
-        let escaped = r#"{"method":"tools/call","params":{"name":"import_wordpress"}}"#;
+        let escaped =
+            r#"{"m\u0065thod":"tools/call","params":{"na\u006de":"import\u005fwordpress"}}"#;
         assert_eq!(verdict_of(escaped), (Verdict::Import, Verdict::Import));
     }
 

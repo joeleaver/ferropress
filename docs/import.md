@@ -265,8 +265,11 @@ media, posts and pages, comments, menus, redirects.
   WordPress moved to another post (its id kept) is imported on the new post, and
   the copy imported before is left on the old one (`comment_moved`, when the old
   post is in the export and no longer has it); delete it there if it should go.
-  Comments recorded by an earlier version, under their id alone, are still found
-  as themselves. An empty name becomes `Anonymous`; an
+  (A rebuilt site that also numbered its posts again can look the same; the
+  warning says so.) Comments recorded by an earlier version, under their id alone,
+  are still found as themselves; one of those deleted in Ferropress since is taken
+  as the comment it was, and is not imported again (`deleted_locally`),
+  wherever the export now puts a comment with that id. An empty name becomes `Anonymous`; an
   email or URL Ferropress would not accept from a visitor is dropped
   (`comment_field_dropped`).
 - **Menus**: one per `nav_menu` term, its items in order and nesting. An item that
@@ -385,7 +388,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |
 | `comment_truncated` | Warning | a comment longer than Ferropress's 10,000 characters → its first 10,000 |
 | `comment_failed` | Error | the comment service refused the comment |
-| `comment_moved` | Warning | a comment imported before on another post, which in this export no longer has it (WordPress moved it) → imported on its new post; the copy imported before is left on the old one |
+| `comment_moved` | Warning | a comment imported before on another post, which in this export no longer has it (WordPress moved it, or a rebuilt site numbered its posts again) → imported on its new post; the one imported before is left on the old one |
 | `pingback_skipped` | Note | pingbacks and trackbacks → not imported, counted once |
 | `menu_adopted` | Note | a menu slug Ferropress already has → that menu kept as it is |
 | `menu_item_unresolved` | Warning | an item pointing at something not imported → the old URL as a custom link, or left out when it has none |
