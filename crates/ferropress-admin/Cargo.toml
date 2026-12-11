@@ -172,3 +172,8 @@ serde_json = "1"
 
 # Build profiles live at the workspace root (`crates/Cargo.toml`): cargo ignores a
 # member's own.
+
+[dev-dependencies]
+# rinch-core's `test-util` feature: the headless `MockDomDocument` the overlay
+# helpers (`app/modal.rs`) are tested on. The same pinned rev as above.
+rinch-core = { git = "https://github.com/joeleaver/rinch.git", rev = "26fa13291fe97e47ffdca26fa6a4a07380c51989", features = ["theme", "test-util"] }

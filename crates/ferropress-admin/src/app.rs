@@ -59,6 +59,7 @@ mod media_picker;
 mod media_upload;
 mod menus;
 mod meta_fields;
+mod modal;
 mod nav;
 mod nav_bar;
 mod page_editor;

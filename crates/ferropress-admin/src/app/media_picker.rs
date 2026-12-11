@@ -21,6 +21,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::media_browse::{Browser, media_search, proof_grid, proof_name};
 use super::media_upload::{ImageFile, human_size, open_image_picker, upload};
+use super::modal::{close_on_escape, keep_focus_inside};
 use rinch::reactive::{Effect, untracked};
 
 use super::{AuthCtx, View, api, can_upload_media, focus_field, focus_first_modal_input};
@@ -255,6 +256,18 @@ fn tab_selected(on: bool) -> &'static str {
 /// request is open over the current view.
 #[component]
 pub(super) fn media_picker(picker: Picker) -> NodeHandle {
+    rsx! {
+        div {
+            if picker.showing() {
+                {picker_overlay(__scope, picker)}
+            }
+        }
+    }
+}
+
+/// The open picker: the overlay and its dialog, mounted while a request is open.
+#[component]
+fn picker_overlay(picker: Picker) -> NodeHandle {
     let Picker {
         tab,
         browser,
@@ -266,115 +279,108 @@ pub(super) fn media_picker(picker: Picker) -> NodeHandle {
         ..
     } = picker;
     let on_select: Rc<dyn Fn(u64)> = Rc::new(|_| {});
-    rsx! {
-        div {
-            if picker.showing() {
-                // Escape closes it. The overlay covers the viewport and is focusable
-                // (`tabindex=-1`), so its `onkeydown` hears Escape from every field
-                // and button inside (the menu picker's pattern).
-                div { class: "media-modal", tabindex: "-1",
-                    onkeydown: move |k: &KeyEventData| {
-                        if k.key != "Escape" {
-                            return false;
+    let root = rsx! {
+        // The overlay covers the viewport and is focusable (`tabindex=-1`), so
+        // a click anywhere in it keeps the focus inside. Escape and the focus
+        // are armed below, on rinch's dismiss stack (`super::modal`).
+        div { class: "media-modal", tabindex: "-1",
+            div {
+                class: "media-modal__plate media-modal__plate--picker",
+                role: "dialog",
+                aria-modal: "true",
+                aria-labelledby: "fp-picker-title",
+                div { class: "media-modal__head picker__head",
+                    h3 { class: "media-modal__title", id: "fp-picker-title", {move || picker.title()} }
+                    div { class: "picker__tabs", role: "tablist",
+                        button {
+                            class: "picker__tab", role: "tab",
+                            aria-selected: {move || tab_selected(tab.get() == PickerTab::Library)},
+                            onclick: move || tab.set(PickerTab::Library),
+                            "Media library"
                         }
-                        picker.close();
-                        true
-                    },
-                    div {
-                        class: "media-modal__plate media-modal__plate--picker",
-                        role: "dialog",
-                        aria-modal: "true",
-                        aria-labelledby: "fp-picker-title",
-                        div { class: "media-modal__head picker__head",
-                            h3 { class: "media-modal__title", id: "fp-picker-title", {move || picker.title()} }
-                            div { class: "picker__tabs", role: "tablist",
-                                button {
-                                    class: "picker__tab", role: "tab",
-                                    aria-selected: {move || tab_selected(tab.get() == PickerTab::Library)},
-                                    onclick: move || tab.set(PickerTab::Library),
-                                    "Media library"
-                                }
-                                button {
-                                    class: "picker__tab", role: "tab",
-                                    aria-selected: {move || tab_selected(tab.get() == PickerTab::Upload)},
-                                    onclick: move || tab.set(PickerTab::Upload),
-                                    "Upload"
+                        button {
+                            class: "picker__tab", role: "tab",
+                            aria-selected: {move || tab_selected(tab.get() == PickerTab::Upload)},
+                            onclick: move || tab.set(PickerTab::Upload),
+                            "Upload"
+                        }
+                    }
+                }
+                if tab.get() == PickerTab::Library {
+                    div { class: "media-modal__body",
+                        div { class: "library__tools library__tools--flush",
+                            {media_search(__scope, browser, auth)}
+                        }
+                        {proof_grid(__scope, browser, auth, on_select.clone(), "No images yet. Upload one on the Upload tab.")}
+                    }
+                    div { class: "media-modal__foot",
+                        span { class: "picker__picked",
+                            {move || picked_label(browser.selected_item().as_ref())}
+                        }
+                        button { class: "btn btn--quiet", onclick: move || picker.close(), "Cancel" }
+                        button {
+                            class: "btn btn--primary", style: "width:auto",
+                            disabled: {move || browser.selected_item().is_none()},
+                            onclick: move || picker.use_selected(),
+                            {move || picker.action()}
+                        }
+                    }
+                } else {
+                    div { class: "media-modal__body",
+                        div {
+                            class: "drop",
+                            ondropfiles: move |files: Vec<LocalFile>| {
+                                picker.take_file(files.into_iter().map(ImageFile::Dropped).collect())
+                            },
+                            span { "Drop an image here, or" }
+                            button {
+                                class: "btn btn--ghost",
+                                onclick: move || open_image_picker(false, move |files| {
+                                    if file.is_alive() {
+                                        picker.take_file(files);
+                                    }
+                                }),
+                                "Choose a file"
+                            }
+                            if let Some(f) = file.get() {
+                                span { class: "drop__file",
+                                    {format!("{} \u{00B7} {}", f.name(), human_size(f.size()))}
                                 }
                             }
                         }
-                        if tab.get() == PickerTab::Library {
-                            div { class: "media-modal__body",
-                                div { class: "library__tools library__tools--flush",
-                                    {media_search(__scope, browser, auth)}
-                                }
-                                {proof_grid(__scope, browser, auth, on_select.clone(), "No images yet. Upload one on the Upload tab.")}
+                        div { class: "upload__alt",
+                            label { class: "media-label", r#for: UPLOAD_ALT_ID, "Alt text" }
+                            input {
+                                id: UPLOAD_ALT_ID,
+                                class: "input",
+                                autocomplete: "off",
+                                placeholder: "Describe it; leave empty if it is decorative",
+                                value: {move || alt.get()},
+                                oninput: move |v: String| alt.set(v),
                             }
-                            div { class: "media-modal__foot",
-                                span { class: "picker__picked",
-                                    {move || picked_label(browser.selected_item().as_ref())}
-                                }
-                                button { class: "btn btn--quiet", onclick: move || picker.close(), "Cancel" }
-                                button {
-                                    class: "btn btn--primary", style: "width:auto",
-                                    disabled: {move || browser.selected_item().is_none()},
-                                    onclick: move || picker.use_selected(),
-                                    {move || picker.action()}
-                                }
-                            }
-                        } else {
-                            div { class: "media-modal__body",
-                                div {
-                                    class: "drop",
-                                    ondropfiles: move |files: Vec<LocalFile>| {
-                                        picker.take_file(files.into_iter().map(ImageFile::Dropped).collect())
-                                    },
-                                    span { "Drop an image here, or" }
-                                    button {
-                                        class: "btn btn--ghost",
-                                        onclick: move || open_image_picker(false, move |files| {
-                                            if file.is_alive() {
-                                                picker.take_file(files);
-                                            }
-                                        }),
-                                        "Choose a file"
-                                    }
-                                    if let Some(f) = file.get() {
-                                        span { class: "drop__file",
-                                            {format!("{} \u{00B7} {}", f.name(), human_size(f.size()))}
-                                        }
-                                    }
-                                }
-                                div { class: "upload__alt",
-                                    label { class: "media-label", r#for: UPLOAD_ALT_ID, "Alt text" }
-                                    input {
-                                        id: UPLOAD_ALT_ID,
-                                        class: "input",
-                                        autocomplete: "off",
-                                        placeholder: "Describe it; leave empty if it is decorative",
-                                        value: {move || alt.get()},
-                                        oninput: move |v: String| alt.set(v),
-                                    }
-                                }
-                                if !error.get().is_empty() {
-                                    p { class: "galley__state err", role: "alert", {move || error.get()} }
-                                }
-                            }
-                            div { class: "media-modal__foot",
-                                span { class: "picker__picked" }
-                                button { class: "btn btn--quiet", onclick: move || picker.close(), "Cancel" }
-                                button {
-                                    class: "btn btn--primary", style: "width:auto",
-                                    disabled: {move || file.with(Option::is_none) || busy.get()},
-                                    onclick: move || picker.upload_and_use(),
-                                    {move || if busy.get() { "Uploading\u{2026}" } else { "Upload and use" }}
-                                }
-                            }
+                        }
+                        if !error.get().is_empty() {
+                            p { class: "galley__state err", role: "alert", {move || error.get()} }
+                        }
+                    }
+                    div { class: "media-modal__foot",
+                        span { class: "picker__picked" }
+                        button { class: "btn btn--quiet", onclick: move || picker.close(), "Cancel" }
+                        button {
+                            class: "btn btn--primary", style: "width:auto",
+                            disabled: {move || file.with(Option::is_none) || busy.get()},
+                            onclick: move || picker.upload_and_use(),
+                            {move || if busy.get() { "Uploading\u{2026}" } else { "Upload and use" }}
                         }
                     }
                 }
             }
         }
-    }
+    };
+    // Mounted only while open, so the Escape entry has no closed state to decline in.
+    close_on_escape(__scope, &root, || true, move || picker.close());
+    keep_focus_inside(__scope, &root);
+    root
 }
 
 #[cfg(test)]

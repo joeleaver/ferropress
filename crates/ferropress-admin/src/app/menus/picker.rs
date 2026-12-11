@@ -1,6 +1,7 @@
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::super::modal::{close_on_escape, keep_focus_inside};
 use super::super::terms_list::taxonomy_label;
 use super::super::{Load, TermsCtx, VocabLoad, api, focus_first_modal_input, load_vocab};
 
@@ -11,18 +12,11 @@ use super::{MenuCtx, MenuRow, PickerTab, RowEdit, RowKind};
 /// dismisses it.
 #[component]
 pub(super) fn picker_modal(menu: MenuCtx, terms: TermsCtx) -> NodeHandle {
-    rsx! {
-        // Escape closes it. The overlay covers the viewport and is focusable
-        // (`tabindex=-1`), so a click anywhere in it keeps the focus inside and
-        // its `onkeydown` hears Escape from every field and button in it.
+    let root = rsx! {
+        // The overlay covers the viewport and is focusable (`tabindex=-1`), so a
+        // click anywhere in it keeps the focus inside. Escape and the focus are
+        // armed below, on rinch's dismiss stack (`super::super::modal`).
         div { class: "media-modal", tabindex: "-1",
-            onkeydown: move |k: &KeyEventData| {
-                if k.key != "Escape" {
-                    return false;
-                }
-                close_picker(menu);
-                true
-            },
             div { class: "media-modal__plate", role: "dialog", aria-modal: "true", aria-label: "Add a menu item",
                 div { class: "media-modal__head",
                     h3 { class: "media-modal__title", "Add a menu item" }
@@ -165,7 +159,11 @@ pub(super) fn picker_modal(menu: MenuCtx, terms: TermsCtx) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    // Mounted only while open, so the Escape entry has no closed state to decline in.
+    close_on_escape(__scope, &root, || true, move || close_picker(menu));
+    keep_focus_inside(__scope, &root);
+    root
 }
 
 // ── the add-item picker ───────────────────────────────────────────────────────
