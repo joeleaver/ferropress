@@ -98,12 +98,44 @@ pub(super) fn step_fill(p: &ImportProgress, index: usize) -> u32 {
     }
 }
 
-/// The line over the bar: "Dry run…", "Importing…".
-pub(super) fn run_title(job: &ImportJob) -> &'static str {
-    if job.dry_run {
-        "Dry run\u{2026}"
+/// The line over the bar: "Dry run…", "Importing…" for the user's own run; whose and
+/// of what for someone else's ("jane is importing blog.xml"); "Cancelling…" once it
+/// has been cancelled and is stopping.
+pub(super) fn run_title(job: &ImportJob, me: Option<&str>) -> String {
+    let what = if job.dry_run { "dry run" } else { "import" };
+    if job.cancelled_by.is_some() {
+        return format!("Cancelling the {what}\u{2026}");
+    }
+    if is_mine(job, me) {
+        return if job.dry_run {
+            "Dry run\u{2026}"
+        } else {
+            "Importing\u{2026}"
+        }
+        .to_owned();
+    }
+    let doing = if job.dry_run {
+        "is running a dry run of"
     } else {
-        "Importing\u{2026}"
+        "is importing"
+    };
+    format!("{} {doing} {}", job.started_by, job.upload.name)
+}
+
+/// Whether `job` was started by the user `me` (their login name).
+pub(super) fn is_mine(job: &ImportJob, me: Option<&str>) -> bool {
+    me.is_some_and(|me| me == job.started_by)
+}
+
+/// The line under someone else's running job: why nothing else may run, and what to do.
+pub(super) fn busy_line(job: &ImportJob) -> String {
+    match &job.cancelled_by {
+        Some(by) => {
+            format!("{by} cancelled it: it stops after the item it is on. You can run yours then.")
+        }
+        None => "One import runs at a time on a site. Wait for this one to finish, or cancel \
+                 it: what it has imported so far stays, and running it again later finishes it."
+            .to_owned(),
     }
 }
 
@@ -118,9 +150,20 @@ pub(super) fn run_count(p: &ImportProgress) -> String {
     }
 }
 
+/// Whether the job was cancelled before it finished.
+pub(super) fn cancelled(job: &ImportJob) -> bool {
+    job.status == "cancelled"
+}
+
 /// The report's heading.
 pub(super) fn verdict_title(job: &ImportJob, result: &ImportResult) -> &'static str {
-    if job.dry_run {
+    if cancelled(job) {
+        if job.dry_run {
+            "Dry run cancelled"
+        } else {
+            "Import cancelled"
+        }
+    } else if job.dry_run {
         "The dry run"
     } else if result.wrote {
         "Imported"
@@ -131,12 +174,23 @@ pub(super) fn verdict_title(job: &ImportJob, result: &ImportResult) -> &'static 
 
 /// The report's first line: what changed, and how many findings of each level.
 pub(super) fn verdict_line(job: &ImportJob, result: &ImportResult) -> String {
-    let changed = if job.dry_run {
-        "Nothing was changed; this is what an import would do."
+    let by = job.cancelled_by.as_deref().unwrap_or("someone");
+    let changed = if cancelled(job) && job.dry_run {
+        format!(
+            "{by} cancelled it before it finished: nothing was changed, and this covers only \
+             what it reached."
+        )
+    } else if cancelled(job) {
+        format!(
+            "{by} cancelled it before it finished: what it imported stays, and importing \
+             again finishes the rest."
+        )
+    } else if job.dry_run {
+        "Nothing was changed; this is what an import would do.".to_owned()
     } else if result.wrote {
-        "The site now has what the export holds."
+        "The site now has what the export holds.".to_owned()
     } else {
-        "Nothing needed changing: the site already had all of it."
+        "Nothing needed changing: the site already had all of it.".to_owned()
     };
     let counts = format!(
         "{}, {}, {}.",

@@ -1,7 +1,8 @@
 //! The Import screen's view: the masthead, the three stages, the export (a drop zone
 //! before one is chosen, then what it holds), the options and the run buttons, the
-//! running job's bar, and the ended job's report; for anyone but an Administrator, only
-//! a notice that they can't import. State and requests: the parent module.
+//! running job's bar (this user's, or someone else's that keeps theirs back), with
+//! Cancel, and the ended job's report; for anyone but an Administrator, only a notice
+//! that they can't import. State and requests: the parent module.
 
 use rinch::prelude::*;
 
@@ -9,6 +10,15 @@ use super::super::media_upload::human_size;
 use super::ImportScreen;
 use super::model::{self, LEVELS, ROLES, STEPS};
 use crate::api::{ImportJob, ImportResult};
+
+/// The import being cancelled, or not.
+fn cancel_label(job: Option<&ImportJob>, asked: bool) -> &'static str {
+    if asked || job.is_some_and(|j| j.cancelled_by.is_some()) {
+        "Cancelling\u{2026}"
+    } else {
+        "Cancel"
+    }
+}
 
 /// The whole Import view.
 #[component]
@@ -48,8 +58,11 @@ pub(in super::super) fn import_view(screen: ImportScreen) -> NodeHandle {
                         p { class: "imp__err", role: "alert", {message} }
                     }
                     {controls(__scope, screen)}
+                    if screen.blocked() {
+                        {run_box(__scope, screen, screen.busy)}
+                    }
                     if screen.running() {
-                        {run_box(__scope, screen)}
+                        {run_box(__scope, screen, screen.job)}
                     }
                     if let Some((job, result)) = screen.report() {
                         {report(__scope, screen, job, result)}
@@ -201,14 +214,14 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                     button {
                         class: {move || if tried.get() { "btn btn--ghost" } else { "btn btn--primary" }},
                         r#type: "button",
-                        disabled: {move || screen.running()},
+                        disabled: {move || screen.running() || screen.blocked()},
                         onclick: move || screen.run(true),
                         {move || if tried.get() { "Dry run again" } else { "Dry run" }}
                     }
                     button {
                         class: "btn btn--primary",
                         r#type: "button",
-                        disabled: {move || screen.running() || !tried.get()},
+                        disabled: {move || screen.running() || screen.blocked() || !tried.get()},
                         onclick: move || screen.run(false),
                         "Import"
                     }
@@ -225,18 +238,32 @@ fn controls(screen: ImportScreen) -> NodeHandle {
     }
 }
 
-/// The running job: what it is doing, and a bar of seven steps.
+/// A running job (`job`: this user's, or someone else's keeping theirs back): whose and
+/// what it is doing, a bar of seven steps, and Cancel.
 #[component]
-fn run_box(screen: ImportScreen) -> NodeHandle {
-    let job = screen.job;
+fn run_box(screen: ImportScreen, job: Signal<Option<ImportJob>>) -> NodeHandle {
+    let cancelling = screen.cancelling;
+    let me = screen.me();
     let progress = move || job.with(|j| j.as_ref().map(|j| j.progress.clone()).unwrap_or_default());
     rsx! {
         section { class: "imp__run", aria-live: "polite",
             div { class: "imp__run-head",
                 span { class: "imp__run-title",
-                    {move || job.with(|j| j.as_ref().map_or("", model::run_title))}
+                    {move || job.with(|j| j.as_ref().map(|j| model::run_title(j, me.as_deref())).unwrap_or_default())}
                 }
                 span { class: "imp__run-count", {move || model::run_count(&progress())} }
+                button {
+                    class: "btn btn--quiet imp__cancel",
+                    r#type: "button",
+                    // Until the server has the job, there is nothing to cancel.
+                    disabled: {move || cancelling.get()
+                        || job.with(|j| j.as_ref().is_none_or(|j| j.cancelled_by.is_some()))},
+                    onclick: move || screen.cancel(),
+                    {move || job.with(|j| cancel_label(j.as_ref(), cancelling.get()))}
+                }
+            }
+            if let Some(line) = job.with(|j| j.as_ref().filter(|j| !model::is_mine(j, screen.me().as_deref())).map(model::busy_line)) {
+                p { class: "imp__run-note", {line} }
             }
             div { class: "imp__bar",
                 for (index, (name, _)) in STEPS.into_iter().enumerate() {

@@ -113,3 +113,45 @@ fn the_source_line_drops_what_is_missing() {
     assert_eq!(subject_ref("menu_item", Some(4)), "menu item 4");
     assert_eq!(subject_ref("site", None), "site");
 }
+
+#[test]
+fn a_cancelled_run_says_so_and_what_it_leaves() {
+    let r = ImportResult::default();
+    let mut j = job(false);
+    j.status = "cancelled".to_owned();
+    j.cancelled_by = Some("jane".to_owned());
+    assert_eq!(verdict_title(&j, &r), "Import cancelled");
+    assert!(
+        verdict_line(&j, &r)
+            .starts_with("jane cancelled it before it finished: what it imported stays"),
+        "{}",
+        verdict_line(&j, &r)
+    );
+    j.dry_run = true;
+    assert_eq!(verdict_title(&j, &r), "Dry run cancelled");
+    assert!(verdict_line(&j, &r).contains("nothing was changed"));
+}
+
+#[test]
+fn a_running_job_says_whose_it_is_and_when_it_is_stopping() {
+    let mut j = job(false);
+    j.started_by = "jane".to_owned();
+    j.upload.name = "blog.xml".to_owned();
+    assert_eq!(run_title(&j, Some("jane")), "Importing\u{2026}");
+    assert!(is_mine(&j, Some("jane")));
+    assert!(!is_mine(&j, Some("joe")));
+    assert!(!is_mine(&j, None));
+    assert_eq!(run_title(&j, Some("joe")), "jane is importing blog.xml");
+    assert!(busy_line(&j).contains("Wait for this one to finish, or cancel it"));
+    j.dry_run = true;
+    assert_eq!(
+        run_title(&j, Some("joe")),
+        "jane is running a dry run of blog.xml"
+    );
+    j.cancelled_by = Some("joe".to_owned());
+    assert_eq!(
+        run_title(&j, Some("jane")),
+        "Cancelling the dry run\u{2026}"
+    );
+    assert!(busy_line(&j).starts_with("joe cancelled it"));
+}

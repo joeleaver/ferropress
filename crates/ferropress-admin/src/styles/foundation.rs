@@ -138,13 +138,20 @@ html { background: var(--chrome); }
   box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 var(--minium-deep);
 }
 .btn--primary:hover { background: var(--minium-hi); }
-.btn--primary[disabled] { opacity: .65; cursor: default; }
+.btn--primary[disabled] { opacity: .65; }
 .btn--ghost { background: var(--paper-raise); color: var(--ink); border-color: var(--rule-strong); }
 .btn--ghost:hover { background: var(--paper-raise); border-color: var(--steel-2); }
 .btn--quiet { background: transparent; color: var(--ink-2); padding: .4rem .6rem; }
 .btn--quiet:hover { color: var(--ink); background: var(--paper-hover); }
 .btn--danger { background: transparent; color: var(--minium-deep); border-color: var(--minium-line); }
 .btn--danger:hover { background: var(--minium-wash); border-color: var(--minium); }
+/* A disabled button looks it, whatever its kind: after the hovers, so hovering one
+   changes nothing. */
+.btn[disabled] { cursor: not-allowed; }
+.btn[disabled]:active { transform: none; }
+.btn--ghost[disabled], .btn--danger[disabled] { color: var(--steel-2); border-color: var(--rule);
+  background: none; }
+.btn--quiet[disabled] { color: var(--steel-2); background: transparent; }
 
 /* ── Fields ──────────────────────────────────────────────────────── */
 .card {
@@ -246,3 +253,19 @@ html { background: var(--chrome); }
   .fp-admin *, .toast { transition: none !important; }
 }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::FOUNDATION_CSS;
+
+    /// Every kind of button has a disabled look of its own, so a disabled one never
+    /// reads as one to click (the quiet kind had none).
+    #[test]
+    fn every_button_kind_looks_disabled_when_it_is() {
+        for kind in ["primary", "ghost", "quiet", "danger"] {
+            let rule = format!(".btn--{kind}[disabled]");
+            assert!(FOUNDATION_CSS.contains(&rule), "no {rule} rule");
+        }
+        assert!(FOUNDATION_CSS.contains(".btn[disabled] { cursor: not-allowed; }"));
+    }
+}

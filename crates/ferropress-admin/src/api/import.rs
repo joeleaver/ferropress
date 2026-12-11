@@ -7,7 +7,9 @@ use gloo_net::http::Request;
 use serde::{Deserialize, Serialize};
 use web_sys::RequestCredentials;
 
-use super::{ApiError, NETWORK_ERROR, SaveError, classify, encode_query, send_save};
+use super::{
+    ApiError, ErrorBody, NETWORK_ERROR, SaveError, classify, encode_query, rejection_from,
+};
 
 /// What an uploaded export holds.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
@@ -106,9 +108,12 @@ pub struct ImportResult {
 #[serde(default)]
 pub struct ImportJob {
     pub id: String,
-    /// `running`, `done` or `failed`.
+    /// `running`, `done`, `cancelled` (stopped partway; `result` is what it did before
+    /// then) or `failed`.
     pub status: String,
     pub started_by: String,
+    /// Who cancelled it: while it is still `running`, it is stopping.
+    pub cancelled_by: Option<String>,
     pub upload: ImportUpload,
     pub dry_run: bool,
     pub overwrite: bool,
@@ -168,11 +173,80 @@ pub async fn upload_export(file: &web_sys::File) -> Result<ImportUpload, SaveErr
         .map_err(|e| SaveError::unattributed(e.to_string()))
 }
 
+/// Why a job was not started.
+#[derive(Clone, PartialEq, Debug)]
+pub enum StartError {
+    /// Another import is running on the site (the server's message, and that job).
+    Busy {
+        message: String,
+        running: Box<ImportJob>,
+    },
+    /// Anything else.
+    Refused(SaveError),
+}
+
+/// The 409 of a start refused because another import is running.
+#[derive(Deserialize)]
+struct BusyBody {
+    #[serde(default)]
+    error: String,
+    running_job: ImportJob,
+}
+
+/// A refused start's answer: busy when it names the running job.
+fn start_refusal(status: u16, body: &str) -> StartError {
+    if status == 401 {
+        return StartError::Refused(SaveError::Unauthorized);
+    }
+    if status == 409
+        && let Ok(busy) = serde_json::from_str::<BusyBody>(body)
+    {
+        return StartError::Busy {
+            message: busy.error,
+            running: Box::new(busy.running_job),
+        };
+    }
+    StartError::Refused(SaveError::Rejected(rejection_from(
+        status,
+        serde_json::from_str::<ErrorBody>(body).ok(),
+    )))
+}
+
 /// `POST /admin/api/import/jobs` — the job, running.
-pub async fn start_import(body: &StartImport) -> Result<ImportJob, SaveError> {
-    send_save::<_, JobResponse>(Request::post("/admin/api/import/jobs"), body)
+pub async fn start_import(body: &StartImport) -> Result<ImportJob, StartError> {
+    let refused = |m: String| StartError::Refused(SaveError::unattributed(m));
+    let resp = Request::post("/admin/api/import/jobs")
+        .credentials(RequestCredentials::SameOrigin)
+        .json(body)
+        .map_err(|e| refused(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| refused(NETWORK_ERROR.to_owned()))?;
+    if !resp.ok() {
+        let text = resp.text().await.unwrap_or_default();
+        return Err(start_refusal(resp.status(), &text));
+    }
+    resp.json::<JobResponse>()
         .await
         .map(|r| r.job)
+        .map_err(|e| refused(e.to_string()))
+}
+
+/// `POST /admin/api/import/jobs/{id}/cancel` — the job, stopping (or stopped).
+pub async fn cancel_import(id: &str) -> Result<ImportJob, ApiError> {
+    let url = format!("/admin/api/import/jobs/{}/cancel", encode_query(id));
+    let resp = Request::post(&url)
+        .credentials(RequestCredentials::SameOrigin)
+        .send()
+        .await
+        .map_err(|_| ApiError::Message(NETWORK_ERROR.to_owned()))?;
+    if !resp.ok() {
+        return Err(classify(resp).await);
+    }
+    resp.json::<JobResponse>()
+        .await
+        .map(|r| r.job)
+        .map_err(|e| ApiError::Message(e.to_string()))
 }
 
 /// `GET /admin/api/import/jobs/{id}` with a page of findings: `limit` of them from
@@ -256,6 +330,34 @@ mod tests {
             serde_json::from_str(r#"{"id":"a","status":"running","result":null}"#).unwrap();
         assert_eq!(job.status, "running");
         assert!(job.result.is_none());
+    }
+
+    #[test]
+    fn a_busy_refusal_carries_the_running_job() {
+        let body = r#"{"error":"an import is already running on this site: jane's import of blog.xml",
+            "running_job":{"id":"j1","status":"running","started_by":"jane","cancelled_by":null,
+              "upload":{"name":"blog.xml"},"dry_run":false,"result":null}}"#;
+        match start_refusal(409, body) {
+            StartError::Busy { message, running } => {
+                assert!(message.contains("jane's import"));
+                assert_eq!(running.id, "j1");
+                assert_eq!(running.upload.name, "blog.xml");
+                assert_eq!(running.cancelled_by, None);
+            }
+            other => panic!("not busy: {other:?}"),
+        }
+        // Any other refusal keeps its message and field.
+        match start_refusal(400, r#"{"error":"bad role","field":"author_role"}"#) {
+            StartError::Refused(SaveError::Rejected(r)) => {
+                assert_eq!(r.message, "bad role");
+                assert_eq!(r.field.as_deref(), Some("author_role"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            start_refusal(401, ""),
+            StartError::Refused(SaveError::Unauthorized)
+        );
     }
 
     #[test]
