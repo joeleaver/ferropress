@@ -425,7 +425,11 @@ impl WidgetsScreen {
                     }
                     Err(e) => {
                         self.busy.set(false);
-                        self.close_editor();
+                        // Only the editor this save came from: on a later visit an
+                        // editor open now is another one, holding newer typing.
+                        if self.on_screen(visit) {
+                            self.close_editor();
+                        }
                         return self.failed(
                             e,
                             visit,
@@ -436,7 +440,9 @@ impl WidgetsScreen {
                 }
             }
             self.busy.set(false);
-            if self.open_id.get() == Some(id) {
+            // Close the editor this save came from. On a later visit the same widget's
+            // editor may be open again with newer typing: leave it.
+            if self.on_screen(visit) && self.open_id.get() == Some(id) {
                 self.close_editor();
             }
             // Saved after the person left: say so, as nothing here shows it.
@@ -452,7 +458,8 @@ mod tests {
 
     use super::super::reports::Reports;
     use super::super::{AuthCtx, View};
-    use super::WidgetsScreen;
+    use super::{WidgetsScreen, api};
+    use crate::api::UserDto;
 
     /// Issue #95: a write's answer shows inline only while the person is on the visit
     /// it was made in. Leaving, or leaving and coming back (a fresh board, no editor
@@ -478,5 +485,59 @@ mod tests {
         screen.visit.update(|v| *v += 1);
         screen.view.set(View::Widgets);
         assert!(!screen.on_screen(visit), "left and came back");
+    }
+
+    /// A write's refusal shows in the screen's notice on the visit it was made in, and
+    /// goes to the reports, named, once that visit is over (it would otherwise land in
+    /// a notice no screen shows).
+    #[test]
+    fn a_refusal_goes_inline_on_its_visit_and_to_the_reports_after() {
+        let auth = AuthCtx::default();
+        auth.me_user.set(Some(UserDto {
+            id: 1,
+            username: "admin".to_owned(),
+            display_name: String::new(),
+            role: "administrator".to_owned(),
+        }));
+        let reports = Reports::new(auth.me_user);
+        let notice = Signal::new(String::new());
+        let screen = WidgetsScreen::new(
+            notice,
+            auth.view,
+            reports,
+            auth,
+            Signal::new(OnPickMedia::new(|_| {})),
+        );
+        screen.visit.update(|v| *v += 1);
+        screen.view.set(View::Widgets);
+        let visit = screen.visit.get();
+        let refused = || api::ApiError::Message("stale".to_owned());
+
+        screen.failed(
+            refused(),
+            visit,
+            "\u{201c}About\u{201d} widget was not saved",
+            false,
+        );
+        assert_eq!(
+            notice.get(),
+            "\u{201c}About\u{201d} widget was not saved: stale"
+        );
+        assert!(reports.shown().is_empty(), "shown on its own screen");
+
+        notice.set(String::new());
+        screen.view.set(View::List);
+        screen.failed(
+            refused(),
+            visit,
+            "\u{201c}About\u{201d} widget was not saved",
+            false,
+        );
+        assert!(
+            notice.get().is_empty(),
+            "no notice for a screen that is gone"
+        );
+        let texts: Vec<String> = reports.shown().into_iter().map(|r| r.text).collect();
+        assert_eq!(texts, ["\u{201c}About\u{201d} widget was not saved: stale"]);
     }
 }

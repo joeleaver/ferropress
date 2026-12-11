@@ -104,6 +104,14 @@ impl Reports {
         self.items.update(|items| items.retain(|r| r.id != id));
     }
 
+    /// Every report the signed-in person sees, oldest first.
+    #[cfg(test)]
+    pub(super) fn shown(self) -> Vec<Report> {
+        let mut all = self.of_kind(true);
+        all.extend(self.of_kind(false));
+        all
+    }
+
     /// The signed-in person's reports of one kind, oldest first.
     fn of_kind(self, failed: bool) -> Vec<Report> {
         let user = self.signed_in();
