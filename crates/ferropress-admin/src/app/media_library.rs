@@ -17,6 +17,7 @@ use wasm_bindgen_futures::spawn_local;
 use super::media_browse::{Browser, count_label, media_search, proof_grid, proof_name};
 use super::media_old_paths::old_paths;
 use super::media_upload::{ImageFile, human_size, open_image_picker, upload};
+use super::modal::close_on_escape;
 use super::{AuthCtx, Load, View, api, confirm, focus_field};
 
 /// The inspector's Close button, focused when the details open as a sheet.
@@ -343,8 +344,6 @@ pub(super) fn upload_label(in_flight: usize) -> String {
 pub(super) fn media_view(screen: MediaScreen) -> NodeHandle {
     let MediaScreen {
         browser,
-        detail,
-        detail_load,
         uploading,
         notice,
         auth,
@@ -406,50 +405,64 @@ pub(super) fn media_view(screen: MediaScreen) -> NodeHandle {
                             aria-hidden: "true",
                             onclick: move || screen.close_detail(),
                         }
-                        // The head (and its Close) shows in every state, so the
-                        // details can be closed while loading or after a failure;
-                        // Escape from anywhere inside closes them too.
-                        aside {
-                            class: "inspector",
-                            aria-label: "Image details",
-                            onkeydown: move |k: &KeyEventData| {
-                                if k.key != "Escape" {
-                                    return false;
-                                }
-                                screen.close_detail();
-                                true
-                            },
-                            div { class: "inspector__head",
-                                h3 { class: "inspector__title",
-                                    {move || inspector_title(
-                                        detail.with(|d| d.as_ref().map(|d| proof_name(&d.summary)))
-                                            .or_else(|| browser.selected_item().map(|m| proof_name(&m))),
-                                    )}
-                                }
-                                button {
-                                    id: CLOSE_ID,
-                                    class: "btn btn--quiet",
-                                    aria-label: "Close details",
-                                    onclick: move || screen.close_detail(),
-                                    "Close"
-                                }
-                            }
-                            if let Some(d) = detail.get() {
-                                {inspector(__scope, screen, d)}
-                            } else {
-                                div { class: "inspector__state",
-                                    {move || match detail_load.get() {
-                                        Load::Error => "These details couldn\u{2019}t be loaded.",
-                                        _ => "Loading details\u{2026}",
-                                    }}
-                                }
-                            }
-                        }
+                        {inspector_panel(__scope, screen)}
                     }
                 }
             }
         }
     }
+}
+
+/// The details panel beside the grid (a sheet over it on a narrow window),
+/// mounted while an image is selected. Its head (and Close) shows in every
+/// state, so the details can be closed while loading or after a failure.
+///
+/// Escape closes it wherever the focus is, on rinch's dismiss stack
+/// (`super::modal`): on a narrow window it is a sheet over the grid, and on a
+/// wide one the focus is often outside it (on the proof just clicked) or
+/// nowhere (its focused element was replaced as the details reloaded).
+#[component]
+fn inspector_panel(screen: MediaScreen) -> NodeHandle {
+    let MediaScreen {
+        browser,
+        detail,
+        detail_load,
+        ..
+    } = screen;
+    let panel = rsx! {
+        aside {
+            class: "inspector",
+            aria-label: "Image details",
+            div { class: "inspector__head",
+                h3 { class: "inspector__title",
+                    {move || inspector_title(
+                        detail.with(|d| d.as_ref().map(|d| proof_name(&d.summary)))
+                            .or_else(|| browser.selected_item().map(|m| proof_name(&m))),
+                    )}
+                }
+                button {
+                    id: CLOSE_ID,
+                    class: "btn btn--quiet",
+                    aria-label: "Close details",
+                    onclick: move || screen.close_detail(),
+                    "Close"
+                }
+            }
+            if let Some(d) = detail.get() {
+                {inspector(__scope, screen, d)}
+            } else {
+                div { class: "inspector__state",
+                    {move || match detail_load.get() {
+                        Load::Error => "These details couldn\u{2019}t be loaded.",
+                        _ => "Loading details\u{2026}",
+                    }}
+                }
+            }
+        }
+    };
+    // Mounted only while an image is selected: nothing closed to decline in.
+    close_on_escape(__scope, &panel, || true, move || screen.close_detail());
+    panel
 }
 
 /// The inspector's contents for one loaded image.
@@ -550,6 +563,54 @@ fn inspector(screen: MediaScreen, d: api::MediaDetail) -> NodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The details panel is on rinch's dismiss stack (#186): Escape closes it
+    /// with the focus outside it (on the proof clicked, or nowhere once its
+    /// focused element was replaced), and leaves the key alone once closed.
+    #[test]
+    fn escape_closes_the_details_wherever_the_focus_is() {
+        use std::cell::RefCell;
+
+        use rinch_core::dom::mock::MockDomDocument;
+        use rinch_core::dom::traits::DomTree;
+        use rinch_core::events::dispatch_dismiss;
+
+        use super::super::modal::find_class;
+
+        let doc = Rc::new(RefCell::new(MockDomDocument::new()));
+        let body = doc.borrow().body();
+        let mut scope = RenderScope::new(doc.clone(), body);
+        let auth = AuthCtx::default();
+        let screen = MediaScreen::new(Signal::new(String::new()), auth.view, auth);
+        let selected = screen.browser.selected;
+        let root = {
+            let __scope = &mut scope;
+            rsx! {
+                div {
+                    button { class: "proof", "a.png" }
+                    if selected.get().is_some() {
+                        {inspector_panel(__scope, screen)}
+                    }
+                }
+            }
+        };
+        scope.parent().append_child(&root);
+        assert!(
+            !dispatch_dismiss(),
+            "nothing selected: Escape is not the panel's"
+        );
+
+        selected.set(Some(1));
+        assert!(find_class(&root, "inspector").is_some(), "the details show");
+        // The focus on the proof just clicked, outside the panel.
+        find_class(&root, "proof").expect("the proof").focus();
+
+        assert!(dispatch_dismiss(), "the open details consume Escape");
+        assert_eq!(selected.get(), None, "Escape closed them");
+        assert!(find_class(&root, "inspector").is_none());
+        assert!(!dispatch_dismiss(), "their entry went with them");
+        scope.dispose();
+    }
 
     fn a_use(kind: api::UseKind, label: &str, status: Option<&str>, hidden: bool) -> api::MediaUse {
         api::MediaUse {
