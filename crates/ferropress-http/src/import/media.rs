@@ -53,6 +53,9 @@ pub(super) async fn run<M: MediaSource>(run: &mut Run<'_>, source: &M) -> Result
     let bases: Vec<String> = run.urls.own_upload_paths().map(str::to_owned).collect();
     let attachments = std::mem::take(&mut run.attachments);
     for att in &attachments {
+        if run.stopped() {
+            break;
+        }
         import_one(run, source, att, &bases).await?;
     }
     run.attachments = attachments;
@@ -131,7 +134,16 @@ async fn import_one<M: MediaSource>(
             (made, Did::Created, String::new())
         }
         Plan::Create => {
-            let bytes = match source.fetch(file, &att.url, MAX_UPLOAD_BYTES).await {
+            let fetched = match run.opts.stop.clone() {
+                // A download can take minutes: a cancel drops it at once, before any of
+                // it is written, and the attachment counts as not reached.
+                Some(stop) => tokio::select! {
+                    fetched = source.fetch(file, &att.url, MAX_UPLOAD_BYTES) => fetched,
+                    () = stop.wait() => return Ok(()),
+                },
+                None => source.fetch(file, &att.url, MAX_UPLOAD_BYTES).await,
+            };
+            let bytes = match fetched {
                 Ok(bytes) => bytes,
                 Err(why) => {
                     run.push(

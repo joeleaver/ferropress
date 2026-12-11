@@ -8,7 +8,8 @@
 //! An import can take minutes (every image is downloaded), longer than an MCP call
 //! should block. `import_wordpress` starts the job and waits up to [`WAIT`] for it; a
 //! job still running then is answered as running, and `get_import_job` waits for it
-//! again, as often as needed.
+//! again, as often as needed. `cancel_import_job` stops one; while one runs, a start
+//! is refused with the running job (`running_job`), to wait for or cancel.
 
 use std::time::Duration;
 
@@ -25,7 +26,9 @@ use serde_json::json;
 use crate::admin::AdminError;
 use crate::admin::import::file_name;
 use crate::import::Importer;
-use crate::import::jobs::{FindingsQuery, MAX_EXPORT_BYTES, StartImport};
+use crate::import::jobs::{
+    FindingsQuery, MAX_EXPORT_BYTES, StartImport, StartRefused, busy_message,
+};
 
 use super::FerropressMcp;
 use super::reply::{caller, refused, reply};
@@ -86,10 +89,18 @@ pub(super) struct GetImportJob {
     pub level: Option<String>,
 }
 
+/// `cancel_import_job` arguments.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub(super) struct CancelImportJob {
+    /// The running job's id, from import_wordpress, list_import_jobs, or the
+    /// running_job of a refused import_wordpress.
+    pub job_id: String,
+}
+
 #[tool_router(router = import_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "Import a WordPress export (WXR, from WordPress › Tools › Export) into this site: its authors, categories and tags, images, posts and pages, comments, menus, and redirects from the old addresses. Run it with dry_run first: it plans everything and writes nothing, and its report says what would be created, updated or skipped and what would change on the way (findings: error = not imported, warning = changed or lost, note = carried over in another form). Then run it again without dry_run (pass the upload_id the dry run answered instead of the file). Running it again later changes only what changed in the export; what was edited here since is a conflict, left alone unless overwrite. Images are downloaded from their URLs (public addresses only). Waits up to 20 seconds: a job still running is answered with status \"running\" and its progress; call get_import_job until it is \"done\". Answers the job: result.tally per kind of object, result.codes (each finding code and how often), and a page of findings. One import runs at a time on a site. Administrators only; exports up to 64 MiB."
+        description = "Import a WordPress export (WXR, from WordPress › Tools › Export) into this site: its authors, categories and tags, images, posts and pages, comments, menus, and redirects from the old addresses. Run it with dry_run first: it plans everything and writes nothing, and its report says what would be created, updated or skipped and what would change on the way (findings: error = not imported, warning = changed or lost, note = carried over in another form). Then run it again without dry_run (pass the upload_id the dry run answered instead of the file). Running it again later changes only what changed in the export; what was edited here since is a conflict, left alone unless overwrite. Images are downloaded from their URLs (public addresses only). Waits up to 20 seconds: a job still running is answered with status \"running\" and its progress; call get_import_job until it has ended (\"done\", \"cancelled\" or \"failed\"). Answers the job: result.tally per kind of object, result.codes (each finding code and how often), and a page of findings. One import runs at a time on a site: while another runs, this is refused as a conflict whose running_job says whose it is, on which export and how far it has got (wait for it with get_import_job, or stop it with cancel_import_job), and whose upload_id runs this export later. Administrators only; exports up to 64 MiB."
     )]
     async fn import_wordpress(
         &self,
@@ -143,13 +154,7 @@ impl FerropressMcp {
         );
         let job = match started {
             Ok(job) => job,
-            // The export stays uploaded: say how to use it again.
-            Err(e) => {
-                return Ok(match upload {
-                    Some(u) => refused_with_upload(e, &u.id),
-                    None => refused(e),
-                });
-            }
+            Err(e) => return Ok(refused_start(e, upload.as_ref().map(|u| u.id.as_str()))),
         };
         let query = FindingsQuery {
             offset: None,
@@ -164,7 +169,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "An import job (job_id from import_wordpress or list_import_jobs). While it runs, waits up to 20 seconds for it to finish and answers its status (\"running\", \"done\" or \"failed\") and progress (the step, and how many of its objects are done). Once done, answers what it did (result: tally, codes) and a page of its findings: page with findings_offset and findings_limit, or ask for one level (error, warning, note). Any import on the site, whoever started it. Administrators only. Finished jobs are kept for an hour.",
+        description = "An import job (job_id from import_wordpress or list_import_jobs). While it runs, waits up to 20 seconds for it to finish and answers its status (\"running\", \"done\", \"cancelled\" or \"failed\"; cancelled_by says who cancelled it) and progress (the step, and how many of its objects are done). Once done, answers what it did (result: tally, codes) and a page of its findings: page with findings_offset and findings_limit, or ask for one level (error, warning, note). Any import on the site, whoever started it. Administrators only. Finished jobs are kept for an hour.",
         annotations(read_only_hint = true)
     )]
     async fn get_import_job(
@@ -208,13 +213,56 @@ impl FerropressMcp {
             json!({ "jobs": self.state.imports.list(&importer) }),
         ))
     }
+
+    #[tool(
+        description = "Cancel a running import job (job_id from import_wordpress, list_import_jobs, or a refused import_wordpress's running_job), whoever started it. It stops before its next object: what it imported before then stays, recorded, and running the same export again finishes it. Waits up to 20 seconds for it to stop and answers the job: status \"cancelled\" with the result of what it did, and a finding import_cancelled naming the step it stopped in (or still \"running\" with cancelled_by set; get_import_job waits for it again). Refused as a conflict once the job has ended. Administrators only."
+    )]
+    async fn cancel_import_job(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(args): Parameters<CancelImportJob>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let who = caller(&parts)?;
+        let importer = match Importer::authorize(&who) {
+            Ok(i) => i,
+            Err(e) => return Ok(refused(e)),
+        };
+        let jobs = &self.state.imports;
+        if let Err(e) = jobs.cancel(&importer, &args.job_id) {
+            return Ok(refused(e));
+        }
+        let query = FindingsQuery {
+            offset: None,
+            limit: Some(DEFAULT_FINDINGS),
+            level: None,
+        };
+        reply(
+            jobs.get(&importer, &args.job_id, &query, WAIT)
+                .await
+                .map(|job| json!({ "job": job })),
+        )
+    }
 }
 
-/// A refusal to start a job on an export just uploaded, naming the upload to use again.
-fn refused_with_upload(e: AdminError, upload_id: &str) -> CallToolResult {
+/// A refused start. A busy site's refusal holds the running job, to wait for or
+/// cancel; one on an export just uploaded names the upload, to run it again later
+/// without sending it again.
+fn refused_start(e: StartRefused, upload_id: Option<&str>) -> CallToolResult {
+    let (running, e) = match e {
+        StartRefused::Busy(job) => {
+            let e = AdminError::Conflict(busy_message(&job));
+            (Some(job), e)
+        }
+        StartRefused::Invalid(e) => (None, e),
+    };
     let mut result = refused(e);
     if let Some(body) = result.structured_content.as_mut() {
-        body["upload_id"] = json!(upload_id);
+        if let Some(job) = running {
+            body["running_job"] = json!(job);
+        }
+        if let Some(id) = upload_id {
+            body["upload_id"] = json!(id);
+        }
     }
     result
 }

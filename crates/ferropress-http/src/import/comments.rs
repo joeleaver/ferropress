@@ -47,6 +47,9 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         // WordPress comment id → the Ferropress comment it became, for replies.
         let mut made: HashMap<u64, u64> = HashMap::new();
         for c in parents_first(&item.comments) {
+            if run.stopped() {
+                return Ok(());
+            }
             if matches!(c.comment_type.as_str(), "pingback" | "trackback") {
                 pings += 1;
                 run.ledger.count(KIND, Did::Skipped);

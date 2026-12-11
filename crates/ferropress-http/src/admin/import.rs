@@ -7,12 +7,18 @@
 //!   (at most [`MAX_EXPORT_BYTES`]). 201 with `{ "upload": UploadInfo }`: its id and what
 //!   it holds. A file that is not a WordPress export is a 400.
 //! * `POST /admin/api/import/jobs` — `{ "upload_id", "dry_run", "overwrite",
-//!   "author_role" }`. 202 with `{ "job": JobView }`, running. A 409
-//!   while another import runs on the site.
+//!   "author_role" }`. 202 with `{ "job": JobView }`, running. While another import
+//!   runs on the site, a 409 whose body also holds that job, `{ "error", "running_job":
+//!   JobView }`: who started it, on which export, and how far it has got, so the caller
+//!   can wait for it or cancel it.
 //! * `GET /admin/api/import/jobs` — `{ "jobs": [JobView] }`, newest first, without their
 //!   findings: every import on the site, whoever started it.
 //! * `GET /admin/api/import/jobs/{id}?offset=&limit=&level=` — `{ "job": JobView }`:
 //!   its progress while it runs, then what it did and a page of its findings.
+//! * `POST /admin/api/import/jobs/{id}/cancel` — `{ "job": JobView }`: cancel a running
+//!   job, whoever started it. It stops before its next object and ends `cancelled`, with
+//!   the result of what it did before then; until it has stopped it is `running` with
+//!   `cancelled_by` set. A 409 once it has ended.
 //!
 //! The work is [`crate::import::jobs`]'s, which MCP's import tools call too.
 
@@ -22,12 +28,15 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 use crate::import::Importer;
-use crate::import::jobs::{FindingsQuery, JobView, StartImport, UploadInfo};
+use crate::import::jobs::{
+    FindingsQuery, JobView, StartImport, StartRefused, UploadInfo, busy_message,
+};
 
 pub use crate::import::jobs::MAX_EXPORT_BYTES;
 
@@ -53,6 +62,29 @@ pub struct JobResponse {
 #[derive(Serialize)]
 pub struct JobList {
     pub jobs: Vec<JobView>,
+}
+
+/// The 409 of a start refused because another import is running.
+#[derive(Serialize)]
+struct BusyBody {
+    error: String,
+    running_job: JobView,
+}
+
+impl IntoResponse for StartRefused {
+    fn into_response(self) -> Response {
+        match self {
+            StartRefused::Busy(job) => (
+                StatusCode::CONFLICT,
+                Json(BusyBody {
+                    error: busy_message(&job),
+                    running_job: *job,
+                }),
+            )
+                .into_response(),
+            StartRefused::Invalid(e) => e.into_response(),
+        }
+    }
 }
 
 /// `POST /admin/api/import/jobs` body.
@@ -104,7 +136,7 @@ pub async fn start(
     State(state): State<AppState>,
     who: AuthedUser,
     AdminJson(body): AdminJson<StartBody>,
-) -> Result<(StatusCode, Json<JobResponse>), AdminError> {
+) -> Result<(StatusCode, Json<JobResponse>), StartRefused> {
     let importer = Importer::authorize(&who)?;
     let job = state.imports.start(
         &state,
@@ -142,5 +174,16 @@ pub async fn get(
         .imports
         .get(&importer, &id, &query, Duration::ZERO)
         .await?;
+    Ok(Json(JobResponse { job }))
+}
+
+/// `POST /admin/api/import/jobs/{id}/cancel`.
+pub async fn cancel(
+    State(state): State<AppState>,
+    who: AuthedUser,
+    Path(id): Path<String>,
+) -> Result<Json<JobResponse>, AdminError> {
+    let importer = Importer::authorize(&who)?;
+    let job = state.imports.cancel(&importer, &id)?;
     Ok(Json(JobResponse { job }))
 }

@@ -42,6 +42,9 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         let mut existing = list(run, taxonomy).await?;
         let ordered = parents_first(sources.iter().filter(|s| s.taxonomy == taxonomy));
         for source in ordered {
+            if run.stopped() {
+                return Ok(());
+            }
             import_one(run, source, &mut existing).await?;
         }
     }

@@ -91,14 +91,24 @@ pub struct FindingsQuery {
     pub level: Option<String>,
 }
 
+/// A query for no findings: a job's state and counts alone.
+pub(super) const NO_FINDINGS: FindingsQuery = FindingsQuery {
+    offset: None,
+    limit: Some(0),
+    level: None,
+};
+
 /// A job as its watchers see it.
 #[derive(Debug, Clone, Serialize)]
 pub struct JobView {
     pub id: String,
-    /// `running`, `done` or `failed`.
+    /// `running`, `done`, `cancelled` (stopped partway, with the result of what it did
+    /// before then) or `failed`.
     pub status: &'static str,
     /// Who started it (their login name).
     pub started_by: String,
+    /// Who cancelled it, once someone has: while it is still `running`, it is stopping.
+    pub cancelled_by: Option<String>,
     pub upload: UploadInfo,
     pub dry_run: bool,
     pub overwrite: bool,
@@ -182,12 +192,20 @@ impl Job {
         let (status, error, result) = match &self.state {
             JobState::Running => ("running", None, None),
             JobState::Failed(e) => ("failed", Some(e.clone()), None),
-            JobState::Done(o) => ("done", None, Some(result(o, query))),
+            JobState::Done(o) => {
+                let status = if o.stopped_in.is_some() {
+                    "cancelled"
+                } else {
+                    "done"
+                };
+                (status, None, Some(result(o, query)))
+            }
         };
         JobView {
             id: i.id.clone(),
             status,
             started_by: i.started_by.clone(),
+            cancelled_by: self.stop.by(),
             upload: i.upload.clone(),
             dry_run: i.dry_run,
             overwrite: i.overwrite,

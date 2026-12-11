@@ -11,7 +11,7 @@ use clap::{Args, Subcommand};
 use ferropress_blob_localfs::LocalFsBlobStore;
 use ferropress_core::store::RhypeStore;
 use ferropress_http::AppState;
-use ferropress_http::import::{self, HostPolicy, MediaSource, Options, WebFetch};
+use ferropress_http::import::{self, HostPolicy, MediaSource, Options, Stop, WebFetch};
 use ferropress_sched_tokiocron::TokioCronScheduler;
 use ferropress_serve::{
     Clock, ContentIndexHandle, MediaAliasHandle, RedirectHandle, ScheduledPublisher,
@@ -101,11 +101,25 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         .await
         .map_err(|e| anyhow::anyhow!("--as {}: {}", args.as_user, import::describe(&e)))?;
 
+    // Ctrl-C stops the import between objects, as a cancel in the admin does, rather
+    // than killing it partway through writing one.
+    let stop = Arc::new(Stop::default());
+    let interrupt = tokio::spawn({
+        let stop = Arc::clone(&stop);
+        let who = args.as_user.clone();
+        async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                eprintln!("Stopping after the object being imported now…");
+                stop.request(&who);
+            }
+        }
+    });
     let opts = Options {
         author_role: args.author_role.clone(),
         dry_run: args.dry_run,
         overwrite: args.overwrite,
         progress: None,
+        stop: Some(stop),
     };
     let source = Files {
         uploads_dir: args.uploads_dir.clone(),
@@ -120,10 +134,19 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
     let outcome = import::apply(&state, &importer, &export, &opts, &source)
         .await
         .map_err(|e| anyhow::anyhow!("the import stopped: {e:?}"))?;
+    interrupt.abort();
 
     print!("{}", outcome.report.render_text());
     println!();
-    if outcome.dry_run {
+    if let Some(step) = outcome.stopped_in {
+        if outcome.dry_run {
+            println!("Dry run cancelled during the {step} step: nothing was written.");
+        } else {
+            println!(
+                "Cancelled during the {step} step: what was imported before then stays; run it again to finish."
+            );
+        }
+    } else if outcome.dry_run {
         println!("Dry run of {}: nothing was written.", outcome.source);
     } else {
         println!("Imported {}.", outcome.source);

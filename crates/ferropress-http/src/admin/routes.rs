@@ -100,6 +100,7 @@ pub fn api_routes() -> Router<AppState> {
             get(import::list).post(import::start),
         )
         .route("/admin/api/import/jobs/{id}", get(import::get))
+        .route("/admin/api/import/jobs/{id}/cancel", post(import::cancel))
         // Taxonomies + terms (WP Categories/Tags). Reads are open to any content
         // editor (the assignment panel needs the vocabulary); term writes are
         // `ManageTerms` (Editor+). Taxonomy rows have NO create/delete endpoint —

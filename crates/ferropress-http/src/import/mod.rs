@@ -20,6 +20,7 @@ mod media;
 mod menus;
 mod progress;
 mod redirects;
+mod stop;
 mod terms;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -40,6 +41,7 @@ pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
 pub use importer::{Importer, ONLY_ADMINISTRATORS};
 pub use ledger::Tally;
 pub use progress::{Progress, ProgressSnapshot, STEPS};
+pub use stop::Stop;
 
 /// How an import runs.
 #[derive(Debug, Clone)]
@@ -52,6 +54,8 @@ pub struct Options {
     pub overwrite: bool,
     /// Where the run reports how far it has got, if anyone watches.
     pub progress: Option<Arc<Progress>>,
+    /// Set to cancel the run: it stops before its next object ([`Stop`]).
+    pub stop: Option<Arc<Stop>>,
 }
 
 impl Default for Options {
@@ -61,6 +65,7 @@ impl Default for Options {
             dry_run: false,
             overwrite: false,
             progress: None,
+            stop: None,
         }
     }
 }
@@ -80,6 +85,9 @@ pub struct Outcome {
     pub dry_run: bool,
     pub report: Report,
     pub tally: BTreeMap<&'static str, Tally>,
+    /// The step it was cancelled in, when it was: that step and the ones after it did
+    /// not finish.
+    pub stopped_in: Option<&'static str>,
 }
 
 impl Outcome {
@@ -170,6 +178,12 @@ impl Run<'_> {
         self.next_placeholder
     }
 
+    /// Whether the run is to stop. Each step looks before each object, so an object is
+    /// written with its record or not touched at all.
+    pub(super) fn stopped(&self) -> bool {
+        self.opts.stop.as_ref().is_some_and(|s| s.requested())
+    }
+
     pub(super) fn push(
         &mut self,
         level: Level,
@@ -228,29 +242,87 @@ pub async fn apply<M: MediaSource>(
             p.step(name, total);
         }
     };
-    step("authors", export.authors.len());
-    authors::run(&mut run).await?;
-    step("terms", sizes.terms);
-    terms::run(&mut run).await?;
-    step("media", sizes.media);
-    media::run(&mut run, source).await?;
-    step("entries", sizes.entries);
-    content::run(&mut run).await?;
-    step("comments", sizes.comments);
-    comments::run(&mut run).await?;
-    step("menus", sizes.menus);
-    menus::run(&mut run).await?;
-    // How many old addresses need a redirect is known only as the step finds them.
-    step("redirects", 0);
-    redirects::run(&mut run).await?;
-    report_skipped_types(&mut run);
+    // The step under way, for the report of a cancelled run. A cancel is looked at
+    // before each step as well as before each object within one.
+    let mut now = "authors";
+    'steps: {
+        step(now, export.authors.len());
+        authors::run(&mut run).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        now = "terms";
+        step(now, sizes.terms);
+        terms::run(&mut run).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        now = "media";
+        step(now, sizes.media);
+        media::run(&mut run, source).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        now = "entries";
+        step(now, sizes.entries);
+        content::run(&mut run).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        now = "comments";
+        step(now, sizes.comments);
+        comments::run(&mut run).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        now = "menus";
+        step(now, sizes.menus);
+        menus::run(&mut run).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        now = "redirects";
+        // How many old addresses need a redirect is known only as the step finds them.
+        step(now, 0);
+        redirects::run(&mut run).await?;
+        if run.stopped() {
+            break 'steps;
+        }
+        report_skipped_types(&mut run);
+    }
+    let stopped_in = run.stopped().then_some(now);
+    if let Some(step) = stopped_in {
+        report_stop(&mut run, step);
+    }
 
     Ok(Outcome {
         source: key,
         dry_run: opts.dry_run,
         report: run.report,
         tally: run.ledger.tally,
+        stopped_in,
     })
+}
+
+/// The finding that says a run was cancelled, in which step, and what that leaves.
+fn report_stop(run: &mut Run<'_>, step: &'static str) {
+    let by = run
+        .opts
+        .stop
+        .as_ref()
+        .and_then(|s| s.by())
+        .unwrap_or_default();
+    let what = if run.opts.dry_run {
+        "its report covers only what it reached before then"
+    } else {
+        "what it imported before then stays, and running the import again finishes it"
+    };
+    run.report.push(
+        Level::Warning,
+        "import_cancelled",
+        Subject::site(),
+        format!("cancelled by {by} during the {step} step; {what}"),
+    );
 }
 
 /// About how many objects each step has, for progress: what a step counts can differ

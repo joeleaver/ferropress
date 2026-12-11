@@ -11,14 +11,18 @@ use serde_json::json;
 
 /// A site whose import jobs take every image as the tiny PNG, and the cookie of an
 /// Administrator signed in to it.
-async fn jobs_site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, String) {
+pub(super) async fn jobs_site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, String) {
     let (store, mut state, _) = site(dir).await;
     state.imports = ImportJobs::with_media(super::media::tiny_png());
     let cookie = admin_cookie(&state, &store).await;
     (store, state, cookie)
 }
 
-async fn upload(state: &AppState, cookie: &str, body: &str) -> (StatusCode, serde_json::Value) {
+pub(super) async fn upload(
+    state: &AppState,
+    cookie: &str,
+    body: &str,
+) -> (StatusCode, serde_json::Value) {
     let resp = router(state.clone())
         .oneshot(
             Request::builder()
@@ -35,7 +39,7 @@ async fn upload(state: &AppState, cookie: &str, body: &str) -> (StatusCode, serd
     (status, to_json(resp).await)
 }
 
-async fn start(
+pub(super) async fn start(
     state: &AppState,
     cookie: &str,
     body: serde_json::Value,

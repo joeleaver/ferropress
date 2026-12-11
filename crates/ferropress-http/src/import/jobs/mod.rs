@@ -7,7 +7,13 @@
 //!   refused at once, and held in memory for its owner (one each: a new upload
 //!   replaces theirs) for [`UPLOAD_TTL`] after it was last used.
 //! * One import runs at a time on the site: two at once would plan against the same
-//!   records and both write. Another start meanwhile is a conflict.
+//!   records and both write (and a dry run beside an import would report against
+//!   records changing under it). Another start meanwhile is refused with the running
+//!   job ([`StartRefused::Busy`]): who started it, on what, and how far it has got,
+//!   so the refused caller can wait for it or cancel it.
+//! * Any Administrator may cancel a running job ([`ImportJobs::cancel`]). It stops
+//!   before its next object (`super::stop`): what it imported before then stays, its
+//!   report says where it stopped, and running the export again finishes it.
 //! * Only Administrators import: every call takes an [`Importer`]. Each upload is its
 //!   owner's; a job is visible to every Administrator, as all of them may import. A
 //!   finished one is kept for [`FINISHED_TTL`] (at most [`MAX_FINISHED`] of them).
@@ -26,7 +32,7 @@ use ferropress_import::wxr::{self, Export};
 use tokio::sync::watch;
 
 use super::progress::Progress;
-use super::{Importer, MediaSource, Options, Outcome, WebFetch, apply, describe};
+use super::{Importer, MediaSource, Options, Outcome, Stop, WebFetch, apply, describe};
 use crate::AppState;
 use crate::admin::AdminError;
 
@@ -67,6 +73,8 @@ struct Upload {
 struct Job {
     info: view::JobInfo,
     progress: Arc<Progress>,
+    /// Set to cancel it.
+    stop: Arc<Stop>,
     state: JobState,
     done: watch::Receiver<bool>,
     finished: Option<Instant>,
@@ -86,6 +94,9 @@ enum JobSource {
     /// Tests: these bytes for every file, fetching nothing.
     #[cfg(test)]
     Fixed(Vec<u8>),
+    /// Tests: a download that never ends, as from a host that stalls.
+    #[cfg(test)]
+    Stalled,
 }
 
 impl MediaSource for JobSource {
@@ -99,6 +110,8 @@ impl MediaSource for JobSource {
             }
             #[cfg(test)]
             JobSource::Fixed(bytes) => Ok(bytes.clone()),
+            #[cfg(test)]
+            JobSource::Stalled => std::future::pending().await,
         }
     }
 }
@@ -120,6 +133,15 @@ impl ImportJobs {
         ImportJobs {
             inner: Arc::default(),
             source: JobSource::Fixed(bytes),
+        }
+    }
+
+    /// Jobs whose every media download stalls until the job is cancelled.
+    #[cfg(test)]
+    pub(crate) fn with_stalled_media() -> Self {
+        ImportJobs {
+            inner: Arc::default(),
+            source: JobSource::Stalled,
         }
     }
 
@@ -176,14 +198,15 @@ impl ImportJobs {
         state: &AppState,
         importer: &Importer,
         req: StartImport,
-    ) -> Result<JobView, AdminError> {
+    ) -> Result<JobView, StartRefused> {
         let who = importer.user();
         let author_role = req.author_role.unwrap_or_else(|| "author".to_owned());
         if author_role.parse::<Role>().is_err() {
             return Err(AdminError::BadRequest(format!(
                 "author_role must be subscriber, contributor, author, editor or administrator, not {author_role:?}"
             ))
-            .on_field("author_role"));
+            .on_field("author_role")
+            .into());
         }
         let mut inner = self.lock();
         inner.expire();
@@ -201,22 +224,23 @@ impl ImportJobs {
         upload.used = Instant::now();
         let export = Arc::clone(&upload.export);
         let upload_info = upload.info.clone();
-        if inner
+        let busy = inner
             .jobs
             .values()
-            .any(|j| matches!(j.state, JobState::Running))
-        {
-            return Err(AdminError::Conflict(
-                "an import is already running on this site; wait for it to finish".to_owned(),
-            ));
+            .find(|j| matches!(j.state, JobState::Running))
+            .map(|j| j.view(&view::NO_FINDINGS));
+        if let Some(running) = busy {
+            return Err(StartRefused::Busy(Box::new(running)));
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
         let progress = Arc::new(Progress::default());
+        let stop = Arc::new(Stop::default());
         let opts = Options {
             author_role,
             dry_run: req.dry_run,
             overwrite: req.overwrite,
             progress: Some(Arc::clone(&progress)),
+            stop: Some(Arc::clone(&stop)),
         };
         let info = view::JobInfo::new(&id, who, upload_info, &opts, state.clock.now_millis());
         let (tx, rx) = watch::channel(false);
@@ -225,6 +249,7 @@ impl ImportJobs {
             Job {
                 info,
                 progress,
+                stop,
                 state: JobState::Running,
                 done: rx,
                 finished: None,
@@ -299,16 +324,35 @@ impl ImportJobs {
         Ok(job.view(query))
     }
 
+    /// Cancel the running job `id`, as `importer` (any Administrator may: every one of
+    /// them sees every job). It stops before its next object; the answer is the job as
+    /// it is now, still `running` with `cancelled_by` set until it has stopped. Asking
+    /// again changes nothing. A job that has ended is a conflict.
+    pub fn cancel(&self, importer: &Importer, id: &str) -> Result<JobView, AdminError> {
+        let mut inner = self.lock();
+        inner.expire();
+        let job = inner.jobs.get(id).ok_or(AdminError::NotFound)?;
+        if !matches!(job.state, JobState::Running) {
+            let view = job.view(&view::NO_FINDINGS);
+            return Err(AdminError::Conflict(format!(
+                "that import has already ended ({}); there is nothing to cancel",
+                view.status
+            )));
+        }
+        job.stop.request(&importer.user().username);
+        Ok(job.view(&view::NO_FINDINGS))
+    }
+
     /// The site's jobs, newest first, without their findings. `_importer` is the
     /// caller's proof that they may import, as for [`ImportJobs::get`].
     pub fn list(&self, _importer: &Importer) -> Vec<JobView> {
         let mut inner = self.lock();
         inner.expire();
-        let none = FindingsQuery {
-            limit: Some(0),
-            ..FindingsQuery::default()
-        };
-        let mut jobs: Vec<JobView> = inner.jobs.values().map(|j| j.view(&none)).collect();
+        let mut jobs: Vec<JobView> = inner
+            .jobs
+            .values()
+            .map(|j| j.view(&view::NO_FINDINGS))
+            .collect();
         jobs.sort_by(|a, b| b.started_at.cmp(&a.started_at).then(b.id.cmp(&a.id)));
         jobs
     }
@@ -342,6 +386,55 @@ impl Inner {
             self.jobs.remove(id);
         }
     }
+}
+
+/// Why a job was not started.
+#[derive(Debug)]
+pub enum StartRefused {
+    /// Another import is running on the site: this one. The caller may wait for it, or
+    /// cancel it ([`ImportJobs::cancel`]).
+    Busy(Box<JobView>),
+    /// The request itself was refused (no such upload, an unknown role).
+    Invalid(AdminError),
+}
+
+impl From<AdminError> for StartRefused {
+    fn from(e: AdminError) -> Self {
+        StartRefused::Invalid(e)
+    }
+}
+
+impl StartRefused {
+    /// The refusal as an [`AdminError`]: a busy site is a conflict whose message says
+    /// what is running, whose it is and how to end it.
+    pub fn into_error(self) -> AdminError {
+        match self {
+            StartRefused::Busy(job) => AdminError::Conflict(busy_message(&job)),
+            StartRefused::Invalid(e) => e,
+        }
+    }
+}
+
+/// "an import is already running on this site: jane's dry run of blog.xml, …".
+pub fn busy_message(job: &JobView) -> String {
+    let what = if job.dry_run { "dry run" } else { "import" };
+    let at = if job.progress.step.is_empty() {
+        "starting".to_owned()
+    } else {
+        format!(
+            "at the {} step ({} of {})",
+            job.progress.step, job.progress.step_number, job.progress.steps
+        )
+    };
+    let cancelling = match &job.cancelled_by {
+        Some(by) => format!("; {by} has cancelled it and it is stopping"),
+        None => String::new(),
+    };
+    format!(
+        "an import is already running on this site: {}'s {what} of {}, {at} (job {}){cancelling}; \
+         wait for it to finish, or cancel it",
+        job.started_by, job.upload.name, job.id
+    )
 }
 
 fn too_large() -> AdminError {
