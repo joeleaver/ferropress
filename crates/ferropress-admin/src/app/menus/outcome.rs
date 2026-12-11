@@ -41,6 +41,11 @@ pub(super) fn saved(name: &str) -> String {
     format!("{} was saved.", menu(name))
 }
 
+/// The delete went through.
+pub(super) fn deleted(name: &str) -> String {
+    format!("{} was deleted.", menu(name))
+}
+
 /// The delete was refused.
 pub(super) fn not_deleted(name: &str, error: &str) -> String {
     format!("{} was not deleted: {error}", menu(name))
@@ -63,6 +68,10 @@ mod tests {
              page setting were not: slug taken"
         );
         assert_eq!(saved("Main"), "The \u{201c}Main\u{201d} menu was saved.");
+        assert_eq!(
+            deleted("Main"),
+            "The \u{201c}Main\u{201d} menu was deleted."
+        );
         assert_eq!(
             not_deleted("Main", "boom"),
             "The \u{201c}Main\u{201d} menu was not deleted: boom"

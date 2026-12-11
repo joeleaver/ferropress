@@ -9,11 +9,16 @@
 //! view is open now.
 //!
 //! A failure stays until the person dismisses it; a success goes by itself after a
-//! moment, as the "Saved" toast does.
+//! moment, as the "Saved" toast does. A report belongs to the person signed in when
+//! it came, so it never shows to someone else signing in on the same page (nor over
+//! the login screen), and an answer that arrives with nobody signed in has nobody to
+//! tell.
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
+
+use crate::api::UserDto;
 
 /// How long a success report stays.
 const DONE_MS: u32 = 4000;
@@ -22,6 +27,8 @@ const DONE_MS: u32 = 4000;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Report {
     id: u64,
+    /// The person it is for (their user id).
+    user: u64,
     pub(super) text: String,
     /// A refusal or error (stays until dismissed), not a success.
     pub(super) failed: bool,
@@ -32,18 +39,31 @@ pub(super) struct Report {
 pub(super) struct Reports {
     items: Signal<Vec<Report>>,
     next: Signal<u64>,
+    /// Who is signed in (the app's own signal).
+    me_user: Signal<Option<UserDto>>,
 }
 
 impl Default for Reports {
     fn default() -> Self {
-        Reports {
-            items: Signal::new(Vec::new()),
-            next: Signal::new(0),
-        }
+        Reports::new(Signal::new(None))
     }
 }
 
 impl Reports {
+    /// Reports for whoever `me_user` says is signed in.
+    pub(super) fn new(me_user: Signal<Option<UserDto>>) -> Self {
+        Reports {
+            items: Signal::new(Vec::new()),
+            next: Signal::new(0),
+            me_user,
+        }
+    }
+
+    /// The signed-in person's user id.
+    fn signed_in(self) -> Option<u64> {
+        self.me_user.with(|u| u.as_ref().map(|u| u.id))
+    }
+
     /// Report a write that failed. It stays until dismissed.
     pub(super) fn failed(self, text: String) {
         self.push(text, true);
@@ -51,7 +71,9 @@ impl Reports {
 
     /// Report a write that succeeded. It goes by itself after a moment.
     pub(super) fn done(self, text: String) {
-        let id = self.push(text, false);
+        let Some(id) = self.push(text, false) else {
+            return;
+        };
         spawn_local(async move {
             TimeoutFuture::new(DONE_MS).await;
             if self.items.is_alive() {
@@ -60,13 +82,21 @@ impl Reports {
         });
     }
 
-    /// Put `text` on show; returns its id.
-    fn push(self, text: String, failed: bool) -> u64 {
+    /// Put `text` on show for the person signed in; returns its id (`None`: nobody is
+    /// signed in to tell).
+    fn push(self, text: String, failed: bool) -> Option<u64> {
+        let user = self.signed_in()?;
         self.next.update(|n| *n += 1);
         let id = self.next.get();
-        self.items
-            .update(|items| items.push(Report { id, text, failed }));
-        id
+        self.items.update(|items| {
+            items.push(Report {
+                id,
+                user,
+                text,
+                failed,
+            })
+        });
+        Some(id)
     }
 
     /// Take report `id` off show (gone already: nothing).
@@ -74,12 +104,13 @@ impl Reports {
         self.items.update(|items| items.retain(|r| r.id != id));
     }
 
-    /// The reports on show of one kind, oldest first.
+    /// The signed-in person's reports of one kind, oldest first.
     fn of_kind(self, failed: bool) -> Vec<Report> {
+        let user = self.signed_in();
         self.items.with(|items| {
             items
                 .iter()
-                .filter(|r| r.failed == failed)
+                .filter(|r| r.failed == failed && Some(r.user) == user)
                 .cloned()
                 .collect()
         })
@@ -106,7 +137,7 @@ pub(super) fn reports_view(reports: Reports) -> NodeHandle {
                         button {
                             class: "report__close",
                             r#type: "button",
-                            aria-label: "Dismiss",
+                            aria-label: "Dismiss this message",
                             onclick: {
                                 let id = r.id;
                                 move || reports.dismiss(id)
@@ -132,11 +163,28 @@ pub(super) fn reports_view(reports: Reports) -> NodeHandle {
 mod tests {
     use super::*;
 
+    fn user(id: u64) -> Option<UserDto> {
+        Some(UserDto {
+            id,
+            username: format!("u{id}"),
+            display_name: String::new(),
+            role: "administrator".to_owned(),
+        })
+    }
+
+    fn signed_in_as(id: u64) -> Reports {
+        Reports::new(Signal::new(user(id)))
+    }
+
     #[test]
     fn a_failure_stays_until_dismissed_and_only_it_goes() {
-        let reports = Reports::default();
-        let first = reports.push("A were not saved: no".to_owned(), true);
-        let second = reports.push("B were not saved: no".to_owned(), true);
+        let reports = signed_in_as(1);
+        let first = reports
+            .push("A were not saved: no".to_owned(), true)
+            .unwrap();
+        let second = reports
+            .push("B were not saved: no".to_owned(), true)
+            .unwrap();
         assert_ne!(first, second);
         assert_eq!(reports.of_kind(true).len(), 2);
 
@@ -152,13 +200,33 @@ mod tests {
 
     #[test]
     fn failures_and_successes_are_listed_apart() {
-        let reports = Reports::default();
+        let reports = signed_in_as(1);
         reports.push("saved".to_owned(), false);
         reports.push("refused".to_owned(), true);
         let failed: Vec<String> = reports.of_kind(true).into_iter().map(|r| r.text).collect();
         let done: Vec<String> = reports.of_kind(false).into_iter().map(|r| r.text).collect();
         assert_eq!(failed, ["refused"]);
         assert_eq!(done, ["saved"]);
+    }
+
+    /// A report is the signed-in person's own: not shown over the login screen, nor to
+    /// someone else signing in on the same page; and an answer with nobody signed in is
+    /// not kept for whoever signs in next.
+    #[test]
+    fn a_report_shows_only_to_the_person_it_came_for() {
+        let reports = signed_in_as(1);
+        reports.push("Site settings were not saved: no".to_owned(), true);
+
+        reports.me_user.set(None);
+        assert!(reports.of_kind(true).is_empty(), "signed out");
+        assert_eq!(reports.push("late".to_owned(), true), None);
+
+        reports.me_user.set(user(2));
+        assert!(reports.of_kind(true).is_empty(), "someone else signed in");
+
+        reports.me_user.set(user(1));
+        let back: Vec<String> = reports.of_kind(true).into_iter().map(|r| r.text).collect();
+        assert_eq!(back, ["Site settings were not saved: no"]);
     }
 
     #[test]

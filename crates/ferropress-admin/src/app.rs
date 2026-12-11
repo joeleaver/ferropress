@@ -348,7 +348,7 @@ pub fn app() -> NodeHandle {
     // Nav-menu editor (Editor+). One Copy bundle threads the many signals through the
     // two menu views + their helpers (the AuthCtx discipline).
     // The outcome of a write whose screen is no longer shown (issue #95).
-    let reports = Reports::default();
+    let reports = Reports::new(me_user);
 
     let menu = MenuCtx::new(view, notice, toast, reports, auth);
 

@@ -215,13 +215,17 @@ html { background: var(--chrome); }
 
 /* ── Reports ─────────────────────────────────────────────────────── */
 /* The outcome of a write whose screen is gone (app/reports.rs): stacked over the
-   bottom right corner, over any view. A failure stays until dismissed. */
+   bottom right corner, above the "Saved" toast's line, over any view. A failure stays
+   until dismissed; many scroll. */
 .reports {
-  position: fixed; right: 1.5rem; bottom: 1.5rem; z-index: 91;
+  position: fixed; right: 1.5rem; bottom: 4.5rem; z-index: 91;
   display: flex; flex-direction: column; align-items: flex-end; gap: .5rem;
-  max-width: min(28rem, calc(100vw - 3rem)); pointer-events: none;
+  max-width: min(28rem, calc(100vw - 3rem)); max-height: calc(100vh - 5rem);
+  overflow-y: auto; pointer-events: none;
 }
-.reports__list { display: contents; }
+/* Flex boxes, not `display: contents`: some browsers drop a box-less element, and its
+   live-region role with it, from the accessibility tree. */
+.reports__list { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
 .report {
   pointer-events: auto;
   background: var(--ink); color: var(--paper); font-size: .88rem; font-weight: 500;

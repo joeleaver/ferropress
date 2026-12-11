@@ -468,6 +468,7 @@ fn delete_menu_clicked(menu: MenuCtx) {
                 if menu.view.get() == View::Menus {
                     open_menus(menu);
                 }
+                menu.reports.done(outcome::deleted(&name));
             }
             Err(api::ApiError::Unauthorized) => menu.auth.session_expired(),
             Err(api::ApiError::Message(e)) => {
