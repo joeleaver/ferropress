@@ -102,19 +102,20 @@ pub fn slugify(text: &str) -> Option<String> {
                 last = Last::Latin;
             }
             None => {
-                slug.extend(ch.to_lowercase());
+                // Lowercased below, as a whole string.
+                slug.push(ch);
                 last = Last::Other;
             }
         }
     }
-    // Lowercasing a kept letter can leave a letter + mark pair that has a composed
-    // form (`Ϊ́` → `ϊ` + U+0301 → `ΐ`); recompose so the slug is in the form its
-    // own second `slugify` would give.
     if slug.is_empty() {
-        None
-    } else {
-        Some(slug.nfc().collect())
+        return None;
     }
+    // The kept letters are lowercased as one string, not one by one, so a final
+    // sigma is `ς` (`ΟΔΟΣ` → `οδος`, as `Οδος` gives). Lowercasing can leave a
+    // letter + mark pair that has a composed form (`Ϊ́` → `ϊ` + U+0301 → `ΐ`);
+    // recompose so the slug is in the form its own second `slugify` would give.
+    Some(slug.to_lowercase().nfc().collect())
 }
 
 /// Which existing term a new tag named so that it slugifies to `slug` reuses, among

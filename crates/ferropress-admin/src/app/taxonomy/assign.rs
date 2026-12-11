@@ -13,11 +13,12 @@ use crate::app::terms_list::taxonomy_label;
 
 /// Commit one tag-buffer SEGMENT (already comma-split) as a chip: a match against
 /// the taxonomy's current (already server-fetched) suggestion list, by the server's
-/// own rule ([`ferropress_core::reusable_term`]), reuses that term's REAL id (SF2 — never a staged/dashed chip for something that already
-/// exists); anything else stages a new chip, deduped case-insensitively by slug
-/// against what's already staged (B9). Silently no-ops when `raw` slugifies to
-/// nothing (a stray comma, or an all-symbol scrap) — that is normal typing noise
-/// here, not the save-blocking condition (see [`commit_buffers_for_save`]).
+/// own rule ([`ferropress_core::reusable_term`]), reuses that term's REAL id (SF2 —
+/// never a staged/dashed chip for something that already exists); anything else
+/// stages a new chip, deduped case-insensitively by slug against what's already
+/// staged (B9). Silently no-ops when `raw` slugifies to nothing (a stray comma, or
+/// an all-symbol scrap) — that is normal typing noise here, not the save-blocking
+/// condition (see [`commit_buffers_for_save`]).
 pub(in crate::app) fn commit_one_tag(terms: TermsCtx, taxonomy: &str, raw: &str) {
     let Some(slug) = ferropress_core::slugify(raw) else {
         return;
@@ -157,9 +158,15 @@ pub(in crate::app) fn reseed_terms(
     resp: &[api::TermRefDto],
 ) {
     let resp_ids: HashSet<u64> = resp.iter().map(|t| t.id).collect();
+    // Every slug a sent chip may have resolved to: each term's name slug, and its
+    // stored slug (the server's reuse rule matches that first).
     let resp_slugs: HashSet<String> = resp
         .iter()
-        .filter_map(|t| ferropress_core::slugify(&t.name))
+        .flat_map(|t| {
+            ferropress_core::slugify(&t.name)
+                .into_iter()
+                .chain([t.slug.clone()])
+        })
         .collect();
     if terms_gen_moved {
         terms.selected_ids.update(|s| {

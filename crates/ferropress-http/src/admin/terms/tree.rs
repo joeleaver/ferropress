@@ -142,6 +142,23 @@ pub(super) fn sibling_slug_taken(
         .any(|(id, row)| Some(*id) != exclude && row.parent == parent && row.slug == slug)
 }
 
+/// A sibling (same `parent`) whose NAME slugifies as `name` does — the term a new
+/// one of that name would duplicate, as [`reusable_root`] would reuse it for an
+/// inline tag. Catches what [`sibling_slug_taken`] cannot: a term slugged
+/// differently from its name (a slug of the author's own, or one made before
+/// accents were folded, `Café` slugged `caf`). WordPress refuses a second term of
+/// the same name under one parent likewise.
+pub(super) fn sibling_named_like<'a>(
+    rows: &'a HashMap<u64, TermRow>,
+    parent: Option<u64>,
+    name: &str,
+) -> Option<&'a TermRow> {
+    let wanted = ferropress_core::slugify(name)?;
+    rows.values().find(|row| {
+        row.parent == parent && ferropress_core::slugify(&row.name).as_deref() == Some(&wanted)
+    })
+}
+
 /// The root term a new inline tag slugged `slug` reuses instead of being created:
 /// [`ferropress_core::reusable_term`] over the taxonomy's root terms (its stored slug
 /// first, else the lowest-id term whose name slugifies to `slug`). The ONE reuse

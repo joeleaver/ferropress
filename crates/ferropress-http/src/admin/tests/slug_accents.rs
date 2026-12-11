@@ -163,3 +163,44 @@ async fn an_inline_tag_reuses_a_term_slugged_before_accent_folding() {
         "stored slug `caf` matched: {body}"
     );
 }
+
+#[tokio::test]
+async fn creating_a_term_named_like_a_sibling_is_refused_as_wordpress_does() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    seed_taxonomy(&store, "tag", false, true).await;
+    seed_taxonomy(&store, "category", true, true).await;
+    let cookie = admin_cookie(&state, &store).await;
+    let create = |body: serde_json::Value| {
+        let (state, cookie) = (state.clone(), cookie.clone());
+        async move { do_json(&state, "POST", "/admin/api/terms", &cookie, Some(body)).await }
+    };
+
+    // Terms slugged before accent folding: `Café` → `caf`.
+    for tax in ["tag", "category"] {
+        let (st, body) =
+            create(serde_json::json!({"taxonomy": tax, "name": "Café", "slug": "caf"})).await;
+        assert_eq!(st, StatusCode::OK, "{tax}: {body}");
+    }
+
+    // A second `Café` with a derived slug (`cafe`) would be a duplicate of the
+    // name: refused, in a flat taxonomy and a hierarchical one.
+    for tax in ["tag", "category"] {
+        let (st, body) = create(serde_json::json!({"taxonomy": tax, "name": "café"})).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{tax}: {body}");
+        assert!(
+            body.to_string().contains("Café"),
+            "names the existing term: {body}"
+        );
+    }
+
+    // A tag of the same name with a slug of the caller's own is a deliberate
+    // second tag (WordPress allows it); a category of the same name under the same
+    // parent is not.
+    let (st, body) =
+        create(serde_json::json!({"taxonomy": "tag", "name": "Café", "slug": "cafe-2"})).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (st, body) =
+        create(serde_json::json!({"taxonomy": "category", "name": "Café", "slug": "cafe-2"})).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+}

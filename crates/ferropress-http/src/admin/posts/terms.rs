@@ -187,10 +187,14 @@ pub(super) async fn plan_terms(
                     // must fire HERE, before the save mutates anything — deferred
                     // to apply_terms it would strike mid-mutation and tear the
                     // save (relations persisted, scalars not, no settling event).
+                    // Quoted literally, not with `{:?}`: Debug escapes combining
+                    // marks (`हिन्दी` → `हिन\u{94d}दी`), and the admin SPA reads the
+                    // slug back out of this message to mark its chip
+                    // (`rejected_tag_slug`). A derived slug holds no `"`.
                     let path = format!("{key}/{slug}");
                     if content_ops::is_taken(state, &path, &[]).await? {
                         return Err(AdminError::Conflict(format!(
-                            "the archive path {path:?} is already used by a post or page"
+                            "the archive path \"{path}\" is already used by a post or page"
                         ))
                         .on_field("new_terms"));
                     }

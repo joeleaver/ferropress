@@ -30,6 +30,14 @@ fn rejected_tag_slug_extracts_the_slug_from_the_real_server_message() {
 }
 
 #[test]
+fn rejected_tag_slug_reads_a_slug_with_combining_marks_back_as_its_chip_slugifies() {
+    // The server quotes the path literally (Debug would escape the virama), so the
+    // slug read back is the one the chip's own name gives.
+    let msg = "the archive path \"tag/हिन्दी\" is already used by a post or page";
+    assert_eq!(rejected_tag_slug(msg), ferropress_core::slugify("हिन्दी"));
+}
+
+#[test]
 fn rejected_tag_slug_handles_a_hierarchical_taxonomy_key_too() {
     // Not the tags-only inline path in practice, but the parser itself
     // doesn't assume a specific taxonomy key — only the trailing
