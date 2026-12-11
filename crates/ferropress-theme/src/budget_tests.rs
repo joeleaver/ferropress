@@ -55,8 +55,10 @@ fn nested_range_loops_fail_with_timeout() {
         other => panic!("expected Timeout, got {other:?}"),
     }
     assert!(err.is_budget());
+    // CPU time advances slower than wall time when the machine is oversubscribed (tests run in
+    // parallel), so allow far more than the budget; the runaway would run for minutes.
     assert!(
-        waited < budget * 10,
+        waited < Duration::from_secs(5),
         "the caller waited {waited:?} on a {budget:?} budget"
     );
     assert!(err.to_string().contains("100 ms"), "{err}");

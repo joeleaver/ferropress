@@ -96,7 +96,9 @@ async fn awaiting_a_slow_render_never_blocks_the_runtime() {
         Err(ThemeError::Timeout { limit, .. }) => assert_eq!(limit, budget),
         other => panic!("expected Timeout, got {other:?}"),
     }
-    assert!(waited < budget * 5, "waited {waited:?}");
+    // CPU time advances slower than wall time when the machine is oversubscribed (tests run in
+    // parallel), so allow far more than the budget; the runaway would run for minutes.
+    assert!(waited < Duration::from_secs(5), "waited {waited:?}");
     let beats = beats.load(Ordering::Relaxed);
     assert!(
         beats >= 10,

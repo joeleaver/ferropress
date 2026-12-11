@@ -154,9 +154,13 @@ fn a_render_that_stalls_then_burns_cpu_times_out() {
 #[test]
 fn a_render_stalled_past_the_wall_limit_fails_as_the_hosts_fault() {
     let wall = Duration::from_millis(100);
-    let engine = engine_with(limits(Duration::from_secs(10), wall), "{{ nap(1000) }}ok");
+    let limits = limits(Duration::from_secs(10), wall);
+    // A pool of its own, so other tests' renders cannot keep this one queued past the limit.
+    let pool = Pool::start(1, 4).expect("pool starts");
+    let env = napping_env("{{ nap(1000) }}ok", &limits);
     let started = Instant::now();
-    let err = engine.render("t", &Empty {}).expect_err("stalls");
+    let err =
+        budget::render_blocking(pool, &env, "t", Value::from(()), &limits).expect_err("stalls");
     let waited = started.elapsed();
     match &err {
         ThemeError::Stalled {
@@ -184,11 +188,11 @@ fn a_render_stalled_past_the_wall_limit_fails_as_the_hosts_fault() {
 /// The same for the async path, which the server uses.
 #[tokio::test(flavor = "current_thread")]
 async fn an_async_render_stalled_past_the_wall_limit_fails_as_the_hosts_fault() {
-    let engine = engine_with(
-        limits(Duration::from_secs(10), Duration::from_millis(100)),
-        "{{ nap(1000) }}ok",
-    );
-    match engine.render_async("t", &Empty {}).await {
+    let limits = limits(Duration::from_secs(10), Duration::from_millis(100));
+    // A pool of its own, so other tests' renders cannot keep this one queued past the limit.
+    let pool = Pool::start(1, 4).expect("pool starts");
+    let env = napping_env("{{ nap(1000) }}ok", &limits);
+    match budget::render_async(pool, &env, "t", Value::from(()), &limits).await {
         Err(ThemeError::Stalled {
             cpu_used: Some(_), ..
         }) => {}

@@ -468,9 +468,9 @@ which makes a refusal reproducible. Fuel counts instructions, not time, so one s
 spend little fuel and much time; the wall-clock `SandboxLimits::render_timeout`, with a new
 `Timeout` error, backs it up. (Since built: the budget is the CPU time of the render thread
 from when the render starts, `SandboxLimits::render_cpu_time`, so a stalled host or a queued
-render is not charged; a separate wall-clock limit, `render_wall_time`, keeps callers from waiting
-forever and fails with `Stalled`, the host's fault, not the template's.) Renders run on a bounded pool of dedicated render threads, never
-on the async runtime, so a slow or refused render never holds a request worker. P0 also installs the function allow-list the same file marks `TODO`.
+render is not charged; a separate wall-clock limit, `render_wall_time`, keeps callers from
+waiting forever and fails with `Stalled`, the host's fault, not the template's.) Renders run on
+a bounded pool of dedicated render threads, never on the async runtime, so a slow or refused render never holds a request worker. P0 also installs the function allow-list the same file marks `TODO`.
 Neither limit bounds memory; section 5.1 says why that is accepted.
 
 ### 4.3 Preview on real content
@@ -660,8 +660,8 @@ with its arguments and results (with the parity entries), and section 8 the CLI 
 Each phase ships on its own, with tests, and is proved by running the app.
 
 **P0: foundations (no new user-facing feature).**
-- The render budget: MiniJinja `fuel`, plus `render_timeout` enforced on a worker thread with a
-  `Timeout` error, and the function allow-list (closes the `TODO`s in `ferropress-theme`).
+- The render budget: MiniJinja `fuel`, plus `render_timeout` (now `render_cpu_time`, see 4.2)
+  enforced on a worker thread with a `Timeout` error, and the function allow-list (closes the `TODO`s in `ferropress-theme`).
 - `load_theme` from an in-memory file map; folders become one source of that map.
 - The contract checks as a runtime module, `themes::contract`, used by the tests, the xtask and
   (later) the gate. The external checker's behavior is unchanged.
