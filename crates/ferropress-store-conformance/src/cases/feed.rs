@@ -175,3 +175,47 @@ pub async fn exclude_origin_keeps_untagged_writes(store: &dyn RhypeStore) {
         .expect("create");
     expect_change(&mut feed, ChangeKind::Create, id).await;
 }
+
+/// The head lines the feed up with reads: a write that has returned is at or below the head
+/// read after it, the head never goes back, and each change a write publishes carries a
+/// version above the head read before the write and at or below the one read after it.
+pub async fn head_covers_every_returned_write(store: &dyn RhypeStore) {
+    let mut feed = store
+        .subscribe(posts_only(Vec::new(), None))
+        .await
+        .expect("subscribe");
+    let before = store.head_version().await.expect("head");
+    let id = store
+        .create(&post(), fields([("slug", s("headed"))]))
+        .await
+        .expect("create");
+    let after_create = store.head_version().await.expect("head");
+    assert!(after_create > before, "a commit moves the head");
+    let created = match next_event(&mut feed).await {
+        FeedEvent::Change(c) => c,
+        other => panic!("expected the create, got {other:?}"),
+    };
+    assert_eq!(created.object_id, id);
+    assert!(
+        created.version > before && created.version <= after_create,
+        "the create's version {} is above the head before it ({before}) and at or below the \
+         head after it ({after_create})",
+        created.version
+    );
+
+    store
+        .update(&post(), id, fields([("title", s("Headed"))]))
+        .await
+        .expect("update");
+    let after_update = store.head_version().await.expect("head");
+    match next_event(&mut feed).await {
+        FeedEvent::Change(c) => {
+            assert!(c.version > created.version && c.version <= after_update);
+        }
+        other => panic!("expected the update, got {other:?}"),
+    }
+    assert!(
+        store.head_version().await.expect("head") >= after_update,
+        "the head never goes back"
+    );
+}

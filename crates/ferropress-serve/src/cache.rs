@@ -20,17 +20,21 @@
 //!     bake: the taxonomy forest, `posts_per_page`, the front page). So a tag is a truthful
 //!     lower bound: a render tagged below `(m, 0)` may predate commit `m`; one tagged at or
 //!     above it does not.
-//!   * A full rebuild (startup, a feed gap) invalidates the whole cache with
-//!     [`PrefixInvalidation::Everything`] and moves the clock to the floor it returns, an
-//!     epoch above this instance's clock and every version written so far. Every render
-//!     this instance had in flight is then refused. (Another instance's renders carry its
-//!     own clock, which is truthful for what that instance has applied.)
+//!   * A full rebuild (startup, a feed gap, a change that could not be fully applied)
+//!     reads the store's head commit `h` after subscribing to the feed, floors the whole
+//!     cache at `(h, 0)` ([`supersede_to_head`](PrerenderCache::supersede_to_head)),
+//!     reloads the live state, and moves the clock to the floor. The reloaded state
+//!     reflects every commit `<= h`, so the clock is truthful, and every commit above `h`
+//!     arrives on the feed. The floor hides every entry that could predate a commit
+//!     `<= h`, the ones this instance missed or failed to evict among them, and refuses
+//!     every render (this instance's in flight, or a lagging peer's) tagged below it. An
+//!     entry at or above `(h, 0)` already reflects every commit `<= h` and stays.
 //!
 //! Every commit is either applied by a regen loop at `(c, 0)`, which supersedes each render
 //! that could predate it, or covered by a rebuild's floor. So no write can put back bytes
 //! older than a change that already reached the cache.
 //!
-//! # A dead regen loop stops the fills
+//! # A dead regen loop stops the fills and the reads
 //!
 //! The argument above needs this instance's regen loop to keep applying changes: a render
 //! tagged `(c, 0)` is safe only because every later commit will be applied, superseding it.
@@ -40,26 +44,56 @@
 //! versions it can see, and a commit that wrote no cell leaves none. So the loop holds a
 //! [`RegenRunning`] guard, and when it drops the clock is *poisoned*: from then on
 //! [`begin_render`](PrerenderCache::begin_render) hands out tickets with no tag, whose
-//! fills write nothing. The read path still serves cached entries and renders misses; it
-//! just stops caching them.
+//! fills write nothing.
+//!
+//! The entries already cached go stale the same way: the next change that should evict
+//! one will not be applied. So a poisoned cache is not read either: every request renders
+//! from the store, which is slower but current, and [`health`](PrerenderCache::health)
+//! reports the loop [`Ended`](RegenHealth::Ended) so the probe fails and the instance is
+//! restarted (see [`crate::health`]).
+//!
+//! The same holds, for a while, during a rebuild (startup, a feed gap, a change that
+//! could not be fully applied): until the rebuild has invalidated the cache, an entry it
+//! is about to drop may already be stale (the eviction that failed, the change the gap
+//! hid). So reads are suspended from the start of a rebuild until its invalidation lands
+//! ([`suspend_reads`](PrerenderCache::suspend_reads)), however long that takes to retry.
 //!
 //! # Restart cost
 //!
-//! A rebuild's `Everything` floor is an epoch above every version this store has seen, so
-//! it refuses the fills of every other instance until that instance applies its next
-//! commit (its clock is at most `(c, 0)`, below `(c, e + 1)`). After a rolling restart only
-//! the last instance to start fills the cache until the next commit. A floor at the store's
-//! head commit would refuse exactly the renders that could be stale and no others; that
-//! needs the store to report its head commit, which the change-feed port does not yet do.
+//! A rebuild's floor is the store's head commit, so it refuses exactly the renders that
+//! could be stale: a peer that has applied the head keeps filling the cache, and the
+//! entries it already cached stay, across a rolling restart too.
+//!
+//! # Restoring the store
+//!
+//! Cell versions are the store's commit numbers, so they only order writes within one
+//! history. A store restored from an older backup goes back to an older head and then
+//! reuses the commit numbers above it. A rebuild that finds a version above the head's
+//! epochs (in the cache, or on this instance's clock) knows the store went back: it
+//! invalidates the whole cache above that version instead, so no entry from the gone
+//! history is served, and logs an error. That is not enough to keep the cache working,
+//! since every regen write stays below the floor until the store's commits pass it, and
+//! once they do a cell from the gone history can share a version with a current one. So
+//! restoring the store needs the cache cleared too, with every instance stopped (see
+//! `docs/releases.md`).
 //!
 //! # Tombstone growth
 //!
 //! Evicting a key leaves a tombstone, and a deleted page's tombstone would otherwise stay
 //! forever. The regen loop compacts them every [`COMPACT_EVERY`] applied changes:
-//! [`BlobStore::compact_tombstones`] swaps them for one floor at the highest version
-//! removed, which refuses everything they refused. It also refuses renders tagged below
-//! that floor until this instance's clock catches up (a cache fill skipped, never a stale
-//! page). Floors themselves are bounded by the handful of prefixes the cache invalidates.
+//! [`BlobStore::compact_tombstones`] swaps them for one floor over the whole cache at the
+//! highest version removed, which refuses everything they refused. Floors themselves are
+//! bounded by the handful of prefixes the cache invalidates.
+//!
+//! That floor covers every key, not just the evicted ones, so it also refuses a correct
+//! fill from an instance whose clock is below it, a peer that lags this one. Such a fill
+//! is only skipped, never a stale page, but a compaction floor at this instance's own
+//! clock would refuse every lagging peer's fills until it caught up. So compaction only
+//! removes tombstones below the clock this instance had at the previous compaction, one
+//! [`COMPACT_EVERY`] round ago ([`CompactionBound`]): a peer is refused by the floor only
+//! once it lags a whole round behind. Removing the refusal entirely is not possible: a
+//! floor that refused only the evicted keys would have to name each of them, which is
+//! what the tombstones it replaces already do.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -67,9 +101,22 @@ use ferropress_core::error::Result as CoreResult;
 use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
 
 use crate::CACHE_PREFIX;
+use crate::health::{RegenHealth, Stalls};
 
 /// How many applied changes the regen loop lets pass between tombstone compactions.
 pub(crate) const COMPACT_EVERY: u64 = 1024;
+
+/// The highest version that names commit `head`: its last epoch.
+pub(crate) fn head_ceiling(head: u64) -> CellVersion {
+    CellVersion(commit_version(head).0 | u128::from(u64::MAX))
+}
+
+/// Whether `floor`, returned by [`PrerenderCache::supersede_to_head`], was raised above a
+/// version naming a commit past `head`.
+pub(crate) fn passes_head(floor: CellVersion, head: u64) -> bool {
+    // The floor is one above the highest version it covers.
+    floor.0.saturating_sub(1) > head_ceiling(head).0
+}
 
 /// The cell version the regen loop writes and evicts at for commit `commit`.
 pub(crate) fn commit_version(commit: u64) -> CellVersion {
@@ -95,6 +142,9 @@ pub struct PrerenderCache {
     /// The clock's version, published for [`applied`](Self::applied) waiters. Written only
     /// while the clock's lock is held, so it never runs ahead of or behind the clock.
     published: Arc<tokio::sync::watch::Sender<CellVersion>>,
+    /// The retried steps of the regen loop and its followers that are stalled
+    /// ([`crate::health`]).
+    stalls: Stalls,
 }
 
 /// The cache clock behind a [`PrerenderCache`] and all its clones.
@@ -102,8 +152,11 @@ struct Clock {
     /// The highest version this instance's renders may claim (module docs, "Versions").
     version: CellVersion,
     /// The regen loop that kept the clock truthful has ended (module docs, "A dead regen
-    /// loop stops the fills"). Never cleared.
+    /// loop stops the fills and the reads"). Never cleared.
     poisoned: bool,
+    /// A rebuild has not yet invalidated the cache: its entries may be stale (module docs).
+    /// How many [`ReadsSuspended`] guards are held.
+    reads_suspended: usize,
 }
 
 impl PrerenderCache {
@@ -114,8 +167,10 @@ impl PrerenderCache {
             clock: Arc::new(Mutex::new(Clock {
                 version: CellVersion::ZERO,
                 poisoned: false,
+                reads_suspended: 0,
             })),
             published: Arc::new(tokio::sync::watch::Sender::new(CellVersion::ZERO)),
+            stalls: Stalls::default(),
         }
     }
 
@@ -135,8 +190,8 @@ impl PrerenderCache {
     /// Take the ticket BEFORE reading anything the render bakes in, live handles included
     /// (the settings, taxonomy and author snapshots passed to the serve functions): the tag
     /// claims the render saw every change applied up to it. Once the regen loop has ended
-    /// the ticket carries no tag and its fills write nothing (module docs, "A dead regen
-    /// loop stops the fills").
+    /// the ticket carries no tag, its fills write nothing and its reads find nothing (module
+    /// docs, "A dead regen loop stops the fills and the reads").
     pub fn begin_render(&self) -> RenderTicket {
         let clock = self.clock();
         RenderTicket {
@@ -145,8 +200,41 @@ impl PrerenderCache {
         }
     }
 
-    fn now(&self) -> CellVersion {
+    pub(crate) fn now(&self) -> CellVersion {
         self.clock().version
+    }
+
+    /// The health of the regen loop that keeps this cache current ([`crate::health`]). A
+    /// cache no loop was ever started over reports [`RegenHealth::Healthy`].
+    pub fn health(&self) -> RegenHealth {
+        if self.clock().poisoned {
+            RegenHealth::Ended
+        } else if self.stalls.any() {
+            RegenHealth::Stalled
+        } else {
+            RegenHealth::Healthy
+        }
+    }
+
+    /// The stall counter the loop's retried steps report to ([`crate::health`]).
+    pub(crate) fn stalls(&self) -> &Stalls {
+        &self.stalls
+    }
+
+    /// Stop serving cached entries until the returned guard drops (module docs, "A dead
+    /// regen loop stops the fills and the reads"). A rebuild holds it until its
+    /// invalidation lands.
+    pub(crate) fn suspend_reads(&self) -> ReadsSuspended {
+        self.clock().reads_suspended += 1;
+        ReadsSuspended {
+            cache: self.clone(),
+        }
+    }
+
+    /// Whether a cached entry may be served now.
+    fn readable(&self) -> bool {
+        let clock = self.clock();
+        !clock.poisoned && clock.reads_suspended == 0
     }
 
     /// A guard for a running regen loop: dropping it, however the loop ends, poisons the
@@ -237,26 +325,50 @@ impl PrerenderCache {
             .map(drop)
     }
 
-    /// Invalidate the whole cache above every version written so far, returning the floor
-    /// the clock must reach once the live state is reloaded (module docs, "Versions").
-    pub(crate) async fn supersede_all(&self) -> CoreResult<CellVersion> {
+    /// Invalidate every entry that could predate the store's head commit `head`, returning
+    /// the floor the clock must reach once the live state is reloaded (module docs,
+    /// "Versions"). Read `head` after subscribing to the feed and before reloading.
+    ///
+    /// Entries at or above `(head, 0)` stay. If the cache or this instance's clock holds a
+    /// version above `head`'s epochs, the whole cache is invalidated above it instead: the
+    /// store either moved on since `head` was read (a peer applied a later commit), or went
+    /// back (restored from an older backup), and those versions then name commits of a
+    /// history that is gone (module docs, "Restoring the store"). Either way the returned
+    /// floor is above [`head_ceiling`]`(head)`; [`passes_head`] tells which.
+    pub(crate) async fn supersede_to_head(&self, head: u64) -> CoreResult<CellVersion> {
+        let floor = commit_version(head);
+        let ceiling = head_ceiling(head);
+        let now = self.now();
+        let how = if now > ceiling {
+            PrefixInvalidation::Everything { newer_than: now }
+        } else {
+            PrefixInvalidation::OlderThanBounded {
+                older_than: floor,
+                ceiling,
+            }
+        };
         self.blobs
-            .invalidate_prefix(
-                &BlobKey(CACHE_PREFIX.to_owned()),
-                PrefixInvalidation::Everything {
-                    newer_than: self.now(),
-                },
-            )
+            .invalidate_prefix(&BlobKey(CACHE_PREFIX.to_owned()), how)
             .await
     }
 
-    /// Compact the cache's tombstones (module docs, "Tombstone growth").
-    pub(crate) async fn compact(&self) -> CoreResult<()> {
+    /// Compact the cache's tombstones below `bound` (module docs, "Tombstone growth"), then
+    /// move `bound` up to this instance's clock, for the next round.
+    pub(crate) async fn compact(&self, bound: &mut CompactionBound) -> CoreResult<()> {
+        let now = self.now();
         self.blobs
-            .compact_tombstones(&BlobKey(CACHE_PREFIX.to_owned()))
-            .await
+            .compact_tombstones(&BlobKey(CACHE_PREFIX.to_owned()), bound.0)
+            .await?;
+        bound.0 = now;
+        Ok(())
     }
 }
+
+/// The version below which the regen loop's next compaction removes tombstones: this
+/// instance's clock at the previous compaction (module docs, "Tombstone growth"). Starts at
+/// zero, so the first round removes nothing and only records the clock.
+#[derive(Debug, Default)]
+pub(crate) struct CompactionBound(CellVersion);
 
 /// Held by a running regen loop; see [`PrerenderCache::regen_running`].
 pub(crate) struct RegenRunning {
@@ -269,6 +381,18 @@ impl Drop for RegenRunning {
     }
 }
 
+/// Held by a rebuild that has not yet invalidated the cache; see
+/// [`PrerenderCache::suspend_reads`].
+pub(crate) struct ReadsSuspended {
+    cache: PrerenderCache,
+}
+
+impl Drop for ReadsSuspended {
+    fn drop(&mut self) {
+        self.cache.clock().reads_suspended -= 1;
+    }
+}
+
 /// One request render's handle on the cache, from [`PrerenderCache::begin_render`].
 pub struct RenderTicket {
     cache: PrerenderCache,
@@ -277,14 +401,24 @@ pub struct RenderTicket {
 }
 
 impl RenderTicket {
-    /// Read a cache entry. A tombstoned entry is `NotFound`, like a missing one.
+    /// Read a cache entry. A tombstoned entry is `NotFound`, like a missing one, and so is
+    /// every entry while the cache may not be read: once the regen loop has ended, and
+    /// while a rebuild has not yet invalidated it (module docs, "A dead regen loop stops
+    /// the fills and the reads"). The caller renders from the store instead.
     pub async fn get(&self, key: &BlobKey) -> CoreResult<Vec<u8>> {
+        if !self.cache.readable() {
+            return Err(ferropress_core::error::CoreError::NotFound {
+                type_name: "blob".into(),
+                id: 0,
+            });
+        }
         self.cache.blobs.get(key).await
     }
 
     /// Write a render through to the cache at this ticket's tag. Returns whether it was
     /// written: `false` means something at least as new was there, or the regen loop has
-    /// ended (module docs, "A dead regen loop stops the fills"), and the render is served uncached.
+    /// ended (module docs, "A dead regen loop stops the fills and the reads"), and the
+    /// render is served uncached.
     pub async fn fill(&self, key: &BlobKey, bytes: Vec<u8>) -> CoreResult<bool> {
         // Checked again here, not only at `begin_render`: a render in flight when the
         // loop died may have missed a commit no one will now apply.
@@ -354,6 +488,47 @@ mod tests {
         cache.applied(3).await;
     }
 
+    /// A compaction removes only the tombstones older than the previous round's clock, so
+    /// its floor spares a peer lagging less than a round: that peer still fills keys no
+    /// tombstone covers, and is still refused where one stands.
+    #[tokio::test]
+    async fn compaction_spares_a_peer_lagging_less_than_a_round() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs: Arc<dyn BlobStore> =
+            Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(dir.path()));
+        let key = |name: &str| BlobKey(format!("{CACHE_PREFIX}/{name}.json"));
+        let cache = PrerenderCache::new(Arc::clone(&blobs));
+        let mut bound = CompactionBound::default();
+        cache.evict(&key("old"), 4).await.unwrap();
+        cache.advance_to(commit_version(5));
+        cache.compact(&mut bound).await.unwrap();
+        cache.evict(&key("new"), 9).await.unwrap();
+        cache.advance_to(commit_version(9));
+        cache.compact(&mut bound).await.unwrap();
+
+        let peer = PrerenderCache::new(Arc::clone(&blobs));
+        peer.advance_to(commit_version(6));
+        let render = peer.begin_render();
+        assert!(
+            render.fill(&key("other"), b"fresh".to_vec()).await.unwrap(),
+            "the floor rose only to the tombstone removed (4), below the peer's clock"
+        );
+        assert!(
+            !render.fill(&key("new"), b"stale".to_vec()).await.unwrap(),
+            "the tombstone of the latest round stays and refuses the peer"
+        );
+        let older = PrerenderCache::new(Arc::clone(&blobs));
+        older.advance_to(commit_version(3));
+        assert!(
+            !older
+                .begin_render()
+                .fill(&key("old"), b"stale".to_vec())
+                .await
+                .unwrap(),
+            "the removed tombstone's floor still refuses what it refused"
+        );
+    }
+
     #[tokio::test]
     async fn a_dead_regen_loop_stops_every_fill() {
         let dir = tempfile::tempdir().unwrap();
@@ -378,5 +553,94 @@ mod tests {
         assert!(!after.fill(&key, b"stale".to_vec()).await.unwrap());
         cache.advance_to(commit_version(3));
         assert_eq!(cache.begin_render().tag(), None, "poison is never cleared");
+    }
+
+    /// Entries cached while the loop ran may go stale once it is gone, so none is served:
+    /// the read path renders from the store, and the health probe reports the loop ended.
+    #[tokio::test]
+    async fn a_dead_regen_loop_stops_every_read_and_fails_health() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let key = BlobKey(format!("{CACHE_PREFIX}/page.json"));
+        let running = cache.regen_running();
+        let render = cache.begin_render();
+        assert!(render.fill(&key, b"cached".to_vec()).await.unwrap());
+        assert_eq!(render.get(&key).await.unwrap(), b"cached");
+        assert_eq!(cache.health(), RegenHealth::Healthy);
+
+        drop(running);
+        assert!(
+            matches!(
+                render.get(&key).await,
+                Err(ferropress_core::error::CoreError::NotFound { .. })
+            ),
+            "a ticket taken before the loop died reads nothing either"
+        );
+        assert!(cache.begin_render().get(&key).await.is_err());
+        assert_eq!(cache.clone().health(), RegenHealth::Ended);
+        assert!(
+            cache.blobs().exists(&key).await.unwrap(),
+            "the entry is still stored, only no longer served"
+        );
+    }
+
+    /// A rebuild suspends reads until its invalidation lands, and only until then.
+    #[tokio::test]
+    async fn reads_are_suspended_while_held_and_resume_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let key = BlobKey(format!("{CACHE_PREFIX}/page.json"));
+        let render = cache.begin_render();
+        assert!(render.fill(&key, b"cached".to_vec()).await.unwrap());
+
+        let suspended = cache.suspend_reads();
+        assert!(render.get(&key).await.is_err(), "suspended");
+        assert_eq!(
+            cache.health(),
+            RegenHealth::Healthy,
+            "a rebuild is not a fault"
+        );
+        drop(suspended);
+        assert_eq!(render.get(&key).await.unwrap(), b"cached");
+
+        let first = cache.suspend_reads();
+        let second = cache.suspend_reads();
+        drop(first);
+        assert!(
+            render.get(&key).await.is_err(),
+            "the other suspension holds"
+        );
+        drop(second);
+        assert_eq!(render.get(&key).await.unwrap(), b"cached");
+    }
+
+    #[test]
+    fn only_a_floor_above_the_heads_epochs_passes_it() {
+        assert!(!passes_head(commit_version(7), 7));
+        assert!(
+            !passes_head(head_ceiling(7), 7),
+            "a floor at the last epoch covers below it"
+        );
+        assert!(
+            !passes_head(commit_version(8), 7),
+            "covers up to (7, MAX), which names commit 7"
+        );
+        assert!(passes_head(CellVersion(commit_version(8).0 + 1), 7));
+    }
+
+    #[test]
+    fn a_stalled_step_reports_the_loop_stalled_until_it_recovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let stall = cache.stalls().stall();
+        assert_eq!(cache.clone().health(), RegenHealth::Stalled);
+        drop(stall);
+        assert_eq!(cache.health(), RegenHealth::Healthy);
     }
 }

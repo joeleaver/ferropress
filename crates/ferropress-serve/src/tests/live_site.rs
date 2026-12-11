@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use ferropress_core::ports::BlobKey;
 
 use super::*;
-use crate::{Chrome, ContentIndexHandle, MenuHandle, Resolved, TaxonomyHandle, WidgetHandle};
+use crate::{
+    Chrome, ContentIndexHandle, MenuHandle, RegenFeed, Resolved, TaxonomyHandle, WidgetHandle,
+};
 
 /// How long a test waits for the regen loop to apply a change before failing.
 const WAIT: Duration = Duration::from_secs(10);
@@ -55,6 +57,9 @@ pub(super) struct LiveSite {
     taxonomies: TaxonomyHandle,
     pub(super) widgets: WidgetHandle,
     regen: Option<tokio::task::JoinHandle<()>>,
+    /// The feed [`load`](Self::load) opened, held so the cache stays live (a dropped
+    /// feed marks the loop ended) while the test applies changes by hand.
+    loaded: Option<RegenFeed>,
 }
 
 impl LiveSite {
@@ -95,6 +100,7 @@ impl LiveSite {
             taxonomies,
             widgets,
             regen: None,
+            loaded: None,
         }
     }
 
@@ -120,11 +126,13 @@ impl LiveSite {
     /// Load the live state the way [`start`](Self::start) does, without running the loop:
     /// the test then applies the changes it chooses with
     /// [`apply_change`](ServeEngine::apply_change).
-    pub(super) async fn load(&self) {
-        self.engine
+    pub(super) async fn load(&mut self) {
+        let feed = self
+            .engine
             .start_regen()
             .await
             .expect("the live state loads");
+        self.loaded = Some(feed);
     }
 
     /// Stop the regen loop and wait for it to be gone.

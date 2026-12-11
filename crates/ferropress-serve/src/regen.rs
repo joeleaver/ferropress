@@ -48,7 +48,9 @@ impl ServeEngine {
     /// However this returns (the feed ended, or the task panicked or was dropped), the
     /// cache clock is poisoned on the way out and request renders stop filling the cache:
     /// nothing is left to apply the next change (see [`PrerenderCache`], "A dead regen loop
-    /// stops the fills").
+    /// stops the fills and the reads"). The feed carries that mark from
+    /// [`start_regen`](Self::start_regen) on, so a feed dropped before this ever ran (its
+    /// task aborted unpolled) poisons the clock too.
     ///
     /// The redirect table's and the media-alias table's feeds, when
     /// [`start_regen`](Self::start_regen) opened them, are each followed on a task of its own
@@ -58,11 +60,11 @@ impl ServeEngine {
     /// error: its table would otherwise freeze unnoticed, so it ends the same way a dead loop
     /// does ([`crate::feed_follower`]).
     pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
-        let _running = self.cache.regen_running();
         let RegenFeed {
             stream,
             redirects,
             media_aliases,
+            running: _running,
         } = feed;
         // Stopped when this call ends, however it ends (the loop's feed ended, or the call
         // was dropped).
@@ -73,6 +75,7 @@ impl ServeEngine {
                 handle.clone(),
                 feed,
                 self.resync_backoff,
+                self.cache.stalls().clone(),
             ));
         }
         if let (Some(feed), Some(handle)) = (media_aliases, &self.media_aliases) {
@@ -81,6 +84,7 @@ impl ServeEngine {
                 handle.clone(),
                 feed,
                 self.resync_backoff,
+                self.cache.stalls().clone(),
             ));
         }
         tokio::select! {
@@ -103,6 +107,7 @@ impl ServeEngine {
         use tokio_stream::StreamExt;
 
         let mut since_compaction = 0u64;
+        let mut compaction_bound = cache::CompactionBound::default();
         while let Some(item) = stream.next().await {
             let change = match item {
                 FeedEvent::Change(change) => change,
@@ -144,7 +149,7 @@ impl ServeEngine {
             since_compaction += 1;
             if since_compaction >= cache::COMPACT_EVERY {
                 since_compaction = 0;
-                if let Err(e) = self.cache.compact().await {
+                if let Err(e) = self.cache.compact(&mut compaction_bound).await {
                     tracing::warn!(error = %e, "compacting prerender cache tombstones failed");
                 }
             }
@@ -280,7 +285,7 @@ impl ServeEngine {
             // the new config. Deliberately kind-agnostic: a config DELETE reverts the plugin to
             // its compiled-in default, an equally-stale change. Ordered AFTER the snapshot
             // refresh so the static-front precision inside sees the current `front_page_id`.
-            // A scan or blob fault fails the change (see the method).
+            // A blob fault fails the change; a scan fault evicts every page (see the method).
             if let Some(plugin_id) = setting_change_plugin_id(change) {
                 self.evict_pages_using_plugin(&plugin_id, change.version)
                     .await?;

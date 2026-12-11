@@ -70,6 +70,9 @@ impl RhypeStore for SearchingStore {
     fn semantic_search(&self) -> bool {
         true
     }
+    async fn head_version(&self) -> ferropress_core::error::Result<u64> {
+        self.0.head_version().await
+    }
     async fn subscribe(&self, f: SubscribeFilter) -> CoreResult<BoxStream<'static, FeedEvent>> {
         self.0.subscribe(f).await
     }

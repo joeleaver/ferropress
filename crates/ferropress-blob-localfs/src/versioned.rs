@@ -148,8 +148,8 @@ pub(crate) fn put(
 /// [`BlobStore::invalidate_prefix`](ferropress_core::ports::BlobStore::invalidate_prefix).
 ///
 /// One floor write; the cells it hides stay on disk until compaction removes them.
-/// `Everything` first walks the subtree without a lock for the highest version in it, then
-/// floors above it: every cell written before the call is found by the walk, which is all
+/// `Everything` and `OlderThanBounded` first walk the subtree without a lock for the highest version in it, then
+/// decide the floor from it: every cell written before the call is found by the walk, which is all
 /// the port promises (a write concurrent with the call is ordered either way).
 pub(crate) fn invalidate_prefix(
     root: &Path,
@@ -162,11 +162,7 @@ pub(crate) fn invalidate_prefix(
             Floors::update(root, |floors| floors.raise_hide(prefix, version))
         }
         PrefixInvalidation::Everything { newer_than } => {
-            let highest_cell = cells_under(path, prefix)?
-                .iter()
-                .map(|f| f.header.version())
-                .max()
-                .unwrap_or_default();
+            let highest_cell = highest_cell_under(path, prefix)?;
             Floors::update(root, |floors| {
                 let highest = highest_cell
                     .max(newer_than)
@@ -174,16 +170,59 @@ pub(crate) fn invalidate_prefix(
                 floors.raise_hide(prefix, highest.successor())
             })
         }
+        PrefixInvalidation::OlderThanBounded {
+            older_than,
+            ceiling,
+        } => {
+            let highest_cell = highest_cell_under(path, prefix)?;
+            Floors::update(root, |floors| {
+                let highest = highest_cell.max(floors.highest_around(prefix));
+                if highest > ceiling {
+                    floors.raise_hide(prefix, highest.max(older_than).successor())
+                } else {
+                    floors.raise_hide(prefix, older_than)
+                }
+            })
+        }
     }
+}
+
+/// The highest version of any cell under `prefix` (tombstones included), found by a walk
+/// without a lock.
+fn highest_cell_under(path: &Path, prefix: &str) -> CoreResult<CellVersion> {
+    Ok(cells_under(path, prefix)?
+        .iter()
+        .map(|f| f.header.version())
+        .max()
+        .unwrap_or_default())
 }
 
 /// [`BlobStore::compact_tombstones`](ferropress_core::ports::BlobStore::compact_tombstones).
 ///
-/// Walks without a lock, then: raises the refuse floor to the highest tombstone found, and
-/// only after that removes each tombstone, re-read under its stripe lock (module docs,
-/// invariant 1). Cells a hide floor already hides are removed too, the same way: the hide
-/// floor refuses everything they refused.
-pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> CoreResult<()> {
+/// Walks without a lock, then: raises the refuse floor to the highest tombstone found below
+/// `below`, and only after that removes each of those tombstones, re-read under its stripe
+/// lock (module docs, invariant 1). Tombstones at or above `below` stay. Cells a hide floor
+/// already hides are removed too, the same way: the hide floor refuses everything they
+/// refused.
+pub(crate) fn compact_tombstones(
+    root: &Path,
+    path: &Path,
+    prefix: &str,
+    below: CellVersion,
+) -> CoreResult<()> {
+    compact_observed(root, path, prefix, below, &mut |_| {})
+}
+
+/// [`compact_tombstones`], calling `removed` with each tombstone's key right after its
+/// removal, once its stripe lock is released: the point where a write racing the
+/// compaction finds neither the tombstone nor its lock, and only the floor refuses it.
+pub(crate) fn compact_observed(
+    root: &Path,
+    path: &Path,
+    prefix: &str,
+    below: CellVersion,
+    removed: &mut dyn FnMut(&str),
+) -> CoreResult<()> {
     let found = cells_under(path, prefix)?;
     let floors = Floors::load(root)?;
     let mut tombstones = Vec::new();
@@ -191,7 +230,7 @@ pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> Core
     for f in found {
         if f.header.version() < floors.hide_covering(&f.key) {
             hidden.push(f);
-        } else if f.header.is_tombstone() {
+        } else if f.header.is_tombstone() && f.header.version() < below {
             tombstones.push(f);
         }
     }
@@ -202,6 +241,7 @@ pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> Core
                 Some(h) if h.is_tombstone() && h.version() <= highest => remove_if_present(&f.path),
                 _ => Ok(()),
             })?;
+            removed(&f.key);
         }
     }
     for f in &hidden {

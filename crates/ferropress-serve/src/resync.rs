@@ -12,8 +12,8 @@
 //! feed and loads its table in the same order.)
 //!
 //!   * **Startup** ([`ServeEngine::start_regen`]): the feed is subscribed FIRST,
-//!     then the whole prerender cache is invalidated and every wired handle is
-//!     reloaded. A write that lands after the subscription is in the feed; one
+//!     then the store's head is read, every prerender cache entry older than it is
+//!     invalidated, and every wired handle is reloaded. A write that lands after the subscription is in the feed; one
 //!     that landed before it is in the reload. So nothing falls between the
 //!     two: not a write in the window between a caller's initial handle load
 //!     and the subscription, and not a write made while this instance was down
@@ -28,13 +28,14 @@
 //!     committed before the rebuild reads the store, so the rebuild reflects
 //!     it. N queued reports cost one rebuild, not N.
 //!
-//! Both rebuild in the same order: invalidate the cache, reload the handles, then
-//! move the cache clock to the floor the invalidation returned (see
-//! [`PrerenderCache`]). The floor is above this instance's clock, so the
-//! invalidation refuses every request render this instance already has in flight.
-//! Renders that start after the clock moves read the reloaded handles. A
-//! render starting in between still carries the old clock, so it is refused too:
-//! the order leaves no window for a render of pre-rebuild state to be cached.
+//! Both rebuild in the same order: read the store's head `h`, invalidate the cache
+//! below `(h, 0)`, reload the handles, then move the cache clock to the floor the
+//! invalidation returned (see [`PrerenderCache`]). A request render this instance
+//! has in flight, or starts before the clock moves, carries the old clock: one
+//! below the floor is refused, and one at or above it (the loop had already applied
+//! `h`) reflects every commit up to `h`. Renders that start after the clock moves
+//! read the reloaded handles. So the order leaves no window for a render of state
+//! older than a commit the rebuild covers to be cached.
 
 use std::time::Duration;
 
@@ -42,7 +43,9 @@ use futures_core::stream::BoxStream;
 
 use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
+use crate::cache::RegenRunning;
 use crate::content_index::{ContentIndex, load_content_index};
+use crate::health::{ESCALATE_AFTER, Stall, Stalls};
 use crate::media_alias_feed;
 use crate::media_aliases::load_media_aliases;
 use crate::menus::{MenuSet, load_menus};
@@ -84,6 +87,10 @@ pub struct RegenFeed {
     /// The media-alias table's own feed, when a media-alias handle is wired
     /// ([`crate::media_alias_feed`]).
     pub(crate) media_aliases: Option<BoxStream<'static, FeedEvent>>,
+    /// Marks the loop running from the moment the feed exists: a feed dropped before
+    /// [`run_regen`](ServeEngine::run_regen) ever polled it (its task aborted or never
+    /// started) poisons the cache clock as a loop that ended does.
+    pub(crate) running: RegenRunning,
 }
 
 /// Everything a rebuild reads, loaded before any of it is published so the
@@ -130,7 +137,9 @@ impl ServeEngine {
             }
             None => None,
         };
-        let floor = self.cache.supersede_all().await?;
+        let suspended = self.cache.suspend_reads();
+        let floor = self.supersede_cache().await?;
+        drop(suspended);
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
         // Every theme's stored live revision, as of after the subscription: a publish
@@ -144,6 +153,7 @@ impl ServeEngine {
             stream,
             redirects,
             media_aliases,
+            running: self.cache.regen_running(),
         })
     }
 
@@ -161,14 +171,20 @@ impl ServeEngine {
     /// in the feed and are applied afterwards, on top of the rebuilt state.
     pub(crate) async fn resync_all(&self, reason: &str) {
         tracing::warn!(%reason, "change feed gap: rebuilding all derived state from the store");
+        // Until the invalidation lands, a cached entry may be one the gap or a failed
+        // eviction left stale: serve none (see `PrerenderCache`).
+        let suspended = self.cache.suspend_reads();
         let floor = retry_until_ok(
             self.resync_backoff,
+            self.cache.stalls(),
             "invalidating the prerender cache after a feed gap",
-            || self.cache.supersede_all(),
+            || self.supersede_cache(),
         )
         .await;
+        drop(suspended);
         let snapshot = retry_until_ok(
             self.resync_backoff,
+            self.cache.stalls(),
             "reloading live state after a feed gap",
             || self.load_snapshot(),
         )
@@ -178,6 +194,7 @@ impl ServeEngine {
         if let Some(live) = &self.live_themes {
             retry_until_ok(
                 self.resync_backoff,
+                self.cache.stalls(),
                 "reloading the stored theme revisions after a feed gap",
                 || live.refresh_all(),
             )
@@ -185,6 +202,41 @@ impl ServeEngine {
         }
         self.cache.advance_to(floor);
         tracing::info!("derived state rebuilt after the change feed gap");
+    }
+
+    /// Read the store's head, then invalidate every cache entry that could predate it
+    /// (see [`PrerenderCache::supersede_to_head`]). Called after the feed is subscribed and
+    /// before the live state is reloaded, so the reload reflects every commit up to the
+    /// head and every later one arrives on the feed.
+    async fn supersede_cache(
+        &self,
+    ) -> ferropress_core::error::Result<ferropress_core::ports::CellVersion> {
+        let head = self.store.head_version().await?;
+        let floor = self.cache.supersede_to_head(head).await?;
+        if cache::passes_head(floor, head) {
+            // Above the head read before: a peer may simply have applied a later commit
+            // meanwhile. Only a version past the store's head as of now means it went back.
+            let now = self.store.head_version().await?;
+            if cache::passes_head(floor, now) {
+                tracing::error!(
+                    head = now,
+                    floor = ?floor,
+                    "the prerender cache holds versions above the store's head commit: the \
+                     store went back (restored from an older backup?). The whole cache is \
+                     invalidated, but this instance's regen writes stay refused until the \
+                     store passes those versions; stop every instance and clear the cache's \
+                     `prerender/` directory"
+                );
+            } else {
+                tracing::info!(
+                    head,
+                    floor = ?floor,
+                    "the store moved on while the cache was invalidated; the whole cache \
+                     was invalidated above the newer commit"
+                );
+            }
+        }
+        Ok(floor)
     }
 
     async fn load_snapshot(&self) -> ferropress_core::error::Result<Snapshot> {
@@ -302,21 +354,50 @@ pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Draine
 
 /// Run `op` until it succeeds, sleeping with capped exponential backoff (`backoff`) between
 /// failed attempts, each of which is logged with `what`.
-pub(crate) async fn retry_until_ok<T, F, Fut>(backoff: ResyncBackoff, what: &str, mut op: F) -> T
+///
+/// Once [`ESCALATE_AFTER`] attempts in a row have failed, the step is escalated: one error
+/// says so, and it counts in `stalls` (so the health probe reports the loop stalled, see
+/// [`crate::health`]) until it succeeds, which is logged too.
+pub(crate) async fn retry_until_ok<T, F, Fut>(
+    backoff: ResyncBackoff,
+    stalls: &Stalls,
+    what: &str,
+    mut op: F,
+) -> T
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = ferropress_core::error::Result<T>>,
 {
     let mut delay = backoff.first;
+    let mut failures = 0u32;
+    let mut stalled: Option<Stall> = None;
     loop {
         match op().await {
-            Ok(value) => return value,
+            Ok(value) => {
+                if stalled.take().is_some() {
+                    tracing::warn!(
+                        failures,
+                        "{what} succeeded after failing repeatedly; the regen loop is healthy again",
+                    );
+                }
+                return value;
+            }
             Err(e) => {
+                failures = failures.saturating_add(1);
                 tracing::error!(
                     error = %e,
                     retry_in_ms = delay.as_millis() as u64,
                     "{what} failed; retrying",
                 );
+                if failures == ESCALATE_AFTER {
+                    tracing::error!(
+                        failures,
+                        "{what} keeps failing: the regen loop reports itself stalled (health \
+                         probe failing) until it succeeds; the site's live state is behind the \
+                         store meanwhile",
+                    );
+                    stalled = Some(stalls.stall());
+                }
                 tokio::time::sleep(delay).await;
                 delay = (delay * 2).min(backoff.max);
             }

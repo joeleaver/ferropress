@@ -19,6 +19,16 @@ fn term_change(version: u64, term: ObjectId) -> Change {
     }
 }
 
+/// The tag a render starting now carries. A render that carries none (the loop is dead)
+/// writes nothing, so it would pass any `< Some(..)` comparison vacuously: insist on one.
+fn live_tag(engine: &ServeEngine) -> CellVersion {
+    engine
+        .prerender_cache()
+        .begin_render()
+        .tag()
+        .expect("a live cache clock tags its renders")
+}
+
 fn post_delete(version: u64, slug: &str) -> Change {
     Change {
         version,
@@ -98,7 +108,7 @@ async fn a_failed_reload_holds_the_cache_clock_back() {
         "a failed reload fails the change"
     );
     assert!(
-        engine.prerender_cache().begin_render().tag() < Some(commit_version(1_000)),
+        live_tag(&engine) < commit_version(1_000),
         "renders must not claim a change whose reload failed"
     );
 
@@ -126,7 +136,7 @@ async fn a_failed_cache_eviction_holds_the_cache_clock_back() {
         "a failed eviction fails the change"
     );
     assert!(
-        engine.prerender_cache().begin_render().tag() < Some(commit_version(7)),
+        live_tag(&engine) < commit_version(7),
         "renders must not claim a change whose eviction failed"
     );
 }
@@ -150,11 +160,13 @@ async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
     drop(tx);
     // Every one of the change's evictions fails; the rebuild's own drop does not.
     flaky.failing_writes.store(usize::MAX, Ordering::SeqCst);
-    engine_over(&store, &blobs)
+    let engine = engine_over(&store, &blobs);
+    engine
         .run_regen(RegenFeed {
             stream: Box::pin(UnboundedReceiverStream::new(rx)),
             redirects: None,
             media_aliases: None,
+            running: engine.prerender_cache().regen_running(),
         })
         .await
         .expect("the regen loop");
@@ -167,5 +179,68 @@ async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
     assert!(
         !blobs.exists(&cache_key("/gone")).await.expect("exists"),
         "the deleted post's page must not stay cached"
+    );
+}
+
+/// A plugin config change whose page scan fails is still fully applied: with no scan to say
+/// which pages bake the plugin, every page cached before the change is evicted at its
+/// commit. No whole-state rebuild follows, so a peer's page cached at or after the commit
+/// stays, and a store that keeps failing that scan cannot stall the loop through it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_plugin_page_scan_evicts_every_older_page_at_the_commit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gap = GapStore::open();
+    let store: Arc<dyn RhypeStore> = gap.clone();
+    let flaky = FlakyBlobs::new(dir.path());
+    let blobs: Arc<dyn BlobStore> = flaky.clone();
+    let engine = engine_over(&store, &blobs);
+    for (path, commit) in [("/baked", 4), ("/peer", 9)] {
+        let written = blobs
+            .put_versioned(
+                &cache_key(path),
+                commit_version(commit),
+                CellWrite::Bytes(path.as_bytes().to_vec()),
+            )
+            .await
+            .expect("seed a cached page");
+        assert!(written);
+    }
+
+    gap.failing_scans.store(1, Ordering::SeqCst);
+    let change = Change {
+        version: 9,
+        kind: ChangeKind::Update,
+        type_name: TypeName::from(SETTING_TYPE),
+        object_id: ObjectId(1),
+        fields: Some(serde_json::json!({ "key": "plugin.callout.variant" })),
+        origin: None,
+    };
+    engine
+        .apply_change(&change)
+        .await
+        .expect("a failed scan does not fail the change");
+
+    assert_eq!(
+        gap.failing_scans.load(Ordering::SeqCst),
+        0,
+        "the scan failed"
+    );
+    assert_eq!(
+        live_tag(&engine),
+        commit_version(9),
+        "the change is applied"
+    );
+    assert!(
+        !blobs.exists(&cache_key("/baked")).await.expect("exists"),
+        "a page cached before the change may bake the old config"
+    );
+    assert!(
+        blobs.exists(&cache_key("/peer")).await.expect("exists"),
+        "a page cached at the change's commit already saw it"
+    );
+    assert_eq!(
+        flaky.cache_drops.load(Ordering::SeqCst),
+        0,
+        "no whole-cache rebuild"
     );
 }

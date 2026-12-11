@@ -46,6 +46,7 @@ use ferropress_core::value::TypeName;
 use futures_core::stream::BoxStream;
 
 use crate::feed_follower::Following;
+use crate::health::Stalls;
 use crate::redirects::{RedirectHandle, load_redirects};
 use crate::resync::{ResyncBackoff, drain_queued, retry_until_ok};
 
@@ -68,9 +69,10 @@ pub(crate) fn spawn(
     handle: RedirectHandle,
     stream: BoxStream<'static, FeedEvent>,
     backoff: ResyncBackoff,
+    stalls: Stalls,
 ) -> Following {
     Following::spawn("the redirect table", async move {
-        follow(&store, &handle, stream, backoff).await;
+        follow(&store, &handle, stream, backoff, &stalls).await;
     })
 }
 
@@ -84,6 +86,7 @@ pub(crate) async fn follow(
     handle: &RedirectHandle,
     mut stream: BoxStream<'static, FeedEvent>,
     backoff: ResyncBackoff,
+    stalls: &Stalls,
 ) {
     use tokio_stream::StreamExt;
 
@@ -92,7 +95,7 @@ pub(crate) async fn follow(
             tracing::warn!(%reason, "redirect feed gap: reloading the redirect table");
         }
         let queued = drain_queued(&mut stream);
-        let table = retry_until_ok(backoff, "reloading the redirect table", || {
+        let table = retry_until_ok(backoff, stalls, "reloading the redirect table", || {
             load_redirects(store)
         })
         .await;

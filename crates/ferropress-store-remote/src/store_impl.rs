@@ -228,6 +228,11 @@ impl RhypeStore for RemoteStore {
         true
     }
 
+    /// One `HeadVersion` round trip (rhypedb's `GET /head` over the binary protocol).
+    async fn head_version(&self) -> Result<u64> {
+        self.pool().head_version().await
+    }
+
     async fn subscribe(&self, filter: SubscribeFilter) -> Result<BoxStream<'static, FeedEvent>> {
         subscribe::open(self, filter).await
     }

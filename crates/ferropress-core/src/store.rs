@@ -123,6 +123,20 @@ pub trait RhypeStore: Send + Sync + 'static {
     /// widget) only when this is `true`. Every adapter states it; there is no default.
     fn semantic_search(&self) -> bool;
 
+    /// The store's head: the version of its latest commit, the number a feed
+    /// [`Change`](crate::query::Change) carries as `version` for the commit that produced
+    /// it (`0` before the first commit).
+    ///
+    ///   * A write that has returned is at or below the head read after it.
+    ///   * The head never goes back, as long as the store is the same store (restoring
+    ///     an older backup does take it back).
+    ///   * A read issued after the head was read as `h` sees every commit `<= h`
+    ///     (stored objects and their indexes; a vector search may briefly trail it).
+    ///
+    /// So a consumer that subscribes, then reads the head `h`, then reads state, holds
+    /// state that reflects every change `<= h`, and every change `> h` arrives on its feed.
+    async fn head_version(&self) -> Result<u64>;
+
     /// Subscribe to the change feed. Returns a `'static` boxed async stream of
     /// [`FeedEvent`]s: committed object changes (creates, field updates and
     /// deletes) in commit order, plus a

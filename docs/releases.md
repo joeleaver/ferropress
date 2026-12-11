@@ -253,6 +253,13 @@ back to the store as it was before the upgrade.
 - **Remote store:** back up through the rhypedb-server that holds it before the upgrade, and
   restore that backup to roll back.
 
+Whenever you put back an older copy of the store without the blob dir copied with it (a remote
+store's backup, say), stop every server first and delete the blob dir's `prerender/` directory
+before starting them again. Cached pages are versioned by the store's commit numbers, and a
+restored store reuses the numbers above its backup, so a page cached since then could be
+mistaken for a current one. A server that finds such pages hides the whole cache and logs an
+error, but it can't refill the cache until the store's commits pass those numbers.
+
 Don't work around the refusal: the error mentions an option that retires the unknown entries,
 which is one-way and takes the newer release's types and fields out of the schema for good.
 Ferropress doesn't expose it.
@@ -276,6 +283,17 @@ Your site's own data lives outside the archive. Keep it on a volume:
 | media + prerendered HTML  | `--blob-dir`   | `FERROPRESS_BLOB_DIR`   | `./data/blobs`   |
 | installed themes          | `--themes-dir` | `FERROPRESS_THEMES_DIR` | `./themes`       |
 | ACME certificate cache    | `--acme-cache` | `FERROPRESS_ACME_CACHE` | `./data/acme`    |
+
+The blob dir must be on a local filesystem. Several server processes on one host may share
+it (they coordinate through file locks), but servers on different hosts must not share one
+over a network filesystem such as NFS or SMB. Those cache file names and attributes, and may
+not honor the locks, so a server could keep serving a page another server had invalidated.
+
+Point your health check at `GET /healthz`. It answers `200 ok` while the server keeps its
+pages current with the store, and `503` when it doesn't: `regen loop ended` means the loop
+that applies changes has stopped (restart the server), and `regen loop stalled` means a
+rebuild has failed several times in a row and is still being retried (the log says what
+failed). Neither state serves a cached page that might be stale.
 
 `ferropress-server serve --help` lists every setting, and the secrets
 (`FERROPRESS_ADMIN_SECRET`, `FERROPRESS_BOOTSTRAP_ADMIN_USER` /

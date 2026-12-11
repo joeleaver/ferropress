@@ -159,23 +159,30 @@ pub trait BlobStore: Send + Sync + 'static {
     ///     before the call can be written again afterwards, whatever version
     ///     it carries. A write concurrent with the call may be ordered before
     ///     it (and hidden) or after it (and kept).
+    ///   * [`PrefixInvalidation::OlderThanBounded`]`{ older_than, ceiling }`: as
+    ///     `OlderThan(older_than)` when no cell in the subtree and no floor on,
+    ///     under or covering `prefix` is above `ceiling`; otherwise as
+    ///     `Everything { newer_than: older_than }`. A cell written concurrently
+    ///     with the call may or may not be counted.
     async fn invalidate_prefix(
         &self,
         prefix: &BlobKey,
         how: PrefixInvalidation,
     ) -> Result<CellVersion>;
 
-    /// Remove every tombstone under `prefix`, raising the prefix's compaction
-    /// floor to the highest version removed, and remove any stored cell an
-    /// invalidation floor hides. This bounds the subtree's dead weight.
+    /// Remove every tombstone under `prefix` whose version is below `below`,
+    /// raising the prefix's compaction floor to the highest version removed,
+    /// and remove any stored cell an invalidation floor hides. This bounds the
+    /// subtree's dead weight. Tombstones at or above `below` stay.
     ///
     /// Compaction never lets through a write that was refused before it: each
     /// removed tombstone is replaced by a floor at least as high, and a hidden
     /// cell's invalidation floor stays. Nothing visible changes. It can
     /// refuse writes that would have been accepted (a key that had no
     /// tombstone now sits under the raised floor), which costs a cache fill,
-    /// never correctness.
-    async fn compact_tombstones(&self, prefix: &BlobKey) -> Result<()>;
+    /// never correctness; the floor stays below `below`, so a writer at or
+    /// above `below` is never refused by it.
+    async fn compact_tombstones(&self, prefix: &BlobKey, below: CellVersion) -> Result<()>;
 }
 
 /// The version a [`BlobStore`] cell is written at. Opaque to the store beyond
@@ -213,6 +220,18 @@ pub enum PrefixInvalidation {
     Everything {
         /// A version the new floor must also exceed.
         newer_than: CellVersion,
+    },
+    /// [`OlderThan`](Self::OlderThan)`(older_than)`, if every cell and floor on, under or
+    /// covering the prefix is at or below `ceiling`; otherwise
+    /// [`Everything`](Self::Everything)` { newer_than: older_than }`. For a writer whose
+    /// versions follow a source that can go back (a database restored from an older
+    /// backup): anything above the ceiling came from a history that is gone, and can no
+    /// longer be told apart from current data by its version.
+    OlderThanBounded {
+        /// The floor the subtree rises to when nothing is above `ceiling`.
+        older_than: CellVersion,
+        /// The highest version the writer can account for.
+        ceiling: CellVersion,
     },
 }
 

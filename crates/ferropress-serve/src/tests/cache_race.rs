@@ -83,8 +83,8 @@ impl BlobStore for GatedBlobs {
     ) -> CoreResult<CellVersion> {
         self.inner.invalidate_prefix(prefix, how).await
     }
-    async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
-        self.inner.compact_tombstones(prefix).await
+    async fn compact_tombstones(&self, prefix: &BlobKey, below: CellVersion) -> CoreResult<()> {
+        self.inner.compact_tombstones(prefix, below).await
     }
 }
 

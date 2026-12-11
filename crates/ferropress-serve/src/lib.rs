@@ -41,6 +41,7 @@ pub mod datefmt;
 mod evict;
 pub mod feed;
 mod feed_follower;
+mod health;
 pub mod hierarchy;
 pub mod hook_bridge;
 mod media_alias_feed;
@@ -76,6 +77,7 @@ pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_con
 pub use feed::{
     FeedFormat, FeedRoute, feed_route, serve_comments_feed, serve_feed, serve_term_feed,
 };
+pub use health::RegenHealth;
 pub use hierarchy::{BackfillReport, backfill_page_paths, join_page_path};
 pub use hook_bridge::{HookBridge, HookFeed};
 pub use media_aliases::{MediaAliasHandle, MediaAliasMap, load_media_aliases};

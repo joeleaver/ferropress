@@ -25,6 +25,8 @@ fn bytes(b: &str) -> CellWrite {
 const V1: CellVersion = CellVersion(1);
 const V2: CellVersion = CellVersion(2);
 const V3: CellVersion = CellVersion(3);
+/// A compaction bound above every version the tests write: compact every tombstone.
+const ALL: CellVersion = CellVersion(u128::MAX);
 
 async fn read(store: &LocalFsBlobStore, k: &str) -> Option<String> {
     match store.get(&key(k)).await {
@@ -163,7 +165,7 @@ async fn a_write_refused_by_a_floor_removes_the_cell_it_could_not_replace() {
         .put_versioned(&key("t/gone.html"), CellVersion(9), CellWrite::Tombstone)
         .await
         .unwrap();
-    store.compact_tombstones(&key("t")).await.unwrap();
+    store.compact_tombstones(&key("t"), ALL).await.unwrap();
 
     assert!(
         !store
@@ -260,7 +262,7 @@ async fn compaction_removes_tombstones_and_never_admits_what_they_refused() {
         .await
         .unwrap();
 
-    store.compact_tombstones(&key("p")).await.unwrap();
+    store.compact_tombstones(&key("p"), ALL).await.unwrap();
     let files = std::fs::read_dir(_dir.path().join("p")).unwrap().count();
     assert_eq!(files, 1, "only the live cell's file remains");
     assert_eq!(
@@ -281,6 +283,55 @@ async fn compaction_removes_tombstones_and_never_admits_what_they_refused() {
             .put_versioned(&key("p/gone.html"), CellVersion(9), bytes("x"))
             .await
             .unwrap()
+    );
+}
+
+/// Compaction leaves the tombstones at or above its bound, and raises the floor only to the
+/// highest one it removed: a writer at the bound is refused only where a tombstone stands.
+#[tokio::test]
+async fn compaction_keeps_tombstones_at_or_above_its_bound_and_floors_below_it() {
+    let (_dir, store) = store();
+    for (k, v) in [("p/old.html", 5), ("p/new.html", 12)] {
+        store
+            .put_versioned(&key(k), CellVersion(v), CellWrite::Tombstone)
+            .await
+            .unwrap();
+    }
+
+    store
+        .compact_tombstones(&key("p"), CellVersion(10))
+        .await
+        .unwrap();
+
+    let left: Vec<_> = std::fs::read_dir(_dir.path().join("p"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(
+        left,
+        ["new.html"],
+        "only the tombstone below the bound goes"
+    );
+    assert!(
+        !store
+            .put_versioned(&key("p/old.html"), CellVersion(4), bytes("stale"))
+            .await
+            .unwrap(),
+        "the removed tombstone still refuses what it refused"
+    );
+    assert!(
+        store
+            .put_versioned(&key("p/other.html"), CellVersion(10), bytes("fresh"))
+            .await
+            .unwrap(),
+        "a writer at the bound is not refused by the floor"
+    );
+    assert!(
+        !store
+            .put_versioned(&key("p/new.html"), CellVersion(11), bytes("stale"))
+            .await
+            .unwrap(),
+        "the tombstone kept still refuses older writes"
     );
 }
 
@@ -358,7 +409,7 @@ async fn hidden_cells_are_absent_to_every_read_until_compaction_removes_them() {
     );
 
     // Compaction removes the hidden files and keeps the visible one.
-    store.compact_tombstones(&key("h")).await.unwrap();
+    store.compact_tombstones(&key("h"), ALL).await.unwrap();
     assert!(!dir.path().join("h/a.html").exists());
     assert!(!dir.path().join("h/x/b.html").exists());
     assert_eq!(read(&store, "h/c.html").await.as_deref(), Some("h/c.html"));
@@ -425,20 +476,34 @@ async fn fills_and_reads_never_wait_on_the_floors_lock() {
 }
 
 /// Writers and invalidations from separate store values (standing in for separate
-/// processes) race over one subtree. Whatever the interleaving, no cell below the final
-/// floor stays visible.
+/// processes) race over one subtree. Each round, every writer writes the same key at once,
+/// each at its own version, while an invalidator raises the subtree's floor. Whatever the
+/// interleaving, a key holds exactly its newest write if that write is at or above the
+/// final floor, and nothing otherwise: an older write never replaces a newer one (the
+/// compare-and-set under the stripe lock), and no cell below the floor stays visible.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
+async fn racing_fills_and_invalidations_keep_each_keys_newest_write_or_nothing() {
+    const WRITERS: u128 = 4;
+    const ROUNDS: u128 = 60;
+    // The invalidator trails the writers by a round and a half, so it lands among a
+    // round's writes, hiding the round before and part of the current one.
+    const LAG: u128 = WRITERS + WRITERS / 2;
     let dir = TempDir::new().unwrap();
+    let start = Arc::new(tokio::sync::Barrier::new(WRITERS as usize + 1));
     let mut tasks = Vec::new();
-    for writer in 0..4u128 {
+    for writer in 0..WRITERS {
         let store = LocalFsBlobStore::new(dir.path());
+        let start = Arc::clone(&start);
         tasks.push(tokio::spawn(async move {
-            for round in 0..40u128 {
-                let version = CellVersion(round * 4 + writer + 1);
-                let k = key(&format!("r/p{}.html", round % 5));
+            for round in 0..ROUNDS {
+                start.wait().await;
+                let version = CellVersion(round * WRITERS + writer + 1);
                 store
-                    .put_versioned(&k, version, bytes(&version.0.to_string()))
+                    .put_versioned(
+                        &key(&format!("r/p{round}.html")),
+                        version,
+                        bytes(&version.0.to_string()),
+                    )
                     .await
                     .unwrap();
             }
@@ -446,12 +511,11 @@ async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
     }
     let invalidator = LocalFsBlobStore::new(dir.path());
     tasks.push(tokio::spawn(async move {
-        for round in 0..20u128 {
+        for round in 0..ROUNDS {
+            start.wait().await;
+            let floor = CellVersion((round * WRITERS).saturating_sub(LAG));
             invalidator
-                .invalidate_prefix(
-                    &key("r"),
-                    PrefixInvalidation::OlderThan(CellVersion(round * 8)),
-                )
+                .invalidate_prefix(&key("r"), PrefixInvalidation::OlderThan(floor))
                 .await
                 .unwrap();
         }
@@ -465,12 +529,129 @@ async fn racing_fills_and_invalidations_never_leave_a_cell_below_the_floor() {
         .invalidate_prefix(&key("r"), PrefixInvalidation::OlderThan(CellVersion::ZERO))
         .await
         .unwrap();
-    assert_eq!(floor, CellVersion(19 * 8), "floors only rise");
-    for listed in store.list_prefix(&key("r")).await.unwrap() {
-        let version: u128 = read(&store, &listed.0).await.unwrap().parse().unwrap();
-        assert!(
-            CellVersion(version) >= floor,
-            "{listed:?} at {version} is visible below the floor {floor:?}"
+    assert_eq!(
+        floor,
+        CellVersion((ROUNDS - 1) * WRITERS - LAG),
+        "floors only rise"
+    );
+    let mut kept = 0;
+    for round in 0..ROUNDS {
+        let newest = CellVersion(round * WRITERS + WRITERS);
+        let expected = (newest >= floor).then(|| newest.0.to_string());
+        kept += usize::from(expected.is_some());
+        assert_eq!(
+            read(&store, &format!("r/p{round}.html")).await,
+            expected,
+            "round {round}: the newest write, or nothing below the floor {floor:?}"
         );
     }
+    assert!(kept > 0, "some rounds land above the final floor");
+}
+
+/// Compaction raises the refuse floor BEFORE it removes a tombstone, so a stale write
+/// arriving right after the removal (no tombstone left, no lock held) is still refused.
+/// Deterministic: the write runs at the exact moment the compaction reports a removal.
+#[tokio::test]
+async fn a_stale_write_racing_compaction_is_refused_once_the_tombstone_is_gone() {
+    let (dir, store) = store();
+    let gone = key("p/gone.html");
+    store
+        .put_versioned(&gone, CellVersion(9), CellWrite::Tombstone)
+        .await
+        .unwrap();
+    let (gone_path, gone_key) = store.resolve_normalized(&gone).unwrap();
+    let (prefix_path, prefix) = store.resolve_normalized(&key("p")).unwrap();
+
+    let mut raced = Vec::new();
+    crate::versioned::compact_observed(dir.path(), &prefix_path, &prefix, ALL, &mut |removed| {
+        assert_eq!(removed, gone_key);
+        assert!(!gone_path.exists(), "reported once the tombstone is gone");
+        let accepted = crate::versioned::put(
+            dir.path(),
+            &gone_path,
+            &gone_key,
+            CellVersion(8),
+            bytes("stale"),
+        )
+        .unwrap();
+        raced.push(accepted);
+    })
+    .unwrap();
+
+    assert_eq!(raced, [false], "the stale write is refused by the floor");
+    assert_eq!(read(&store, "p/gone.html").await, None);
+}
+
+/// A bounded invalidation floors at `older_than` while nothing around the prefix is above
+/// the ceiling, and above everything once something is.
+#[tokio::test]
+async fn a_bounded_invalidation_floors_above_everything_once_a_version_passes_the_ceiling() {
+    let (_dir, store) = store();
+    store
+        .put_versioned(&key("b/old.html"), CellVersion(5), bytes("old"))
+        .await
+        .unwrap();
+    store
+        .put_versioned(&key("b/kept.html"), CellVersion(20), bytes("kept"))
+        .await
+        .unwrap();
+    let bounded = |older_than, ceiling| PrefixInvalidation::OlderThanBounded {
+        older_than: CellVersion(older_than),
+        ceiling: CellVersion(ceiling),
+    };
+
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(10, 30))
+        .await
+        .unwrap();
+    assert_eq!(floor, CellVersion(10), "nothing is above the ceiling");
+    assert_eq!(read(&store, "b/old.html").await, None);
+    assert_eq!(read(&store, "b/kept.html").await.as_deref(), Some("kept"));
+
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(12, 15))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(21),
+        "a cell above the ceiling: floor above it"
+    );
+    assert_eq!(read(&store, "b/kept.html").await, None);
+
+    store
+        .invalidate_prefix(
+            &key("other"),
+            PrefixInvalidation::OlderThan(CellVersion(40)),
+        )
+        .await
+        .unwrap();
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(22, 30))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(22),
+        "a floor on an unrelated prefix does not count"
+    );
+
+    let floor = store
+        .invalidate_prefix(&key("b/sub"), bounded(23, 22))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(23),
+        "a covering floor at the ceiling is within it"
+    );
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(20, 22))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(24),
+        "the floor inside (23) is above the ceiling"
+    );
 }

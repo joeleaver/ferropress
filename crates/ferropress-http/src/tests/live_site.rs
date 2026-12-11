@@ -110,6 +110,13 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
 }
 
 impl LiveSite {
+    /// Stop the regen loop the way a crashed task stops it (dropped mid-await), and wait
+    /// until it is gone.
+    pub async fn end_regen(&mut self) {
+        self.regen.abort();
+        let _ = (&mut self.regen).await;
+    }
+
     /// Seed an administrator `slug` and log them in; returns the session cookie pair.
     pub async fn admin_session(&self, slug: &str) -> String {
         self.session_as(slug, "administrator").await

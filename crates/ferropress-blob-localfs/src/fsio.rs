@@ -14,6 +14,7 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferropress_core::error::{CoreError, Result as CoreResult};
@@ -30,16 +31,22 @@ pub(crate) fn is_tmp_name(name: &str) -> bool {
 }
 
 /// A temp-file path that is a sibling of `path` (same directory, so the rename that
-/// follows stays within one filesystem and is atomic). The name carries the process id
-/// and a per-process counter, so no two writers, in this process or another, share one.
+/// follows stays within one filesystem and is atomic). The name carries a random token
+/// drawn once per process and a per-process counter, so no two writers share one: not two
+/// threads of this process, and not two processes, even on different hosts, where process
+/// ids repeat. (The store itself is same-host only, see the crate docs; a unique temp name
+/// keeps even a misconfigured shared directory from tearing one writer's file with
+/// another's bytes.)
 pub(crate) fn tmp_sibling(path: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    static PROCESS: OnceLock<String> = OnceLock::new();
+    let process = PROCESS.get_or_init(|| uuid::Uuid::new_v4().simple().to_string());
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "blob".to_owned());
-    let tmp_name = format!(".{name}.{}.{n}.tmp", std::process::id());
+    let tmp_name = format!(".{name}.{process}.{n}.tmp");
     match path.parent() {
         Some(parent) => parent.join(tmp_name),
         None => PathBuf::from(tmp_name),
@@ -239,5 +246,23 @@ mod tests {
         assert!(is_tmp_name(
             &tmp_sibling(path).file_name().unwrap().to_string_lossy()
         ));
+    }
+
+    /// Process ids repeat across hosts (a container's server is often pid 1), so the
+    /// name must not rest on the pid: it carries a 128-bit random token instead.
+    #[test]
+    fn temp_names_carry_a_random_process_token_not_the_pid() {
+        let name = tmp_sibling(Path::new("x/page.html"))
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let token = name
+            .strip_prefix(".page.html.")
+            .and_then(|rest| rest.split('.').next())
+            .unwrap();
+        assert_eq!(token.len(), 32, "a whole v4 uuid, in {name:?}");
+        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(token, std::process::id().to_string());
     }
 }

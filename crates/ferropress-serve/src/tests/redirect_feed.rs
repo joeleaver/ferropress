@@ -84,8 +84,8 @@ impl BlobStore for WedgedBlobs {
         self.hold().await;
         self.inner.invalidate_prefix(prefix, how).await
     }
-    async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
-        self.inner.compact_tombstones(prefix).await
+    async fn compact_tombstones(&self, prefix: &BlobKey, below: CellVersion) -> CoreResult<()> {
+        self.inner.compact_tombstones(prefix, below).await
     }
 }
 
@@ -187,6 +187,7 @@ async fn a_burst_of_queued_redirect_changes_costs_one_reload() {
         &redirects,
         Box::pin(UnboundedReceiverStream::new(rx)),
         ResyncBackoff::default(),
+        &crate::health::Stalls::default(),
     )
     .await;
 
@@ -219,6 +220,7 @@ async fn the_regen_loop_fails_when_the_redirect_feed_ends() {
             stream: Box::pin(UnboundedReceiverStream::new(loop_rx)),
             redirects: Some(Box::pin(UnboundedReceiverStream::new(redirect_rx))),
             media_aliases: None,
+            running: engine.prerender_cache().regen_running(),
         }),
     )
     .await

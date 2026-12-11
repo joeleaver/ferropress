@@ -103,6 +103,19 @@ impl Request for Txn<'_> {
     }
 }
 
+/// A read of the server's head version (the `HeadVersion` frame).
+struct Head;
+
+impl Request for Head {
+    type Reply = u64;
+    fn send<'c>(
+        &'c self,
+        client: &'c AsyncClient,
+    ) -> impl std::future::Future<Output = rhypedb_client::Result<u64>> + Send + 'c {
+        client.head_version()
+    }
+}
+
 /// The async connection pool behind `RhypeStore`.
 pub(crate) struct AsyncPool {
     addr: String,
@@ -210,6 +223,12 @@ impl AsyncPool {
     /// are decided again on the re-run).
     pub(crate) async fn transaction(&self, tx: &Transaction) -> Result<TransactionResult> {
         self.request(&Txn(tx), Idempotency::Write).await
+    }
+
+    /// Read the server's head version with the retry policy above (a read: re-sent
+    /// freely).
+    pub(crate) async fn head_version(&self) -> Result<u64> {
+        self.request(&Head, Idempotency::Read).await
     }
 
     async fn request<R: Request>(&self, request: &R, idem: Idempotency) -> Result<R::Reply> {

@@ -120,6 +120,9 @@ impl RhypeStore for GapStore {
     fn semantic_search(&self) -> bool {
         self.inner.semantic_search()
     }
+    async fn head_version(&self) -> ferropress_core::error::Result<u64> {
+        self.inner.head_version().await
+    }
     async fn subscribe(&self, f: SubscribeFilter) -> CoreResult<BoxStream<'static, FeedEvent>> {
         let mut inner = self.inner.subscribe(f).await?;
         let dropping = Arc::clone(&self.dropping);
@@ -343,8 +346,8 @@ async fn resync_retries_until_the_store_reads_succeed() {
     );
 }
 
-/// Local-FS blobs whose whole-cache invalidation (`invalidate_prefix` with
-/// `Everything`) fails a set number of times, and which count the ones that
+/// Local-FS blobs whose whole-cache invalidation (a rebuild's `invalidate_prefix`)
+/// fails a set number of times, and which count the ones that
 /// succeeded (one per rebuild). The regen loop's own cache writes and evictions
 /// (`put_versioned`, `invalidate_prefix` with `OlderThan`) can be made to fail
 /// a set number of times too.
@@ -409,9 +412,9 @@ impl BlobStore for FlakyBlobs {
         prefix: &BlobKey,
         how: PrefixInvalidation,
     ) -> CoreResult<CellVersion> {
-        // Only a whole-cache drop (`Everything`) is a rebuild's; a regen eviction
-        // (`OlderThan`) passes straight through.
-        if !matches!(how, PrefixInvalidation::Everything { .. }) {
+        // Only a whole-cache drop (`OlderThanBounded`, or `Everything` once the store went
+        // back) is a rebuild's; a regen eviction (`OlderThan`) passes straight through.
+        if matches!(how, PrefixInvalidation::OlderThan(_)) {
             if take_failure(&self.failing_writes) {
                 return Err(CoreError::Store(
                     "injected cache eviction failure".to_owned(),
@@ -426,8 +429,8 @@ impl BlobStore for FlakyBlobs {
         self.cache_drops.fetch_add(1, Ordering::SeqCst);
         Ok(floor)
     }
-    async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
-        self.inner.compact_tombstones(prefix).await
+    async fn compact_tombstones(&self, prefix: &BlobKey, below: CellVersion) -> CoreResult<()> {
+        self.inner.compact_tombstones(prefix, below).await
     }
 }
 
@@ -495,15 +498,14 @@ async fn queued_gap_reports_cost_one_rebuild() {
     // handled them.
     drop(tx);
 
+    let engine = engine_over(&store, &blobs);
     let feed = RegenFeed {
         stream: Box::pin(UnboundedReceiverStream::new(rx)),
         redirects: None,
         media_aliases: None,
+        running: engine.prerender_cache().regen_running(),
     };
-    engine_over(&store, &blobs)
-        .run_regen(feed)
-        .await
-        .expect("the regen loop");
+    engine.run_regen(feed).await.expect("the regen loop");
     assert_eq!(
         flaky.cache_drops.load(Ordering::SeqCst),
         1,
@@ -601,3 +603,9 @@ async fn startup_leaves_no_gap_between_the_boot_load_and_the_feed() {
 
 #[path = "apply_failure_tests.rs"]
 mod apply_failure;
+
+#[path = "health_tests.rs"]
+mod health;
+
+#[path = "head_floor_tests.rs"]
+mod head_floor;

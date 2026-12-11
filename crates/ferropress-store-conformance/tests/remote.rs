@@ -71,6 +71,7 @@ shared_cases!(
     feed::kind_filter,
     feed::exclude_origin_keeps_untagged_writes,
     feed::links_put_no_event_on_the_feed,
+    feed::head_covers_every_returned_write,
     txn::all_of_it_applies,
     txn::a_failing_operation_writes_nothing,
     txn::a_failing_guard_writes_nothing,

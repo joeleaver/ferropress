@@ -21,7 +21,7 @@ async fn apply(site: &LiveSite, kind: ChangeKind, type_name: &str, id: ObjectId)
 
 #[tokio::test]
 async fn a_widget_change_reframes_cached_pages() {
-    let site = LiveSite::new();
+    let mut site = LiveSite::new();
     seed_titled_post(&site.store, "alpha", "Alpha Dispatch", Status::Published).await;
     site.load().await;
     let before = site.html("/alpha").await;
@@ -78,7 +78,7 @@ async fn a_widget_change_reframes_cached_pages() {
 
 #[tokio::test]
 async fn publishing_a_post_refreshes_a_recent_posts_widget() {
-    let site = LiveSite::new();
+    let mut site = LiveSite::new();
     seed_titled_post(&site.store, "alpha", "Alpha Dispatch", Status::Published).await;
     seed_widget(
         &site.store,
@@ -104,7 +104,7 @@ async fn publishing_a_post_refreshes_a_recent_posts_widget() {
 
 #[tokio::test]
 async fn a_change_no_widget_reads_keeps_the_board() {
-    let site = LiveSite::new();
+    let mut site = LiveSite::new();
     seed_widget(
         &site.store,
         "sidebar",
