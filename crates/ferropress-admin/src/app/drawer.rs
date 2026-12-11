@@ -2,7 +2,7 @@
 //!
 //! The menu button in the top strip toggles it. Opening moves focus into the
 //! drawer; Escape, a tap on the scrim, or picking a screen closes it, and a
-//! close by Escape hands focus back to the menu button. Widening the window
+//! close by Escape hands focus back to what opened it (the menu button). Widening the window
 //! past the breakpoint closes it too, so it never comes back already open.
 //! While closed, the stylesheet hides it (`visibility: hidden`), so its links
 //! take no keyboard focus.
@@ -12,6 +12,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 use super::dom::focus_field;
+use super::modal::{Opener, close_on_escape};
 
 /// The id of the sidebar `aside`, which the menu button controls.
 pub(super) const SIDE_ID: &str = "fp-side";
@@ -30,9 +31,7 @@ impl Drawer {
     /// A closed drawer that closes itself whenever the window crosses the
     /// breakpoint.
     pub(super) fn install() -> Self {
-        let drawer = Drawer {
-            open: Signal::new(false),
-        };
+        let drawer = Drawer::closed();
         let query = web_sys::window().and_then(|w| w.match_media(NARROW_QUERY).ok().flatten());
         if let Some(query) = query {
             let on_change = Closure::<dyn FnMut(web_sys::MediaQueryListEvent)>::new(
@@ -45,6 +44,13 @@ impl Drawer {
             on_change.forget();
         }
         drawer
+    }
+
+    /// A closed drawer, following nothing.
+    fn closed() -> Self {
+        Drawer {
+            open: Signal::new(false),
+        }
     }
 
     /// Whether it is open (a reactive read).
@@ -67,11 +73,33 @@ impl Drawer {
         self.open.set(false);
     }
 
-    /// Escape while open (`nav_bar` arms it on rinch's dismiss stack, so it
-    /// works wherever the focus is): close it and give focus back to the menu
-    /// button.
-    pub(super) fn close_by_escape(self) {
-        self.open.set(false);
-        focus_field(MENU_ID);
+    /// Arm Escape for the drawer `side` (the sidebar `aside`) on rinch's
+    /// dismiss stack, so it works wherever the focus is: while the drawer is
+    /// open, Escape closes it and gives the focus back to whatever held it when
+    /// the drawer opened (the menu button). While it is closed (always, on a
+    /// wide window) the key is left alone.
+    pub(super) fn arm_escape(self, scope: &mut RenderScope, side: &NodeHandle) {
+        let opener = Opener::default();
+        let remember = opener.clone();
+        let at = side.clone();
+        // Runs as the drawer opens, before `toggle`'s next-tick focus move.
+        scope.create_effect(move || {
+            if self.open.get() {
+                remember.remember(&at);
+            }
+        });
+        close_on_escape(
+            scope,
+            side,
+            move || self.open.get(),
+            move || {
+                self.open.set(false);
+                opener.restore();
+            },
+        );
     }
 }
+
+#[cfg(test)]
+#[path = "drawer_tests.rs"]
+mod tests;

@@ -20,7 +20,6 @@ use super::home::HomeScreen;
 use super::icons::{Icon, icon};
 use super::import::ImportScreen;
 use super::media_library::MediaScreen;
-use super::modal::close_on_escape;
 use super::nav::{self, NavEntry, NavTarget, Route};
 use super::plugins::PluginsScreen;
 use super::profile::ProfileScreen;
@@ -416,13 +415,6 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
             }
         }
     };
-    // Escape closes the open drawer wherever the focus is; while it is closed
-    // (always, on a wide window) the key is left alone.
-    close_on_escape(
-        __scope,
-        &side,
-        move || ctx.drawer.is_open(),
-        move || ctx.drawer.close_by_escape(),
-    );
+    ctx.drawer.arm_escape(__scope, &side);
     side
 }
