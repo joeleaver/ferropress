@@ -397,6 +397,11 @@ impl RhypeStore for EmbeddedStore {
         false
     }
 
+    /// The engine's head version: its latest commit, the number its change events carry.
+    async fn head_version(&self) -> CoreResult<u64> {
+        Ok(self.db().head_version())
+    }
+
     async fn subscribe(
         &self,
         filter: SubscribeFilter,

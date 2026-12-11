@@ -30,6 +30,10 @@ impl RhypeStore for MockSearchStore {
         true
     }
 
+    async fn head_version(&self) -> CoreResult<u64> {
+        unimplemented!("not used by the search handler")
+    }
+
     async fn get_many(&self, _type_: &TypeName, ids: &[ObjectId]) -> CoreResult<Vec<Object>> {
         // Mirror the engine: return objects whose id is requested, sorted by
         // id (NOT score order) — the handler must restore ranking itself.

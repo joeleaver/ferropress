@@ -120,6 +120,9 @@ impl RhypeStore for GapStore {
     fn semantic_search(&self) -> bool {
         self.inner.semantic_search()
     }
+    async fn head_version(&self) -> ferropress_core::error::Result<u64> {
+        self.inner.head_version().await
+    }
     async fn subscribe(&self, f: SubscribeFilter) -> CoreResult<BoxStream<'static, FeedEvent>> {
         let mut inner = self.inner.subscribe(f).await?;
         let dropping = Arc::clone(&self.dropping);

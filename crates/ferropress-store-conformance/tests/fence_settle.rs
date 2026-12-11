@@ -72,6 +72,9 @@ impl RhypeStore for FenceDeletesFail {
     fn semantic_search(&self) -> bool {
         self.inner.semantic_search()
     }
+    async fn head_version(&self) -> ferropress_core::error::Result<u64> {
+        self.inner.head_version().await
+    }
     async fn subscribe(&self, filter: SubscribeFilter) -> Result<BoxStream<'static, FeedEvent>> {
         self.inner.subscribe(filter).await
     }
