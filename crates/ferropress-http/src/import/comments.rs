@@ -39,7 +39,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         .filter_map(|a| Some((a.id?, *run.authors.get(&a.login)?)))
         .collect();
     let mut pings = 0usize;
-    for item in &run.export.items {
+    'items: for item in &run.export.items {
         if item.comments.is_empty() || !matches!(item.post_type.as_str(), "post" | "page") {
             continue;
         }
@@ -48,7 +48,8 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         let mut made: HashMap<u64, u64> = HashMap::new();
         for c in parents_first(&item.comments) {
             if run.stopped() {
-                return Ok(());
+                // What it skipped before the stop is still said.
+                break 'items;
             }
             if matches!(c.comment_type.as_str(), "pingback" | "trackback") {
                 pings += 1;

@@ -215,7 +215,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Cancel a running import job (job_id from import_wordpress, list_import_jobs, or a refused import_wordpress's running_job), whoever started it. It stops before its next object: what it imported before then stays, recorded, and running the same export again finishes it. Waits up to 20 seconds for it to stop and answers the job: status \"cancelled\" with the result of what it did, and a finding import_cancelled naming the step it stopped in (or still \"running\" with cancelled_by set; get_import_job waits for it again). Refused as a conflict once the job has ended. Administrators only."
+        description = "Cancel a running import job (job_id from import_wordpress, list_import_jobs, or a refused import_wordpress's running_job), whoever started it. It stops before its next object: what it imported before then stays, recorded, and running the same export again finishes it. Waits up to 20 seconds for it to stop and answers the job: status \"cancelled\" with the result of what it did, and a finding import_cancelled naming the step it stopped in (or still \"running\" with cancelled_by set; get_import_job waits for it again; or \"done\" if it finished its last object before the cancel reached it). Refused as a conflict once the job has ended. Administrators only."
     )]
     async fn cancel_import_job(
         &self,

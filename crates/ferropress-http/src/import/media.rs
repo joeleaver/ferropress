@@ -139,7 +139,10 @@ async fn import_one<M: MediaSource>(
                 // it is written, and the attachment counts as not reached.
                 Some(stop) => tokio::select! {
                     fetched = source.fetch(file, &att.url, MAX_UPLOAD_BYTES) => fetched,
-                    () = stop.wait() => return Ok(()),
+                    () = stop.wait() => {
+                        run.halted.store(true, std::sync::atomic::Ordering::Relaxed);
+                        return Ok(());
+                    }
                 },
                 None => source.fetch(file, &att.url, MAX_UPLOAD_BYTES).await,
             };

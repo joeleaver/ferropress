@@ -108,6 +108,8 @@ pub struct JobView {
     /// Who started it (their login name).
     pub started_by: String,
     /// Who cancelled it, once someone has: while it is still `running`, it is stopping.
+    /// None once it is `done`: the cancel came after its last object, too late to leave
+    /// anything out.
     pub cancelled_by: Option<String>,
     pub upload: UploadInfo,
     pub dry_run: bool,
@@ -205,7 +207,7 @@ impl Job {
             id: i.id.clone(),
             status,
             started_by: i.started_by.clone(),
-            cancelled_by: self.stop.by(),
+            cancelled_by: self.stop.by().filter(|_| status != "done"),
             upload: i.upload.clone(),
             dry_run: i.dry_run,
             overwrite: i.overwrite,

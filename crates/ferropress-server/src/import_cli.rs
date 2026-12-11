@@ -102,15 +102,22 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("--as {}: {}", args.as_user, import::describe(&e)))?;
 
     // Ctrl-C stops the import between objects, as a cancel in the admin does, rather
-    // than killing it partway through writing one.
+    // than killing it partway through writing one. A second Ctrl-C quits at once, for
+    // a run stuck inside one object (130: ended by SIGINT).
     let stop = Arc::new(Stop::default());
     let interrupt = tokio::spawn({
         let stop = Arc::clone(&stop);
         let who = args.as_user.clone();
         async move {
             if tokio::signal::ctrl_c().await.is_ok() {
-                eprintln!("Stopping after the object being imported now…");
+                eprintln!(
+                    "Stopping after the object being imported now… (Ctrl-C again to quit at once)"
+                );
                 stop.request(&who);
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    eprintln!("Quit: the object being imported may be left part-written.");
+                    std::process::exit(130);
+                }
             }
         }
     });
@@ -152,6 +159,10 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         println!("Imported {}.", outcome.source);
     }
     print!("{}", outcome.render_tally());
+    // A script must not take a cancelled run for a finished one.
+    if outcome.stopped_in.is_some() {
+        anyhow::bail!("the import was cancelled before it finished");
+    }
     Ok(())
 }
 

@@ -192,7 +192,8 @@ ferropress-server import wordpress export.xml --as admin \
   against a remote store after an import that brought scheduled posts.
 - Ctrl-C cancels it the way a cancel in the admin does (*Cancelling* below): it stops
   before its next object, prints the report of what it did, and running it again
-  finishes it.
+  finishes it. It then exits non-zero, so a script can tell it from a finished run. A
+  second Ctrl-C quits at once (exit 130), which may leave the object under way part-written.
 
 ### Who may import
 
@@ -307,7 +308,8 @@ dropped at once, before any of it is stored. Until it has stopped the job is `ru
 `import_cancelled` names who cancelled it and the step it stopped in. What it imported before
 then stays, recorded, so the site is consistent and running the export again finishes it (it
 finds those objects unchanged and carries on). A cancelled dry run wrote nothing, and its report
-covers only what it reached. Cancelling a job that has ended is a 409.
+covers only what it reached. A cancel that comes after the last object is too late to leave
+anything out: the job ends `done`. Cancelling a job that has ended is a 409.
 
 Uploads and jobs live in the server's memory: a restart forgets them, and stops a running
 import partway; the object being written then may be left without its record, so running

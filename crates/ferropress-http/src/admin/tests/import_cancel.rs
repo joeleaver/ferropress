@@ -185,6 +185,33 @@ async fn a_stop_mid_step_keeps_the_object_written_and_reaches_no_further() {
     assert_eq!(count(&store, MEDIA_TYPE).await, 2);
 }
 
+/// A stop that comes as the last object of a step is written is reported against the
+/// step it left unreached, not the one it let finish.
+#[tokio::test]
+async fn a_stop_after_a_steps_last_object_names_the_next_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    // The sample with one image: the stop comes as the last one is fetched.
+    let start = SAMPLE.find("<title><![CDATA[dog]]>").expect("the dog item");
+    let start = SAMPLE[..start].rfind("<item>").unwrap();
+    let end = start + SAMPLE[start..].find("</item>").unwrap() + "</item>".len();
+    let one_image = format!("{}{}", &SAMPLE[..start], &SAMPLE[end..]);
+    let export = ferropress_import::wxr::parse(&one_image).unwrap();
+    let stop = Arc::new(Stop::default());
+    let importer = Importer::authorize(&who).unwrap();
+    let opts = Options {
+        stop: Some(Arc::clone(&stop)),
+        ..Options::default()
+    };
+    let o = import::apply(&state, &importer, &export, &opts, &StopOnFetch(stop))
+        .await
+        .unwrap();
+    assert_eq!(o.stopped_in, Some("entries"), "{}", o.render_tally());
+    assert_eq!(tally(&o, "media").created, 1, "{}", o.render_tally());
+    assert_eq!(count(&store, MEDIA_TYPE).await, 1);
+    assert_eq!(count(&store, POST_TYPE).await, 0);
+}
+
 #[tokio::test]
 async fn a_cancelled_dry_run_says_its_report_is_partial() {
     let dir = tempfile::tempdir().unwrap();

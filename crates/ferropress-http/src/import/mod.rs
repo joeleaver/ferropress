@@ -25,6 +25,7 @@ mod terms;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 
 use serde::Serialize;
 
@@ -168,6 +169,9 @@ struct Run<'a> {
     pub items: HashMap<u64, content::Placed>,
     /// Placeholder ids a dry run hands out for objects it would create.
     next_placeholder: u64,
+    /// Whether a cancel was acted on: some object or step was left unreached. A cancel
+    /// that comes when nothing is left to look at it leaves the run complete.
+    halted: std::sync::atomic::AtomicBool,
 }
 
 impl Run<'_> {
@@ -178,10 +182,26 @@ impl Run<'_> {
         self.next_placeholder
     }
 
-    /// Whether the run is to stop. Each step looks before each object, so an object is
+    /// Whether the run is to stop, which the caller then does: it leaves what it was
+    /// about to start unreached. Each step looks before each object, so an object is
     /// written with its record or not touched at all.
     pub(super) fn stopped(&self) -> bool {
-        self.opts.stop.as_ref().is_some_and(|s| s.requested())
+        let stop = self.opts.stop.as_ref().is_some_and(|s| s.requested());
+        if stop {
+            self.halted.store(true, Relaxed);
+        }
+        stop
+    }
+
+    /// Whether the run stops before the step `next`: it stopped within the step under
+    /// way (`now` stays that step), or a cancel came between the two (`now` becomes
+    /// `next`, which it leaves unreached).
+    fn halts_before(&self, now: &mut &'static str, next: &'static str) -> bool {
+        if self.halted.load(Relaxed) {
+            return true;
+        }
+        *now = next;
+        self.stopped()
     }
 
     pub(super) fn push(
@@ -234,6 +254,7 @@ pub async fn apply<M: MediaSource>(
         media: HashMap::new(),
         items: HashMap::new(),
         next_placeholder: u64::MAX,
+        halted: std::sync::atomic::AtomicBool::new(false),
     };
 
     let sizes = StepSizes::of(export, run.attachments.len());
@@ -243,54 +264,49 @@ pub async fn apply<M: MediaSource>(
         }
     };
     // The step under way, for the report of a cancelled run. A cancel is looked at
-    // before each step as well as before each object within one.
+    // before each step as well as before each object within one; one that comes after
+    // the last object of the last step is too late to leave anything out, and the run
+    // ends complete.
     let mut now = "authors";
     'steps: {
         step(now, export.authors.len());
         authors::run(&mut run).await?;
-        if run.stopped() {
+        if run.halts_before(&mut now, "terms") {
             break 'steps;
         }
-        now = "terms";
         step(now, sizes.terms);
         terms::run(&mut run).await?;
-        if run.stopped() {
+        if run.halts_before(&mut now, "media") {
             break 'steps;
         }
-        now = "media";
         step(now, sizes.media);
         media::run(&mut run, source).await?;
-        if run.stopped() {
+        if run.halts_before(&mut now, "entries") {
             break 'steps;
         }
-        now = "entries";
         step(now, sizes.entries);
         content::run(&mut run).await?;
-        if run.stopped() {
+        if run.halts_before(&mut now, "comments") {
             break 'steps;
         }
-        now = "comments";
         step(now, sizes.comments);
         comments::run(&mut run).await?;
-        if run.stopped() {
+        if run.halts_before(&mut now, "menus") {
             break 'steps;
         }
-        now = "menus";
         step(now, sizes.menus);
         menus::run(&mut run).await?;
-        if run.stopped() {
+        if run.halts_before(&mut now, "redirects") {
             break 'steps;
         }
-        now = "redirects";
         // How many old addresses need a redirect is known only as the step finds them.
         step(now, 0);
         redirects::run(&mut run).await?;
-        if run.stopped() {
-            break 'steps;
+        if !run.halted.load(Relaxed) {
+            report_skipped_types(&mut run);
         }
-        report_skipped_types(&mut run);
     }
-    let stopped_in = run.stopped().then_some(now);
+    let stopped_in = run.halted.load(Relaxed).then_some(now);
     if let Some(step) = stopped_in {
         report_stop(&mut run, step);
     }

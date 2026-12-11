@@ -275,8 +275,12 @@ impl ImportScreen {
                         }
                     }
                     Err(api::ApiError::Unauthorized) => return self.auth.session_expired(),
-                    // Kept an hour after it ends: gone means long over.
-                    Err(api::ApiError::Message(_)) => {}
+                    // Gone (a restart forgets jobs) or unreadable: let this user try; a
+                    // start refused as busy shows the running job again.
+                    Err(api::ApiError::Message(_)) => {
+                        self.busy.set(None);
+                        return;
+                    }
                 }
             }
         });
@@ -362,7 +366,10 @@ impl ImportScreen {
                     }
                     Err(api::ApiError::Unauthorized) => return self.auth.session_expired(),
                     // A missed read: the next one tries again.
-                    Err(api::ApiError::Message(_)) => {}
+                    Err(api::ApiError::Message(_)) => {
+                        self.busy.set(None);
+                        return;
+                    }
                 }
             }
         });
