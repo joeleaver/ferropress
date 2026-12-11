@@ -146,33 +146,22 @@ pub(super) fn sibling_slug_taken(
 /// case-insensitive, as WordPress compares) — the term a new one of that name would
 /// duplicate. Catches what [`sibling_slug_taken`] cannot: a term slugged differently
 /// from its name (a slug of the author's own, or one made before accents were
-/// folded, `Café` slugged `caf`).
+/// folded, `Café` slugged `caf`). `exclude` is the caller's own id on an update. The
+/// lowest-id twin when there are several, so the 409 names the same one every time.
 pub(super) fn sibling_named<'a>(
     rows: &'a HashMap<u64, TermRow>,
     parent: Option<u64>,
     name: &str,
+    exclude: Option<u64>,
 ) -> Option<&'a TermRow> {
-    rows.values()
-        .find(|row| row.parent == parent && ferropress_core::same_term_name(&row.name, name))
-}
-
-/// The root term a new inline tag called `name`, slugged `slug`, reuses instead of
-/// being created: [`ferropress_core::reusable_term`] over the taxonomy's root terms
-/// (its stored slug first, else the lowest-id term of the same name). The ONE reuse
-/// rule of the post save's plan and apply passes, and the one the admin SPA's tag
-/// chips predict with.
-pub(in crate::admin) fn reusable_root(
-    rows: &HashMap<u64, TermRow>,
-    name: &str,
-    slug: &str,
-) -> Option<u64> {
-    ferropress_core::reusable_term(
-        name,
-        slug,
-        rows.iter()
-            .filter(|(_, row)| row.parent.is_none())
-            .map(|(id, row)| (*id, row.slug.as_str(), row.name.as_str())),
-    )
+    rows.iter()
+        .filter(|(id, row)| {
+            Some(**id) != exclude
+                && row.parent == parent
+                && ferropress_core::same_term_name(&row.name, name)
+        })
+        .min_by_key(|(id, _)| **id)
+        .map(|(_, row)| row)
 }
 
 /// `candidate` is `term` itself or one of its ancestors — the cycle predicate for a

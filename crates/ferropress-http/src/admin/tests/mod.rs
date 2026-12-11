@@ -122,6 +122,10 @@ mod term_assignment;
 /// kept, and inline tags reusing a term slugged before accent folding.
 mod slug_accents;
 
+/// Term names among siblings: inline tags of one save sharing a slug, tag suggestions
+/// matching names (not their slug form), and a rename onto a sibling's name (#176).
+mod term_names;
+
 /// Taxonomy archive paths: reserved slugs, page/archive path collisions, and the
 /// redirect shadow-guard's write-time touch point (Slice D1).
 mod term_paths;

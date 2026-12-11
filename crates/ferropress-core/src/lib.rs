@@ -76,5 +76,6 @@ pub use status::{CommentStatus, Status};
 pub use store::RhypeStore;
 pub use url::{
     decode_request_path, encode_path, is_safe_href, reusable_term, same_term_name, slugify,
+    term_search_key,
 };
 pub use value::{FieldMap, Object, ObjectId, TypeName, Value};

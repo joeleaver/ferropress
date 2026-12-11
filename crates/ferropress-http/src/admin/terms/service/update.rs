@@ -11,9 +11,9 @@ use super::super::model::{TermRef, UpdateTermRequest};
 use super::super::rev::{bumped_meta, rev_of};
 use super::super::tree::{
     MAX_TERM_DEPTH, archive_path, depth_of, descendants_of, is_ancestor_or_self, load_term_rows,
-    sibling_slug_taken, subtree_height,
+    sibling_named, sibling_slug_taken, subtree_height,
 };
-use super::moves;
+use super::archive_urls;
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops, reconcile_to_one};
 use crate::fields::str_field;
@@ -21,7 +21,7 @@ use crate::fields::str_field;
 /// Update a term to the full desired state (`ManageTerms`; `PUT /admin/api/terms/{id}`)
 /// under `redirect_lock` then `taxonomy_lock`. A slug change or re-parent MOVES the term's
 /// archive path — and every descendant's — so the collision guard re-checks the whole
-/// subtree, and each old archive URL is redirected to the new one ([`super::moves`]).
+/// subtree, and each old archive URL is redirected to the new one ([`super::archive_urls`]).
 pub async fn update(
     state: &AppState,
     who: &AuthedUser,
@@ -128,6 +128,22 @@ pub async fn update(
         }
     }
 
+    // A rename or re-parent onto a sibling's name is refused, as creating a second term
+    // of that name is (`create_term_core`): a name is one term among its siblings, which
+    // is what a new inline tag of that name is matched against. Only checked when this
+    // write changes the name or the parent, so an existing pair of same-named siblings
+    // (a deliberate one, created with a slug of its own, or imported) stays editable.
+    let old_name = str_field(&current, "name").unwrap_or_default();
+    let renamed = !ferropress_core::same_term_name(&old_name, &name);
+    if (renamed || body.parent != old_parent)
+        && let Some(twin) = sibling_named(&rows, body.parent, &name, Some(id))
+    {
+        return Err(AdminError::Conflict(format!(
+            "a sibling term named \"{}\" (slug \"{}\") already exists",
+            twin.name, twin.slug
+        )));
+    }
+
     // The archive paths this write moves (the term's and every descendant's), old → new.
     let mut archive_moves = Vec::new();
     let mut next_tree = None;
@@ -157,8 +173,9 @@ pub async fn update(
                 )));
             }
         }
-        archive_moves = moves::archive_moves(&taxonomy_key, &rows, &next, &moved);
-        moves::ensure_no_manual_redirects(state, &archive_moves).await?;
+        archive_moves = archive_urls::archive_moves(&taxonomy_key, &rows, &next, &moved);
+        let new_keys: Vec<&str> = archive_moves.iter().map(|m| m.new.as_str()).collect();
+        archive_urls::ensure_no_manual_redirects(state, &new_keys).await?;
         if !archive_moves.is_empty() {
             next_tree = Some(next);
         }
@@ -227,7 +244,7 @@ pub async fn update(
 
     // The move is written: its old URLs forward to the new ones.
     if let Some(next) = next_tree {
-        moves::record(state, &taxonomy_key, &next, &archive_moves).await?;
+        archive_urls::record(state, &taxonomy_key, &next, &archive_moves).await?;
     }
 
     Ok(TermRef {

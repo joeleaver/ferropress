@@ -15,13 +15,14 @@ use super::super::tree::{
     MAX_TERM_DEPTH, TermRow, archive_path, depth_of, load_term_rows, sibling_named,
     sibling_slug_taken, taxonomy_by_key,
 };
+use super::archive_urls;
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops};
 use crate::fields::str_field;
 
 /// Create a term (`ManageTerms`, Editor+; `POST /admin/api/terms`) under
-/// `taxonomy_lock`, through `create_term_core`. An unknown taxonomy key is
-/// [`AdminError::NotFound`].
+/// `redirect_lock` then `taxonomy_lock`, through `create_term_core`. An unknown taxonomy
+/// key is [`AdminError::NotFound`].
 pub async fn create(
     state: &AppState,
     who: &AuthedUser,
@@ -31,8 +32,12 @@ pub async fn create(
 
     let taxonomy = taxonomy_by_key(state, &body.taxonomy).await?;
 
-    // Serialize the uniqueness/guard pre-checks + the create so two concurrent
-    // creates can't both pass (Term.slug is not engine-unique).
+    // Lock order: `AppState::redirect_lock` → `taxonomy_lock`. The redirect lock is held
+    // from the new archive's manual-redirect check until its automatic redirects are
+    // retired, as a post or page create holds it; the taxonomy lock serializes the
+    // uniqueness/guard pre-checks + the create so two concurrent creates can't both
+    // pass (Term.slug is not engine-unique).
+    let _redirects = state.redirect_lock.lock().await;
     let _guard = state.taxonomy_lock.lock().await;
     let rows = load_term_rows(state, taxonomy.id).await?;
     let (id, rev) = create_term_core(
@@ -58,14 +63,17 @@ pub async fn create(
 /// Create a term after running EVERY integrity guard. The single creation path —
 /// the admin [`create`] operation AND the post save's inline tag creation both funnel
 /// here, so the guards can never diverge. The caller MUST hold
-/// [`AppState::taxonomy_lock`] and pass a fresh [`load_term_rows`] snapshot for the
-/// target taxonomy (the uniqueness check reads it).
+/// [`AppState::redirect_lock`] and then [`AppState::taxonomy_lock`], and pass a fresh
+/// [`load_term_rows`] snapshot for the target taxonomy (the uniqueness check reads it).
 ///
 /// Steps: resolve + validate the slug (shape, reserved set), parent guards
 /// (hierarchical-only, exists, depth), per-sibling uniqueness of the slug and (as
-/// WordPress) of the name, archive-path
-/// collision, then create → link `taxonomy` (orphan-rollback) → link `parent`
-/// (orphan-rollback) → [`touch_term`] (the settling event AFTER the eventless links).
+/// WordPress) of the name, archive-path collision with content, no administrator's
+/// redirect from a URL the archive will answer at (as a post or page create refuses
+/// one), then create → link `taxonomy` (orphan-rollback) → link `parent`
+/// (orphan-rollback) → [`touch_term`] (the settling event AFTER the eventless links) →
+/// retire the automatic redirects from the archive's URLs (a term renamed away from
+/// this path left them; the new archive owns it now, as a new post or page does).
 pub(in crate::admin) async fn create_term_core(
     state: &AppState,
     taxonomy: &Object,
@@ -114,7 +122,7 @@ pub(in crate::admin) async fn create_term_core(
     let named_twin = if slug_given {
         None
     } else {
-        sibling_named(rows, parent, name)
+        sibling_named(rows, parent, name, None)
     };
     if let Some(twin) = named_twin {
         return Err(AdminError::Conflict(format!(
@@ -133,6 +141,8 @@ pub(in crate::admin) async fn create_term_core(
             "the archive path \"{path}\" is already used by a post or page"
         )));
     }
+    // Nor may it answer at a URL an administrator's redirect starts from.
+    archive_urls::ensure_no_manual_redirects(state, &[path.as_str()]).await?;
 
     let mut fields: FieldMap = FieldMap::new();
     fields.insert("slug".to_owned(), Value::String(slug));
@@ -176,6 +186,11 @@ pub(in crate::admin) async fn create_term_core(
     // return is this term's first real rev (0 -> 1) — propagated so the create
     // response can echo it (SF12) without a second store read.
     let rev = touch_term(state, id).await?;
+
+    // The archive is live at its URLs now: an automatic redirect from one (left by a
+    // term renamed away from this path) must not mask it, nor carry a page past its
+    // last one to the renamed archive.
+    archive_urls::retire_auto_redirects(state, &path).await?;
 
     Ok((id, rev))
 }

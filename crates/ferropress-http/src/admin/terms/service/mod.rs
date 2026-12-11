@@ -6,16 +6,16 @@
 //!
 //! * Reads ([`fn@list_taxonomies`], [`fn@list`], [`fn@get`]) require `EditOwnContent` and take no lock.
 //! * Writes ([`fn@create`], [`fn@update`], [`fn@delete`]) require `ManageTerms` and run under
-//!   [`AppState::taxonomy_lock`]; [`fn@update`], which can move archive URLs and so records
-//!   redirects, takes [`AppState::redirect_lock`] before it (see the lock-order section of
-//!   [`super`]).
+//!   [`AppState::taxonomy_lock`]; [`fn@create`] and [`fn@update`], which put an archive at
+//!   new URLs and so check and record the redirects there, take
+//!   [`AppState::redirect_lock`] before it (see the lock-order section of [`super`]).
 //! * `create_term_core` is the single term-creation path, shared with the post save's
-//!   inline tag creation; its caller holds `taxonomy_lock`.
+//!   inline tag creation; its caller holds `redirect_lock` and `taxonomy_lock`.
 
+mod archive_urls;
 mod create;
 mod delete;
 mod get;
-mod moves;
 mod update;
 
 use std::collections::{HashMap, HashSet};
@@ -31,6 +31,7 @@ use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
 use crate::fields::str_field;
 
+pub(in crate::admin) use archive_urls::ensure_no_manual_redirects as ensure_archive_urls_free;
 pub use create::create;
 pub(in crate::admin) use create::create_term_core;
 pub use delete::delete;
@@ -114,33 +115,29 @@ pub async fn list(
         HashMap::new()
     };
 
+    // A row matches when the query is a part of its name or slug, compared by
+    // `term_search_key` (case and Latin accents ignored, so `cafe` finds `Café`;
+    // punctuation kept, so `C#` never finds `C++`), as WordPress's tag search
+    // compares names. A row whose stored slug IS the query's slug matches too:
+    // that is the term a save would reuse for the typed text
+    // (`ferropress_core::reusable_term`, stored slug first), and the admin SPA
+    // predicts that reuse from this list ("Sea Glass" typed against a term
+    // slugged `sea-glass` whose name is something else).
     let needle = query
         .q
         .as_deref()
-        .map(|s| s.trim().to_lowercase())
+        .map(ferropress_core::term_search_key)
         .filter(|s| !s.is_empty());
-    // SF2 "slug-truth": also compare the query's OWN slugified form against
-    // the stored slug, so a case/space variant of an existing term's name
-    // ("Sea Glass" typed against the stored "sea-glass") still resolves as
-    // the SAME term — a plain lowercased substring check alone never matches
-    // a space against the stored hyphen. `slugify` returning `None` (an
-    // all-symbol query) just means this half of the check never fires. The
-    // name's own slug is compared too, so a term slugged differently from its name
-    // is found by its name's slug form: `cafe` finds a `Café` slugged `caf` before
-    // accent folding.
     let needle_slug = query.q.as_deref().and_then(ferropress_core::slugify);
 
     let mut out = Vec::with_capacity(rows.len());
     for (id, depth) in flatten_tree(&rows) {
         let row = &rows[&id];
         if let Some(n) = needle.as_deref() {
-            let plain_match =
-                row.name.to_lowercase().contains(n) || row.slug.to_lowercase().contains(n);
-            let slug_match = needle_slug.as_deref().is_some_and(|ns| {
-                row.slug.contains(ns)
-                    || ferropress_core::slugify(&row.name).is_some_and(|s| s.contains(ns))
-            });
-            if !plain_match && !slug_match {
+            let matches = ferropress_core::term_search_key(&row.name).contains(n)
+                || ferropress_core::term_search_key(&row.slug).contains(n)
+                || needle_slug.as_deref() == Some(row.slug.as_str());
+            if !matches {
                 continue;
             }
         }
