@@ -469,7 +469,11 @@ spend little fuel and much time; the wall-clock `SandboxLimits::render_timeout`,
 `Timeout` error, backs it up. (Since built: the budget is the CPU time of the render thread
 from when the render starts, `SandboxLimits::render_cpu_time`, so a stalled host or a queued
 render is not charged; a separate wall-clock limit, `render_wall_time`, keeps callers from
-waiting forever and fails with `Stalled`, the host's fault, not the template's.) Renders run on
+waiting forever and fails with `Stalled`, the host's fault, not the template's. The loader's
+smoke renders and the gate's page renders retry a render the host fails (`Stalled`,
+`Overloaded`, or `Worker` for a render pool that could not start) a bounded number of times; one that still fails is a `server-busy` issue naming no
+file, and a live revision whose smoke renders the host fails is tried again later like one whose
+bytes are not stored yet, and never replaced as broken, not even after the last retry.) Renders run on
 a bounded pool of dedicated render threads, never on the async runtime, so a slow or refused render never holds a request worker. P0 also installs the function allow-list the same file marks `TODO`.
 Neither limit bounds memory; section 5.1 says why that is accepted.
 

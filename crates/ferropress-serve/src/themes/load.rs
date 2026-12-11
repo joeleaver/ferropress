@@ -14,15 +14,16 @@ use std::fmt;
 use std::sync::Arc;
 
 use ferropress_core::entity::is_valid_plugin_id;
-use ferropress_theme::{ThemeEngine, ThemeError};
+use ferropress_theme::{SandboxLimits, ThemeEngine, ThemeError};
 
 use super::assets::{ASSETS_DIR, ThemeAssets};
 use super::files::{MANIFEST, ThemeFiles};
+use super::host_retry::{HOST_ATTEMPTS, is_host_failure, retry_blocking};
 use super::samples::{
     archive_and_is_home_pairing_is_valid, not_found_sample_context, smoke_shapes,
 };
 use super::settings::{ThemeSettings, undeclared_references};
-use super::{ThemeManifest, ThemeSources, default_locations, register_engine};
+use super::{ThemeManifest, ThemeSources, default_locations, register_engine_within};
 use crate::templates::{
     BASE_TEMPLATE, HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE,
 };
@@ -55,9 +56,14 @@ pub(crate) struct LoadError {
     pub(crate) line: Option<usize>,
     /// The whole message, as the registry logs it.
     pub(crate) message: String,
-    /// Whether a smoke render was refused by the render budget (fuel, time, output size, or
-    /// room in the render queue) rather than failing on its own terms.
+    /// Whether a smoke render was refused by the render budget the template spent (fuel, CPU
+    /// time, output size) rather than failing on its own terms.
     pub(crate) budget: bool,
+    /// Whether a smoke render kept failing on the host's account (it stalled, the render
+    /// queue was full: [`super::host_retry`]) through every retry. Nothing is known against
+    /// the tree then: it was not checked, and loading it again later may well succeed.
+    /// `path` and `line` are `None`, as no file is at fault.
+    pub(crate) host: bool,
 }
 
 impl LoadError {
@@ -68,6 +74,7 @@ impl LoadError {
             line: None,
             message,
             budget: false,
+            host: false,
         }
     }
 
@@ -148,6 +155,15 @@ pub(super) fn load_theme(files: ThemeFiles) -> Result<(String, ThemeSources), St
 
 /// [`load_theme`], with the failure's stage, file and line, and the smoke renders' sizes.
 pub(crate) fn load_theme_detailed(files: ThemeFiles) -> Result<Loaded, LoadError> {
+    load_theme_detailed_within(files, SandboxLimits::default())
+}
+
+/// [`load_theme_detailed`], smoke-rendering under `limits` instead of the defaults every live
+/// and preview render uses.
+pub(crate) fn load_theme_detailed_within(
+    files: ThemeFiles,
+    limits: SandboxLimits,
+) -> Result<Loaded, LoadError> {
     let tree_hash = super::stored::Tree::of_files(&files).hash();
     let mut texts = BTreeMap::new();
     let mut asset_files = BTreeMap::new();
@@ -253,7 +269,8 @@ pub(crate) fn load_theme_detailed(files: ThemeFiles) -> Result<Loaded, LoadError
     // `asset_url` is live here, so a template referencing an asset the theme does not ship
     // fails this smoke render and the theme is rejected at load, naming the missing path.
     // `theme_settings` holds the declared defaults, the values a fresh site renders with.
-    let engine = register_engine(&id, &sources, &sources.settings.defaults()).map_err(|e| {
+    let defaults = sources.settings.defaults();
+    let engine = register_engine_within(&id, &sources, &defaults, limits).map_err(|e| {
         let (path, line) = engine_location(&e);
         let mut error = LoadError::new(
             LoadStage::Compile,
@@ -295,18 +312,40 @@ pub(crate) fn load_theme_detailed(files: ThemeFiles) -> Result<Loaded, LoadError
 /// Render `template` with `ctx` for the boot probe, mapping a failure to a [`LoadError`] that
 /// points at the template the engine blames (an error inside `base.html` while rendering
 /// `single.html` names `base.html`), or at `template` when it names none.
+///
+/// A render the host fails (a stall, a full render queue) is tried again a bounded number of
+/// times ([`super::host_retry`]); if the host still fails it, the error is a host failure
+/// ([`LoadError::host`]) blaming no file, not a fault of the theme.
 fn smoke_render(
     engine: &ThemeEngine,
     template: &'static str,
     ctx: &serde_json::Value,
 ) -> Result<String, LoadError> {
-    engine.render(template, ctx).map_err(|e| {
+    retry_blocking(
+        || engine.render(template, ctx),
+        |outcome| outcome.as_ref().is_err_and(is_host_failure),
+    )
+    .map_err(|e| {
+        if is_host_failure(&e) {
+            return LoadError {
+                stage: LoadStage::SmokeRender,
+                path: None,
+                line: None,
+                budget: false,
+                host: true,
+                message: format!(
+                    "rendering {template} failed on the server's account {HOST_ATTEMPTS} times \
+                     in a row, so the theme could not be checked: {e}"
+                ),
+            };
+        }
         let (path, line) = engine_location(&e);
         LoadError {
             stage: LoadStage::SmokeRender,
             path: Some(path.unwrap_or_else(|| template.to_owned())),
             line,
             budget: e.is_budget(),
+            host: false,
             message: format!("rendering {template}: {e}"),
         }
     })

@@ -461,6 +461,16 @@ fn register_engine_within(
     Ok(theme)
 }
 
+/// The engine for the theme tree `files`, loaded with the default limits and then built to
+/// render under `limits` with no option values set (for tests that render a real theme under
+/// other limits, a stalling one say).
+#[cfg(test)]
+pub(crate) fn engine_within(files: files::ThemeFiles, limits: SandboxLimits) -> ThemeEngine {
+    let loaded = load::load_theme_detailed(files).expect("the theme loads");
+    register_engine_within(&loaded.id, &loaded.sources, &Map::new(), limits)
+        .expect("the theme compiles")
+}
+
 pub mod archive;
 pub mod assets;
 pub mod builtin_files;
@@ -468,6 +478,7 @@ pub mod contract;
 pub mod files;
 pub mod gate;
 mod handle;
+pub(crate) mod host_retry;
 pub mod live;
 mod load;
 pub mod preview;
