@@ -60,7 +60,7 @@ pub(super) fn term_fields(tv: TermsViewCtx) -> NodeHandle {
                 // brand new term has none yet.
                 if tv.edit_id.get().is_some() {
                     p { class: "termform__help",
-                        "Changing the slug moves this archive's URL immediately \u{2014} no redirect is recorded from the old one."
+                        "Changing the slug moves this archive's URL (and its subcategories') immediately; the old URL redirects to the new one."
                     }
                 }
             }

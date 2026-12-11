@@ -75,8 +75,8 @@ pub(super) struct UpdateTerm {
     /// A new display name.
     #[serde(default)]
     pub name: Option<String>,
-    /// A new slug. It moves the term's archive URL and its descendants' URLs; the old
-    /// URLs stop answering (no redirect is made, as in the admin).
+    /// A new slug. It moves the term's archive URL and its descendants' URLs; each old URL
+    /// redirects to the new one (as in the admin).
     #[serde(default)]
     pub slug: Option<String>,
     /// A new description (replaces the old one; "" clears it).
@@ -167,7 +167,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Change a term: only the fields you give change. A new slug or parent moves its archive URL and its descendants' (the old URLs are not redirected). Needs the Editor or Administrator role. Answers its id, slug, name, parent and new rev."
+        description = "Change a term: only the fields you give change. A new slug or parent moves its archive URL and its descendants' (each old URL redirects to its new one). Needs the Editor or Administrator role. Answers its id, slug, name, parent and new rev."
     )]
     async fn update_term(
         &self,

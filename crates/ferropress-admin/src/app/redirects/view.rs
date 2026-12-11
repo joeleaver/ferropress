@@ -89,7 +89,7 @@ fn redirect_list(screen: RedirectsScreen) -> NodeHandle {
     rsx! {
         div {
             p { class: "redir__intro",
-                "Send visitors from an old address to a new one. Moving a post or page adds one here for you (Automatic); a post or page created at its old address replaces it. One you add by hand stays until you delete it: no post or page can use its address."
+                "Send visitors from an old address to a new one. Moving a post, page, category or tag adds one here for you (Automatic); a post or page created at its old address replaces it. One you add by hand stays until you delete it: no post or page can use its address."
             }
             if matches!(load.get(), Load::Loading) {
                 div { class: "galley__state", "Loading\u{2026}" }

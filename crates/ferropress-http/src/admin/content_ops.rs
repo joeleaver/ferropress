@@ -10,7 +10,8 @@
 //!   * [`record_move`] — when a permalink MOVES (a rename/re-parent), evict the stale cache
 //!     blob at the old path and record a 301 old→new (with chain-collapse + shadow-guard) so
 //!     the old URL forwards instead of 404ing. This is the write half of the redirect
-//!     subsystem whose serve half lives in `ferropress-serve::redirects`.
+//!     subsystem whose serve half lives in `ferropress-serve::redirects`. Its redirect half,
+//!     [`move_redirects`], is shared with term-archive moves (the Terms service).
 //!   * [`retire_redirects_at`] — the shadow-guard on create: a live page taking a path drops
 //!     any AUTOMATIC redirect FROM that path so a stale 301 can't mask it.
 //!   * [`ensure_no_manual_redirect_at`] — the other half: content can't take a path an
@@ -234,12 +235,8 @@ pub(super) async fn in_use(
 /// `resolve(old)` yields nothing) before calling this, then:
 ///   1. evict the stale cache blob at the old path (best-effort — a fault just means a stale
 ///      blob lingers until the next reshaping change, and the 301 below forwards regardless);
-///   2. shadow-guard — drop any automatic redirect FROM the new path (it is a live page now);
-///   3. chain-collapse — any redirect pointing TO the old path now points TO the new one
-///      (`X→old` becomes `X→new`, keeping any `?query`/`#fragment` on it), so a chain never
-///      forms. This includes MANUAL redirects: an administrator's redirect to a page keeps
-///      following that page when it moves, and stays manual;
-///   4. upsert the redirect `old→new` (its create/update rides the feed → the live table).
+///   2. the redirect bookkeeping of [`move_redirects`]: drop automatic redirects from the new
+///      path, repoint redirects to the old path, record `old→new`.
 ///
 /// A no-op when the path did not actually change.
 pub(super) async fn record_move(
@@ -260,15 +257,49 @@ pub(super) async fn record_move(
         tracing::warn!(path = %old_abs, error = %e, "evicting the moved page's old cache blob failed");
     }
 
-    // 2. Shadow-guard: the new path is a live page → it must not be a redirect SOURCE. (A
-    //    manual one was refused before the write, so only automatic rows are left there.)
-    retire_auto_redirects_from(state, &new_abs).await?;
+    // A live term archive (or the front page) owns a path by the live taxonomy set: content
+    // never changes which paths an archive owns.
+    let archive_owned = |path: &str| crate::path_is_front_or_archive_owned(&state.taxonomies, path);
+    move_redirects(state, &old_abs, &new_abs, &archive_owned).await
+}
 
-    // 3. Chain-collapse: repoint any `X→old` to `X→new` (and drop a would-be self-redirect).
+/// The redirect bookkeeping when a public URL MOVES from `old_abs` to `new_abs` (absolute,
+/// decoded paths), shared by content moves ([`record_move`]) and term-archive moves (the
+/// Terms service). The caller holds [`AppState::redirect_lock`] and has already written the
+/// move, then:
+///   1. shadow-guard — drop any automatic redirect FROM the new path (it is live now). The
+///      caller refused the move if a manual one starts there
+///      ([`ensure_no_manual_redirect_for`]);
+///   2. chain-collapse — any redirect pointing TO the old path now points TO the new one
+///      (`X→old` becomes `X→new`, keeping any `?query`/`#fragment` on it), so a chain never
+///      forms. This includes MANUAL redirects: an administrator's redirect to a page keeps
+///      following that page when it moves, and stays manual;
+///   3. upsert the automatic redirect `old→new` (its create/update rides the feed → the live
+///      table) — unless `archive_owned(old_abs)`: a live term archive or the front page
+///      owns that path after the move, and must never be shadowed by a redirect. The caller
+///      says which archives are live after its write, since the live taxonomy set only
+///      catches up with a term write once the regen loop has seen it.
+///
+/// A no-op when the path did not actually change.
+pub(super) async fn move_redirects(
+    state: &AppState,
+    old_abs: &str,
+    new_abs: &str,
+    archive_owned: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<(), AdminError> {
+    if old_abs == new_abs {
+        return Ok(());
+    }
+
+    // 1. Shadow-guard: the new path is live → it must not be a redirect SOURCE. (A manual one
+    //    was refused before the write, so only automatic rows are left there.)
+    retire_auto_redirects_from(state, new_abs).await?;
+
+    // 2. Chain-collapse: repoint any `X→old` to `X→new` (and drop a would-be self-redirect).
     //    Matched on the destination's PATH, so `X→/old?x=1#top` becomes `X→/new?x=1#top`.
     //    Redirect paths are compared in their escaped form (`ferropress_core::redirects`).
-    let new_escaped = path_from_decoded(&new_abs);
-    for (id, repointed) in redirects_pointing_to(state, &old_abs, &new_abs).await? {
+    let new_escaped = path_from_decoded(new_abs);
+    for (id, repointed) in redirects_pointing_to(state, old_abs, new_abs).await? {
         if repointed.from == new_escaped {
             // `new→old` would become `new→new`; new is live, so just retire it. (It is an
             // automatic row: a manual one from `new` was refused before the write.)
@@ -283,8 +314,8 @@ pub(super) async fn record_move(
         }
     }
 
-    // 4. Upsert `old→new` (from_path is @unique).
-    upsert_redirect(state, &old_abs, &new_abs).await?;
+    // 3. Upsert `old→new` (from_path is @unique).
+    upsert_redirect(state, old_abs, new_abs, archive_owned).await?;
     Ok(())
 }
 
@@ -310,6 +341,18 @@ pub(super) async fn ensure_no_manual_redirect_at(
     state: &AppState,
     path_key: &str,
 ) -> Result<(), AdminError> {
+    ensure_no_manual_redirect_for(state, path_key, "a post or page").await
+}
+
+/// [`ensure_no_manual_redirect_at`] for any public URL a write is about to take, `what`
+/// naming what would use it in the 409 (`"a post or page"`, `"a category or tag archive"`).
+/// Same lock discipline: the caller holds [`AppState::redirect_lock`] until its write and
+/// redirect bookkeeping are done.
+pub(super) async fn ensure_no_manual_redirect_for(
+    state: &AppState,
+    path_key: &str,
+    what: &str,
+) -> Result<(), AdminError> {
     let from_abs = format!("/{path_key}");
     match redirects_from(state, &from_abs)
         .await?
@@ -324,8 +367,8 @@ pub(super) async fn ensure_no_manual_redirect_at(
             };
             Err(AdminError::Conflict(format!(
                 "the redirect from {from:?} to {to:?} uses this path; an administrator \
-                 added it, so an administrator must delete it (under Redirects) before a \
-                 post or page can use this path"
+                 added it, so an administrator must delete it (under Redirects) before \
+                 {what} can use this path"
             )))
         }
     }
@@ -416,7 +459,12 @@ async fn redirects_pointing_to(
 /// Create or update the automatic redirect `from_abs → to_abs` (301; both content paths,
 /// decoded, stored in the escaped form). A self-redirect is never written, and neither is a
 /// manual row at `from_abs` overwritten: that is an administrator's, and theirs to change.
-async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Result<(), AdminError> {
+async fn upsert_redirect(
+    state: &AppState,
+    from_abs: &str,
+    to_abs: &str,
+    archive_owned: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<(), AdminError> {
     if from_abs == to_abs {
         return Ok(());
     }
@@ -424,8 +472,9 @@ async fn upsert_redirect(state: &AppState, from_abs: &str, to_abs: &str) -> Resu
     // — INCLUDING a paginated `/page/{n}` path, not just the archive's bare page-1 path — so
     // never record a redirect FROM it (the archive must win over a 301, matching the live-page
     // shadow-guard `retire_redirects_at` already enforces). Checked here — the one place a
-    // redirect is actually written — rather than at every `record_move` call site.
-    if crate::path_is_front_or_archive_owned(&state.taxonomies, from_abs) {
+    // redirect is actually written — rather than at every `record_move` call site. Which
+    // paths are owned is the caller's to say ([`move_redirects`]).
+    if archive_owned(from_abs) {
         tracing::debug!(
             from = %from_abs,
             "skipping a redirect record — a live term archive owns this path"

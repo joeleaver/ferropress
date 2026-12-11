@@ -154,7 +154,8 @@ flat). The ids `list_terms` and `create_term` answer are the ids `create_post` a
 take in `terms`. Anyone who can write posts reads terms; creating, changing and deleting them needs
 an Editor or Administrator, as in the admin. A term's archive page is
 `/{taxonomy}/{parent slugs…}/{slug}`: changing a slug or parent moves it and its children's, and
-the old URLs are not redirected. Deleting a term takes it off its posts and moves its children up
+each old URL (the archive, its later pages and its feeds) redirects to the new one, as a moved
+post or page does. Deleting a term takes it off its posts and moves its children up
 to its own parent. `update_term` checks the term's `rev`, so it never overwrites a change made
 since you read it.
 

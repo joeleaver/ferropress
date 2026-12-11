@@ -13,13 +13,15 @@ use super::super::tree::{
     MAX_TERM_DEPTH, archive_path, depth_of, descendants_of, is_ancestor_or_self, load_term_rows,
     sibling_slug_taken, subtree_height,
 };
+use super::moves;
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops, reconcile_to_one};
 use crate::fields::str_field;
 
 /// Update a term to the full desired state (`ManageTerms`; `PUT /admin/api/terms/{id}`)
-/// under `taxonomy_lock`. A slug change or re-parent MOVES the term's archive path — and
-/// every descendant's — so the collision guard re-checks the whole subtree.
+/// under `redirect_lock` then `taxonomy_lock`. A slug change or re-parent MOVES the term's
+/// archive path — and every descendant's — so the collision guard re-checks the whole
+/// subtree, and each old archive URL is redirected to the new one ([`super::moves`]).
 pub async fn update(
     state: &AppState,
     who: &AuthedUser,
@@ -33,6 +35,10 @@ pub async fn update(
         return Err(AdminError::BadRequest("a term needs a name".to_owned()));
     }
 
+    // Lock order: `AppState::redirect_lock` → `taxonomy_lock`. The redirect lock is held from
+    // the manual-redirect check below until the move's redirects are recorded, as a post or
+    // page move holds it (`admin::redirects::service`, "Concurrency").
+    let _redirects = state.redirect_lock.lock().await;
     let _guard = state.taxonomy_lock.lock().await;
     let current = state
         .store
@@ -122,6 +128,9 @@ pub async fn update(
         }
     }
 
+    // The archive paths this write moves (the term's and every descendant's), old → new.
+    let mut archive_moves = Vec::new();
+    let mut next_tree = None;
     if path_moved {
         // Per-sibling uniqueness under the DESIRED parent, excluding self.
         if sibling_slug_taken(&rows, body.parent, &slug, Some(id)) {
@@ -140,13 +149,18 @@ pub async fn update(
         }
         let mut moved: Vec<u64> = vec![id];
         moved.extend(descendants_of(&next, id));
-        for term in moved {
+        for &term in &moved {
             let path = archive_path(&taxonomy_key, &next, term);
             if content_ops::is_taken(state, &path, &[]).await? {
                 return Err(AdminError::Conflict(format!(
                     "the archive path \"{path}\" is already used by a post or page"
                 )));
             }
+        }
+        archive_moves = moves::archive_moves(&taxonomy_key, &rows, &next, &moved);
+        moves::ensure_no_manual_redirects(state, &archive_moves).await?;
+        if !archive_moves.is_empty() {
+            next_tree = Some(next);
         }
     }
 
@@ -209,6 +223,11 @@ pub async fn update(
             );
         }
         return Err(e.into());
+    }
+
+    // The move is written: its old URLs forward to the new ones.
+    if let Some(next) = next_tree {
+        moves::record(state, &taxonomy_key, &next, &archive_moves).await?;
     }
 
     Ok(TermRef {
