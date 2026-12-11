@@ -188,6 +188,8 @@ mod import_hardening;
 /// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
 mod import_services;
+/// Two exports from one address reusing comment ids: refused alike in dry run and import.
+mod import_shared_ids;
 
 /// Booting the app and driving its router.
 mod harness;
