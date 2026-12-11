@@ -20,6 +20,25 @@
 //! store-wide lock (see `versioned` and `floors`). Every write is durable
 //! before it returns (see `fsio`). The top-level `.ferropress-blob/` directory
 //! holds the locks and the floors, and is reserved: no key may start with it.
+//!
+//! # Same host only
+//!
+//! The root must be on a local filesystem, shared at most by processes on one host.
+//! Several server processes on one machine may share a root: the striped and floors
+//! locks are advisory file locks, which exclude other processes. Servers on different
+//! hosts must not share one over a network filesystem (NFS, SMB, a FUSE mount):
+//!
+//!   * reads take no lock and look up the floors file by name, trusting that a rename
+//!     is seen at once by every reader. An NFS client caches name lookups and file
+//!     attributes for seconds, so a server could keep reading floors from before an
+//!     invalidation and serve cells the invalidation hid;
+//!   * the locks are `flock` locks, which NFS may emulate locally or not at all, so two
+//!     hosts' compare-and-set writes to one cell would no longer exclude each other.
+//!
+//! The temp names are unique across hosts all the same (see `fsio`), so a misconfigured
+//! shared root cannot tear a file, but nothing else here holds across hosts. A site
+//! served from several hosts needs a blob adapter built for that (an object store),
+//! not this one over a network mount.
 
 use std::path::{Component, Path, PathBuf};
 

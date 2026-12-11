@@ -277,6 +277,11 @@ Your site's own data lives outside the archive. Keep it on a volume:
 | installed themes          | `--themes-dir` | `FERROPRESS_THEMES_DIR` | `./themes`       |
 | ACME certificate cache    | `--acme-cache` | `FERROPRESS_ACME_CACHE` | `./data/acme`    |
 
+The blob dir must be on a local filesystem. Several server processes on one host may share
+it (they coordinate through file locks), but servers on different hosts must not share one
+over a network filesystem such as NFS or SMB. Those cache file names and attributes and may
+not honor the locks, so a server could keep serving a page another server had invalidated.
+
 `ferropress-server serve --help` lists every setting, and the secrets
 (`FERROPRESS_ADMIN_SECRET`, `FERROPRESS_BOOTSTRAP_ADMIN_USER` /
 `FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD`) that are read only from the environment.
