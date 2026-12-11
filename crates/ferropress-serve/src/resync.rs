@@ -43,6 +43,7 @@ use futures_core::stream::BoxStream;
 
 use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
+use crate::cache::RegenRunning;
 use crate::content_index::{ContentIndex, load_content_index};
 use crate::health::{ESCALATE_AFTER, Stall, Stalls};
 use crate::media_alias_feed;
@@ -86,6 +87,10 @@ pub struct RegenFeed {
     /// The media-alias table's own feed, when a media-alias handle is wired
     /// ([`crate::media_alias_feed`]).
     pub(crate) media_aliases: Option<BoxStream<'static, FeedEvent>>,
+    /// Marks the loop running from the moment the feed exists: a feed dropped before
+    /// [`run_regen`](ServeEngine::run_regen) ever polled it (its task aborted or never
+    /// started) poisons the cache clock as a loop that ended does.
+    pub(crate) running: RegenRunning,
 }
 
 /// Everything a rebuild reads, loaded before any of it is published so the
@@ -148,6 +153,7 @@ impl ServeEngine {
             stream,
             redirects,
             media_aliases,
+            running: self.cache.regen_running(),
         })
     }
 

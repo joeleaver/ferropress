@@ -98,7 +98,7 @@ async fn deleting_a_post_takes_its_cached_page_down() {
 /// that path. Without it the page would stay cached with no event left to evict it.
 #[tokio::test]
 async fn a_delete_without_a_slug_evicts_the_permalink_the_index_remembers() {
-    let site = LiveSite::new();
+    let mut site = LiveSite::new();
     let id = seed_post(&site.store, SLUG, Status::Published).await;
     // Load the live state (the content index among it) without running the loop, so the
     // test applies the Delete it chooses: one that carries no fields.

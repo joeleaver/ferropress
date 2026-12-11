@@ -48,7 +48,9 @@ impl ServeEngine {
     /// However this returns (the feed ended, or the task panicked or was dropped), the
     /// cache clock is poisoned on the way out and request renders stop filling the cache:
     /// nothing is left to apply the next change (see [`PrerenderCache`], "A dead regen loop
-    /// stops the fills").
+    /// stops the fills and the reads"). The feed carries that mark from
+    /// [`start_regen`](Self::start_regen) on, so a feed dropped before this ever ran (its
+    /// task aborted unpolled) poisons the clock too.
     ///
     /// The redirect table's and the media-alias table's feeds, when
     /// [`start_regen`](Self::start_regen) opened them, are each followed on a task of its own
@@ -58,11 +60,11 @@ impl ServeEngine {
     /// error: its table would otherwise freeze unnoticed, so it ends the same way a dead loop
     /// does ([`crate::feed_follower`]).
     pub async fn run_regen(&self, feed: RegenFeed) -> ferropress_core::error::Result<()> {
-        let _running = self.cache.regen_running();
         let RegenFeed {
             stream,
             redirects,
             media_aliases,
+            running: _running,
         } = feed;
         // Stopped when this call ends, however it ends (the loop's feed ended, or the call
         // was dropped).

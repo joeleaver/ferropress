@@ -498,15 +498,14 @@ async fn queued_gap_reports_cost_one_rebuild() {
     // handled them.
     drop(tx);
 
+    let engine = engine_over(&store, &blobs);
     let feed = RegenFeed {
         stream: Box::pin(UnboundedReceiverStream::new(rx)),
         redirects: None,
         media_aliases: None,
+        running: engine.prerender_cache().regen_running(),
     };
-    engine_over(&store, &blobs)
-        .run_regen(feed)
-        .await
-        .expect("the regen loop");
+    engine.run_regen(feed).await.expect("the regen loop");
     assert_eq!(
         flaky.cache_drops.load(Ordering::SeqCst),
         1,

@@ -220,6 +220,7 @@ async fn the_regen_loop_fails_when_the_redirect_feed_ends() {
             stream: Box::pin(UnboundedReceiverStream::new(loop_rx)),
             redirects: Some(Box::pin(UnboundedReceiverStream::new(redirect_rx))),
             media_aliases: None,
+            running: engine.prerender_cache().regen_running(),
         }),
     )
     .await

@@ -111,12 +111,12 @@ async fn an_ended_loop_fails_health_and_serves_nothing_cached() {
 
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<FeedEvent>();
     drop(tx);
-    drop(feed);
     engine
         .run_regen(RegenFeed {
             stream: Box::pin(UnboundedReceiverStream::new(rx)),
             redirects: None,
             media_aliases: None,
+            ..feed
         })
         .await
         .expect("the loop returns when its feed ends");
@@ -127,4 +127,21 @@ async fn an_ended_loop_fails_health_and_serves_nothing_cached() {
         cache.begin_render().get(&page).await.is_err(),
         "an ended loop's cache is not served"
     );
+}
+
+/// A feed dropped before any loop ran it (say, its task was aborted before its first poll)
+/// keeps nothing current either: health fails and nothing cached is served.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_feed_dropped_before_its_loop_ran_fails_health() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn RhypeStore> = GapStore::open();
+    let blobs: Arc<dyn BlobStore> = Arc::new(LocalFsBlobStore::new(dir.path()));
+    let engine = engine_over(&store, &blobs);
+    let feed = engine.start_regen().await.expect("start regen");
+    assert_eq!(engine.prerender_cache().health(), RegenHealth::Healthy);
+
+    drop(feed);
+
+    assert_eq!(engine.prerender_cache().health(), RegenHealth::Ended);
+    assert!(engine.prerender_cache().begin_render().tag().is_none());
 }

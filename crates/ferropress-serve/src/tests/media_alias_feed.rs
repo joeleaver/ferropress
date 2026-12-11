@@ -287,6 +287,7 @@ async fn the_regen_loop_fails_when_the_media_alias_feed_ends() {
             stream: Box::pin(UnboundedReceiverStream::new(loop_rx)),
             redirects: None,
             media_aliases: Some(Box::pin(UnboundedReceiverStream::new(alias_rx))),
+            running: engine.prerender_cache().regen_running(),
         }),
     )
     .await

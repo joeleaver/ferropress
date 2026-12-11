@@ -160,11 +160,13 @@ async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
     drop(tx);
     // Every one of the change's evictions fails; the rebuild's own drop does not.
     flaky.failing_writes.store(usize::MAX, Ordering::SeqCst);
-    engine_over(&store, &blobs)
+    let engine = engine_over(&store, &blobs);
+    engine
         .run_regen(RegenFeed {
             stream: Box::pin(UnboundedReceiverStream::new(rx)),
             redirects: None,
             media_aliases: None,
+            running: engine.prerender_cache().regen_running(),
         })
         .await
         .expect("the regen loop");
