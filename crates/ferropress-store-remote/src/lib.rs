@@ -11,9 +11,9 @@
 //! schema (see [`literal`]), the same result ordering, and write-conflict
 //! retries with the same bound. The plugin `ContentWriter` tags its writes with
 //! `PLUGIN_ORIGIN` through rhypedb's write-origin frames, as the embedded one
-//! does in-process. Where the remote protocol cannot express an
-//! operation at the pinned rhypedb rev, the adapter returns an explicit
-//! `CoreError::Store` naming the gap rather than approximating:
+//! does in-process. Where the remote protocol cannot express an operation at
+//! the pinned rhypedb rev, the adapter returns an explicit `CoreError::Store`
+//! naming the gap rather than approximating:
 //!
 //!   * **`vector_search` with `restrict`** — the query language can now
 //!     restrict `.similar` to an id set (`T.get_many([ids]).similar(..)`), but
@@ -22,8 +22,10 @@
 //!     so above the vectorizer's exact brute-force threshold the two can return
 //!     different hits. No caller restricts today; it stays refused rather than
 //!     adopted with that divergence.
-//!   * **values outside the grammar** — `u64` above `i64::MAX`, non-finite
-//!     floats, out-of-range `DateTime`, and `Bytes` filter predicates.
+//!   * **values outside the grammar** — a `u64` field value above `i64::MAX`
+//!     (the grammar's integer literals are i64; object ids are read as u64,
+//!     so any id can be addressed), non-finite floats, out-of-range
+//!     `DateTime`, and `Bytes` filter predicates.
 //!   * **`Json(null)`** — the grammar's `null` is a field-level Null and a JSON
 //!     literal must be a container, so a top-level
 //!     `Value::Json(serde_json::Value::Null)` cannot be written; it is refused
@@ -96,19 +98,24 @@ pub struct RemoteOptions {
     /// `subscribe` module docs): it rewrites its heartbeat row and requires the
     /// change event to arrive on its own subscription. Keep it below the idle
     /// timeout of every NAT or load balancer on the path to the server (an AWS
-    /// NLB drops idle flows after 350s): the heartbeat event is also what keeps
-    /// an otherwise quiet subscription flow from being reaped. A redial on the
-    /// request side runs a canary round at once as well.
+    /// NLB drops idle flows after 350s, HAProxy setups often after 50s): the
+    /// heartbeat event is also what keeps an otherwise quiet subscription flow
+    /// from being reaped. A redial on the request side runs a canary round at
+    /// once as well. The default, 30s, stays under the common timeouts.
     pub canary_interval: Duration,
     /// How long a written heartbeat's change event may take to arrive on the
     /// subscription. Past it the subscription is presumed cut off: the feed
-    /// resubscribes and emits `Resync`.
+    /// resubscribes and emits `Resync`. A server busy with a burst of writes
+    /// delays events, so too tight a bound causes needless resyncs.
     pub canary_timeout: Duration,
     /// Heartbeat rows not rewritten for this long belong to feeds that are gone
     /// (their process died without deleting its row); each canary round deletes
-    /// them. Must exceed `canary_interval + canary_timeout`, with room for clock
-    /// skew between instances: a live feed's row deleted by mistake is only
-    /// recreated, but each mistake costs a round trip.
+    /// them. Each feed writes the moment its row goes stale into the row
+    /// itself, so this instance's setting governs its own rows on every
+    /// instance that sweeps them. Must exceed `canary_interval +
+    /// canary_timeout`, with room for clock skew between instances: a live
+    /// feed's row deleted by mistake is only recreated, but each mistake costs
+    /// a round trip.
     pub canary_stale_after: Duration,
 }
 
@@ -122,7 +129,7 @@ impl Default for RemoteOptions {
             reconnect_initial: Duration::from_millis(100),
             reconnect_max: Duration::from_secs(5),
             reconnect_deadline: Duration::from_secs(30),
-            canary_interval: Duration::from_secs(60),
+            canary_interval: Duration::from_secs(30),
             canary_timeout: Duration::from_secs(10),
             canary_stale_after: Duration::from_secs(600),
         }
