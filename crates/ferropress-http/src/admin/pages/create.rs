@@ -204,7 +204,9 @@ pub async fn create_by(
     }
 
     // The rest of the create, each step a fault that rolls the page back too: an error
-    // never stands for a page that was in fact created.
+    // never stands for a page that was in fact created. (An automatic redirect a faulted
+    // step had already retired stays retired: it was from the path this create was taking,
+    // and a redirect is never put back from memory.)
     let finished: Result<(), AdminError> = async {
         // Shadow-guard: a live page now occupies this path → drop any stale automatic 301
         // FROM it.

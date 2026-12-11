@@ -12,8 +12,8 @@
 //! * Term WRITE endpoints ([`fn@create`], [`fn@update`], [`fn@delete`]) gate on `ManageTerms`
 //!   (Editor+, WP's `manage_categories`).
 //! * The ONE sub-Editor creation route is the post save's inline tag creation
-//!   (`check_new_term` + `insert_new_term` via `posts::save`/`create`): tags-only (a NON-hierarchical
-//!   taxonomy), gated by the post-edit gate, never by `ManageTerms`.
+//!   (`check_new_term` + `insert_new_term` via `posts::save`/`create`): tags-only (a
+//!   NON-hierarchical taxonomy), gated by the post-edit gate, never by `ManageTerms`.
 //! * Taxonomy rows themselves have NO create/delete endpoint in v1 — they are
 //!   provisioned by the `ferropress-schema` migrate tool (deleting one cascades to
 //!   every term in it and strips them from every post; that footgun stays unexposed).

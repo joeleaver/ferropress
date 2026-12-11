@@ -499,7 +499,10 @@ pub async fn create_by(
     }
 
     // The rest of the create, each step a fault that rolls the post back too: an error
-    // never stands for a post that was in fact created.
+    // never stands for a post that was in fact created. (An automatic redirect a faulted
+    // step had already retired stays retired: it was from the path this create was taking,
+    // and a redirect is never put back from memory. Inline tags `apply_terms` created
+    // survive, as above.)
     let finished: Result<Vec<TermRefDto>, AdminError> = async {
         // Settle: the Create event above raced the (eventless) author/featured/term
         // links, so a regen-loop rebuild triggered by it could read a pre-link state.
