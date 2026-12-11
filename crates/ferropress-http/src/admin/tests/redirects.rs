@@ -227,6 +227,7 @@ async fn paths_the_site_answers_itself_are_refused() {
         "/api/search",
         "/_fp/admin/x.js",
         "/healthz",
+        "/readyz",
     ] {
         let got = add(&state, &cookie, routed, "/new", None).await;
         assert_rejected(got, StatusCode::BAD_REQUEST, "from_path");

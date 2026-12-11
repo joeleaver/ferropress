@@ -186,29 +186,6 @@ async fn an_unknown_slug_is_the_themed_not_found_page() {
 }
 
 #[tokio::test]
-async fn the_health_probe_answers_ok() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (_store, state) = boot_state(tmp.path());
-    let (status, body) = get(&state, "/healthz").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, "ok");
-}
-
-/// Once the regen loop is gone nothing keeps the site current: the probe fails, so the
-/// instance is restarted rather than left serving pages that lag the store.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_health_probe_fails_once_the_regen_loop_has_ended() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let mut site = live_site::boot_live(tmp.path()).await;
-    assert_eq!(get(&site.state, "/healthz").await.0, StatusCode::OK);
-
-    site.end_regen().await;
-    let (status, body) = get(&site.state, "/healthz").await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body, "regen loop ended");
-}
-
-#[tokio::test]
 async fn draft_post_is_not_served() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (store, state) = boot_state(tmp.path());
@@ -323,6 +300,7 @@ mod comment_moderation;
 mod date_archives;
 mod error_pages;
 mod feeds;
+mod health_probes;
 pub(crate) mod live_site;
 mod media_aliases;
 mod media_serving;

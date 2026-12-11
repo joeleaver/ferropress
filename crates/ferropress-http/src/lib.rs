@@ -34,6 +34,7 @@ mod comment_fields;
 mod error_pages;
 pub mod feed;
 mod fields;
+mod health;
 pub mod import;
 pub mod island;
 pub mod mcp;
@@ -99,7 +100,7 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> ferropress_core::error:
     HttpServer::new(state).serve(addr).await
 }
 
-/// Build the axum [`Router`]: a health probe, the (deferred) island API, and a
+/// Build the axum [`Router`]: the liveness and readiness probes, the (deferred) island API, and a
 /// fallback that resolves + SSR-renders the requested page.
 ///
 /// Exposed (not private) so an integration test can drive the EXACT same handler
@@ -184,26 +185,6 @@ pub fn router(state: AppState) -> Router {
     // it applies to the routes present when it is called.
     app.method_not_allowed_fallback(error_pages::method_not_allowed)
         .with_state(state)
-}
-
-/// Health probe: 200 `ok` while the process routes requests and its regen loop keeps the
-/// site's live state current; 503 once it does not (see `ferropress_serve::RegenHealth`):
-///
-///   * `regen loop ended`: nothing applies changes any more, so the cache is no longer
-///     served and pages lag the store. Only a restart recovers.
-///   * `regen loop stalled`: a rebuild the loop cannot skip keeps failing (the error log
-///     says which). It recovers by itself once the step succeeds; a restart that hits the
-///     same failure stops at boot instead, which says the same thing louder.
-pub(crate) async fn healthz(State(state): State<AppState>) -> impl IntoResponse {
-    match state.cache.health() {
-        ferropress_serve::RegenHealth::Healthy => (StatusCode::OK, "ok"),
-        ferropress_serve::RegenHealth::Stalled => {
-            (StatusCode::SERVICE_UNAVAILABLE, "regen loop stalled")
-        }
-        ferropress_serve::RegenHealth::Ended => {
-            (StatusCode::SERVICE_UNAVAILABLE, "regen loop ended")
-        }
-    }
 }
 
 /// The page fallback: serve the request path **cache-first**.

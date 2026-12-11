@@ -289,16 +289,39 @@ it (they coordinate through file locks), but servers on different hosts must not
 over a network filesystem such as NFS or SMB. Those cache file names and attributes, and may
 not honor the locks, so a server could keep serving a page another server had invalidated.
 
-Point your health check at `GET /healthz`. It answers `200 ok` while the server keeps its
-pages current with the store, and `503` when it doesn't: `regen loop ended` means the loop
-that applies changes has stopped (restart the server), and `regen loop stalled` means a
-rebuild has failed several times in a row and is still being retried (the log says what
-failed). Neither state serves a cached page that might be stale.
-
 `ferropress-server serve --help` lists every setting, and the secrets
 (`FERROPRESS_ADMIN_SECRET`, `FERROPRESS_BOOTSTRAP_ADMIN_USER` /
 `FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD`) that are read only from the environment.
 `ferropress-server --version` prints the version.
+
+## Health checks
+
+The server has two health probes. Both answer `200 ok` when they pass and `503` with a
+one-line reason when they fail.
+
+| Probe | Use it as | Fails with |
+| ----- | --------- | ---------- |
+| `GET /healthz` | **liveness**: restart the server when it fails | `regen loop ended` |
+| `GET /readyz` | **readiness**: route no traffic to the server while it fails | `regen loop stalled`, `regen loop ended` |
+
+- `regen loop ended`: the loop that applies changes from the store has stopped, and nothing
+  in the process starts it again. The server keeps answering, but renders every page from
+  the store and its pages may lag it. Restart it.
+- `regen loop stalled`: a rebuild has failed several times in a row (the log says what
+  failed) and is still being retried. The server recovers by itself once the rebuild
+  succeeds, and `/readyz` passes again. A store outage that a rebuild runs into looks like
+  this, and it hits every server at once.
+
+Don't use `/readyz` as a liveness probe, or as a platform's single health check that may
+restart the app (point jkbase's `[servers.*.health_check] path` at `/healthz`, for
+instance). A short store outage would then restart every server together, and a server
+restarted while the store is still down stops at boot. Neither state serves a cached page
+that might be stale.
+
+**Changed in the next release:** `/readyz` is new. `/healthz` answered `200 ok` whenever
+the server was up through 0.7.0; it now also fails once the regen loop has ended. Like
+`/healthz`, `/readyz` is answered before any content, so a post, page, redirect or media
+alias at that path is no longer reachable there: give it another path before upgrading.
 
 ## Verifying a download
 

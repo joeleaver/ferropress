@@ -42,8 +42,10 @@ const RESERVED_NAMESPACES: [&str; 3] = [ADMIN_SHELL, SYSTEM_PREFIX, MCP_ENDPOINT
 /// without authentication. Registered first, so a post or page slug can never shadow one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PublicRoute {
-    /// Liveness probe.
+    /// Liveness probe ([`crate::health`]).
     Healthz,
+    /// Readiness probe ([`crate::health`]).
+    Readyz,
     /// Island API: semantic search.
     Search,
     /// Island API: live comments (list approved, accept a pending one).
@@ -65,8 +67,9 @@ pub(crate) enum PublicRoute {
 
 impl PublicRoute {
     /// Every public route, in registration order.
-    pub(crate) const ALL: [PublicRoute; 9] = [
+    pub(crate) const ALL: [PublicRoute; 10] = [
         PublicRoute::Healthz,
+        PublicRoute::Readyz,
         PublicRoute::Search,
         PublicRoute::Comments,
         PublicRoute::Media,
@@ -82,6 +85,7 @@ impl PublicRoute {
     pub(crate) fn pattern(self) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             PublicRoute::Healthz => "/healthz",
+            PublicRoute::Readyz => "/readyz",
             PublicRoute::Search => "/api/search",
             PublicRoute::Comments => "/api/comments",
             PublicRoute::Media => return Cow::Owned(format!("{MEDIA_URL_PREFIX}{{token}}")),
@@ -96,7 +100,8 @@ impl PublicRoute {
     /// The handler the router registers at [`Self::pattern`].
     pub(crate) fn handler(self) -> MethodRouter<AppState> {
         match self {
-            PublicRoute::Healthz => get(crate::healthz),
+            PublicRoute::Healthz => get(crate::health::healthz),
+            PublicRoute::Readyz => get(crate::health::readyz),
             PublicRoute::Search => get(crate::island::search::search),
             PublicRoute::Comments => {
                 get(crate::island::comments::list).post(crate::island::comments::create)
@@ -147,6 +152,7 @@ mod tests {
     fn routes_and_system_namespaces_are_claimed() {
         for path in [
             "/healthz",
+            "/readyz",
             "/feed.xml",
             "/feed.atom",
             "/robots.txt",
@@ -203,6 +209,8 @@ mod tests {
         assert!(!PublicRoute::Media.claims("/media/"));
         assert!(PublicRoute::Healthz.claims("/healthz"));
         assert!(!PublicRoute::Healthz.claims("/healthz/x"));
+        assert!(PublicRoute::Readyz.claims("/readyz"));
+        assert!(!PublicRoute::Readyz.claims("/readyz/x"));
     }
 
     #[test]
