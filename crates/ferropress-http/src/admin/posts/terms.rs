@@ -63,6 +63,14 @@ enum InlineTag {
     New,
 }
 
+/// An inline tag as [`apply_terms`] writes it: an [`InlineTag`] whose new term passed
+/// every guard of a term create.
+enum CheckedTag {
+    Existing(u64),
+    Earlier(usize),
+    New(term_ops::CheckedTerm),
+}
+
 /// Decide what each inline tag of a save (`creates`, in request order) resolves to,
 /// against `rows_of(taxonomy id)`, the taxonomy's terms. Each is decided by the one reuse
 /// rule ([`ferropress_core::reusable_term`]: stored slug first, else the same name) over
@@ -247,11 +255,11 @@ pub(super) async fn plan_terms(
             }
             InlineTag::New => {
                 // Advisory archive-path pre-check (the authoritative re-check runs
-                // under the locks in `create_term_core`). These are the
-                // user-input-triggerable 409s on the inline path, so they must fire
-                // HERE, before the save mutates anything — deferred to apply_terms
-                // they would strike mid-mutation and tear the save (relations
-                // persisted, scalars not, no settling event). Quoted literally, not
+                // under the locks in `apply_terms`, before it writes any tag). These
+                // are the user-input-triggerable 409s on the inline path, so they fire
+                // HERE, before the save or create does anything: a post create writes
+                // the post before `apply_terms`, and would have to roll it back.
+                // Quoted literally, not
                 // with `{:?}`: Debug escapes combining marks (`हिन्दी` →
                 // `हिन\u{94d}दी`), and the admin SPA reads the slug back out of this
                 // message to mark its chip (`rejected_tag_slug`). A derived slug
@@ -322,7 +330,7 @@ pub(super) async fn check_multiple_cap(
 /// Execute a validated [`TermsAction`] under `taxonomy_lock`, in three strict
 /// stages — DECIDE, RE-VERIFY, MUTATE — so every fallible check runs before the
 /// first write. When the action has inline tags, the caller holds
-/// `AppState::redirect_lock` (taken before [`plan_terms`]), as `create_term_core`
+/// `AppState::redirect_lock` (taken before [`plan_terms`]), as a term create
 /// requires:
 ///
 ///  1. DECIDE (no mutation): remake each inline tag's reuse-vs-create call against
@@ -334,11 +342,14 @@ pub(super) async fn check_multiple_cap(
 ///     class), and re-run the per-taxonomy `multiple` cap over the under-lock
 ///     prospective set (the ADDITIVE path's base was read outside the lock in the
 ///     plan; without the re-check, two concurrent additive saves can stack two
-///     terms into a single-term taxonomy, both returning 200).
-///  3. MUTATE: create the missing tags through the SAME
-///     [`term_ops::create_term_core`] guards the admin endpoint uses (the two
-///     creation paths can never diverge; each created Term settles itself via its
-///     own touch), then set-reconcile `Post.terms` to the final membership.
+///     terms into a single-term taxonomy, both returning 200), and run every guard
+///     of a term create ([`term_ops::check_new_term`], the admin endpoint's own) on
+///     each tag DECIDE resolved to create — including one the plan resolved to reuse,
+///     whose term was deleted since — so a clash refuses the save before any tag is
+///     written.
+///  3. MUTATE: write the checked tags ([`term_ops::insert_new_term`], the admin
+///     endpoint's own write; each created Term settles itself via its own touch),
+///     then set-reconcile `Post.terms` to the final membership.
 ///
 /// Runs BEFORE the post's scalar write: the save's `updated_at` bump is the
 /// settling Post Update for the (eventless) link work here, and ordered after it,
@@ -403,31 +414,40 @@ pub(super) async fn apply_terms(
         .await
         .on_field("terms")?;
 
+    // Every tag DECIDE resolved to create passes every guard of a term create now, before
+    // the first one is written. The plan checked only the tags IT resolved to create: one
+    // it reused may have been deleted since (a term delete doesn't take `redirect_lock`),
+    // and its archive URLs were never checked. Checked here, a clash is a refusal with
+    // nothing written; checked in the middle of MUTATE, it would strike after earlier tags
+    // were created and tear the save. Each is checked against the snapshot as DECIDE read
+    // it: a `New` tag differs in slug AND name from every earlier `New` one of this save
+    // (else it would be `Earlier`), so the tags created before it can't change its result.
+    let mut checked: Vec<CheckedTag> = Vec::with_capacity(decisions.len());
+    for ((tax, name, slug), decision) in action.creates.iter().zip(&decisions) {
+        checked.push(match *decision {
+            InlineTag::Existing(id) => CheckedTag::Existing(id),
+            InlineTag::Earlier(i) => CheckedTag::Earlier(i),
+            InlineTag::New => {
+                let rows = &rows_cache[&tax.id.0];
+                CheckedTag::New(
+                    term_ops::check_new_term(state, tax, rows, name, Some(slug), "", None)
+                        .await
+                        .on_field("new_terms")?,
+                )
+            }
+        });
+    }
+
     // 3. MUTATE: create what DECIDE resolved to create, then reconcile.
     // Each inline tag's term, by its index in `creates` (an `Earlier` one names a
     // lower index, resolved before it).
     let mut resolved_new: Vec<ObjectId> = Vec::with_capacity(action.creates.len());
-    for ((tax, name, slug), decision) in action.creates.iter().zip(&decisions) {
-        match decision {
-            InlineTag::Existing(id) => resolved_new.push(ObjectId(*id)),
-            InlineTag::Earlier(i) => resolved_new.push(resolved_new[*i]),
-            InlineTag::New => {
-                let rows = rows_cache.get_mut(&tax.id.0).expect("cached in DECIDE");
-                let (id, rev) =
-                    term_ops::create_term_core(state, tax, rows, name, Some(slug), "", None)
-                        .await?;
-                // Keep the snapshot true for a later create in the SAME taxonomy
-                // (its sibling-uniqueness check must see this one).
-                rows.insert(
-                    id.0,
-                    term_ops::TermRow {
-                        slug: slug.clone(),
-                        name: name.clone(),
-                        description: String::new(),
-                        parent: None,
-                        rev,
-                    },
-                );
+    for ((tax, _, _), tag) in action.creates.iter().zip(&checked) {
+        match tag {
+            CheckedTag::Existing(id) => resolved_new.push(ObjectId(*id)),
+            CheckedTag::Earlier(i) => resolved_new.push(resolved_new[*i]),
+            CheckedTag::New(term) => {
+                let (id, _rev) = term_ops::insert_new_term(state, tax, term).await?;
                 resolved_new.push(id);
             }
         }

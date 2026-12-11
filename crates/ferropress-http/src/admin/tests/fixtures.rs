@@ -50,7 +50,7 @@ pub(crate) async fn seed_user(
 }
 
 /// Seed a post. Returns the new id.
-pub(super) async fn seed_post(store: &Arc<dyn RhypeStore>, slug: &str, status: Status) -> ObjectId {
+pub(crate) async fn seed_post(store: &Arc<dyn RhypeStore>, slug: &str, status: Status) -> ObjectId {
     let mut f: FieldMap = HashMap::new();
     f.insert("slug".to_owned(), Value::String(slug.to_owned()));
     f.insert("title".to_owned(), Value::String(format!("Title {slug}")));

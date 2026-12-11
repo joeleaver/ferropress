@@ -129,7 +129,7 @@ pub async fn update(
     }
 
     // A rename or re-parent onto a sibling's name is refused, as creating a second term
-    // of that name is (`create_term_core`): a name is one term among its siblings, which
+    // of that name is (`check_new_term`): a name is one term among its siblings, which
     // is what a new inline tag of that name is matched against. Only checked when this
     // write changes the name or the parent, so an existing pair of same-named siblings
     // (a deliberate one, created with a slug of its own, or imported) stays editable.

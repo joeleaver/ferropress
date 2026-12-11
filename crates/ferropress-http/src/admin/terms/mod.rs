@@ -12,7 +12,7 @@
 //! * Term WRITE endpoints ([`fn@create`], [`fn@update`], [`fn@delete`]) gate on `ManageTerms`
 //!   (Editor+, WP's `manage_categories`).
 //! * The ONE sub-Editor creation route is the post save's inline tag creation
-//!   (`create_term_core` via `posts::save`/`create`): tags-only (a NON-hierarchical
+//!   (`check_new_term` + `insert_new_term` via `posts::save`/`create`): tags-only (a NON-hierarchical
 //!   taxonomy), gated by the post-edit gate, never by `ManageTerms`.
 //! * Taxonomy rows themselves have NO create/delete endpoint in v1 — they are
 //!   provisioned by the `ferropress-schema` migrate tool (deleting one cascades to
@@ -67,10 +67,10 @@
 //!   `all_term_archive_paths` with `taxonomy_lock` held.
 //! * A post create, and a post save that moves its slug or creates inline tags, take
 //!   `redirect_lock`, then assign terms (the inline tag creation through
-//!   `create_term_core`), which takes `taxonomy_lock` inside it.
+//!   `check_new_term` + `insert_new_term`), which takes `taxonomy_lock` inside it.
 //!
-//! `create_term_core` does NOT lock: its caller holds `redirect_lock` and
-//! `taxonomy_lock` already.
+//! `check_new_term` and `insert_new_term` do NOT lock: their caller holds
+//! `redirect_lock` and `taxonomy_lock` already, from the check through the write.
 //!
 //! Deriveds: `Term.plaintext` (the `@vectorize` source) is `name + description`,
 //! refreshed on every write. The stored `Term.count` column is intentionally DEAD —
@@ -100,7 +100,7 @@ pub use model::{
 // term-plan validation (and its manual-redirect pre-check), the page handlers' reverse archive-path guard, and the menu
 // link-candidate picker's term ordering.
 pub(super) use fields::{resolve_term_slug, single_link};
-pub(super) use service::{create_term_core, ensure_archive_urls_free};
+pub(super) use service::{CheckedTerm, check_new_term, ensure_archive_urls_free, insert_new_term};
 pub(super) use tree::{
     TermRow, all_term_archive_paths, flatten_tree, load_term_rows, taxonomy_by_key,
 };
