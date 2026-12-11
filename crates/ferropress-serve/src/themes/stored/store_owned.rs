@@ -176,6 +176,7 @@ mod tests {
                 dir: "/themes/broken".into(),
                 theme_id: Some("broken".into()),
                 error: "does not load".into(),
+                host: false,
             }],
         };
         let local = LocalThemes::from_scan(&scan);

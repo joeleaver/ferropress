@@ -9,7 +9,7 @@
 //!
 //! A render the host fails (a stall, a full render queue) is retried a bounded number of
 //! times; once one still fails, the rest of the sample is reported unchecked
-//! (`server-busy`) rather than rendered.
+//! (`server-busy`) rather than rendered (page 2 of the front page only if it exists).
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -22,7 +22,9 @@ use ferropress_theme::{ThemeEngine, ThemeError};
 
 use super::report::{Issue, SampledPage};
 use super::{GateSite, OUTPUT_WARN_BYTES, SERVER_BUSY, output_size_warning};
-use crate::content::{self, ResolveError, Resolved, is_published, sort_newest_first, str_field};
+use crate::content::{
+    self, Chrome, ResolveError, Resolved, is_published, sort_newest_first, str_field,
+};
 use crate::content_index::href_from_fields;
 use crate::taxonomies::TaxonomySet;
 use crate::templates::NOT_FOUND_TEMPLATE;
@@ -68,10 +70,24 @@ pub(crate) async fn render_sample(
     let mut host_down: Option<String> = None;
     for page in candidates {
         if let Some(first) = &host_down {
-            // Page 2 may not be a page of this site at all; it is not reported unchecked.
-            if page.url != FRONT_PAGE_2 {
-                issues.push(unchecked(&page, first));
-                sampled.push(page);
+            // Page 2 is a page of this site only when the galley spans pages: whether it is
+            // needs no theme render, so it is reported unchecked exactly when it exists.
+            match is_a_page(site, &chrome, &page).await {
+                Ok(true) => {
+                    issues.push(unchecked(&page, first));
+                    sampled.push(page);
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    issues.push(
+                        Issue::error(
+                            "site-content",
+                            format!("{} ({}) could not be loaded: {e}", page.label, page.url),
+                        )
+                        .on_page(&page.url),
+                    );
+                    sampled.push(page);
+                }
             }
             continue;
         }
@@ -177,6 +193,22 @@ pub(crate) async fn render_sample(
 
 /// The front page's second page.
 const FRONT_PAGE_2: &str = "/page/2";
+
+/// Whether the sampled `page` is a page of this site, found without rendering it: every page
+/// the sample picks is, except [`FRONT_PAGE_2`], which exists only when the front page is a
+/// galley of more than one page.
+async fn is_a_page(
+    site: &GateSite,
+    chrome: &Chrome<'_>,
+    page: &SampledPage,
+) -> Result<bool, CoreError> {
+    if page.url != FRONT_PAGE_2 {
+        return Ok(true);
+    }
+    content::build_front(&site.store, site.custom.as_ref(), chrome.settings, 2)
+        .await
+        .map(|front| front.is_some())
+}
 
 /// The issue for a sampled page the theme failed to render: a budget refusal is
 /// `render-budget`, anything else `real-page`, at the template and line the engine blames

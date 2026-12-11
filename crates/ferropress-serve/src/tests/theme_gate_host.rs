@@ -33,6 +33,24 @@ fn example() -> ThemeFiles {
     ThemeFiles::read_dir(&dir).expect("the example theme reads")
 }
 
+/// The gate's view of `store`'s site, framed with its stored settings and content.
+async fn gate_site(store: &Arc<dyn RhypeStore>) -> GateSite {
+    GateSite {
+        store: Arc::clone(store),
+        custom: Arc::new(NoCustomBlocks),
+        chrome: ChromeSnapshot {
+            settings: Arc::new(crate::settings::load_site_settings(store).await.unwrap()),
+            authors: Arc::new(AuthorDirectory::default()),
+            menus: Arc::new(crate::MenuSet::default()),
+            index: Arc::new(crate::load_content_index(store).await.unwrap()),
+            taxonomies: Arc::new(crate::load_taxonomies(store).await.unwrap()),
+            widgets: Arc::new(WidgetBoard::default()),
+            features: crate::Features::default(),
+        },
+        theme_values: serde_json::Map::new(),
+    }
+}
+
 /// A page the gate's renders stall through every retry is a `server-busy` issue on that page,
 /// in no file; the pages after it, the 404 sample included, are reported unchecked, also as
 /// `server-busy`, without spending retries of their own.
@@ -41,20 +59,7 @@ async fn a_real_page_the_host_stalls_is_a_server_busy_issue_on_its_page() {
     let dir = tempfile::tempdir().unwrap();
     let (store, _blobs, _theme) = boot(dir.path());
     seed_titled_post(&store, "post-1", "Gate Post 1", Status::Published).await;
-    let site = GateSite {
-        store: Arc::clone(&store),
-        custom: Arc::new(NoCustomBlocks),
-        chrome: ChromeSnapshot {
-            settings: Arc::new(crate::settings::load_site_settings(&store).await.unwrap()),
-            authors: Arc::new(AuthorDirectory::default()),
-            menus: Arc::new(crate::MenuSet::default()),
-            index: Arc::new(crate::load_content_index(&store).await.unwrap()),
-            taxonomies: Arc::new(crate::load_taxonomies(&store).await.unwrap()),
-            widgets: Arc::new(WidgetBoard::default()),
-            features: crate::Features::default(),
-        },
-        theme_values: serde_json::Map::new(),
-    };
+    let site = gate_site(&store).await;
     let engine = crate::themes::engine_within(example(), stalling());
 
     let mut size_warnings = Vec::new();
@@ -103,6 +108,43 @@ async fn a_real_page_the_host_stalls_is_a_server_busy_issue_on_its_page() {
         assert!(issue.page.is_some(), "{issue:#?}");
     }
     assert_eq!(sampled.len(), issues.len(), "{sampled:#?}");
+    // One post fills one page: the front page has no page 2 to report.
+    assert!(!pages.contains(&"/page/2"), "{issues:#?}");
+}
+
+/// Once the host is given up on, page 2 of the front page is reported unchecked when the
+/// galley spans pages, as every other page the sample picked is: it is a page of this site.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn page_2_the_host_left_unrendered_is_reported_when_it_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _blobs, _theme) = boot(dir.path());
+    let per_page = crate::settings::load_site_settings(&store)
+        .await
+        .unwrap()
+        .posts_per_page;
+    for n in 1..=per_page + 1 {
+        seed_titled_post(
+            &store,
+            &format!("post-{n}"),
+            &format!("Gate Post {n}"),
+            Status::Published,
+        )
+        .await;
+    }
+    let site = gate_site(&store).await;
+    let engine = crate::themes::engine_within(example(), stalling());
+
+    let (sampled, issues) = render_sample(&site, &engine, &mut Vec::new()).await;
+    let page_2 = issues
+        .iter()
+        .find(|i| i.page.as_deref() == Some("/page/2"))
+        .unwrap_or_else(|| panic!("page 2 is reported unchecked: {issues:#?}"));
+    assert_eq!(page_2.check, "server-busy", "{page_2:#?}");
+    assert!(
+        page_2.message.contains("was not rendered") && page_2.message.contains("front page"),
+        "{page_2:#?}"
+    );
+    assert!(sampled.iter().any(|p| p.url == "/page/2"), "{sampled:#?}");
 }
 
 /// `theme_failure` tells a host failure from the template's own budget refusal.

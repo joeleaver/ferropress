@@ -52,6 +52,7 @@ impl ThemeRegistry {
             themes,
             origins: self.origins.clone(),
             fallbacks,
+            host_failed: self.host_failed.clone(),
         }
     }
 

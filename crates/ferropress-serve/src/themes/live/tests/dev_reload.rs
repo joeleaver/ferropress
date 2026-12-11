@@ -33,7 +33,7 @@ fn save(themes: &Path, path: &str, body: &str) {
 /// signals, retrying a failed one, as the server does in `--theme-dev`.
 fn recheck_on_reload(h: &Harness, themes: &Path, reloaded: Arc<Notify>) -> JoinHandle<()> {
     let (stored, site, dir) = (h.themes.clone(), h.site.clone(), themes.to_path_buf());
-    recheck_after_reloads(reloaded, Backoff::default(), move || {
+    recheck_after_reloads(reloaded, Backoff::default(), false, move || {
         let (stored, site, scan) = (stored.clone(), site.clone(), scan_folders(&dir));
         async move {
             stored

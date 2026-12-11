@@ -96,7 +96,8 @@ pub(super) async fn load_lineage(
     }
     let live_error = match load_revision(stored, folder, theme_id, state.live, limits).await? {
         Ok((revision, sources)) => {
-            let fallback = load_fallback(stored, folder, theme_id, &revision, limits).await?;
+            let (fallback, waiting) =
+                load_fallback(stored, folder, theme_id, &revision, give_up, limits).await?;
             return Ok(Loaded::Serve(Some(Box::new(ServedTheme {
                 live: state.live,
                 served: Some(state.live),
@@ -105,6 +106,7 @@ pub(super) async fn load_lineage(
                 load_error: None,
                 hides_folder: store_owned,
                 deleted: false,
+                waiting,
             }))));
         }
         Err(e) => e,
@@ -129,13 +131,18 @@ pub(super) async fn load_lineage(
                     load_error,
                     hides_folder: store_owned,
                     deleted: false,
+                    waiting: None,
                 }))));
             }
             // The server could not check this one: whether it (or an older one) should serve
             // is unknown, so decide nothing and keep serving what is served.
             Err(e) if e.host_busy_reason().is_some() => {
                 tracing::warn!(theme = %theme_id, revision = number, error = %e.message(), "the server failed to check an earlier theme revision; keeping what is served");
-                let why = format!("r{number}: {}", e.host_busy_reason().unwrap_or_default());
+                let why = format!(
+                    "it does not load, and the server failed to check r{number}, the newest \
+                     earlier revision ({})",
+                    e.message()
+                );
                 return Ok(Loaded::Waiting(why));
             }
             Err(e) => {
@@ -156,33 +163,87 @@ pub(super) async fn load_lineage(
         load_error,
         hides_folder: store_owned,
         deleted: false,
+        waiting: None,
     }))))
 }
 
-/// The fallback for live revision `live`: its parent (section 4.4), or nothing for
-/// revision 1 or a parent that does not load (logged: the live revision is still served).
+/// The fallback for live revision `live` (section 4.4), and why it is waited for when it is.
+///
+/// The fallback is `live`'s parent, or nothing for revision 1 or a parent that does not load
+/// (logged: the live revision is still served). A parent that may load later is waited for
+/// as the live revision is ([`load_lineage`]): one whose bytes are not stored yet unless
+/// `give_up`, one the server failed to check always. The live revision serves meanwhile,
+/// without a fallback, and the second value says why, so the caller tries the parent again.
 async fn load_fallback(
     stored: &StoredThemes,
     folder: &ThemeRegistry,
     theme_id: &str,
     live: &Revision,
+    give_up: bool,
     limits: &SandboxLimits,
-) -> Result<Option<FallbackSources>, CoreError> {
+) -> Result<(Option<FallbackSources>, Option<String>), CoreError> {
     if live.parent == 0 {
-        return Ok(None);
+        return Ok((None, None));
     }
-    Ok(
-        match load_revision(stored, folder, theme_id, live.parent, limits).await? {
-            Ok((_, sources)) => Some(FallbackSources {
-                revision: live.parent,
+    let parent = live.parent;
+    let error = match load_revision(stored, folder, theme_id, parent, limits).await? {
+        Ok((_, sources)) => {
+            let fallback = FallbackSources {
+                revision: parent,
                 sources,
-            }),
-            Err(e) => {
-                tracing::warn!(theme = %theme_id, revision = live.parent, error = %e.message(), "the fallback theme revision does not load; serving the live one without a fallback");
-                None
-            }
-        },
-    )
+            };
+            return Ok((Some(fallback), None));
+        }
+        Err(e) => e,
+    };
+    let wait = error
+        .host_busy_reason()
+        .or_else(|| (!give_up).then(|| error.may_load_later()).flatten());
+    Ok(match wait {
+        Some(why) => {
+            tracing::warn!(theme = %theme_id, revision = parent, error = %error.message(), "the fallback theme revision may load later; serving the live one without a fallback meanwhile");
+            let why = format!("r{parent} (the fallback): {why}; trying again");
+            (None, Some(why))
+        }
+        None => {
+            tracing::warn!(theme = %theme_id, revision = parent, error = %error.message(), "the fallback theme revision does not load; serving the live one without a fallback");
+            (None, None)
+        }
+    })
+}
+
+/// Load again the fallback of the live revision `current` serves for `state`'s theme, which
+/// was waited for ([`ServedTheme::awaits_fallback_of`]), keeping the live revision's sources
+/// as they are. Returns `current` with its fallback, or still waiting for it.
+pub(super) async fn reload_fallback(
+    stored: &StoredThemes,
+    folder: &ThemeRegistry,
+    state: &ThemeState,
+    current: ServedTheme,
+    give_up: bool,
+    limits: &SandboxLimits,
+) -> Result<ServedTheme, CoreError> {
+    let theme_id = state.theme_id.as_str();
+    let live = match stored.revision(theme_id, state.live).await {
+        Ok(live) => live,
+        Err(StoredThemeError::Store(e @ CoreError::Unavailable(_))) => return Err(e),
+        Err(e) => {
+            // Its record read a moment ago: keep serving the revision, without a fallback.
+            tracing::error!(theme = %theme_id, revision = state.live, error = %e, "cannot read the live theme revision again for its fallback; serving it without one");
+            return Ok(ServedTheme {
+                fallback: None,
+                waiting: None,
+                ..current
+            });
+        }
+    };
+    let (fallback, waiting) =
+        load_fallback(stored, folder, theme_id, &live, give_up, limits).await?;
+    Ok(ServedTheme {
+        fallback,
+        waiting,
+        ..current
+    })
 }
 
 /// Revision `number` of `theme_id`, loaded through the same validating loader as a folder.

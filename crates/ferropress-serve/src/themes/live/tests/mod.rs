@@ -9,6 +9,7 @@
 mod deleted;
 mod dev_reload;
 mod fallback;
+mod host_busy;
 mod loading;
 mod reloading;
 mod serving;

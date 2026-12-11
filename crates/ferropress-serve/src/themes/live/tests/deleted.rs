@@ -126,10 +126,13 @@ async fn a_new_store_owned_theme_waiting_for_its_bytes_hides_the_folder_of_its_i
     })
     .await;
     let waiting = a.status().expect("the theme has a lineage");
-    assert_eq!((waiting.live, waiting.served), (1, None));
+    assert_eq!(
+        (waiting.live, waiting.served, &waiting.load_error),
+        (1, None, &None)
+    );
     assert!(
         waiting
-            .load_error
+            .waiting
             .as_deref()
             .is_some_and(|e| e.contains("not here yet")),
         "{waiting:?}"

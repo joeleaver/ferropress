@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ferropress_render_form::DEFAULT_THEME;
+use ferropress_theme::SandboxLimits;
 use serde_json::json;
 
 use super::bases::Guarded;
@@ -35,7 +36,7 @@ use super::tree::{Tree, sha256_hex};
 use super::{StoredThemes, now_ms};
 use crate::themes::files::{MANIFEST, ThemeFiles};
 use crate::themes::gate::GateSite;
-use crate::themes::load::load_theme;
+use crate::themes::load::load_theme_detailed_within;
 
 /// How many times the base check re-reads after another instance moved the theme under
 /// it.
@@ -61,18 +62,37 @@ pub struct FolderScan {
     pub failed: Vec<FailedFolder>,
 }
 
+impl FolderScan {
+    /// Whether the server failed to check some folder ([`FailedFolder::host`]), so a later
+    /// scan may load it.
+    pub fn host_failed(&self) -> bool {
+        self.failed.iter().any(|f| f.host)
+    }
+}
+
 /// A theme folder that does not load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedFolder {
     pub dir: PathBuf,
     pub theme_id: Option<String>,
     pub error: String,
+    /// Whether the server failed to check it rather than the folder failing on its own
+    /// account: its smoke renders failed on the host's account through every retry
+    /// ([`crate::themes::host_retry`]). Nothing is known against it, and it may well load
+    /// when scanned again.
+    pub host: bool,
 }
 
 /// Scan `dir` for theme folders the way the registry does (sorted, the first folder with an
 /// id wins, the built-in's id is never a folder's), loading each through the same validating
 /// loader. Never fails: an unreadable dir is an empty scan, as for the registry.
 pub fn scan_folders(dir: &Path) -> FolderScan {
+    scan_folders_within(dir, SandboxLimits::default())
+}
+
+/// [`scan_folders`], smoke-rendering under `limits` (a zero wall-clock limit stalls every
+/// render).
+pub(crate) fn scan_folders_within(dir: &Path, limits: SandboxLimits) -> FolderScan {
     let mut scan = FolderScan::default();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return scan;
@@ -91,16 +111,17 @@ pub fn scan_folders(dir: &Path) -> FolderScan {
                     theme_id: manifest_id(&sub),
                     dir: sub,
                     error,
+                    host: false,
                 });
                 continue;
             }
         };
-        match load_theme(files.clone()) {
-            Ok((id, sources)) => {
-                if seen.insert(id.clone()) {
+        match load_theme_detailed_within(files.clone(), limits.clone()) {
+            Ok(loaded) => {
+                if seen.insert(loaded.id.clone()) {
                     scan.loaded.push(FolderTheme {
-                        theme_id: id,
-                        name: sources.label,
+                        theme_id: loaded.id,
+                        name: loaded.sources.label,
                         dir: sub,
                         files,
                     });
@@ -109,7 +130,8 @@ pub fn scan_folders(dir: &Path) -> FolderScan {
             Err(error) => scan.failed.push(FailedFolder {
                 theme_id: manifest_id(&sub),
                 dir: sub,
-                error,
+                error: error.message,
+                host: error.host,
             }),
         }
     }

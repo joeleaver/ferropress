@@ -11,7 +11,13 @@
 //! [`Backoff::max`], and goes on being retried until it passes. A reload while a retry waits
 //! runs the check at once and starts the delays over. Waiting for the next edit instead
 //! would leave the stored live revision behind the files on disk, with nothing on screen to
-//! say why, until the developer happened to save again.
+//! say why, until the developer happened to save again. A check that failed before the task
+//! started (the one at boot) is retried the same way.
+//!
+//! Outside theme development mode nothing reloads the themes dir, and a failed check is not
+//! retried, except when the server failed to check some theme folder (its smoke renders
+//! stalled: the host's failure, not the folder's). [`retry_until_passes`] then runs the check
+//! again with the same backoff until it passes, and ends.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -50,11 +56,13 @@ impl Backoff {
 }
 
 /// Run `check` after every signal on `reloaded` (module docs), retrying a failed one with
-/// `backoff`. `check` returns whether it passed; it logs its own failures. The task runs
-/// until it is aborted.
+/// `backoff`. `check` returns whether it passed; it logs its own failures. `failed_at_start`
+/// says the check the caller ran before (at boot) failed, so the first retry comes after
+/// [`Backoff::first`] without waiting for a reload. The task runs until it is aborted.
 pub fn recheck_after_reloads<F, Fut>(
     reloaded: Arc<Notify>,
     backoff: Backoff,
+    failed_at_start: bool,
     mut check: F,
 ) -> JoinHandle<()>
 where
@@ -63,7 +71,7 @@ where
 {
     tokio::spawn(async move {
         // The delay before the pending retry, if the last check failed.
-        let mut retry: Option<Duration> = None;
+        let mut retry: Option<Duration> = failed_at_start.then_some(backoff.first);
         loop {
             // Whether the delay of a retry (not a reload) started this check.
             let retrying = match retry {
@@ -86,6 +94,31 @@ where
                 "--theme-dev: the theme base check failed; trying again after a delay"
             );
             retry = Some(delay);
+        }
+    })
+}
+
+/// Run `check` after a delay, and again after each delay of `backoff` until it passes
+/// (`check` returns whether it did, and logs its own failures); then the task ends. For a
+/// check that failed only because the server failed to check some theme folder, outside
+/// theme development mode: the folder is retried until the host recovers.
+pub fn retry_until_passes<F, Fut>(backoff: Backoff, mut check: F) -> JoinHandle<()>
+where
+    F: FnMut() -> Fut + Send + 'static,
+    Fut: Future<Output = bool> + Send,
+{
+    tokio::spawn(async move {
+        let mut delay = backoff.next(None);
+        loop {
+            tokio::time::sleep(delay).await;
+            if check().await {
+                return;
+            }
+            delay = backoff.next(Some(delay));
+            tracing::warn!(
+                ?delay,
+                "the server still fails to check some theme folders; trying again after a delay"
+            );
         }
     })
 }
@@ -126,8 +159,13 @@ mod tests {
         }
 
         fn spawn(&self, reloaded: &Arc<Notify>) -> JoinHandle<()> {
+            self.spawn_after(reloaded, false)
+        }
+
+        /// [`Self::spawn`], after a check the caller ran that failed if `failed_at_start`.
+        fn spawn_after(&self, reloaded: &Arc<Notify>, failed_at_start: bool) -> JoinHandle<()> {
             let script = self.clone();
-            recheck_after_reloads(Arc::clone(reloaded), BACKOFF, move || {
+            recheck_after_reloads(Arc::clone(reloaded), BACKOFF, failed_at_start, move || {
                 let script = script.clone();
                 async move {
                     {
@@ -165,6 +203,34 @@ mod tests {
         // nothing more runs without a reload.
         assert_eq!(script.ran_at(), [0, 1, 3, 7, 11]);
         task.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_check_that_failed_before_the_loop_started_is_retried_without_a_reload() {
+        let reloaded = Arc::new(Notify::new());
+        let script = Script::new(&[false], Duration::ZERO);
+        let task = script.spawn_after(&reloaded, true);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        // Retried after 1 s (fails), then 2 s later (passes); nothing more without a reload.
+        assert_eq!(script.ran_at(), [1, 3]);
+        task.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_until_passes_backs_off_and_ends_once_the_check_passes() {
+        let script = Script::new(&[false, false, false, false], Duration::ZERO);
+        let runs = script.clone();
+        let task = retry_until_passes(BACKOFF, move || {
+            let script = runs.clone();
+            async move {
+                script.ran_at.lock().unwrap().push(script.started.elapsed());
+                script.script.lock().unwrap().pop().unwrap_or(true)
+            }
+        });
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        // After 1 s, then 2 s, 4 s and 4 s (the cap) later, when it passes and the task ends.
+        assert_eq!(script.ran_at(), [1, 3, 7, 11, 15]);
+        assert!(task.is_finished());
     }
 
     #[tokio::test(start_paused = true)]

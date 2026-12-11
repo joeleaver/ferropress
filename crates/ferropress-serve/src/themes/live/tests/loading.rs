@@ -142,7 +142,7 @@ async fn a_revision_the_host_keeps_stalling_is_not_given_up_on() {
     commit_tree(&h, &files_with(&[(CSS, b"body { color: teal; }\n")]), &[]).await;
     // The last of the retries, which gives up on a revision that is only missing its bytes.
     a.live
-        .refresh_attempt(THEME, Some(super::super::LOAD_RETRIES.len() - 1))
+        .refresh_attempt(THEME, Some(super::super::retry::LOAD_RETRIES.len() - 1))
         .await
         .expect("refresh");
     let status = a.status().expect("a lineage");

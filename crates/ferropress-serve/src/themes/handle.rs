@@ -148,9 +148,16 @@ pub struct ThemeHandle {
     stored: Arc<RwLock<Arc<Map<String, JsonValue>>>>,
     /// Runtime failures of stored live revisions, waiting to be reported.
     failures: Arc<FailureLog>,
-    /// Serializes the writers (see the type docs). Lock order: `writer`, then `folder`,
-    /// `served`, `registry`, `state`.
+    /// Serializes the writers (see the type docs). Lock order: `reloading`, `writer`, then
+    /// `folder`, `served`, `registry`, `state`.
     writer: Arc<Mutex<()>>,
+    /// Serializes re-scans of the themes dir ([`reload_dir`](Self::reload_dir)), which
+    /// smoke-render every folder without holding `writer`: a scan the host stalls can take
+    /// half a minute per folder, and no other writer waits on it.
+    reloading: Arc<Mutex<()>>,
+    /// The limits a re-scan of the themes dir smoke-renders under, shared by the clones.
+    #[cfg(test)]
+    folder_limits: Arc<Mutex<ferropress_theme::SandboxLimits>>,
 }
 
 impl ThemeHandle {
@@ -188,6 +195,9 @@ impl ThemeHandle {
             stored: Arc::new(RwLock::new(Arc::new(stored))),
             failures: Arc::new(FailureLog::default()),
             writer: Arc::new(Mutex::new(())),
+            reloading: Arc::new(Mutex::new(())),
+            #[cfg(test)]
+            folder_limits: Arc::default(),
         })
     }
 
@@ -379,6 +389,19 @@ impl ThemeHandle {
         }
     }
 
+    /// Note on what is served for theme `id` what it waits for (`waiting`), changing nothing
+    /// it serves: the registry and the engines stay as they are. Nothing happens if nothing
+    /// is served for `id`.
+    pub(in crate::themes) fn note_waiting(&self, id: &str, waiting: Option<String>) {
+        let _writer = self.writer.lock();
+        let mut served = (**self.served.read()).clone();
+        let Some(theme) = served.get_mut(id) else {
+            return;
+        };
+        theme.waiting = waiting;
+        *self.served.write() = Arc::new(served);
+    }
+
     /// Lay `served` over `folder`, rebuild the active theme from the result, and publish
     /// all of it together: the folder registry, the served revisions, the registry served
     /// and the engines. On a build error nothing is published. The caller holds the `writer`
@@ -426,9 +449,16 @@ impl ThemeHandle {
     /// engine from the result, publishing the new registry and engine together. Theme
     /// development mode's entry point ([`super::watch`]); callable directly too (tests). A
     /// theme served from a stored revision keeps serving it: its folder is only its base.
+    ///
+    /// Blocks the calling thread for the scan (it smoke-renders every folder): call it off the
+    /// async runtime. Re-scans run one at a time, so a slower, older one never replaces a newer
+    /// one; the scan holds no lock another writer takes, and only publishing its result does.
     pub fn reload_dir(&self, dir: &Path) {
+        let _reloading = self.reloading.lock();
+        let limits = self.folder_limits();
+        // Only `reload_dir` replaces the folder registry, so it stays the one scanned from.
+        let folder = Arc::new(self.folder_registry().reload_within(dir, limits));
         let _writer = self.writer.lock();
-        let folder = Arc::new(self.folder_registry().reload(dir));
         let served = Arc::clone(&self.served.read());
         self.republish(
             folder,
@@ -436,6 +466,54 @@ impl ThemeHandle {
             &format!("reloading themes from {}", dir.display()),
         );
         tracing::info!(dir = %dir.display(), "reloaded themes");
+    }
+
+    /// Whether the server failed to check some theme folder at the last scan of the themes
+    /// dir ([`ThemeRegistry::host_failed_folders`]).
+    pub fn has_host_failed_folders(&self) -> bool {
+        self.folder_registry()
+            .host_failed_folders()
+            .next()
+            .is_some()
+    }
+
+    /// Scan the themes dir `dir` again, as [`reload_dir`](Self::reload_dir) does, if the server
+    /// failed to check some folder at the last scan, so a folder that stalled at boot is served
+    /// once the host recovers. Returns whether no such folder is left. Blocks the calling
+    /// thread for the scan, as [`reload_dir`](Self::reload_dir) does.
+    pub fn retry_host_failed_folders(&self, dir: &Path) -> bool {
+        if !self.has_host_failed_folders() {
+            return true;
+        }
+        self.reload_dir(dir);
+        let left: Vec<_> = self
+            .folder_registry()
+            .host_failed_folders()
+            .map(Path::to_path_buf)
+            .collect();
+        if !left.is_empty() {
+            tracing::warn!(folders = ?left, "the server still fails to check these theme folders");
+        }
+        left.is_empty()
+    }
+
+    /// The limits a re-scan of the themes dir smoke-renders under: the defaults, as for every
+    /// live render. Tests set others ([`Self::set_folder_limits`]) to stall it.
+    fn folder_limits(&self) -> ferropress_theme::SandboxLimits {
+        #[cfg(test)]
+        {
+            self.folder_limits.lock().clone()
+        }
+        #[cfg(not(test))]
+        {
+            ferropress_theme::SandboxLimits::default()
+        }
+    }
+
+    /// Smoke-render re-scans of the themes dir under `limits` from now on.
+    #[cfg(test)]
+    pub(crate) fn set_folder_limits(&self, limits: ferropress_theme::SandboxLimits) {
+        *self.folder_limits.lock() = limits;
     }
 
     /// The selectable theme choices for the Appearance picker. Always includes the CURRENT id:
