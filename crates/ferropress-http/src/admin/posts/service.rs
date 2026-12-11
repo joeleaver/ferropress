@@ -235,6 +235,19 @@ pub async fn save(
             .on_field("featured_media")?;
     }
 
+    // A NEW slug, and a new inline tag's archive, must not take a URL an administrator's
+    // redirect starts from (an automatic one is retired: by `record_move` below for the
+    // slug, by the tag's creation for its archive). The lock is held from those checks until
+    // that bookkeeping is done, so such a redirect can't be created in between; a save that
+    // takes no new URL needs none. Lock order: `AppState::redirect_lock` (then
+    // `taxonomy_lock`, in `apply_terms`).
+    let new_tags = body.new_terms.as_ref().is_some_and(|v| !v.is_empty());
+    let _redirects = if slug != old_slug || new_tags {
+        Some(state.redirect_lock.lock().await)
+    } else {
+        None
+    };
+
     // Plan the term work up front too (reads only): every assigned id must be a real
     // Term with a taxonomy, inline tags must target a known flat taxonomy, and the
     // per-taxonomy `multiple` cap must hold — all BEFORE any mutation.
@@ -257,19 +270,13 @@ pub async fn save(
             .on_field("slug"));
     }
 
-    // A NEW slug must not be the source of an administrator's redirect (an automatic one is
-    // retired by `record_move` below). The lock is held from this check until that
-    // bookkeeping is done, so such a redirect can't be created in between; an unchanged slug
-    // takes nothing new and needs neither. Lock order: `AppState::redirect_lock`.
-    let _redirects = if slug != old_slug {
-        let guard = state.redirect_lock.lock().await;
+    // A NEW slug must not be the source of an administrator's redirect (under the
+    // redirect lock taken above).
+    if slug != old_slug {
         content_ops::ensure_no_manual_redirect_at(state, &slug)
             .await
             .on_field("slug")?;
-        Some(guard)
-    } else {
-        None
-    };
+    }
 
     if !current_status.can_transition_to(new_status) {
         return Err(AdminError::BadRequest(format!(
@@ -407,6 +414,13 @@ pub async fn create_by(
             .on_field("featured_media")?;
     }
 
+    // The new slug, and a new inline tag's archive, must not take a URL an administrator's
+    // redirect starts from (an automatic one is retired: below for the slug, by the tag's
+    // creation for its archive). Held from those checks until that bookkeeping, so such a
+    // redirect can't be created in between. Lock order: `AppState::redirect_lock` (then
+    // `taxonomy_lock`, in `apply_terms`).
+    let _redirects = state.redirect_lock.lock().await;
+
     // Plan the term work before creating anything (reads only — see `save`).
     let terms_plan = plan_terms(state, None, &body.terms, &body.new_terms).await?;
 
@@ -416,10 +430,6 @@ pub async fn create_by(
             .await?
             .on_field("slug"));
     }
-    // Nor may it be the source of an administrator's redirect (an automatic one is retired
-    // below). Held from this check until that shadow-guard, so such a redirect can't be
-    // created in between. Lock order: `AppState::redirect_lock`.
-    let _redirects = state.redirect_lock.lock().await;
     content_ops::ensure_no_manual_redirect_at(state, &slug)
         .await
         .on_field("slug")?;

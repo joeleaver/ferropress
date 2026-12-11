@@ -60,16 +60,17 @@
 //! than one takes them in ONE order: **`hierarchy_lock` → `redirect_lock` →
 //! `taxonomy_lock`** (see [`AppState::taxonomy_lock`]).
 //!
-//! * This module's operations ([`service`]) take `taxonomy_lock`; an update, which can move
-//!   archive URLs and records their redirects, takes `redirect_lock` first. None takes
-//!   `hierarchy_lock`, so they can't close a cycle.
+//! * This module's operations ([`service`]) take `taxonomy_lock`; a create or an update,
+//!   which put an archive at new URLs and so check and retire the redirects there, take
+//!   `redirect_lock` first. None takes `hierarchy_lock`, so they can't close a cycle.
 //! * Page create/save take all three, in that order, and call
 //!   `all_term_archive_paths` with `taxonomy_lock` held.
-//! * A post create, and a post save that moves its slug, take `redirect_lock`, then
-//!   assign terms (the inline tag creation through `create_term_core`), which takes
-//!   `taxonomy_lock` inside it.
+//! * A post create, and a post save that moves its slug or creates inline tags, take
+//!   `redirect_lock`, then assign terms (the inline tag creation through
+//!   `create_term_core`), which takes `taxonomy_lock` inside it.
 //!
-//! `create_term_core` does NOT lock: its caller holds `taxonomy_lock` already.
+//! `create_term_core` does NOT lock: its caller holds `redirect_lock` and
+//! `taxonomy_lock` already.
 //!
 //! Deriveds: `Term.plaintext` (the `@vectorize` source) is `name + description`,
 //! refreshed on every write. The stored `Term.count` column is intentionally DEAD —
@@ -96,12 +97,12 @@ pub use model::{
 };
 
 // The pieces other admin modules share: the post save's inline tag creation and
-// term-plan validation, the page handlers' reverse archive-path guard, and the menu
+// term-plan validation (and its manual-redirect pre-check), the page handlers' reverse archive-path guard, and the menu
 // link-candidate picker's term ordering.
 pub(super) use fields::{resolve_term_slug, single_link};
-pub(super) use service::create_term_core;
+pub(super) use service::{create_term_core, ensure_archive_urls_free};
 pub(super) use tree::{
-    TermRow, all_term_archive_paths, flatten_tree, load_term_rows, reusable_root, taxonomy_by_key,
+    TermRow, all_term_archive_paths, flatten_tree, load_term_rows, taxonomy_by_key,
 };
 
 /// `GET /admin/api/taxonomies` — every taxonomy, key-sorted. See [`service::list_taxonomies`].

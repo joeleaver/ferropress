@@ -51,6 +51,66 @@ pub(super) struct TermsAction {
     creates: Vec<(Object, String, String)>,
 }
 
+/// What one inline tag of a save resolves to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum InlineTag {
+    /// An existing root term, reused.
+    Existing(u64),
+    /// The tag created for an earlier inline tag of the same save (its index in
+    /// [`TermsAction::creates`]): the two are one tag.
+    Earlier(usize),
+    /// A new term.
+    New,
+}
+
+/// Decide what each inline tag of a save (`creates`, in request order) resolves to,
+/// against `rows_of(taxonomy id)`, the taxonomy's terms. Each is decided by the one reuse
+/// rule ([`ferropress_core::reusable_term`]: stored slug first, else the same name) over
+/// the taxonomy's root terms AND the tags this save creates before it, so a save of
+/// several tags ends exactly as saving them one at a time would: `Cafe` after a `Café`
+/// that reused a term slugged `caf` is a tag of its own, and `C#` after a new `C++`
+/// (both slugged `c`) is that same new tag, as it would be on the next save.
+fn decide_inline_tags<'a>(
+    creates: &[(Object, String, String)],
+    rows_of: impl Fn(u64) -> &'a HashMap<u64, term_ops::TermRow>,
+) -> Vec<InlineTag> {
+    /// A reuse candidate: an existing term ranks before one this save creates, so a
+    /// name shared by both resolves to the existing term (lowest id first).
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum Candidate {
+        Existing(u64),
+        Earlier(usize),
+    }
+    let mut out: Vec<InlineTag> = Vec::with_capacity(creates.len());
+    for (tax, name, slug) in creates {
+        let rows = rows_of(tax.id.0);
+        let existing = rows
+            .iter()
+            .filter(|(_, row)| row.parent.is_none())
+            .map(|(id, row)| {
+                (
+                    Candidate::Existing(*id),
+                    row.slug.as_str(),
+                    row.name.as_str(),
+                )
+            });
+        let earlier = creates
+            .iter()
+            .zip(&out)
+            .enumerate()
+            .filter(|(_, ((t, _, _), decided))| t.id == tax.id && **decided == InlineTag::New)
+            .map(|(i, ((_, n, s), _))| (Candidate::Earlier(i), s.as_str(), n.as_str()));
+        out.push(
+            match ferropress_core::reusable_term(name, slug, existing.chain(earlier)) {
+                Some(Candidate::Existing(id)) => InlineTag::Existing(id),
+                Some(Candidate::Earlier(i)) => InlineTag::Earlier(i),
+                None => InlineTag::New,
+            },
+        );
+    }
+    out
+}
+
 /// Distinguishes prospective members for the per-taxonomy `multiple` cap: a known
 /// term id, or a yet-to-create tag identified by its resolved slug (a reused slug
 /// collapses onto the existing id, so the count is exact, never inflated).
@@ -130,16 +190,16 @@ pub(super) async fn plan_terms(
         tax_ids.push(tax);
     }
 
-    // Validate the inline tags: known FLAT taxonomy + a valid slug; dedupe by
-    // (taxonomy key, slug) so one request can't mint the same tag twice. A slug
-    // that matches an EXISTING root term collapses onto its id (reuse) for the cap.
+    // Validate the inline tags: known FLAT taxonomy + a valid slug. Then decide each
+    // ([`decide_inline_tags`]): one that reuses an EXISTING root term collapses onto
+    // its id for the cap, and one that is the same tag as an earlier one of this
+    // request onto that one, so one request never mints a tag twice.
     let mut creates: Vec<(Object, String, String)> = Vec::new();
-    let mut planned: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut rows_cache: HashMap<u64, HashMap<u64, term_ops::TermRow>> = HashMap::new();
     if let Some(reqs) = new_terms {
         // Cache each taxonomy's object + term rows across the loop (one request
         // usually targets one taxonomy).
         let mut taxonomies: HashMap<String, Object> = HashMap::new();
-        let mut rows_cache: HashMap<u64, HashMap<u64, term_ops::TermRow>> = HashMap::new();
         for req in reqs {
             let name = req.name.trim();
             if name.is_empty() {
@@ -167,43 +227,53 @@ pub(super) async fn plan_terms(
                 .on_field("new_terms"));
             }
             let slug = term_ops::resolve_term_slug(None, name).on_field("new_terms")?;
-            if !planned.insert((key.clone(), slug.clone())) {
-                continue; // same tag twice in one request → keep the first
-            }
             if let std::collections::hash_map::Entry::Vacant(e) = rows_cache.entry(tax.id.0) {
                 e.insert(term_ops::load_term_rows(state, tax.id).await?);
             }
-            let reused = term_ops::reusable_root(&rows_cache[&tax.id.0], name, &slug);
-            match reused {
-                // Reuse collapses onto the id — exact cap counting, and the entry
-                // stays in `creates` so the under-lock pass makes the final call.
-                Some(id) => {
-                    prospective.insert((tax.id.0, MemberKey::Id(id)));
-                }
-                None => {
-                    // Advisory archive-path pre-check (the authoritative re-check
-                    // runs under `taxonomy_lock` in `create_term_core`). This is
-                    // the ONE user-input-triggerable 409 on the inline path, so it
-                    // must fire HERE, before the save mutates anything — deferred
-                    // to apply_terms it would strike mid-mutation and tear the
-                    // save (relations persisted, scalars not, no settling event).
-                    // Quoted literally, not with `{:?}`: Debug escapes combining
-                    // marks (`हिन्दी` → `हिन\u{94d}दी`), and the admin SPA reads the
-                    // slug back out of this message to mark its chip
-                    // (`rejected_tag_slug`). A derived slug holds no `"`.
-                    let path = format!("{key}/{slug}");
-                    if content_ops::is_taken(state, &path, &[]).await? {
-                        return Err(AdminError::Conflict(format!(
-                            "the archive path \"{path}\" is already used by a post or page"
-                        ))
-                        .on_field("new_terms"));
-                    }
-                    prospective.insert((tax.id.0, MemberKey::Slug(slug.clone())));
-                }
-            };
-            tax_ids.push(tax.id);
             creates.push((tax.clone(), name.to_owned(), slug));
         }
+    }
+    let decisions = decide_inline_tags(&creates, |tax| &rows_cache[&tax]);
+    for ((tax, _, slug), decision) in creates.iter().zip(&decisions) {
+        match decision {
+            // Reuse collapses onto the id — exact cap counting, and the entry stays in
+            // `creates` so the under-lock pass makes the final call.
+            InlineTag::Existing(id) => {
+                prospective.insert((tax.id.0, MemberKey::Id(*id)));
+            }
+            // The same member as the earlier tag (already counted, by its slug).
+            InlineTag::Earlier(i) => {
+                prospective.insert((tax.id.0, MemberKey::Slug(creates[*i].2.clone())));
+            }
+            InlineTag::New => {
+                // Advisory archive-path pre-check (the authoritative re-check runs
+                // under the locks in `create_term_core`). These are the
+                // user-input-triggerable 409s on the inline path, so they must fire
+                // HERE, before the save mutates anything — deferred to apply_terms
+                // they would strike mid-mutation and tear the save (relations
+                // persisted, scalars not, no settling event). Quoted literally, not
+                // with `{:?}`: Debug escapes combining marks (`हिन्दी` →
+                // `हिन\u{94d}दी`), and the admin SPA reads the slug back out of this
+                // message to mark its chip (`rejected_tag_slug`). A derived slug
+                // holds no `"`.
+                let key = str_field(tax, "key").unwrap_or_default();
+                let path = format!("{key}/{slug}");
+                if content_ops::is_taken(state, &path, &[]).await? {
+                    return Err(AdminError::Conflict(format!(
+                        "the archive path \"{path}\" is already used by a post or page"
+                    ))
+                    .on_field("new_terms"));
+                }
+                // Nor may the new archive answer at a URL an administrator's redirect
+                // starts from. The caller holds `redirect_lock` from before this plan
+                // until the tags are created, so no such redirect can appear between.
+                term_ops::ensure_archive_urls_free(state, &[path.as_str()])
+                    .await
+                    .on_field("new_terms")?;
+                prospective.insert((tax.id.0, MemberKey::Slug(slug.clone())));
+            }
+        }
+        tax_ids.push(tax.id);
     }
 
     // The per-taxonomy `multiple` cap over the full prospective membership.
@@ -251,7 +321,9 @@ pub(super) async fn check_multiple_cap(
 
 /// Execute a validated [`TermsAction`] under `taxonomy_lock`, in three strict
 /// stages — DECIDE, RE-VERIFY, MUTATE — so every fallible check runs before the
-/// first write:
+/// first write. When the action has inline tags, the caller holds
+/// `AppState::redirect_lock` (taken before [`plan_terms`]), as `create_term_core`
+/// requires:
 ///
 ///  1. DECIDE (no mutation): remake each inline tag's reuse-vs-create call against
 ///     fresh under-lock rows — the plan's read was advisory (a concurrent create
@@ -282,16 +354,14 @@ pub(super) async fn apply_terms(
 ) -> Result<(), AdminError> {
     let _guard = state.taxonomy_lock.lock().await;
 
-    // 1. DECIDE: the reuse-vs-create call per inline tag (`None` = create).
+    // 1. DECIDE: the reuse-vs-create call per inline tag.
     let mut rows_cache: HashMap<u64, HashMap<u64, term_ops::TermRow>> = HashMap::new();
-    let mut decisions: Vec<Option<ObjectId>> = Vec::with_capacity(action.creates.len());
-    for (tax, name, slug) in &action.creates {
+    for (tax, _, _) in &action.creates {
         if let std::collections::hash_map::Entry::Vacant(e) = rows_cache.entry(tax.id.0) {
             e.insert(term_ops::load_term_rows(state, tax.id).await?);
         }
-        let reused = term_ops::reusable_root(&rows_cache[&tax.id.0], name, slug).map(ObjectId);
-        decisions.push(reused);
     }
+    let decisions = decide_inline_tags(&action.creates, |tax| &rows_cache[&tax]);
 
     // 2. RE-VERIFY: the base membership (explicit, or — additively — the current
     // one, re-read under the lock) and the cap over the full prospective set.
@@ -321,10 +391,12 @@ pub(super) async fn apply_terms(
         tax_ids.push(tax);
     }
     for ((tax, _, slug), decision) in action.creates.iter().zip(&decisions) {
-        match decision {
-            Some(id) => prospective.insert((tax.id.0, MemberKey::Id(id.0))),
-            None => prospective.insert((tax.id.0, MemberKey::Slug(slug.clone()))),
+        let member = match decision {
+            InlineTag::Existing(id) => MemberKey::Id(*id),
+            InlineTag::Earlier(i) => MemberKey::Slug(action.creates[*i].2.clone()),
+            InlineTag::New => MemberKey::Slug(slug.clone()),
         };
+        prospective.insert((tax.id.0, member));
         tax_ids.push(tax.id);
     }
     check_multiple_cap(state, tax_ids, &prospective)
@@ -332,11 +404,14 @@ pub(super) async fn apply_terms(
         .on_field("terms")?;
 
     // 3. MUTATE: create what DECIDE resolved to create, then reconcile.
-    let mut resolved_new: Vec<ObjectId> = Vec::new();
+    // Each inline tag's term, by its index in `creates` (an `Earlier` one names a
+    // lower index, resolved before it).
+    let mut resolved_new: Vec<ObjectId> = Vec::with_capacity(action.creates.len());
     for ((tax, name, slug), decision) in action.creates.iter().zip(&decisions) {
         match decision {
-            Some(id) => resolved_new.push(*id),
-            None => {
+            InlineTag::Existing(id) => resolved_new.push(ObjectId(*id)),
+            InlineTag::Earlier(i) => resolved_new.push(resolved_new[*i]),
+            InlineTag::New => {
                 let rows = rows_cache.get_mut(&tax.id.0).expect("cached in DECIDE");
                 let (id, rev) =
                     term_ops::create_term_core(state, tax, rows, name, Some(slug), "", None)

@@ -186,8 +186,8 @@ pub struct AppState {
     /// lands. The admin's post and page writes that take a new path hold it too, from their
     /// check that no administrator's (manual) redirect starts at that path until their path
     /// is written and their automatic redirects recorded, so a manual redirect and content
-    /// can never both claim one path. A term update holds it the same way for the archive
-    /// URLs it moves. Order: after [`hierarchy_lock`](Self::hierarchy_lock)
+    /// can never both claim one path. A term create or update holds it the same way for
+    /// the archive URLs it takes (a post save creating an inline tag included). Order: after [`hierarchy_lock`](Self::hierarchy_lock)
     /// and before [`taxonomy_lock`](Self::taxonomy_lock) (see there); the Redirects API
     /// holds it alone.
     pub redirect_lock: Arc<tokio::sync::Mutex<()>>,

@@ -365,13 +365,19 @@ pub(super) async fn ensure_no_manual_redirect_for(
                 Some(paths) => (paths.from, paths.to.stored()),
                 None => (path_from_decoded(&from_abs), String::new()),
             };
-            Err(AdminError::Conflict(format!(
-                "the redirect from {from:?} to {to:?} uses this path; an administrator \
-                 added it, so an administrator must delete it (under Redirects) before \
-                 {what} can use this path"
-            )))
+            Err(manual_redirect_conflict(&from, &to, what))
         }
     }
+}
+
+/// The 409 for a write that would take the path an administrator's (manual) redirect
+/// `from → to` starts from, `what` naming what would use it.
+pub(super) fn manual_redirect_conflict(from: &str, to: &str, what: &str) -> AdminError {
+    AdminError::Conflict(format!(
+        "the redirect from {from:?} to {to:?} uses this path; an administrator \
+         added it, so an administrator must delete it (under Redirects) before \
+         {what} can use this path"
+    ))
 }
 
 /// Every `Redirect` from the content path `from_abs` (decoded, as content paths are stored).

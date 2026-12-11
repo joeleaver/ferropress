@@ -16,7 +16,7 @@ use crate::mcp::tests::{ok, token_for};
 const MOVED: StatusCode = StatusCode::MOVED_PERMANENTLY;
 
 /// A live site with a hierarchical `category` and a flat `tag` taxonomy.
-async fn site_with_taxonomies(dir: &std::path::Path) -> LiveSite {
+pub(super) async fn site_with_taxonomies(dir: &std::path::Path) -> LiveSite {
     let site = boot_live(dir).await;
     seed_taxonomy(&site.store, "category", true).await;
     seed_taxonomy(&site.store, "tag", false).await;
@@ -24,14 +24,14 @@ async fn site_with_taxonomies(dir: &std::path::Path) -> LiveSite {
 }
 
 /// Admin `POST /admin/api/terms`; the new term's id.
-async fn admin_term(site: &LiveSite, cookie: &str, body: serde_json::Value) -> u64 {
+pub(super) async fn admin_term(site: &LiveSite, cookie: &str, body: serde_json::Value) -> u64 {
     let (code, json) = site.admin("POST", "/admin/api/terms", cookie, body).await;
     assert_eq!(code, StatusCode::OK, "{json}");
     json["id"].as_u64().expect("term id")
 }
 
 /// Admin `PUT /admin/api/terms/{id}` → (status, body).
-async fn admin_update(
+pub(super) async fn admin_update(
     site: &LiveSite,
     cookie: &str,
     id: u64,

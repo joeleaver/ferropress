@@ -1,4 +1,4 @@
-use super::{reusable_term, same_term_name, slugify};
+use super::{reusable_term, same_term_name, slugify, term_search_key};
 
 fn check(cases: &[(&str, &str)]) {
     for (text, want) in cases {
@@ -281,4 +281,19 @@ fn same_term_name_is_case_insensitive_and_exact_otherwise() {
     assert!(same_term_name("ΟΔΟΣ", "οδος"));
     assert!(!same_term_name("Café", "Cafe"));
     assert!(!same_term_name("C++", "C#"));
+}
+
+#[test]
+fn term_search_key_folds_case_and_latin_accents_only() {
+    assert_eq!(term_search_key(" Café "), "cafe");
+    // A decomposed `é` folds as the composed one does.
+    assert_eq!(term_search_key("Cafe\u{301}"), "cafe");
+    assert_eq!(term_search_key("Straße"), "strasse");
+    // Punctuation and spaces stay: `C#` is not a part of `C++`.
+    assert_eq!(term_search_key("C#"), "c#");
+    assert!(!term_search_key("C++").contains(&term_search_key("C#")));
+    assert_eq!(term_search_key("Sea Glass"), "sea glass");
+    // Other scripts keep their letters and marks.
+    assert_eq!(term_search_key("हिन्दी"), "हिन्दी");
+    assert_eq!(term_search_key("Οδός"), "οδός");
 }

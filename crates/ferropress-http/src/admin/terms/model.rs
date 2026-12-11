@@ -96,9 +96,11 @@ pub struct ListTermsQuery {
     /// behavior, and the term-management screen's own default).
     #[serde(default)]
     pub counts: Option<u8>,
-    /// Case-insensitive substring match on name OR slug (mirrors the link-candidate
-    /// picker's own `needle`, the menus `LinkCandidateQuery`) — funds bounded tag
-    /// suggestions (design ruling Q5/Q8) without dumping the whole vocabulary.
+    /// A part of the name OR slug, ignoring case and Latin accents
+    /// (`ferropress_core::term_search_key`), plus the term whose stored slug is this
+    /// text's slug (the one a new inline tag of this name reuses) — funds bounded tag
+    /// suggestions (design ruling Q5/Q8) without dumping the whole vocabulary. See
+    /// [`super::service::list`].
     #[serde(default)]
     pub q: Option<String>,
     /// Caps the returned (already name-asc/DFS-ordered) rows; see [`super::service::TERM_LIST_MAX_LIMIT`].

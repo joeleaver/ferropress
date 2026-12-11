@@ -27,7 +27,9 @@ use super::reply::{caller, reply};
 pub(super) struct ListTerms {
     /// The taxonomy's key, from list_taxonomies (e.g. "category" or "tag").
     pub taxonomy: String,
-    /// Only terms whose name or slug contains this text (case-insensitive). Meant
+    /// Only terms whose name or slug contains this text, ignoring case and accents
+    /// (`cafe` finds `Café`; `C#` finds no `C++` by its name), and the term whose slug is
+    /// the one this text makes (the tag a new tag of this name would reuse). Meant
     /// for flat taxonomies: in a hierarchical one a matching child is listed without
     /// its parent row.
     #[serde(default)]

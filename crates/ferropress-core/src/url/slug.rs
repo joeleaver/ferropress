@@ -159,6 +159,24 @@ pub fn same_term_name(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
+/// A term name or slug as the tag-suggestion search compares it: trimmed, composed
+/// (NFC) and lowercased, with every Latin letter folded to its ASCII spelling as
+/// [`slugify`] folds it (`Café` → `cafe`). Everything else is kept as it is:
+/// punctuation, spaces and the letters of other scripts. So `cafe` finds `Café`,
+/// but `C#` does not find `C++`, as a slug-form comparison would (both slugify to
+/// `c`). WordPress's tag suggestions (`name LIKE '%…%'`) compare the same way under
+/// MySQL's accent- and case-insensitive collation.
+pub fn term_search_key(s: &str) -> String {
+    let mut out = String::new();
+    for ch in s.trim().nfc() {
+        match fold_latin(ch) {
+            Some(folded) => out.push_str(&folded),
+            None => out.extend(ch.to_lowercase()),
+        }
+    }
+    out
+}
+
 /// A Latin letter's ASCII spelling: its lowercase form's compatibility
 /// decomposition with the combining marks dropped, each remaining character an ASCII
 /// letter or digit or one of [`latin_special`]'s letters (so `ǽ`, `æ` with an acute,
