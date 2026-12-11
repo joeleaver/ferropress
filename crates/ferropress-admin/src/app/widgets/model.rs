@@ -5,6 +5,7 @@
 use serde_json::{Map, Value};
 
 use super::super::api;
+use super::super::reports::quoted;
 
 /// The parking area's key (mirrors the server's `INACTIVE_AREA`).
 pub(super) const INACTIVE_AREA: &str = "_inactive";
@@ -90,6 +91,12 @@ pub(super) fn widget_name(kinds: &[api::WidgetKind], w: &api::WidgetRow) -> Stri
     } else {
         title.to_owned()
     }
+}
+
+/// What happened to the widget named `name` (`happened`: "was not saved"), named so
+/// it still makes sense shown over another screen.
+pub(super) fn widget_outcome(name: &str, happened: &str) -> String {
+    format!("{} widget {happened}", quoted(name))
 }
 
 /// An area's display name. The parking area is "Inactive"; a stranded area shows its key.
@@ -396,6 +403,10 @@ mod tests {
         row.title = "  About  ".to_owned();
         assert_eq!(widget_name(&kinds, &row), "About");
         assert_eq!(kind_label(&kinds, "gone_kind"), "gone_kind");
+        assert_eq!(
+            widget_outcome("About", "was not saved"),
+            "\u{201c}About\u{201d} widget was not saved"
+        );
         assert_eq!(widget_count(1), "1 widget");
         assert_eq!(widget_count(0), "0 widgets");
         let areas = [

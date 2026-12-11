@@ -213,6 +213,35 @@ html { background: var(--chrome); }
 }
 .toast .regmark { color: var(--minium-hi); }
 
+/* ── Reports ─────────────────────────────────────────────────────── */
+/* The outcome of a write whose screen is gone (app/reports.rs): stacked over the
+   bottom right corner, above the "Saved" toast's line, over any view. A failure stays
+   until dismissed; many scroll. */
+.reports {
+  position: fixed; right: 1.5rem; bottom: 4.5rem; z-index: 91;
+  display: flex; flex-direction: column; align-items: flex-end; gap: .5rem;
+  max-width: min(28rem, calc(100vw - 3rem)); max-height: calc(100vh - 5rem);
+  overflow-y: auto; pointer-events: none;
+}
+/* Flex boxes, not `display: contents`: some browsers drop a box-less element, and its
+   live-region role with it, from the accessibility tree. */
+.reports__list { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+.report {
+  pointer-events: auto;
+  background: var(--ink); color: var(--paper); font-size: .88rem; font-weight: 500;
+  padding: .55rem .75rem .55rem 1rem; border-radius: var(--radius); box-shadow: var(--shadow-lg);
+  display: flex; align-items: flex-start; gap: .55rem; line-height: 1.4;
+}
+.report .regmark { color: var(--minium-hi); }
+.report--failed { background: var(--paper); color: var(--ink); border: 1px solid var(--minium); border-left-width: 4px; }
+.report__text { flex: 1; }
+.report__close {
+  flex: none; border: 0; background: transparent; color: inherit; cursor: pointer;
+  font-size: 1.1rem; line-height: 1; padding: .1rem .3rem; border-radius: var(--radius);
+}
+.report__close:hover { background: var(--paper-sink); }
+.report__close:focus-visible { outline: 2px solid var(--minium); outline-offset: 1px; }
+
 @media (prefers-reduced-motion: reduce) {
   .fp-admin *, .toast { transition: none !important; }
 }

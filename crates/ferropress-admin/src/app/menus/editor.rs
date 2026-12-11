@@ -10,7 +10,7 @@ use super::cabinet::open_menus;
 use super::picker::{open_picker, picker_modal, validate_custom_url};
 use super::rows::{DropGap, MenuRowView};
 use super::tree::{DropDest, apply_drop, build_rows, rows_to_forest};
-use super::{MenuCtx, MenuMeta, RowKind};
+use super::{MenuCtx, MenuMeta, RowKind, outcome};
 
 /// The menu editor (`View::MenuEditor`, "the routing table"): one menu's name, slug and
 /// item tree, with the add-item picker over it while open.
@@ -277,7 +277,10 @@ pub(super) fn seed_tree_from_detail(menu: MenuCtx, detail: api::MenuDetail) {
 /// and auto-add flag. Items go first so a menu changed elsewhere refuses the save before
 /// anything is written; the editor then keeps the person's edits and offers a reload.
 /// Re-seeds the editor from the authoritative answers (new ids, fresh resolved display,
-/// the new rev) and clears the dirty flag. Gated on a clean load (must-fix M1).
+/// the new rev) and clears the dirty flag. Gated on a clean load (must-fix M1). Answered
+/// once the editor visit is over (the person left, or opened another menu), the outcome
+/// goes to the app's reports instead, naming the menu: the save stands or fails all the
+/// same, and the person must hear which.
 fn save_menu(menu: MenuCtx) {
     if menu.saving.get() {
         return;
@@ -326,6 +329,8 @@ fn save_menu(menu: MenuCtx) {
         auto_add: menu.auto_add.get(),
     };
     let changes = menu.base.get().changes(&edited);
+    // The menu's name as the server holds it: what a report calls it.
+    let name = menu.base.get().name;
     let rev = menu.rev.get();
     // The save itself completes whatever the user does next; only its effect
     // on the editor is limited to this visit.
@@ -342,6 +347,8 @@ fn save_menu(menu: MenuCtx) {
                 menu.saving.set(false);
                 if menu.on_visit(visit) {
                     menu.stale.set(true);
+                } else {
+                    menu.reports.failed(outcome::stale(&name));
                 }
                 return;
             }
@@ -349,6 +356,8 @@ fn save_menu(menu: MenuCtx) {
                 menu.saving.set(false);
                 if menu.on_visit(visit) {
                     menu.notice.set(e);
+                } else {
+                    menu.reports.failed(outcome::not_saved(&name, &e));
                 }
                 return;
             }
@@ -381,6 +390,8 @@ fn save_menu(menu: MenuCtx) {
                         // edits (still unsaved) over what the server now holds.
                         menu.base.set(saved);
                         menu.notice.set(e);
+                    } else {
+                        menu.reports.failed(outcome::settings_not_saved(&name, &e));
                     }
                     return;
                 }
@@ -389,7 +400,9 @@ fn save_menu(menu: MenuCtx) {
         menu.saving.set(false);
         if !menu.on_visit(visit) {
             // Left while it saved: the save stands; the editor showing now
-            // (if any) is another visit's, never reseeded from this one.
+            // (if any) is another visit's, never reseeded from this one. Say it
+            // went through, as nothing on screen does.
+            menu.reports.done(outcome::saved(&saved.name));
             return;
         }
         seed_meta(menu, saved);
@@ -440,6 +453,7 @@ fn delete_menu_clicked(menu: MenuCtx) {
     if !confirm(&msg) {
         return;
     }
+    let name = menu.base.get().name;
     menu.notice.set(String::new());
     let visit = menu.visit.get();
     spawn_local(async move {
@@ -454,11 +468,14 @@ fn delete_menu_clicked(menu: MenuCtx) {
                 if menu.view.get() == View::Menus {
                     open_menus(menu);
                 }
+                menu.reports.done(outcome::deleted(&name));
             }
             Err(api::ApiError::Unauthorized) => menu.auth.session_expired(),
             Err(api::ApiError::Message(e)) => {
                 if menu.on_visit(visit) {
                     menu.notice.set(e);
+                } else {
+                    menu.reports.failed(outcome::not_deleted(&name, &e));
                 }
             }
         }
