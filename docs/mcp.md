@@ -143,13 +143,14 @@ it: lowercased, accented Latin letters folded to their base letters (`Café crè
 `привет-мир`), and every other run of characters one `-`. A title of only symbols or emoji has no
 slug, so give one. A tag in `new_terms` reuses the tag whose slug is the one its name makes, else a
 tag of the same name, ignoring case (so a new `Café` reuses a `Café` whose slug is `caf`, from
-before accents were folded; `C#` does not reuse `C++`); otherwise it is created. Several tags in
-one `new_terms` are decided in order, each also against the tags created before it, so the result
-is what saving them one at a time would give. `create_term` refuses a second term of the same name
-under one parent unless you give it a slug of its own, and `update_term` refuses a rename or a new
-parent that would give a term a sibling's name. `list_terms`'s `q` finds terms whose name or slug
-holds it, ignoring case and accents (`cafe` finds `Café`, `C#` does not find `C++`), and the tag
-whose slug is the one `q` makes.
+before accents were folded; `C#` makes the slug `c`, so it reuses a `C++` slugged `c` but not
+one slugged `cpp`); otherwise it is created. Several tags in one `new_terms` are decided in
+order, each also against the tags created before it, so the result is what saving them one at a
+time would give. `create_term` refuses a second term of the same name under one parent unless you
+give it a slug of its own, and `update_term` refuses a rename or a new parent that would give a
+term a sibling's name. `list_terms`'s `q` finds terms whose name or slug holds it, ignoring case
+and accents (`cafe` finds `Café`; `C#` finds no `C++` by its name), and the tag whose slug is
+the one `q` makes (the tag a new tag named `q` would reuse).
 
 Publish dates are wall-clock times in the site's time zone, `YYYY-MM-DDTHH:MM:SS` (`whoami`
 tells you the zone). Publishing with a future date schedules the item.

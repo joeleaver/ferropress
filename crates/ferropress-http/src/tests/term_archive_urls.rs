@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::live_site::LiveSite;
 use super::redirect_admin::until_answers;
+use super::redirects::seed_redirect;
 use super::term_redirects::{admin_term, admin_update, site_with_taxonomies};
 use super::*;
 use crate::mcp::tests::{refused, token_for};
@@ -64,6 +65,16 @@ async fn creating_a_term_retires_the_automatic_redirects_at_its_archive() {
     )
     .await;
 
+    // An automatic redirect from one of the old archive's later pages, as a moved post's
+    // own would be.
+    seed_redirect(&site.store, "/category/a/page/2", "/elsewhere").await;
+    until_answers(
+        &site,
+        "/category/a/page/2",
+        (StatusCode::MOVED_PERMANENTLY, Some("/elsewhere")),
+    )
+    .await;
+
     // A new term takes the old path: its archive, feeds and pages are its own now.
     admin_term(
         &site,
@@ -79,7 +90,12 @@ async fn creating_a_term_retires_the_automatic_redirects_at_its_archive() {
         .into_iter()
         .map(|(from, _, _)| from)
         .collect();
-    for url in ["/category/a", "/category/a/feed", "/category/a/feed/atom"] {
+    for url in [
+        "/category/a",
+        "/category/a/feed",
+        "/category/a/feed/atom",
+        "/category/a/page/2",
+    ] {
         assert!(!froms.iter().any(|f| f == url), "{url} retired: {froms:?}");
     }
     // The renamed term's own redirects stay.
@@ -120,7 +136,7 @@ async fn creating_a_term_at_an_administrators_redirect_is_refused() {
         "conflict"
     );
 
-    // A post save's inline tag: refused before anything is written.
+    // A new post's inline tag: refused, and the post not created.
     let (code, json) = site
         .admin(
             "POST",
@@ -143,7 +159,57 @@ async fn creating_a_term_at_an_administrators_redirect_is_refused() {
         .admin("GET", "/admin/api/terms?taxonomy=tag", &cookie, json!(null))
         .await;
     assert_eq!(tags["terms"], json!([]), "no tag: {tags}");
-    // Nothing was created, and every redirect is still there.
+
+    // A save of an existing post: refused in the plan, before anything is written, so
+    // the save is not torn (its title and status kept, no tag attached or created).
+    let (code, made) = site
+        .admin(
+            "POST",
+            "/admin/api/posts",
+            &cookie,
+            json!({
+                "title": "Gophers",
+                "slug": "gophers",
+                "block_tree": paragraph_block_tree_json(),
+            }),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{made}");
+    let post = made["id"].as_u64().expect("post id");
+    let (code, json) = site
+        .admin(
+            "PUT",
+            &format!("/admin/api/posts/{post}"),
+            &cookie,
+            json!({
+                "title": "Renamed",
+                "slug": "gophers",
+                "status": "published",
+                "block_tree": paragraph_block_tree_json(),
+                "terms": [],
+                "new_terms": [{ "taxonomy": "tag", "name": "Go" }],
+            }),
+        )
+        .await;
+    assert_eq!(code, StatusCode::CONFLICT, "{json}");
+    assert_eq!(json["field"], "new_terms", "{json}");
+    assert!(json.to_string().contains("/tag/go"), "{json}");
+    let (_, read) = site
+        .admin(
+            "GET",
+            &format!("/admin/api/posts/{post}"),
+            &cookie,
+            json!(null),
+        )
+        .await;
+    assert_eq!(read["title"], "Gophers", "{read}");
+    assert_eq!(read["status"], "draft", "{read}");
+    assert_eq!(read["terms"], json!([]), "{read}");
+    let (_, tags) = site
+        .admin("GET", "/admin/api/terms?taxonomy=tag", &cookie, json!(null))
+        .await;
+    assert_eq!(tags["terms"], json!([]), "no tag: {tags}");
+    // No tag was created, and every redirect is still there.
     assert_eq!(redirect_rows(&site, &cookie).await.len(), 3);
 }
 

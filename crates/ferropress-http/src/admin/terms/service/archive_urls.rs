@@ -199,6 +199,9 @@ async fn repoint_later_pages(state: &AppState, m: &ArchiveMove) -> Result<(), Ad
             continue;
         };
         let to_path = format!("{new_base}/page/{n}");
+        // A row from the new page itself would become a self-loop. None is left by now (a
+        // manual one refused the move, an automatic one was just retired), but a loop is
+        // never written: it is dropped, as `move_redirects` drops its own.
         if paths.from == to_path {
             delete_retiring_id(state.store.as_ref(), &TypeName::from(REDIRECT_TYPE), row.id)
                 .await?;
