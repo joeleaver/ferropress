@@ -154,6 +154,34 @@ async fn a_revision_the_host_keeps_stalling_is_not_given_up_on() {
     assert_eq!(a.html(&h, "/").await, r2_home);
 }
 
+/// A live revision that does not load for a reason of its own sends the instance looking
+/// for an earlier one; an earlier revision the server cannot check stops that search (the
+/// instance keeps serving what it serves), rather than being skipped for an older one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_search_for_an_earlier_revision_stops_at_one_the_host_stalls() {
+    let h = started().await;
+    let image = Image::new();
+    let a = Instance::start(&h, &image.path()).await;
+    publish(&h, &[(CSS, "body { color: red; }\n")], "Red").await;
+    a.wait_serving(2, Some(2)).await;
+    let r2_home = a.html(&h, "/").await;
+
+    a.live.set_load_limits(ferropress_theme::SandboxLimits {
+        render_wall_time: Duration::ZERO,
+        ..ferropress_theme::SandboxLimits::default()
+    });
+    // r3 fails to compile, before any smoke render: refused on its own account.
+    commit_tree(&h, &files_with(&[("single.html", b"{% if %}\n")]), &[]).await;
+    a.live.refresh(THEME).await.expect("refresh");
+    let status = a.status().expect("a lineage");
+    assert_eq!(
+        (status.live, status.served, status.load_error),
+        (2, Some(2), None),
+        "r2, which the stalled host cannot check, is neither skipped nor replaced by r1"
+    );
+    assert_eq!(a.html(&h, "/").await, r2_home);
+}
+
 /// When no stored revision loads, the theme's folder is served, as with no lineage at all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_lineage_none_of_whose_revisions_load_serves_the_folder() {
