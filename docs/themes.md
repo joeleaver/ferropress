@@ -573,6 +573,13 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   to: while the server cannot check it, the live revision serves without a fallback, and the
   fallback is loaded once the server recovers. Meanwhile the instance's live status says what
   it is waiting for.
+- **A theme folder the server could not check.** If the server fails a folder's load-time
+  check renders on its own account at boot (they stalled, or the render queue was full, a few
+  times in a row), the folder is not served yet (the site falls back to the default theme if
+  it is the selected one) and is not treated as broken: the server scans the themes dir again,
+  after a delay that grows to a minute, until the check renders pass, then serves the folder
+  and runs its deploy check. A folder that fails on its own account (a template error, say) is
+  skipped as before.
 - **Checking an edit.** Every check of a theme (publishing, reverting, importing, a deploy's
   rebase, the quick check while editing) renders it. A check render the server fails on its
   own account (it stalled past the wall-clock limit, the render queue was full, or the render

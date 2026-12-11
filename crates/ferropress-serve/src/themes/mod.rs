@@ -34,7 +34,7 @@
 //! loader from a [`ThemeFiles`] tree: a folder is read into a tree first, and an in-memory
 //! tree (a stored revision) is registered with [`ThemeRegistry::insert_files`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -193,6 +193,12 @@ pub struct ThemeRegistry {
     /// that has one (theme-editing design, section 4.4; see [`live`]). Empty for a registry
     /// straight from the themes dir.
     fallbacks: BTreeMap<String, ThemeSources>,
+    /// The theme folders whose files the server failed to check: their smoke renders failed
+    /// on the host's account through every retry ([`host_retry`]). Nothing is known against
+    /// them, so they are scanned again ([`ThemeHandle::retry_host_failed_folders`]) until they
+    /// load or fail on their own account. Such a folder serves its last good version if it
+    /// had one, and is not registered otherwise.
+    host_failed: BTreeSet<PathBuf>,
 }
 
 impl ThemeRegistry {
@@ -205,6 +211,7 @@ impl ThemeRegistry {
             themes,
             origins: BTreeMap::new(),
             fallbacks: BTreeMap::new(),
+            host_failed: BTreeSet::new(),
         }
     }
 
@@ -218,8 +225,19 @@ impl ThemeRegistry {
     /// Directory entries are sorted before scanning, so disk-vs-disk id collisions resolve
     /// deterministically (first wins) and the built-in (seeded first) is un-shadowable — the
     /// same unified "id already present → skip + warn" rule covers both.
+    ///
+    /// A folder the server failed to check (its smoke renders stalled, or the render queue
+    /// was full, through every retry) is skipped too, but kept in
+    /// [`host_failed_folders`](Self::host_failed_folders) for a later scan to try again.
     pub fn load_dir(dir: &Path) -> Self {
-        Self::scan(dir, None)
+        Self::scan(dir, None, SandboxLimits::default())
+    }
+
+    /// [`load_dir`](Self::load_dir), smoke-rendering under `limits` (a zero wall-clock limit
+    /// stalls every render).
+    #[cfg(test)]
+    pub(crate) fn load_dir_within(dir: &Path, limits: SandboxLimits) -> Self {
+        Self::scan(dir, None, limits)
     }
 
     /// Re-scan `dir` after an edit, keeping the LAST GOOD version of every theme that no longer
@@ -228,12 +246,24 @@ impl ThemeRegistry {
     /// is logged. A folder whose `theme.toml` is gone is a removed theme; a new folder that
     /// fails is skipped, exactly as at boot. Like [`load_dir`](Self::load_dir), infallible.
     pub fn reload(&self, dir: &Path) -> Self {
-        Self::scan(dir, Some(self))
+        self.reload_within(dir, SandboxLimits::default())
     }
 
-    /// The scan behind [`load_dir`](Self::load_dir) and [`reload`](Self::reload); `previous`
-    /// supplies the last good version of a theme whose folder now fails to load.
-    fn scan(dir: &Path, previous: Option<&ThemeRegistry>) -> Self {
+    /// [`reload`](Self::reload), smoke-rendering under `limits`.
+    pub(crate) fn reload_within(&self, dir: &Path, limits: SandboxLimits) -> Self {
+        Self::scan(dir, Some(self), limits)
+    }
+
+    /// The theme folders the server failed to check at the last scan (see
+    /// [`load_dir`](Self::load_dir)), in folder order.
+    pub fn host_failed_folders(&self) -> impl Iterator<Item = &Path> {
+        self.host_failed.iter().map(PathBuf::as_path)
+    }
+
+    /// The scan behind [`load_dir`](Self::load_dir) and [`reload`](Self::reload), smoke-
+    /// rendering under `limits`; `previous` supplies the last good version of a theme whose
+    /// folder now fails to load.
+    fn scan(dir: &Path, previous: Option<&ThemeRegistry>, limits: SandboxLimits) -> Self {
         let mut registry = Self::builtin();
 
         if !dir.is_dir() {
@@ -259,7 +289,15 @@ impl ThemeRegistry {
             if !sub.join(MANIFEST).exists() {
                 continue;
             }
-            let (id, sources) = match ThemeFiles::read_dir(&sub).and_then(load_theme) {
+            let loaded = ThemeFiles::read_dir(&sub).and_then(|files| {
+                load::load_theme_detailed_within(files, limits.clone()).map_err(|e| {
+                    if e.host {
+                        registry.host_failed.insert(sub.clone());
+                    }
+                    e.message
+                })
+            });
+            let (id, sources) = match loaded.map(|l| (l.id, l.sources)) {
                 Ok(loaded) => loaded,
                 Err(e) => match previous.and_then(|p| p.last_good(&sub)) {
                     Some(last_good) => {
@@ -495,6 +533,8 @@ mod asset_tests;
 mod budget_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod host_failed_tests;
 #[cfg(test)]
 mod reload_tests;
 #[cfg(test)]

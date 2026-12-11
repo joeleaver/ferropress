@@ -352,10 +352,24 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         built_at: cfg.themes_built_at,
         local: app_state.local_themes.clone(),
     };
-    // A theme whose check failed was logged and keeps its live revision: boot goes on.
-    base_check.run(app_state.chrome()).await?;
+    // A theme whose check failed was logged and keeps its live revision: boot goes on. A
+    // folder the server failed to check (its renders stalled: the host's failure) is retried
+    // until the host recovers, so it is served and checked then.
+    let checked = base_check.run(app_state.chrome()).await?;
+    let folders_unchecked = checked.host_failed || app_state.theme.has_host_failed_folders();
     if cfg.theme_dev {
-        theme_bases::watch_reloads(base_check, app_state.clone(), themes_reloaded);
+        let failed = !checked.passed() || folders_unchecked;
+        let theme = app_state.theme.clone();
+        theme_bases::watch_reloads(
+            base_check,
+            theme,
+            app_state.clone(),
+            themes_reloaded,
+            failed,
+        );
+    } else if folders_unchecked {
+        let theme = app_state.theme.clone();
+        theme_bases::retry_host_failures(base_check, theme, app_state.clone());
     }
 
     // 3. Start the static-first regeneration loop BEFORE the HTTP server boots.

@@ -110,6 +110,8 @@ use ferropress_core::store::RhypeStore;
 
 pub use self::active::ACTIVE_THEME_KEY;
 pub use self::blobs::{OBJECTS_PREFIX, blob_key};
+#[cfg(test)]
+pub(crate) use self::boot::scan_folders_within;
 pub use self::boot::{BootAction, BootReport, FailedFolder, FolderScan, FolderTheme, scan_folders};
 pub use self::conflict_sides::{ConflictOrigin, ConflictSides};
 pub use self::diff::{FileDiff, FileDiffBody, FileStatus, Side, ThemeDiff, unified_patch};

@@ -151,6 +151,9 @@ pub struct ThemeHandle {
     /// Serializes the writers (see the type docs). Lock order: `writer`, then `folder`,
     /// `served`, `registry`, `state`.
     writer: Arc<Mutex<()>>,
+    /// The limits a re-scan of the themes dir smoke-renders under, shared by the clones.
+    #[cfg(test)]
+    folder_limits: Arc<Mutex<ferropress_theme::SandboxLimits>>,
 }
 
 impl ThemeHandle {
@@ -188,6 +191,8 @@ impl ThemeHandle {
             stored: Arc::new(RwLock::new(Arc::new(stored))),
             failures: Arc::new(FailureLog::default()),
             writer: Arc::new(Mutex::new(())),
+            #[cfg(test)]
+            folder_limits: Arc::default(),
         })
     }
 
@@ -441,7 +446,8 @@ impl ThemeHandle {
     /// theme served from a stored revision keeps serving it: its folder is only its base.
     pub fn reload_dir(&self, dir: &Path) {
         let _writer = self.writer.lock();
-        let folder = Arc::new(self.folder_registry().reload(dir));
+        let limits = self.folder_limits();
+        let folder = Arc::new(self.folder_registry().reload_within(dir, limits));
         let served = Arc::clone(&self.served.read());
         self.republish(
             folder,
@@ -449,6 +455,53 @@ impl ThemeHandle {
             &format!("reloading themes from {}", dir.display()),
         );
         tracing::info!(dir = %dir.display(), "reloaded themes");
+    }
+
+    /// Whether the server failed to check some theme folder at the last scan of the themes
+    /// dir ([`ThemeRegistry::host_failed_folders`]).
+    pub fn has_host_failed_folders(&self) -> bool {
+        self.folder_registry()
+            .host_failed_folders()
+            .next()
+            .is_some()
+    }
+
+    /// Scan the themes dir `dir` again, as [`reload_dir`](Self::reload_dir) does, if the server
+    /// failed to check some folder at the last scan, so a folder that stalled at boot is served
+    /// once the host recovers. Returns whether no such folder is left.
+    pub fn retry_host_failed_folders(&self, dir: &Path) -> bool {
+        if !self.has_host_failed_folders() {
+            return true;
+        }
+        self.reload_dir(dir);
+        let left: Vec<_> = self
+            .folder_registry()
+            .host_failed_folders()
+            .map(Path::to_path_buf)
+            .collect();
+        if !left.is_empty() {
+            tracing::warn!(folders = ?left, "the server still fails to check these theme folders");
+        }
+        left.is_empty()
+    }
+
+    /// The limits a re-scan of the themes dir smoke-renders under: the defaults, as for every
+    /// live render. Tests set others ([`Self::set_folder_limits`]) to stall it.
+    fn folder_limits(&self) -> ferropress_theme::SandboxLimits {
+        #[cfg(test)]
+        {
+            self.folder_limits.lock().clone()
+        }
+        #[cfg(not(test))]
+        {
+            ferropress_theme::SandboxLimits::default()
+        }
+    }
+
+    /// Smoke-render re-scans of the themes dir under `limits` from now on.
+    #[cfg(test)]
+    pub(crate) fn set_folder_limits(&self, limits: ferropress_theme::SandboxLimits) {
+        *self.folder_limits.lock() = limits;
     }
 
     /// The selectable theme choices for the Appearance picker. Always includes the CURRENT id:
