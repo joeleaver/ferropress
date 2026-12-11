@@ -123,19 +123,44 @@ async fn each_row_goes_stale_when_its_writer_said() {
         .await
         .expect("subscribe");
     let heartbeat = TypeName::from(FEED_HEARTBEAT_TYPE);
-    // One sweep deletes every stale row it finds, so once `expired` is gone
-    // the sweep that took it has passed over the other two.
-    eventually("the expired row to be swept", WITHIN, async || {
+    let swept = async |id: ObjectId| {
         matches!(
-            direct.get(&heartbeat, expired).await,
+            direct.get(&heartbeat, id).await,
             Err(CoreError::NotFound { .. })
         )
+    };
+    eventually("the expired row to be swept", WITHIN, async || {
+        swept(expired).await
+    })
+    .await;
+    // The sweep that took `expired` may still be deleting; once a row
+    // planted after it is swept too, that sweep has certainly finished.
+    let later = plant(&direct, "expired-later", now_ms(), Some(now_ms() - 1_000)).await;
+    eventually("the later expired row to be swept", WITHIN, async || {
+        swept(later).await
     })
     .await;
     for (what, id) in [("slow canary's", patient), ("older build's", unmarked)] {
         if let Err(e) = direct.get(&heartbeat, id).await {
             panic!("the {what} live row was swept: {e}");
         }
+    }
+
+    // The live feed's own row carries its writer's window: `canary` gives
+    // `interval + timeout + 60s`.
+    let window = (Duration::from_millis(100) + Duration::from_secs(5) + Duration::from_secs(60))
+        .as_millis() as i64;
+    let planted = [patient, unmarked];
+    let own = heartbeat_rows(&direct)
+        .await
+        .into_iter()
+        .find(|row| !planted.contains(&row.id))
+        .expect("the live feed's own row");
+    match (own.get("beat_at"), own.get("stale_at")) {
+        (Some(Value::DateTime(beat_at)), Some(Value::DateTime(stale_at))) => {
+            assert_eq!(stale_at - beat_at, window, "{own:?}");
+        }
+        _ => panic!("the live feed's row lacks beat_at or stale_at: {own:?}"),
     }
 }
 

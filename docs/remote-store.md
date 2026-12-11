@@ -32,7 +32,8 @@ means the feed is taken as cut off: it resubscribes, and the site rebuilds what
 it derives from the feed. If bursts of writes delay events on the server long
 enough to cause that needlessly, raise the timeout.
 
-**When heartbeats cannot be written**, the feed cannot check that it still
+**When heartbeats cannot be written**, for whatever reason (the server
+unreachable, or refusing the write), the feed cannot check that it still
 delivers. A failed write is logged as a warning and retried the next round; from
 the third failure in a row, each one is logged as an error with the fields
 `liveness="unchecked"` and `consecutive_failures`, which is what to alert on.
@@ -81,7 +82,10 @@ refuses to connect and prints the diff. The module docs of
   `stale_at: DateTime @indexed`: when a change feed's heartbeat row counts as
   left behind by a dead feed. Each instance sets it from its own staleness
   window, so instances with different canary settings no longer delete each
-  other's live rows. Rows written before it existed are still cleaned up.
+  other's live rows. Rows written before it existed are still cleaned up. An
+  older instance still running during a rolling upgrade judges rows by their
+  last beat against its own window (600 s by default), which a live feed of the
+  new release, beating every 30 s, never exceeds.
 
 ## What happens with an older server
 
