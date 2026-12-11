@@ -103,7 +103,7 @@ pub(super) fn validate_slug(slug: &str) -> Result<String, AdminError> {
 /// derivation is the shared [`ferropress_core::slugify`] that term, menu and media
 /// slugs use, never a second implementation. Either way the result is then held to
 /// [`validate_slug`]. A title with nothing slug-worthy in it (empty, all punctuation,
-/// all non-ASCII) cannot name a slug, which is a 400 asking for one. A derived slug
+/// symbols or emoji) cannot name a slug, which is a 400 asking for one. A derived slug
 /// that is already taken is NOT renamed (no `-2` suffix): the caller's 409 names it.
 ///
 /// This holds on every save, published or not: a blank slug on a save of a published

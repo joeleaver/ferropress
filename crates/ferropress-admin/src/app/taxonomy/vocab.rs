@@ -1,7 +1,7 @@
 //! Fetching the taxonomy vocabulary the panels render, and the tag field's live
 //! suggestions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use wasm_bindgen_futures::spawn_local;
 
@@ -164,46 +164,53 @@ pub(in crate::app) fn load_suggestions(
                 // never data-lossy; but a chip lying "will be created" about
                 // a term that already exists is worth correcting the
                 // instant we learn better, not just at reseed-after-save.
-                // Mirrors `commit_one_tag`'s own match rule exactly: BOTH
-                // sides re-slugified from their name, never `t.slug` read
-                // directly.
+                // Each staged chip is matched by `commit_one_tag`'s own rule —
+                // the server's `reusable_term` over this response's root terms
+                // (stored slug first, else the same name) —
+                // so the promotion names the term the save would reuse.
                 let staged_now = terms.staged.get();
-                for t in &resp.terms {
-                    let Some(t_slug) = ferropress_core::slugify(&t.name) else {
+                let mut promoted_cids: HashSet<u64> = HashSet::new();
+                let mut promoted: Vec<&api::TermDto> = Vec::new();
+                for s in staged_now.iter().filter(|s| s.taxonomy == tax_key) {
+                    let Some(s_slug) = ferropress_core::slugify(&s.name) else {
                         continue;
                     };
-                    let matched = staged_now.iter().any(|s| {
-                        s.taxonomy == tax_key
-                            && ferropress_core::slugify(&s.name).as_deref() == Some(t_slug.as_str())
-                    });
-                    if !matched {
+                    let Some(id) = ferropress_core::reusable_term(
+                        &s.name,
+                        &s_slug,
+                        resp.terms
+                            .iter()
+                            .filter(|t| t.parent.is_none())
+                            .map(|t| (t.id, t.slug.as_str(), t.name.as_str())),
+                    ) else {
                         continue;
+                    };
+                    promoted_cids.insert(s.cid);
+                    if let Some(t) = resp.terms.iter().find(|t| t.id == id)
+                        && !promoted.iter().any(|p| p.id == id)
+                    {
+                        promoted.push(t);
                     }
-                    let promoted_id = t.id;
-                    let promoted_name = t.name.clone();
-                    let promoted_slug = t.slug.clone();
-                    let tax_for_sidecar = tax_key.clone();
-                    let t_slug_for_retain = t_slug.clone();
-                    terms.staged.update(|v| {
-                        v.retain(|s| {
-                            !(s.taxonomy == tax_key
-                                && ferropress_core::slugify(&s.name).as_deref()
-                                    == Some(t_slug_for_retain.as_str()))
-                        });
-                    });
-                    terms.selected_ids.update(|s| {
-                        s.insert(promoted_id);
+                }
+                if !promoted_cids.is_empty() {
+                    terms
+                        .staged
+                        .update(|v| v.retain(|s| !promoted_cids.contains(&s.cid)));
+                    terms.selected_ids.update(|sel| {
+                        sel.extend(promoted.iter().map(|t| t.id));
                     });
                     terms.sidecar.update(|m| {
-                        m.insert(
-                            promoted_id,
-                            api::TermRefDto {
-                                id: promoted_id,
-                                name: promoted_name,
-                                slug: promoted_slug,
-                                taxonomy: tax_for_sidecar,
-                            },
-                        );
+                        for t in &promoted {
+                            m.insert(
+                                t.id,
+                                api::TermRefDto {
+                                    id: t.id,
+                                    name: t.name.clone(),
+                                    slug: t.slug.clone(),
+                                    taxonomy: tax_key.clone(),
+                                },
+                            );
+                        }
                     });
                     terms.terms_gen.update(|g| *g += 1);
                 }

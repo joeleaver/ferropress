@@ -144,7 +144,7 @@ pub async fn update(
             let path = archive_path(&taxonomy_key, &next, term);
             if content_ops::is_taken(state, &path, &[]).await? {
                 return Err(AdminError::Conflict(format!(
-                    "the archive path {path:?} is already used by a post or page"
+                    "the archive path \"{path}\" is already used by a post or page"
                 )));
             }
         }

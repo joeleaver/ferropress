@@ -151,7 +151,7 @@ async fn no_slug_and_an_unsluggable_title_is_a_slug_error() {
     let (store, state) = boot(tmp.path());
     let cookie = admin_cookie(&state, &store).await;
 
-    for title in ["", "   ", "!!!", "日本語"] {
+    for title in ["", "   ", "!!!", "🎉 ★"] {
         let got = do_json(
             &state,
             "POST",

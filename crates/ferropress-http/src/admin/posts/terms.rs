@@ -173,10 +173,7 @@ pub(super) async fn plan_terms(
             if let std::collections::hash_map::Entry::Vacant(e) = rows_cache.entry(tax.id.0) {
                 e.insert(term_ops::load_term_rows(state, tax.id).await?);
             }
-            let reused = rows_cache[&tax.id.0]
-                .iter()
-                .find(|(_, row)| row.parent.is_none() && row.slug == slug)
-                .map(|(id, _)| *id);
+            let reused = term_ops::reusable_root(&rows_cache[&tax.id.0], name, &slug);
             match reused {
                 // Reuse collapses onto the id — exact cap counting, and the entry
                 // stays in `creates` so the under-lock pass makes the final call.
@@ -190,10 +187,14 @@ pub(super) async fn plan_terms(
                     // must fire HERE, before the save mutates anything — deferred
                     // to apply_terms it would strike mid-mutation and tear the
                     // save (relations persisted, scalars not, no settling event).
+                    // Quoted literally, not with `{:?}`: Debug escapes combining
+                    // marks (`हिन्दी` → `हिन\u{94d}दी`), and the admin SPA reads the
+                    // slug back out of this message to mark its chip
+                    // (`rejected_tag_slug`). A derived slug holds no `"`.
                     let path = format!("{key}/{slug}");
                     if content_ops::is_taken(state, &path, &[]).await? {
                         return Err(AdminError::Conflict(format!(
-                            "the archive path {path:?} is already used by a post or page"
+                            "the archive path \"{path}\" is already used by a post or page"
                         ))
                         .on_field("new_terms"));
                     }
@@ -284,14 +285,11 @@ pub(super) async fn apply_terms(
     // 1. DECIDE: the reuse-vs-create call per inline tag (`None` = create).
     let mut rows_cache: HashMap<u64, HashMap<u64, term_ops::TermRow>> = HashMap::new();
     let mut decisions: Vec<Option<ObjectId>> = Vec::with_capacity(action.creates.len());
-    for (tax, _name, slug) in &action.creates {
+    for (tax, name, slug) in &action.creates {
         if let std::collections::hash_map::Entry::Vacant(e) = rows_cache.entry(tax.id.0) {
             e.insert(term_ops::load_term_rows(state, tax.id).await?);
         }
-        let reused = rows_cache[&tax.id.0]
-            .iter()
-            .find(|(_, row)| row.parent.is_none() && row.slug == *slug)
-            .map(|(id, _)| ObjectId(*id));
+        let reused = term_ops::reusable_root(&rows_cache[&tax.id.0], name, slug).map(ObjectId);
         decisions.push(reused);
     }
 

@@ -122,7 +122,10 @@ pub async fn list(
     // ("Sea Glass" typed against the stored "sea-glass") still resolves as
     // the SAME term — a plain lowercased substring check alone never matches
     // a space against the stored hyphen. `slugify` returning `None` (an
-    // all-symbol query) just means this half of the check never fires.
+    // all-symbol query) just means this half of the check never fires. The
+    // name's own slug is compared too, so a term slugged differently from its name
+    // is found by its name's slug form: `cafe` finds a `Café` slugged `caf` before
+    // accent folding.
     let needle_slug = query.q.as_deref().and_then(ferropress_core::slugify);
 
     let mut out = Vec::with_capacity(rows.len());
@@ -131,9 +134,10 @@ pub async fn list(
         if let Some(n) = needle.as_deref() {
             let plain_match =
                 row.name.to_lowercase().contains(n) || row.slug.to_lowercase().contains(n);
-            let slug_match = needle_slug
-                .as_deref()
-                .is_some_and(|ns| row.slug.contains(ns));
+            let slug_match = needle_slug.as_deref().is_some_and(|ns| {
+                row.slug.contains(ns)
+                    || ferropress_core::slugify(&row.name).is_some_and(|s| s.contains(ns))
+            });
             if !plain_match && !slug_match {
                 continue;
             }

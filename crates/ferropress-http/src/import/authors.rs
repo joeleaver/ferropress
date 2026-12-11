@@ -225,11 +225,21 @@ fn free_username(username: &str, existing: &[UserRow], made: &HashSet<String>) -
 }
 
 /// The username for a WordPress login: the login itself when Ferropress accepts it,
-/// else its slug form (`Jane Doe` → `jane-doe`).
+/// else its slug form (`Jane Doe` → `jane-doe`, `José` → `jose`). A username is
+/// ASCII, so letters of other scripts, which a slug keeps, separate like punctuation
+/// (as WordPress's `sanitize_user` strips them): `José 山田` → `jose`, and a login
+/// with nothing ASCII left is `author`.
 fn username_for(login: &str) -> String {
     match ferropress_core::users::validate_username(login) {
         Ok(name) => name,
         Err(_) => ferropress_core::slugify(login)
+            .and_then(|slug| {
+                let ascii: String = slug
+                    .chars()
+                    .map(|c| if c.is_ascii() { c } else { ' ' })
+                    .collect();
+                ferropress_core::slugify(&ascii)
+            })
             .map(|s| {
                 s.chars()
                     .take(ferropress_core::users::MAX_USERNAME_CHARS)
@@ -278,5 +288,15 @@ mod tests {
     fn logins_ferropress_refuses_become_their_slug_form() {
         assert_eq!(username_for("jane.doe@x"), "jane.doe@x");
         assert_eq!(username_for("Jane Doe"), "jane-doe");
+        assert_eq!(username_for("José García"), "jose-garcia");
+        assert_eq!(username_for("José 山田"), "jose");
+        assert_eq!(username_for("山田 太郎"), "author");
+        for login in ["José García", "José 山田", "Ünïcödé ✓", "山田 太郎"] {
+            let name = username_for(login);
+            assert!(
+                ferropress_core::users::validate_username(&name).is_ok(),
+                "{login:?} → {name:?} is not a valid username"
+            );
+        }
     }
 }

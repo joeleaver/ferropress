@@ -12,8 +12,8 @@ use super::super::fields::{bool_field, resolve_term_slug, term_edge, term_plaint
 use super::super::model::{CreateTermRequest, TermRef};
 use super::super::rev::touch_term;
 use super::super::tree::{
-    MAX_TERM_DEPTH, TermRow, archive_path, depth_of, load_term_rows, sibling_slug_taken,
-    taxonomy_by_key,
+    MAX_TERM_DEPTH, TermRow, archive_path, depth_of, load_term_rows, sibling_named,
+    sibling_slug_taken, taxonomy_by_key,
 };
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser, content_ops};
@@ -62,7 +62,8 @@ pub async fn create(
 /// target taxonomy (the uniqueness check reads it).
 ///
 /// Steps: resolve + validate the slug (shape, reserved set), parent guards
-/// (hierarchical-only, exists, depth), per-sibling uniqueness, archive-path
+/// (hierarchical-only, exists, depth), per-sibling uniqueness of the slug and (as
+/// WordPress) of the name, archive-path
 /// collision, then create → link `taxonomy` (orphan-rollback) → link `parent`
 /// (orphan-rollback) → [`touch_term`] (the settling event AFTER the eventless links).
 pub(in crate::admin) async fn create_term_core(
@@ -79,6 +80,7 @@ pub(in crate::admin) async fn create_term_core(
         return Err(AdminError::BadRequest("a term needs a name".to_owned()));
     }
     let taxonomy_key = str_field(taxonomy, "key").unwrap_or_default();
+    let slug_arg = slug;
     let slug = resolve_term_slug(slug, name)?;
 
     if let Some(parent) = parent {
@@ -105,6 +107,21 @@ pub(in crate::admin) async fn create_term_core(
             "a sibling term with the slug {slug:?} already exists"
         )));
     }
+    // A second term of the same name under one parent, as WordPress's
+    // `wp_insert_term` refuses it: unless the caller gave a slug of its own (a
+    // deliberate second term of that name; a slug already taken is refused above).
+    let slug_given = slug_arg.is_some_and(|s| !s.trim().is_empty());
+    let named_twin = if slug_given {
+        None
+    } else {
+        sibling_named(rows, parent, name)
+    };
+    if let Some(twin) = named_twin {
+        return Err(AdminError::Conflict(format!(
+            "a sibling term named \"{}\" (slug \"{}\") already exists",
+            twin.name, twin.slug
+        )));
+    }
 
     // The new term's public archive path must not shadow existing content.
     let path = match parent {
@@ -113,7 +130,7 @@ pub(in crate::admin) async fn create_term_core(
     };
     if content_ops::is_taken(state, &path, &[]).await? {
         return Err(AdminError::Conflict(format!(
-            "the archive path {path:?} is already used by a post or page"
+            "the archive path \"{path}\" is already used by a post or page"
         )));
     }
 
