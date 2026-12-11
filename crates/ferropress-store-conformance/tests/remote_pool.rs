@@ -99,3 +99,26 @@ async fn a_cancelled_request_gives_its_permit_back() {
     // one more connection was dialled.
     assert_eq!(proxy.connection_count(), 2);
 }
+
+/// `get_many` of no ids answers at once without a round trip: with every
+/// connection to the server black-holed, it still returns empty, and no
+/// connection is dialled for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_empty_get_many_needs_no_round_trip() {
+    let server = RhypedbServer::start();
+    let proxy = BlackHoleProxy::start(&server.tcp_addr()).await;
+    let store = connect_through(&proxy, &server, quick(RemoteOptions::default())).await;
+    proxy.black_hole_existing();
+    proxy.set_black_hole_new(true);
+    let opened = proxy.connection_count();
+
+    let got = tokio::time::timeout(
+        Duration::from_secs(5),
+        store.get_many(&TypeName::from(POST_TYPE), &[]),
+    )
+    .await
+    .expect("an empty get_many must not wait on the server")
+    .expect("an empty get_many");
+    assert!(got.is_empty());
+    assert_eq!(proxy.connection_count(), opened);
+}

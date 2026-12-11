@@ -82,10 +82,14 @@ impl RhypeStore for RemoteStore {
     }
 
     /// One `Type.get_many([ids])` round trip. The server applies the engine's
-    /// `get_many` contract: missing ids are skipped, and the result is sorted
-    /// by id and deduplicated.
+    /// `get_many` contract: missing ids are skipped (one above `i64::MAX`
+    /// too), and the result is sorted by id and deduplicated. No ids costs no
+    /// round trip: the answer is empty, after the same unknown-type check.
     async fn get_many(&self, type_: &TypeName, ids: &[ObjectId]) -> Result<Vec<Object>> {
         require_type(type_.as_str())?;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let ids: Vec<u64> = ids.iter().map(|id| id.0).collect();
         let q = query::get_many(type_.as_str(), &ids)?;
         objects("get_many", self.run(&q, Idempotency::Read).await?)

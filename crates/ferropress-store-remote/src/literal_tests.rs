@@ -57,8 +57,9 @@ fn numbers_and_unrepresentable_values() {
             Err(CoreError::Store(_))
         ));
     }
-    assert_eq!(id_lit(42).expect("ok"), "42");
-    assert!(id_lit(u64::MAX).is_err());
+    assert_eq!(id_lit(42), "42");
+    // The grammar reads ids as u64, so ids above `i64::MAX` are expressible.
+    assert_eq!(id_lit(u64::MAX), "18446744073709551615");
 }
 
 #[test]

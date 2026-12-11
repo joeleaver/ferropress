@@ -54,21 +54,23 @@ pub async fn create_get_update_round_trip(store: &dyn RhypeStore) {
 }
 
 /// Missing objects are `NotFound` naming the type and id, for get, update and
-/// delete alike; a deleted object reads as missing.
+/// delete alike, whatever the id (one above `i64::MAX` included); a deleted
+/// object reads as missing.
 pub async fn missing_objects_are_not_found(store: &dyn RhypeStore) {
-    let missing = ObjectId(9_999_999);
-    for result in [
-        store.get(&post(), missing).await.map(|_| ()),
-        store
-            .update(&post(), missing, fields([("title", s("x"))]))
-            .await,
-        store.delete(&post(), missing).await,
-    ] {
-        match result {
-            Err(CoreError::NotFound { type_name, id }) => {
-                assert_eq!((type_name.as_str(), id), (POST_TYPE, missing.0));
+    for missing in [ObjectId(9_999_999), ObjectId(u64::MAX)] {
+        for result in [
+            store.get(&post(), missing).await.map(|_| ()),
+            store
+                .update(&post(), missing, fields([("title", s("x"))]))
+                .await,
+            store.delete(&post(), missing).await,
+        ] {
+            match result {
+                Err(CoreError::NotFound { type_name, id }) => {
+                    assert_eq!((type_name.as_str(), id), (POST_TYPE, missing.0));
+                }
+                other => panic!("expected NotFound for {missing:?}, got {other:?}"),
             }
-            other => panic!("expected NotFound, got {other:?}"),
         }
     }
 
@@ -96,7 +98,8 @@ pub async fn unknown_type_is_not_found(store: &dyn RhypeStore) {
 }
 
 /// `create_batch` returns one id per row in order; `get_many` skips missing
-/// ids and returns the rest sorted by id, deduplicated; `scan` sees them all.
+/// ids (one above `i64::MAX` included) and returns the rest sorted by id,
+/// deduplicated; `scan` sees them all.
 pub async fn batches_get_many_and_scan(store: &dyn RhypeStore) {
     let ids = store
         .create_batch(
@@ -122,7 +125,13 @@ pub async fn batches_get_many_and_scan(store: &dyn RhypeStore) {
             .is_empty()
     );
 
-    let mut asked = vec![ids[2], ObjectId(9_999_999), ids[0], ids[2]];
+    let mut asked = vec![
+        ids[2],
+        ObjectId(9_999_999),
+        ids[0],
+        ObjectId(u64::MAX),
+        ids[2],
+    ];
     asked.push(ids[1]);
     let many = store.get_many(&post(), &asked).await.expect("get_many");
     let mut want = ids.clone();
