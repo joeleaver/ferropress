@@ -11,6 +11,7 @@ mod dev_reload;
 mod fallback;
 mod host_busy;
 mod loading;
+mod per_theme;
 mod reloading;
 mod serving;
 

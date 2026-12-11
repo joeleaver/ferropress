@@ -116,7 +116,7 @@ fn rendered_values(
 /// **Stored revisions.** The registry served is the themes dir's registry with every theme
 /// that has a stored lineage replaced by the revision this instance serves for it, and that
 /// revision's fallback beside it ([`super::live`], which keeps them current through
-/// [`set_served`](Self::set_served) and [`set_served_theme`](Self::set_served_theme)).
+/// [`update_served`](Self::update_served) and [`set_served_theme`](Self::set_served_theme)).
 ///
 /// Reads clone an inner `Arc` under a short read lock; holding the cloned `Arc` for one render
 /// means a concurrent swap can never tear an in-flight render. [`serving`](Self::serving)
@@ -125,7 +125,7 @@ fn rendered_values(
 /// **Writers.** Four things change the live theme: [`apply`](Self::apply) (the regen loop on a
 /// `Setting` change, and a resync: the active `appearance.theme` and the stored theme options,
 /// together), [`reload_dir`](Self::reload_dir) (theme development mode, on an edit under the
-/// themes dir), and [`set_served`](Self::set_served) / [`set_served_theme`](Self::set_served_theme)
+/// themes dir), and [`update_served`](Self::update_served) / [`set_served_theme`](Self::set_served_theme)
 /// (a stored live revision changed). [`swap_to`](Self::swap_to) switches the theme alone. Each
 /// runs its read-current → build → publish sequence under the `writer` mutex, so they can't
 /// interleave (a reload can't publish an engine for a theme the regen loop just switched away
@@ -347,10 +347,26 @@ impl ThemeHandle {
         self.rebuild(&self.registry(), id);
     }
 
-    /// Serve `served` for the themes with a stored lineage, replacing what was served for
-    /// every theme (boot, and a resync after a change-feed gap).
-    pub(in crate::themes) fn set_served(&self, served: BTreeMap<String, ServedTheme>) {
+    /// Serve each theme of `updates` as it says (its folder, for `None`), leaving every other
+    /// theme as it is served, in one publish (boot, and a resync after a change-feed gap). The
+    /// themes are merged into what is served under the `writer` lock, so a theme another
+    /// writer set meanwhile is kept.
+    pub(in crate::themes) fn update_served(&self, updates: BTreeMap<String, Option<ServedTheme>>) {
+        if updates.is_empty() {
+            return;
+        }
         let _writer = self.writer.lock();
+        let mut served = (**self.served.read()).clone();
+        for (id, theme) in updates {
+            match theme {
+                Some(theme) => {
+                    served.insert(id, theme);
+                }
+                None => {
+                    served.remove(&id);
+                }
+            }
+        }
         self.republish(
             self.folder_registry(),
             Arc::new(served),
@@ -387,6 +403,11 @@ impl ThemeHandle {
             }
             _ => {}
         }
+    }
+
+    /// The ids of the themes this instance serves a stored lineage for.
+    pub(in crate::themes) fn served_ids(&self) -> Vec<String> {
+        self.served.read().keys().cloned().collect()
     }
 
     /// Note on what is served for theme `id` what it waits for (`waiting`), changing nothing
