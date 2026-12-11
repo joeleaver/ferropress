@@ -60,21 +60,24 @@ pub async fn create(
     })
 }
 
-/// Create a term after running EVERY integrity guard. The single creation path —
-/// the admin [`create`] operation AND the post save's inline tag creation both funnel
-/// here, so the guards can never diverge. The caller MUST hold
+/// A new term that passed every guard of [`check_new_term`]: what [`insert_new_term`]
+/// writes. Only [`check_new_term`] makes one, so no term is written unchecked.
+pub(in crate::admin) struct CheckedTerm {
+    name: String,
+    slug: String,
+    description: String,
+    parent: Option<u64>,
+    /// The archive's path key (`category/fiction`).
+    path: String,
+}
+
+/// Create a term after running EVERY integrity guard: [`check_new_term`], then
+/// [`insert_new_term`]. The admin [`create`] operation comes through here, and the post
+/// save's inline tag creation through the same two halves (checking every new tag before
+/// it writes any), so the guards can never diverge. The caller MUST hold
 /// [`AppState::redirect_lock`] and then [`AppState::taxonomy_lock`], and pass a fresh
 /// [`load_term_rows`] snapshot for the target taxonomy (the uniqueness check reads it).
-///
-/// Steps: resolve + validate the slug (shape, reserved set), parent guards
-/// (hierarchical-only, exists, depth), per-sibling uniqueness of the slug and (as
-/// WordPress) of the name, archive-path collision with content, no administrator's
-/// redirect from a URL the archive will answer at (as a post or page create refuses
-/// one), then create → link `taxonomy` (orphan-rollback) → link `parent`
-/// (orphan-rollback) → [`touch_term`] (the settling event AFTER the eventless links) →
-/// retire the automatic redirects from the archive's URLs (a term renamed away from
-/// this path left them; the new archive owns it now, as a new post or page does).
-pub(in crate::admin) async fn create_term_core(
+async fn create_term_core(
     state: &AppState,
     taxonomy: &Object,
     rows: &HashMap<u64, TermRow>,
@@ -83,6 +86,25 @@ pub(in crate::admin) async fn create_term_core(
     description: &str,
     parent: Option<u64>,
 ) -> Result<(ObjectId, i64), AdminError> {
+    let term = check_new_term(state, taxonomy, rows, name, slug, description, parent).await?;
+    insert_new_term(state, taxonomy, &term).await
+}
+
+/// Every guard a new term must pass, writing nothing: resolve + validate the slug (shape,
+/// reserved set), parent guards (hierarchical-only, exists, depth), per-sibling uniqueness
+/// of the slug and (as WordPress) of the name, archive-path collision with content, and
+/// no administrator's redirect from a URL the archive will answer at (as a post or page
+/// create refuses one). Same lock and snapshot contract as [`create_term_core`]: what it
+/// checked stays true only while the caller holds both locks.
+pub(in crate::admin) async fn check_new_term(
+    state: &AppState,
+    taxonomy: &Object,
+    rows: &HashMap<u64, TermRow>,
+    name: &str,
+    slug: Option<&str>,
+    description: &str,
+    parent: Option<u64>,
+) -> Result<CheckedTerm, AdminError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(AdminError::BadRequest("a term needs a name".to_owned()));
@@ -144,16 +166,41 @@ pub(in crate::admin) async fn create_term_core(
     // Nor may it answer at a URL an administrator's redirect starts from.
     archive_urls::ensure_no_manual_redirects(state, &[path.as_str()]).await?;
 
+    Ok(CheckedTerm {
+        name: name.to_owned(),
+        slug,
+        description: description.to_owned(),
+        parent,
+        path,
+    })
+}
+
+/// Write a [`CheckedTerm`] into `taxonomy`, the taxonomy it was checked in: create → link
+/// `taxonomy` → link `parent` → [`touch_term`] (the settling event AFTER the eventless
+/// links) → retire the automatic redirects from the archive's URLs (a term renamed away
+/// from this path left them; the new archive owns it now, as a new post or page does).
+/// Returns the new term's id and its first rev. Under the locks [`check_new_term`] ran
+/// under, held since.
+///
+/// A store fault after the create rolls the term back (best effort, logged) and answers
+/// the fault, so an error never stands for a term that was in fact created. (The automatic
+/// redirects a faulted retirement already removed stay removed: they were from URLs the
+/// archive was taking, and a redirect is never put back from memory.)
+pub(in crate::admin) async fn insert_new_term(
+    state: &AppState,
+    taxonomy: &Object,
+    term: &CheckedTerm,
+) -> Result<(ObjectId, i64), AdminError> {
     let mut fields: FieldMap = FieldMap::new();
-    fields.insert("slug".to_owned(), Value::String(slug));
-    fields.insert("name".to_owned(), Value::String(name.to_owned()));
+    fields.insert("slug".to_owned(), Value::String(term.slug.clone()));
+    fields.insert("name".to_owned(), Value::String(term.name.clone()));
     fields.insert(
         "description".to_owned(),
-        Value::String(description.to_owned()),
+        Value::String(term.description.clone()),
     );
     fields.insert(
         "plaintext".to_owned(),
-        Value::String(term_plaintext(name, description)),
+        Value::String(term_plaintext(&term.name, &term.description)),
     );
     fields.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
     let id = state
@@ -161,24 +208,34 @@ pub(in crate::admin) async fn create_term_core(
         .create(&TypeName::from(TERM_TYPE), fields)
         .await?;
 
-    // Link the owning taxonomy; a term without one is corrupt, so roll the orphan
-    // back on failure (the posts.rs author-link discipline).
-    if let Err(e) = state
+    match finish_new_term(state, taxonomy, term, id).await {
+        Ok(rev) => Ok((id, rev)),
+        Err(e) => {
+            rollback_term(state, id).await;
+            Err(e)
+        }
+    }
+}
+
+/// What [`insert_new_term`] does after the create, each step a fault the caller answers by
+/// rolling the term back.
+async fn finish_new_term(
+    state: &AppState,
+    taxonomy: &Object,
+    term: &CheckedTerm,
+    id: ObjectId,
+) -> Result<i64, AdminError> {
+    // Link the owning taxonomy: a term without one is corrupt (the posts.rs author-link
+    // discipline).
+    state
         .store
         .link(&term_edge(id, "taxonomy"), taxonomy.id, FieldMap::new())
-        .await
-    {
-        rollback_term(state, id).await;
-        return Err(e.into());
-    }
-    if let Some(parent) = parent
-        && let Err(e) = state
+        .await?;
+    if let Some(parent) = term.parent {
+        state
             .store
             .link(&term_edge(id, "parent"), ObjectId(parent), FieldMap::new())
-            .await
-    {
-        rollback_term(state, id).await;
-        return Err(e.into());
+            .await?;
     }
 
     // Settle: the Create event races the eventless taxonomy/parent links above; one
@@ -190,19 +247,20 @@ pub(in crate::admin) async fn create_term_core(
     // The archive is live at its URLs now: an automatic redirect from one (left by a
     // term renamed away from this path) must not mask it, nor carry a page past its
     // last one to the renamed archive.
-    archive_urls::retire_auto_redirects(state, &path).await?;
+    archive_urls::retire_auto_redirects(state, &term.path).await?;
 
-    Ok((id, rev))
+    Ok(rev)
 }
 
-/// Best-effort delete of a just-created term whose link work failed (never leave a
-/// taxonomy-less orphan).
+/// Best-effort delete of a just-created term whose follow-up work faulted: never leave a
+/// taxonomy-less orphan, nor answer an error for a term that exists. The delete is itself
+/// an event, so the live handle settles on the term being gone.
 async fn rollback_term(state: &AppState, id: ObjectId) {
     if let Err(e) = delete_retiring_id(state.store.as_ref(), &TypeName::from(TERM_TYPE), id).await {
         tracing::error!(
             error = %e,
             term_id = id.0,
-            "failed to roll back orphan term after link failure"
+            "failed to roll back a just-created term after a fault"
         );
     }
 }

@@ -11,7 +11,8 @@
 //!     blob at the old path and record a 301 old→new (with chain-collapse + shadow-guard) so
 //!     the old URL forwards instead of 404ing. This is the write half of the redirect
 //!     subsystem whose serve half lives in `ferropress-serve::redirects`. Its redirect half,
-//!     [`move_redirects`], is shared with term-archive moves (the Terms service).
+//!     [`move_redirects`], is what a term-archive move does too, for a whole batch of URLs
+//!     around one table scan (the Terms service's `archive_urls::record`), reusing its steps.
 //!   * [`retire_redirects_at`] — the shadow-guard on create: a live page taking a path drops
 //!     any AUTOMATIC redirect FROM that path so a stale 301 can't mask it.
 //!   * [`ensure_no_manual_redirect_at`] — the other half: content can't take a path an
@@ -264,8 +265,9 @@ pub(super) async fn record_move(
 }
 
 /// The redirect bookkeeping when a public URL MOVES from `old_abs` to `new_abs` (absolute,
-/// decoded paths), shared by content moves ([`record_move`]) and term-archive moves (the
-/// Terms service). The caller holds [`AppState::redirect_lock`] and has already written the
+/// decoded paths), for content moves ([`record_move`]); term-archive moves take the same steps
+/// for a batch of URLs at once (the Terms service). The caller holds
+/// [`AppState::redirect_lock`] and has already written the
 /// move, then:
 ///   1. shadow-guard — drop any automatic redirect FROM the new path (it is live now). The
 ///      caller refused the move if a manual one starts there
@@ -281,7 +283,7 @@ pub(super) async fn record_move(
 ///      catches up with a term write once the regen loop has seen it.
 ///
 /// A no-op when the path did not actually change.
-pub(super) async fn move_redirects(
+async fn move_redirects(
     state: &AppState,
     old_abs: &str,
     new_abs: &str,
@@ -417,7 +419,10 @@ async fn redirects_from(state: &AppState, from_abs: &str) -> Result<Vec<Object>,
 /// Delete every AUTOMATIC `Redirect` whose `from_path` == `from_abs`. A manual one is never
 /// deleted by a content write. Their ids are retired, never reused
 /// (`ferropress_core::id_fence`): the admin's Redirects list and MCP show them.
-async fn retire_auto_redirects_from(state: &AppState, from_abs: &str) -> Result<(), AdminError> {
+pub(super) async fn retire_auto_redirects_from(
+    state: &AppState,
+    from_abs: &str,
+) -> Result<(), AdminError> {
     let automatic: Vec<ObjectId> = redirects_from(state, from_abs)
         .await?
         .iter()
@@ -465,7 +470,7 @@ async fn redirects_pointing_to(
 /// Create or update the automatic redirect `from_abs → to_abs` (301; both content paths,
 /// decoded, stored in the escaped form). A self-redirect is never written, and neither is a
 /// manual row at `from_abs` overwritten: that is an administrator's, and theirs to change.
-async fn upsert_redirect(
+pub(super) async fn upsert_redirect(
     state: &AppState,
     from_abs: &str,
     to_abs: &str,

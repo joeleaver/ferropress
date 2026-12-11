@@ -9,8 +9,9 @@
 //!   [`AppState::taxonomy_lock`]; [`fn@create`] and [`fn@update`], which put an archive at
 //!   new URLs and so check and record the redirects there, take
 //!   [`AppState::redirect_lock`] before it (see the lock-order section of [`super`]).
-//! * `create_term_core` is the single term-creation path, shared with the post save's
-//!   inline tag creation; its caller holds `redirect_lock` and `taxonomy_lock`.
+//! * `check_new_term` + `insert_new_term` are the single term-creation path, shared with the post save's
+//!   inline tag creation (which checks every new tag before it writes any); their caller
+//!   holds `redirect_lock` and `taxonomy_lock`.
 
 mod archive_urls;
 mod create;
@@ -33,7 +34,7 @@ use crate::fields::str_field;
 
 pub(in crate::admin) use archive_urls::ensure_no_manual_redirects as ensure_archive_urls_free;
 pub use create::create;
-pub(in crate::admin) use create::create_term_core;
+pub(in crate::admin) use create::{CheckedTerm, check_new_term, insert_new_term};
 pub use delete::delete;
 pub use get::get;
 pub use update::update;

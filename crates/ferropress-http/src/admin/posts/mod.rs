@@ -27,6 +27,10 @@ mod relations;
 pub mod service;
 mod terms;
 
+/// A save's inline tags when the vocabulary changes between its plan and its apply.
+#[cfg(test)]
+mod terms_race_tests;
+
 pub(super) use relations::{author_of, ensure_media_exists};
 
 /// A post's featured image, resolved for the client: the Media's `id` (echoed back

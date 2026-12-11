@@ -153,6 +153,9 @@ mod redirect_origin;
 /// Redirect paths: the one escaped form they are written in, through every write and read,
 /// and rows stored before it.
 mod redirect_paths;
+
+/// Redirect bookkeeping seen from the store: scans per term move, faults on create.
+mod redirect_bookkeeping_store;
 /// Redirects: Administrator-only CRUD, every validation rule's status and field, and the
 /// automatic moved-page rows.
 mod redirects;

@@ -14,8 +14,8 @@
 //!   `ferropress_serve::RedirectMap::lookup_archive_page`, can't send a page past the new
 //!   archive's last one somewhere else).
 //!
-//! A move also records, through the bookkeeping a post or page move uses
-//! ([`content_ops::move_redirects`]), an automatic 301 from the old archive path and from
+//! A move also records, as a post or page move does (`content_ops::move_redirects`, done here
+//! for a whole batch around one table scan), an automatic 301 from the old archive path and from
 //! each feed path to the new one, and repoints every redirect that pointed at an old
 //! archive URL, a later page's included. The later pages need no row each: the public site
 //! sends `{old}/page/{n}` to the same page of the archive `{old}` redirects to, whatever
@@ -149,6 +149,12 @@ pub(super) async fn retire_auto_redirects(state: &AppState, key: &str) -> Result
 /// at again (none can today: two terms of one taxonomy never share a path) gets no
 /// redirect. The live taxonomy set can't say that yet; it catches up only when the regen
 /// loop sees this write.
+///
+/// The whole batch (a term and every descendant it carried) reads the Redirect table once,
+/// however many terms moved: what `content_ops::move_redirects` does for one URL, done
+/// for every URL of the batch around one scan. That gives what moving the URLs one at a
+/// time would, because no URL of the batch is both an old and a new one: a move never
+/// puts a term under itself, so the new paths share no prefix with the old ones.
 pub(super) async fn record(
     state: &AppState,
     taxonomy_key: &str,
@@ -167,57 +173,112 @@ pub(super) async fn record(
             .unwrap_or(key);
         live.contains(base)
     };
-    for m in moves {
-        for suffix in ARCHIVE_URL_SUFFIXES {
-            content_ops::move_redirects(
-                state,
-                &format!("/{}{suffix}", m.old),
-                &format!("/{}{suffix}", m.new),
-                &archive_owned,
-            )
-            .await?;
-        }
-        retire_auto_redirects(state, &m.new).await?;
-        repoint_later_pages(state, m).await?;
+    // Every URL the batch moves, `(old, new)`, decoded: each archive and its two feeds.
+    let urls: Vec<(String, String)> = moves
+        .iter()
+        .flat_map(|m| {
+            ARCHIVE_URL_SUFFIXES
+                .iter()
+                .map(|suffix| (format!("/{}{suffix}", m.old), format!("/{}{suffix}", m.new)))
+        })
+        .filter(|(old, new)| old != new)
+        .collect();
+    debug_assert!(
+        urls.iter()
+            .all(|(old, _)| urls.iter().all(|(_, new)| new != old)),
+        "a batch of archive moves never takes a URL it moves away from"
+    );
+
+    // 1. The new URLs are live now: no automatic redirect may start at one (a manual one
+    //    refused the write). Looked up by source, which is indexed.
+    for (_, new) in &urls {
+        content_ops::retire_auto_redirects_from(state, new).await?;
+    }
+    // 2. The one scan: each redirect settled against the whole batch.
+    settle_redirects(state, moves, &urls).await?;
+    // 3. Each old URL forwards to its new one.
+    for (old, new) in &urls {
+        content_ops::upsert_redirect(state, old, new, &archive_owned).await?;
     }
     Ok(())
 }
 
-/// Repoint every redirect to a later page of the old archive (`{old}/page/{n}`, keeping any
-/// `?query`/`#fragment`) to the same page of the new one, so it arrives in one hop rather
-/// than through the public site's page carry. One that would now point at its own source is
-/// retired instead: it is automatic, since a manual redirect from a URL of the new archive
-/// was refused before the write.
-async fn repoint_later_pages(state: &AppState, m: &ArchiveMove) -> Result<(), AdminError> {
-    let old_base = path_from_decoded(&format!("/{}", m.old));
-    let new_base = path_from_decoded(&format!("/{}", m.new));
+/// The part of [`record`] that reads the whole Redirect table, once for the batch. Each
+/// redirect, in this order of precedence:
+///
+/// * an automatic one from a later page of a new archive (`{new}/page/{n}`) is retired:
+///   the archive answers there now (a manual one refused the write);
+/// * one to an old archive URL (whatever `?query`/`#fragment` follows) is repointed to the
+///   new one, as a post or page move repoints;
+/// * one to a later page of an old archive is repointed to the same page of the new one,
+///   so it arrives in one hop rather than through the public site's page carry.
+///
+/// A repointed redirect that would point at its own source is retired instead (it is
+/// automatic: a manual one from a URL of the new archive was refused before the write).
+async fn settle_redirects(
+    state: &AppState,
+    moves: &[ArchiveMove],
+    urls: &[(String, String)],
+) -> Result<(), AdminError> {
+    let bases: Vec<(String, String)> = moves
+        .iter()
+        .map(|m| {
+            (
+                path_from_decoded(&format!("/{}", m.old)),
+                path_from_decoded(&format!("/{}", m.new)),
+            )
+        })
+        .collect();
+    let escaped: Vec<(String, String)> = urls
+        .iter()
+        .map(|(old, new)| (path_from_decoded(old), path_from_decoded(new)))
+        .collect();
+    let redirect = TypeName::from(REDIRECT_TYPE);
     for (row, paths) in redirect_rows(state).await? {
-        let Destination::Local { path, suffix } = &paths.to else {
+        let takes_new_page = bases
+            .iter()
+            .any(|(_, new)| later_page_of(&paths.from, new).is_some());
+        if takes_new_page && !RedirectOrigin::of_row(&row).is_manual() {
+            delete_retiring_id(state.store.as_ref(), &redirect, row.id).await?;
+            continue;
+        }
+        let Some(to) = repointed_destination(&paths.to, &escaped, &bases) else {
             continue;
         };
-        let Some(n) = later_page_of(path, &old_base) else {
-            continue;
-        };
-        let to_path = format!("{new_base}/page/{n}");
-        // A row from the new page itself would become a self-loop. None is left by now (a
-        // manual one refused the move, an automatic one was just retired), but a loop is
-        // never written: it is dropped, as `move_redirects` drops its own.
-        if paths.from == to_path {
-            delete_retiring_id(state.store.as_ref(), &TypeName::from(REDIRECT_TYPE), row.id)
-                .await?;
+        if to.local_path() == Some(paths.from.as_str()) {
+            delete_retiring_id(state.store.as_ref(), &redirect, row.id).await?;
             continue;
         }
         let repointed = StoredPaths {
             from: paths.from.clone(),
-            to: Destination::Local {
-                path: to_path,
-                suffix: suffix.clone(),
-            },
+            to,
         };
         state
             .store
-            .update(&TypeName::from(REDIRECT_TYPE), row.id, repointed.fields())
+            .update(&redirect, row.id, repointed.fields())
             .await?;
     }
     Ok(())
+}
+
+/// Where a redirect to `to` points once the batch has moved: an old archive URL (`urls`,
+/// escaped) becomes its new one, a later page of an old archive (`bases`, escaped) the same
+/// page of the new one, each keeping its `?query`/`#fragment`. `None` when `to` is neither.
+fn repointed_destination(
+    to: &Destination,
+    urls: &[(String, String)],
+    bases: &[(String, String)],
+) -> Option<Destination> {
+    if let Some(moved) = urls.iter().find_map(|(old, new)| to.repointed(old, new)) {
+        return Some(moved);
+    }
+    let Destination::Local { path, suffix } = to else {
+        return None;
+    };
+    bases.iter().find_map(|(old, new)| {
+        later_page_of(path, old).map(|n| Destination::Local {
+            path: format!("{new}/page/{n}"),
+            suffix: suffix.clone(),
+        })
+    })
 }
