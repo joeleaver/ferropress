@@ -444,7 +444,7 @@ fn theme_note(theme_id: String, note: Note, state: ListState) -> NodeHandle {
         }
         Note::Missing { .. } => rsx! { p { class: "trow__note", {text} } },
         Note::FailsToLoad { error, .. } => rsx! {
-            div {
+            div { class: "trow__group",
                 p { class: "trow__note", {text} }
                 if let Some(e) = error.clone() {
                     div { class: "cmd trow__err", {e} }
@@ -464,7 +464,7 @@ fn server_note_view(note: ServerNote) -> NodeHandle {
         "trow__note"
     };
     rsx! {
-        div {
+        div { class: "trow__group",
             p { class: class, {note.text.clone()} }
             div { class: "cmd trow__err", {note.detail.clone()} }
         }

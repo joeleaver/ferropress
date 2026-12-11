@@ -117,6 +117,8 @@ pub(super) const THEMES_CSS: &str = r#"
 .te .trow__note--ok{color:var(--green)}
 .te .trow__note .linkbtn{margin-left:.5rem}
 .te .trow__err{grid-column:1 / -1;margin:0}
+/* A note and its detail box, laid out as the row's own grid items. */
+.te .trow__group{display:contents}
 .te .deleted{margin-top:2rem}
 .te .deleted__title{font:600 1.1rem/1.3 var(--ff-display);color:var(--ink);margin:0}
 .te .deleted__sub{margin:.15rem 0 .6rem;font-size:.86rem;color:var(--steel)}
