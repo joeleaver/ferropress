@@ -82,9 +82,10 @@ impl ImportScreen {
         })
     }
 
-    /// Whether the last import (not a dry run) went through.
+    /// Whether the last import (not a dry run) went through: a cancelled one did not.
     fn imported(self) -> bool {
-        self.report().is_some_and(|(job, _)| !job.dry_run)
+        self.report()
+            .is_some_and(|(job, _)| !job.dry_run && job.status == "done")
     }
 }
 
