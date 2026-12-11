@@ -17,6 +17,11 @@ thiserror = { workspace = true }
 # The render pool hands results to async callers (`oneshot`) and bounds their wait (`time`).
 tokio = { workspace = true }
 
+# The render budget's per-thread CPU clock (`cpu_clock`); other platforms budget the render's
+# wall-clock time from when it starts running instead.
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+nix = { workspace = true, features = ["time", "process"] }
+
 [dev-dependencies]
 # `#[tokio::test]` for the async render path.
 tokio = { workspace = true }

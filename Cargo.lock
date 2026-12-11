@@ -2049,6 +2049,7 @@ dependencies = [
  "ferropress-core",
  "ferropress-render",
  "minijinja",
+ "nix",
  "serde",
  "thiserror 2.0.18",
  "tokio",

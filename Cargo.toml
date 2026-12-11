@@ -199,6 +199,11 @@ dotenvy = "0.15"
 # blob store's versioned cache writes across every server sharing one root.
 # Already in the graph through wasmtime's system-interface.
 fd-lock = "4"
+# A theme render's CPU time is read from the caller's thread off the render thread's own
+# CPU clock (`clock_gettime` on the kernel's per-thread clock id), through nix's safe
+# wrappers since the workspace forbids `unsafe`. Linux/Android only; already in the graph
+# through `zip`.
+nix = { version = "0.32", default-features = false }
 
 # --- CLI / logging -----------------------------------------------------------
 clap = { version = "4", features = ["derive", "env"] }

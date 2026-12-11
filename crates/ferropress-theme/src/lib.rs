@@ -16,7 +16,8 @@
 //!   unknown function or filter, refused when the template is rendered;
 //! * **fuel**, MiniJinja's deterministic instruction budget, so a runaway loop fails the same
 //!   way every time ([`ThemeError::OutOfFuel`]);
-//! * **a wall-clock budget**, enforced by rendering on the render pool ([`ThemeError::Timeout`]);
+//! * **a CPU-time budget**, the CPU time of the render pool thread running the render, counted
+//!   from when the render starts there ([`ThemeError::Timeout`]);
 //! * **an output cap**, enforced as the page is written ([`ThemeError::OutputTooLarge`]; see the
 //!   gap below for output captured inside the template);
 //!
@@ -36,8 +37,11 @@
 //! Every render runs on a fixed pool of dedicated threads (one per core, fed by a bounded
 //! queue), never on the caller's thread. A server awaits [`ThemeEngine::render_async`], so a
 //! slow or refused render never holds an async runtime worker, and other requests keep being
-//! answered while renders run. The time budget counts from submission, a render whose budget
-//! ran out while it was queued is dropped unrun, and a full queue refuses at once
+//! answered while renders run. The CPU-time budget counts from when a render starts running, so
+//! neither queueing nor a stalled host fails a template. A separate, much longer wall-clock limit
+//! ([`SandboxLimits::render_wall_time`]) counts from submission, so no caller waits forever:
+//! when it passes first the render fails with [`ThemeError::Stalled`], the host's failure, and a
+//! render still queued then is dropped unrun. A full queue refuses at once
 //! ([`ThemeError::Overloaded`]). [`ThemeEngine::render`] blocks on the same pool, for callers
 //! off the async request path (theme loading, the contract checker, tests).
 
@@ -51,6 +55,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 mod budget;
+mod cpu_clock;
 mod pool;
 pub mod sandbox;
 
@@ -70,10 +75,21 @@ pub enum ThemeError {
     /// The render spent its whole [`SandboxLimits::fuel`] instruction budget.
     #[error("rendering {template:?} ran out of its {limit}-instruction fuel budget")]
     OutOfFuel { template: String, limit: u64 },
-    /// The render did not finish within [`SandboxLimits::render_timeout`]. The caller stopped
-    /// waiting; the pool thread running it was told to stop.
-    #[error("rendering {template:?} did not finish within its {} ms time budget", limit.as_millis())]
+    /// The render used its whole [`SandboxLimits::render_cpu_time`]: the template's own work
+    /// took too long. The caller stopped waiting; the pool thread running it was told to stop.
+    #[error("rendering {template:?} used up its {} ms CPU time budget", limit.as_millis())]
     Timeout { template: String, limit: Duration },
+    /// The render did not finish within [`SandboxLimits::render_wall_time`] of being queued,
+    /// although it had not used its CPU-time budget: it waited in the render queue, or the host
+    /// stalled the thread running it. The host's failure, not the template's. `cpu_used` is
+    /// how much of the CPU-time budget it had used, `None` if it had not started. The caller
+    /// stopped waiting; the render, if it started, was told to stop.
+    #[error("{}", stalled_message(template, *limit, *cpu_used))]
+    Stalled {
+        template: String,
+        limit: Duration,
+        cpu_used: Option<Duration>,
+    },
     /// The render pool's threads could not be started.
     #[error("could not start the theme render pool: {0}")]
     Worker(#[source] std::io::Error),
@@ -86,22 +102,25 @@ pub enum ThemeError {
 }
 
 impl ThemeError {
-    /// Whether the render was refused for exceeding a sandbox budget (fuel, time, output size,
-    /// or room in the render queue) rather than failing on its own terms.
+    /// Whether the render was refused for exceeding a sandbox budget (fuel, CPU time, output
+    /// size, the wall-clock limit, or room in the render queue) rather than failing on its own
+    /// terms.
     pub fn is_budget(&self) -> bool {
         matches!(
             self,
             Self::OutOfFuel { .. }
                 | Self::Timeout { .. }
+                | Self::Stalled { .. }
                 | Self::OutputTooLarge { .. }
                 | Self::Overloaded { .. }
         )
     }
 
     /// Whether the templates being rendered caused the failure: a template error, or a
-    /// sandbox budget the render itself spent (fuel, time, output size), or a panic inside
+    /// sandbox budget the render itself spent (fuel, CPU time, output size), or a panic inside
     /// it. `false` for a refusal the host made on its own account (a full render queue, a
-    /// render pool that could not start), which another set of templates would meet too.
+    /// render pool that could not start, a render the host stalled past its wall-clock
+    /// limit), which another set of templates would meet too.
     /// Theme editing's fallback engine re-renders a request with the previous revision only
     /// for a template fault.
     pub fn is_template_fault(&self) -> bool {
@@ -111,9 +130,25 @@ impl ThemeError {
             | Self::OutOfFuel { .. }
             | Self::Timeout { .. }
             | Self::WorkerPanicked { .. } => true,
-            Self::Worker(_) | Self::Overloaded { .. } => false,
+            Self::Worker(_) | Self::Overloaded { .. } | Self::Stalled { .. } => false,
         }
     }
+}
+
+/// The text of [`ThemeError::Stalled`], which says where the time went.
+fn stalled_message(template: &str, limit: Duration, cpu_used: Option<Duration>) -> String {
+    let wait = match cpu_used {
+        None => "it was still waiting in the render queue".to_owned(),
+        Some(used) => format!(
+            "it had used only {} ms of CPU time, so the server stalled it",
+            used.as_millis()
+        ),
+    };
+    format!(
+        "rendering {template:?} did not finish within its {} ms wall-clock limit: {wait} \
+         (the server was stalled or overloaded; not a fault of the template)",
+        limit.as_millis()
+    )
 }
 
 /// Convenience result alias for this crate.
@@ -247,18 +282,18 @@ impl ThemeEngine {
     /// name, not just ones ending in `.html`; see [`sandbox`]).
     ///
     /// The render runs on the render pool with the fuel, time and output limits of
-    /// [`SandboxLimits`]; this blocks for at most [`SandboxLimits::render_timeout`] (plus the
+    /// [`SandboxLimits`]; this blocks for at most [`SandboxLimits::render_wall_time`] (plus the
     /// context's serialization, which is the host's own data).
     pub fn render<C: Serialize>(&self, template: &str, ctx: &C) -> Result<String> {
         // An unknown template fails here, on the caller, without using the pool.
         self.env.get_template(template)?;
         let ctx = minijinja::Value::from_serialize(ctx);
         let _awaiting = Awaiting::start(&self.awaited);
-        budget::render_blocking(&self.env, template, ctx, &self.limits)
+        budget::render_blocking(pool::global()?, &self.env, template, ctx, &self.limits)
     }
 
     /// [`render`](Self::render) for async callers: the context is serialized now, the render
-    /// runs on the render pool, and the returned future awaits it until the deadline without
+    /// runs on the render pool, and the returned future awaits it within its budgets without
     /// ever blocking a runtime thread. The future owns everything it needs (it borrows neither
     /// the engine nor the context), and dropping it abandons the render.
     ///
@@ -274,8 +309,9 @@ impl ThemeEngine {
             .map(|_| ())
             .map_err(ThemeError::from);
         let ctx = minijinja::Value::from_serialize(ctx);
-        let rendering =
-            checked.map(|()| budget::render_async(&self.env, template, ctx, &self.limits));
+        let rendering = checked
+            .and_then(|()| pool::global())
+            .map(|pool| budget::render_async(pool, &self.env, template, ctx, &self.limits));
         // Counted from now, not from the first poll, as the render is queued now.
         let awaiting = Awaiting::start(&self.awaited);
         async move {
@@ -306,5 +342,7 @@ impl Drop for Awaiting {
 mod budget_tests;
 #[cfg(test)]
 mod pool_tests;
+#[cfg(test)]
+mod stall_tests;
 #[cfg(test)]
 mod tests;

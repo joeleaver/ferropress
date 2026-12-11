@@ -466,7 +466,10 @@ adds two limits to every render, live and preview. MiniJinja's `fuel` (the crate
 feature) is a deterministic instruction budget: the same template fails the same way every time,
 which makes a refusal reproducible. Fuel counts instructions, not time, so one slow call can
 spend little fuel and much time; the wall-clock `SandboxLimits::render_timeout`, with a new
-`Timeout` error, backs it up. Renders run on a bounded pool of dedicated render threads, never
+`Timeout` error, backs it up. (Since built: the budget is the CPU time of the render thread
+from when the render starts, `SandboxLimits::render_cpu_time`, so a stalled host or a queued
+render is not charged; a separate wall-clock limit, `render_wall_time`, keeps callers from waiting
+forever and fails with `Stalled`, the host's fault, not the template's.) Renders run on a bounded pool of dedicated render threads, never
 on the async runtime, so a slow or refused render never holds a request worker. P0 also installs the function allow-list the same file marks `TODO`.
 Neither limit bounds memory; section 5.1 says why that is accepted.
 

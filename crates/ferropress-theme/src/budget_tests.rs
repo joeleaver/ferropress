@@ -1,5 +1,6 @@
-//! Tests for the render budget: the wall-clock timeout, fuel, the output cap and the
-//! function/filter/test allow-list.
+//! Tests for the render budget: the CPU-time budget against renders that burn CPU, fuel, the
+//! output cap and the function/filter/test allow-list. What the CPU budget does not count
+//! (queueing, a stalled thread) and the wall-clock limit are in `stall_tests`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -19,18 +20,20 @@ fn engine_with(limits: SandboxLimits, source: &str) -> ThemeEngine {
     engine
 }
 
-/// Limits with fuel and output effectively unbounded, so only the clock can stop a render.
+/// Limits with fuel and output effectively unbounded and a wall-clock limit far off, so only
+/// the CPU-time budget can stop a render.
 fn clock_only(timeout: Duration) -> SandboxLimits {
     SandboxLimits {
         fuel: u64::MAX,
-        render_timeout: timeout,
+        render_cpu_time: timeout,
+        render_wall_time: Duration::from_secs(60),
         max_output_bytes: usize::MAX,
         ..SandboxLimits::default()
     }
 }
 
 /// The design's own case (section 9): nested `range` loops would run for minutes. The render
-/// fails with `Timeout` once the wall-clock budget passes, instead of running on, and the
+/// fails with `Timeout` once it has burned its CPU-time budget, instead of running on, and the
 /// caller is back within a small multiple of the budget.
 #[test]
 fn nested_range_loops_fail_with_timeout() {
@@ -95,7 +98,8 @@ fn burning_fuel_fails_with_out_of_fuel_every_time() {
     let limits = SandboxLimits {
         fuel: 10_000,
         // Generous, so only fuel can stop it even on a slow machine.
-        render_timeout: Duration::from_secs(30),
+        render_cpu_time: Duration::from_secs(30),
+        render_wall_time: Duration::from_secs(60),
         ..SandboxLimits::default()
     };
     let engine = engine_with(
@@ -113,7 +117,7 @@ fn burning_fuel_fails_with_out_of_fuel_every_time() {
     }
 }
 
-/// The default limits stop the same runaway loop by fuel, well inside the default time budget.
+/// The default limits stop the same runaway loop by fuel, well inside the default CPU budget.
 #[test]
 fn default_limits_stop_a_runaway_loop() {
     let engine = engine_with(
