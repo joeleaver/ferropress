@@ -129,6 +129,9 @@ futures-util = "0.3"
 
 # --- HTTP / server stack -----------------------------------------------------
 axum = "0.8"
+# Reading a request body under a limit that depends on who sent it (MCP's import
+# allowance); already in the graph through axum and hyper.
+http-body-util = "0.1"
 tower = "0.5"
 tower-http = { version = "0.6", features = ["fs", "set-header", "trace"] }
 # The outbound HTTP client: rustls, never native-tls (house invariant); kept

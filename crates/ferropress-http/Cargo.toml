@@ -24,6 +24,7 @@ ferropress-auth = { workspace = true }
 # Owned HTTP stack (invariant #6: serving is owned, never delegated). The
 # `multipart` feature powers the media-upload extractor (`axum::extract::Multipart`).
 axum = { workspace = true, features = ["multipart"] }
+http-body-util = { workspace = true }
 tower-http = { workspace = true }
 tokio = { workspace = true }
 # Media uploads: sniff the real image type + dimensions from the bytes (never trust

@@ -239,8 +239,12 @@ admin's Tools › Import screen does, and the same code runs it ([docs/import.md
 with `dry_run` first: it plans the whole import, writes nothing, downloads nothing, and reports
 what it would create, update and skip, and what would change on the way. Then run it without
 `dry_run`, passing the `upload_id` the dry run answered rather than sending the file again (an
-upload is kept for an hour after its last use, one per user). An export may be up to 64 MiB;
-import a larger one with the CLI.
+upload is kept for an hour after its last use, one per user). An export may be up to 64 MiB,
+measured as the export itself, once decoded: however the request's JSON escapes `content` (a
+quote takes two bytes, and an encoder may write any character as a six-byte `\uXXXX`), an
+Administrator's request has room for it (up to six times 64 MiB, plus the envelope). Every
+other token's requests stay within the ordinary limit, about 193 MiB, and a larger one is
+answered `413` before its body is read. Import a larger export with the CLI.
 
 An import downloads every image, so it can take minutes. A call waits up to 20 seconds for the job;
 one still running then is answered with `"status": "running"` and its `progress` (the step, of

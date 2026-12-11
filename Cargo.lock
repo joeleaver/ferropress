@@ -1813,6 +1813,7 @@ dependencies = [
  "ferropress-theme",
  "futures-core",
  "hmac",
+ "http-body-util",
  "imagesize",
  "percent-encoding",
  "rmcp",
