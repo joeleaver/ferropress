@@ -61,3 +61,6 @@ serde_json = { workspace = true }
 # The rhypedb-server child for the `remote-store-tests` half of the
 # store-selection tests (`store_select::tests`).
 ferropress-store-conformance = { workspace = true }
+# The store-selection tests' plugin guest, which calls each capability port's host
+# functions, is written in the WebAssembly text format.
+wat = { workspace = true }
