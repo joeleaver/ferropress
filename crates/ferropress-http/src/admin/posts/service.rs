@@ -28,7 +28,7 @@ use super::relations::{
 };
 use super::terms::{apply_terms, plan_terms, resolve_terms};
 use super::{
-    CreateRequest, CreateResponse, PostDetail, PostSummary, SaveRequest, SaveResponse,
+    CreateRequest, CreateResponse, PostDetail, PostSummary, SaveRequest, SaveResponse, TermRefDto,
     effective_time, initial_status, parse_status, summary,
 };
 use crate::AppState;
@@ -471,14 +471,7 @@ pub async fn create_by(
         .link(&author_edge, author, FieldMap::new())
         .await
     {
-        if let Err(rollback) =
-            delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
-        {
-            tracing::error!(
-                error = %rollback,
-                "failed to roll back orphan post after author-link failure"
-            );
-        }
+        rollback_created_post(state, id, "the author link").await;
         return Err(e.into());
     }
 
@@ -491,14 +484,7 @@ pub async fn create_by(
             .link(&featured_edge(id), ObjectId(mid), FieldMap::new())
             .await
     {
-        if let Err(rollback) =
-            delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
-        {
-            tracing::error!(
-                error = %rollback,
-                "failed to roll back post after featured-media link failure"
-            );
-        }
+        rollback_created_post(state, id, "the featured-media link").await;
         return Err(e.into());
     }
 
@@ -508,41 +494,62 @@ pub async fn create_by(
     if let Some(action) = terms_plan
         && let Err(e) = apply_terms(state, id, action).await
     {
-        if let Err(rollback) =
-            delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await
-        {
-            tracing::error!(
-                error = %rollback,
-                "failed to roll back post after term-assignment failure"
-            );
-        }
+        rollback_created_post(state, id, "the term assignment").await;
         return Err(e);
     }
 
-    // Settle: the Create event above raced the (eventless) author/featured/term
-    // links, so a regen-loop rebuild triggered by it could read a pre-link state.
-    // One trailing scalar Update AFTER all link work re-emits with everything in
-    // place — the `touch_menu` discipline (harmless for a draft: the rebuild
-    // publish-gates to an eviction either way).
-    let mut settle: FieldMap = HashMap::new();
-    settle.insert("updated_at".to_owned(), Value::DateTime(now));
-    state
-        .store
-        .update(&TypeName::from(POST_TYPE), id, settle)
-        .await?;
+    // The rest of the create, each step a fault that rolls the post back too: an error
+    // never stands for a post that was in fact created.
+    let finished: Result<Vec<TermRefDto>, AdminError> = async {
+        // Settle: the Create event above raced the (eventless) author/featured/term
+        // links, so a regen-loop rebuild triggered by it could read a pre-link state.
+        // One trailing scalar Update AFTER all link work re-emits with everything in
+        // place — the `touch_menu` discipline (harmless for a draft: the rebuild
+        // publish-gates to an eviction either way).
+        let mut settle: FieldMap = HashMap::new();
+        settle.insert("updated_at".to_owned(), Value::DateTime(now));
+        state
+            .store
+            .update(&TypeName::from(POST_TYPE), id, settle)
+            .await?;
 
-    // Shadow-guard: a live post now occupies this slug → drop any stale automatic 301 FROM it
-    // (e.g. a path freed by an earlier rename that this new post reuses).
-    content_ops::retire_redirects_at(state, &slug).await?;
-    publish_date::sync_schedule(state, POST_TYPE, id, &publish).await?;
+        // Shadow-guard: a live post now occupies this slug → drop any stale automatic 301
+        // FROM it (e.g. a path freed by an earlier rename that this new post reuses).
+        content_ops::retire_redirects_at(state, &slug).await?;
+        let terms = resolve_terms(state, id).await?;
+        // Last, so nothing that can still fault follows a scheduled publish being armed.
+        publish_date::sync_schedule(state, POST_TYPE, id, &publish).await?;
+        Ok(terms)
+    }
+    .await;
+    let terms = match finished {
+        Ok(terms) => terms,
+        Err(e) => {
+            rollback_created_post(state, id, "finishing the create").await;
+            return Err(e);
+        }
+    };
 
     Ok(CreateResponse {
         id: id.0,
         permalink: content_ops::permalink(POST_TYPE, &slug),
         slug,
         created_at: now,
-        terms: resolve_terms(state, id).await?,
+        terms,
         status: status.as_str().to_owned(),
         publish: PublishDateDto::new(state, publish.published_at),
     })
+}
+
+/// Best-effort delete of a just-created post whose follow-up work (`step`) faulted, so
+/// no orphan is left behind and the error answered never stands for a post that exists.
+/// The delete is itself an event, so the cache settles on the post being gone.
+async fn rollback_created_post(state: &AppState, id: ObjectId, step: &str) {
+    if let Err(e) = delete_retiring_id(state.store.as_ref(), &TypeName::from(POST_TYPE), id).await {
+        tracing::error!(
+            error = %e,
+            post_id = id.0,
+            "failed to roll back a just-created post after a fault in {step}"
+        );
+    }
 }

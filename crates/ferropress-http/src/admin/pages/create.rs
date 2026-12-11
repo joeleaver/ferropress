@@ -203,9 +203,19 @@ pub async fn create_by(
         return Err(e.into());
     }
 
-    // Shadow-guard: a live page now occupies this path → drop any stale automatic 301 FROM it.
-    content_ops::retire_redirects_at(state, &path).await?;
-    publish_date::sync_schedule(state, PAGE_TYPE, id, &publish).await?;
+    // The rest of the create, each step a fault that rolls the page back too: an error
+    // never stands for a page that was in fact created.
+    let finished: Result<(), AdminError> = async {
+        // Shadow-guard: a live page now occupies this path → drop any stale automatic 301
+        // FROM it.
+        content_ops::retire_redirects_at(state, &path).await?;
+        publish_date::sync_schedule(state, PAGE_TYPE, id, &publish).await
+    }
+    .await;
+    if let Err(e) = finished {
+        rollback(state, id).await;
+        return Err(e);
+    }
 
     // Release every lock BEFORE the auto-add hook — it takes `menu_lock` itself, never
     // nested under any of them. A newly-published top-level page joins every auto-add menu.
@@ -227,9 +237,10 @@ pub async fn create_by(
     })
 }
 
-/// Delete a just-created page after a follow-up link failed, to avoid leaving an orphan.
+/// Delete a just-created page after a follow-up step faulted, so no orphan is left behind
+/// and the error answered never stands for a page that exists.
 async fn rollback(state: &AppState, id: ObjectId) {
     if let Err(e) = delete_retiring_id(state.store.as_ref(), &TypeName::from(PAGE_TYPE), id).await {
-        tracing::error!(error = %e, page_id = id.0, "failed to roll back a page after a link failure");
+        tracing::error!(error = %e, page_id = id.0, "failed to roll back a just-created page after a fault");
     }
 }
