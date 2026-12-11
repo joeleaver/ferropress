@@ -174,6 +174,8 @@ mod themes_api_export;
 mod themes_api_fork;
 /// A reverted deploy ("older" files) and the default target of a rebase with none given.
 pub(crate) mod themes_api_redeploy;
+/// What this instance serves for each theme: `list_themes`' `this_server`.
+pub(crate) mod themes_api_this_server;
 /// Themes as zip archives: import one as a store-owned theme, export one, the refusals.
 pub(crate) mod themes_api_zip;
 /// The theme preview: its page, tokens, frame sandbox and refusals.
