@@ -34,7 +34,8 @@ use rinch::prelude::*;
 /// closed (the drawer) passes its open state; one mounted only while open (the
 /// pickers) passes `|| true`. "On screen" is rinch's own rule (#802): a
 /// picker whose view an ancestor has hidden must not swallow an Escape the user
-/// cannot see it answer.
+/// cannot see it answer. (The headless test document reports every node as
+/// rendered, so that branch is proven in the browser, not by `modal_tests`.)
 pub(super) fn close_on_escape(
     scope: &mut RenderScope,
     root: &NodeHandle,
@@ -63,6 +64,12 @@ pub(super) fn close_on_escape(
 /// ([`rinch_core::subscribe_signal_change`]), so it sees the tree with the
 /// focused row already gone, and it moves the focus only when it is outside
 /// the dialog: typing, clicking and tabbing inside it are left alone.
+///
+/// "Inside" is read through rinch ([`NodeHandle::active_element`]), which names
+/// only elements rinch created: a dialog must hold nothing else focusable (no
+/// hand-made DOM), or the focus would be pulled off it at the next update. A
+/// modal also owns the keyboard while open, so a control outside it that takes
+/// the focus (none exists today) would lose it again at the next update.
 pub(super) fn keep_focus_inside(scope: &mut RenderScope, root: &NodeHandle) {
     arm_trap_focus(scope, root, true, true, None);
     let dialog = root.clone();

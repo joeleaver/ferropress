@@ -418,6 +418,52 @@ mod tests {
         scope.dispose();
     }
 
+    /// The open picker is on rinch's dismiss stack (#13): Escape closes it with
+    /// nothing in it focused, and its dialog traps Tab. Mounted on rinch-core's
+    /// headless document, as `app/modal_tests.rs` mounts the helpers alone.
+    #[test]
+    fn escape_closes_the_open_picker_wherever_the_focus_is() {
+        use std::cell::RefCell;
+
+        use rinch_core::dom::mock::MockDomDocument;
+        use rinch_core::dom::traits::DomTree;
+        use rinch_core::events::dispatch_dismiss;
+
+        let doc = Rc::new(RefCell::new(MockDomDocument::new()));
+        let body = doc.borrow().body();
+        let mut scope = RenderScope::new(doc.clone(), body);
+        let auth = AuthCtx::default();
+        let view = auth.view;
+        view.set(View::Editor);
+        let picker = Picker::new(view, auth);
+        let root = media_picker(&mut scope, picker);
+        scope.parent().append_child(&root);
+        let overlay = || {
+            root.children()
+                .into_iter()
+                .flat_map(|n| std::iter::once(n.clone()).chain(n.children()))
+                .find(|n| n.get_attribute("class").as_deref() == Some("media-modal"))
+        };
+        assert!(!dispatch_dismiss(), "closed: Escape is not the picker's");
+
+        picker.request.set(Some(PickRequest {
+            title: "Featured image",
+            action: "Set featured image",
+            from: View::Editor,
+            on_choose: Rc::new(|_| {}),
+        }));
+        let open = overlay().expect("the open picker's overlay");
+        assert!(open.get_attribute("data-trap-focus").is_some());
+        // The focus on the page behind it, as when a removed element dropped it.
+        scope.parent().focus();
+
+        assert!(dispatch_dismiss(), "the open picker consumes Escape");
+        assert!(!picker.showing(), "Escape closed it");
+        assert!(overlay().is_none(), "and unmounted the overlay");
+        assert!(!dispatch_dismiss(), "its entry went with it");
+        scope.dispose();
+    }
+
     fn media(id: u64, name: &str, alt: &str) -> api::MediaSummary {
         api::MediaSummary {
             id,
