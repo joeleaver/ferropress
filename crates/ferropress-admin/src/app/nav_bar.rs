@@ -20,6 +20,7 @@ use super::home::HomeScreen;
 use super::icons::{Icon, icon};
 use super::import::ImportScreen;
 use super::media_library::MediaScreen;
+use super::modal::close_on_escape;
 use super::nav::{self, NavEntry, NavTarget, Route};
 use super::plugins::PluginsScreen;
 use super::profile::ProfileScreen;
@@ -328,13 +329,13 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
     let host = site_host();
     let dark = ctx.scheme.dark;
     let on_profile = move || ctx.view.get() == View::Profile;
-    rsx! {
+    let side = rsx! {
         aside {
             class: move || if ctx.drawer.is_open() { "side is-open" } else { "side" },
             id: SIDE_ID,
-            // Focusable so opening the drawer can move focus here; Escape closes it.
+            // Focusable so opening the drawer can move focus here. Escape is
+            // armed below, on rinch's dismiss stack.
             tabindex: "-1",
-            onkeydown: move |k: &KeyEventData| ctx.drawer.escape(&k.key),
             div { class: "brand",
                 span { class: "brand__mark", aria-hidden: "true", "\u{2295}" }
                 span { class: "brand__word", "Ferropress" }
@@ -414,5 +415,14 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    // Escape closes the open drawer wherever the focus is; while it is closed
+    // (always, on a wide window) the key is left alone.
+    close_on_escape(
+        __scope,
+        &side,
+        move || ctx.drawer.is_open(),
+        move || ctx.drawer.close_by_escape(),
+    );
+    side
 }

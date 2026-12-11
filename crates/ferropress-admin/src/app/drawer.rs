@@ -67,15 +67,11 @@ impl Drawer {
         self.open.set(false);
     }
 
-    /// Escape inside the drawer: close it and give focus back to the menu
-    /// button. Returns whether the key was handled (only while open, so Escape
-    /// in the wide sidebar does nothing).
-    pub(super) fn escape(self, key: &str) -> bool {
-        if key != "Escape" || !self.open.get() {
-            return false;
-        }
+    /// Escape while open (`nav_bar` arms it on rinch's dismiss stack, so it
+    /// works wherever the focus is): close it and give focus back to the menu
+    /// button.
+    pub(super) fn close_by_escape(self) {
         self.open.set(false);
         focus_field(MENU_ID);
-        true
     }
 }
