@@ -57,6 +57,11 @@ mod tests {
             slugify_filename("C:\\Users\\me\\Sunset.webp").as_deref(),
             Some("sunset")
         );
+        assert_eq!(
+            slugify_filename("Café crème.jpg").as_deref(),
+            Some("cafe-creme")
+        );
+        assert_eq!(slugify_filename("写真.png").as_deref(), Some("写真"));
         assert_eq!(slugify_filename("____.png"), None);
         assert_eq!(slugify_filename(""), None);
     }

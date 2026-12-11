@@ -173,10 +173,7 @@ pub(super) async fn plan_terms(
             if let std::collections::hash_map::Entry::Vacant(e) = rows_cache.entry(tax.id.0) {
                 e.insert(term_ops::load_term_rows(state, tax.id).await?);
             }
-            let reused = rows_cache[&tax.id.0]
-                .iter()
-                .find(|(_, row)| row.parent.is_none() && row.slug == slug)
-                .map(|(id, _)| *id);
+            let reused = term_ops::reusable_root(&rows_cache[&tax.id.0], &slug);
             match reused {
                 // Reuse collapses onto the id — exact cap counting, and the entry
                 // stays in `creates` so the under-lock pass makes the final call.
@@ -288,10 +285,7 @@ pub(super) async fn apply_terms(
         if let std::collections::hash_map::Entry::Vacant(e) = rows_cache.entry(tax.id.0) {
             e.insert(term_ops::load_term_rows(state, tax.id).await?);
         }
-        let reused = rows_cache[&tax.id.0]
-            .iter()
-            .find(|(_, row)| row.parent.is_none() && row.slug == *slug)
-            .map(|(id, _)| ObjectId(*id));
+        let reused = term_ops::reusable_root(&rows_cache[&tax.id.0], slug).map(ObjectId);
         decisions.push(reused);
     }
 

@@ -142,6 +142,20 @@ pub(super) fn sibling_slug_taken(
         .any(|(id, row)| Some(*id) != exclude && row.parent == parent && row.slug == slug)
 }
 
+/// The root term a new inline tag slugged `slug` reuses instead of being created:
+/// [`ferropress_core::reusable_term`] over the taxonomy's root terms (its stored slug
+/// first, else the lowest-id term whose name slugifies to `slug`). The ONE reuse
+/// rule of the post save's plan and apply passes, and the one the admin SPA's tag
+/// chips predict with.
+pub(in crate::admin) fn reusable_root(rows: &HashMap<u64, TermRow>, slug: &str) -> Option<u64> {
+    ferropress_core::reusable_term(
+        slug,
+        rows.iter()
+            .filter(|(_, row)| row.parent.is_none())
+            .map(|(id, row)| (*id, row.slug.as_str(), row.name.as_str())),
+    )
+}
+
 /// `candidate` is `term` itself or one of its ancestors — the cycle predicate for a
 /// re-parent ("may I put `term` under `candidate`?" must be NO when candidate sits
 /// inside term's own subtree, i.e. term is an ancestor-or-self of candidate).

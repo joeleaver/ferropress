@@ -75,7 +75,8 @@ or sends a reset. The role is `author` by default (`--author-role` to choose
 another); WordPress roles are not in the export.
 
 A login Ferropress does not accept as a username (WordPress allows spaces, `@` and
-dots) becomes its slug form (`Jane Doe` → `jane-doe`), reported as
+dots) becomes its slug form (`Jane Doe` → `jane-doe`, `José` → `jose`; a username is
+ASCII, so letters of other scripts are dropped, and a login with none left is `author`), reported as
 `author_renamed`; when another author of the same export already took that form, it
 gets the first free `-2`, `-3`… suffix. An account matched by username alone whose
 email is not the export's is still adopted, with `author_matched_by_login`, as it

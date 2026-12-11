@@ -100,7 +100,7 @@ pub use model::{
 pub(super) use fields::{resolve_term_slug, single_link};
 pub(super) use service::create_term_core;
 pub(super) use tree::{
-    TermRow, all_term_archive_paths, flatten_tree, load_term_rows, taxonomy_by_key,
+    TermRow, all_term_archive_paths, flatten_tree, load_term_rows, reusable_root, taxonomy_by_key,
 };
 
 /// `GET /admin/api/taxonomies` — every taxonomy, key-sorted. See [`service::list_taxonomies`].

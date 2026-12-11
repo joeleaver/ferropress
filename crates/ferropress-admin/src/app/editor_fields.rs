@@ -368,7 +368,13 @@ mod tests {
         retitle(title, slug, follows, "Hello, Slug World!".to_owned());
         assert_eq!(title.get(), "Hello, Slug World!");
         assert_eq!(slug.get(), "hello-slug-world");
-        retitle(title, slug, follows, "日本語".to_owned());
+        retitle(title, slug, follows, "Café 日本語".to_owned());
+        assert_eq!(
+            slug.get(),
+            "cafe-日本語",
+            "accents fold, other scripts stay"
+        );
+        retitle(title, slug, follows, "🎉 ★".to_owned());
         assert_eq!(slug.get(), "", "an unsluggable title leaves the slug empty");
     }
 

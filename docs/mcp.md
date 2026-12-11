@@ -137,6 +137,14 @@ end of a line in Markdown). A tree that breaks a block's rules (an alignment not
 unsafe link, a width or column count out of range, an image with children, a gallery that is
 empty or holds something other than images, two blocks sharing a `uid`) is refused with the block's path, e.g. `blocks[2] (image): …`.
 
+A post, page, term or menu given no slug gets one made from its title or name, as WordPress makes
+it: lowercased, accented Latin letters folded to their base letters (`Café crème` → `cafe-creme`,
+`Straße` → `strasse`, `Øre` → `ore`), letters and digits of other scripts kept (`日本語`,
+`привет-мир`), and every other run of characters one `-`. A title of only symbols or emoji has no
+slug, so give one. A tag in `new_terms` reuses the tag whose slug is the one its name makes, else a
+tag whose own name makes that slug (so a new `Café` reuses a `Café` whose slug is `caf`, from
+before accents were folded); otherwise it is created.
+
 Publish dates are wall-clock times in the site's time zone, `YYYY-MM-DDTHH:MM:SS` (`whoami`
 tells you the zone). Publishing with a future date schedules the item.
 

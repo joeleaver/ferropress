@@ -118,6 +118,10 @@ mod terms;
 /// Taxonomy terms on posts: save-time reconcile, validation, inline new tags.
 mod term_assignment;
 
+/// Slugs derived from non-ASCII names and titles: accent folding, other scripts
+/// kept, and inline tags reusing a term slugged before accent folding.
+mod slug_accents;
+
 /// Taxonomy archive paths: reserved slugs, page/archive path collisions, and the
 /// redirect shadow-guard's write-time touch point (Slice D1).
 mod term_paths;
