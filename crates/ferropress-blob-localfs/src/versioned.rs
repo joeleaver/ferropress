@@ -148,8 +148,8 @@ pub(crate) fn put(
 /// [`BlobStore::invalidate_prefix`](ferropress_core::ports::BlobStore::invalidate_prefix).
 ///
 /// One floor write; the cells it hides stay on disk until compaction removes them.
-/// `Everything` first walks the subtree without a lock for the highest version in it, then
-/// floors above it: every cell written before the call is found by the walk, which is all
+/// `Everything` and `OlderThanBounded` first walk the subtree without a lock for the highest version in it, then
+/// decide the floor from it: every cell written before the call is found by the walk, which is all
 /// the port promises (a write concurrent with the call is ordered either way).
 pub(crate) fn invalidate_prefix(
     root: &Path,
@@ -162,11 +162,7 @@ pub(crate) fn invalidate_prefix(
             Floors::update(root, |floors| floors.raise_hide(prefix, version))
         }
         PrefixInvalidation::Everything { newer_than } => {
-            let highest_cell = cells_under(path, prefix)?
-                .iter()
-                .map(|f| f.header.version())
-                .max()
-                .unwrap_or_default();
+            let highest_cell = highest_cell_under(path, prefix)?;
             Floors::update(root, |floors| {
                 let highest = highest_cell
                     .max(newer_than)
@@ -174,7 +170,31 @@ pub(crate) fn invalidate_prefix(
                 floors.raise_hide(prefix, highest.successor())
             })
         }
+        PrefixInvalidation::OlderThanBounded {
+            older_than,
+            ceiling,
+        } => {
+            let highest_cell = highest_cell_under(path, prefix)?;
+            Floors::update(root, |floors| {
+                let highest = highest_cell.max(floors.highest_around(prefix));
+                if highest > ceiling {
+                    floors.raise_hide(prefix, highest.max(older_than).successor())
+                } else {
+                    floors.raise_hide(prefix, older_than)
+                }
+            })
+        }
     }
+}
+
+/// The highest version of any cell under `prefix` (tombstones included), found by a walk
+/// without a lock.
+fn highest_cell_under(path: &Path, prefix: &str) -> CoreResult<CellVersion> {
+    Ok(cells_under(path, prefix)?
+        .iter()
+        .map(|f| f.header.version())
+        .max()
+        .unwrap_or_default())
 }
 
 /// [`BlobStore::compact_tombstones`](ferropress_core::ports::BlobStore::compact_tombstones).

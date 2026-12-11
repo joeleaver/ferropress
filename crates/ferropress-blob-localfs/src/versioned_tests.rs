@@ -581,3 +581,77 @@ async fn a_stale_write_racing_compaction_is_refused_once_the_tombstone_is_gone()
     assert_eq!(raced, [false], "the stale write is refused by the floor");
     assert_eq!(read(&store, "p/gone.html").await, None);
 }
+
+/// A bounded invalidation floors at `older_than` while nothing around the prefix is above
+/// the ceiling, and above everything once something is.
+#[tokio::test]
+async fn a_bounded_invalidation_floors_above_everything_once_a_version_passes_the_ceiling() {
+    let (_dir, store) = store();
+    store
+        .put_versioned(&key("b/old.html"), CellVersion(5), bytes("old"))
+        .await
+        .unwrap();
+    store
+        .put_versioned(&key("b/kept.html"), CellVersion(20), bytes("kept"))
+        .await
+        .unwrap();
+    let bounded = |older_than, ceiling| PrefixInvalidation::OlderThanBounded {
+        older_than: CellVersion(older_than),
+        ceiling: CellVersion(ceiling),
+    };
+
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(10, 30))
+        .await
+        .unwrap();
+    assert_eq!(floor, CellVersion(10), "nothing is above the ceiling");
+    assert_eq!(read(&store, "b/old.html").await, None);
+    assert_eq!(read(&store, "b/kept.html").await.as_deref(), Some("kept"));
+
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(12, 15))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(21),
+        "a cell above the ceiling: floor above it"
+    );
+    assert_eq!(read(&store, "b/kept.html").await, None);
+
+    store
+        .invalidate_prefix(
+            &key("other"),
+            PrefixInvalidation::OlderThan(CellVersion(40)),
+        )
+        .await
+        .unwrap();
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(22, 30))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(22),
+        "a floor on an unrelated prefix does not count"
+    );
+
+    let floor = store
+        .invalidate_prefix(&key("b/sub"), bounded(23, 22))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(23),
+        "a covering floor at the ceiling is within it"
+    );
+    let floor = store
+        .invalidate_prefix(&key("b"), bounded(20, 22))
+        .await
+        .unwrap();
+    assert_eq!(
+        floor,
+        CellVersion(24),
+        "the floor inside (23) is above the ceiling"
+    );
+}
