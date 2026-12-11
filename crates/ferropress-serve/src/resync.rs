@@ -212,7 +212,31 @@ impl ServeEngine {
         &self,
     ) -> ferropress_core::error::Result<ferropress_core::ports::CellVersion> {
         let head = self.store.head_version().await?;
-        self.cache.supersede_to_head(head).await
+        let floor = self.cache.supersede_to_head(head).await?;
+        if cache::passes_head(floor, head) {
+            // Above the head read before: a peer may simply have applied a later commit
+            // meanwhile. Only a version past the store's head as of now means it went back.
+            let now = self.store.head_version().await?;
+            if cache::passes_head(floor, now) {
+                tracing::error!(
+                    head = now,
+                    floor = ?floor,
+                    "the prerender cache holds versions above the store's head commit: the \
+                     store went back (restored from an older backup?). The whole cache is \
+                     invalidated, but this instance's regen writes stay refused until the \
+                     store passes those versions; stop every instance and clear the cache's \
+                     `prerender/` directory"
+                );
+            } else {
+                tracing::info!(
+                    head,
+                    floor = ?floor,
+                    "the store moved on while the cache was invalidated; the whole cache \
+                     was invalidated above the newer commit"
+                );
+            }
+        }
+        Ok(floor)
     }
 
     async fn load_snapshot(&self) -> ferropress_core::error::Result<Snapshot> {
@@ -368,7 +392,9 @@ where
                 if failures == ESCALATE_AFTER {
                     tracing::error!(
                         failures,
-                        "{what} keeps failing: the regen loop reports itself stalled (health                          probe failing) until it succeeds; the site's live state is behind the                          store meanwhile",
+                        "{what} keeps failing: the regen loop reports itself stalled (health \
+                         probe failing) until it succeeds; the site's live state is behind the \
+                         store meanwhile",
                     );
                     stalled = Some(stalls.stall());
                 }

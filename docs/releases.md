@@ -286,7 +286,7 @@ Your site's own data lives outside the archive. Keep it on a volume:
 
 The blob dir must be on a local filesystem. Several server processes on one host may share
 it (they coordinate through file locks), but servers on different hosts must not share one
-over a network filesystem such as NFS or SMB. Those cache file names and attributes and may
+over a network filesystem such as NFS or SMB. Those cache file names and attributes, and may
 not honor the locks, so a server could keep serving a page another server had invalidated.
 
 Point your health check at `GET /healthz`. It answers `200 ok` while the server keeps its

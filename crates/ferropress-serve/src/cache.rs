@@ -106,6 +106,18 @@ use crate::health::{RegenHealth, Stalls};
 /// How many applied changes the regen loop lets pass between tombstone compactions.
 pub(crate) const COMPACT_EVERY: u64 = 1024;
 
+/// The highest version that names commit `head`: its last epoch.
+pub(crate) fn head_ceiling(head: u64) -> CellVersion {
+    CellVersion(commit_version(head).0 | u128::from(u64::MAX))
+}
+
+/// Whether `floor`, returned by [`PrerenderCache::supersede_to_head`], was raised above a
+/// version naming a commit past `head`.
+pub(crate) fn passes_head(floor: CellVersion, head: u64) -> bool {
+    // The floor is one above the highest version it covers.
+    floor.0.saturating_sub(1) > head_ceiling(head).0
+}
+
 /// The cell version the regen loop writes and evicts at for commit `commit`.
 pub(crate) fn commit_version(commit: u64) -> CellVersion {
     CellVersion(u128::from(commit) << 64)
@@ -143,7 +155,8 @@ struct Clock {
     /// loop stops the fills and the reads"). Never cleared.
     poisoned: bool,
     /// A rebuild has not yet invalidated the cache: its entries may be stale (module docs).
-    reads_suspended: bool,
+    /// How many [`ReadsSuspended`] guards are held.
+    reads_suspended: usize,
 }
 
 impl PrerenderCache {
@@ -154,7 +167,7 @@ impl PrerenderCache {
             clock: Arc::new(Mutex::new(Clock {
                 version: CellVersion::ZERO,
                 poisoned: false,
-                reads_suspended: false,
+                reads_suspended: 0,
             })),
             published: Arc::new(tokio::sync::watch::Sender::new(CellVersion::ZERO)),
             stalls: Stalls::default(),
@@ -212,7 +225,7 @@ impl PrerenderCache {
     /// regen loop stops the fills and the reads"). A rebuild holds it until its
     /// invalidation lands.
     pub(crate) fn suspend_reads(&self) -> ReadsSuspended {
-        self.clock().reads_suspended = true;
+        self.clock().reads_suspended += 1;
         ReadsSuspended {
             cache: self.clone(),
         }
@@ -221,7 +234,7 @@ impl PrerenderCache {
     /// Whether a cached entry may be served now.
     fn readable(&self) -> bool {
         let clock = self.clock();
-        !clock.poisoned && !clock.reads_suspended
+        !clock.poisoned && clock.reads_suspended == 0
     }
 
     /// A guard for a running regen loop: dropping it, however the loop ends, poisons the
@@ -317,13 +330,14 @@ impl PrerenderCache {
     /// "Versions"). Read `head` after subscribing to the feed and before reloading.
     ///
     /// Entries at or above `(head, 0)` stay. If the cache or this instance's clock holds a
-    /// version above `head`'s epochs, the store went back (restored from an older
-    /// backup): those versions name commits of a history that is gone, so the whole cache
-    /// is invalidated above them instead, and the regression is logged as an error
-    /// (module docs, "Restoring the store").
+    /// version above `head`'s epochs, the whole cache is invalidated above it instead: the
+    /// store either moved on since `head` was read (a peer applied a later commit), or went
+    /// back (restored from an older backup), and those versions then name commits of a
+    /// history that is gone (module docs, "Restoring the store"). Either way the returned
+    /// floor is above [`head_ceiling`]`(head)`; [`passes_head`] tells which.
     pub(crate) async fn supersede_to_head(&self, head: u64) -> CoreResult<CellVersion> {
         let floor = commit_version(head);
-        let ceiling = CellVersion(floor.0 | u128::from(u64::MAX));
+        let ceiling = head_ceiling(head);
         let now = self.now();
         let how = if now > ceiling {
             PrefixInvalidation::Everything { newer_than: now }
@@ -333,22 +347,9 @@ impl PrerenderCache {
                 ceiling,
             }
         };
-        let set = self
-            .blobs
+        self.blobs
             .invalidate_prefix(&BlobKey(CACHE_PREFIX.to_owned()), how)
-            .await?;
-        if set > ceiling {
-            tracing::error!(
-                head,
-                floor = ?set,
-                "the prerender cache holds versions above the store's head commit: the \
-                 store went back (restored from an older backup?). The whole cache is \
-                 invalidated, but this instance's regen writes stay refused until the \
-                 store passes those versions; stop every instance and clear the cache's \
-                 `prerender/` directory"
-            );
-        }
-        Ok(set)
+            .await
     }
 
     /// Compact the cache's tombstones below `bound` (module docs, "Tombstone growth"), then
@@ -388,7 +389,7 @@ pub(crate) struct ReadsSuspended {
 
 impl Drop for ReadsSuspended {
     fn drop(&mut self) {
-        self.cache.clock().reads_suspended = false;
+        self.cache.clock().reads_suspended -= 1;
     }
 }
 
@@ -605,6 +606,30 @@ mod tests {
         );
         drop(suspended);
         assert_eq!(render.get(&key).await.unwrap(), b"cached");
+
+        let first = cache.suspend_reads();
+        let second = cache.suspend_reads();
+        drop(first);
+        assert!(
+            render.get(&key).await.is_err(),
+            "the other suspension holds"
+        );
+        drop(second);
+        assert_eq!(render.get(&key).await.unwrap(), b"cached");
+    }
+
+    #[test]
+    fn only_a_floor_above_the_heads_epochs_passes_it() {
+        assert!(!passes_head(commit_version(7), 7));
+        assert!(
+            !passes_head(head_ceiling(7), 7),
+            "a floor at the last epoch covers below it"
+        );
+        assert!(
+            !passes_head(commit_version(8), 7),
+            "covers up to (7, MAX), which names commit 7"
+        );
+        assert!(passes_head(CellVersion(commit_version(8).0 + 1), 7));
     }
 
     #[test]
