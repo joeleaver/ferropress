@@ -158,3 +158,35 @@ fn the_dialog_traps_tab() {
     let d = Dialog::mount(Signal::new(true));
     assert!(d.root.get_attribute("data-trap-focus").is_some());
 }
+
+/// Two overlays the DOM does not nest (#186's review: the drawer opened over
+/// the media details' sheet): the one opened last answers Escape first, even
+/// when the other was mounted after it was.
+#[test]
+fn the_overlay_opened_last_answers_escape_first() {
+    let drawer_open = Signal::new(false);
+    let drawer = Dialog::mount(drawer_open);
+    let sheet = Dialog::mount(Signal::new(true));
+
+    drawer_open.set(true);
+    assert!(dispatch_dismiss());
+    assert_eq!(drawer.closes.get(), 1, "the drawer, opened last, closed");
+    assert_eq!(sheet.closes.get(), 0, "the sheet under it did not");
+
+    // Closed (as its `close` would), the drawer passes the next one on.
+    drawer_open.set(false);
+    assert!(dispatch_dismiss());
+    assert_eq!(sheet.closes.get(), 1, "then the sheet");
+    assert_eq!(drawer.closes.get(), 1);
+}
+
+/// Writing an open overlay's state again without a change keeps its entry.
+#[test]
+fn an_open_overlay_rewritten_as_open_still_answers_escape() {
+    let open = Signal::new(true);
+    let d = Dialog::mount(open);
+    open.set(true);
+
+    assert!(dispatch_dismiss());
+    assert_eq!(d.closes.get(), 1);
+}

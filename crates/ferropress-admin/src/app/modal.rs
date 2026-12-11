@@ -39,29 +39,56 @@ use rinch::prelude::*;
 /// `close` and goes no further; otherwise it is left to whatever else wants
 /// it.
 ///
-/// `is_open` is asked on every press, so an overlay that stays mounted while
-/// closed (the drawer) passes its open state; one mounted only while open (the
-/// pickers) passes `|| true`. "On screen" is rinch's own rule (#802): a
-/// picker whose view an ancestor has hidden must not swallow an Escape the user
-/// cannot see it answer. (The headless test document reports every node as
-/// rendered, so that branch is proven in the browser, not by `modal_tests`.)
+/// An overlay that stays mounted while closed (the drawer) passes its open
+/// state, read reactively; one mounted only while open (the pickers, the
+/// dialogs) passes `|| true`. The entry goes on rinch's dismiss stack each
+/// time the overlay **opens** and comes off when it closes, so of two
+/// overlays the DOM does not nest, the one opened last is asked first: the
+/// drawer opened over the media details' sheet closes before the sheet does,
+/// although the drawer was mounted long before. `is_open` is asked again on
+/// every press. "On screen" is rinch's own rule (#802): a picker whose view an
+/// ancestor has hidden must not swallow an Escape the user cannot see it
+/// answer. (The headless test document reports every node as rendered, so that
+/// branch is proven in the browser, not by `modal_tests`.)
 pub(super) fn close_on_escape(
     scope: &mut RenderScope,
     root: &NodeHandle,
     is_open: impl Fn() -> bool + 'static,
     close: impl Fn() + 'static,
 ) {
-    let shown = root.clone();
-    let handle = push_dismiss_handler_within(root, move || {
-        if !is_open() || !shown.is_rendered() {
-            return false;
-        }
-        close();
-        true
+    let is_open = Rc::new(is_open);
+    let close = Rc::new(close);
+    let entry: Rc<RefCell<Option<DismissHandle>>> = Rc::default();
+    let slot = entry.clone();
+    let anchor = root.clone();
+    scope.create_effect(move || {
+        let open = is_open();
+        // Taken out before the push or the drop, so neither runs under the
+        // borrow (a drop can run from inside a dispatch).
+        let held = slot.borrow_mut().take();
+        let held = match (open, held) {
+            (true, None) => {
+                let (asks, closes, shown) = (is_open.clone(), close.clone(), anchor.clone());
+                Some(untracked(|| {
+                    push_dismiss_handler_within(&anchor, move || {
+                        if !asks() || !shown.is_rendered() {
+                            return false;
+                        }
+                        closes();
+                        true
+                    })
+                }))
+            }
+            // Still open (the state was written without a change): keep the
+            // entry where it is on the stack.
+            (true, held @ Some(_)) => held,
+            (false, _) => None,
+        };
+        *slot.borrow_mut() = held;
     });
     // Unmounting releases the entry; without this it would outlive the
     // overlay until rinch's liveness check dropped it.
-    scope.on_cleanup(move || drop(handle));
+    scope.on_cleanup(move || drop(entry.borrow_mut().take()));
 }
 
 /// Keep the keyboard inside a modal dialog mounted (only while open) at
@@ -117,13 +144,15 @@ impl Opener {
         *self.0.borrow_mut() = node.active_element();
     }
 
-    /// Focus the remembered element, once, if it is still on the page. One
-    /// that went with the overlay's own update (a row the dialog deleted) is
-    /// left alone rather than focused off-screen.
+    /// Focus the remembered element, once, if it is still on the page and
+    /// shown. One that went with the overlay's own update (a row the dialog
+    /// deleted), or that is hidden now (inside a closed panel), is left alone
+    /// rather than given a focus nobody can see.
     pub(super) fn restore(&self) {
         let opener = self.0.borrow_mut().take();
         if let Some(opener) = opener
             && opener.is_connected()
+            && opener.is_rendered()
         {
             opener.focus();
         }
