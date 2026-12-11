@@ -90,3 +90,62 @@ async fn an_export_is_measured_as_itself_not_as_its_escaped_request() {
         );
     }
 }
+
+/// A `tools/call` of `tool` whose argument `field` is `bytes` letters, with the
+/// tool's name before its arguments (`name_first`, as most clients write it) or
+/// after them.
+fn call_of(tool: &str, field: &str, bytes: usize, name_first: bool) -> Bytes {
+    let arguments = json!({ field: "A".repeat(bytes) }).to_string();
+    let params = if name_first {
+        format!(r#"{{"name":"{tool}","arguments":{arguments}}}"#)
+    } else {
+        format!(r#"{{"arguments":{arguments},"name":"{tool}"}}"#)
+    };
+    Bytes::from(format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#
+    ))
+}
+
+#[tokio::test]
+async fn only_an_import_call_may_be_larger_than_any_other_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, _) = site(dir.path()).await;
+    let admin = token_for(&store, "root", "administrator").await;
+    let over = super::super::MAX_REQUEST_BYTES + (1 << 20);
+
+    // Another tool's request over the ordinary limit is refused for an Administrator
+    // too, whether its name comes first or last, its length declared or not.
+    for name_first in [true, false] {
+        let body = call_of("upload_media", "data_base64", over, name_first);
+        for declared in [true, false] {
+            let (status, answer) = post(&state, &admin, body.clone(), declared).await;
+            assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{answer}");
+            let error = answer["error"].as_str().unwrap();
+            assert!(error.contains("import_wordpress"), "{error}");
+        }
+    }
+
+    // The import's own reaches the tool, its name before or after the export.
+    for name_first in [true, false] {
+        let body = call_of("import_wordpress", "content_base64", over, name_first);
+        let (status, answer) = post(&state, &admin, body, false).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["result"]["isError"], true, "{answer}");
+        assert_eq!(
+            answer["result"]["structuredContent"]["error"], "invalid_input",
+            "{answer}"
+        );
+    }
+}
+
+/// The tool the larger limit is for is one MCP serves, by that name.
+#[tokio::test]
+async fn the_larger_limit_names_the_import_tool() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, state, _) = site(dir.path()).await;
+    assert!(
+        crate::mcp::tool_names(state)
+            .iter()
+            .any(|t| t == super::super::body::IMPORT_TOOL)
+    );
+}
