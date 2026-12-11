@@ -28,7 +28,8 @@
 //! automatic row once edited here: the administrator has made it theirs. Rows recorded when
 //! a post, page, category or tag moved are **automatic** (a row from before the origin was
 //! stored reads as automatic too). A category or tag can't move onto the source of a manual
-//! row either (409, as below); one moving onto an automatic row's source retires it. The difference is what content writes may do at a redirect's source:
+//! row either (409, as below); one moving onto an automatic row's source retires it. The
+//! difference is what content writes may do at a redirect's source:
 //!
 //! * creating or moving a post or page onto the source of an **automatic** row retires
 //!   that row: it only forwarded a URL content had left, and content is back;

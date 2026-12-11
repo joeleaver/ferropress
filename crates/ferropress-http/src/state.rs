@@ -151,7 +151,8 @@ pub struct AppState {
     /// that takes `redirect_lock` assigns terms (taking `taxonomy_lock`) inside it. The
     /// one order is **hierarchy → redirect → taxonomy**, never the reverse (a term update
     /// takes `redirect_lock` then `taxonomy_lock`, other term writes only `taxonomy_lock`,
-    /// the Redirects API only `redirect_lock`, so no cycle is possible). [`menu_lock`](Self::menu_lock) is never combined with any of them.
+    /// the Redirects API only `redirect_lock`, so no cycle is possible).
+    /// [`menu_lock`](Self::menu_lock) is never combined with any of them.
     /// Term/page edits are rare, so this is near-uncontended.
     pub taxonomy_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes `Widget`-mutating admin writes (per-widget create/update/delete +
