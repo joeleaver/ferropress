@@ -34,6 +34,8 @@ mod route;
 mod shared;
 mod side_by_side;
 mod tabs;
+#[cfg(test)]
+mod test_dom;
 mod three_way;
 mod timeline;
 

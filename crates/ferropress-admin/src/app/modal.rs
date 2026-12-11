@@ -21,6 +21,15 @@
 //!   it. Rinch's `Modal` moves the focus in when it opens and back when it
 //!   closes, but nothing returns it when the focused element is replaced while
 //!   the dialog stays open.
+//! - **The opener gets the focus back** when the overlay closes ([`Opener`]),
+//!   as a browser's `<dialog>` hands it back on `close()`. Rinch's own
+//!   `restore_focus` does this for its `Modal`, but it is a no-op on
+//!   rinch-core's headless test document, so the close paths here move the
+//!   focus with [`NodeHandle::focus`], which that document models, and are
+//!   tested there.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use rinch::components::overlay_focus::arm_trap_focus;
 use rinch::prelude::*;
@@ -30,35 +39,64 @@ use rinch::prelude::*;
 /// `close` and goes no further; otherwise it is left to whatever else wants
 /// it.
 ///
-/// `is_open` is asked on every press, so an overlay that stays mounted while
-/// closed (the drawer) passes its open state; one mounted only while open (the
-/// pickers) passes `|| true`. "On screen" is rinch's own rule (#802): a
-/// picker whose view an ancestor has hidden must not swallow an Escape the user
-/// cannot see it answer. (The headless test document reports every node as
-/// rendered, so that branch is proven in the browser, not by `modal_tests`.)
+/// An overlay that stays mounted while closed (the drawer) passes its open
+/// state, read reactively; one mounted only while open (the pickers, the
+/// dialogs) passes `|| true`. The entry goes on rinch's dismiss stack each
+/// time the overlay **opens** and comes off when it closes, so of two
+/// overlays the DOM does not nest, the one opened last is asked first: the
+/// drawer opened over the media details' sheet closes before the sheet does,
+/// although the drawer was mounted long before. `is_open` is asked again on
+/// every press. "On screen" is rinch's own rule (#802): a picker whose view an
+/// ancestor has hidden must not swallow an Escape the user cannot see it
+/// answer. (The headless test document reports every node as rendered, so that
+/// branch is proven in the browser, not by `modal_tests`.)
 pub(super) fn close_on_escape(
     scope: &mut RenderScope,
     root: &NodeHandle,
     is_open: impl Fn() -> bool + 'static,
     close: impl Fn() + 'static,
 ) {
-    let shown = root.clone();
-    let handle = push_dismiss_handler_within(root, move || {
-        if !is_open() || !shown.is_rendered() {
-            return false;
-        }
-        close();
-        true
+    let is_open = Rc::new(is_open);
+    let close = Rc::new(close);
+    let entry: Rc<RefCell<Option<DismissHandle>>> = Rc::default();
+    let slot = entry.clone();
+    let anchor = root.clone();
+    scope.create_effect(move || {
+        let open = is_open();
+        // Taken out before the push or the drop, so neither runs under the
+        // borrow (a drop can run from inside a dispatch).
+        let held = slot.borrow_mut().take();
+        let held = match (open, held) {
+            (true, None) => {
+                let (asks, closes, shown) = (is_open.clone(), close.clone(), anchor.clone());
+                Some(untracked(|| {
+                    push_dismiss_handler_within(&anchor, move || {
+                        if !asks() || !shown.is_rendered() {
+                            return false;
+                        }
+                        closes();
+                        true
+                    })
+                }))
+            }
+            // Still open (the state was written without a change): keep the
+            // entry where it is on the stack.
+            (true, held @ Some(_)) => held,
+            (false, _) => None,
+        };
+        *slot.borrow_mut() = held;
     });
     // Unmounting releases the entry; without this it would outlive the
     // overlay until rinch's liveness check dropped it.
-    scope.on_cleanup(move || drop(handle));
+    scope.on_cleanup(move || drop(entry.borrow_mut().take()));
 }
 
 /// Keep the keyboard inside a modal dialog mounted (only while open) at
 /// `root`: Tab cycles within it, and if the focused element is removed while
 /// the dialog is open, the focus returns to `root` rather than staying on the
-/// page behind. `root` must be focusable (`tabindex: "-1"`).
+/// page behind. `root` must be focusable (`tabindex: "-1"`). When the dialog
+/// is unmounted (closed), the focus goes back to whatever held it when the
+/// dialog was mounted (its [`Opener`]), if that is still on the page.
 ///
 /// The check runs after each reactive update has reached the DOM
 /// ([`rinch_core::subscribe_signal_change`]), so it sees the tree with the
@@ -71,6 +109,9 @@ pub(super) fn close_on_escape(
 /// modal also owns the keyboard while open, so a control outside it that takes
 /// the focus (none exists today) would lose it again at the next update.
 pub(super) fn keep_focus_inside(scope: &mut RenderScope, root: &NodeHandle) {
+    // Read before anything below can move the focus into the dialog.
+    let opener = Opener::default();
+    opener.remember(root);
     arm_trap_focus(scope, root, true, true, None);
     let dialog = root.clone();
     let watch = rinch_core::subscribe_signal_change(move || {
@@ -80,7 +121,42 @@ pub(super) fn keep_focus_inside(scope: &mut RenderScope, root: &NodeHandle) {
             dialog.focus();
         }
     });
-    scope.on_cleanup(move || drop(watch));
+    scope.on_cleanup(move || {
+        // The watch goes first: while the closing dialog is still attached it
+        // would pull the focus straight back off the opener.
+        drop(watch);
+        opener.restore();
+    });
+}
+
+/// Whatever held the keyboard when an overlay opened, to give it back when the
+/// overlay closes (a browser's `<dialog>` returns the focus the same way).
+///
+/// Rinch's web backend focuses a pressed button itself, so after a click the
+/// opener is the button that was clicked, in every browser. `None` (nothing
+/// rinch made held the focus) gives nothing back.
+#[derive(Clone, Default)]
+pub(super) struct Opener(Rc<RefCell<Option<NodeHandle>>>);
+
+impl Opener {
+    /// Remember the element focused now in `node`'s document.
+    pub(super) fn remember(&self, node: &NodeHandle) {
+        *self.0.borrow_mut() = node.active_element();
+    }
+
+    /// Focus the remembered element, once, if it is still on the page and
+    /// shown. One that went with the overlay's own update (a row the dialog
+    /// deleted), or that is hidden now (inside a closed panel), is left alone
+    /// rather than given a focus nobody can see.
+    pub(super) fn restore(&self) {
+        let opener = self.0.borrow_mut().take();
+        if let Some(opener) = opener
+            && opener.is_connected()
+            && opener.is_rendered()
+        {
+            opener.focus();
+        }
+    }
 }
 
 /// Whether the focused element of `root`'s document is `root` or inside it.
@@ -94,6 +170,20 @@ fn focus_within(root: &NodeHandle) -> bool {
         node = n.parent_node();
     }
     false
+}
+
+/// The first element at or under `node` whose class list holds `class`, for
+/// the tests that mount screens on rinch-core's headless document, which
+/// answers no CSS selectors.
+#[cfg(test)]
+pub(super) fn find_class(node: &NodeHandle, class: &str) -> Option<NodeHandle> {
+    let has = node
+        .get_attribute("class")
+        .is_some_and(|c| c.split_whitespace().any(|c| c == class));
+    if has {
+        return Some(node.clone());
+    }
+    node.children().iter().find_map(|c| find_class(c, class))
 }
 
 #[cfg(test)]

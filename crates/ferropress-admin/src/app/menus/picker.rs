@@ -161,6 +161,8 @@ pub(super) fn picker_modal(menu: MenuCtx, terms: TermsCtx) -> NodeHandle {
         }
     };
     // Mounted only while open, so the Escape entry has no closed state to decline in.
+    // Closing unmounts it, and `keep_focus_inside` then hands the focus back to
+    // its opener (the "+ Add item" button).
     close_on_escape(__scope, &root, || true, move || close_picker(menu));
     keep_focus_inside(__scope, &root);
     root
@@ -191,12 +193,12 @@ pub(super) fn open_picker(menu: MenuCtx, terms: TermsCtx) {
     focus_first_modal_input();
 }
 
-/// Close the add-item picker, restoring focus to the opener (the "+ Add item" button) so a
-/// keyboard user isn't stranded on `document.body` (F7). Clears any pending bulk selection.
+/// Close the add-item picker, clearing any pending bulk selection. Closing unmounts the
+/// picker, which gives the focus back to its opener (the "+ Add item" button), so a
+/// keyboard user isn't stranded on `document.body` (F7).
 fn close_picker(menu: MenuCtx) {
     menu.picker_selected.set(Vec::new());
     menu.picker_open.set(false);
-    focus_add_item_button();
 }
 
 /// Switch the picker tab, clearing the bulk selection so a Pages selection can't leak into Posts.
@@ -493,16 +495,5 @@ pub(super) fn validate_custom_url(raw: &str) -> Result<String, String> {
     match ferropress_core::sanitize_href(u) {
         Some(clean) => Ok(clean),
         None => Err("Use an http(s), mailto, tel, or site-relative (/\u{2026}) link.".to_owned()),
-    }
-}
-
-/// Focus the "+ Add item" button (the picker opener), restoring focus after the modal closes.
-fn focus_add_item_button() {
-    use wasm_bindgen::JsCast;
-    if let Some(doc) = web_sys::window().and_then(|w| w.document())
-        && let Ok(Some(el)) = doc.query_selector(".menubar button")
-        && let Ok(html) = el.dyn_into::<web_sys::HtmlElement>()
-    {
-        let _ = html.focus();
     }
 }

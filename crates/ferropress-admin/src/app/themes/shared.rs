@@ -6,6 +6,7 @@
 use rinch::prelude::*;
 use rinch_code_editor::EditorTheme;
 
+use super::super::modal::{close_on_escape, keep_focus_inside};
 use super::super::settings::SettingsScreen;
 use super::super::{AuthCtx, View, confirm, is_admin};
 use super::diff_view::binary_sizes;
@@ -282,6 +283,15 @@ fn route_label(route: &ThemeRoute) -> &'static str {
         ThemeRoute::Conflicts(_) => "Conflicts",
         ThemeRoute::Export(_) => "Export",
     }
+}
+
+/// Arm a theme screen's dialog, mounted at `root` (a focusable `.dialog`) only
+/// while it is open: Escape runs `cancel`, what its Cancel button does,
+/// wherever the focus is; Tab and the focus stay inside it; and closing gives
+/// the focus back to what opened it (`super::super::modal`).
+pub(super) fn arm_dialog(scope: &mut RenderScope, root: &NodeHandle, cancel: impl Fn() + 'static) {
+    close_on_escape(scope, root, || true, cancel);
+    keep_focus_inside(scope, root);
 }
 
 /// A revision's number plate (`r36`), in the size `class` names.

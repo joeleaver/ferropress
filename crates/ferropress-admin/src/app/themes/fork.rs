@@ -9,7 +9,7 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::route::ThemeRoute;
-use super::shared::{Ctx, plate};
+use super::shared::{Ctx, arm_dialog, plate};
 use super::timeline;
 use crate::api::themes::{self as api, ForkTheme, Issue};
 
@@ -268,8 +268,8 @@ fn dialog_body(state: ForkState) -> NodeHandle {
         ForkFrom::BuiltIn => rsx! { span { class: "tag tag--builtin", "Built in" } },
         ForkFrom::Live(n) | ForkFrom::Revision { number: n, .. } => plate(__scope, *n, "plate"),
     };
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-fk-title",
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-fk-title",
             style: "width:min(36rem,100%)",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-fk-title", {title(&fixed.theme_name, &fixed.from)} }
@@ -325,12 +325,48 @@ fn dialog_body(state: ForkState) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, move || state.close());
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fork dialog (#186): Escape cancels it wherever the focus is, its
+    /// dialog traps Tab, and closing gives the focus back to what opened it.
+    #[test]
+    fn escape_cancels_the_fork_dialog_and_returns_the_focus() {
+        use rinch_core::events::dispatch_dismiss;
+
+        use super::super::test_dom::{Screen, ctx};
+
+        let state = ForkState::new(ctx());
+        let s = Screen::mount(|scope| fork_dialog(scope, state));
+        assert!(!dispatch_dismiss(), "closed: Escape is not the dialog's");
+
+        s.opener.focus();
+        state.open("bold".into(), "Bold".into(), ForkFrom::BuiltIn);
+        let dialog = s.dialog().expect("the open dialog");
+        assert!(dialog.get_attribute("data-trap-focus").is_some());
+        assert_eq!(
+            s.focused(),
+            Some(dialog.node_id()),
+            "opening took the focus in"
+        );
+        s.lose_focus();
+
+        assert!(dispatch_dismiss(), "the open dialog consumes Escape");
+        assert!(state.dialog.with(Option::is_none), "Escape cancelled it");
+        assert!(s.dialog().is_none(), "and unmounted it");
+        assert_eq!(
+            s.focused(),
+            Some(s.opener.node_id()),
+            "the opener has the focus"
+        );
+        assert!(!dispatch_dismiss(), "its entry went with it");
+    }
 
     #[test]
     fn a_name_suggests_an_id_the_server_takes() {

@@ -220,3 +220,58 @@ fn item_counts_agree_in_number() {
     assert_eq!(item_count_text(1), "1 item");
     assert_eq!(item_count_text(7), "7 items");
 }
+
+/// The add-item picker over the real menu editor, on rinch-core's headless
+/// document (#186): Escape closes it wherever the focus is, and closing hands
+/// the focus back to its opener, the "+ Add item" button.
+#[test]
+fn escape_closes_the_picker_and_returns_the_focus_to_add_item() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use rinch::prelude::*;
+    use rinch_core::dom::mock::MockDomDocument;
+    use rinch_core::dom::traits::DomTree;
+    use rinch_core::events::dispatch_dismiss;
+
+    use super::super::modal::find_class;
+    use super::super::{Load, TermsCtx};
+    use super::editor::menu_editor_view;
+
+    let state = Scope::new();
+    let menu = menu_in(&state);
+    let doc = Rc::new(RefCell::new(MockDomDocument::new()));
+    let body = doc.borrow().body();
+    let mut scope = RenderScope::new(doc.clone(), body);
+    menu.load.set(Load::Ready);
+    let root = menu_editor_view(&mut scope, menu, TermsCtx::default());
+    scope.parent().append_child(&root);
+    let add = find_class(&root, "menubar")
+        .and_then(|bar| find_class(&bar, "btn--ghost"))
+        .expect("the \"+ Add item\" button");
+    let focused = || root.active_element().map(|n| n.node_id());
+    assert!(!dispatch_dismiss(), "closed: Escape is not the picker's");
+
+    // Opened from the button; then the focus falls out of it (a reload
+    // dropped the focused candidate), onto the page behind.
+    add.focus();
+    menu.picker_open.set(true);
+    let overlay = find_class(&root, "media-modal").expect("the open picker");
+    assert!(overlay.get_attribute("data-trap-focus").is_some());
+    scope.parent().focus();
+
+    assert!(dispatch_dismiss(), "the open picker consumes Escape");
+    assert!(!menu.picker_open.get(), "Escape closed it");
+    assert!(
+        find_class(&root, "media-modal").is_none(),
+        "and unmounted it"
+    );
+    assert_eq!(
+        focused(),
+        Some(add.node_id()),
+        "\"+ Add item\" has the focus"
+    );
+    assert!(!dispatch_dismiss(), "its entry went with it");
+    scope.dispose();
+    state.dispose();
+}

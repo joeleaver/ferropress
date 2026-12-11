@@ -9,7 +9,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::files::count_files;
 use super::super::route::ThemeRoute;
-use super::super::shared::{change_letter, delta, plate};
+use super::super::shared::{arm_dialog, change_letter, delta, plate};
 use super::super::timeline::{self, RevertMode};
 use super::HistoryState;
 use crate::api::themes::{self as api, At, FileDiff, Issue, Rev, RevertOutcome};
@@ -155,11 +155,15 @@ impl HistoryState {
 #[component]
 pub(super) fn revert_dialog(state: HistoryState) -> NodeHandle {
     let revert = state.revert;
+    // Only opening and closing rebuild the dialog: a mode picked or a send
+    // under way updates it in place, so the focus stays where it is.
+    let open =
+        Memo::new(move || revert.with(|d| d.as_ref().map(|d| (d.target.number, d.needs_mode))));
     rsx! {
         div {
-            if let Some(dialog) = revert.get() {
+            if let Some((n, needs_mode)) = open.get() {
                 div { class: "scrim",
-                    {dialog_body(__scope, state, dialog.target.number, dialog.needs_mode)}
+                    {dialog_body(__scope, state, n, needs_mode)}
                 }
             }
         }
@@ -203,8 +207,8 @@ fn dialog_body(state: HistoryState, n: u64, needs_mode: bool) -> NodeHandle {
         }
     };
     let set_mode = move |m: RevertMode| state.edit_revert(|d| d.mode = m);
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-rv-title",
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-rv-title",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-rv-title", {format!("Revert {} to revision {n}", ctx.theme_name())} }
             }
@@ -285,7 +289,9 @@ fn dialog_body(state: HistoryState, n: u64, needs_mode: bool) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, move || state.revert.set(None));
+    root
 }
 
 /// What the revert changes against live, for the mode chosen.
@@ -324,5 +330,70 @@ fn change_list(state: HistoryState, needs_mode: bool) -> NodeHandle {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rinch_core::events::dispatch_dismiss;
+
+    use super::super::super::test_dom::{Screen, ctx};
+    use super::*;
+
+    fn open(state: HistoryState, needs_mode: bool) {
+        state.revert.set(Some(RevertDialog {
+            target: Rev {
+                number: 4,
+                ..Rev::default()
+            },
+            needs_mode,
+            mode: RevertMode::EditsOnly,
+            message: timeline::default_revert_message(4),
+            exact: None,
+            edits: Vec::new(),
+            newer: None,
+            error: String::new(),
+            problems: Vec::new(),
+            busy: false,
+        }));
+    }
+
+    /// The revert dialog (#186): Escape cancels it wherever the focus is, its
+    /// dialog traps Tab, and closing gives the focus back to what opened it.
+    #[test]
+    fn escape_cancels_the_revert_dialog_and_returns_the_focus() {
+        let state = HistoryState::new(ctx());
+        let s = Screen::mount(|scope| revert_dialog(scope, state));
+        assert!(!dispatch_dismiss(), "closed: Escape is not the dialog's");
+
+        s.opener.focus();
+        open(state, true);
+        let dialog = s.dialog().expect("the open dialog");
+        assert!(dialog.get_attribute("data-trap-focus").is_some());
+        s.lose_focus();
+
+        assert!(dispatch_dismiss(), "the open dialog consumes Escape");
+        assert!(state.revert.with(Option::is_none), "Escape cancelled it");
+        assert!(s.dialog().is_none(), "and unmounted it");
+        assert_eq!(
+            s.focused(),
+            Some(s.opener.node_id()),
+            "the opener has the focus"
+        );
+    }
+
+    /// Picking a mode updates the open dialog in place: the dialog (and the
+    /// radio holding the focus) is not rebuilt under the user.
+    #[test]
+    fn picking_a_mode_keeps_the_dialog() {
+        let state = HistoryState::new(ctx());
+        let s = Screen::mount(|scope| revert_dialog(scope, state));
+        open(state, true);
+        let dialog = s.dialog().expect("the open dialog");
+
+        state.edit_revert(|d| d.mode = RevertMode::Exact);
+        let after = s.dialog().expect("still open");
+        assert_eq!(after.node_id(), dialog.node_id(), "the same dialog");
+        assert!(dialog.is_connected());
     }
 }
