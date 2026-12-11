@@ -1,6 +1,8 @@
 //! The theme list (`#themes`): one row per theme with its kind, whether it is
 //! customized, its base status, its live revision with when and by whom, a draft
-//! marker, and the notes this server's own files call for. A banner leads to the
+//! marker, what this server serves when it is not the live revision with its
+//! fallback ([`super::server_status`]), and the notes this server's own files
+//! call for. A banner leads to the
 //! conflicts screen for each theme a deploy is waiting on. Every theme with a
 //! live revision, and the built-in, can be forked into a new theme, a theme can
 //! be imported from a zip here ([`super::import`]), and a store-owned theme the
@@ -20,6 +22,7 @@ use super::fork::{ForkFrom, ForkState, fork_dialog};
 use super::import::{ImportState, import_button, import_slip};
 use super::list_model::{self as model, Customized, Note};
 use super::route::ThemeRoute;
+use super::server_status::{self, ServerNote};
 use super::shared::{Ctx, error_box, plate, skeleton_rows};
 use crate::api;
 use crate::api::themes::{self as themes_api, At, RebaseDraft, Rev, ThemeSummary};
@@ -313,6 +316,8 @@ fn theme_row(state: ListState, theme: ThemeSummary) -> NodeHandle {
         .into_iter()
         .map(|note| theme_note(__scope, theme.id.clone(), note, state))
         .collect();
+    let server_note =
+        server_status::server_note(&theme).map(|note| server_note_view(__scope, note));
     let unusable = model::files_unusable(&theme);
     let built_in = theme.kind == "built_in";
     let exportable = model::exportable(&theme);
@@ -405,6 +410,7 @@ fn theme_row(state: ListState, theme: ThemeSummary) -> NodeHandle {
                     }
                 }
             }
+            {server_note}
             {notes}
             if rebasing.get().as_deref() == Some(id.as_str()) {
                 p { class: "trow__note", role: "status",
@@ -445,6 +451,23 @@ fn theme_note(theme_id: String, note: Note, state: ListState) -> NodeHandle {
                 }
             }
         },
+    }
+}
+
+/// What this server serves, when it is not the live revision with its fallback:
+/// the sentence, then the server's own words.
+#[component]
+fn server_note_view(note: ServerNote) -> NodeHandle {
+    let class = if note.warn {
+        "trow__note trow__note--warn"
+    } else {
+        "trow__note"
+    };
+    rsx! {
+        div {
+            p { class: class, {note.text.clone()} }
+            div { class: "cmd trow__err", {note.detail.clone()} }
+        }
     }
 }
 
