@@ -123,6 +123,37 @@ async fn a_live_revision_the_host_stalls_is_tried_again_not_refused() {
     assert_ne!(a.html(&h, "/").await, r1_home);
 }
 
+/// Even once the retries are spent, a revision the server cannot check is never decided on:
+/// the instance keeps serving what it serves, rather than searching for an earlier revision
+/// (which the stalled host cannot check either) and dropping a healthy one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_revision_the_host_keeps_stalling_is_not_given_up_on() {
+    let h = started().await;
+    let image = Image::new();
+    let a = Instance::start(&h, &image.path()).await;
+    publish(&h, &[(CSS, "body { color: red; }\n")], "Red").await;
+    a.wait_serving(2, Some(2)).await;
+    let r2_home = a.html(&h, "/").await;
+
+    a.live.set_load_limits(ferropress_theme::SandboxLimits {
+        render_wall_time: Duration::ZERO,
+        ..ferropress_theme::SandboxLimits::default()
+    });
+    commit_tree(&h, &files_with(&[(CSS, b"body { color: teal; }\n")]), &[]).await;
+    // The last of the retries, which gives up on a revision that is only missing its bytes.
+    a.live
+        .refresh_attempt(THEME, Some(super::super::LOAD_RETRIES.len() - 1))
+        .await
+        .expect("refresh");
+    let status = a.status().expect("a lineage");
+    assert_eq!(
+        (status.live, status.served, status.load_error),
+        (2, Some(2), None),
+        "r2 stays served as it was"
+    );
+    assert_eq!(a.html(&h, "/").await, r2_home);
+}
+
 /// When no stored revision loads, the theme's folder is served, as with no lineage at all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_lineage_none_of_whose_revisions_load_serves_the_folder() {

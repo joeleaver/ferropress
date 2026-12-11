@@ -34,7 +34,8 @@ fn example() -> ThemeFiles {
 }
 
 /// A page the gate's renders stall through every retry is a `server-busy` issue on that page,
-/// in no file; the 404 sample too.
+/// in no file; the pages after it, the 404 sample included, are reported unchecked, also as
+/// `server-busy`, without spending retries of their own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_real_page_the_host_stalls_is_a_server_busy_issue_on_its_page() {
     let dir = tempfile::tempdir().unwrap();
@@ -57,7 +58,17 @@ async fn a_real_page_the_host_stalls_is_a_server_busy_issue_on_its_page() {
     let engine = crate::themes::engine_within(example(), stalling());
 
     let mut size_warnings = Vec::new();
+    let started = std::time::Instant::now();
     let (sampled, issues) = render_sample(&site, &engine, &mut size_warnings).await;
+    // The first page was retried before the host was given up on: the attempts waited out
+    // the retry delays in between.
+    let waited: Duration = crate::themes::host_retry::HOST_RETRY_DELAYS.iter().sum();
+    let elapsed = started.elapsed();
+    assert!(elapsed >= waited, "{elapsed:?}");
+    assert!(
+        elapsed < waited * 2,
+        "the later pages were retried too: {elapsed:?}"
+    );
     let pages: Vec<&str> = issues.iter().filter_map(|i| i.page.as_deref()).collect();
     assert!(pages.contains(&"/"), "{issues:#?}");
     assert!(pages.contains(&"/post-1"), "{issues:#?}");
@@ -65,6 +76,22 @@ async fn a_real_page_the_host_stalls_is_a_server_busy_issue_on_its_page() {
         pages.contains(&crate::themes::gate::pages::NOT_FOUND_SAMPLE_PATH),
         "{issues:#?}"
     );
+    // The front page is rendered first; the pages after it are reported, not rendered.
+    let first = issues
+        .iter()
+        .find(|i| i.page.as_deref() == Some("/"))
+        .unwrap();
+    assert!(
+        first.message.contains("could not be rendered"),
+        "{first:#?}"
+    );
+    let later = issues.iter().filter(|i| i.page.as_deref() != Some("/"));
+    for issue in later {
+        assert!(
+            issue.message.contains("was not rendered") && issue.message.contains("front page"),
+            "{issue:#?}"
+        );
+    }
     for issue in &issues {
         assert_eq!(issue.check, "server-busy", "{issue:#?}");
         assert_eq!(issue.severity, Severity::Error);

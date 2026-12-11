@@ -27,7 +27,8 @@
 //! (one just made) meanwhile serves nothing and hides any folder of its id, as when none of
 //! its revisions loads. A revision that would load only after the last attempt (about a
 //! minute on) is picked up at the theme's next `ThemeState` change, the next change-feed gap,
-//! or a restart; until then the newest earlier revision that loads serves.
+//! or a restart; until then the newest earlier revision that loads serves, except that a
+//! revision the server still fails to check is never decided on: what is served stays.
 
 mod failures;
 mod load;
@@ -361,6 +362,10 @@ impl LiveThemes {
     /// Try `theme_id` again after the `attempt`th of the [`LOAD_RETRIES`].
     fn retry_later(&self, theme_id: String, attempt: usize) {
         let Some(delay) = LOAD_RETRIES.get(attempt).copied() else {
+            // Only a revision the server keeps failing to check is still waited for after
+            // the last attempt: it is tried again at the theme's next `ThemeState` change,
+            // the next change-feed gap, or a restart, and meanwhile what is served stays.
+            tracing::warn!(theme = %theme_id, "the live theme revision still could not be loaded after every retry; keeping what is served until the theme next changes");
             return;
         };
         tracing::info!(theme = %theme_id, attempt, ?delay, "the live theme revision may load later; trying again");

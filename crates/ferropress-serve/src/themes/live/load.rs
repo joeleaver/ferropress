@@ -49,18 +49,36 @@ impl RevisionError {
     fn may_load_later(&self) -> Option<String> {
         match self {
             Self::MissingBytes(_) => Some("its stored bytes are not here yet".to_owned()),
-            Self::HostBusy(m) => Some(format!("the server failed to check it ({m})")),
+            Self::HostBusy(_) => self.host_busy_reason(),
             Self::Refused(_) => None,
+        }
+    }
+
+    /// Why the revision is waited for when the server failed to check it; `None` for any
+    /// other failure. A host failure says nothing against the revision, so it is never
+    /// decided on, not even once the retries are spent: the caller keeps serving what it
+    /// serves.
+    fn host_busy_reason(&self) -> Option<String> {
+        match self {
+            Self::HostBusy(m) => Some(format!("the server failed to check it ({m})")),
+            Self::MissingBytes(_) | Self::Refused(_) => None,
         }
     }
 }
 
-/// Load what to serve for `state`'s theme. A live revision that fails only because its bytes
-/// are not stored yet, or because the server failed its smoke renders, is
-/// [`Loaded::Waiting`] unless `give_up`, without loading any other revision: the caller keeps
-/// serving what it serves and tries again. The loader smoke-renders under `limits`. `folder`
-/// is the themes dir's registry: a revision whose tree is exactly the theme's folder is
-/// served from the sources already loaded from it, reading no blob. `Err` only for a store that cannot be reached, which the caller
+/// Load what to serve for `state`'s theme, or [`Loaded::Waiting`] for the caller to keep
+/// serving what it serves and try again:
+///
+/// - a live revision whose bytes are not stored yet is waited for unless `give_up`, without
+///   loading any other revision;
+/// - a live revision the server failed to check (its smoke renders failed on the host's
+///   account) is waited for even when `give_up`, as nothing is known against it;
+/// - otherwise the newest earlier revision that loads is served, but one the server failed
+///   to check stops that search, waiting rather than skipping to an older one.
+///
+/// The loader smoke-renders under `limits`. `folder` is the themes dir's registry: a revision
+/// whose tree is exactly the theme's folder is served from the sources already loaded from
+/// it, reading no blob. `Err` only for a store that cannot be reached, which the caller
 /// retries; every other failure is a revision that does not load.
 pub(super) async fn load_lineage(
     stored: &StoredThemes,
@@ -91,6 +109,9 @@ pub(super) async fn load_lineage(
         }
         Err(e) => e,
     };
+    if let Some(why) = live_error.host_busy_reason() {
+        return Ok(Loaded::Waiting(why));
+    }
     if !give_up && let Some(why) = live_error.may_load_later() {
         return Ok(Loaded::Waiting(why));
     }
@@ -109,6 +130,13 @@ pub(super) async fn load_lineage(
                     hides_folder: store_owned,
                     deleted: false,
                 }))));
+            }
+            // The server could not check this one: whether it (or an older one) should serve
+            // is unknown, so decide nothing and keep serving what is served.
+            Err(e) if e.host_busy_reason().is_some() => {
+                tracing::warn!(theme = %theme_id, revision = number, error = %e.message(), "the server failed to check an earlier theme revision; keeping what is served");
+                let why = format!("r{number}: {}", e.host_busy_reason().unwrap_or_default());
+                return Ok(Loaded::Waiting(why));
             }
             Err(e) => {
                 tracing::warn!(theme = %theme_id, revision = number, error = %e.message(), "an earlier theme revision does not load either");

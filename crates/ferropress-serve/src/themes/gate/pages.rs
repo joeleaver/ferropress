@@ -6,6 +6,10 @@
 //!
 //! Every render goes through [`content::resolve_path`], the uncached read path, so the gate
 //! reads the store and writes nothing: no cache entry, no row.
+//!
+//! A render the host fails (a stall, a full render queue) is retried a bounded number of
+//! times; once one still fails, the rest of the sample is reported unchecked
+//! (`server-busy`) rather than rendered.
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -21,6 +25,7 @@ use super::{GateSite, OUTPUT_WARN_BYTES, SERVER_BUSY, output_size_warning};
 use crate::content::{self, ResolveError, Resolved, is_published, sort_newest_first, str_field};
 use crate::content_index::href_from_fields;
 use crate::taxonomies::TaxonomySet;
+use crate::templates::NOT_FOUND_TEMPLATE;
 use crate::themes::host_retry::{is_host_failure, retry_async};
 use crate::themes::load::engine_location;
 
@@ -57,7 +62,19 @@ pub(crate) async fn render_sample(
     };
     let mut sampled = Vec::new();
     let mut issues = Vec::new();
+    // The label of the first page whose render the host failed through every retry. The
+    // host is failing renders then, so the pages after it are not rendered (each would spend
+    // its own retries, minutes in all, inside a publish) but reported unchecked.
+    let mut host_down: Option<String> = None;
     for page in candidates {
+        if let Some(first) = &host_down {
+            // Page 2 may not be a page of this site at all; it is not reported unchecked.
+            if page.url != FRONT_PAGE_2 {
+                issues.push(unchecked(&page, first));
+                sampled.push(page);
+            }
+            continue;
+        }
         // A render the host fails (a stall, a full render queue) is tried again a bounded
         // number of times, as the loader's smoke renders are.
         let resolved = retry_async(
@@ -103,6 +120,9 @@ pub(crate) async fn render_sample(
                 );
             }
             Resolved::Error(ResolveError::Theme(e)) => {
+                if is_host_failure(&e) {
+                    host_down = Some(page.label.clone());
+                }
                 issues.push(theme_failure(&e, &page, None));
                 sampled.push(page);
             }
@@ -124,6 +144,13 @@ pub(crate) async fn render_sample(
         label: "a missing page (404)".to_owned(),
         url: NOT_FOUND_SAMPLE_PATH.to_owned(),
     };
+    if let Some(first) = &host_down {
+        if engine.has_template(NOT_FOUND_TEMPLATE) {
+            issues.push(unchecked(&not_found, first));
+            sampled.push(not_found);
+        }
+        return (sampled, issues);
+    }
     let rendered = retry_async(
         || content::render_theme_not_found(engine, &chrome, NOT_FOUND_SAMPLE_PATH),
         |rendered| matches!(rendered, Some(Err(e)) if is_host_failure(e)),
@@ -187,6 +214,20 @@ pub(crate) fn theme_failure(
         Some(path) => issue.in_file(path, line),
         None => issue,
     }
+}
+
+/// The [`SERVER_BUSY`] issue for a sampled page not rendered because the host had already
+/// failed the render of the page labelled `first` through every retry.
+fn unchecked(page: &SampledPage, first: &str) -> Issue {
+    Issue::error(
+        SERVER_BUSY,
+        format!(
+            "{} ({}) was not rendered to check it: the server had just failed to render {first} \
+             (not a fault of the draft; try again)",
+            page.label, page.url
+        ),
+    )
+    .on_page(&page.url)
 }
 
 /// The pages to render, in order, without duplicates.

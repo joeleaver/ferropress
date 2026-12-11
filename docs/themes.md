@@ -567,11 +567,15 @@ lands. Cached pages hold no theme output, so a publish regenerates nothing.
   its commit), or the server failed its load-time check renders (they stalled past the
   wall-clock limit, or the render queue was full, a few times in a row: the server's failure,
   not the revision's), the instance keeps serving what it served and tries again over the next
-  minute.
-- **Checking an edit.** Publishing, reverting or importing a theme first checks it by
-  rendering it. A check render the server stalls or refuses for a full render queue is tried
-  again a few times; if it still fails, the check reports a `server-busy` error that names no
-  theme file. Nothing in the theme is at fault: try again once the server is less busy.
+  minute. A revision the server still cannot check after that is not treated as broken: what
+  is served stays until the theme next changes or the server restarts.
+- **Checking an edit.** Every check of a theme (publishing, reverting, importing, a deploy's
+  rebase, the quick check while editing) renders it. A check render the server fails on its
+  own account (it stalled past the wall-clock limit, the render queue was full, or the render
+  threads could not start) is tried again a few times; if it still fails, the check reports a
+  `server-busy` error that names no theme file. Nothing in the theme is at fault: try again
+  once the server is less busy. A preview's page is rendered once, like a live page, and a
+  host failure there is reported as `server-busy` too.
 - **Hot reload and edited themes.** With `--theme-dev`, a change on disk to a theme that has
   stored revisions shows only once it becomes the live revision (design section 3.8: the reload
   rebases the live revision onto the new files).
