@@ -40,6 +40,13 @@ the third failure in a row, each one is logged as an error with the fields
 When a write succeeds again, an info line with `liveness="checked"` says the
 checks resumed.
 
+That `liveness` field is about the change feed, and it is only logged: it changes
+neither health probe. An outage shows in the probes once a rebuild it makes fail
+has stalled the regen loop: `GET /readyz` answers `503 regen loop stalled` until
+the rebuild succeeds, while `GET /healthz`, the liveness probe, keeps answering
+`200`, since restarting during the outage would only fail at boot. See
+[Health checks](releases.md#health-checks).
+
 ## What the server must be
 
 **rhypedb-server 0.3.0 or later, with write transactions.** Ferropress commits some
