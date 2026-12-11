@@ -5,7 +5,7 @@
 use rinch::prelude::*;
 
 use super::super::files::count_files;
-use super::super::shared::{change_letter, delta, plate};
+use super::super::shared::{arm_dialog, change_letter, delta, plate};
 use super::upload::upload_dialog;
 use super::{Dialog, EditorState};
 
@@ -24,6 +24,13 @@ pub(super) fn editor_dialogs(state: EditorState) -> NodeHandle {
             }
         }
     }
+}
+
+/// Close the open dialog, dropping a refused action's message: its Cancel, and
+/// Escape (armed by [`arm_dialog`]).
+fn close(action_error: Signal<String>, dialog: Signal<Dialog>) {
+    action_error.set(String::new());
+    dialog.set(Dialog::None);
 }
 
 /// The refused action's message inside a dialog.
@@ -78,8 +85,10 @@ fn publish_dialog(state: EditorState) -> NodeHandle {
         ),
         None => "Goes live as soon as it passes validation.".to_owned(),
     };
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-pub-title",
+    // Cancel, and Escape wherever the focus is.
+    let cancel = move || close(action_error, dialog);
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-pub-title",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-pub-title",
                     {format!("Publish revision {next} of {}", ctx.theme_name())}
@@ -119,10 +128,7 @@ fn publish_dialog(state: EditorState) -> NodeHandle {
             div { class: "dialog__foot",
                 span { class: "muted", "Validation runs again on publish." }
                 button { class: "btn btn--ghost", r#type: "button",
-                    onclick: move || {
-                        action_error.set(String::new());
-                        dialog.set(Dialog::None);
-                    },
+                    onclick: cancel,
                     "Cancel"
                 }
                 button { class: "btn btn--primary", r#type: "button",
@@ -132,7 +138,9 @@ fn publish_dialog(state: EditorState) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, cancel);
+    root
 }
 
 /// Throw the draft away, for everyone editing the theme.
@@ -162,8 +170,10 @@ fn discard_dialog(state: EditorState) -> NodeHandle {
             if n == 1 { "is" } else { "are" },
         ),
     };
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-dis-title", style: "width:min(32rem,100%)",
+    // Cancel, and Escape wherever the focus is.
+    let cancel = move || close(action_error, dialog);
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-dis-title", style: "width:min(32rem,100%)",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-dis-title", {format!("Discard the draft of {}?", ctx.theme_name())} }
             }
@@ -173,10 +183,7 @@ fn discard_dialog(state: EditorState) -> NodeHandle {
             }
             div { class: "dialog__foot",
                 button { class: "btn btn--ghost", r#type: "button",
-                    onclick: move || {
-                        action_error.set(String::new());
-                        dialog.set(Dialog::None);
-                    },
+                    onclick: cancel,
                     "Keep the draft"
                 }
                 button { class: "btn btn--danger", r#type: "button",
@@ -186,7 +193,9 @@ fn discard_dialog(state: EditorState) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, cancel);
+    root
 }
 
 /// Add an empty file to the draft, at the path typed.
@@ -199,8 +208,10 @@ fn new_file_dialog(state: EditorState) -> NodeHandle {
         dialog,
         ..
     } = state;
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-new-title", style: "width:min(32rem,100%)",
+    // Cancel, and Escape wherever the focus is.
+    let cancel = move || close(action_error, dialog);
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-new-title", style: "width:min(32rem,100%)",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-new-title", "Add a file" }
             }
@@ -218,10 +229,7 @@ fn new_file_dialog(state: EditorState) -> NodeHandle {
             }
             div { class: "dialog__foot",
                 button { class: "btn btn--ghost", r#type: "button",
-                    onclick: move || {
-                        action_error.set(String::new());
-                        dialog.set(Dialog::None);
-                    },
+                    onclick: cancel,
                     "Cancel"
                 }
                 button { class: "btn btn--primary", r#type: "button",
@@ -231,5 +239,7 @@ fn new_file_dialog(state: EditorState) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, cancel);
+    root
 }

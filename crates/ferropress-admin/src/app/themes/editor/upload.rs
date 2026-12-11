@@ -15,6 +15,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::super::super::copy_text;
 use super::super::super::media_upload::{file_bytes, open_file_picker};
+use super::super::shared::arm_dialog;
 use super::asset::{self, ACCEPT, Asset, Kind, Replaced};
 use super::dialogs::dialog_error;
 use super::{Dialog, EditorState};
@@ -348,8 +349,14 @@ pub(super) fn upload_dialog(state: EditorState) -> NodeHandle {
             })
         })
     };
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-up-title", style: "width:min(34rem,100%)",
+    // Cancel, and Escape wherever the focus is.
+    let cancel = move || {
+        action_error.set(String::new());
+        picked.set(None);
+        dialog.set(Dialog::None);
+    };
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-up-title", style: "width:min(34rem,100%)",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-up-title", "Upload an image or a font" }
             }
@@ -387,11 +394,7 @@ pub(super) fn upload_dialog(state: EditorState) -> NodeHandle {
             }
             div { class: "dialog__foot",
                 button { class: "btn btn--ghost", r#type: "button",
-                    onclick: move || {
-                        action_error.set(String::new());
-                        picked.set(None);
-                        dialog.set(Dialog::None);
-                    },
+                    onclick: cancel,
                     "Cancel"
                 }
                 button { class: "btn btn--primary", r#type: "button",
@@ -401,5 +404,7 @@ pub(super) fn upload_dialog(state: EditorState) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, cancel);
+    root
 }

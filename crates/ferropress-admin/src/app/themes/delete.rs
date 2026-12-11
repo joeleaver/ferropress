@@ -14,7 +14,7 @@ use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
 use super::route::ThemeRoute;
-use super::shared::{Ctx, plate};
+use super::shared::{Ctx, arm_dialog, plate};
 use crate::api;
 use crate::api::themes::{self as themes_api, DeletedTheme, Descendant, ThemeSummary};
 
@@ -421,8 +421,8 @@ fn dialog_body(state: DeleteState, on_done: Callback) -> NodeHandle {
     let busy = Memo::new(move || dialog.with(|d| d.as_ref().is_some_and(|d| d.busy)));
     let error =
         Memo::new(move || dialog.with(|d| d.as_ref().map(|d| d.error.clone()).unwrap_or_default()));
-    rsx! {
-        div { class: "dialog", role: "dialog", aria-modal: "true", aria-labelledby: "te-dl-confirm",
+    let root = rsx! {
+        div { class: "dialog", role: "dialog", aria-modal: "true", tabindex: "-1", aria-labelledby: "te-dl-confirm",
             style: "width:min(34rem,100%)",
             div { class: "dialog__head",
                 h2 { class: "dialog__title", id: "te-dl-confirm",
@@ -455,12 +455,50 @@ fn dialog_body(state: DeleteState, on_done: Callback) -> NodeHandle {
                 }
             }
         }
-    }
+    };
+    arm_dialog(__scope, &root, move || state.close());
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The delete confirm (#186): Escape cancels it wherever the focus is, its
+    /// dialog traps Tab, and closing gives the focus back to what opened it.
+    #[test]
+    fn escape_cancels_the_delete_confirm_and_returns_the_focus() {
+        use rinch_core::events::dispatch_dismiss;
+
+        use super::super::test_dom::{Screen, ctx};
+
+        let state = DeleteState::new(ctx());
+        let s = Screen::mount(|scope| delete_dialog(scope, state, Callback::new(|| {})));
+        assert!(!dispatch_dismiss(), "closed: Escape is not the confirm's");
+
+        s.opener.focus();
+        // As `open` sets it, without the lineage read it starts.
+        state.dialog.set(Some(DeleteDialog {
+            theme: "bold".into(),
+            name: "Bold".into(),
+            head: Some(3),
+            forks: Forks::Unknown,
+            error: String::new(),
+            busy: false,
+        }));
+        let dialog = s.dialog().expect("the open confirm");
+        assert!(dialog.get_attribute("data-trap-focus").is_some());
+        s.lose_focus();
+
+        assert!(dispatch_dismiss(), "the open confirm consumes Escape");
+        assert!(state.dialog.with(Option::is_none), "Escape cancelled it");
+        assert!(s.dialog().is_none(), "and unmounted it");
+        assert_eq!(
+            s.focused(),
+            Some(s.opener.node_id()),
+            "the opener has the focus"
+        );
+    }
     use crate::api::themes::TokenRef;
 
     #[test]
