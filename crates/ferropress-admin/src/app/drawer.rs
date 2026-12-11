@@ -2,8 +2,9 @@
 //!
 //! The menu button in the top strip toggles it. Opening moves focus into the
 //! drawer; Escape, a tap on the scrim, or picking a screen closes it, and a
-//! close by Escape hands focus back to what opened it (the menu button). Widening the window
-//! past the breakpoint closes it too, so it never comes back already open.
+//! close by Escape hands focus back to what opened it (the menu button).
+//! Widening the window past the breakpoint closes it too, so it never comes
+//! back already open.
 //! While closed, the stylesheet hides it (`visibility: hidden`), so its links
 //! take no keyboard focus.
 

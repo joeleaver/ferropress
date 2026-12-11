@@ -463,6 +463,7 @@ fn dialog_body(state: DeleteState, on_done: Callback) -> NodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::themes::TokenRef;
 
     /// The delete confirm (#186): Escape cancels it wherever the focus is, its
     /// dialog traps Tab, and closing gives the focus back to what opened it.
@@ -499,8 +500,6 @@ mod tests {
             "the opener has the focus"
         );
     }
-    use crate::api::themes::TokenRef;
-
     #[test]
     fn delete_is_offered_only_on_a_store_owned_theme_the_site_does_not_use() {
         let store = ThemeSummary {

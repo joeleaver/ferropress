@@ -350,6 +350,11 @@ mod tests {
         state.open("bold".into(), "Bold".into(), ForkFrom::BuiltIn);
         let dialog = s.dialog().expect("the open dialog");
         assert!(dialog.get_attribute("data-trap-focus").is_some());
+        assert_eq!(
+            s.focused(),
+            Some(dialog.node_id()),
+            "opening took the focus in"
+        );
         s.lose_focus();
 
         assert!(dispatch_dismiss(), "the open dialog consumes Escape");
