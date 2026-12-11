@@ -158,14 +158,53 @@ impl ServeEngine {
     /// One plugin-config form save emits one `Setting` change per changed key, so it can drive
     /// a few scans in a burst; bounded and rare, so no coalescing is warranted.
     ///
-    /// A scan fault or a blob fault is returned (see the module docs): either one can leave a
-    /// page that bakes the old config cached, with nothing left to evict it. An
-    /// unparseable/legacy block tree on one row is logged and skipped: that is the row's
-    /// data, not a fault a retry would clear, and the row's own render cannot bake the
-    /// plugin's output from a tree it cannot parse either.
+    /// A scan fault is contained to this change: without the scan nothing says which pages
+    /// bake the plugin, so EVERY cached page is evicted at the commit (one floor over the
+    /// whole cache, [`evict_prefix`](PrerenderCache::evict_prefix)). That fully applies the
+    /// change, so the loop moves on. Escalating it to a rebuild instead would reload every
+    /// live handle and refuse every instance's fills for one plugin's config edit, and a
+    /// store that keeps failing that scan would fail the rebuild's own content reads too,
+    /// stalling the loop until the data is fixed. A blob fault is returned (see the module
+    /// docs): it can leave a page that bakes the old config cached, with nothing left to
+    /// evict it. An unparseable/legacy block tree on one row is logged and skipped: that is
+    /// the row's data, not a fault a retry would clear, and the row's own render cannot bake
+    /// the plugin's output from a tree it cannot parse either.
     pub(super) async fn evict_pages_using_plugin(
         &self,
         plugin_id: &str,
+        commit: u64,
+    ) -> CoreResult<()> {
+        let scanned = async {
+            let posts = self.store.scan(&TypeName::from(POST_TYPE)).await?;
+            let pages = self.store.scan(&TypeName::from(PAGE_TYPE)).await?;
+            CoreResult::Ok([(POST_TYPE, posts), (PAGE_TYPE, pages)])
+        };
+        match scanned.await {
+            Ok(content) => {
+                self.evict_scanned_pages_using_plugin(plugin_id, content, commit)
+                    .await
+            }
+            Err(e) => {
+                tracing::error!(
+                    plugin = plugin_id,
+                    version = commit,
+                    error = %e,
+                    "could not scan for the pages that bake a plugin whose config changed; \
+                     evicting every cached page at the change instead",
+                );
+                self.cache
+                    .evict_prefix(&BlobKey(CACHE_PREFIX.to_owned()), commit)
+                    .await
+            }
+        }
+    }
+
+    /// [`evict_pages_using_plugin`](Self::evict_pages_using_plugin) over the scanned posts
+    /// and pages.
+    async fn evict_scanned_pages_using_plugin(
+        &self,
+        plugin_id: &str,
+        content: [(&'static str, Vec<Object>); 2],
         commit: u64,
     ) -> CoreResult<()> {
         // The configured static front page bakes its body into the `/` LISTING blob (a
@@ -183,8 +222,7 @@ impl ServeEngine {
         let mut listed_post_uses_plugin = false;
         let mut evicted = 0usize;
 
-        for type_name in [POST_TYPE, PAGE_TYPE] {
-            let objects = self.store.scan(&TypeName::from(type_name)).await?;
+        for (type_name, objects) in content {
             for obj in objects {
                 // A missing / non-Json / legacy-unparseable block tree on ONE row is logged and
                 // skipped, never aborting the scan (that would silently leave later plugin pages

@@ -283,7 +283,7 @@ impl ServeEngine {
             // the new config. Deliberately kind-agnostic: a config DELETE reverts the plugin to
             // its compiled-in default, an equally-stale change. Ordered AFTER the snapshot
             // refresh so the static-front precision inside sees the current `front_page_id`.
-            // A scan or blob fault fails the change (see the method).
+            // A blob fault fails the change; a scan fault evicts every page (see the method).
             if let Some(plugin_id) = setting_change_plugin_id(change) {
                 self.evict_pages_using_plugin(&plugin_id, change.version)
                     .await?;
