@@ -260,10 +260,10 @@ impl BlobStore for LocalFsBlobStore {
         Self::blocking(move || versioned::invalidate_prefix(&root, &path, &prefix, how)).await
     }
 
-    async fn compact_tombstones(&self, prefix: &BlobKey) -> CoreResult<()> {
+    async fn compact_tombstones(&self, prefix: &BlobKey, below: CellVersion) -> CoreResult<()> {
         let (path, prefix) = self.resolve_normalized(prefix)?;
         let root = self.root.clone();
-        Self::blocking(move || versioned::compact_tombstones(&root, &path, &prefix)).await
+        Self::blocking(move || versioned::compact_tombstones(&root, &path, &prefix, below)).await
     }
 }
 

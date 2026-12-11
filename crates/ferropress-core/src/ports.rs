@@ -165,17 +165,19 @@ pub trait BlobStore: Send + Sync + 'static {
         how: PrefixInvalidation,
     ) -> Result<CellVersion>;
 
-    /// Remove every tombstone under `prefix`, raising the prefix's compaction
-    /// floor to the highest version removed, and remove any stored cell an
-    /// invalidation floor hides. This bounds the subtree's dead weight.
+    /// Remove every tombstone under `prefix` whose version is below `below`,
+    /// raising the prefix's compaction floor to the highest version removed,
+    /// and remove any stored cell an invalidation floor hides. This bounds the
+    /// subtree's dead weight. Tombstones at or above `below` stay.
     ///
     /// Compaction never lets through a write that was refused before it: each
     /// removed tombstone is replaced by a floor at least as high, and a hidden
     /// cell's invalidation floor stays. Nothing visible changes. It can
     /// refuse writes that would have been accepted (a key that had no
     /// tombstone now sits under the raised floor), which costs a cache fill,
-    /// never correctness.
-    async fn compact_tombstones(&self, prefix: &BlobKey) -> Result<()>;
+    /// never correctness; the floor stays below `below`, so a writer at or
+    /// above `below` is never refused by it.
+    async fn compact_tombstones(&self, prefix: &BlobKey, below: CellVersion) -> Result<()>;
 }
 
 /// The version a [`BlobStore`] cell is written at. Opaque to the store beyond

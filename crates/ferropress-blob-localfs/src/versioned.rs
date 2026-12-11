@@ -179,12 +179,18 @@ pub(crate) fn invalidate_prefix(
 
 /// [`BlobStore::compact_tombstones`](ferropress_core::ports::BlobStore::compact_tombstones).
 ///
-/// Walks without a lock, then: raises the refuse floor to the highest tombstone found, and
-/// only after that removes each tombstone, re-read under its stripe lock (module docs,
-/// invariant 1). Cells a hide floor already hides are removed too, the same way: the hide
-/// floor refuses everything they refused.
-pub(crate) fn compact_tombstones(root: &Path, path: &Path, prefix: &str) -> CoreResult<()> {
-    compact_observed(root, path, prefix, &mut |_| {})
+/// Walks without a lock, then: raises the refuse floor to the highest tombstone found below
+/// `below`, and only after that removes each of those tombstones, re-read under its stripe
+/// lock (module docs, invariant 1). Tombstones at or above `below` stay. Cells a hide floor
+/// already hides are removed too, the same way: the hide floor refuses everything they
+/// refused.
+pub(crate) fn compact_tombstones(
+    root: &Path,
+    path: &Path,
+    prefix: &str,
+    below: CellVersion,
+) -> CoreResult<()> {
+    compact_observed(root, path, prefix, below, &mut |_| {})
 }
 
 /// [`compact_tombstones`], calling `removed` with each tombstone's key right after its
@@ -194,6 +200,7 @@ pub(crate) fn compact_observed(
     root: &Path,
     path: &Path,
     prefix: &str,
+    below: CellVersion,
     removed: &mut dyn FnMut(&str),
 ) -> CoreResult<()> {
     let found = cells_under(path, prefix)?;
@@ -203,7 +210,7 @@ pub(crate) fn compact_observed(
     for f in found {
         if f.header.version() < floors.hide_covering(&f.key) {
             hidden.push(f);
-        } else if f.header.is_tombstone() {
+        } else if f.header.is_tombstone() && f.header.version() < below {
             tombstones.push(f);
         }
     }

@@ -25,6 +25,8 @@ fn bytes(b: &str) -> CellWrite {
 const V1: CellVersion = CellVersion(1);
 const V2: CellVersion = CellVersion(2);
 const V3: CellVersion = CellVersion(3);
+/// A compaction bound above every version the tests write: compact every tombstone.
+const ALL: CellVersion = CellVersion(u128::MAX);
 
 async fn read(store: &LocalFsBlobStore, k: &str) -> Option<String> {
     match store.get(&key(k)).await {
@@ -163,7 +165,7 @@ async fn a_write_refused_by_a_floor_removes_the_cell_it_could_not_replace() {
         .put_versioned(&key("t/gone.html"), CellVersion(9), CellWrite::Tombstone)
         .await
         .unwrap();
-    store.compact_tombstones(&key("t")).await.unwrap();
+    store.compact_tombstones(&key("t"), ALL).await.unwrap();
 
     assert!(
         !store
@@ -260,7 +262,7 @@ async fn compaction_removes_tombstones_and_never_admits_what_they_refused() {
         .await
         .unwrap();
 
-    store.compact_tombstones(&key("p")).await.unwrap();
+    store.compact_tombstones(&key("p"), ALL).await.unwrap();
     let files = std::fs::read_dir(_dir.path().join("p")).unwrap().count();
     assert_eq!(files, 1, "only the live cell's file remains");
     assert_eq!(
@@ -281,6 +283,55 @@ async fn compaction_removes_tombstones_and_never_admits_what_they_refused() {
             .put_versioned(&key("p/gone.html"), CellVersion(9), bytes("x"))
             .await
             .unwrap()
+    );
+}
+
+/// Compaction leaves the tombstones at or above its bound, and raises the floor only to the
+/// highest one it removed: a writer at the bound is refused only where a tombstone stands.
+#[tokio::test]
+async fn compaction_keeps_tombstones_at_or_above_its_bound_and_floors_below_it() {
+    let (_dir, store) = store();
+    for (k, v) in [("p/old.html", 5), ("p/new.html", 12)] {
+        store
+            .put_versioned(&key(k), CellVersion(v), CellWrite::Tombstone)
+            .await
+            .unwrap();
+    }
+
+    store
+        .compact_tombstones(&key("p"), CellVersion(10))
+        .await
+        .unwrap();
+
+    let left: Vec<_> = std::fs::read_dir(_dir.path().join("p"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(
+        left,
+        ["new.html"],
+        "only the tombstone below the bound goes"
+    );
+    assert!(
+        !store
+            .put_versioned(&key("p/old.html"), CellVersion(4), bytes("stale"))
+            .await
+            .unwrap(),
+        "the removed tombstone still refuses what it refused"
+    );
+    assert!(
+        store
+            .put_versioned(&key("p/other.html"), CellVersion(10), bytes("fresh"))
+            .await
+            .unwrap(),
+        "a writer at the bound is not refused by the floor"
+    );
+    assert!(
+        !store
+            .put_versioned(&key("p/new.html"), CellVersion(11), bytes("stale"))
+            .await
+            .unwrap(),
+        "the tombstone kept still refuses older writes"
     );
 }
 
@@ -358,7 +409,7 @@ async fn hidden_cells_are_absent_to_every_read_until_compaction_removes_them() {
     );
 
     // Compaction removes the hidden files and keeps the visible one.
-    store.compact_tombstones(&key("h")).await.unwrap();
+    store.compact_tombstones(&key("h"), ALL).await.unwrap();
     assert!(!dir.path().join("h/a.html").exists());
     assert!(!dir.path().join("h/x/b.html").exists());
     assert_eq!(read(&store, "h/c.html").await.as_deref(), Some("h/c.html"));
@@ -512,7 +563,7 @@ async fn a_stale_write_racing_compaction_is_refused_once_the_tombstone_is_gone()
     let (prefix_path, prefix) = store.resolve_normalized(&key("p")).unwrap();
 
     let mut raced = Vec::new();
-    crate::versioned::compact_observed(dir.path(), &prefix_path, &prefix, &mut |removed| {
+    crate::versioned::compact_observed(dir.path(), &prefix_path, &prefix, ALL, &mut |removed| {
         assert_eq!(removed, gone_key);
         assert!(!gone_path.exists(), "reported once the tombstone is gone");
         let accepted = crate::versioned::put(

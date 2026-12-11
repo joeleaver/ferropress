@@ -103,6 +103,7 @@ impl ServeEngine {
         use tokio_stream::StreamExt;
 
         let mut since_compaction = 0u64;
+        let mut compaction_bound = cache::CompactionBound::default();
         while let Some(item) = stream.next().await {
             let change = match item {
                 FeedEvent::Change(change) => change,
@@ -144,7 +145,7 @@ impl ServeEngine {
             since_compaction += 1;
             if since_compaction >= cache::COMPACT_EVERY {
                 since_compaction = 0;
-                if let Err(e) = self.cache.compact().await {
+                if let Err(e) = self.cache.compact(&mut compaction_bound).await {
                     tracing::warn!(error = %e, "compacting prerender cache tombstones failed");
                 }
             }

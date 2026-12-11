@@ -56,10 +56,19 @@
 //!
 //! Evicting a key leaves a tombstone, and a deleted page's tombstone would otherwise stay
 //! forever. The regen loop compacts them every [`COMPACT_EVERY`] applied changes:
-//! [`BlobStore::compact_tombstones`] swaps them for one floor at the highest version
-//! removed, which refuses everything they refused. It also refuses renders tagged below
-//! that floor until this instance's clock catches up (a cache fill skipped, never a stale
-//! page). Floors themselves are bounded by the handful of prefixes the cache invalidates.
+//! [`BlobStore::compact_tombstones`] swaps them for one floor over the whole cache at the
+//! highest version removed, which refuses everything they refused. Floors themselves are
+//! bounded by the handful of prefixes the cache invalidates.
+//!
+//! That floor covers every key, not just the evicted ones, so it also refuses a correct
+//! fill from an instance whose clock is below it, a peer that lags this one. Such a fill
+//! is only skipped, never a stale page, but a compaction floor at this instance's own
+//! clock would refuse every lagging peer's fills until it caught up. So compaction only
+//! removes tombstones below the clock this instance had at the previous compaction, one
+//! [`COMPACT_EVERY`] round ago ([`CompactionBound`]): a peer is refused by the floor only
+//! once it lags a whole round behind. Removing the refusal entirely is not possible: a
+//! floor that refused only the evicted keys would have to name each of them, which is
+//! what the tombstones it replaces already do.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -250,13 +259,23 @@ impl PrerenderCache {
             .await
     }
 
-    /// Compact the cache's tombstones (module docs, "Tombstone growth").
-    pub(crate) async fn compact(&self) -> CoreResult<()> {
+    /// Compact the cache's tombstones below `bound` (module docs, "Tombstone growth"), then
+    /// move `bound` up to this instance's clock, for the next round.
+    pub(crate) async fn compact(&self, bound: &mut CompactionBound) -> CoreResult<()> {
+        let now = self.now();
         self.blobs
-            .compact_tombstones(&BlobKey(CACHE_PREFIX.to_owned()))
-            .await
+            .compact_tombstones(&BlobKey(CACHE_PREFIX.to_owned()), bound.0)
+            .await?;
+        bound.0 = now;
+        Ok(())
     }
 }
+
+/// The version below which the regen loop's next compaction removes tombstones: this
+/// instance's clock at the previous compaction (module docs, "Tombstone growth"). Starts at
+/// zero, so the first round removes nothing and only records the clock.
+#[derive(Debug, Default)]
+pub(crate) struct CompactionBound(CellVersion);
 
 /// Held by a running regen loop; see [`PrerenderCache::regen_running`].
 pub(crate) struct RegenRunning {
@@ -352,6 +371,47 @@ mod tests {
         waiter.await.expect("the waiter wakes at commit 7");
         // Already reached: returns at once.
         cache.applied(3).await;
+    }
+
+    /// A compaction removes only the tombstones older than the previous round's clock, so
+    /// its floor spares a peer lagging less than a round: that peer still fills keys no
+    /// tombstone covers, and is still refused where one stands.
+    #[tokio::test]
+    async fn compaction_spares_a_peer_lagging_less_than_a_round() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs: Arc<dyn BlobStore> =
+            Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(dir.path()));
+        let key = |name: &str| BlobKey(format!("{CACHE_PREFIX}/{name}.json"));
+        let cache = PrerenderCache::new(Arc::clone(&blobs));
+        let mut bound = CompactionBound::default();
+        cache.evict(&key("old"), 4).await.unwrap();
+        cache.advance_to(commit_version(5));
+        cache.compact(&mut bound).await.unwrap();
+        cache.evict(&key("new"), 9).await.unwrap();
+        cache.advance_to(commit_version(9));
+        cache.compact(&mut bound).await.unwrap();
+
+        let peer = PrerenderCache::new(Arc::clone(&blobs));
+        peer.advance_to(commit_version(6));
+        let render = peer.begin_render();
+        assert!(
+            render.fill(&key("other"), b"fresh".to_vec()).await.unwrap(),
+            "the floor rose only to the tombstone removed (4), below the peer's clock"
+        );
+        assert!(
+            !render.fill(&key("new"), b"stale".to_vec()).await.unwrap(),
+            "the tombstone of the latest round stays and refuses the peer"
+        );
+        let older = PrerenderCache::new(Arc::clone(&blobs));
+        older.advance_to(commit_version(3));
+        assert!(
+            !older
+                .begin_render()
+                .fill(&key("old"), b"stale".to_vec())
+                .await
+                .unwrap(),
+            "the removed tombstone's floor still refuses what it refused"
+        );
     }
 
     #[tokio::test]
