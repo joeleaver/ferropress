@@ -246,8 +246,8 @@ impl LiveThemes {
     /// already serves are not loaded again.
     ///
     /// Every theme not being loaded right now is loaded under its own lock and served in one
-    /// publish. A theme some other load holds (a retry the host stalls, say) is refreshed
-    /// after that, on its own, so it holds up none of the others.
+    /// publish. A theme some other load holds (a retry the host stalls, say), or one created
+    /// while this ran, is refreshed after that, on its own, so it holds up none of the others.
     pub async fn refresh_all(&self) -> CoreResult<()> {
         // Every stored lineage, and every theme served now: one whose row is gone stops
         // being served.
@@ -275,10 +275,14 @@ impl LiveThemes {
             take(&theme_id);
         }
         // Read again under the locks: a load of one of these themes that finished after the
-        // first read is never replaced by what that read saw.
+        // first read is never replaced by what that read saw. A theme this read sees first
+        // was read before its lock was held, so it is refreshed on its own afterwards, as a
+        // busy one is, and reads its state again under its lock.
         let scan = self.stored.states().await.map_err(store_error)?;
         for theme_id in scan.states.iter().map(|s| &s.theme_id) {
-            take(theme_id);
+            if !held.contains_key(theme_id) {
+                busy.insert(theme_id.clone());
+            }
         }
         let states: BTreeMap<&str, &super::stored::ThemeState> = scan
             .states

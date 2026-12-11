@@ -135,8 +135,10 @@ async fn a_retry_that_cannot_reach_the_store_schedules_another() {
         StoredThemes::new(store.clone(), h.blobs.clone()),
         handle.clone(),
     );
+    // Quick retries, but enough of them that the chain does not give up on the missing
+    // bytes before the store goes down, however slow the machine.
     live.set_retry_schedule(RetrySchedule {
-        steps: vec![Duration::from_millis(10); 3],
+        steps: vec![Duration::from_millis(10); 1000],
         then: Duration::from_millis(10),
     });
     live.refresh_all().await.expect("serve r1");
