@@ -156,19 +156,27 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     // Every body converted against a path that turned out different: again. A kept
     // entry is written again when its links now resolve otherwise than when it was
     // last written (an entry it links to that failed then and was imported now).
-    // A cancel here leaves an entry written against a path that moved with its links
-    // as written; its record says so, so the next run writes it again.
+    // A cancel is looked at only before an entry that is to be written again: one
+    // with nothing to write is done (and a kept one counted), so a cancel that came
+    // as the last entry was written, with none to write again, leaves nothing out of
+    // this step. A cancel here leaves an entry written against a path that moved with
+    // its links as written; its record says so, so the next run writes it again.
     for d in &mut done {
-        if run.stopped() {
-            break;
-        }
         let entry = &entries[d.entry];
         let stale = d
             .asked
             .iter()
             .any(|(id, used)| paths.get(id) != used.as_ref());
-        if stale {
-            let again = convert_entry(run, entry, &paths);
+        let again = stale.then(|| convert_entry(run, entry, &paths));
+        let asked = again.as_ref().map_or(&d.asked, |a| &a.asked);
+        let rewrites = match d.kept {
+            None => stale && !run.ledger.dry_run(),
+            Some(adopted) => !adopted && !links_as_recorded(run, entry, asked),
+        };
+        if rewrites && run.stopped() {
+            break;
+        }
+        if let Some(again) = again {
             d.request.tree = tree_json(&again.converted);
             d.asked = again.asked;
             d.issues = again.converted.issues;
@@ -176,7 +184,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         }
         match d.kept {
             None => {
-                if stale && !run.ledger.dry_run() {
+                if rewrites {
                     rewrite_links(run, entry, d).await?;
                 }
             }
@@ -255,6 +263,16 @@ async fn restamp_if_written(
     Ok(Some(now.path))
 }
 
+/// Whether a kept entry's links, resolving as `asked`, resolve as they did when it
+/// was last written.
+fn links_as_recorded(
+    run: &Run<'_>,
+    entry: &Entry<'_>,
+    asked: &BTreeMap<u64, Option<String>>,
+) -> bool {
+    stored_links(run, entry.kind, entry.item.id).as_deref() == Some(links_hash(asked).as_str())
+}
+
 /// A kept entry: unchanged when its links resolve as they did when it was written;
 /// otherwise written again, unless it was edited (or trashed) in Ferropress since.
 async fn keep_or_relink(
@@ -264,8 +282,7 @@ async fn keep_or_relink(
     adopted: bool,
 ) -> Result<(), AdminError> {
     let kind = entry.kind.ledger_kind();
-    let links = links_hash(&d.asked);
-    if adopted || stored_links(run, entry.kind, entry.item.id).as_deref() == Some(links.as_str()) {
+    if adopted || links_as_recorded(run, entry, &d.asked) {
         run.ledger.count(
             kind,
             if adopted {

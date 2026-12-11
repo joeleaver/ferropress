@@ -25,7 +25,15 @@ impl MediaSource for Png {
 }
 
 pub(crate) async fn site(dir: &Path) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
-    let (store, state) = harness::boot(dir);
+    site_over(dir, |store| store).await
+}
+
+/// [`site`], over `wrap` of its store.
+pub(crate) async fn site_over(
+    dir: &Path,
+    wrap: impl FnOnce(Arc<dyn RhypeStore>) -> Arc<dyn RhypeStore>,
+) -> (Arc<dyn RhypeStore>, AppState, AuthedUser) {
+    let (store, state) = harness::boot_over(dir, wrap);
     ferropress_core::seed::provision_defaults(store.as_ref())
         .await
         .expect("provision the default taxonomies");

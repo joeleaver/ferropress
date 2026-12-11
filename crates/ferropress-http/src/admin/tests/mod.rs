@@ -187,12 +187,14 @@ pub(crate) mod import_apply;
 mod import_authorship;
 /// Cancelling an import, and the busy answer naming the running one.
 mod import_cancel;
+/// A cancel as the last entry is written: reported in the step after the entries.
+mod import_cancel_last;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;
 /// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
 mod import_services;
-/// Two exports from one address reusing comment ids: refused alike in dry run and import.
+/// Comment ids shared by two comments of one source: rebuilt sites, moved comments.
 mod import_shared_ids;
 
 /// Booting the app and driving its router.

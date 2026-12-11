@@ -8,8 +8,18 @@ pub(super) const SECRET: &str = "test-admin-signing-secret";
 pub(super) const TTL_MS: i64 = 60 * 60 * 1000; // 1h
 
 pub(crate) fn boot(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
-    let store: Arc<dyn RhypeStore> =
-        Arc::new(EmbeddedStore::open_in_memory().expect("open in-memory store"));
+    boot_over(dir, |store| store)
+}
+
+/// [`boot`], over `wrap` of the in-memory store (a test's store that watches or
+/// steers what passes through it).
+pub(crate) fn boot_over(
+    dir: &Path,
+    wrap: impl FnOnce(Arc<dyn RhypeStore>) -> Arc<dyn RhypeStore>,
+) -> (Arc<dyn RhypeStore>, AppState) {
+    let store: Arc<dyn RhypeStore> = wrap(Arc::new(
+        EmbeddedStore::open_in_memory().expect("open in-memory store"),
+    ));
     let blobs = Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
     let theme = ferropress_serve::default_theme_handle().expect("theme");
     let admin = AdminConfig {
