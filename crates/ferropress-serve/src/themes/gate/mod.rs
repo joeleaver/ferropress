@@ -346,6 +346,12 @@ fn step_of(stage: LoadStage) -> Step {
     }
 }
 
+/// The check key of an issue the host caused, not the draft: a render the server kept
+/// stalling or refusing for a full render queue, through every retry
+/// ([`super::host_retry`]). Still an error, since what it was to check went unchecked, but it
+/// names no file of the draft, and checking again later may pass.
+pub(crate) const SERVER_BUSY: &str = "server-busy";
+
 /// A load error as a gate issue.
 pub(crate) fn load_issue(error: &LoadError) -> Issue {
     let check = match error.stage {
@@ -354,6 +360,7 @@ pub(crate) fn load_issue(error: &LoadError) -> Issue {
         LoadStage::Templates => "missing-template",
         LoadStage::Compile => "compile",
         LoadStage::UndeclaredSettings => "undeclared-option",
+        LoadStage::SmokeRender if error.host => SERVER_BUSY,
         LoadStage::SmokeRender if error.budget => "render-budget",
         LoadStage::SmokeRender => "render",
     };

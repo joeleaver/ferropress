@@ -91,6 +91,38 @@ async fn a_live_revision_that_does_not_load_serves_the_newest_earlier_one() {
     assert_eq!((status.fallback, status.load_error), (None, None));
 }
 
+/// A live revision the server fails to smoke-render (here every render stalls: a zero
+/// wall-clock limit) failed on the host's account, not its own: it is not replaced by an
+/// earlier revision with a load error. The instance keeps serving what it served, and serves
+/// the revision once the host recovers, without another change to the state.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_revision_the_host_stalls_is_tried_again_not_refused() {
+    let h = started().await;
+    let image = Image::new();
+    let a = Instance::start(&h, &image.path()).await;
+    let r1_home = a.html(&h, "/").await;
+
+    a.live.set_load_limits(ferropress_theme::SandboxLimits {
+        render_wall_time: Duration::ZERO,
+        ..ferropress_theme::SandboxLimits::default()
+    });
+    commit_tree(&h, &files_with(&[(CSS, b"body { color: teal; }\n")]), &[]).await;
+    // However the feed and this refresh interleave, r2 cannot be checked yet: r1 stays
+    // served, with no load error charged to r2.
+    a.live.refresh(THEME).await.expect("refresh");
+    assert_eq!(
+        a.status().map(|s| (s.live, s.served, s.load_error)),
+        Some((1, Some(1), None))
+    );
+    assert_eq!(a.html(&h, "/").await, r1_home);
+
+    a.live
+        .set_load_limits(ferropress_theme::SandboxLimits::default());
+    let status = a.wait_serving(2, Some(2)).await;
+    assert_eq!((status.fallback, status.load_error), (Some(1), None));
+    assert_ne!(a.html(&h, "/").await, r1_home);
+}
+
 /// When no stored revision loads, the theme's folder is served, as with no lineage at all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_lineage_none_of_whose_revisions_load_serves_the_folder() {
