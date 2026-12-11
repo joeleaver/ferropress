@@ -27,6 +27,9 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     // Usernames this run created: a second login of the same slug form gets a suffix.
     let mut made: HashSet<String> = HashSet::new();
     for author in &run.export.authors {
+        if run.stopped() {
+            break;
+        }
         let login = author.login.trim();
         if login.is_empty() {
             continue;

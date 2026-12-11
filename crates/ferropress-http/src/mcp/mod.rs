@@ -65,8 +65,10 @@ mod widgets;
 /// takes ([`MAX_DRAFT_WRITE_BYTES`](crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES)),
 /// and a theme archive arrives base64-encoded too (the import route's limit,
 /// [`MAX_IMPORT_ARCHIVE_BYTES`](crate::admin::themes::routes::MAX_IMPORT_ARCHIVE_BYTES),
-/// at 4/3), as may a WordPress export
-/// ([`MAX_EXPORT_BYTES`](crate::import::jobs::MAX_EXPORT_BYTES), at 4/3), so whatever a person can upload or write in the admin, an agent can send here.
+/// at 4/3), as may a WordPress export sent as `content_base64`
+/// ([`MAX_EXPORT_BYTES`](crate::import::jobs::MAX_EXPORT_BYTES), at 4/3), so whatever a
+/// person can upload or write in the admin, an agent can send here. A caller who may
+/// import gets [`MAX_IMPORT_REQUEST_BYTES`] instead.
 const MAX_REQUEST_BYTES: usize = {
     let media = crate::admin::media::MAX_UPLOAD_BYTES.div_ceil(3) * 4;
     let draft = crate::admin::themes::routes::MAX_DRAFT_WRITE_BYTES;
@@ -84,6 +86,15 @@ const MAX_REQUEST_BYTES: usize = {
     }
     largest + 64 * 1024
 };
+
+/// The largest request body accepted from a caller who may import a WordPress export.
+/// An export sent as `content` is a JSON string, and JSON may escape any byte of it as
+/// `\u00XX`, six bytes for one (a quote or a backslash takes two, a control character
+/// or any non-ASCII character up to six, as the sender's encoder chooses). So an
+/// export within [`MAX_EXPORT_BYTES`](crate::import::jobs::MAX_EXPORT_BYTES) can take
+/// up to six times that on the wire: the size the import refuses is the export's own,
+/// checked once it is decoded, never its escaped length here.
+const MAX_IMPORT_REQUEST_BYTES: usize = 6 * crate::import::jobs::MAX_EXPORT_BYTES + 64 * 1024;
 
 /// What the server tells a client about itself when it connects.
 const INSTRUCTIONS: &str = "\
@@ -141,7 +152,8 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
             // Bearer auth is mandatory (above): the Host check guards cookie-less
             // local servers against DNS rebinding, which a token already defeats.
             .disable_allowed_hosts()
-            .with_max_request_body_bytes(MAX_REQUEST_BYTES),
+            // The limit per caller is [`require_token`]'s, which reads the body first.
+            .with_max_request_body_bytes(MAX_IMPORT_REQUEST_BYTES),
     );
     Router::new()
         .route_service(MCP_ENDPOINT, service)
@@ -150,19 +162,77 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
 
 /// Authenticate the bearer token and put its [`AuthedUser`](crate::admin::AuthedUser) in the request's
 /// extensions, where the tools read it. Refuses with 401 (or 500 on a store fault)
-/// before the request reaches MCP.
-async fn require_token(State(state): State<AppState>, mut req: Request, next: Next) -> Response {
+/// before the request reaches MCP. Then reads the body under the caller's limit
+/// ([`request_limit`]), refusing a larger one with 413.
+async fn require_token(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let Some(secret) = bearer(req.headers()) else {
         return unauthorized(None);
     };
     match api_tokens::service::authenticate(&state, secret).await {
         Ok(caller) => {
-            req.extensions_mut().insert(caller);
-            next.run(req).await
+            let limit = request_limit(&caller);
+            let (mut parts, body) = req.into_parts();
+            let body = match read_body(&parts.headers, body, limit).await {
+                Ok(body) => body,
+                Err((status, error)) => {
+                    return (status, axum::Json(serde_json::json!({ "error": error })))
+                        .into_response();
+                }
+            };
+            parts.extensions.insert(caller);
+            next.run(Request::from_parts(parts, body)).await
         }
         Err(AdminError::Unauthorized) => unauthorized(Some("invalid_token")),
         Err(other) => other.into_response(),
     }
+}
+
+/// The largest body `caller` may send: [`MAX_IMPORT_REQUEST_BYTES`] for one who may
+/// import a WordPress export, [`MAX_REQUEST_BYTES`] for everyone else.
+fn request_limit(caller: &crate::admin::AuthedUser) -> usize {
+    if crate::import::Importer::authorize(caller).is_ok() {
+        MAX_IMPORT_REQUEST_BYTES
+    } else {
+        MAX_REQUEST_BYTES
+    }
+}
+
+/// The body, read whole when it is at most `limit` bytes; otherwise the 413 (or the
+/// 400 of a body that could not be read), with its words. A declared length over the
+/// limit is refused before anything is read.
+async fn read_body(
+    headers: &HeaderMap,
+    body: axum::body::Body,
+    limit: usize,
+) -> Result<axum::body::Body, (StatusCode, String)> {
+    use http_body_util::{BodyExt, LengthLimitError, Limited};
+
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > limit as u64) {
+        return Err(too_large(limit));
+    }
+    match Limited::new(body, limit).collect().await {
+        Ok(collected) => Ok(axum::body::Body::from(collected.to_bytes())),
+        Err(e) if e.downcast_ref::<LengthLimitError>().is_some() => Err(too_large(limit)),
+        Err(e) => Err((
+            StatusCode::BAD_REQUEST,
+            format!("the request body could not be read: {e}"),
+        )),
+    }
+}
+
+/// 413: the request is larger than this caller may send.
+fn too_large(limit: usize) -> (StatusCode, String) {
+    (
+        StatusCode::PAYLOAD_TOO_LARGE,
+        format!(
+            "the request is larger than {} MiB, the most this token's user may send",
+            limit >> 20
+        ),
+    )
 }
 
 /// The token in an `Authorization: Bearer <token>` header (the scheme is

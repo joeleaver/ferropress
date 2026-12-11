@@ -51,8 +51,6 @@ pub(super) const MEDIA_CSS: &str = r#"
 
 .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 1.5rem 0 0;
   font-size: .84rem; font-variant-numeric: tabular-nums; color: var(--steel); }
-.btn--ghost[disabled], .btn--danger[disabled] { color: var(--steel-2); border-color: var(--rule);
-  background: none; cursor: not-allowed; }
 
 .media-empty { padding: 3rem 1rem; margin-bottom: 1rem; text-align: center;
   border: 1px dashed var(--rule-strong); border-radius: var(--radius-lg); color: var(--steel); }

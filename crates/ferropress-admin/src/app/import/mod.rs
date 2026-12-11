@@ -10,8 +10,11 @@
 //! the tally per kind of object and the findings, a page at a time, by level.
 //!
 //! A job runs on the server whatever the screen does: leaving and coming back finds
-//! it again (`open` reads the user's jobs). Pure rules and words live in [`model`];
-//! the markup in [`view`].
+//! it again (`open` reads the user's jobs). One import runs at a time on a site, so
+//! while someone else's runs the screen shows it (whose, of what, how far) in place of
+//! the run buttons, with Cancel; any Administrator may cancel any running job, which
+//! then ends `cancelled` with the report of what it did. Pure rules and words live in
+//! [`model`]; the markup in [`view`].
 
 mod model;
 mod view;
@@ -22,7 +25,7 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::media_upload::open_file_picker;
 use super::{AuthCtx, View, api};
-use crate::api::{Finding, ImportJob, ImportUpload, SaveError, StartImport};
+use crate::api::{Finding, ImportJob, ImportUpload, SaveError, StartError, StartImport};
 
 pub(super) use view::import_view;
 
@@ -43,6 +46,10 @@ pub(super) struct ImportScreen {
     tried: Signal<bool>,
     /// A run has been asked for and the server hasn't answered yet.
     starting: Signal<bool>,
+    /// Someone else's job running on the site, which keeps this user's from starting.
+    busy: Signal<Option<ImportJob>>,
+    /// A cancel has been asked for and the server hasn't answered yet.
+    cancelling: Signal<bool>,
     overwrite: Signal<bool>,
     author_role: Signal<String>,
     /// The findings tab showing (`error`, `warning`, `note`).
@@ -68,6 +75,8 @@ impl ImportScreen {
             job: Signal::new(None),
             tried: Signal::new(false),
             starting: Signal::new(false),
+            busy: Signal::new(None),
+            cancelling: Signal::new(false),
             overwrite: Signal::new(false),
             author_role: Signal::new(model::DEFAULT_ROLE.to_owned()),
             level: Signal::new("warning".to_owned()),
@@ -81,7 +90,8 @@ impl ImportScreen {
     }
 
     /// Show the screen. A job of this user's still running on the server is picked
-    /// up again; otherwise the screen keeps what it showed last.
+    /// up again, and someone else's is shown as keeping theirs from starting;
+    /// otherwise the screen keeps what it showed last.
     pub(super) fn open(self) {
         self.view.set(View::Import);
         if !self.may_import() || self.running() {
@@ -95,17 +105,16 @@ impl ImportScreen {
             }
             match jobs {
                 Ok(jobs) => {
-                    let mine = self
-                        .auth
-                        .me_user
-                        .with(|me| me.as_ref().map(|u| u.username.clone()));
-                    if let Some(job) = jobs
-                        .into_iter()
-                        .find(|j| j.status == "running" && Some(&j.started_by) == mine.as_ref())
-                    {
+                    let me = self.me();
+                    let Some(job) = jobs.into_iter().find(|j| j.status == "running") else {
+                        return;
+                    };
+                    if model::is_mine(&job, me.as_deref()) {
                         self.start_over();
                         self.upload.set(Some(job.upload.clone()));
                         self.follow(job);
+                    } else {
+                        self.watch_busy(job);
                     }
                 }
                 Err(api::ApiError::Unauthorized) => self.auth.session_expired(),
@@ -118,6 +127,18 @@ impl ImportScreen {
     /// Whether the signed-in user may import: an Administrator.
     fn may_import(self) -> bool {
         self.auth.me_user.with(super::is_admin)
+    }
+
+    /// The signed-in user's login name.
+    fn me(self) -> Option<String> {
+        self.auth
+            .me_user
+            .with(|me| me.as_ref().map(|u| u.username.clone()))
+    }
+
+    /// Whether another user's job is running on the site, keeping this user's back.
+    fn blocked(self) -> bool {
+        self.busy.with(Option::is_some)
     }
 
     /// Whether a job is running, or one has been asked for and not yet answered.
@@ -183,7 +204,7 @@ impl ImportScreen {
 
     /// Run the upload: a dry run, or the import.
     fn run(self, dry_run: bool) {
-        if self.running() {
+        if self.running() || self.blocked() {
             return;
         }
         let Some(upload_id) = self.upload.with(|u| u.as_ref().map(|u| u.id.clone())) else {
@@ -210,8 +231,106 @@ impl ImportScreen {
             self.starting.set(false);
             match started {
                 Ok(job) => self.follow(job),
-                Err(SaveError::Unauthorized) => self.auth.session_expired(),
-                Err(SaveError::Rejected(r)) => self.error.set(Some(r.message)),
+                // Someone else's import is running: show it, with what to do.
+                Err(StartError::Busy { running, .. }) => self.watch_busy(*running),
+                Err(StartError::Refused(SaveError::Unauthorized)) => self.auth.session_expired(),
+                Err(StartError::Refused(SaveError::Rejected(r))) => self.error.set(Some(r.message)),
+            }
+        });
+    }
+
+    /// Show someone else's running `job`, and read it again every [`POLL_MS`] until it
+    /// ends; then this user may run theirs.
+    fn watch_busy(self, job: ImportJob) {
+        if job.status != "running" {
+            self.busy.set(None);
+            return;
+        }
+        let id = job.id.clone();
+        let already = self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id));
+        self.busy.set(Some(job));
+        if already {
+            // A loop already follows this one.
+            return;
+        }
+        spawn_local(async move {
+            loop {
+                TimeoutFuture::new(POLL_MS).await;
+                if !self.busy.is_alive()
+                    || !self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id))
+                {
+                    return;
+                }
+                match api::get_import_job(&id, 0, 0, "").await {
+                    Ok(job) => {
+                        if !self.busy.is_alive()
+                            || !self.busy.with(|b| b.as_ref().is_some_and(|b| b.id == id))
+                        {
+                            return;
+                        }
+                        let ended = job.status != "running";
+                        self.busy.set((!ended).then_some(job));
+                        if ended {
+                            return;
+                        }
+                    }
+                    Err(api::ApiError::Unauthorized) => return self.auth.session_expired(),
+                    // Gone (a restart forgets jobs) or unreadable: let this user try; a
+                    // start refused as busy shows the running job again.
+                    Err(api::ApiError::Message(_)) => {
+                        self.busy.set(None);
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    /// Cancel the running job shown: this user's own, or the one keeping theirs back.
+    /// It stops after the object it is on; the screen follows it until it has.
+    fn cancel(self) {
+        let Some(id) = self
+            .busy
+            .with(|b| b.as_ref().map(|b| b.id.clone()))
+            .or_else(|| {
+                self.job.with(|j| {
+                    j.as_ref()
+                        .filter(|j| j.status == "running")
+                        .map(|j| j.id.clone())
+                })
+            })
+        else {
+            return;
+        };
+        if self.cancelling.get() {
+            return;
+        }
+        self.cancelling.set(true);
+        self.error.set(None);
+        spawn_local(async move {
+            let answer = api::cancel_import(&id).await;
+            if !self.cancelling.is_alive() {
+                return;
+            }
+            self.cancelling.set(false);
+            match answer {
+                Ok(job) => {
+                    // Show who cancelled it at once; the loop following it sees it end.
+                    if self
+                        .busy
+                        .with(|b| b.as_ref().is_some_and(|b| b.id == job.id))
+                    {
+                        self.busy.set(Some(job));
+                    } else if self
+                        .job
+                        .with(|j| j.as_ref().is_some_and(|j| j.id == job.id))
+                    {
+                        self.job.set(Some(job));
+                    }
+                }
+                Err(api::ApiError::Unauthorized) => self.auth.session_expired(),
+                // It ended meanwhile, most likely: the next read shows how.
+                Err(api::ApiError::Message(m)) => self.error.set(Some(m)),
             }
         });
     }
@@ -254,17 +373,18 @@ impl ImportScreen {
     }
 
     /// The job ended: mark the stage, and read the first page of its findings on the
-    /// tab of the most serious level it has.
+    /// tab of the most serious level it has. Only a dry run that finished vouches for
+    /// the import: a cancelled one saw only part of the export.
     fn ended(self) {
-        let Some((dry_run, level)) = self.job.with(|j| {
+        let Some((vouches, level)) = self.job.with(|j| {
             j.as_ref().map(|j| {
                 let level = j.result.as_ref().map_or("warning", model::first_level);
-                (j.dry_run, level.to_owned())
+                (j.dry_run && j.status == "done", level.to_owned())
             })
         }) else {
             return;
         };
-        if dry_run {
+        if vouches {
             self.tried.set(true);
         }
         self.show_level(level);

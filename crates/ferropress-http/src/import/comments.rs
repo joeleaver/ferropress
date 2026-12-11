@@ -39,7 +39,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         .filter_map(|a| Some((a.id?, *run.authors.get(&a.login)?)))
         .collect();
     let mut pings = 0usize;
-    for item in &run.export.items {
+    'items: for item in &run.export.items {
         if item.comments.is_empty() || !matches!(item.post_type.as_str(), "post" | "page") {
             continue;
         }
@@ -47,6 +47,10 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         // WordPress comment id → the Ferropress comment it became, for replies.
         let mut made: HashMap<u64, u64> = HashMap::new();
         for c in parents_first(&item.comments) {
+            if run.stopped() {
+                // What it skipped before the stop is still said.
+                break 'items;
+            }
             if matches!(c.comment_type.as_str(), "pingback" | "trackback") {
                 pings += 1;
                 run.ledger.count(KIND, Did::Skipped);
@@ -110,6 +114,29 @@ async fn import_one(
         Some(r) => current(run, r.target_id).await?,
         None => None,
     };
+    // A comment stays on the post it was made on (deleting the post deletes it), so a
+    // recorded comment on another post is another comment that had this id: an export
+    // of a different site at the same address, numbered from the same ids. Updating
+    // it would rewrite that other comment, and a reply to it would be refused by the
+    // comment service; the dry run decides this the same way, since a post it would
+    // create is no post a recorded comment is on.
+    if let Some(cur) = &current
+        && cur.on != Some((placed.kind, placed.id))
+    {
+        run.push(
+            Level::Error,
+            "comment_id_reused",
+            &subject,
+            format!(
+                "comment {} of this site was imported before, onto another post or page \
+                 (an earlier export from the same address numbered its comments the same); \
+                 not imported",
+                c.id
+            ),
+        );
+        run.ledger.count(KIND, Did::Failed);
+        return Ok(None);
+    }
     let plan = run.ledger.plan(
         &mut run.report,
         &subject,
@@ -393,6 +420,8 @@ fn fingerprint(item: u64, c: &Comment) -> String {
 struct Current {
     stamp: String,
     status: String,
+    /// The post or page it is on.
+    on: Option<(Kind, u64)>,
 }
 
 async fn current(run: &Run<'_>, id: u64) -> Result<Option<Current>, AdminError> {
@@ -406,18 +435,24 @@ async fn current(run: &Run<'_>, id: u64) -> Result<Option<Current>, AdminError> 
         Err(ferropress_core::error::CoreError::NotFound { .. }) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    let author: Vec<u64> = run
-        .state
-        .store
-        .get_links(&Edge {
-            type_name: TypeName::from(COMMENT_TYPE),
-            id: ObjectId(id),
-            field: "author".to_owned(),
-        })
-        .await?
-        .into_iter()
-        .map(|(id, _)| id.0)
-        .collect();
+    let links = |field: &'static str| async move {
+        let found = run
+            .state
+            .store
+            .get_links(&Edge {
+                type_name: TypeName::from(COMMENT_TYPE),
+                id: ObjectId(id),
+                field: field.to_owned(),
+            })
+            .await?;
+        Ok::<Vec<u64>, AdminError>(found.into_iter().map(|(id, _)| id.0).collect())
+    };
+    let author = links("author").await?;
+    let on = match (links("post").await?.first(), links("page").await?.first()) {
+        (Some(post), _) => Some((Kind::Post, *post)),
+        (None, Some(page)) => Some((Kind::Page, *page)),
+        (None, None) => None,
+    };
     let status = str_field(&obj, "status").unwrap_or_default();
     let mut h = Hasher::new(KIND);
     for field in [
@@ -433,6 +468,7 @@ async fn current(run: &Run<'_>, id: u64) -> Result<Option<Current>, AdminError> 
     Ok(Some(Current {
         stamp: h.finish(),
         status,
+        on,
     }))
 }
 

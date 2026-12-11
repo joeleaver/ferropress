@@ -34,6 +34,8 @@ pub(super) const IMPORT_CSS: &str = r#"
 .imp__run-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem 1rem;margin-bottom:.7rem}
 .imp__run-title{font-weight:600;color:var(--ink)}
 .imp__run-count{margin-left:auto;font-size:.86rem;color:var(--steel);font-variant-numeric:tabular-nums}
+.imp__run-head .imp__cancel{min-height:0;padding:.15rem .5rem;font-size:.84rem}
+.imp__run-note{margin:.7rem 0 0;font-size:.86rem;color:var(--ink-2)}
 .imp__bar{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .imp__seg{height:6px;border-radius:2px;background:var(--paper-sink);overflow:hidden}
 .imp__seg i{display:block;height:100%;width:0;background:var(--minium);transition:width .3s ease}

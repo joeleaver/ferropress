@@ -183,11 +183,17 @@ mod themes_preview;
 mod import_access;
 /// The services an import writes through: author override, `private` first, comment create/edit.
 pub(crate) mod import_apply;
+/// Re-runs by another Administrator update the imported authors' posts.
+mod import_authorship;
+/// Cancelling an import, and the busy answer naming the running one.
+mod import_cancel;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;
 /// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
 mod import_services;
+/// Two exports from one address reusing comment ids: refused alike in dry run and import.
+mod import_shared_ids;
 
 /// Booting the app and driving its router.
 mod harness;

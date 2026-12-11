@@ -40,6 +40,9 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         Err(e) => return Err(e),
     };
     for src in &sources {
+        if run.stopped() {
+            break;
+        }
         import_one(run, src, &existing).await?;
     }
     Ok(())

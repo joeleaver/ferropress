@@ -190,6 +190,10 @@ ferropress-server import wordpress export.xml --as admin \
   stop the server first. Scheduled posts are armed by the server's publisher, which
   picks up every Scheduled entry when it starts, so restart a server that was running
   against a remote store after an import that brought scheduled posts.
+- Ctrl-C cancels it the way a cancel in the admin does (*Cancelling* below): it stops
+  before its next object, prints the report of what it did, and running it again
+  finishes it. It then exits non-zero, so a script can tell it from a finished run. A
+  second Ctrl-C quits at once (exit 130), which may leave the object under way part-written.
 
 ### Who may import
 
@@ -254,7 +258,12 @@ media, posts and pages, comments, menus, redirects.
   the moderator service (`CommentModerate`) with their WordPress status, date,
   author name, email, URL and IP, parents first; a comment whose parent is not in the
   export becomes top-level (`comment_parent_missing`), and one left by a WordPress
-  user is linked to that user's account. An empty name becomes `Anonymous`; an
+  user is linked to that user's account. A comment stays on the post it was made on,
+  so a recorded comment found on another post is a different comment that had the
+  same WordPress id, from an export of another site at the same address (the source
+  key is the address): it is not imported (`comment_id_reused`), and its replies
+  become top-level. The dry run decides this the same way, so it promises what the
+  import does. An empty name becomes `Anonymous`; an
   email or URL Ferropress would not accept from a visitor is dropped
   (`comment_field_dropped`).
 - **Menus**: one per `nav_menu` term, its items in order and nesting. An item that
@@ -278,13 +287,34 @@ then), and held in memory for its owner for an hour after its last use; a new up
 theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
 **job** in the background. Its progress is the step it is on (of seven: authors, terms, media,
 entries, comments, menus, redirects) and how many of that step's objects are done. When it finishes it holds
-the outcome: the tally and the findings (paged, or by level). One import runs at a time on a
-site; another meanwhile is refused (409). Every Administrator sees every job (each names
-who started it); an upload is only its owner's. A job is kept for an hour after it finishes (the newest 20).
+the outcome: the tally and the findings (paged, or by level). Every Administrator sees every
+job (each names who started it); an upload is only its owner's. A job is kept for an hour after
+it ends (the newest 20).
+
+**One import runs at a time on a site**, dry runs included: two at once would plan against the
+same records and both write, and a dry run beside an import would report against records
+changing under it. Another start meanwhile is refused (409), and the refusal says what is
+running so the caller can act on it: its message names whose dry run or import it is, of which
+file, the step it is on and its job id, and the body carries the job itself
+(`{"error", "running_job": JobView}`; over MCP, `running_job` beside `error` and `message`). The
+admin screen shows that job with its progress and a Cancel button.
+
+**Cancelling.** Any Administrator may cancel a running job, whoever started it
+(`POST /admin/api/import/jobs/{id}/cancel`, MCP's `cancel_import_job`, Cancel on the admin
+screen). The job looks for a cancel before each object, never in the middle of one, so every
+object is either written with its record or not touched; an image download under way is
+dropped at once, before any of it is stored. Until it has stopped the job is `running` with
+`cancelled_by` set; then it ends `cancelled`, with the result of what it did, and a finding
+`import_cancelled` names who cancelled it and the step it stopped in. What it imported before
+then stays, recorded, so the site is consistent and running the export again finishes it (it
+finds those objects unchanged and carries on). A cancelled dry run wrote nothing, and its report
+covers only what it reached. A cancel that comes after the last object is too late to leave
+anything out: the job ends `done`. Cancelling a job that has ended is a 409.
 
 Uploads and jobs live in the server's memory: a restart forgets them, and stops a running
-import partway, as stopping the CLI would. Running the export again finishes it, since re-runs
-pick up where the records say. A job keeps the role its user had when it started. Media is
+import partway; the object being written then may be left without its record, so running
+the export again may report it as adopted or a conflict. Running the export again finishes
+it, since re-runs pick up where the records say. A job keeps the role its user had when it started. Media is
 fetched from public addresses only; the CLI's `--allow-private-hosts` has no admin or MCP
 counterpart.
 
@@ -316,6 +346,7 @@ object not imported; the rest were imported with what is said changed or left ou
 
 | Code | Level | Case → what happens |
 |---|---|---|
+| `import_cancelled` | Warning | the run was cancelled (by whom, in which step) → what came before stays; running it again finishes it |
 | `edited_locally` | Warning | the source changed but so did the Ferropress copy since the import → left alone (`--overwrite` replaces it) |
 | `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
@@ -351,6 +382,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |
 | `comment_truncated` | Warning | a comment longer than Ferropress's 10,000 characters → its first 10,000 |
 | `comment_failed` | Error | the comment service refused the comment |
+| `comment_id_reused` | Error | its WordPress id was imported before, onto another post (an earlier export from the same address) → not imported; that comment is left alone |
 | `pingback_skipped` | Note | pingbacks and trackbacks → not imported, counted once |
 | `menu_adopted` | Note | a menu slug Ferropress already has → that menu kept as it is |
 | `menu_item_unresolved` | Warning | an item pointing at something not imported → the old URL as a custom link, or left out when it has none |

@@ -35,6 +35,9 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         .map(|r| (r.id, r))
         .collect();
     for w in wanted.values() {
+        if run.stopped() {
+            break;
+        }
         import_one(run, w, &rows).await?;
     }
     Ok(())

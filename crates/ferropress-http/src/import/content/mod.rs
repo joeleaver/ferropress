@@ -146,6 +146,9 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     }
     let mut done: Vec<Done> = Vec::new();
     for idx in paths::write_order(&entries) {
+        if run.stopped() {
+            break;
+        }
         if let Some(d) = import_one(run, &entries[idx], idx, &mut paths).await? {
             done.push(d);
         }
@@ -153,7 +156,12 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
     // Every body converted against a path that turned out different: again. A kept
     // entry is written again when its links now resolve otherwise than when it was
     // last written (an entry it links to that failed then and was imported now).
+    // A cancel here leaves an entry written against a path that moved with its links
+    // as written; its record says so, so the next run writes it again.
     for d in &mut done {
+        if run.stopped() {
+            break;
+        }
         let entry = &entries[d.entry];
         let stale = d
             .asked

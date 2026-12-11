@@ -22,6 +22,10 @@ mod comments;
 mod content;
 /// WordPress import over MCP: jobs, uploads by id, refusals.
 mod import;
+/// Import control over MCP: the busy answer, cancel_import_job.
+mod import_control;
+/// An export's size over MCP is its own, not its escaped size in the request.
+mod import_limit;
 mod media_and_settings;
 mod menus;
 mod plugins;
