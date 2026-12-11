@@ -31,6 +31,7 @@ mod list_model;
 mod modified;
 mod patch;
 mod route;
+mod server_status;
 mod shared;
 mod side_by_side;
 mod tabs;

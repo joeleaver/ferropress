@@ -95,7 +95,11 @@ pub(super) struct Stamp {
     pub(super) title: String,
 }
 
-fn stamp(text: impl Into<String>, class: &'static str, title: impl Into<String>) -> Stamp {
+pub(super) fn stamp(
+    text: impl Into<String>,
+    class: &'static str,
+    title: impl Into<String>,
+) -> Stamp {
     Stamp {
         text: text.into(),
         class,
@@ -103,8 +107,9 @@ fn stamp(text: impl Into<String>, class: &'static str, title: impl Into<String>)
     }
 }
 
-/// The stamps after the live revision: the base status (a file theme only) and
-/// a draft marker.
+/// The stamps after the live revision: the base status (a file theme only),
+/// what this server serves when that is not the live revision with its fallback,
+/// and a draft marker.
 pub(super) fn stamps(theme: &ThemeSummary) -> Vec<Stamp> {
     let mut out = Vec::new();
     if let Some(pending) = &theme.pending_rebase {
@@ -138,6 +143,7 @@ pub(super) fn stamps(theme: &ThemeSummary) -> Vec<Stamp> {
             },
         }
     }
+    out.extend(super::server_status::server_stamp(theme));
     if let Some(draft) = &theme.draft {
         out.push(stamp(
             "Draft open",

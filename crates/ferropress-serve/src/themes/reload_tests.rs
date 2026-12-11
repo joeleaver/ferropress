@@ -142,3 +142,70 @@ fn the_watcher_reloads_an_edit_without_a_restart() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// A re-scan smoke-renders every folder without holding the `writer` lock: a scan stalled on
+/// one folder (here its `base.html` is a FIFO, so reading it blocks until the test writes it)
+/// leaves every other writer free, and publishes what it scanned once it ends.
+#[cfg(unix)]
+#[test]
+fn a_stalled_rescan_leaves_the_writer_lock_free() {
+    use std::sync::mpsc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    write_theme(tmp.path(), "aurora", "FIRST");
+    let handle = handle_on(tmp.path(), "aurora");
+    let base = tmp.path().join("aurora/base.html");
+    std::fs::remove_file(&base).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&base)
+        .status()
+        .expect("run mkfifo");
+    assert!(made.success(), "mkfifo failed");
+
+    // Opening the FIFO to write returns once the scan opens it to read: the scan is then
+    // stalled on it until the test writes the file and closes it.
+    let (reading_tx, reading) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel::<()>();
+    let fifo = base.clone();
+    let feeder = std::thread::spawn(move || {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&fifo)
+            .expect("open the FIFO to write");
+        reading_tx.send(()).unwrap();
+        go_rx.recv().unwrap();
+        file.write_all(
+            b"<!doctype html><html><head><!--SECOND--></head>\
+              <body>{% block main %}{% endblock %}</body></html>",
+        )
+        .expect("write the FIFO");
+    });
+    let scanning = handle.clone();
+    let dir = tmp.path().to_path_buf();
+    let scan = std::thread::spawn(move || scanning.reload_dir(&dir));
+    reading
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the scan reads the folder");
+
+    // While the scan is stalled, another writer switches the theme and back.
+    let (switched_tx, switched) = mpsc::channel();
+    let writer = handle.clone();
+    std::thread::spawn(move || {
+        writer.swap_to(DEFAULT_THEME);
+        let away = writer.rendered_id();
+        writer.swap_to("aurora");
+        switched_tx.send(away).unwrap();
+    });
+    let away = switched
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a writer goes ahead while the scan is stalled");
+    assert_eq!(away, DEFAULT_THEME);
+    assert!(!scan.is_finished(), "the scan is still stalled");
+    assert!(render_home(&handle).contains("FIRST"));
+
+    go.send(()).unwrap();
+    feeder.join().unwrap();
+    scan.join().expect("the scan ends");
+    assert!(render_home(&handle).contains("SECOND"));
+}

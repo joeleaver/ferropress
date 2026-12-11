@@ -36,6 +36,7 @@
 
 mod failures;
 mod load;
+mod locks;
 mod registry;
 mod retry;
 mod serving;
@@ -43,7 +44,7 @@ mod serving;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ferropress_core::error::{CoreError, Result as CoreResult};
@@ -51,6 +52,7 @@ use ferropress_core::query::Change;
 use ferropress_theme::SandboxLimits;
 
 use self::load::Loaded;
+use self::locks::{ThemeLoad, ThemeLocks};
 use self::retry::RetryChains;
 
 pub use self::failures::{FailureLog, REPORT_INTERVAL};
@@ -72,6 +74,9 @@ pub(in crate::themes) struct ServedTheme {
     pub(in crate::themes) sources: Option<ThemeSources>,
     /// The live revision's parent, when live is served and its parent loads.
     pub(in crate::themes) fallback: Option<FallbackSources>,
+    /// Why the live revision served has no fallback though it has a parent, when that
+    /// parent does not load (and is not waited for).
+    pub(in crate::themes) fallback_error: Option<String>,
     /// Why the live revision is not served, when it is not.
     pub(in crate::themes) load_error: Option<String>,
     /// Whether a folder of the theme's id must stay hidden when no stored revision is
@@ -104,6 +109,11 @@ pub struct LiveStatus {
     pub served: Option<u64>,
     /// The revision a request the live templates fail to render falls back to.
     pub fallback: Option<u64>,
+    /// Why the live revision served has no fallback though it has a parent: the parent does
+    /// not load, so a request the live templates fail to render gets the error page. `None`
+    /// when it has its fallback, when it has no parent (revision 1), or when the fallback is
+    /// waited for (`waiting` says so).
+    pub fallback_error: Option<String>,
     /// Why the live revision is not served, when it is not.
     pub load_error: Option<String>,
     /// What this instance is waiting for and trying again, when it is: a live revision it
@@ -122,6 +132,7 @@ impl ServedTheme {
             served: None,
             sources: None,
             fallback: None,
+            fallback_error: None,
             load_error: None,
             hides_folder: true,
             deleted: true,
@@ -144,6 +155,7 @@ impl ServedTheme {
                 served: None,
                 sources: None,
                 fallback: None,
+                fallback_error: None,
                 load_error: None,
                 hides_folder: state.origin == super::stored::Origin::Store,
                 deleted: false,
@@ -180,6 +192,7 @@ impl ServedTheme {
             live: self.live,
             served: self.served,
             fallback: self.fallback.as_ref().map(|f| f.revision),
+            fallback_error: self.fallback_error.clone(),
             load_error: self.load_error.clone(),
             waiting: self.waiting.clone(),
         }
@@ -191,8 +204,9 @@ impl ServedTheme {
 pub struct LiveThemes {
     stored: StoredThemes,
     handle: ThemeHandle,
-    /// Serializes loads, so an older read never replaces a newer one in the handle.
-    loading: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes the loads of each theme, so an older read never replaces a newer one in
+    /// the handle, while the loads of different themes never wait on each other.
+    locks: Arc<ThemeLocks>,
     /// Each theme's current chain of retries ([`retry`]).
     retries: Arc<RetryChains>,
     /// The limits [`Self::load_limits`] gives, shared by the clones.
@@ -211,7 +225,7 @@ impl LiveThemes {
         Self {
             stored,
             handle,
-            loading: Arc::new(tokio::sync::Mutex::new(())),
+            locks: Arc::default(),
             retries: Arc::default(),
             #[cfg(test)]
             load_limits: Arc::default(),
@@ -230,43 +244,84 @@ impl LiveThemes {
     /// Load every theme's live revision and serve them, replacing whatever the handle
     /// served before (at boot, and after a change-feed gap). Themes whose live revision
     /// already serves are not loaded again.
+    ///
+    /// Every theme not being loaded right now is loaded under its own lock and served in one
+    /// publish. A theme some other load holds (a retry the host stalls, say), or one created
+    /// while this ran, is refreshed after that, on its own, so it holds up none of the others.
     pub async fn refresh_all(&self) -> CoreResult<()> {
-        let _loading = self.loading.lock().await;
+        // Every stored lineage, and every theme served now: one whose row is gone stops
+        // being served.
+        let first = self.stored.states().await.map_err(store_error)?;
+        let mut held: BTreeMap<String, ThemeLoad> = BTreeMap::new();
+        let mut busy: BTreeSet<String> = BTreeSet::new();
+        let mut take = |theme_id: &str| {
+            if held.contains_key(theme_id) || busy.contains(theme_id) {
+                return;
+            }
+            match self.locks.try_lock(theme_id) {
+                Some(load) => {
+                    held.insert(theme_id.to_owned(), load);
+                }
+                None => {
+                    busy.insert(theme_id.to_owned());
+                }
+            }
+        };
+        let first_ids = first.states.iter().map(|s| &s.theme_id);
+        for theme_id in first_ids.chain(&first.unreadable) {
+            take(theme_id);
+        }
+        for theme_id in self.handle.served_ids() {
+            take(&theme_id);
+        }
+        // Read again under the locks: a load of one of these themes that finished after the
+        // first read is never replaced by what that read saw. A theme this read sees first
+        // was read before its lock was held, so it is refreshed on its own afterwards, as a
+        // busy one is, and reads its state again under its lock.
         let scan = self.stored.states().await.map_err(store_error)?;
-        let mut served = BTreeMap::new();
-        // A theme whose row this binary cannot read keeps what it serves, as `refresh` does.
-        for theme_id in &scan.unreadable {
-            if let Some(current) = self.handle.served_theme(theme_id) {
-                served.insert(theme_id.clone(), current);
+        for theme_id in scan.states.iter().map(|s| &s.theme_id) {
+            if !held.contains_key(theme_id) {
+                busy.insert(theme_id.clone());
             }
         }
-        for state in &scan.states {
-            let theme = match self.load_one(state, false).await? {
-                Loaded::Serve(theme) => theme.map(|t| *t),
-                // It may load later: keep what is served, and come back.
-                Loaded::Waiting(why) => {
-                    let current = self.handle.served_theme(&state.theme_id);
-                    Some(ServedTheme::while_waiting(state, current, &why))
-                }
-            };
-            match theme {
-                Some(theme) => {
-                    served.insert(state.theme_id.clone(), theme);
-                }
-                None => self.retries.stop(&state.theme_id),
-            }
-        }
+        let states: BTreeMap<&str, &super::stored::ThemeState> = scan
+            .states
+            .iter()
+            .map(|s| (s.theme_id.as_str(), s))
+            .collect();
+        let mut updates = BTreeMap::new();
         let mut waiting = Vec::new();
-        for (theme_id, theme) in &served {
-            if theme.waiting.is_some() {
+        for theme_id in held.keys() {
+            // A theme whose row this binary cannot read keeps what it serves, as `refresh`
+            // does.
+            if scan.unreadable.contains(theme_id) {
+                continue;
+            }
+            let theme = match states.get(theme_id.as_str()) {
+                None => None,
+                Some(state) => match self.load_one(state, false).await? {
+                    Loaded::Serve(theme) => theme.map(|t| *t),
+                    // It may load later: keep what is served, and come back.
+                    Loaded::Waiting(why) => {
+                        let current = self.handle.served_theme(theme_id);
+                        Some(ServedTheme::while_waiting(state, current, &why))
+                    }
+                },
+            };
+            if theme.as_ref().is_some_and(|t| t.waiting.is_some()) {
                 waiting.push(theme_id.clone());
             } else {
                 self.retries.stop(theme_id);
             }
+            updates.insert(theme_id.clone(), theme);
         }
-        self.handle.set_served(served);
+        self.handle.update_served(updates);
         for theme_id in waiting {
             self.retry_later(theme_id, 0);
+        }
+        drop(held);
+        for theme_id in busy {
+            self.refresh(&theme_id).await?;
         }
         Ok(())
     }
@@ -299,7 +354,7 @@ impl LiveThemes {
     /// One attempt at serving `theme_id`'s live revision. `retry` is the index of this
     /// attempt in the [`retry::RetrySchedule`], `None` for one a change started.
     async fn refresh_attempt(&self, theme_id: &str, retry: Option<usize>) -> CoreResult<()> {
-        let _loading = self.loading.lock().await;
+        let _load = self.locks.lock(theme_id).await;
         let state = match self.stored.state(theme_id).await {
             Ok(state) => state,
             Err(StoredThemeError::Store(e @ CoreError::Unavailable(_))) => return Err(e),

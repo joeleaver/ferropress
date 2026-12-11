@@ -55,7 +55,10 @@ pub async fn list_themes(
         let summary = match states.get(id) {
             Some(theme_state) => {
                 let status = stored.status(id, &local).await.refused()?;
-                summarize(&stored, theme_state, status, name, *id == active).await?
+                let mut summary =
+                    summarize(&stored, theme_state, status, name, *id == active).await?;
+                summary.this_server = state.theme.live_status(id).map(Into::into);
+                summary
             }
             None => ThemeSummary {
                 id: id.clone(),
@@ -74,6 +77,7 @@ pub async fn list_themes(
                 pending_rebase: None,
                 draft: None,
                 runtime_failures: None,
+                this_server: state.theme.live_status(id).map(Into::into),
             },
         };
         out.push(summary);
@@ -131,6 +135,7 @@ async fn summarize(
         pending_rebase,
         draft,
         runtime_failures: theme_state.runtime_failures.clone(),
+        this_server: None,
     })
 }
 

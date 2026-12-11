@@ -45,6 +45,8 @@ mod themes_polish;
 mod themes_preview;
 mod themes_redeploy;
 mod themes_refusals;
+/// What this instance serves for each theme: `list_themes`' `this_server` over MCP.
+mod themes_this_server;
 /// Themes as zip archives over MCP: import_theme, and the zip form of the export.
 mod themes_zip;
 mod transport;

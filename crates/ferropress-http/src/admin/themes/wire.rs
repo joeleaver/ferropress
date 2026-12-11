@@ -39,6 +39,45 @@ pub struct ThemeSummary {
     /// The live revision's runtime failures (section 4.4), as the instances report them:
     /// `{revision, fallback, count, last: {path, error, at}}`, or `None`.
     pub runtime_failures: Option<JsonValue>,
+    /// What the answering instance serves for the theme, when it has a stored lineage this
+    /// instance has loaded; `None` for the built-in.
+    pub this_server: Option<ThisServerSummary>,
+}
+
+/// What the answering instance serves for a theme with a stored lineage (section 4.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThisServerSummary {
+    /// The live revision this instance last loaded; behind `live_revision` only for the
+    /// moment a change takes to reach it.
+    pub live: u64,
+    /// The revision it serves: `live`, an earlier one when `live` does not load, or `None`
+    /// when no stored revision loads (a file theme's folder serves; a store-owned theme is
+    /// not served).
+    pub served: Option<u64>,
+    /// The revision a page the live templates fail to render falls back to.
+    pub fallback: Option<u64>,
+    /// Why the live revision served has no fallback though it has a parent: that parent
+    /// does not load, so such a page gets the error page.
+    pub fallback_error: Option<String>,
+    /// Why `live` is not served, when it is not.
+    pub load_error: Option<String>,
+    /// What this instance waits for and tries again, while it keeps serving what it serves:
+    /// a live revision whose bytes are not stored yet or that the server failed to check, or
+    /// the fallback of the live revision it serves.
+    pub waiting: Option<String>,
+}
+
+impl From<ferropress_serve::themes::live::LiveStatus> for ThisServerSummary {
+    fn from(status: ferropress_serve::themes::live::LiveStatus) -> Self {
+        Self {
+            live: status.live,
+            served: status.served,
+            fallback: status.fallback,
+            fallback_error: status.fallback_error,
+            load_error: status.load_error,
+            waiting: status.waiting,
+        }
+    }
 }
 
 /// A file theme's base status.

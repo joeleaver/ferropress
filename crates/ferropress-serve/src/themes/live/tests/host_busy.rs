@@ -111,6 +111,7 @@ async fn a_fallback_the_host_stalls_is_loaded_once_it_recovers() {
             live: 3,
             served: Some(3),
             fallback: Some(2),
+            fallback_error: None,
             load_error: None,
             waiting: None,
         }

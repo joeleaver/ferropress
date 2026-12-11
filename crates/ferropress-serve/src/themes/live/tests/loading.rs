@@ -89,6 +89,13 @@ async fn a_live_revision_that_does_not_load_serves_the_newest_earlier_one() {
     commit_tree(&h, &files_with(&[(CSS, b"body { color: blue; }\n")]), &[]).await;
     let status = a.wait_serving(3, Some(3)).await;
     assert_eq!((status.fallback, status.load_error), (None, None));
+    let no_fallback = status
+        .fallback_error
+        .expect("the status says why r3 has no fallback");
+    assert!(
+        no_fallback.starts_with("r2: ") && no_fallback.contains("\"other\""),
+        "{no_fallback}"
+    );
 }
 
 /// A live revision the server fails to smoke-render (here every render stalls: a zero
