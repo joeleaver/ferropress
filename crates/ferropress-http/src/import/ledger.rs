@@ -176,6 +176,14 @@ impl Ledger {
         self.records.get(&record_key(&self.source, kind, id))
     }
 
+    /// The source ids of every record of `kind`.
+    pub(super) fn ids<'a>(&'a self, kind: &str) -> impl Iterator<Item = &'a str> + 'a {
+        let prefix = record_key(&self.source, kind, "");
+        self.records
+            .keys()
+            .filter_map(move |key| key.strip_prefix(prefix.as_str()))
+    }
+
     /// Whether a conflict is to be overwritten (`--overwrite`).
     pub(super) fn overwrite(&self) -> bool {
         self.overwrite

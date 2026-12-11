@@ -259,11 +259,14 @@ media, posts and pages, comments, menus, redirects.
   author name, email, URL and IP, parents first; a comment whose parent is not in the
   export becomes top-level (`comment_parent_missing`), and one left by a WordPress
   user is linked to that user's account. A comment stays on the post it was made on,
-  so a recorded comment found on another post is a different comment that had the
-  same WordPress id, from an export of another site at the same address (the source
-  key is the address): it is not imported (`comment_id_reused`), and its replies
-  become top-level. The dry run decides this the same way, so it promises what the
-  import does. An empty name becomes `Anonymous`; an
+  so it is recorded under its post and its own id together: a site rebuilt at the
+  same address (the source key is the address) that numbers its comments from the
+  same ids again has comments of its own, each imported on its own post. A comment
+  WordPress moved to another post (its id kept) is imported on the new post, and
+  the copy imported before is left on the old one (`comment_moved`, when the old
+  post is in the export and no longer has it); delete it there if it should go.
+  Comments recorded by an earlier version, under their id alone, are still found
+  as themselves. An empty name becomes `Anonymous`; an
   email or URL Ferropress would not accept from a visitor is dropped
   (`comment_field_dropped`).
 - **Menus**: one per `nav_menu` term, its items in order and nesting. An item that
@@ -382,7 +385,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |
 | `comment_truncated` | Warning | a comment longer than Ferropress's 10,000 characters → its first 10,000 |
 | `comment_failed` | Error | the comment service refused the comment |
-| `comment_id_reused` | Error | its WordPress id was imported before, onto another post (an earlier export from the same address) → not imported; that comment is left alone |
+| `comment_moved` | Warning | a comment imported before on another post, which in this export no longer has it (WordPress moved it) → imported on its new post; the copy imported before is left on the old one |
 | `pingback_skipped` | Note | pingbacks and trackbacks → not imported, counted once |
 | `menu_adopted` | Note | a menu slug Ferropress already has → that menu kept as it is |
 | `menu_item_unresolved` | Warning | an item pointing at something not imported → the old URL as a custom link, or left out when it has none |
