@@ -297,17 +297,31 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         .await
     {
         Resolved::Found(html) => (StatusCode::OK, Html(html)).into_response(),
-        // Nothing at this path: a media item's old upload path is the last thing tried
-        // before the not-found page, so an alias never shadows a route, an archive, a
-        // redirect or content (`ferropress_core::media_aliases`, "Precedence").
-        Resolved::NotFound => match state.media_aliases.lookup(&raw) {
-            Some(location) => (
-                StatusCode::MOVED_PERMANENTLY,
-                [(axum::http::header::LOCATION, location)],
-            )
-                .into_response(),
-            None => error_pages::page_not_found(&state, &path).await,
-        },
+        // Nothing at this path. A later page of an archive that moved (`/category/old/page/3`,
+        // with `/category/old` redirected to a live archive) goes to the same page there; a
+        // moved term records one redirect, not one per page (`RedirectMap::lookup_archive_page`).
+        // Asked only now, so it never hides a real page whose path ends in `page/{n}`. Then a
+        // media item's old upload path is the last thing tried before the not-found page, so
+        // an alias never shadows a route, an archive, a redirect or content
+        // (`ferropress_core::media_aliases`, "Precedence").
+        Resolved::NotFound => {
+            if let Some(target) = state
+                .redirects
+                .lookup_archive_page(&raw, |archive| state.taxonomies.term_path_owns(archive))
+            {
+                let status =
+                    StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
+                return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
+            }
+            match state.media_aliases.lookup(&raw) {
+                Some(location) => (
+                    StatusCode::MOVED_PERMANENTLY,
+                    [(axum::http::header::LOCATION, location)],
+                )
+                    .into_response(),
+                None => error_pages::page_not_found(&state, &path).await,
+            }
+        }
         Resolved::Error(err) => {
             // Log the real cause; return a generic body so internals never leak.
             tracing::error!(%path, error = %err, "page render failed");

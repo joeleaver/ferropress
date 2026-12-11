@@ -322,5 +322,6 @@ mod render_budget;
 mod scheduled_publish;
 mod seo;
 mod serve_loop;
+mod term_redirects;
 mod theme_assets;
 mod trash_flow;

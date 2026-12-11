@@ -6,14 +6,16 @@
 //!
 //! * Reads ([`fn@list_taxonomies`], [`fn@list`], [`fn@get`]) require `EditOwnContent` and take no lock.
 //! * Writes ([`fn@create`], [`fn@update`], [`fn@delete`]) require `ManageTerms` and run under
-//!   [`AppState::taxonomy_lock`] — the ONLY lock this module takes (see the lock-order
-//!   section of [`super`]).
+//!   [`AppState::taxonomy_lock`]; [`fn@update`], which can move archive URLs and so records
+//!   redirects, takes [`AppState::redirect_lock`] before it (see the lock-order section of
+//!   [`super`]).
 //! * `create_term_core` is the single term-creation path, shared with the post save's
 //!   inline tag creation; its caller holds `taxonomy_lock`.
 
 mod create;
 mod delete;
 mod get;
+mod moves;
 mod update;
 
 use std::collections::{HashMap, HashSet};

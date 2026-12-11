@@ -182,10 +182,17 @@ async fn renaming_a_slug_moves_the_archive_and_its_subtree() {
     let (status, html) = public_get(&state, "/category/sf/space-opera").await;
     assert_eq!(status, StatusCode::OK, "{html}");
     assert!(html.contains("Among the Stars"));
-    // As in the admin, a term's old archive URL is not redirected.
+    // As in the admin, a term's old archive URL redirects to its new one (the live-site
+    // tests in `crate::tests::term_redirects` check where to). This harness has no regen
+    // loop, so the redirect table is reloaded by hand, as the taxonomy set is.
+    state.redirects.set(
+        ferropress_serve::load_redirects(&store)
+            .await
+            .expect("load redirects"),
+    );
     assert_eq!(
         public_get(&state, "/category/fiction/space-opera").await.0,
-        StatusCode::NOT_FOUND
+        StatusCode::MOVED_PERMANENTLY
     );
 
     // top_level moves the child out; the absent fields stay.

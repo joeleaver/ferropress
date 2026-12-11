@@ -149,9 +149,9 @@ pub struct AppState {
     /// handlers acquire [`hierarchy_lock`](Self::hierarchy_lock), then
     /// [`redirect_lock`](Self::redirect_lock), THEN `taxonomy_lock`, and a post write
     /// that takes `redirect_lock` assigns terms (taking `taxonomy_lock`) inside it. The
-    /// one order is **hierarchy → redirect → taxonomy**, never the reverse (term handlers
-    /// take only `taxonomy_lock`, the Redirects API only `redirect_lock`, so no cycle is
-    /// possible). [`menu_lock`](Self::menu_lock) is never combined with any of them.
+    /// one order is **hierarchy → redirect → taxonomy**, never the reverse (a term update
+    /// takes `redirect_lock` then `taxonomy_lock`, other term writes only `taxonomy_lock`,
+    /// the Redirects API only `redirect_lock`, so no cycle is possible). [`menu_lock`](Self::menu_lock) is never combined with any of them.
     /// Term/page edits are rare, so this is near-uncontended.
     pub taxonomy_lock: Arc<tokio::sync::Mutex<()>>,
     /// Serializes `Widget`-mutating admin writes (per-widget create/update/delete +
@@ -185,7 +185,8 @@ pub struct AppState {
     /// lands. The admin's post and page writes that take a new path hold it too, from their
     /// check that no administrator's (manual) redirect starts at that path until their path
     /// is written and their automatic redirects recorded, so a manual redirect and content
-    /// can never both claim one path. Order: after [`hierarchy_lock`](Self::hierarchy_lock)
+    /// can never both claim one path. A term update holds it the same way for the archive
+    /// URLs it moves. Order: after [`hierarchy_lock`](Self::hierarchy_lock)
     /// and before [`taxonomy_lock`](Self::taxonomy_lock) (see there); the Redirects API
     /// holds it alone.
     pub redirect_lock: Arc<tokio::sync::Mutex<()>>,

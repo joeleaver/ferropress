@@ -120,11 +120,60 @@ impl RedirectMap {
     /// status is what the hops promise together ([`combine_status`]): permanent only if every
     /// hop is, method-preserving only if every hop is.
     pub fn lookup(&self, path: &str) -> Option<RedirectTarget> {
-        let start = lookup_key(path)?;
-        let first = self.by_from.get(&start)?;
+        let (to, status) = self.follow(&lookup_key(path)?)?;
+        Some(RedirectTarget {
+            to: to.location(),
+            status,
+        })
+    }
+
+    /// A page past the first of an archive that moved: `{base}/page/{n}` (`n >= 2`), when the
+    /// table redirects `{base}` (a chain followed as in [`lookup`](Self::lookup)) to a local
+    /// path with no `?query`/`#fragment` that `archive_owns` says is a live term archive,
+    /// answers `{that archive}/page/{n}` with the chain's status. A renamed category records
+    /// one redirect from its old path rather than one per page, since its page count changes
+    /// as posts come and go; this sends every old page to the same page of the archive.
+    ///
+    /// `archive_owns` is asked with the destination's path DECODED, as the live taxonomy set
+    /// stores slugs. A destination that is no live archive (a moved post or page, an off-site
+    /// URL) carries nothing: only an archive has pages. The read path asks this only once the
+    /// request has found nothing else (no route, archive, redirect or content), so it never
+    /// hides a real page whose own path ends in `page/{n}`.
+    pub fn lookup_archive_page(
+        &self,
+        path: &str,
+        archive_owns: impl Fn(&str) -> bool,
+    ) -> Option<RedirectTarget> {
+        let key = lookup_key(path)?;
+        let (base, n) = crate::strip_page_suffix(key.trim_start_matches('/'))?;
+        if base.is_empty() {
+            return None;
+        }
+        let (to, status) = self.follow(&format!("/{base}"))?;
+        let Destination::Local {
+            path: archive,
+            suffix,
+        } = to
+        else {
+            return None;
+        };
+        if !suffix.is_empty() || !archive_owns(&ferropress_core::decode_request_path(archive)?) {
+            return None;
+        }
+        Some(RedirectTarget {
+            to: format!("{}/page/{n}", to.location().trim_end_matches('/')),
+            status,
+        })
+    }
+
+    /// Follow the redirect at `start` (a key in the escaped form) to its FINAL destination —
+    /// bounded by [`MAX_REDIRECT_HOPS`] with a visited-set, so a stray chain or cycle can never
+    /// loop — with the status the hops promise together. `None` when `start` is no source.
+    fn follow(&self, start: &str) -> Option<(&Destination, u16)> {
+        let first = self.by_from.get(start)?;
         let mut to = &first.to;
         let mut status = first.status;
-        let mut seen: HashSet<&str> = HashSet::from([start.as_str()]);
+        let mut seen: HashSet<&str> = HashSet::from([start]);
         for _ in 0..MAX_REDIRECT_HOPS {
             // Stop at an off-site destination, at one we've already visited (a cycle), or at
             // one that is no redirect source; else collapse through it.
@@ -142,10 +191,7 @@ impl RedirectMap {
                 None => break,
             }
         }
-        Some(RedirectTarget {
-            to: to.location(),
-            status,
-        })
+        Some((to, status))
     }
 
     /// Number of redirects in the table (tests + tracing).
@@ -221,6 +267,15 @@ impl RedirectHandle {
     pub fn lookup(&self, path: &str) -> Option<RedirectTarget> {
         self.current().lookup(path)
     }
+
+    /// [`RedirectMap::lookup_archive_page`] on the current table.
+    pub fn lookup_archive_page(
+        &self,
+        path: &str,
+        archive_owns: impl Fn(&str) -> bool,
+    ) -> Option<RedirectTarget> {
+        self.current().lookup_archive_page(path, archive_owns)
+    }
 }
 
 impl Default for RedirectHandle {
@@ -267,6 +322,66 @@ mod tests {
         let map = RedirectMap::from_triples([triple("a", "/b", 301), triple("b", "/c", 301)]);
         assert_eq!(map.lookup("/a").unwrap().to, "/c");
         assert_eq!(map.lookup("/b").unwrap().to, "/c");
+    }
+
+    /// Issue #97: a renamed archive records one redirect, from its path; its later pages
+    /// follow it to the same page of the live archive it now points at.
+    #[test]
+    fn a_later_page_follows_its_archives_redirect_to_a_live_archive() {
+        let map = RedirectMap::from_triples([
+            triple("/category/old", "/category/mid", 301),
+            triple("/category/mid", "/category/caf%C3%A9", 301),
+            triple("/category/temp", "/category/new", 302),
+            triple("/category/query", "/category/new?x=1", 301),
+            triple("/category/offsite", "https://example.com/c", 301),
+            triple("/moved-page", "/new-page", 301),
+        ]);
+        let live = |path: &str| ["/category/café", "/category/new"].contains(&path);
+
+        // A chain is followed, the archive asked about decoded, the Location encoded.
+        let hit = map
+            .lookup_archive_page("/category/old/page/3", live)
+            .unwrap();
+        assert_eq!(hit.to, "/category/caf%C3%A9/page/3");
+        assert_eq!(hit.status, 301);
+        // The chain's status carries over.
+        let hit = map
+            .lookup_archive_page("/category/temp/page/2", live)
+            .unwrap();
+        assert_eq!((hit.to.as_str(), hit.status), ("/category/new/page/2", 302));
+
+        // Only a canonical later page: not page 1, not `02`, not the front page's pages.
+        assert!(
+            map.lookup_archive_page("/category/temp/page/1", live)
+                .is_none()
+        );
+        assert!(
+            map.lookup_archive_page("/category/temp/page/02", live)
+                .is_none()
+        );
+        assert!(map.lookup_archive_page("/page/2", live).is_none());
+        // Only to a live archive, with no query or fragment of its own.
+        assert!(
+            map.lookup_archive_page("/moved-page/page/2", live)
+                .is_none()
+        );
+        assert!(
+            map.lookup_archive_page("/category/offsite/page/2", live)
+                .is_none()
+        );
+        assert!(
+            map.lookup_archive_page("/category/query/page/2", live)
+                .is_none()
+        );
+        assert!(
+            map.lookup_archive_page("/category/temp/page/2", |_| false)
+                .is_none()
+        );
+        // A base with no redirect carries nothing.
+        assert!(
+            map.lookup_archive_page("/category/none/page/2", live)
+                .is_none()
+        );
     }
 
     #[test]
