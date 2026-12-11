@@ -186,9 +186,24 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Liveness probe. Always 200 once the process is up and routing.
-pub(crate) async fn healthz() -> impl IntoResponse {
-    (StatusCode::OK, "ok")
+/// Health probe: 200 `ok` while the process routes requests and its regen loop keeps the
+/// site's live state current; 503 once it does not (see `ferropress_serve::RegenHealth`):
+///
+///   * `regen loop ended`: nothing applies changes any more, so the cache is no longer
+///     served and pages lag the store. Only a restart recovers.
+///   * `regen loop stalled`: a rebuild the loop cannot skip keeps failing (the error log
+///     says which). It recovers by itself once the step succeeds; a restart that hits the
+///     same failure stops at boot instead, which says the same thing louder.
+pub(crate) async fn healthz(State(state): State<AppState>) -> impl IntoResponse {
+    match state.cache.health() {
+        ferropress_serve::RegenHealth::Healthy => (StatusCode::OK, "ok"),
+        ferropress_serve::RegenHealth::Stalled => {
+            (StatusCode::SERVICE_UNAVAILABLE, "regen loop stalled")
+        }
+        ferropress_serve::RegenHealth::Ended => {
+            (StatusCode::SERVICE_UNAVAILABLE, "regen loop ended")
+        }
+    }
 }
 
 /// The page fallback: serve the request path **cache-first**.

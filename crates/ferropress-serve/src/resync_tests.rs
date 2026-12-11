@@ -601,3 +601,6 @@ async fn startup_leaves_no_gap_between_the_boot_load_and_the_feed() {
 
 #[path = "apply_failure_tests.rs"]
 mod apply_failure;
+
+#[path = "health_tests.rs"]
+mod health;

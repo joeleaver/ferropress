@@ -30,7 +30,7 @@
 //! that could predate it, or covered by a rebuild's floor. So no write can put back bytes
 //! older than a change that already reached the cache.
 //!
-//! # A dead regen loop stops the fills
+//! # A dead regen loop stops the fills and the reads
 //!
 //! The argument above needs this instance's regen loop to keep applying changes: a render
 //! tagged `(c, 0)` is safe only because every later commit will be applied, superseding it.
@@ -40,8 +40,19 @@
 //! versions it can see, and a commit that wrote no cell leaves none. So the loop holds a
 //! [`RegenRunning`] guard, and when it drops the clock is *poisoned*: from then on
 //! [`begin_render`](PrerenderCache::begin_render) hands out tickets with no tag, whose
-//! fills write nothing. The read path still serves cached entries and renders misses; it
-//! just stops caching them.
+//! fills write nothing.
+//!
+//! The entries already cached go stale the same way: the next change that should evict
+//! one will not be applied. So a poisoned cache is not read either: every request renders
+//! from the store, which is slower but current, and [`health`](PrerenderCache::health)
+//! reports the loop [`Ended`](RegenHealth::Ended) so the probe fails and the instance is
+//! restarted (see [`crate::health`]).
+//!
+//! The same holds, for a while, during a rebuild (startup, a feed gap, a change that
+//! could not be fully applied): until the rebuild has invalidated the cache, an entry it
+//! is about to drop may already be stale (the eviction that failed, the change the gap
+//! hid). So reads are suspended from the start of a rebuild until its invalidation lands
+//! ([`suspend_reads`](PrerenderCache::suspend_reads)), however long that takes to retry.
 //!
 //! # Restart cost
 //!
@@ -76,6 +87,7 @@ use ferropress_core::error::Result as CoreResult;
 use ferropress_core::ports::{BlobKey, BlobStore, CellVersion, CellWrite, PrefixInvalidation};
 
 use crate::CACHE_PREFIX;
+use crate::health::{RegenHealth, Stalls};
 
 /// How many applied changes the regen loop lets pass between tombstone compactions.
 pub(crate) const COMPACT_EVERY: u64 = 1024;
@@ -104,6 +116,9 @@ pub struct PrerenderCache {
     /// The clock's version, published for [`applied`](Self::applied) waiters. Written only
     /// while the clock's lock is held, so it never runs ahead of or behind the clock.
     published: Arc<tokio::sync::watch::Sender<CellVersion>>,
+    /// The retried steps of the regen loop and its followers that are stalled
+    /// ([`crate::health`]).
+    stalls: Stalls,
 }
 
 /// The cache clock behind a [`PrerenderCache`] and all its clones.
@@ -111,8 +126,10 @@ struct Clock {
     /// The highest version this instance's renders may claim (module docs, "Versions").
     version: CellVersion,
     /// The regen loop that kept the clock truthful has ended (module docs, "A dead regen
-    /// loop stops the fills"). Never cleared.
+    /// loop stops the fills and the reads"). Never cleared.
     poisoned: bool,
+    /// A rebuild has not yet invalidated the cache: its entries may be stale (module docs).
+    reads_suspended: bool,
 }
 
 impl PrerenderCache {
@@ -123,8 +140,10 @@ impl PrerenderCache {
             clock: Arc::new(Mutex::new(Clock {
                 version: CellVersion::ZERO,
                 poisoned: false,
+                reads_suspended: false,
             })),
             published: Arc::new(tokio::sync::watch::Sender::new(CellVersion::ZERO)),
+            stalls: Stalls::default(),
         }
     }
 
@@ -144,8 +163,8 @@ impl PrerenderCache {
     /// Take the ticket BEFORE reading anything the render bakes in, live handles included
     /// (the settings, taxonomy and author snapshots passed to the serve functions): the tag
     /// claims the render saw every change applied up to it. Once the regen loop has ended
-    /// the ticket carries no tag and its fills write nothing (module docs, "A dead regen
-    /// loop stops the fills").
+    /// the ticket carries no tag, its fills write nothing and its reads find nothing (module
+    /// docs, "A dead regen loop stops the fills and the reads").
     pub fn begin_render(&self) -> RenderTicket {
         let clock = self.clock();
         RenderTicket {
@@ -154,8 +173,41 @@ impl PrerenderCache {
         }
     }
 
-    fn now(&self) -> CellVersion {
+    pub(crate) fn now(&self) -> CellVersion {
         self.clock().version
+    }
+
+    /// The health of the regen loop that keeps this cache current ([`crate::health`]). A
+    /// cache no loop was ever started over reports [`RegenHealth::Healthy`].
+    pub fn health(&self) -> RegenHealth {
+        if self.clock().poisoned {
+            RegenHealth::Ended
+        } else if self.stalls.any() {
+            RegenHealth::Stalled
+        } else {
+            RegenHealth::Healthy
+        }
+    }
+
+    /// The stall counter the loop's retried steps report to ([`crate::health`]).
+    pub(crate) fn stalls(&self) -> &Stalls {
+        &self.stalls
+    }
+
+    /// Stop serving cached entries until the returned guard drops (module docs, "A dead
+    /// regen loop stops the fills and the reads"). A rebuild holds it until its
+    /// invalidation lands.
+    pub(crate) fn suspend_reads(&self) -> ReadsSuspended {
+        self.clock().reads_suspended = true;
+        ReadsSuspended {
+            cache: self.clone(),
+        }
+    }
+
+    /// Whether a cached entry may be served now.
+    fn readable(&self) -> bool {
+        let clock = self.clock();
+        !clock.poisoned && !clock.reads_suspended
     }
 
     /// A guard for a running regen loop: dropping it, however the loop ends, poisons the
@@ -288,6 +340,18 @@ impl Drop for RegenRunning {
     }
 }
 
+/// Held by a rebuild that has not yet invalidated the cache; see
+/// [`PrerenderCache::suspend_reads`].
+pub(crate) struct ReadsSuspended {
+    cache: PrerenderCache,
+}
+
+impl Drop for ReadsSuspended {
+    fn drop(&mut self) {
+        self.cache.clock().reads_suspended = false;
+    }
+}
+
 /// One request render's handle on the cache, from [`PrerenderCache::begin_render`].
 pub struct RenderTicket {
     cache: PrerenderCache,
@@ -296,14 +360,24 @@ pub struct RenderTicket {
 }
 
 impl RenderTicket {
-    /// Read a cache entry. A tombstoned entry is `NotFound`, like a missing one.
+    /// Read a cache entry. A tombstoned entry is `NotFound`, like a missing one, and so is
+    /// every entry while the cache may not be read: once the regen loop has ended, and
+    /// while a rebuild has not yet invalidated it (module docs, "A dead regen loop stops
+    /// the fills and the reads"). The caller renders from the store instead.
     pub async fn get(&self, key: &BlobKey) -> CoreResult<Vec<u8>> {
+        if !self.cache.readable() {
+            return Err(ferropress_core::error::CoreError::NotFound {
+                type_name: "blob".into(),
+                id: 0,
+            });
+        }
         self.cache.blobs.get(key).await
     }
 
     /// Write a render through to the cache at this ticket's tag. Returns whether it was
     /// written: `false` means something at least as new was there, or the regen loop has
-    /// ended (module docs, "A dead regen loop stops the fills"), and the render is served uncached.
+    /// ended (module docs, "A dead regen loop stops the fills and the reads"), and the
+    /// render is served uncached.
     pub async fn fill(&self, key: &BlobKey, bytes: Vec<u8>) -> CoreResult<bool> {
         // Checked again here, not only at `begin_render`: a render in flight when the
         // loop died may have missed a commit no one will now apply.
@@ -438,5 +512,70 @@ mod tests {
         assert!(!after.fill(&key, b"stale".to_vec()).await.unwrap());
         cache.advance_to(commit_version(3));
         assert_eq!(cache.begin_render().tag(), None, "poison is never cleared");
+    }
+
+    /// Entries cached while the loop ran may go stale once it is gone, so none is served:
+    /// the read path renders from the store, and the health probe reports the loop ended.
+    #[tokio::test]
+    async fn a_dead_regen_loop_stops_every_read_and_fails_health() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let key = BlobKey(format!("{CACHE_PREFIX}/page.json"));
+        let running = cache.regen_running();
+        let render = cache.begin_render();
+        assert!(render.fill(&key, b"cached".to_vec()).await.unwrap());
+        assert_eq!(render.get(&key).await.unwrap(), b"cached");
+        assert_eq!(cache.health(), RegenHealth::Healthy);
+
+        drop(running);
+        assert!(
+            matches!(
+                render.get(&key).await,
+                Err(ferropress_core::error::CoreError::NotFound { .. })
+            ),
+            "a ticket taken before the loop died reads nothing either"
+        );
+        assert!(cache.begin_render().get(&key).await.is_err());
+        assert_eq!(cache.clone().health(), RegenHealth::Ended);
+        assert!(
+            cache.blobs().exists(&key).await.unwrap(),
+            "the entry is still stored, only no longer served"
+        );
+    }
+
+    /// A rebuild suspends reads until its invalidation lands, and only until then.
+    #[tokio::test]
+    async fn reads_are_suspended_while_held_and_resume_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let key = BlobKey(format!("{CACHE_PREFIX}/page.json"));
+        let render = cache.begin_render();
+        assert!(render.fill(&key, b"cached".to_vec()).await.unwrap());
+
+        let suspended = cache.suspend_reads();
+        assert!(render.get(&key).await.is_err(), "suspended");
+        assert_eq!(
+            cache.health(),
+            RegenHealth::Healthy,
+            "a rebuild is not a fault"
+        );
+        drop(suspended);
+        assert_eq!(render.get(&key).await.unwrap(), b"cached");
+    }
+
+    #[test]
+    fn a_stalled_step_reports_the_loop_stalled_until_it_recovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PrerenderCache::new(Arc::new(ferropress_blob_localfs::LocalFsBlobStore::new(
+            dir.path(),
+        )));
+        let stall = cache.stalls().stall();
+        assert_eq!(cache.clone().health(), RegenHealth::Stalled);
+        drop(stall);
+        assert_eq!(cache.health(), RegenHealth::Healthy);
     }
 }

@@ -73,6 +73,7 @@ impl ServeEngine {
                 handle.clone(),
                 feed,
                 self.resync_backoff,
+                self.cache.stalls().clone(),
             ));
         }
         if let (Some(feed), Some(handle)) = (media_aliases, &self.media_aliases) {
@@ -81,6 +82,7 @@ impl ServeEngine {
                 handle.clone(),
                 feed,
                 self.resync_backoff,
+                self.cache.stalls().clone(),
             ));
         }
         tokio::select! {

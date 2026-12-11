@@ -43,6 +43,7 @@ use futures_core::stream::BoxStream;
 use super::*;
 use crate::authors::{AuthorDirectory, load_author_directory};
 use crate::content_index::{ContentIndex, load_content_index};
+use crate::health::{ESCALATE_AFTER, Stall, Stalls};
 use crate::media_alias_feed;
 use crate::media_aliases::load_media_aliases;
 use crate::menus::{MenuSet, load_menus};
@@ -130,7 +131,9 @@ impl ServeEngine {
             }
             None => None,
         };
+        let suspended = self.cache.suspend_reads();
         let floor = self.cache.supersede_all().await?;
+        drop(suspended);
         let snapshot = self.load_snapshot().await?;
         self.publish_snapshot(snapshot);
         // Every theme's stored live revision, as of after the subscription: a publish
@@ -161,14 +164,20 @@ impl ServeEngine {
     /// in the feed and are applied afterwards, on top of the rebuilt state.
     pub(crate) async fn resync_all(&self, reason: &str) {
         tracing::warn!(%reason, "change feed gap: rebuilding all derived state from the store");
+        // Until the invalidation lands, a cached entry may be one the gap or a failed
+        // eviction left stale: serve none (see `PrerenderCache`).
+        let suspended = self.cache.suspend_reads();
         let floor = retry_until_ok(
             self.resync_backoff,
+            self.cache.stalls(),
             "invalidating the prerender cache after a feed gap",
             || self.cache.supersede_all(),
         )
         .await;
+        drop(suspended);
         let snapshot = retry_until_ok(
             self.resync_backoff,
+            self.cache.stalls(),
             "reloading live state after a feed gap",
             || self.load_snapshot(),
         )
@@ -178,6 +187,7 @@ impl ServeEngine {
         if let Some(live) = &self.live_themes {
             retry_until_ok(
                 self.resync_backoff,
+                self.cache.stalls(),
                 "reloading the stored theme revisions after a feed gap",
                 || live.refresh_all(),
             )
@@ -302,21 +312,48 @@ pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Draine
 
 /// Run `op` until it succeeds, sleeping with capped exponential backoff (`backoff`) between
 /// failed attempts, each of which is logged with `what`.
-pub(crate) async fn retry_until_ok<T, F, Fut>(backoff: ResyncBackoff, what: &str, mut op: F) -> T
+///
+/// Once [`ESCALATE_AFTER`] attempts in a row have failed, the step is escalated: one error
+/// says so, and it counts in `stalls` (so the health probe reports the loop stalled, see
+/// [`crate::health`]) until it succeeds, which is logged too.
+pub(crate) async fn retry_until_ok<T, F, Fut>(
+    backoff: ResyncBackoff,
+    stalls: &Stalls,
+    what: &str,
+    mut op: F,
+) -> T
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = ferropress_core::error::Result<T>>,
 {
     let mut delay = backoff.first;
+    let mut failures = 0u32;
+    let mut stalled: Option<Stall> = None;
     loop {
         match op().await {
-            Ok(value) => return value,
+            Ok(value) => {
+                if stalled.take().is_some() {
+                    tracing::warn!(
+                        failures,
+                        "{what} succeeded after failing repeatedly; the regen loop is healthy again",
+                    );
+                }
+                return value;
+            }
             Err(e) => {
+                failures = failures.saturating_add(1);
                 tracing::error!(
                     error = %e,
                     retry_in_ms = delay.as_millis() as u64,
                     "{what} failed; retrying",
                 );
+                if failures == ESCALATE_AFTER {
+                    tracing::error!(
+                        failures,
+                        "{what} keeps failing: the regen loop reports itself stalled (health                          probe failing) until it succeeds; the site's live state is behind the                          store meanwhile",
+                    );
+                    stalled = Some(stalls.stall());
+                }
                 tokio::time::sleep(delay).await;
                 delay = (delay * 2).min(backoff.max);
             }

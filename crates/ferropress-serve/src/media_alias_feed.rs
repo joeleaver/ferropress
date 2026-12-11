@@ -37,6 +37,7 @@ use ferropress_core::{MEDIA_ALIAS_TYPE, MEDIA_TYPE};
 use futures_core::stream::BoxStream;
 
 use crate::feed_follower::Following;
+use crate::health::Stalls;
 use crate::media_aliases::{MediaAliasHandle, load_media_aliases};
 use crate::resync::{ResyncBackoff, drain_queued, retry_until_ok};
 
@@ -84,9 +85,10 @@ pub(crate) fn spawn(
     handle: MediaAliasHandle,
     stream: BoxStream<'static, FeedEvent>,
     backoff: ResyncBackoff,
+    stalls: Stalls,
 ) -> Following {
     Following::spawn("the media-alias table", async move {
-        follow(&store, &handle, stream, backoff).await;
+        follow(&store, &handle, stream, backoff, &stalls).await;
     })
 }
 
@@ -100,6 +102,7 @@ pub(crate) async fn follow(
     handle: &MediaAliasHandle,
     mut stream: BoxStream<'static, FeedEvent>,
     backoff: ResyncBackoff,
+    stalls: &Stalls,
 ) {
     use tokio_stream::StreamExt;
 
@@ -119,7 +122,7 @@ pub(crate) async fn follow(
             }
         }
         let queued = drain_queued(&mut stream);
-        let table = retry_until_ok(backoff, "rebuilding the media-alias table", || {
+        let table = retry_until_ok(backoff, stalls, "rebuilding the media-alias table", || {
             load_media_aliases(store)
         })
         .await;

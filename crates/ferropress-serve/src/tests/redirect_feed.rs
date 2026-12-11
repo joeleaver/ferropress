@@ -187,6 +187,7 @@ async fn a_burst_of_queued_redirect_changes_costs_one_reload() {
         &redirects,
         Box::pin(UnboundedReceiverStream::new(rx)),
         ResyncBackoff::default(),
+        &crate::health::Stalls::default(),
     )
     .await;
 

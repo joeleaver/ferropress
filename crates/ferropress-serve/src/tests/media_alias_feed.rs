@@ -217,6 +217,7 @@ async fn a_gap_rebuilds_the_table_and_later_changes_apply_in_place() {
                 &aliases,
                 Box::pin(UnboundedReceiverStream::new(rx)),
                 ResyncBackoff::default(),
+                &crate::health::Stalls::default(),
             )
             .await;
         }

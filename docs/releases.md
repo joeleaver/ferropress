@@ -282,6 +282,12 @@ it (they coordinate through file locks), but servers on different hosts must not
 over a network filesystem such as NFS or SMB. Those cache file names and attributes and may
 not honor the locks, so a server could keep serving a page another server had invalidated.
 
+Point your health check at `GET /healthz`. It answers `200 ok` while the server keeps its
+pages current with the store, and `503` when it doesn't: `regen loop ended` means the loop
+that applies changes has stopped (restart the server), and `regen loop stalled` means a
+rebuild has failed several times in a row and is still being retried (the log says what
+failed). Neither state serves a cached page that might be stale.
+
 `ferropress-server serve --help` lists every setting, and the secrets
 (`FERROPRESS_ADMIN_SECRET`, `FERROPRESS_BOOTSTRAP_ADMIN_USER` /
 `FERROPRESS_BOOTSTRAP_ADMIN_PASSWORD`) that are read only from the environment.
