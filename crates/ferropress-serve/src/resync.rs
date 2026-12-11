@@ -356,7 +356,7 @@ pub(crate) fn drain_queued(stream: &mut BoxStream<'static, FeedEvent>) -> Draine
 /// failed attempts, each of which is logged with `what`.
 ///
 /// Once [`ESCALATE_AFTER`] attempts in a row have failed, the step is escalated: one error
-/// says so, and it counts in `stalls` (so the health probe reports the loop stalled, see
+/// says so, and it counts in `stalls` (so the readiness probe reports the loop stalled, see
 /// [`crate::health`]) until it succeeds, which is logged too.
 pub(crate) async fn retry_until_ok<T, F, Fut>(
     backoff: ResyncBackoff,
@@ -392,7 +392,7 @@ where
                 if failures == ESCALATE_AFTER {
                     tracing::error!(
                         failures,
-                        "{what} keeps failing: the regen loop reports itself stalled (health \
+                        "{what} keeps failing: the regen loop reports itself stalled (readiness \
                          probe failing) until it succeeds; the site's live state is behind the \
                          store meanwhile",
                     );

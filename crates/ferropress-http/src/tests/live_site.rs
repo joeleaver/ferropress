@@ -14,8 +14,8 @@ use ferropress_auth::SigningKey;
 use ferropress_core::value::now_millis;
 use ferropress_render::NoCustomBlocks;
 use ferropress_serve::{
-    ContentIndexHandle, MediaAliasHandle, MenuHandle, RedirectHandle, ServeEngine, SettingsHandle,
-    TaxonomyHandle, WidgetHandle, load_content_index, load_menus, load_redirects,
+    ContentIndexHandle, MediaAliasHandle, MenuHandle, RedirectHandle, ResyncBackoff, ServeEngine,
+    SettingsHandle, TaxonomyHandle, WidgetHandle, load_content_index, load_menus, load_redirects,
     load_site_settings, load_taxonomies, load_widget_board,
 };
 
@@ -51,6 +51,16 @@ pub(crate) async fn boot_live(dir: &Path) -> LiveSite {
 
 /// [`boot_live`] over an already-open store (so a test can seed it first).
 pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> LiveSite {
+    boot_live_with_backoff(dir, store, ResyncBackoff::default()).await
+}
+
+/// [`boot_live_over`] with the gap rebuild retrying on `backoff` (a test that makes a
+/// rebuild fail can then reach a stall without waiting seconds for it).
+pub(super) async fn boot_live_with_backoff(
+    dir: &Path,
+    store: Arc<dyn RhypeStore>,
+    backoff: ResyncBackoff,
+) -> LiveSite {
     let blobs: Arc<dyn ferropress_core::ports::BlobStore> =
         Arc::new(LocalFsBlobStore::new(dir.join("blobs")));
     let theme = ferropress_serve::default_theme_handle().expect("default theme builds");
@@ -78,7 +88,8 @@ pub(super) async fn boot_live_over(dir: &Path, store: Arc<dyn RhypeStore>) -> Li
     .with_menus(menus.clone())
     .with_content_index(content_index.clone())
     .with_taxonomies(taxonomies.clone())
-    .with_widgets(widgets.clone());
+    .with_widgets(widgets.clone())
+    .with_resync_backoff(backoff);
 
     let state = AppState::new(Arc::clone(&store), Arc::clone(&blobs), theme)
         .with_prerender_cache(engine.prerender_cache().clone())

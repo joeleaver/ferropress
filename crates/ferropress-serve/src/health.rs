@@ -1,4 +1,4 @@
-//! The regen loop's health, as the server's health probe reports it.
+//! The regen loop's health, as the server's health probes report it.
 //!
 //! The site serves correct pages only while the regen loop keeps its derived state (the
 //! live handles and the prerender cache) current. Two things stop that, and both are
@@ -14,6 +14,13 @@
 //!     failed [`ESCALATE_AFTER`] times in a row it is logged as an error that names the
 //!     escalation, and the loop reports itself stalled until that step succeeds. Changes
 //!     wait in the feed meanwhile.
+//!
+//! The two states call for different actions, so the server reports them through two
+//! probes (`ferropress-http`'s `health` module): readiness (`/readyz`) fails in both, since
+//! either way the instance's live state may lag the store; liveness (`/healthz`) fails only
+//! once the loop has ended. A stall recovers by itself, and it is typically a store outage
+//! that stalls every instance at once: restarting them all would not help, and a restart
+//! during the outage fails at boot.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,7 +41,7 @@ pub enum RegenHealth {
 }
 
 impl RegenHealth {
-    /// Whether the instance is serving current state.
+    /// Whether the instance is serving current state (what the readiness probe asks).
     pub fn is_healthy(self) -> bool {
         self == Self::Healthy
     }

@@ -33,7 +33,11 @@
 //! feed's liveness goes unchecked, so the failures escalate: fewer than
 //! [`ESCALATE_AFTER`] in a row are warnings, and from then on each is an error
 //! carrying `liveness = "unchecked"` and the count, for log alerting to match.
-//! The round whose write succeeds again logs that checking resumed.
+//! The round whose write succeeds again logs that checking resumed. That
+//! `liveness` is the change feed's, and only a log field: it feeds neither of
+//! the server's health probes. A store outage shows there only once a rebuild
+//! it makes fail stalls the regen loop, which fails readiness (`/readyz`) and
+//! never liveness (`/healthz`): a restart would not bring the store back.
 //!
 //! **Redials.** When the request side redials after a transport failure (see
 //! [`crate::reconnect`]), the canary runs a round at once instead of waiting

@@ -49,8 +49,8 @@
 //! The entries already cached go stale the same way: the next change that should evict
 //! one will not be applied. So a poisoned cache is not read either: every request renders
 //! from the store, which is slower but current, and [`health`](PrerenderCache::health)
-//! reports the loop [`Ended`](RegenHealth::Ended) so the probe fails and the instance is
-//! restarted (see [`crate::health`]).
+//! reports the loop [`Ended`](RegenHealth::Ended) so both health probes fail and the
+//! instance is restarted (see [`crate::health`]).
 //!
 //! The same holds, for a while, during a rebuild (startup, a feed gap, a change that
 //! could not be fully applied): until the rebuild has invalidated the cache, an entry it
@@ -556,7 +556,7 @@ mod tests {
     }
 
     /// Entries cached while the loop ran may go stale once it is gone, so none is served:
-    /// the read path renders from the store, and the health probe reports the loop ended.
+    /// the read path renders from the store, and the cache reports the loop ended.
     #[tokio::test]
     async fn a_dead_regen_loop_stops_every_read_and_fails_health() {
         let dir = tempfile::tempdir().unwrap();
