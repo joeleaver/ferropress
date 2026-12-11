@@ -72,6 +72,9 @@ pub(in crate::themes) struct ServedTheme {
     pub(in crate::themes) sources: Option<ThemeSources>,
     /// The live revision's parent, when live is served and its parent loads.
     pub(in crate::themes) fallback: Option<FallbackSources>,
+    /// Why the live revision served has no fallback though it has a parent, when that
+    /// parent does not load (and is not waited for).
+    pub(in crate::themes) fallback_error: Option<String>,
     /// Why the live revision is not served, when it is not.
     pub(in crate::themes) load_error: Option<String>,
     /// Whether a folder of the theme's id must stay hidden when no stored revision is
@@ -104,6 +107,11 @@ pub struct LiveStatus {
     pub served: Option<u64>,
     /// The revision a request the live templates fail to render falls back to.
     pub fallback: Option<u64>,
+    /// Why the live revision served has no fallback though it has a parent: the parent does
+    /// not load, so a request the live templates fail to render gets the error page. `None`
+    /// when it has its fallback, when it has no parent (revision 1), or when the fallback is
+    /// waited for (`waiting` says so).
+    pub fallback_error: Option<String>,
     /// Why the live revision is not served, when it is not.
     pub load_error: Option<String>,
     /// What this instance is waiting for and trying again, when it is: a live revision it
@@ -122,6 +130,7 @@ impl ServedTheme {
             served: None,
             sources: None,
             fallback: None,
+            fallback_error: None,
             load_error: None,
             hides_folder: true,
             deleted: true,
@@ -144,6 +153,7 @@ impl ServedTheme {
                 served: None,
                 sources: None,
                 fallback: None,
+                fallback_error: None,
                 load_error: None,
                 hides_folder: state.origin == super::stored::Origin::Store,
                 deleted: false,
@@ -180,6 +190,7 @@ impl ServedTheme {
             live: self.live,
             served: self.served,
             fallback: self.fallback.as_ref().map(|f| f.revision),
+            fallback_error: self.fallback_error.clone(),
             load_error: self.load_error.clone(),
             waiting: self.waiting.clone(),
         }

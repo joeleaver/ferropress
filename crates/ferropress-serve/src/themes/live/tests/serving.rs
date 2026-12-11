@@ -111,6 +111,7 @@ async fn an_unedited_file_theme_serves_from_its_folder_byte_identical() {
             live: 1,
             served: Some(1),
             fallback: None,
+            fallback_error: None,
             load_error: None,
             waiting: None,
         })

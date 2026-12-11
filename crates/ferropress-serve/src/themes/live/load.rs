@@ -96,17 +96,18 @@ pub(super) async fn load_lineage(
     }
     let live_error = match load_revision(stored, folder, theme_id, state.live, limits).await? {
         Ok((revision, sources)) => {
-            let (fallback, waiting) =
+            let fallback =
                 load_fallback(stored, folder, theme_id, &revision, give_up, limits).await?;
             return Ok(Loaded::Serve(Some(Box::new(ServedTheme {
                 live: state.live,
                 served: Some(state.live),
                 sources: Some(sources),
-                fallback,
+                fallback: fallback.sources,
+                fallback_error: fallback.error,
                 load_error: None,
                 hides_folder: store_owned,
                 deleted: false,
-                waiting,
+                waiting: fallback.waiting,
             }))));
         }
         Err(e) => e,
@@ -128,6 +129,7 @@ pub(super) async fn load_lineage(
                     served: Some(number),
                     sources: Some(sources),
                     fallback: None,
+                    fallback_error: None,
                     load_error,
                     hides_folder: store_owned,
                     deleted: false,
@@ -160,6 +162,7 @@ pub(super) async fn load_lineage(
         served: None,
         sources: None,
         fallback: None,
+        fallback_error: None,
         load_error,
         hides_folder: store_owned,
         deleted: false,
@@ -167,13 +170,27 @@ pub(super) async fn load_lineage(
     }))))
 }
 
-/// The fallback for live revision `live` (section 4.4), and why it is waited for when it is.
+/// What loading a live revision's fallback produced.
+#[derive(Default)]
+struct FallbackLoad {
+    /// The fallback, when it loads.
+    sources: Option<FallbackSources>,
+    /// Why it is waited for, when it is.
+    waiting: Option<String>,
+    /// Why there is none though the live revision has a parent, when that parent does not
+    /// load and is not waited for.
+    error: Option<String>,
+}
+
+/// The fallback for live revision `live` (section 4.4), why it is waited for when it is, and
+/// why there is none when its parent does not load.
 ///
 /// The fallback is `live`'s parent, or nothing for revision 1 or a parent that does not load
-/// (logged: the live revision is still served). A parent that may load later is waited for
-/// as the live revision is ([`load_lineage`]): one whose bytes are not stored yet unless
-/// `give_up`, one the server failed to check always. The live revision serves meanwhile,
-/// without a fallback, and the second value says why, so the caller tries the parent again.
+/// (logged, and said in [`FallbackLoad::error`]: the live revision is still served). A parent
+/// that may load later is waited for as the live revision is ([`load_lineage`]): one whose
+/// bytes are not stored yet unless `give_up`, one the server failed to check always. The live
+/// revision serves meanwhile, without a fallback, and [`FallbackLoad::waiting`] says why, so
+/// the caller tries the parent again.
 async fn load_fallback(
     stored: &StoredThemes,
     folder: &ThemeRegistry,
@@ -181,18 +198,21 @@ async fn load_fallback(
     live: &Revision,
     give_up: bool,
     limits: &SandboxLimits,
-) -> Result<(Option<FallbackSources>, Option<String>), CoreError> {
+) -> Result<FallbackLoad, CoreError> {
     if live.parent == 0 {
-        return Ok((None, None));
+        return Ok(FallbackLoad::default());
     }
     let parent = live.parent;
     let error = match load_revision(stored, folder, theme_id, parent, limits).await? {
         Ok((_, sources)) => {
-            let fallback = FallbackSources {
+            let sources = Some(FallbackSources {
                 revision: parent,
                 sources,
-            };
-            return Ok((Some(fallback), None));
+            });
+            return Ok(FallbackLoad {
+                sources,
+                ..FallbackLoad::default()
+            });
         }
         Err(e) => e,
     };
@@ -202,12 +222,17 @@ async fn load_fallback(
     Ok(match wait {
         Some(why) => {
             tracing::warn!(theme = %theme_id, revision = parent, error = %error.message(), "the fallback theme revision may load later; serving the live one without a fallback meanwhile");
-            let why = format!("r{parent} (the fallback): {why}; trying again");
-            (None, Some(why))
+            FallbackLoad {
+                waiting: Some(format!("r{parent} (the fallback): {why}; trying again")),
+                ..FallbackLoad::default()
+            }
         }
         None => {
             tracing::warn!(theme = %theme_id, revision = parent, error = %error.message(), "the fallback theme revision does not load; serving the live one without a fallback");
-            (None, None)
+            FallbackLoad {
+                error: Some(format!("r{parent}: {}", error.message())),
+                ..FallbackLoad::default()
+            }
         }
     })
 }
@@ -232,16 +257,17 @@ pub(super) async fn reload_fallback(
             tracing::error!(theme = %theme_id, revision = state.live, error = %e, "cannot read the live theme revision again for its fallback; serving it without one");
             return Ok(ServedTheme {
                 fallback: None,
+                fallback_error: Some(format!("r{}'s record does not read again: {e}", state.live)),
                 waiting: None,
                 ..current
             });
         }
     };
-    let (fallback, waiting) =
-        load_fallback(stored, folder, theme_id, &live, give_up, limits).await?;
+    let fallback = load_fallback(stored, folder, theme_id, &live, give_up, limits).await?;
     Ok(ServedTheme {
-        fallback,
-        waiting,
+        fallback: fallback.sources,
+        fallback_error: fallback.error,
+        waiting: fallback.waiting,
         ..current
     })
 }
