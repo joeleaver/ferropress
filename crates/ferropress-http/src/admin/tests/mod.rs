@@ -183,6 +183,8 @@ mod themes_preview;
 mod import_access;
 /// The services an import writes through: author override, `private` first, comment create/edit.
 pub(crate) mod import_apply;
+/// Re-runs by another Administrator update the imported authors' posts.
+mod import_authorship;
 /// Cancelling an import, and the busy answer naming the running one.
 mod import_cancel;
 /// The importer's guards: deleted authors, refused media hosts.
