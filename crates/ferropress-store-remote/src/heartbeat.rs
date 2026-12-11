@@ -2,25 +2,31 @@
 //!
 //! Each feed owns one [`FEED_HEARTBEAT_TYPE`] row, named by a random `feed`
 //! token. A canary round ([`crate::canary`]) rewrites its `beat` (a counter that
-//! only grows) and `beat_at` (this host's wall clock), and the feed watches its
-//! own subscription for that write's change event. Heartbeat events of every
-//! feed, from every instance sharing the server, are plumbing: the feed drops
-//! them all before applying the consumer's filter ([`is_heartbeat`]).
+//! only grows), `beat_at` (this host's wall clock) and `stale_at`, and the feed
+//! watches its own subscription for that write's change event. Heartbeat events
+//! of every feed, from every instance sharing the server, are plumbing: the feed
+//! drops them all before applying the consumer's filter ([`is_heartbeat`]).
 //!
 //! **Rows of dead feeds.** A feed deletes its row when it ends
 //! ([`Heartbeat::retire`]). A process that dies cannot, so each canary round
-//! also deletes every row whose `beat_at` is older than
-//! [`RemoteOptions::canary_stale_after`](crate::RemoteOptions::canary_stale_after)
-//! ([`Heartbeat::sweep_stale`]). Instances sweeping concurrently is harmless
-//! (a row already gone is skipped), and a live row deleted by a skewed clock is
-//! recreated by its owner's next beat ([`Heartbeat::write`]).
+//! also deletes every row whose `stale_at` has passed ([`Heartbeat::sweep_stale`]).
+//! Each row carries its own `stale_at`: the write's `beat_at` plus the WRITING
+//! instance's
+//! [`RemoteOptions::canary_stale_after`](crate::RemoteOptions::canary_stale_after),
+//! so instances with different canary settings agree on when a row is stale
+//! and never sweep each other's live rows. A row without `stale_at` (written by
+//! a build from before the field) is judged by its `beat_at` and the sweeping
+//! instance's own window, as every row once was. Instances sweeping
+//! concurrently is harmless (a row already gone is skipped), and a live row
+//! deleted by a skewed clock is recreated by its owner's next beat
+//! ([`Heartbeat::write`]).
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ferropress_core::error::{CoreError, Result};
 use ferropress_core::query::{Change, Compare, FilterSpec};
-use ferropress_core::value::{FieldMap, TypeName, Value};
+use ferropress_core::value::{FieldMap, Object, TypeName, Value};
 use ferropress_schema_sdl::FEED_HEARTBEAT_TYPE;
 
 use crate::conn::AsyncPool;
@@ -56,6 +62,9 @@ pub(crate) fn own_beat(c: &Change, token: &str) -> Option<u64> {
 pub(crate) struct Heartbeat {
     pool: Arc<AsyncPool>,
     token: String,
+    /// How long after a beat the row counts as a dead feed's: written into the
+    /// row as `stale_at`, and the window for rows that carry none.
+    stale_after: Duration,
     /// The row's id once it is known to exist.
     row: Option<u64>,
     /// The last beat number handed out.
@@ -63,10 +72,11 @@ pub(crate) struct Heartbeat {
 }
 
 impl Heartbeat {
-    pub(crate) fn new(pool: Arc<AsyncPool>) -> Self {
+    pub(crate) fn new(pool: Arc<AsyncPool>, stale_after: Duration) -> Self {
         Self {
             pool,
             token: uuid::Uuid::new_v4().simple().to_string(),
+            stale_after,
             row: None,
             beat: 0,
         }
@@ -77,23 +87,33 @@ impl Heartbeat {
         &self.token
     }
 
-    /// Write the next beat and return its number. The row is created on first
+    /// The number of the next beat to write. Every call hands out a new one,
+    /// so the canary can say which beat it awaits before the write commits.
+    pub(crate) fn next_beat(&mut self) -> u64 {
+        self.beat += 1;
+        self.beat
+    }
+
+    /// Write `beat` (from [`Self::next_beat`]). The row is created on first
     /// use, and recreated if it is gone (swept by an instance whose clock runs
     /// ahead). A create whose reply was lost may still have committed: its
     /// unique token then names the row, which is found and updated.
-    pub(crate) async fn write(&mut self) -> Result<u64> {
-        self.beat += 1;
-        let beat = self.beat;
+    pub(crate) async fn write(&mut self, beat: u64) -> Result<()> {
+        let now = now_ms();
         let patch: FieldMap = [
             ("beat".to_owned(), Value::U64(beat)),
-            ("beat_at".to_owned(), Value::DateTime(now_ms())),
+            ("beat_at".to_owned(), Value::DateTime(now)),
+            (
+                "stale_at".to_owned(),
+                Value::DateTime(now.saturating_add(millis(self.stale_after))),
+            ),
         ]
         .into_iter()
         .collect();
         if let Some(id) = self.row {
             let q = query::update(FEED_HEARTBEAT_TYPE, id, &patch)?;
             match self.pool.query(&q, Idempotency::Write).await {
-                Ok(r) => return single("heartbeat update", r).map(|_| beat),
+                Ok(r) => return single("heartbeat update", r).map(|_| ()),
                 Err(CoreError::NotFound { .. }) => self.row = None,
                 Err(e) => return Err(e),
             }
@@ -104,7 +124,7 @@ impl Heartbeat {
         match self.pool.query(&q, Idempotency::Write).await {
             Ok(r) => {
                 self.row = Some(single("heartbeat create", r)?.id.0);
-                Ok(beat)
+                Ok(())
             }
             Err(CoreError::UniqueViolation { .. }) => {
                 let id = self.find_own_row().await?.ok_or_else(|| {
@@ -119,7 +139,7 @@ impl Heartbeat {
                     self.pool.query(&q, Idempotency::Write).await?,
                 )?;
                 self.row = Some(id);
-                Ok(beat)
+                Ok(())
             }
             Err(e) => Err(e),
         }
@@ -142,23 +162,18 @@ impl Heartbeat {
         Ok(found.first().map(|o| o.id.0))
     }
 
-    /// Delete every other feed's row not rewritten within `stale_after`.
-    /// Returns how many were deleted.
-    pub(crate) async fn sweep_stale(&self, stale_after: Duration) -> Result<usize> {
-        let cutoff =
-            now_ms().saturating_sub(i64::try_from(stale_after.as_millis()).unwrap_or(i64::MAX));
-        let spec = FilterSpec {
-            type_name: TypeName::from(FEED_HEARTBEAT_TYPE),
-            field: "beat_at".to_owned(),
-            op: Compare::Lt,
-            value: Value::DateTime(cutoff),
-            limit: None,
-        };
-        let q = query::filter(&spec)?;
-        let stale = objects(
-            "heartbeat sweep",
-            self.pool.query(&q, Idempotency::Read).await?,
-        )?;
+    /// Delete every other feed's row that is stale (module docs): its
+    /// `stale_at` has passed, or it has none and was not rewritten within this
+    /// feed's own window. Returns how many were deleted.
+    pub(crate) async fn sweep_stale(&self) -> Result<usize> {
+        let now = now_ms();
+        let mut stale = self.rows_before("stale_at", now).await?;
+        let unmarked = self
+            .rows_before("beat_at", now.saturating_sub(millis(self.stale_after)))
+            .await?
+            .into_iter()
+            .filter(|o| matches!(o.get("stale_at"), None | Some(Value::Null)));
+        stale.extend(unmarked);
         let mut deleted = 0;
         for row in stale.into_iter().filter(|o| Some(o.id.0) != self.row) {
             let q = query::delete(FEED_HEARTBEAT_TYPE, row.id.0)?;
@@ -173,6 +188,22 @@ impl Heartbeat {
             }
         }
         Ok(deleted)
+    }
+
+    /// The heartbeat rows whose `field` (a `DateTime`) is before `cutoff`.
+    async fn rows_before(&self, field: &str, cutoff: i64) -> Result<Vec<Object>> {
+        let spec = FilterSpec {
+            type_name: TypeName::from(FEED_HEARTBEAT_TYPE),
+            field: field.to_owned(),
+            op: Compare::Lt,
+            value: Value::DateTime(cutoff),
+            limit: None,
+        };
+        let q = query::filter(&spec)?;
+        objects(
+            "heartbeat sweep",
+            self.pool.query(&q, Idempotency::Read).await?,
+        )
     }
 
     /// Delete this feed's row (the feed is ending). A row already gone is fine.
@@ -196,6 +227,11 @@ impl Heartbeat {
             Err(e) => Err(e),
         }
     }
+}
+
+/// A window in milliseconds, as `DateTime` arithmetic takes it.
+fn millis(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// This host's wall clock as rhypedb `DateTime` (epoch milliseconds).

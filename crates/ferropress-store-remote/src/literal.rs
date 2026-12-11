@@ -65,14 +65,13 @@ pub(crate) fn string_lit(s: &str) -> String {
     out
 }
 
-/// An object-id literal (`T.get(<id>)`). Ids are u64; the grammar's integers
-/// are i64, so an id above `i64::MAX` cannot be addressed.
-pub(crate) fn id_lit(id: u64) -> Result<String> {
-    i64::try_from(id).map(|n| n.to_string()).map_err(|_| {
-        CoreError::Store(format!(
-            "object id {id} exceeds i64::MAX and cannot be expressed in rhypedb's query language"
-        ))
-    })
+/// An object-id literal (`T.get(<id>)`, each id of `T.get_many([...])`, a
+/// link target's `Tgt.get(<id>)`). The grammar reads an id as an unsigned
+/// decimal in the full `u64` range (unlike a field value's integer, which is
+/// an i64), so every id is expressible: one no object has is simply missing,
+/// as it is on the embedded store.
+pub(crate) fn id_lit(id: u64) -> String {
+    id.to_string()
 }
 
 pub(crate) fn int_u64(n: u64) -> Result<String> {

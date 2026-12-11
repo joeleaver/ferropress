@@ -22,7 +22,16 @@ fn simple_shapes() {
         "Post.get_many([3, 1, 3])"
     );
     assert_eq!(get_many("Post", &[]).expect("ok"), "Post.get_many([])");
-    assert!(get_many("Post", &[1, u64::MAX]).is_err());
+    // Ids span the full u64 range: one above `i64::MAX` is sent as is (and
+    // read back as missing, as the embedded store skips it).
+    assert_eq!(
+        get_many("Post", &[1, u64::MAX]).expect("ok"),
+        "Post.get_many([1, 18446744073709551615])"
+    );
+    assert_eq!(
+        get("Post", u64::MAX).expect("ok"),
+        "Post.get(18446744073709551615)"
+    );
     assert_eq!(delete("Post", 5).expect("ok"), "Post.get(5).delete()");
     assert_eq!(
         traverse("Post", 5, "terms").expect("ok"),

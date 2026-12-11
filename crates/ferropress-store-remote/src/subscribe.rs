@@ -55,7 +55,7 @@ use tokio::sync::{mpsc, watch};
 use ferropress_core::error::{CoreError, Result};
 use ferropress_core::query::{FeedEvent, SubscribeFilter};
 
-use crate::canary;
+use crate::canary::{self, Beats};
 use crate::conn::AsyncPool;
 use crate::convert::from_notification;
 use crate::feed_filter::ConsumerFilter;
@@ -74,22 +74,32 @@ pub(crate) async fn open(
     let pool = Arc::clone(store.pool());
     let sub = subscribe_once(&pool, &store.opts).await?;
     let (tx, rx) = mpsc::unbounded_channel();
-    let heartbeat = Heartbeat::new(Arc::clone(&pool));
-    let token = heartbeat.token().to_owned();
-    let task = Feed {
+    let task = Feed::new(
         pool,
-        filter: ConsumerFilter::from(filter),
-        redial: RedialDelay::new(&store.opts),
-        opts: store.opts.clone(),
-        alive: store.alive.subscribe(),
-        heartbeat,
-        token,
-        delivered: watch::channel(0).0,
-        proven: AtomicBool::new(false),
+        ConsumerFilter::from(filter),
+        &store.opts,
+        store.alive.subscribe(),
         tx,
-    };
+    );
     tokio::spawn(task.run(sub));
     Ok(Box::pin(Receiver(rx)))
+}
+
+/// What the feed reads events from: the rhypedb subscription (or, in this
+/// module's tests, a scripted stand-in).
+trait EventSource: Send {
+    /// The next notification, as `AsyncSubscription::next_event` (cancel-safe).
+    fn next_event(
+        &mut self,
+    ) -> impl Future<Output = std::result::Result<Notification, ClientError>> + Send;
+}
+
+impl EventSource for AsyncSubscription {
+    fn next_event(
+        &mut self,
+    ) -> impl Future<Output = std::result::Result<Notification, ClientError>> + Send {
+        AsyncSubscription::next_event(self)
+    }
 }
 
 /// Dial (passing the reconnect check) and subscribe to every change, within
@@ -127,8 +137,8 @@ struct Feed {
     heartbeat: Heartbeat,
     /// `heartbeat`'s token, readable while the canary borrows `heartbeat`.
     token: String,
-    /// The highest own beat the subscription delivered, for the canary.
-    delivered: watch::Sender<u64>,
+    /// The beat the canary awaits, and whether the subscription delivered it.
+    beats: Beats,
     /// Set when a canary round passes on the current subscription.
     proven: AtomicBool,
     tx: mpsc::UnboundedSender<FeedEvent>,
@@ -178,6 +188,28 @@ enum Stop {
 }
 
 impl Feed {
+    fn new(
+        pool: Arc<AsyncPool>,
+        filter: ConsumerFilter,
+        opts: &RemoteOptions,
+        alive: watch::Receiver<()>,
+        tx: mpsc::UnboundedSender<FeedEvent>,
+    ) -> Self {
+        let heartbeat = Heartbeat::new(Arc::clone(&pool), opts.canary_stale_after);
+        Self {
+            pool,
+            filter,
+            redial: RedialDelay::new(opts),
+            opts: opts.clone(),
+            alive,
+            token: heartbeat.token().to_owned(),
+            heartbeat,
+            beats: Beats::new(),
+            proven: AtomicBool::new(false),
+            tx,
+        }
+    }
+
     async fn run(mut self, mut sub: AsyncSubscription) {
         loop {
             let reason = match self.pump(&mut sub).await {
@@ -206,12 +238,13 @@ impl Feed {
     /// `next_event` is cancel-safe, and is re-created on each turn of the loop;
     /// the canary is one long-lived future that completes only on failure, so
     /// no arm cancels a half-done step and then carries on.
-    async fn pump(&mut self, sub: &mut AsyncSubscription) -> Stop {
+    async fn pump(&mut self, sub: &mut impl EventSource) -> Stop {
+        // A new subscription has proven nothing yet, whatever the last did.
         self.proven.store(false, Ordering::SeqCst);
         let canary = canary::run_until_dead(
             &mut self.heartbeat,
             &self.opts,
-            self.delivered.subscribe(),
+            &self.beats,
             self.pool.reconnect().watch_generation(),
             &self.proven,
         );
@@ -235,13 +268,7 @@ impl Feed {
             let forward = match event {
                 FeedEvent::Change(c) if heartbeat::is_heartbeat(&c) => {
                     if let Some(beat) = heartbeat::own_beat(&c, &self.token) {
-                        self.delivered.send_if_modified(|seen| {
-                            let newer = beat > *seen;
-                            if newer {
-                                *seen = beat;
-                            }
-                            newer
-                        });
+                        self.beats.seen(beat);
                     }
                     None
                 }
@@ -402,6 +429,59 @@ mod tests {
         assert_eq!(delay.take().as_millis(), 200);
         delay.lost(true);
         assert_eq!(delay.take().as_millis(), 100);
+    }
+
+    /// A subscription that ends at once, as one dropped right after its
+    /// subscribe would.
+    struct EndsAtOnce;
+
+    impl EventSource for EndsAtOnce {
+        fn next_event(
+            &mut self,
+        ) -> impl Future<Output = std::result::Result<Notification, ClientError>> + Send {
+            std::future::ready(Err(ClientError::Closed))
+        }
+    }
+
+    /// A feed over a pool whose one connection goes to a listener that never
+    /// answers: `pump` gets that far without a server, and its canary's first
+    /// round is a whole (default) interval away.
+    async fn feed() -> (Feed, mpsc::UnboundedReceiver<FeedEvent>, watch::Sender<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let opts = RemoteOptions::default();
+        let first = rhypedb_client::AsyncClient::connect_with(
+            addr.as_str(),
+            &crate::conn::client_config(&opts),
+        )
+        .await
+        .expect("connect");
+        let reconnect = Arc::new(crate::reconnect::Reconnect::new(
+            "http://127.0.0.1:1".to_owned(),
+            opts.clone(),
+        ));
+        let pool = Arc::new(AsyncPool::new(addr, &opts, first, reconnect));
+        let (alive, alive_rx) = watch::channel(());
+        let (tx, rx) = mpsc::unbounded_channel();
+        let filter = ConsumerFilter::from(SubscribeFilter::default());
+        (Feed::new(pool, filter, &opts, alive_rx, tx), rx, alive)
+    }
+
+    /// Each new subscription starts unproven: one lost before its first
+    /// canary round passed must not restart the redial backoff because the
+    /// subscription before it had passed one.
+    #[tokio::test]
+    async fn each_subscription_starts_unproven() {
+        let (mut feed, _events, _alive) = feed().await;
+        // The previous subscription passed a canary round.
+        feed.proven.store(true, Ordering::SeqCst);
+        assert!(matches!(feed.pump(&mut EndsAtOnce).await, Stop::Lost(_)));
+        assert!(
+            !feed.proven.load(Ordering::SeqCst),
+            "the new subscription inherited the last one's proof"
+        );
     }
 
     #[test]

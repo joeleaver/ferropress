@@ -77,8 +77,10 @@ pub async fn select_store(args: &StoreArgs) -> Result<SelectedStore> {
             addr,
             http,
             canary_interval,
+            canary_timeout,
         } => {
-            let store = RemoteStore::connect(&addr, &http, remote_options(canary_interval))
+            let opts = remote_options(canary_interval, canary_timeout);
+            let store = RemoteStore::connect(&addr, &http, opts)
                 .await
                 .with_context(|| {
                     format!("connecting to the remote rhypedb store at {addr} ({http})")
@@ -90,16 +92,17 @@ pub async fn select_store(args: &StoreArgs) -> Result<SelectedStore> {
 }
 
 /// The remote store's options: the defaults, with the configured canary
-/// interval. Heartbeat rows count as stale after ten missed rounds (and never
-/// sooner than the default), so a slow interval never has live feeds' rows
-/// swept.
-fn remote_options(canary_interval: Duration) -> RemoteOptions {
+/// interval and timeout. This instance's feeds count their heartbeat rows as
+/// stale after ten missed rounds (and never sooner than the default), so a slow
+/// canary never has its live rows swept. The window is written into each row,
+/// so every instance sweeping it applies this one, whatever its own settings.
+fn remote_options(canary_interval: Duration, canary_timeout: Duration) -> RemoteOptions {
     let defaults = RemoteOptions::default();
+    let round = canary_interval.saturating_add(canary_timeout);
     RemoteOptions {
         canary_interval,
-        canary_stale_after: defaults
-            .canary_stale_after
-            .max(canary_interval.saturating_mul(10)),
+        canary_timeout,
+        canary_stale_after: defaults.canary_stale_after.max(round.saturating_mul(10)),
         ..defaults
     }
 }

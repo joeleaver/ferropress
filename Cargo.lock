@@ -1979,6 +1979,7 @@ dependencies = [
  "ferropress-sched-tokiocron",
  "ferropress-secrets-env",
  "ferropress-serve",
+ "ferropress-store-conformance",
  "ferropress-store-embedded",
  "ferropress-store-remote",
  "serde_json",

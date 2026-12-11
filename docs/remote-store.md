@@ -14,7 +14,8 @@ The remote store is used only when asked for, never as a fallback:
 | `--store remote` | `FERROPRESS_STORE=remote` | Use a remote rhypedb server. |
 | `--rhypedb-addr host:port` | `JKBASE_DB_TCP_ADDR` | The server's binary TCP address. |
 | `--rhypedb-http URL` | `JKBASE_DB_HTTP_URL` | The same server's HTTP base URL, e.g. `http://db.internal:7000`. |
-| `--rhypedb-feed-canary-secs N` | `FERROPRESS_RHYPEDB_FEED_CANARY_SECS` | Seconds between change-feed canary rounds (default 60). |
+| `--rhypedb-feed-canary-secs N` | `FERROPRESS_RHYPEDB_FEED_CANARY_SECS` | Seconds between change-feed canary rounds (default 30). |
+| `--rhypedb-feed-canary-timeout-secs N` | `FERROPRESS_RHYPEDB_FEED_CANARY_TIMEOUT_SECS` | Seconds a canary heartbeat may take to come back on the feed (default 10). |
 
 Both addresses are required, and both must reach the same `rhypedb-server`
 process: the HTTP address is used to check the schema, and the binary protocol
@@ -23,9 +24,21 @@ into the apps it hosts, so they may be set while the store is embedded; they are
 then unused (and logged as such).
 
 Keep the canary interval below the idle timeout of every NAT or load balancer
-between Ferropress and the server (an AWS NLB drops idle flows after 350 s): each
-round writes a heartbeat that must come back on the change feed's own
-subscription, which proves the feed still delivers and keeps its flow busy.
+between Ferropress and the server (an AWS NLB drops idle flows after 350 s,
+HAProxy setups often after 50 s): each round writes a heartbeat that must come
+back on the change feed's own subscription, which proves the feed still delivers
+and keeps its flow busy. A heartbeat that takes longer than the canary timeout
+means the feed is taken as cut off: it resubscribes, and the site rebuilds what
+it derives from the feed. If bursts of writes delay events on the server long
+enough to cause that needlessly, raise the timeout.
+
+**When heartbeats cannot be written**, for whatever reason (the server
+unreachable, or refusing the write), the feed cannot check that it still
+delivers. A failed write is logged as a warning and retried the next round; from
+the third failure in a row, each one is logged as an error with the fields
+`liveness="unchecked"` and `consecutive_failures`, which is what to alert on.
+When a write succeeds again, an info line with `liveness="checked"` says the
+checks resumed.
 
 ## What the server must be
 
@@ -65,6 +78,14 @@ refuses to connect and prints the diff. The module docs of
   `target_id: u64`, `fingerprint: String`, `stamp: String`, `adopted: Bool`,
   `imported_at: DateTime`): what an import (`docs/import.md`) made of each object it
   read, so a re-run changes only what changed.
+- **The release after 0.7.0:** a new field on `FeedHeartbeat`,
+  `stale_at: DateTime @indexed`: when a change feed's heartbeat row counts as
+  left behind by a dead feed. Each instance sets it from its own staleness
+  window, so instances with different canary settings no longer delete each
+  other's live rows. Rows written before it existed are still cleaned up. An
+  older instance still running during a rolling upgrade judges rows by their
+  last beat against its own window (600 s by default), which a live feed of the
+  new release, beating every 30 s, never exceeds.
 
 ## What happens with an older server
 

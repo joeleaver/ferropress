@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ferropress_core::error::CoreError;
 use ferropress_core::query::{ChangeKind, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::{TypeName, Value};
+use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_schema_sdl::FEED_HEARTBEAT_TYPE;
 use ferropress_store_conformance::remote_feed::{canary, eventually, heartbeat_rows};
 use ferropress_store_conformance::server::RhypedbServer;
@@ -76,17 +76,102 @@ async fn heartbeats_never_reach_a_consumer() {
     assert_quiet(&mut heartbeat_updates, quiet).await;
 }
 
-/// A row whose feed died without deleting it (its `beat_at` long past) is
-/// deleted by a live feed's canary.
+/// This host's wall clock as a `DateTime` (epoch milliseconds).
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock after 1970")
+        .as_millis() as i64
+}
+
+/// Plant a heartbeat row for `feed`, as an instance would have written it.
+async fn plant(store: &RemoteStore, feed: &str, beat_at: i64, stale_at: Option<i64>) -> ObjectId {
+    let mut row = fields([
+        ("feed", s(feed)),
+        ("beat", Value::U64(9)),
+        ("beat_at", Value::DateTime(beat_at)),
+    ]);
+    if let Some(at) = stale_at {
+        row.insert("stale_at".to_owned(), Value::DateTime(at));
+    }
+    store
+        .create(&TypeName::from(FEED_HEARTBEAT_TYPE), row)
+        .await
+        .expect("plant a heartbeat row")
+}
+
+/// Each row carries when it goes stale, set by the instance that wrote it, and
+/// a sweeping instance goes by that, not by its own window: a row whose
+/// `stale_at` passed goes even though it was beaten just now, and a row whose
+/// writer gave it a long window stays although its last beat is far older than
+/// the sweeper's own window (instances with different canary settings must not
+/// delete each other's live rows). A row from before `stale_at` existed is
+/// judged by its `beat_at` against the sweeper's window, so a fresh one stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_row_goes_stale_when_its_writer_said() {
+    let server = RhypedbServer::start();
+    let direct = server.connect().await;
+    let now = now_ms();
+    let hour = 3_600_000;
+    let expired = plant(&direct, "expired", now, Some(now - 1_000)).await;
+    let patient = plant(&direct, "slow-canary", now - hour, Some(now + hour)).await;
+    let unmarked = plant(&direct, "older-build", now, None).await;
+
+    let live = fast_canary_store(&server).await;
+    let _feed = live
+        .subscribe(SubscribeFilter::default())
+        .await
+        .expect("subscribe");
+    let heartbeat = TypeName::from(FEED_HEARTBEAT_TYPE);
+    let swept = async |id: ObjectId| {
+        matches!(
+            direct.get(&heartbeat, id).await,
+            Err(CoreError::NotFound { .. })
+        )
+    };
+    eventually("the expired row to be swept", WITHIN, async || {
+        swept(expired).await
+    })
+    .await;
+    // The sweep that took `expired` may still be deleting; once a row
+    // planted after it is swept too, that sweep has certainly finished.
+    let later = plant(&direct, "expired-later", now_ms(), Some(now_ms() - 1_000)).await;
+    eventually("the later expired row to be swept", WITHIN, async || {
+        swept(later).await
+    })
+    .await;
+    for (what, id) in [("slow canary's", patient), ("older build's", unmarked)] {
+        if let Err(e) = direct.get(&heartbeat, id).await {
+            panic!("the {what} live row was swept: {e}");
+        }
+    }
+
+    // The live feed's own row carries its writer's window: `canary` gives
+    // `interval + timeout + 60s`.
+    let window = (Duration::from_millis(100) + Duration::from_secs(5) + Duration::from_secs(60))
+        .as_millis() as i64;
+    let planted = [patient, unmarked];
+    let own = heartbeat_rows(&direct)
+        .await
+        .into_iter()
+        .find(|row| !planted.contains(&row.id))
+        .expect("the live feed's own row");
+    match (own.get("beat_at"), own.get("stale_at")) {
+        (Some(Value::DateTime(beat_at)), Some(Value::DateTime(stale_at))) => {
+            assert_eq!(stale_at - beat_at, window, "{own:?}");
+        }
+        _ => panic!("the live feed's row lacks beat_at or stale_at: {own:?}"),
+    }
+}
+
+/// A row whose feed died without deleting it is deleted by a live feed's
+/// canary: here one written before rows carried `stale_at`, its `beat_at`
+/// long past.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_dead_feeds_row_is_swept() {
     let server = RhypedbServer::start();
     let direct = server.connect().await;
-    let hour_ago = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock after 1970")
-        .as_millis() as i64
-        - 3_600_000;
+    let hour_ago = now_ms() - 3_600_000;
     let heartbeat = TypeName::from(FEED_HEARTBEAT_TYPE);
     let dead = direct
         .create(

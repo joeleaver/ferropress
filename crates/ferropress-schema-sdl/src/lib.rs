@@ -77,7 +77,12 @@
 //! One type is not content: `FeedHeartbeat` is plumbing for the networked
 //! store adapter's change-feed canary (see [`FEED_HEARTBEAT_TYPE`]). It is part
 //! of the canonical schema so every server Ferropress connects to accepts it, and
-//! nothing outside that adapter reads or writes it.
+//! nothing outside that adapter reads or writes it. Its `stale_at` field
+//! (`DateTime @indexed`: when the row counts as a dead feed's, set from the
+//! writing instance's own staleness window so instances with different canary
+//! settings stop sweeping each other's live rows) is new in the release after
+//! 0.7.0 the same additive way: a remote server needs it added to
+//! `FeedHeartbeat` before this build connects.
 //!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
@@ -103,8 +108,11 @@ pub const EMBEDDING_DIM: u32 = 384;
 /// and rewrites it periodically; the write's change event must then arrive on
 /// that feed's own subscription, which proves the subscription still delivers.
 /// The adapter drops every event of this type before its consumers see one, and
-/// deletes rows whose `beat_at` is long past (feeds of instances that died
-/// without cleaning up). No other code reads or writes the type.
+/// deletes rows whose `stale_at` has passed (feeds of instances that died
+/// without cleaning up); each beat sets `stale_at` from the writing instance's
+/// own staleness window, so instances configured differently agree on it. A
+/// row without `stale_at` (written before the field existed) is judged by its
+/// `beat_at`. No other code reads or writes the type.
 pub const FEED_HEARTBEAT_TYPE: &str = "FeedHeartbeat";
 
 /// The complete Ferropress content schema, as rhypedb SDL.
@@ -443,6 +451,7 @@ type FeedHeartbeat {
     feed: String @unique
     beat: u64
     beat_at: DateTime @indexed
+    stale_at: DateTime @indexed
 }
 "#;
 
