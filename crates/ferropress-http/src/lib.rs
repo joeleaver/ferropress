@@ -100,7 +100,7 @@ pub async fn serve(state: AppState, addr: SocketAddr) -> ferropress_core::error:
     HttpServer::new(state).serve(addr).await
 }
 
-/// Build the axum [`Router`]: a health probe, the (deferred) island API, and a
+/// Build the axum [`Router`]: the liveness and readiness probes, the (deferred) island API, and a
 /// fallback that resolves + SSR-renders the requested page.
 ///
 /// Exposed (not private) so an integration test can drive the EXACT same handler

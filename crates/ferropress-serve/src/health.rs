@@ -41,7 +41,7 @@ pub enum RegenHealth {
 }
 
 impl RegenHealth {
-    /// Whether the instance is serving current state (what the readiness probe asks).
+    /// Whether the instance is serving current state.
     pub fn is_healthy(self) -> bool {
         self == Self::Healthy
     }
