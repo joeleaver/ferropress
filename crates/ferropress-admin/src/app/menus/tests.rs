@@ -3,6 +3,7 @@
 use rinch::Scope;
 use rinch::prelude::Signal;
 
+use super::super::reports::Reports;
 use super::super::{AuthCtx, View};
 use super::editor::seed_tree_from_detail;
 use super::picker::{add_row, candidate_kind_of};
@@ -44,6 +45,7 @@ fn menu_in(state: &Scope) -> MenuCtx {
             auth.view,
             Signal::new(String::new()),
             Signal::new(false),
+            Reports::default(),
             auth,
         )
     })

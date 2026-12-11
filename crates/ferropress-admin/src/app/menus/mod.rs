@@ -10,6 +10,7 @@
 mod cabinet;
 mod editor;
 mod new_menu;
+mod outcome;
 mod picker;
 mod rows;
 #[cfg(test)]
@@ -21,6 +22,7 @@ use std::collections::HashMap;
 use rinch::prelude::*;
 use rinch::{Owner, current_owner, unowned};
 
+use super::reports::Reports;
 use super::{AuthCtx, Load, View, api};
 
 pub(super) use cabinet::{menus_view, open_menus};
@@ -213,6 +215,8 @@ pub(super) struct MenuCtx {
     pub(super) view: Signal<View>,
     notice: Signal<String>,
     toast: Signal<bool>,
+    /// Where a save's or delete's answer goes once its editor visit is over.
+    reports: Reports,
     auth: AuthCtx,
     /// The owner the menu state was created under (`None` = app lifetime). Per-row
     /// [`RowEdit`] signals are stored in `edits`, so they must live exactly as long as
@@ -239,6 +243,7 @@ impl MenuCtx {
         view: Signal<View>,
         notice: Signal<String>,
         toast: Signal<bool>,
+        reports: Reports,
         auth: AuthCtx,
     ) -> Self {
         Self {
@@ -274,6 +279,7 @@ impl MenuCtx {
             view,
             notice,
             toast,
+            reports,
             auth,
             owner: Signal::new(current_owner()),
         }

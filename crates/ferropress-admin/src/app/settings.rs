@@ -11,6 +11,11 @@
 //! Each loaded form is bound to the endpoint it came from ([`bound`]): a Save writes
 //! that form's values there and nowhere else, and only once the screen is `Ready` for
 //! the target on screen, so switching targets while a form loads can't misdirect one.
+//!
+//! A Save or Reset answered once its form is no longer on screen (another target was
+//! opened, or the person left Settings) is not lost: it goes to the app's
+//! [`Reports`], naming the target ([`outcome`]), since the form that would have shown
+//! it is gone.
 
 use gloo_timers::future::TimeoutFuture;
 use rinch::prelude::*;
@@ -20,12 +25,16 @@ use wasm_bindgen_futures::spawn_local;
 use ferropress_form_view::OnPickMedia;
 use ferropress_render_form::{FormSchema, SettingRefs};
 
+use super::reports::Reports;
 use super::{AuthCtx, Load, View, api, focus_field};
 use bound::{BoundForm, Endpoint, SaveRequest, can_reset, can_save, save_request};
 
 pub(super) use view::settings_view;
 
 mod bound;
+mod outcome;
+#[cfg(test)]
+mod tests;
 mod theme_line;
 mod theme_model;
 mod view;
@@ -75,14 +84,17 @@ pub(super) struct SettingsScreen {
     notice: Signal<String>,
     toast: Signal<bool>,
     view: Signal<View>,
+    /// Where an answer goes once its form is no longer on screen.
+    reports: Reports,
     auth: AuthCtx,
     /// Theme options only: the keys the server lists as saved by the owner.
     saved: Signal<Vec<String>>,
     /// The polite live region's text: what a reset just did.
     announce: Signal<String>,
-    /// Bumped by every load. A Save or Reset remembers it and drops its answer if a
-    /// load happened meanwhile (the owner left, maybe came back): the answer belongs to
-    /// a form that is gone, and the fresh load is already the server's state.
+    /// Bumped by every load. A Save or Reset remembers it: if a load happened meanwhile
+    /// (the owner opened another target, maybe came back), the answer belongs to a form
+    /// that is gone, so it is reported ([`Reports`]) rather than written into the form
+    /// on screen, and the fresh load is already the server's state.
     opened: Signal<u64>,
     /// Bumped by every field write (the form's [`OnFormChange`]): the form's values are
     /// not reactive, so whatever shows whether there is anything to save reads this to
@@ -99,6 +111,13 @@ impl SettingsScreen {
             .with(|f| can_save(self.load.get(), &self.target.get(), f.as_ref()))
     }
 
+    /// Whether the form loaded as `form_load` is still the one on screen: no load since,
+    /// and the person is still on Settings. Otherwise a Save or Reset answered for it
+    /// goes to [`Reports`].
+    fn on_screen(self, form_load: u64) -> bool {
+        self.view.get() == View::Settings && self.opened.get() == form_load
+    }
+
     /// Put `form` on screen (or none). [`can_save`](Self::can_save) reads it, so
     /// whether it holds unsaved edits shows at once.
     fn bind(self, form: Option<BoundForm>) {
@@ -109,6 +128,7 @@ impl SettingsScreen {
         notice: Signal<String>,
         toast: Signal<bool>,
         view: Signal<View>,
+        reports: Reports,
         auth: AuthCtx,
         on_pick_media: Signal<OnPickMedia>,
     ) -> Self {
@@ -123,6 +143,7 @@ impl SettingsScreen {
             notice,
             toast,
             view,
+            reports,
             auth,
             saved: Signal::new(Vec::new()),
             announce: Signal::new(String::new()),
@@ -226,7 +247,8 @@ impl SettingsScreen {
     /// and normalized (e.g. clamped) values. A theme Save sends only the options
     /// edited since the last read ([`theme_model::edits`]), so untouched options stay
     /// at the theme's default rather than being saved as it. A 401 routes back to
-    /// login; a validation error (400) surfaces its message.
+    /// login; a validation error (400) surfaces its message. Answered once the form is
+    /// no longer on screen, the outcome is reported instead, naming the target.
     fn save(self) {
         let SettingsScreen {
             load,
@@ -236,6 +258,7 @@ impl SettingsScreen {
             target,
             notice,
             toast,
+            reports,
             auth,
             saved,
             announce,
@@ -254,6 +277,7 @@ impl SettingsScreen {
             return;
         };
         let form_load = opened.get();
+        let subject = outcome::subject(&target.get());
         notice.set(String::new());
         announce.set(String::new());
         saving.set(true);
@@ -272,9 +296,17 @@ impl SettingsScreen {
                 }
             };
             saving.set(false);
-            // A load since the click means this form is gone: don't write its answer
-            // into whatever form is showing now (a 401 still routes to login).
-            if opened.get() != form_load && !matches!(result, Err(api::ApiError::Unauthorized)) {
+            // The form is gone (another target opened, or Settings left): don't write
+            // its answer into whatever shows now, but say how it went (a 401 still
+            // routes to login).
+            if !self.on_screen(form_load) {
+                match result {
+                    Ok(_) => reports.done(outcome::saved(&subject)),
+                    Err(api::ApiError::Unauthorized) => auth.session_expired(),
+                    Err(api::ApiError::Message(e)) => {
+                        reports.failed(outcome::not_saved(&subject, &e))
+                    }
+                }
                 return;
             }
             match result {
@@ -304,7 +336,8 @@ impl SettingsScreen {
     /// `saved` list, keeping every other unsaved edit ([`theme_model::after_reset`]).
     /// Announces the result and moves focus to the option's line, since the button that
     /// had it is gone (or, on an error, was disabled). Shares the `saving` flag with Save,
-    /// whose own guard returns while it is set, so the two never overlap.
+    /// whose own guard returns while it is set, so the two never overlap. Answered once
+    /// the form is no longer on screen, the outcome is reported instead.
     fn reset(self, key: String, label: String, default: String) {
         let SettingsScreen {
             form,
@@ -313,6 +346,7 @@ impl SettingsScreen {
             refs,
             saving,
             notice,
+            reports,
             auth,
             saved,
             announce,
@@ -325,6 +359,7 @@ impl SettingsScreen {
             return;
         }
         let form_load = opened.get();
+        let subject = outcome::subject(&target.get());
         notice.set(String::new());
         announce.set(String::new());
         saving.set(true);
@@ -332,8 +367,16 @@ impl SettingsScreen {
             let result = api::put_theme_settings(Map::new(), vec![key.clone()]).await;
             saving.set(false);
             // The owner may have left the screen (and maybe come back) while the request
-            // ran: the answer belongs to the form it was pressed in, which a load replaced.
-            if opened.get() != form_load && !matches!(result, Err(api::ApiError::Unauthorized)) {
+            // ran: the answer belongs to the form it was pressed in, which is gone. Say
+            // how it went instead.
+            if !self.on_screen(form_load) {
+                match result {
+                    Ok(_) => reports.done(outcome::reset(&subject, &label)),
+                    Err(api::ApiError::Unauthorized) => auth.session_expired(),
+                    Err(api::ApiError::Message(e)) => {
+                        reports.failed(outcome::not_reset(&subject, &label, &e))
+                    }
+                }
                 return;
             }
             match result {

@@ -7,6 +7,10 @@
 //! areas. Each answer is authoritative and replaces the local rows. Only the open
 //! editor holds unsaved state, and leaving it asks first.
 //!
+//! A write answered once the person has left the screen still reaches them: a
+//! failure, and a Save's success, go to the app's [`Reports`] instead of the notice
+//! (which shows only here), each naming the widget.
+//!
 //! Design: `design/widgets-mockup.html`. Pure logic (payloads, labels) lives in
 //! [`model`]; the markup in [`view`].
 
@@ -18,8 +22,12 @@ use ferropress_render_form::SettingRefs;
 use rinch::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
+use super::reports::Reports;
 use super::{AuthCtx, Load, View, api, confirm};
-use model::{Step, config_map, first_area, move_body, step_body, update_body, widget_name};
+use model::{
+    Step, config_map, first_area, kind_label, move_body, step_body, update_body, widget_name,
+    widget_outcome,
+};
 
 pub(super) use view::widgets_view;
 
@@ -53,6 +61,8 @@ pub(super) struct WidgetsScreen {
     on_pick_media: Signal<OnPickMedia>,
     notice: Signal<String>,
     view: Signal<View>,
+    /// Where an answer goes once the person has left the screen.
+    reports: Reports,
     auth: AuthCtx,
 }
 
@@ -60,6 +70,7 @@ impl WidgetsScreen {
     pub(super) fn new(
         notice: Signal<String>,
         view: Signal<View>,
+        reports: Reports,
         auth: AuthCtx,
         on_pick_media: Signal<OnPickMedia>,
     ) -> Self {
@@ -82,6 +93,7 @@ impl WidgetsScreen {
             on_pick_media,
             notice,
             view,
+            reports,
             auth,
         }
     }
@@ -210,18 +222,41 @@ impl WidgetsScreen {
         true
     }
 
-    /// A write failed: say why. A refused move most likely means the board changed
-    /// elsewhere, so `refetch` shows the board as it now stands.
+    /// A write failed: say why (`what` names the widget and what didn't happen to it):
+    /// in the notice while the screen shows, else as a report, as the notice shows only
+    /// here. A refused move most likely means the board changed elsewhere, so `refetch`
+    /// shows the board as it now stands.
     fn failed(self, err: api::ApiError, what: &str, refetch: bool) {
         match err {
             api::ApiError::Unauthorized => self.auth.session_expired(),
             api::ApiError::Message(e) => {
-                self.notice.set(format!("{what}: {e}"));
+                let text = format!("{what}: {e}");
+                if self.on_screen() {
+                    self.notice.set(text);
+                } else {
+                    self.reports.failed(text);
+                }
                 if refetch {
                     self.reload();
                 }
             }
         }
+    }
+
+    /// Whether the person is still on the screen.
+    fn on_screen(self) -> bool {
+        self.view.get() == View::Widgets
+    }
+
+    /// The name of widget `id` as the screen shows it ("Widget" if it is gone).
+    fn name_of(self, id: u64) -> String {
+        self.widgets
+            .with(|ws| {
+                ws.iter()
+                    .find(|w| w.id == id)
+                    .map(|w| widget_name(&self.kinds.get(), w))
+            })
+            .unwrap_or_else(|| "Widget".to_owned())
     }
 
     /// Add a widget of `kind` to the end of the current area and open its editor.
@@ -231,6 +266,7 @@ impl WidgetsScreen {
         }
         self.close_editor();
         let area = self.current.get();
+        let name = kind_label(&self.kinds.get(), &kind);
         spawn_local(async move {
             let result = api::create_widget(&area, &kind).await;
             if !self.busy.is_alive() {
@@ -245,7 +281,7 @@ impl WidgetsScreen {
                         self.seed_editor(&row);
                     }
                 }
-                Err(e) => self.failed(e, "Widget not added", true),
+                Err(e) => self.failed(e, &widget_outcome(&name, "was not added"), true),
             }
         });
     }
@@ -281,7 +317,7 @@ impl WidgetsScreen {
                         self.close_editor();
                     }
                 }
-                Err(e) => self.failed(e, "Widget not removed", true),
+                Err(e) => self.failed(e, &widget_outcome(&name, "was not removed"), true),
             }
         });
     }
@@ -297,6 +333,7 @@ impl WidgetsScreen {
         if !self.begin() {
             return;
         }
+        let name = self.name_of(id);
         spawn_local(async move {
             let result = api::order_widgets(&body).await;
             if !self.busy.is_alive() {
@@ -308,7 +345,7 @@ impl WidgetsScreen {
                     self.applied();
                     self.widgets.set(rows);
                 }
-                Err(e) => self.failed(e, "Widget not moved", true),
+                Err(e) => self.failed(e, &widget_outcome(&name, "was not moved"), true),
             }
         });
     }
@@ -329,6 +366,7 @@ impl WidgetsScreen {
             return;
         }
         let title = self.edit_title.get().trim().to_owned();
+        let name = widget_name(&self.kinds.get(), &base);
         let config = values.snapshot();
         let to_area = self.edit_area.get();
         spawn_local(async move {
@@ -349,7 +387,7 @@ impl WidgetsScreen {
                     Err(e) => {
                         // The editor stays open with the user's text: nothing is lost.
                         self.busy.set(false);
-                        return self.failed(e, "Widget not saved", false);
+                        return self.failed(e, &widget_outcome(&name, "was not saved"), false);
                     }
                 }
             }
@@ -366,13 +404,22 @@ impl WidgetsScreen {
                     Err(e) => {
                         self.busy.set(false);
                         self.close_editor();
-                        return self.failed(e, "Widget saved but not moved", true);
+                        return self.failed(
+                            e,
+                            &widget_outcome(&name, "was saved but not moved"),
+                            true,
+                        );
                     }
                 }
             }
             self.busy.set(false);
             if self.open_id.get() == Some(id) {
                 self.close_editor();
+            }
+            // Saved after the person left: say so, as nothing here shows it.
+            if !self.on_screen() {
+                self.reports
+                    .done(format!("{}.", widget_outcome(&name, "was saved")));
             }
         });
     }
