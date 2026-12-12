@@ -47,6 +47,7 @@ mod theme_assets;
 pub mod theme_preview;
 
 pub use admin::AdminConfig;
+pub use admin::reconcile_media_usage;
 pub use state::AppState;
 
 /// The HTTP server. Constructed from [`AppState`], then [`HttpServer::serve`]d.

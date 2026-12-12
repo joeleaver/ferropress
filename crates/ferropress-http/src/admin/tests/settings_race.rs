@@ -4,123 +4,26 @@
 //! for. The save loses, reads again, and decides again from what is there now: it refuses a
 //! theme deleted meanwhile, and it lands over a row another save created first.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use async_trait::async_trait;
-use futures_core::future::BoxFuture;
-use futures_core::stream::BoxStream;
-use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
 use serde_json::json;
 
-use ferropress_core::error::Result as CoreResult;
-use ferropress_core::query::{FeedEvent, FilterSpec, ScoredId, SubscribeFilter, VectorQuery};
-use ferropress_core::txn::{Transaction, TxnCommitted};
-use ferropress_core::value::Object;
 use ferropress_render_form::DEFAULT_THEME;
 use ferropress_serve::themes::live::LiveThemes;
 use ferropress_serve::themes::stored::StoredThemes;
 
 use super::harness::send;
+use super::racing_store::{Interloper, RacingStore, Trigger};
 use super::themes_api::Site;
 use super::*;
 
-/// Another writer's write, run once, through the real store.
-type Interloper = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
-
-/// The real store, running [`Interloper`] just before the first transaction that passes
-/// through it, and counting the transactions.
-struct RacingStore {
-    inner: Arc<dyn RhypeStore>,
-    interloper: Mutex<Option<Interloper>>,
-    transactions: AtomicUsize,
-}
-
-impl RacingStore {
-    fn new(inner: Arc<dyn RhypeStore>, interloper: Interloper) -> Self {
-        Self {
-            inner,
-            interloper: Mutex::new(Some(interloper)),
-            transactions: AtomicUsize::new(0),
-        }
-    }
-}
-
-#[async_trait]
-impl RhypeStore for RacingStore {
-    async fn create(&self, type_: &TypeName, fields: FieldMap) -> CoreResult<ObjectId> {
-        self.inner.create(type_, fields).await
-    }
-    async fn create_batch(
-        &self,
-        type_: &TypeName,
-        rows: Vec<FieldMap>,
-    ) -> CoreResult<Vec<ObjectId>> {
-        self.inner.create_batch(type_, rows).await
-    }
-    async fn transaction(&self, txn: Transaction) -> CoreResult<TxnCommitted> {
-        self.transactions.fetch_add(1, Ordering::SeqCst);
-        let interloper = self.interloper.lock().unwrap().take();
-        if let Some(interloper) = interloper {
-            interloper().await;
-        }
-        self.inner.transaction(txn).await
-    }
-    async fn get(&self, type_: &TypeName, id: ObjectId) -> CoreResult<Object> {
-        self.inner.get(type_, id).await
-    }
-    async fn get_many(&self, type_: &TypeName, ids: &[ObjectId]) -> CoreResult<Vec<Object>> {
-        self.inner.get_many(type_, ids).await
-    }
-    async fn scan(&self, type_: &TypeName) -> CoreResult<Vec<Object>> {
-        self.inner.scan(type_).await
-    }
-    async fn update(&self, type_: &TypeName, id: ObjectId, patch: FieldMap) -> CoreResult<()> {
-        self.inner.update(type_, id, patch).await
-    }
-    async fn delete(&self, type_: &TypeName, id: ObjectId) -> CoreResult<()> {
-        self.inner.delete(type_, id).await
-    }
-    async fn link(&self, from: &Edge, to: ObjectId, edge_fields: FieldMap) -> CoreResult<()> {
-        self.inner.link(from, to, edge_fields).await
-    }
-    async fn unlink(&self, from: &Edge, to: ObjectId) -> CoreResult<()> {
-        self.inner.unlink(from, to).await
-    }
-    async fn get_links(&self, from: &Edge) -> CoreResult<Vec<(ObjectId, FieldMap)>> {
-        self.inner.get_links(from).await
-    }
-    async fn get_links_many(
-        &self,
-        type_: &TypeName,
-        ids: &[ObjectId],
-        field: &str,
-    ) -> CoreResult<Vec<Vec<ObjectId>>> {
-        self.inner.get_links_many(type_, ids, field).await
-    }
-    async fn filter(&self, spec: FilterSpec) -> CoreResult<Vec<Object>> {
-        self.inner.filter(spec).await
-    }
-    async fn vector_search(&self, query: VectorQuery) -> CoreResult<Vec<ScoredId>> {
-        self.inner.vector_search(query).await
-    }
-    fn semantic_search(&self) -> bool {
-        self.inner.semantic_search()
-    }
-    async fn head_version(&self) -> ferropress_core::error::Result<u64> {
-        self.inner.head_version().await
-    }
-    async fn subscribe(
-        &self,
-        filter: SubscribeFilter,
-    ) -> CoreResult<BoxStream<'static, FeedEvent>> {
-        self.inner.subscribe(filter).await
-    }
-}
-
 /// Route `site`'s requests through a [`RacingStore`] running `interloper`.
 fn race(site: &mut Site, interloper: Interloper) -> Arc<RacingStore> {
-    let racing = Arc::new(RacingStore::new(site.store.clone(), interloper));
+    let racing = Arc::new(RacingStore::new(
+        site.store.clone(),
+        Trigger::Transaction,
+        interloper,
+    ));
     site.state.store = racing.clone();
     racing
 }

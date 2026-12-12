@@ -42,6 +42,7 @@ pub mod comments;
 mod content_ops;
 pub mod import;
 pub mod media;
+mod media_holders;
 mod media_usage;
 pub mod menus;
 pub mod pages;
@@ -52,6 +53,7 @@ pub mod profile;
 pub mod publish_date;
 pub mod redirects;
 mod routes;
+pub use media_holders::reconcile_media_usage;
 pub use routes::api_routes;
 mod session;
 pub(crate) use session::caller_of;
@@ -301,6 +303,10 @@ impl From<CoreError> for AdminError {
     fn from(err: CoreError) -> Self {
         match err {
             CoreError::NotFound { .. } => AdminError::NotFound,
+            // The store refused a delete of something still linked (media in use): a
+            // conflict with existing state, never a fault. The media delete answers it with
+            // the uses named; this is the plain answer for any other path.
+            denied @ CoreError::DeleteDenied { .. } => AdminError::Conflict(denied.to_string()),
             other => AdminError::Internal(other),
         }
     }

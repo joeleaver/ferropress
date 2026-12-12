@@ -1,14 +1,18 @@
 //! Where a `Media` is used — the "attached to" list the media library's detail
 //! panel shows, and the guard that refuses to delete media still in use.
 //!
-//! A media object is reachable from six places, and each is checked:
+//! A media object is reachable from eight places, and each is checked:
 //!
 //! * a Post's or Page's **featured image** (the `featured_media` to-one relation);
 //! * an **image block** inside a Post's or Page's `block_tree` (keyed by the media's
 //!   `uuid`, not its id — see [`BlockKind::Image`]);
+//! * a plugin's **custom block** inside a `block_tree` that names it under `fp_media`
+//!   (`ferropress_core::media_usage::CUSTOM_MEDIA_KEY`);
+//! * a Post's or Page's **social image** (`seo.og_image_media_id`);
 //! * a User's **avatar** (`avatar_media`);
 //! * a **site setting** whose form widget is a `MediaPicker` (the site logo);
-//! * a **plugin setting** whose form widget is a `MediaPicker`;
+//! * a **plugin setting** whose form widget is a `MediaPicker`, or an `EntityRef` to
+//!   media;
 //! * a **widget** whose kind's config schema has a `MediaPicker` field.
 //!
 //! Every content entity is checked in every status (draft, scheduled, trash too):
@@ -16,13 +20,18 @@
 //!
 //! ## Why deletion refuses rather than cascading
 //!
-//! The store's `@on_delete(remove)` would quietly drop a featured-image link, but
-//! link removal emits no change event, so the regen loop would keep serving the
-//! prerendered page with an `<img>` that now 404s. Image blocks, settings and
-//! widget configs hold the id/uuid as plain data that no cascade reaches at all.
-//! So [`super::media::service::delete`] asks this module first and answers 409
-//! while anything still uses the media; the author removes those uses (the list
-//! names each one) and then deletes.
+//! A cascade that dropped a featured-image link would emit no change event, so the
+//! regen loop would keep serving the prerendered page with an `<img>` that now 404s;
+//! and image blocks, settings and widget configs hold the id or uuid as plain data that
+//! no cascade reaches at all. So a use refuses the delete, and the author removes the
+//! uses (the list names each one) and then deletes.
+//!
+//! The refusal is the store's, atomic with every save: the featured image and avatar
+//! links are `@on_delete(deny)`, and every other use above is in the media usage index
+//! (`ferropress_core::media_usage`, written with each holder by
+//! [`super::media_holders`]). This scan is what the library shows, and what a refused
+//! delete answers with: [`super::media::service::delete`] runs it first and answers 409
+//! while it finds a use, and again when the store refuses a delete it did not foresee.
 //!
 //! ## What a caller is told
 //!
@@ -35,22 +44,25 @@
 //!
 //! ## What is not scanned
 //!
-//! `Seo.og_image_media_id` (nothing reads it yet), media ids inside a plugin's
-//! `BlockKind::Custom` payload (opaque to core), and plugin `EntityRef { entity:
-//! "Media" }` settings. None of them can render an image today; each must join the
-//! scan when something starts rendering from it.
+//! A custom block's media anywhere in its payload other than under `fp_media`: core
+//! can't read a plugin's payload, so `fp_media` is the contract for a block that uses
+//! media. Theme settings hold no media (no theme setting kind picks one). Anything
+//! that names media only by URL (a link or HTML a block holds verbatim) is not a use:
+//! the library can't tell it from an external address.
 
 use std::collections::BTreeSet;
 
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
+use ferropress_core::media_usage::MediaRefs;
 use ferropress_core::query::Edge;
 use ferropress_core::value::{Object, ObjectId, TypeName};
 use ferropress_core::{Block, BlockKind, BlockTree, PAGE_TYPE, POST_TYPE, USER_TYPE};
-use ferropress_render_form::{ControlKind, FormSchema, schema_for_settings};
+use ferropress_render_form::{FormSchema, schema_for_settings};
 use ferropress_serve::widget_specs;
 
+use super::media_holders::holds_media;
 use super::{AdminError, AuthedUser};
 use crate::AppState;
 use crate::fields::{json_field, str_field};
@@ -63,6 +75,10 @@ pub enum UseKind {
     Featured,
     /// An image block in a post's or page's body.
     Inline,
+    /// A plugin's custom block in a post's or page's body (`fp_media`).
+    Block,
+    /// A post's or page's social image (`seo.og_image_media_id`).
+    SocialImage,
     /// A user's avatar.
     Avatar,
     /// A site or plugin setting (a `MediaPicker` field).
@@ -132,9 +148,12 @@ async fn content_uses(
         .await?;
 
     for (row, featured) in rows.iter().zip(featured) {
+        let body = body_uses(row, uuid);
         let kinds: Vec<UseKind> = [
             featured.contains(&media).then_some(UseKind::Featured),
-            body_embeds(row, uuid).then_some(UseKind::Inline),
+            body.image.then_some(UseKind::Inline),
+            body.custom.then_some(UseKind::Block),
+            social_image_is(row, media).then_some(UseKind::SocialImage),
         ]
         .into_iter()
         .flatten()
@@ -182,18 +201,46 @@ fn content_label(row: &Object) -> String {
     }
 }
 
-/// Whether a content row's `block_tree` holds an image block for `uuid`. A tree
-/// that fails to parse can't render an image either, so it embeds nothing.
-fn body_embeds(row: &Object, uuid: &str) -> bool {
-    json_field(row, "block_tree")
-        .and_then(|j| BlockTree::from_json_value(j).ok())
-        .is_some_and(|tree| tree.blocks.iter().any(|b| block_embeds(b, uuid)))
+/// How a content row's body uses one media item.
+#[derive(Debug, Default, PartialEq)]
+struct BodyUses {
+    /// An image block shows it.
+    image: bool,
+    /// A custom block names it under `fp_media`.
+    custom: bool,
 }
 
-/// Whether `block` or any block nested under it is an image of `uuid`.
-fn block_embeds(block: &Block, uuid: &str) -> bool {
-    matches!(&block.kind, BlockKind::Image { media, .. } if media == uuid)
-        || block.children.iter().any(|c| block_embeds(c, uuid))
+/// How a content row's `block_tree` uses the media whose token is `uuid`. A tree that
+/// fails to parse can't render an image either, so it uses nothing.
+fn body_uses(row: &Object, uuid: &str) -> BodyUses {
+    let mut uses = BodyUses::default();
+    if let Some(tree) =
+        json_field(row, "block_tree").and_then(|j| BlockTree::from_json_value(j).ok())
+    {
+        for block in &tree.blocks {
+            block_uses(block, uuid, &mut uses);
+        }
+    }
+    uses
+}
+
+/// Record in `uses` how `block`, and every block nested under it, uses `uuid`.
+fn block_uses(block: &Block, uuid: &str, uses: &mut BodyUses) {
+    match &block.kind {
+        BlockKind::Image { media, .. } if media == uuid => uses.image = true,
+        BlockKind::Custom { data, .. } if MediaRefs::of_custom(data).uuids.contains(uuid) => {
+            uses.custom = true;
+        }
+        _ => {}
+    }
+    for child in &block.children {
+        block_uses(child, uuid, uses);
+    }
+}
+
+/// Whether a content row's social image (`seo.og_image_media_id`) is `media`.
+fn social_image_is(row: &Object, media: ObjectId) -> bool {
+    MediaRefs::social_image(row.fields.get("seo")) == Some(media.0)
 }
 
 /// Users whose avatar is this media.
@@ -269,7 +316,7 @@ fn setting_use(entity: &'static str, label: String) -> MediaUse {
     }
 }
 
-/// The labels of `schema`'s `MediaPicker` fields whose value in `values` is `media`.
+/// The labels of `schema`'s media fields ([`holds_media`]) whose value in `values` is `media`.
 fn picker_fields_holding(
     schema: &FormSchema,
     values: &serde_json::Map<String, JsonValue>,
@@ -277,7 +324,7 @@ fn picker_fields_holding(
 ) -> Vec<String> {
     schema
         .fields()
-        .filter(|f| matches!(f.widget, ControlKind::MediaPicker))
+        .filter(|f| holds_media(f))
         .filter(|f| values.get(&f.key).and_then(JsonValue::as_u64) == Some(media.0))
         .map(|f| f.label.clone())
         .collect()
@@ -335,13 +382,18 @@ fn describe_one(u: &MediaUse) -> String {
     let what = match u.kind {
         UseKind::Featured => "featured image of",
         UseKind::Inline => "image in",
+        UseKind::Block => "block in",
+        UseKind::SocialImage => "social image of",
         UseKind::Avatar => "avatar of",
         UseKind::Setting => "",
         UseKind::Widget => "widget",
     };
     let holder = if u.hidden {
         format!("another author's {}", u.entity)
-    } else if matches!(u.kind, UseKind::Featured | UseKind::Inline) {
+    } else if matches!(
+        u.kind,
+        UseKind::Featured | UseKind::Inline | UseKind::Block | UseKind::SocialImage
+    ) {
         format!("{} {:?}", u.entity, u.label)
     } else {
         u.label.clone()
@@ -365,16 +417,42 @@ mod tests {
         }
     }
 
+    fn uses_of(block: &Block, uuid: &str) -> BodyUses {
+        let mut uses = BodyUses::default();
+        block_uses(block, uuid, &mut uses);
+        uses
+    }
+
     #[test]
-    fn block_embeds_finds_nested_images_and_only_the_right_uuid() {
+    fn block_uses_finds_nested_images_and_custom_blocks_and_only_the_right_uuid() {
+        let custom = Block {
+            uid: "c".to_owned(),
+            kind: BlockKind::Custom {
+                plugin: "deck".to_owned(),
+                name: "slides".to_owned(),
+                data: serde_json::json!({"slides": [{"fp_media": ["cover"]}]}),
+            },
+            children: Vec::new(),
+        };
         let list = Block {
             uid: "l".to_owned(),
             kind: BlockKind::List { ordered: false },
-            children: vec![image("deep")],
+            children: vec![image("deep"), custom],
         };
-        assert!(block_embeds(&list, "deep"));
-        assert!(!block_embeds(&list, "other"));
-        assert!(block_embeds(&image("top"), "top"));
+        let image_use = BodyUses {
+            image: true,
+            custom: false,
+        };
+        assert_eq!(uses_of(&list, "deep"), image_use);
+        assert_eq!(
+            uses_of(&list, "cover"),
+            BodyUses {
+                image: false,
+                custom: true
+            }
+        );
+        assert_eq!(uses_of(&list, "other"), BodyUses::default());
+        assert_eq!(uses_of(&image("top"), "top"), image_use);
     }
 
     #[test]

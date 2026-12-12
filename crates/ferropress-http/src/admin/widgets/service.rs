@@ -10,6 +10,7 @@ use serde_json::Value as JsonValue;
 
 use ferropress_core::WIDGET_TYPE;
 use ferropress_core::id_fence::delete_retiring_id;
+use ferropress_core::media_usage::{self, HolderKind};
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_serve::widget_specs;
@@ -23,6 +24,7 @@ use super::{
     CreateWidgetRequest, UpdateWidgetRequest, WidgetKindDto, WidgetRow, WidgetsCompositeDto,
 };
 use crate::AppState;
+use crate::admin::media_holders::{MediaFields, usage_error};
 use crate::admin::{AdminError, AuthedUser};
 use crate::fields::{i32_field, str_field};
 
@@ -125,10 +127,13 @@ pub async fn create(
     );
     // No relations to settle (T7) — this Create IS the only event needed.
     fields.insert("meta".to_owned(), Value::Json(serde_json::json!({})));
-    let id = state
-        .store
-        .create(&TypeName::from(WIDGET_TYPE), fields)
-        .await?;
+    // The widget and its media usage set in one transaction (`media_holders`).
+    let media = MediaFields::of(state);
+    let id = media_usage::create_holder(state.store.as_ref(), HolderKind::Widget, fields, |f| {
+        media.refs(HolderKind::Widget, f)
+    })
+    .await
+    .map_err(|e| usage_error(e, |_| "config"))?;
 
     Ok(WidgetRow {
         id: id.0,
@@ -195,10 +200,17 @@ pub async fn update(
         Value::Json(JsonValue::Object(config.clone())),
     );
     patch.insert("meta".to_owned(), Value::Json(meta));
-    state
-        .store
-        .update(&TypeName::from(WIDGET_TYPE), ObjectId(id), patch)
-        .await?;
+    // The config and the widget's media usage set in one transaction (`media_holders`).
+    let media = MediaFields::of(state);
+    media_usage::update_holder(
+        state.store.as_ref(),
+        HolderKind::Widget,
+        ObjectId(id),
+        patch,
+        |f| media.refs(HolderKind::Widget, f),
+    )
+    .await
+    .map_err(|e| usage_error(e, |_| "config"))?;
 
     Ok(WidgetRow {
         id,
