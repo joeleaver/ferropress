@@ -134,16 +134,41 @@ pub(in crate::admin) async fn ensure_media_exists(
         .await
     {
         Ok(_) => Ok(()),
-        Err(CoreError::NotFound { .. }) => Err(AdminError::BadRequest(format!(
-            "featured_media {media_id} does not exist"
-        ))),
+        Err(CoreError::NotFound { .. }) => Err(featured_missing(media_id)),
         Err(e) => Err(e.into()),
     }
 }
 
-/// Reconcile the to-one `featured_media` relation to `media_id`. The target's
-/// existence is validated by the caller before this runs, so this only performs the
-/// link churn. `media_id == None` clears the featured image.
+fn featured_missing(media_id: u64) -> AdminError {
+    AdminError::BadRequest(format!("featured_media {media_id} does not exist"))
+        .on_field("featured_media")
+}
+
+/// Link `edge` (a post's or page's `featured_media`) to `media_id`. Media deleted since
+/// the caller checked it ([`ensure_media_exists`]) fails the link, answered as that check
+/// answers; the store makes the link and a delete of the media exclusive, and once the
+/// link is in, the media's delete is refused (`@on_delete(deny)`).
+pub(in crate::admin) async fn link_featured(
+    state: &AppState,
+    edge: &Edge,
+    media_id: u64,
+) -> Result<(), AdminError> {
+    match state
+        .store
+        .link(edge, ObjectId(media_id), FieldMap::new())
+        .await
+    {
+        Err(CoreError::NotFound { type_name, .. }) if type_name == MEDIA_TYPE => {
+            Err(featured_missing(media_id))
+        }
+        other => Ok(other?),
+    }
+}
+
+/// Reconcile a post's or page's to-one `featured_media` relation (`edge`) to `media_id`.
+/// The target's existence is validated by the caller before this runs, so this only
+/// performs the link churn (a target deleted since is answered as the check answers it:
+/// [`link_featured`]). `media_id == None` clears the featured image.
 ///
 /// This can't be atomic (the store has no transaction spanning two link ops), so it's
 /// ordered to fail SAFE: it links the NEW target FIRST, then removes any OTHER (old)
@@ -151,29 +176,34 @@ pub(in crate::admin) async fn ensure_media_exists(
 /// than dropping it; the residual worst case (a link succeeds but the subsequent
 /// unlink faults) is a transient extra link a retry cleans up. The early return skips
 /// all of this — and its failure window — when the relation already matches.
-pub(super) async fn set_featured(
+pub(in crate::admin) async fn set_featured_edge(
     state: &AppState,
-    post_id: ObjectId,
+    edge: &Edge,
     media_id: Option<u64>,
 ) -> Result<(), AdminError> {
-    let edge = featured_edge(post_id);
-    let existing = state.store.get_links(&edge).await?;
+    let existing = state.store.get_links(edge).await?;
     // Already exactly the requested target (the common "keep" case): nothing to do.
     if existing.len() == 1 && Some(existing[0].0.0) == media_id {
         return Ok(());
     }
     if let Some(mid) = media_id {
-        state
-            .store
-            .link(&edge, ObjectId(mid), FieldMap::new())
-            .await?;
+        link_featured(state, edge, mid).await?;
     }
     for (old, _) in existing {
         if Some(old.0) != media_id {
-            state.store.unlink(&edge, old).await?;
+            state.store.unlink(edge, old).await?;
         }
     }
     Ok(())
+}
+
+/// [`set_featured_edge`] for post `post_id`.
+pub(super) async fn set_featured(
+    state: &AppState,
+    post_id: ObjectId,
+    media_id: Option<u64>,
+) -> Result<(), AdminError> {
+    set_featured_edge(state, &featured_edge(post_id), media_id).await
 }
 
 /// Best-effort settling event after a relation fault mid-save: re-emit the post's

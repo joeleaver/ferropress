@@ -86,6 +86,10 @@ impl MediaPage {
 pub enum UseKind {
     Featured,
     Inline,
+    /// A plugin's custom block in the body names it (`fp_media`).
+    Block,
+    /// The post's or page's social image (`seo.og_image_media_id`).
+    SocialImage,
     Avatar,
     Setting,
     Widget,
@@ -259,5 +263,17 @@ mod tests {
         assert_eq!(d.usage[0].kind, UseKind::Featured);
         assert!(d.usage[1].hidden && d.usage[1].id.is_none());
         assert_eq!(d.aliases, ["/old/a.png"]);
+    }
+
+    #[test]
+    fn use_kinds_read_the_servers_names() {
+        for (name, kind) in [
+            ("block", UseKind::Block),
+            ("social_image", UseKind::SocialImage),
+            ("widget", UseKind::Widget),
+        ] {
+            let read: UseKind = serde_json::from_str(&format!("{name:?}")).unwrap();
+            assert_eq!(read, kind);
+        }
     }
 }

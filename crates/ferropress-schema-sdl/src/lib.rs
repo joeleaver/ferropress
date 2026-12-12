@@ -84,6 +84,16 @@
 //! 0.7.0 the same additive way: a remote server needs it added to
 //! `FeedHeartbeat` before this build connects.
 //!
+//! The media delete guard (`ferropress_core::media_usage`) is new in the release after
+//! 0.7.0 too. `Post.featured_media`, `Page.featured_media` and `User.avatar_media` are
+//! `@on_delete(deny)` (they were `remove`), so the store refuses to delete media still
+//! linked; and `MediaUsage` is a new type, one row per post, page, widget or setting that
+//! uses media through plain data, linked to its holder (`@on_delete(cascade)`) and to each
+//! media item it uses (`@on_delete(deny)`). A delete policy is not part of the embedded
+//! catalog's digest, so the embedded store needs no migration for the policy change, and
+//! its open-time reconcile adds `MediaUsage`; a remote server needs both before this build
+//! connects. The index is filled in for existing content at the server's next boot.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -138,7 +148,7 @@ type User {
         @vectorize(source: "plaintext", model: "all-MiniLM-L6-v2")
         @index(hnsw, metric: cosine, quantization: turboquant_3bit)
 
-    avatar_media: Media @on_delete(remove)
+    avatar_media: Media @on_delete(deny)
 }
 
 type Media {
@@ -220,7 +230,7 @@ type Post {
         @index(hnsw, metric: cosine, quantization: turboquant_3bit)
 
     author: User @on_delete(deny)
-    featured_media: Media @on_delete(remove)
+    featured_media: Media @on_delete(deny)
     terms: [Term] @on_delete(remove)
     comments: [Comment] @inverse(Comment.post)
     revisions: [Revision] @inverse(Revision.parent_post)
@@ -252,7 +262,7 @@ type Page {
     author: User @on_delete(deny)
     parent: Page @on_delete(remove)
     children: [Page] @inverse(Page.parent)
-    featured_media: Media @on_delete(remove)
+    featured_media: Media @on_delete(deny)
     comments: [Comment] @inverse(Comment.page)
     revisions: [Revision] @inverse(Revision.parent_page)
 }
@@ -443,6 +453,16 @@ type ImportRecord {
     imported_at: DateTime
 }
 
+type MediaUsage {
+    holder: String @unique
+
+    post: Post @on_delete(cascade)
+    page: Page @on_delete(cascade)
+    widget: Widget @on_delete(cascade)
+    setting: Setting @on_delete(cascade)
+    media: [Media] @on_delete(deny)
+}
+
 type IdFence {
     retired: u64
 }
@@ -493,10 +513,11 @@ mod tests {
         assert!(schema.get_type("IdFence").is_some());
         assert!(schema.get_type("MediaAlias").is_some());
         assert!(schema.get_type("ImportRecord").is_some());
+        assert!(schema.get_type("MediaUsage").is_some());
         // 14 content types, media aliases, the API tokens, the theme audit trail, the six stored-theme
-        // records, the import records, the id fence and the feed heartbeat; single-site (no
-        // tenancy types).
-        assert_eq!(schema.types.len(), 26);
+        // records, the import records, the media usage index, the id fence and the feed heartbeat;
+        // single-site (no tenancy types).
+        assert_eq!(schema.types.len(), 27);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

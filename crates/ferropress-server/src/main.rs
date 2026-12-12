@@ -327,6 +327,23 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         );
     }
 
+    // The media usage index (`ferropress_core::media_usage`): fill it in for content
+    // written before it existed, rewrite a set whose holder's references changed meaning
+    // (a plugin's settings form, read as the plugins loaded above, now picks media in a
+    // field), and settle a new holder's set a crash left pending. Before anything serves,
+    // so the library refuses to delete media in use from the first request. A run over an
+    // index already in line only reads.
+    let usage = ferropress_http::reconcile_media_usage(&app_state)
+        .await
+        .context("reconciling the media usage index")?;
+    if usage != Default::default() {
+        tracing::info!(
+            rewritten = usage.rewritten,
+            pending_settled = usage.pending_settled,
+            "media usage index reconciled",
+        );
+    }
+
     // Scheduled publishing: the admin save arms a one-shot per Scheduled post/page on
     // the `Scheduler` port; firing it publishes the entry (an ordinary status write,
     // which the regen loop below turns into the usual page/home/archive/feed rebuild).

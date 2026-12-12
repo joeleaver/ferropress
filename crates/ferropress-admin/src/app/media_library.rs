@@ -271,6 +271,8 @@ pub(super) fn use_how(kind: api::UseKind) -> &'static str {
     match kind {
         api::UseKind::Featured => "Featured image",
         api::UseKind::Inline => "In the text",
+        api::UseKind::Block => "In a block",
+        api::UseKind::SocialImage => "Social image",
         api::UseKind::Avatar => "Avatar",
         api::UseKind::Setting => "Setting",
         api::UseKind::Widget => "Widget",

@@ -15,7 +15,7 @@ use ferropress_core::role::Capability;
 use ferropress_render_form::{FormSchema, PluginDescriptor};
 
 use super::super::setting_refs::build_settings_dto;
-use super::super::setting_store::upsert_setting;
+use super::super::setting_store::save_settings;
 use super::super::settings::SettingsDto;
 use super::super::{AdminError, AuthedUser};
 use crate::AppState;
@@ -64,10 +64,17 @@ pub async fn put(
         AdminError::BadRequest(format!("invalid settings — {detail}"))
     })?;
 
-    // Persist each BARE key under the host-owned `plugin.{id}.` namespace.
-    for (bare, value) in &clean {
-        upsert_setting(state, &plugin_setting_key(id, bare), value).await?;
-    }
+    // Persist each BARE key under the host-owned `plugin.{id}.` namespace, all in one
+    // transaction; a media field keeps its usage set in it (`media_holders`).
+    let prefix = plugin_setting_prefix(id);
+    let entries: Vec<(String, JsonValue)> = clean
+        .into_iter()
+        .map(|(bare, value)| (plugin_setting_key(id, &bare), value))
+        .collect();
+    save_settings(state, &entries, |key| {
+        key.strip_prefix(&prefix).unwrap_or(key).to_owned()
+    })
+    .await?;
 
     let values = read_plugin_values(state, id, &schema).await?;
     build_settings_dto(state, schema, values).await

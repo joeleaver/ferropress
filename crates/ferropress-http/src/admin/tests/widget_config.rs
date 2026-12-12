@@ -359,9 +359,10 @@ async fn composite_get_refs_expose_media_for_image_kind_and_omit_a_dangling_id()
     .await;
     assert_eq!(st, StatusCode::OK, "{created}");
 
-    // A SECOND image widget referencing a media id that was never seeded.
+    // A SECOND image widget referencing a media id that was never seeded: the API
+    // refuses to save it (the usage index only names media that exists)...
     let dangling_id: u64 = 999999;
-    let (st, _b) = create_widget(
+    let (st, body) = create_widget(
         &state,
         &cookie,
         "sidebar",
@@ -370,7 +371,32 @@ async fn composite_get_refs_expose_media_for_image_kind_and_omit_a_dangling_id()
         Some(serde_json::json!({ "media": dangling_id })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["field"], "config", "{body}");
+    // ...but a stored config can still hold one (written by an older release), so
+    // plant it the way such data arrives: straight in the store.
+    let (st, second) = create_widget(
+        &state,
+        &cookie,
+        "sidebar",
+        "image",
+        None,
+        Some(serde_json::json!({ "media": media_id })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{second}");
+    let patch = FieldMap::from([(
+        "config".to_owned(),
+        Value::Json(serde_json::json!({ "media": dangling_id })),
+    )]);
+    store
+        .update(
+            &TypeName::from(WIDGET_TYPE),
+            ObjectId(second["id"].as_u64().unwrap()),
+            patch,
+        )
+        .await
+        .unwrap();
 
     let (_st, dto) = do_json(&state, "GET", "/admin/api/widgets", &cookie, None).await;
     let media_refs = &dto["refs"]["media"];

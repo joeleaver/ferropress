@@ -11,7 +11,8 @@ use ferropress_core::value::{FieldMap, ObjectId, TypeName, Value};
 use ferropress_serve::join_page_path;
 
 use super::super::authorship::authorize_author;
-use super::super::posts::{ensure_media_exists, initial_status};
+use super::super::media_holders::create_content;
+use super::super::posts::{ensure_media_exists, initial_status, link_featured};
 use super::super::publish_date::{self, DateEdit, PublishDateDto};
 use super::super::{AdminError, AuthedUser, OnField, content_ops, terms as term_ops};
 use super::hierarchy::resolve_parent_path;
@@ -168,10 +169,8 @@ pub async fn create_by(
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
 
-    let id = state
-        .store
-        .create(&TypeName::from(PAGE_TYPE), fields)
-        .await?;
+    // The page and its media usage set in one transaction (`media_holders`).
+    let id = create_content(state, PAGE_TYPE, fields).await?;
 
     // Attribute to the author (rollback the orphan on a link failure).
     if let Err(e) = state
@@ -194,13 +193,10 @@ pub async fn create_by(
     }
     // Attach the featured image if chosen (rollback on failure).
     if let Some(mid) = body.featured_media
-        && let Err(e) = state
-            .store
-            .link(&featured_edge(id), ObjectId(mid), FieldMap::new())
-            .await
+        && let Err(e) = link_featured(state, &featured_edge(id), mid).await
     {
         rollback(state, id).await;
-        return Err(e.into());
+        return Err(e);
     }
 
     // The rest of the create, each step a fault that rolls the page back too: an error

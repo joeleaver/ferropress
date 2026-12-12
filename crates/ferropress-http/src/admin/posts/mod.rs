@@ -31,7 +31,7 @@ mod terms;
 #[cfg(test)]
 mod terms_race_tests;
 
-pub(super) use relations::{author_of, ensure_media_exists};
+pub(super) use relations::{author_of, ensure_media_exists, link_featured, set_featured_edge};
 
 /// A post's featured image, resolved for the client: the Media's `id` (echoed back
 /// on save to set the relation) and its public `url` (for the thumbnail). The `id`

@@ -19,12 +19,13 @@ use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
 use super::super::authorship::{AuthorNames, Authored, authorize_author};
+use super::super::media_holders::{check_added_content, create_content, update_content};
 use super::super::publish_date::{self, PublishDateDto};
 use super::super::trash::{self, Kind, PurgeResponse, TrashResponse};
 use super::super::{AdminError, AuthedUser, OnField, content_ops};
 use super::relations::{
-    author_of, backfill_author, ensure_media_exists, featured_edge, resolve_featured, set_featured,
-    settle_post,
+    author_of, backfill_author, ensure_media_exists, featured_edge, link_featured,
+    resolve_featured, set_featured, settle_post,
 };
 use super::terms::{apply_terms, plan_terms, resolve_terms};
 use super::{
@@ -302,6 +303,15 @@ pub async fn save(
     // relation work already committed is eventless, so the error path fires a
     // best-effort settling update — a torn save may be neither-old-nor-new, but it
     // is never event-INVISIBLE (the cache always converges to the store).
+    //
+    // A body that adds an image (or other media reference) that does not exist is refused
+    // before any of that work; the write below checks again, atomically.
+    let mut after = current.fields.clone();
+    after.insert(
+        "block_tree".to_owned(),
+        Value::Json(body.block_tree.clone()),
+    );
+    check_added_content(state, &current.fields, &after).await?;
     let relation_work: Result<(), AdminError> = async {
         if let Some(action) = terms_plan {
             apply_terms(state, ObjectId(id), action).await?;
@@ -328,10 +338,13 @@ pub async fn save(
     patch.insert("plaintext".to_owned(), Value::String(tree.plaintext()));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
 
-    state
-        .store
-        .update(&TypeName::from(POST_TYPE), ObjectId(id), patch)
-        .await?;
+    // The fields and the post's media usage set in one transaction: a media delete can't
+    // slip between them (`media_holders`). Should it fail, the relation work above already
+    // committed, so settle as that path does.
+    if let Err(e) = update_content(state, POST_TYPE, ObjectId(id), patch).await {
+        settle_post(state, ObjectId(id), &current).await;
+        return Err(e);
+    }
     publish_date::sync_schedule(state, POST_TYPE, ObjectId(id), &publish).await?;
 
     // The slug (hence the post's permalink) may have moved. The slug scalar is now the new
@@ -449,10 +462,8 @@ pub async fn create_by(
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
 
-    let id = state
-        .store
-        .create(&TypeName::from(POST_TYPE), fields)
-        .await?;
+    // The post and its media usage set in one transaction (`media_holders`).
+    let id = create_content(state, POST_TYPE, fields).await?;
 
     // Attribute the post to its author (its creator unless `create_by` named another).
     // `author` is a to-one RELATION, set via
@@ -479,13 +490,10 @@ pub async fn create_by(
     // a to-one relation set via the link API; roll the post back on failure so we
     // never leave an orphan.
     if let Some(mid) = body.featured_media
-        && let Err(e) = state
-            .store
-            .link(&featured_edge(id), ObjectId(mid), FieldMap::new())
-            .await
+        && let Err(e) = link_featured(state, &featured_edge(id), mid).await
     {
         rollback_created_post(state, id, "the featured-media link").await;
-        return Err(e.into());
+        return Err(e);
     }
 
     // Apply the planned term work (validated above). Like the author/featured links,

@@ -13,6 +13,7 @@ use ferropress_serve::join_page_path;
 use ferropress_serve::templates::page_templates;
 
 use super::super::authorship::{AuthorNames, Authored};
+use super::super::media_holders::update_content;
 use super::super::posts::{effective_time, ensure_media_exists, parse_status};
 use super::super::publish_date::{self, PublishDateDto};
 use super::super::trash::{self, Kind, PurgeResponse, TrashResponse};
@@ -360,10 +361,10 @@ pub async fn save(
     patch.insert("menu_order".to_owned(), Value::I32(body.menu_order));
     patch.insert("template".to_owned(), Value::String(template));
     patch.insert("updated_at".to_owned(), Value::DateTime(now));
-    state
-        .store
-        .update(&TypeName::from(PAGE_TYPE), ObjectId(id), patch)
-        .await?;
+    // The fields and the page's media usage set in one transaction (`media_holders`); a
+    // body adding media that does not exist is refused here, before anything else is
+    // written.
+    update_content(state, PAGE_TYPE, ObjectId(id), patch).await?;
     publish_date::sync_schedule(state, PAGE_TYPE, ObjectId(id), &publish).await?;
 
     // Reconcile the to-one `parent` relation to the request.

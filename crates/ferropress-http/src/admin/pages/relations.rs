@@ -76,19 +76,14 @@ pub(super) async fn backfill_author(
     }
 }
 
-/// Reconcile the to-one `featured_media` relation for a page (`None` detaches it), via the shared
-/// fail-safe [`reconcile_to_one`](super::super::reconcile_to_one) helper.
+/// Reconcile the to-one `featured_media` relation for a page (`None` detaches it), as a
+/// post's is ([`set_featured_edge`](super::super::posts::set_featured_edge)).
 pub(super) async fn set_featured(
     state: &AppState,
     page_id: ObjectId,
     media_id: Option<u64>,
 ) -> Result<(), AdminError> {
-    super::super::reconcile_to_one(
-        &state.store,
-        &featured_edge(page_id),
-        media_id.map(ObjectId),
-    )
-    .await
+    super::super::posts::set_featured_edge(state, &featured_edge(page_id), media_id).await
 }
 
 /// Resolve a page's featured image to `{id, url}`, or `None`.

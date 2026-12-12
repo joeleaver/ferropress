@@ -246,6 +246,13 @@ pub enum BlockKind {
     },
     /// Escape hatch for plugin-defined block types (Tier-1): carries an opaque
     /// JSON payload the owning plugin understands. Rendered via a plugin hook.
+    ///
+    /// The payload is opaque except for one key: an image the block shows is named
+    /// by its media uuid under `"fp_media"` (a string, or an array of them), at any
+    /// depth of `data`. Those are the images the media library counts as used here,
+    /// that a save refuses if they don't exist, and that can't be deleted while the
+    /// block holds them ([`crate::media_usage`]). An image named any other way is not
+    /// seen as used, and can be deleted out from under the block.
     Custom {
         plugin: String,
         name: String,

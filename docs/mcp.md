@@ -104,7 +104,10 @@ and plugin blocks appear as fenced JSON, `` ```fp:embed `` /
 `` ```fp:custom ``. Keep such a fence and the block is kept, or write a new one: an embed's
 fence holds `{"provider": "…", "url": "…"}`, a plugin block's `{"plugin": "…", "name": "…",
 "data": …}` (any spacing or key order; any other key is refused, since the block has no place for
-it, and so is a number spelled other than as a read writes it, `1e2` for `100.0`).
+it, and so is a number spelled other than as a read writes it, `1e2` for `100.0`). A plugin
+block names each image it shows by media uuid under `"fp_media"` (a string or an array, anywhere
+in `data`): those count as used, so a save naming one that doesn't exist is refused, and the
+image can't be deleted while the block holds it.
 
 Every read returns the body twice: as Markdown and as Ferropress's block-tree JSON. When the
 Markdown can't say everything exactly (leading spaces, an empty paragraph, a mark the editor

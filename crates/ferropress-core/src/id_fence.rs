@@ -41,7 +41,8 @@
 //! as it existed.
 //!
 //! The rows deleted the plain way are those nothing names by id: `Setting` and
-//! `MenuLocation` rows (found by their unique key, and no answer carries their id), fence
+//! `MenuLocation` rows (found by their unique key, and no answer carries their id), the
+//! `MediaUsage` index rows (found by their `holder` key; [`crate::media_usage`]), fence
 //! rows themselves, and the stored-theme rows. A `ThemeDraft` is deleted only in the same
 //! transaction that creates a `ThemeChange` audit row (a discard) or a `ThemeRevision` and
 //! its audit rows (a publish); audit rows are never deleted, so a row with a higher id

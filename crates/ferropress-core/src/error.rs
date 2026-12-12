@@ -59,6 +59,19 @@ pub enum CoreError {
     #[error("conflict: {0}")]
     Conflict(crate::txn::Conflict),
 
+    /// The store refused to delete an object because another row still links to it through
+    /// a relation declared `@on_delete(deny)`: a `Media` still set as a featured image or an
+    /// avatar, or still listed in a [`MediaUsage`](crate::media_usage) row. The store decides
+    /// it inside the delete's own commit, so a link made at the same time can't slip past
+    /// it. Nothing was deleted.
+    #[error("cannot delete {type_name} #{id}: still referenced by {by_type}.{by_field}")]
+    DeleteDenied {
+        type_name: String,
+        id: u64,
+        by_type: String,
+        by_field: String,
+    },
+
     /// A theme template failed to render page chrome: a template error, or a refusal by the
     /// theme sandbox's render budget (fuel, time or output size). Carries the theme engine's
     /// message, which names the template and the cause. Never shown to a visitor: the public

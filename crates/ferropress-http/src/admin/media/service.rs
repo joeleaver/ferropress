@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use ferropress_core::MEDIA_TYPE;
+use ferropress_core::error::CoreError;
 use ferropress_core::id_fence::delete_retiring_id;
 use ferropress_core::media_url;
 use ferropress_core::ports::BlobKey;
@@ -15,6 +16,7 @@ use ferropress_core::query::Edge;
 use ferropress_core::role::Capability;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value, now_millis};
 
+use super::super::media_holders::settle_uses_of;
 use super::super::media_usage::{describe, usage_of};
 use super::super::{AdminError, AuthedUser};
 use super::aliases;
@@ -310,12 +312,12 @@ pub async fn set_aliases(
 /// use named) while anything still uses it. Its old URL paths go with it (the alias rows'
 /// `media` relation cascades), so they answer the not-found page again.
 ///
-/// The usage check and the delete are two steps, so a post saved in between with
-/// this image as its featured image would lose it to the store's cascade without
-/// a re-render (and one saved with it as an inline image block would render a
-/// broken `<img>`). That window is one request wide and needs an author to pick an
-/// image someone else is deleting at that moment; closing it needs a store-level
-/// `@on_delete(deny)` on `featured_media`, a schema change of its own.
+/// The usage scan answers the common case with every use named, but it is the store that
+/// decides: a featured image or avatar link is `@on_delete(deny)`, and every other use is
+/// in the media usage index, which a save writes in the same transaction as the holder
+/// (`media_holders`). So a save that starts using this image while it is being deleted
+/// either commits first, and the delete is refused (409, the uses read again), or finds
+/// the image gone and is refused itself; never both.
 pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), AdminError> {
     let obj = load_managed(state, who, ObjectId(id)).await?;
     let uuid = str_field(&obj, "uuid").unwrap_or_default();
@@ -326,7 +328,26 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
 
     // Retired, never reused: whatever still names this id (an MCP client, an open admin
     // tab) must not come to mean the next upload (`ferropress_core::id_fence`).
-    delete_retiring_id(state.store.as_ref(), &TypeName::from(MEDIA_TYPE), obj.id).await?;
+    match retire(state, obj.id).await {
+        Err(CoreError::DeleteDenied { .. }) => {
+            // A use landed after the scan above, or the index lists a use no holder makes
+            // any more (what a plugin setting means changed since it was saved).
+            let uses = usage_of(state, who, obj.id, &uuid).await?;
+            if !uses.is_empty() {
+                return Err(AdminError::Conflict(describe(&uses)));
+            }
+            settle_uses_of(state, obj.id).await?;
+            match retire(state, obj.id).await {
+                Err(CoreError::DeleteDenied { .. }) => {
+                    return Err(AdminError::Conflict(
+                        "this image was just put to use; reload to see where".to_owned(),
+                    ));
+                }
+                other => other?,
+            }
+        }
+        other => other?,
+    }
     // The row is gone, so the bytes are unreachable either way; a failure to remove
     // them leaves orphan bytes (logged), not a broken library.
     if let Some(key) = str_field(&obj, "blob_key")
@@ -335,6 +356,11 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         tracing::error!(error = %e, blob_key = key, "media row deleted but its bytes were not");
     }
     Ok(())
+}
+
+/// Delete media `id` behind an id fence (`ferropress_core::id_fence`).
+async fn retire(state: &AppState, id: ObjectId) -> Result<(), CoreError> {
+    delete_retiring_id(state.store.as_ref(), &TypeName::from(MEDIA_TYPE), id).await
 }
 
 /// Whether a summary matches a lowercased filter.
