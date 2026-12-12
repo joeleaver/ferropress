@@ -11,7 +11,7 @@ use super::super::model::{TermRef, UpdateTermRequest};
 use super::super::rev::{bumped_meta, rev_of};
 use super::super::tree::{
     MAX_TERM_DEPTH, archive_path, depth_of, descendants_of, is_ancestor_or_self, load_term_rows,
-    sibling_named, sibling_slug_taken, subtree_height,
+    sibling_slug_taken, subtree_height,
 };
 use super::archive_urls;
 use crate::AppState;
@@ -128,21 +128,11 @@ pub async fn update(
         }
     }
 
-    // A rename or re-parent onto a sibling's name is refused, as creating a second term
-    // of that name is (`check_new_term`): a name is one term among its siblings, which
-    // is what a new inline tag of that name is matched against. Only checked when this
-    // write changes the name or the parent, so an existing pair of same-named siblings
-    // (a deliberate one, created with a slug of its own, or imported) stays editable.
-    let old_name = str_field(&current, "name").unwrap_or_default();
-    let renamed = !ferropress_core::same_term_name(&old_name, &name);
-    if (renamed || body.parent != old_parent)
-        && let Some(twin) = sibling_named(&rows, body.parent, &name, Some(id))
-    {
-        return Err(AdminError::Conflict(format!(
-            "a sibling term named \"{}\" (slug \"{}\") already exists",
-            twin.name, twin.slug
-        )));
-    }
+    // A rename or re-parent onto a sibling's NAME is allowed, as WordPress's
+    // `wp_update_term` allows it and as a create given a slug of its own is: the term
+    // keeps (or is given) its own slug, and only a slug a sibling holds is refused
+    // (below). Inline tags of that name then reuse one of the pair deterministically
+    // (`ferropress_core::reusable_term`: the slug match, else the lowest id).
 
     // The archive paths this write moves (the term's and every descendant's), old → new.
     let mut archive_moves = Vec::new();

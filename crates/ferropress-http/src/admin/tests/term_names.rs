@@ -1,6 +1,7 @@
 //! Term names among siblings (issue #176): several inline tags of one save that share a
-//! slug, the tag suggestions' matching, and a rename onto a sibling's name. Through the
-//! admin API and MCP, which both call the one Terms service.
+//! slug, the tag suggestions' matching, a rename onto a sibling's name (allowed, its slug
+//! never), and inline-tag reuse among same-named siblings. Through the admin API, MCP and
+//! a WordPress re-import, which all call the one Terms service.
 
 use serde_json::json;
 
@@ -173,7 +174,7 @@ async fn tag_suggestions_match_the_name_not_its_slug_form() {
 }
 
 #[tokio::test]
-async fn renaming_or_moving_a_term_onto_a_siblings_name_is_refused() {
+async fn a_term_may_take_a_siblings_name_but_never_its_slug() {
     let tmp = tempfile::tempdir().unwrap();
     let (store, state) = boot(tmp.path());
     seed_taxonomy(&store, "tag", false, true).await;
@@ -196,15 +197,25 @@ async fn renaming_or_moving_a_term_onto_a_siblings_name_is_refused() {
 
     create_term(&state, &cookie, json!({"taxonomy": "tag", "name": "Rust"})).await;
     let go = id(create_term(&state, &cookie, json!({"taxonomy": "tag", "name": "Go"})).await);
-    // A rename onto a sibling's name, in any case, is a 409 naming that sibling.
+    // A rename onto a sibling's name, in any case, keeps the term's own slug, as
+    // WordPress's `wp_update_term` does.
     let (st, body) = update(go, json!({"name": "RUST", "slug": "go"})).await;
-    assert_eq!(st, StatusCode::CONFLICT, "{body}");
-    assert!(body.to_string().contains("\\\"Rust\\\""), "{body}");
-    // A rename to another name, or a change of case of its own, is fine.
-    let (st, body) = update(go, json!({"name": "GO", "slug": "go"})).await;
     assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(
+        (&body["name"], &body["slug"]),
+        (&json!("RUST"), &json!("go"))
+    );
+    // Given no slug, it keeps the one it has.
+    let (st, body) = update(go, json!({"name": "Rust"})).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["slug"], "go", "{body}");
+    // Taking the sibling's slug is still a 409.
+    let (st, body) = update(go, json!({"name": "Rust", "slug": "rust"})).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("slug"), "{body}");
 
-    // Moving a category under a parent that already has a child of its name.
+    // Moving a category under a parent that already has a child of its name: allowed
+    // with a slug of its own, refused onto the child's slug.
     let news = id(create_term(
         &state,
         &cookie,
@@ -225,36 +236,162 @@ async fn renaming_or_moving_a_term_onto_a_siblings_name_is_refused() {
     .await);
     let (st, body) = update(
         local,
-        json!({"name": "Local", "slug": "local-top", "parent": news}),
+        json!({"name": "Local", "slug": "local", "parent": news}),
     )
     .await;
     assert_eq!(st, StatusCode::CONFLICT, "{body}");
-
-    // A deliberate pair of same-named siblings (made with a slug of its own) stays
-    // editable while its name is left alone.
-    let twin = id(create_term(
-        &state,
-        &cookie,
-        json!({"taxonomy": "tag", "name": "Rust", "slug": "rust-2"}),
-    )
-    .await);
     let (st, body) = update(
-        twin,
-        json!({"name": "Rust", "slug": "rust-2", "description": "the language"}),
+        local,
+        json!({"name": "Local", "slug": "local-top", "parent": news}),
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["parent"], news, "{body}");
 
-    // MCP's update_term is refused the same way.
+    // MCP's update_term follows the same rule.
     let token = token_for(&store, "eve", "editor").await;
+    let made = ok(
+        &state,
+        &token,
+        "create_term",
+        json!({"taxonomy": "tag", "name": "Zig"}),
+    )
+    .await;
+    let zig = made["id"].as_u64().unwrap();
+    let renamed = ok(
+        &state,
+        &token,
+        "update_term",
+        json!({"id": zig, "name": "rust"}),
+    )
+    .await;
+    assert_eq!(
+        (&renamed["name"], &renamed["slug"]),
+        (&json!("rust"), &json!("zig"))
+    );
     assert_eq!(
         refused(
             &state,
             &token,
             "update_term",
-            json!({"id": go, "name": "rust"})
+            json!({"id": zig, "name": "rust", "slug": "rust"})
         )
         .await,
         "conflict"
+    );
+}
+
+#[tokio::test]
+async fn an_inline_tag_of_a_name_two_siblings_share_reuses_the_same_one_every_time() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    seed_taxonomy(&store, "tag", false, true).await;
+    let cookie = admin_cookie(&state, &store).await;
+    let post = seed_post(&store, "tagged", Status::Draft).await;
+    // Neither slug is the one `Beta` makes, so the reuse is decided by name.
+    let alpha = create_term(
+        &state,
+        &cookie,
+        json!({"taxonomy": "tag", "name": "Alpha", "slug": "a-one"}),
+    )
+    .await;
+    create_term(
+        &state,
+        &cookie,
+        json!({"taxonomy": "tag", "name": "Beta", "slug": "b-one"}),
+    )
+    .await;
+    // The OLDER term is renamed onto the newer one's name.
+    let (st, body) = do_json(
+        &state,
+        "PUT",
+        &format!("/admin/api/terms/{}", alpha["id"]),
+        &cookie,
+        Some(json!({"name": "Beta", "slug": "a-one"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+
+    // `Beta` reuses the lowest-id twin, whichever was renamed, on every save.
+    let want = [("Beta".to_owned(), "a-one".to_owned())];
+    for _ in 0..3 {
+        assert_eq!(save_with_tags(&state, &cookie, post, &["Beta"]).await, want);
+    }
+    assert_eq!(save_with_tags(&state, &cookie, post, &["BETA"]).await, want);
+    // A name whose slug one of them holds reuses that one.
+    let (st, body) = do_json(
+        &state,
+        "POST",
+        "/admin/api/terms",
+        &cookie,
+        Some(json!({"taxonomy": "tag", "name": "Beta", "slug": "beta"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    for _ in 0..2 {
+        assert_eq!(
+            save_with_tags(&state, &cookie, post, &["Beta"]).await,
+            [("Beta".to_owned(), "beta".to_owned())]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_reimport_that_renames_a_term_onto_a_twins_name_updates_it() {
+    use super::import_apply::{SAMPLE, apply, by_field, site, tally};
+    use crate::import::Options;
+    use ferropress_core::TERM_TYPE;
+    use ferropress_import::wxr;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(
+        &state,
+        &who,
+        &wxr::parse(SAMPLE).unwrap(),
+        &Options::default(),
+    )
+    .await;
+    // A tag made here that the export's `night` will be renamed onto.
+    crate::admin::terms::service::create(
+        &state,
+        &who,
+        &crate::admin::terms::CreateTermRequest {
+            taxonomy: "tag".to_owned(),
+            name: "Evening".to_owned(),
+            slug: None,
+            description: String::new(),
+            parent: None,
+        },
+    )
+    .await
+    .expect("the tag made here");
+
+    let renamed = SAMPLE.replace(
+        "<wp:tag_name><![CDATA[Night]]></wp:tag_name>",
+        "<wp:tag_name><![CDATA[Evening]]></wp:tag_name>",
+    );
+    assert_ne!(renamed, SAMPLE, "the fixture names the tag");
+    let o = apply(
+        &state,
+        &who,
+        &wxr::parse(&renamed).expect("parses"),
+        &Options::default(),
+    )
+    .await;
+    let t = tally(&o, "term");
+    assert_eq!((t.updated, t.failed), (1, 0), "{}", o.render_tally());
+    let night = by_field(&store, TERM_TYPE, "slug", "night")
+        .await
+        .expect("the imported tag");
+    let obj = store
+        .get(&TypeName::from(TERM_TYPE), ObjectId(night))
+        .await
+        .unwrap();
+    assert_eq!(obj.get("name"), Some(&Value::String("Evening".to_owned())));
+    assert!(
+        by_field(&store, TERM_TYPE, "slug", "evening")
+            .await
+            .is_some()
     );
 }
