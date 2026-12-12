@@ -37,9 +37,15 @@ enum Use {
     PluginEntityRef,
     /// A widget's `MediaPicker`.
     Widget,
+    /// An image block in a page's body.
+    PageInline,
+    /// A page's featured image.
+    PageFeatured,
+    /// A page created with a featured image.
+    PageCreated,
 }
 
-const ALL: [Use; 7] = [
+const ALL: [Use; 10] = [
     Use::Inline,
     Use::Block,
     Use::Featured,
@@ -47,15 +53,21 @@ const ALL: [Use; 7] = [
     Use::PluginPicker,
     Use::PluginEntityRef,
     Use::Widget,
+    Use::PageInline,
+    Use::PageFeatured,
+    Use::PageCreated,
 ];
+
+/// The slug of the page [`Use::PageCreated`] creates.
+const CREATED: &str = "fresh";
 
 impl Use {
     /// The `kind` the media detail's usage list names it by.
     fn kind(self) -> &'static str {
         match self {
-            Use::Inline => "inline",
+            Use::Inline | Use::PageInline => "inline",
             Use::Block => "block",
-            Use::Featured => "featured",
+            Use::Featured | Use::PageFeatured | Use::PageCreated => "featured",
             Use::Logo | Use::PluginPicker | Use::PluginEntityRef => "setting",
             Use::Widget => "widget",
         }
@@ -64,8 +76,8 @@ impl Use {
     /// The request field a refusal names.
     fn field(self) -> &'static str {
         match self {
-            Use::Inline | Use::Block => "block_tree",
-            Use::Featured => "featured_media",
+            Use::Inline | Use::Block | Use::PageInline => "block_tree",
+            Use::Featured | Use::PageFeatured | Use::PageCreated => "featured_media",
             Use::Logo => "site.logo",
             Use::PluginPicker => "badge",
             Use::PluginEntityRef => "poster",
@@ -77,7 +89,7 @@ impl Use {
     /// the typed relation, or its first transaction (the one carrying its usage set).
     fn commit_point(self) -> Trigger {
         match self {
-            Use::Featured => Trigger::Link("featured_media"),
+            Use::Featured | Use::PageFeatured | Use::PageCreated => Trigger::Link("featured_media"),
             _ => Trigger::Transaction,
         }
     }
@@ -96,7 +108,33 @@ impl Use {
             let uri = format!("/admin/api/posts/{}", site.post.0);
             async move { do_json(state, "PUT", &uri, cookie, Some(body)).await }
         };
+        let page = |extra: serde_json::Value| {
+            let mut body = serde_json::json!({
+                "title": "Racer page",
+                "slug": "racer-page",
+                "status": "draft",
+                "block_tree": one_paragraph("body"),
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                body[k] = v.clone();
+            }
+            body
+        };
         match self {
+            Use::PageInline | Use::PageFeatured => {
+                let extra = if matches!(self, Use::PageInline) {
+                    serde_json::json!({ "block_tree": tree(image_block(uuid)) })
+                } else {
+                    serde_json::json!({ "featured_media": id })
+                };
+                let uri = format!("/admin/api/pages/{}", site.page);
+                do_json(state, "PUT", &uri, cookie, Some(page(extra))).await
+            }
+            Use::PageCreated => {
+                let mut body = page(serde_json::json!({ "featured_media": id }));
+                body["slug"] = serde_json::json!(CREATED);
+                do_json(state, "POST", "/admin/api/pages", cookie, Some(body)).await
+            }
             Use::Inline => {
                 save_post(serde_json::json!({ "block_tree": tree(image_block(uuid)) })).await
             }
@@ -152,6 +190,20 @@ impl Use {
             Use::Widget => {
                 let (_, w) = do_json(state, "GET", "/admin/api/widgets", &site.cookie, None).await;
                 w.to_string().contains(&format!("\"media\":{id}"))
+            }
+            Use::PageInline | Use::PageFeatured => {
+                let uri = format!("/admin/api/pages/{}", site.page);
+                let (_, page) = do_json(state, "GET", &uri, &site.cookie, None).await;
+                match self {
+                    Use::PageFeatured => page["featured_media"]["id"].as_u64() == Some(id),
+                    _ => page["block_tree"].to_string().contains(uuid),
+                }
+            }
+            Use::PageCreated => {
+                let pages = site.store.scan(&TypeName::from(PAGE_TYPE)).await.unwrap();
+                pages
+                    .iter()
+                    .any(|p| p.fields.get("slug") == Some(&Value::String(CREATED.to_owned())))
             }
         }
     }
@@ -235,6 +287,7 @@ struct Fixture {
     state: AppState,
     cookie: String,
     post: ObjectId,
+    page: u64,
 }
 
 async fn fixture() -> Fixture {
@@ -244,12 +297,14 @@ async fn fixture() -> Fixture {
     seed_user(&store, "ada", "passwordpassword", "administrator").await;
     let cookie = cookie_for(&state, "ada").await;
     let post = seed_post(&store, "racer", Status::Draft).await;
+    let page = create_page(&state, &cookie, "racer-page", None, "draft").await;
     Fixture {
         _tmp: tmp,
         store,
         state,
         cookie,
         post,
+        page,
     }
 }
 
