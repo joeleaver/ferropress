@@ -146,20 +146,16 @@ pub(super) fn sibling_slug_taken(
 /// case-insensitive, as WordPress compares) — the term a new one of that name would
 /// duplicate. Catches what [`sibling_slug_taken`] cannot: a term slugged differently
 /// from its name (a slug of the author's own, or one made before accents were
-/// folded, `Café` slugged `caf`). `exclude` is the caller's own id on an update. The
-/// lowest-id twin when there are several, so the 409 names the same one every time.
+/// folded, `Café` slugged `caf`). Only a create asks: an update may take a sibling's
+/// name, as WordPress's `wp_update_term` allows. The lowest-id twin when there are
+/// several, so the 409 names the same one every time.
 pub(super) fn sibling_named<'a>(
     rows: &'a HashMap<u64, TermRow>,
     parent: Option<u64>,
     name: &str,
-    exclude: Option<u64>,
 ) -> Option<&'a TermRow> {
     rows.iter()
-        .filter(|(id, row)| {
-            Some(**id) != exclude
-                && row.parent == parent
-                && ferropress_core::same_term_name(&row.name, name)
-        })
+        .filter(|(_, row)| row.parent == parent && ferropress_core::same_term_name(&row.name, name))
         .min_by_key(|(id, _)| **id)
         .map(|(_, row)| row)
 }

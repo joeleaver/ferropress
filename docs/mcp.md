@@ -142,9 +142,9 @@ it: lowercased, accented Latin letters folded to their base letters (`Café crè
 `Straße` → `strasse`, `Øre` → `ore`), letters and digits of other scripts kept (`日本語`,
 `привет-мир`), and every other run of characters one `-`. A title of only symbols or emoji has no
 slug, so give one. A tag in `new_terms` reuses the tag whose slug is the one its name makes, else a
-tag of the same name, ignoring case, the oldest if several share it (so a new `Café` reuses a `Café` whose slug is `caf`, from
-before accents were folded; `C#` makes the slug `c`, so it reuses a `C++` slugged `c` but not
-one slugged `cpp`); otherwise it is created. Several tags in one `new_terms` are decided in
+tag of the same name, ignoring case, the lowest id if several share it (so a new `Café` reuses a
+`Café` whose slug is `caf`, from before accents were folded; `C#` makes the slug `c`, so it reuses
+a `C++` slugged `c` but not one slugged `cpp`); otherwise it is created. Several tags in one `new_terms` are decided in
 order, each also against the tags created before it, so the result is what saving them one at a
 time would give. `create_term` refuses a second term of the same name under one parent unless you
 give it a slug of its own. `update_term` may rename or move a term onto a sibling's name, as
