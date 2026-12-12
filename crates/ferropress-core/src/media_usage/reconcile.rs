@@ -124,25 +124,66 @@ pub async fn reconcile_all(
     }
 
     for (set, key) in pending {
-        if let Some((kind, holder)) = holder_of(store, set).await?
-            && reconcile(store, kind, holder, |f| refs_of(kind, f)).await?
-        {
-            report.rewritten += 1;
+        settle_set(store, set, &key, &refs_of, &mut report).await?;
+    }
+    Ok(report)
+}
+
+/// Reconcile the holder of every usage set that lists `media` (and settle such a set left
+/// pending): for a delete the index refused although nothing the holders hold now names
+/// the media, which happens when what a holder's fields mean changed (a plugin's settings
+/// form no longer picks media in a field) since the set was written.
+pub async fn reconcile_users_of(
+    store: &dyn RhypeStore,
+    media: ObjectId,
+    refs_of: impl Fn(HolderKind, &FieldMap) -> MediaRefs,
+) -> Result<ReconcileReport> {
+    let usage_type = TypeName::from(MEDIA_USAGE_TYPE);
+    let sets = store.scan(&usage_type).await?;
+    let set_ids: Vec<ObjectId> = sets.iter().map(|s| s.id).collect();
+    let listed = store.get_links_many(&usage_type, &set_ids, "media").await?;
+    let mut report = ReconcileReport::default();
+    for (set, media_of_set) in sets.iter().zip(listed) {
+        if !media_of_set.contains(&media) {
+            continue;
         }
-        let mut drop = Transaction::new();
-        drop.delete_if(
-            MEDIA_USAGE_TYPE,
-            set,
-            Guard::field_eq("holder", GuardValue::String(key)),
-        );
-        match store.transaction(drop).await {
-            Ok(_) => report.pending_settled += 1,
-            // Renamed or removed meanwhile by the write that made it.
-            Err(CoreError::Conflict(_)) => {}
-            Err(e) => return Err(e),
+        if let Some(Value::String(key)) = set.get("holder") {
+            settle_set(store, set.id, key, &refs_of, &mut report).await?;
         }
     }
     Ok(report)
+}
+
+/// Reconcile the holder of usage set `set` (keyed `key`); a pending set is then removed,
+/// guarded on still being pending (the write that made it may rename it meanwhile).
+async fn settle_set(
+    store: &dyn RhypeStore,
+    set: ObjectId,
+    key: &str,
+    refs_of: &impl Fn(HolderKind, &FieldMap) -> MediaRefs,
+    report: &mut ReconcileReport,
+) -> Result<()> {
+    if let Some((kind, holder)) = holder_of(store, set).await?
+        && reconcile(store, kind, holder, |f| refs_of(kind, f)).await?
+    {
+        report.rewritten += 1;
+    }
+    if !key.starts_with(PENDING_PREFIX) {
+        return Ok(());
+    }
+    let mut drop = Transaction::new();
+    drop.delete_if(
+        MEDIA_USAGE_TYPE,
+        set,
+        Guard::field_eq("holder", GuardValue::String(key.to_owned())),
+    );
+    match store.transaction(drop).await {
+        Ok(_) => report.pending_settled += 1,
+        // Renamed or removed meanwhile by the write that made it.
+        Err(CoreError::Conflict(_)) => {}
+        Err(e) => return Err(e),
+    }
+    Ok(())
 }
 
 /// The holder row a usage set is linked to.

@@ -45,11 +45,22 @@ impl MediaRefs {
                 refs.collect_block(block);
             }
         }
-        if let Some(id) = json_of(fields.get("seo"))
-            .and_then(|seo| seo.get("og_image_media_id").and_then(JsonValue::as_u64))
-        {
+        if let Some(id) = Self::social_image(fields.get("seo")) {
             refs.ids.insert(id);
         }
+        refs
+    }
+
+    /// The media id a post's or page's `seo` field names as its social image
+    /// (`og_image_media_id`), if any.
+    pub fn social_image(seo: Option<&Value>) -> Option<u64> {
+        json_of(seo).and_then(|seo| seo.get("og_image_media_id").and_then(JsonValue::as_u64))
+    }
+
+    /// The references in one custom block's `data` (every [`CUSTOM_MEDIA_KEY`]).
+    pub fn of_custom(data: &JsonValue) -> Self {
+        let mut refs = MediaRefs::default();
+        refs.collect_custom(data);
         refs
     }
 

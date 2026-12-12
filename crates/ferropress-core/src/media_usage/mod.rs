@@ -49,7 +49,7 @@ mod reconcile;
 mod refs;
 mod write;
 
-pub use reconcile::{ReconcileReport, reconcile, reconcile_all};
+pub use reconcile::{ReconcileReport, reconcile, reconcile_all, reconcile_users_of};
 pub use refs::{CUSTOM_MEDIA_KEY, MediaRefs, Resolved, resolve};
 pub use write::{
     UsageError, WRITE_ATTEMPTS, create_holder, current_set, lost_race, stage_replace, update_holder,
