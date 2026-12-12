@@ -104,6 +104,11 @@ refuses to connect and prints the diff. The module docs of
   widget or setting that uses media through plain data (an image block, a custom
   block's `fp_media`, `seo.og_image_media_id`, a media setting or widget field).
   Ferropress fills it in at its next start, for content written before it existed.
+  An older instance still running during a rolling upgrade saves without the
+  index, so until every instance runs this release, a new instance can delete an
+  image that an old instance's save has just put into a body or a setting. Upgrade
+  every instance sharing the store before relying on the guard. The next start
+  after that indexes whatever the old ones wrote.
 
 ## What happens with an older server
 
