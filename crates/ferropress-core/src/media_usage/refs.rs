@@ -64,11 +64,18 @@ impl MediaRefs {
         refs
     }
 
+    /// Add one `uuid` reference. A value that could not be a media token names no media
+    /// (the editor writes `""` for an image pasted from outside the library), so it is
+    /// neither a use nor a missing reference.
+    fn add_uuid(&mut self, uuid: &str) {
+        if is_media_token(uuid) {
+            self.uuids.insert(uuid.to_owned());
+        }
+    }
+
     fn collect_block(&mut self, block: &Block) {
         match &block.kind {
-            BlockKind::Image { media, .. } => {
-                self.uuids.insert(media.clone());
-            }
+            BlockKind::Image { media, .. } => self.add_uuid(media),
             BlockKind::Custom { data, .. } => self.collect_custom(data),
             _ => {}
         }
@@ -83,12 +90,11 @@ impl MediaRefs {
                 for (key, value) in map {
                     if key == CUSTOM_MEDIA_KEY {
                         match value {
-                            JsonValue::String(uuid) => {
-                                self.uuids.insert(uuid.clone());
-                            }
-                            JsonValue::Array(items) => self
-                                .uuids
-                                .extend(items.iter().filter_map(|i| i.as_str().map(str::to_owned))),
+                            JsonValue::String(uuid) => self.add_uuid(uuid),
+                            JsonValue::Array(items) => items
+                                .iter()
+                                .filter_map(JsonValue::as_str)
+                                .for_each(|uuid| self.add_uuid(uuid)),
                             _ => {}
                         }
                     }
@@ -143,23 +149,19 @@ pub struct Resolved {
 pub async fn resolve(store: &dyn RhypeStore, refs: &MediaRefs) -> Result<Resolved> {
     let media_type = TypeName::from(MEDIA_TYPE);
     let mut out = Resolved::default();
-    for uuid in &refs.uuids {
-        let found = if is_media_token(uuid) {
-            store
-                .filter(FilterSpec {
-                    type_name: media_type.clone(),
-                    field: "uuid".to_owned(),
-                    op: Compare::Eq,
-                    value: Value::String(uuid.clone()),
-                    limit: Some(1),
-                })
-                .await?
-                .into_iter()
-                .next()
-                .map(|m| m.id)
-        } else {
-            None
-        };
+    for uuid in refs.uuids.iter().filter(|u| is_media_token(u)) {
+        let found = store
+            .filter(FilterSpec {
+                type_name: media_type.clone(),
+                field: "uuid".to_owned(),
+                op: Compare::Eq,
+                value: Value::String(uuid.clone()),
+                limit: Some(1),
+            })
+            .await?
+            .into_iter()
+            .next()
+            .map(|m| m.id);
         match found {
             Some(id) => {
                 out.media.insert(id);

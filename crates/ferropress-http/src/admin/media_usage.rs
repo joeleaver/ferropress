@@ -430,29 +430,29 @@ mod tests {
             kind: BlockKind::Custom {
                 plugin: "deck".to_owned(),
                 name: "slides".to_owned(),
-                data: serde_json::json!({"slides": [{"fp_media": ["cover"]}]}),
+                data: serde_json::json!({"slides": [{"fp_media": ["c0"]}]}),
             },
             children: Vec::new(),
         };
         let list = Block {
             uid: "l".to_owned(),
             kind: BlockKind::List { ordered: false },
-            children: vec![image("deep"), custom],
+            children: vec![image("d0"), custom],
         };
         let image_use = BodyUses {
             image: true,
             custom: false,
         };
-        assert_eq!(uses_of(&list, "deep"), image_use);
+        assert_eq!(uses_of(&list, "d0"), image_use);
         assert_eq!(
-            uses_of(&list, "cover"),
+            uses_of(&list, "c0"),
             BodyUses {
                 image: false,
                 custom: true
             }
         );
-        assert_eq!(uses_of(&list, "other"), BodyUses::default());
-        assert_eq!(uses_of(&image("top"), "top"), image_use);
+        assert_eq!(uses_of(&list, "ff"), BodyUses::default());
+        assert_eq!(uses_of(&image("a0"), "a0"), image_use);
     }
 
     #[test]

@@ -11,8 +11,8 @@ fn content(block_tree: serde_json::Value, seo: Option<serde_json::Value>) -> Fie
     fields
 }
 
-fn image(uuid: &str) -> serde_json::Value {
-    json!({"uid": uuid, "kind": {"type": "image", "media": uuid, "alt": ""}})
+fn image(uid: &str, uuid: &str) -> serde_json::Value {
+    json!({"uid": uid, "kind": {"type": "image", "media": uuid, "alt": ""}})
 }
 
 #[test]
@@ -20,21 +20,39 @@ fn content_refs_cover_images_galleries_custom_blocks_and_the_og_image() {
     let tree = json!({
         "schema_version": 1,
         "blocks": [
-            image("top"),
-            {"uid": "g", "kind": {"type": "gallery"}, "children": [image("in-gallery")]},
+            image("top", "0a"),
+            {"uid": "g", "kind": {"type": "gallery"}, "children": [image("in", "0b")]},
             {"uid": "c", "kind": {"type": "custom", "plugin": "slides", "name": "deck",
-                "data": {"title": "x", "fp_media": "cover",
-                         "slides": [{"fp_media": ["s1", "s2"]}, {"media": "not-a-ref"}]}},
-             "children": [image("under-custom")]},
+                "data": {"title": "x", "fp_media": "0c",
+                         "slides": [{"fp_media": ["0d", "0e"]}, {"media": "0f0f"}]}},
+             "children": [image("under", "0f")]},
         ]
     });
     let refs = MediaRefs::of_content(&content(tree, Some(json!({"og_image_media_id": 9}))));
     let uuids: Vec<&str> = refs.uuids.iter().map(String::as_str).collect();
-    assert_eq!(
-        uuids,
-        ["cover", "in-gallery", "s1", "s2", "top", "under-custom"]
-    );
+    assert_eq!(uuids, ["0a", "0b", "0c", "0d", "0e", "0f"]);
     assert_eq!(refs.ids.iter().copied().collect::<Vec<_>>(), [9]);
+}
+
+/// The editor writes `""` for an image pasted from outside the library, and a plugin may
+/// put anything under `fp_media`: what could not be a media token names no media, so it
+/// is neither a use nor a missing reference a save would be refused for.
+#[test]
+fn a_ref_that_could_not_be_a_media_token_names_nothing() {
+    let tree = json!({
+        "schema_version": 1,
+        "blocks": [
+            image("pasted", ""),
+            image("odd", "https://example.com/x.png"),
+            {"uid": "c", "kind": {"type": "custom", "plugin": "slides", "name": "deck",
+                "data": {"fp_media": ["", "not a token", "0a"]}}},
+        ]
+    });
+    let refs = MediaRefs::of_content(&content(tree, None));
+    let uuids: Vec<&str> = refs.uuids.iter().map(String::as_str).collect();
+    assert_eq!(uuids, ["0a"]);
+    let custom = MediaRefs::of_custom(&json!({"fp_media": ""}));
+    assert!(custom.is_empty());
 }
 
 #[test]

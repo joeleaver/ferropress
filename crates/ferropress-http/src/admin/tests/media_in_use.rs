@@ -105,6 +105,45 @@ async fn media_delete_is_refused_while_a_plugin_setting_uses_it() {
     assert_eq!(st, StatusCode::NO_CONTENT, "{body}");
 }
 
+/// An image the editor couldn't map to the library (pasted from outside: `media: ""`) and
+/// a plugin block whose `fp_media` holds no media token name no media: the post saves, as
+/// it did before the usage index, and no usage set lists anything for it.
+#[tokio::test]
+async fn an_image_naming_no_media_saves() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, state) = boot(tmp.path());
+    let cookie = admin_cookie(&state, &store).await;
+    let post = seed_post(&store, "pasted", Status::Draft).await;
+    let tree = BlockTree::from_blocks(vec![
+        Block {
+            uid: "01J0000000000000000000IMGE".to_owned(),
+            kind: BlockKind::image(String::new(), "pasted".to_owned()),
+            children: Vec::new(),
+        },
+        Block {
+            uid: "01J0000000000000000000CUST".to_owned(),
+            kind: BlockKind::Custom {
+                plugin: "decks".to_owned(),
+                name: "slides".to_owned(),
+                data: serde_json::json!({ "fp_media": ["", "https://example.com/a.png"] }),
+            },
+            children: Vec::new(),
+        },
+    ]);
+    let body = post_save_body(
+        "pasted",
+        serde_json::json!({ "block_tree": tree.to_json_value().unwrap() }),
+    );
+    let uri = format!("/admin/api/posts/{}", post.0);
+    let (st, body) = do_json(&state, "PUT", &uri, &cookie, Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (_, saved) = do_json(&state, "GET", &uri, &cookie, None).await;
+    assert!(
+        saved["block_tree"].to_string().contains("example.com"),
+        "{saved}"
+    );
+}
+
 /// Content written before the usage index existed (straight into the store, as an older
 /// release left it) is indexed by the boot reconcile: after it, the store itself refuses
 /// to delete each image, and the library names each use, the social image included.
