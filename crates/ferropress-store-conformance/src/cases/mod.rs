@@ -7,6 +7,7 @@ pub mod crud;
 pub mod feed;
 pub mod filter;
 pub mod links;
+pub mod media_usage;
 pub mod origin;
 pub mod ports;
 pub mod publish;

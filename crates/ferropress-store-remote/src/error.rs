@@ -13,6 +13,7 @@
 //! | `unique constraint violated: T.f = v`                | `UniqueViolation { T, f }`    |
 //! | `type mismatch for field 'f': expected X, got Y`     | `TypeMismatch { "", f, .. }`  |
 //! | `embedding model unavailable: m`                     | `Unavailable(m)`              |
+//! | `delete denied: T:ID is referenced by R.f`           | `DeleteDenied { T, ID, R, f }`|
 //! | `transaction aborted: the guard of operation N …`    | `Conflict(Guard { op: N })`   |
 //! | `write conflict`                                     | retried, then `Store`         |
 //! | any other engine message                             | `Store(<engine message>)`     |
@@ -139,6 +140,19 @@ pub(crate) fn map_server_message(msg: &str) -> Option<CoreError> {
     if let Some(m) = engine.strip_prefix("embedding model unavailable: ") {
         return Some(CoreError::Unavailable(m.to_owned()));
     }
+    if let Some(rest) = engine.strip_prefix("delete denied: ")
+        && let Some((object, by)) = rest.split_once(" is referenced by ")
+        && let Some((type_name, id)) = object.rsplit_once(':')
+        && let Ok(id) = id.parse::<u64>()
+        && let Some((by_type, by_field)) = by.split_once('.')
+    {
+        return Some(CoreError::DeleteDenied {
+            type_name: type_name.to_owned(),
+            id,
+            by_type: by_type.to_owned(),
+            by_field: by_field.to_owned(),
+        });
+    }
     Some(CoreError::Store(engine.to_owned()))
 }
 
@@ -178,6 +192,11 @@ mod tests {
         assert!(matches!(
             map("engine error: transaction aborted: the guard of operation 2 rejected its object"),
             CoreError::Conflict(Conflict::Guard { op: 2 })
+        ));
+        assert!(matches!(
+            map("engine error: delete denied: Media:7 is referenced by MediaUsage.media"),
+            CoreError::DeleteDenied { type_name, id: 7, by_type, by_field }
+                if type_name == "Media" && by_type == "MediaUsage" && by_field == "media"
         ));
         assert!(map_server_message("engine error: write conflict").is_none());
         assert!(matches!(

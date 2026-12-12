@@ -7,7 +7,8 @@
 //! `EngineError` variants at the pinned rev: there is no `EngineError::NotFound`.
 //! The "not found" cases are `ObjectNotFound { type_name, object_id }` and
 //! `TypeNotFound(String)`; uniqueness is `UniqueViolation { type_name, field,
-//! value }`; shape errors are `TypeMismatch { field, expected, got }`. Anything
+//! value }`; shape errors are `TypeMismatch { field, expected, got }`; an
+//! `@on_delete(deny)` refusal is `DeleteDenied`. Anything
 //! we don't model precisely is collapsed to `CoreError::Store` carrying the
 //! upstream *message* only (the upstream error *type* never crosses the
 //! boundary — that is the whole point of the port).
@@ -78,6 +79,18 @@ fn map_engine_error(err: EngineError) -> CoreError {
         EngineError::UniqueViolation {
             type_name, field, ..
         } => CoreError::UniqueViolation { type_name, field },
+        // An `@on_delete(deny)` link still in place.
+        EngineError::DeleteDenied {
+            type_name,
+            object_id,
+            referencing_type,
+            referencing_field,
+        } => CoreError::DeleteDenied {
+            type_name,
+            id: object_id,
+            by_type: referencing_type,
+            by_field: referencing_field,
+        },
         // The embedding model is missing or still loading. This store never
         // embeds (it refuses semantic search before reaching the engine), so the
         // engine should not raise it here; if it ever does, it is an
@@ -97,6 +110,21 @@ mod tests {
         let mapped = map_engine_error(EngineError::ModelUnavailable("loading".into()));
         assert!(
             matches!(&mapped, CoreError::Unavailable(msg) if msg == "loading"),
+            "got {mapped:?}"
+        );
+    }
+
+    #[test]
+    fn delete_denied_maps_to_core_delete_denied() {
+        let mapped = map_engine_error(EngineError::DeleteDenied {
+            type_name: "Media".into(),
+            object_id: 7,
+            referencing_type: "Post".into(),
+            referencing_field: "featured_media".into(),
+        });
+        assert!(
+            matches!(&mapped, CoreError::DeleteDenied { type_name, id: 7, by_type, by_field }
+                if type_name == "Media" && by_type == "Post" && by_field == "featured_media"),
             "got {mapped:?}"
         );
     }

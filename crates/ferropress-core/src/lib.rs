@@ -32,6 +32,7 @@ pub mod ids;
 pub mod import_records;
 pub mod input;
 pub mod media_aliases;
+pub mod media_usage;
 pub mod plugin_caps;
 pub mod ports;
 pub mod publish;

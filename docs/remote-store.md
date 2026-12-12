@@ -93,6 +93,17 @@ refuses to connect and prints the diff. The module docs of
   older instance still running during a rolling upgrade judges rows by their
   last beat against its own window (600 s by default), which a live feed of the
   new release, beating every 30 s, never exceeds.
+- **The release after 0.7.0:** the media delete guard. Three typed links to
+  `Media` change their delete policy from `@on_delete(remove)` to
+  `@on_delete(deny)`, so the server refuses to delete media still linked:
+  `Post.featured_media`, `Page.featured_media` and `User.avatar_media`. And a
+  new type, `MediaUsage` (`holder: String @unique`,
+  `post: Post @on_delete(cascade)`, `page: Page @on_delete(cascade)`,
+  `widget: Widget @on_delete(cascade)`, `setting: Setting @on_delete(cascade)`,
+  `media: [Media] @on_delete(deny)`): the usage index, one row per post, page,
+  widget or setting that uses media through plain data (an image block, a custom
+  block's `fp_media`, `seo.og_image_media_id`, a media setting or widget field).
+  Ferropress fills it in at its next start, for content written before it existed.
 
 ## What happens with an older server
 
