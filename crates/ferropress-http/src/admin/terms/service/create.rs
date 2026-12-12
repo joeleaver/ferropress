@@ -144,7 +144,7 @@ pub(in crate::admin) async fn check_new_term(
     let named_twin = if slug_given {
         None
     } else {
-        sibling_named(rows, parent, name, None)
+        sibling_named(rows, parent, name)
     };
     if let Some(twin) = named_twin {
         return Err(AdminError::Conflict(format!(

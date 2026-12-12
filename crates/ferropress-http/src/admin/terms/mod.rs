@@ -24,6 +24,11 @@
 //!   the engine enforces nothing — so every mutation runs an in-memory check over the
 //!   taxonomy's term set UNDER [`AppState::taxonomy_lock`] (pre-check + write must be
 //!   atomic or two concurrent creates both pass).
+//! * **Sibling names** (WP model): a create refuses a second term of a sibling's name
+//!   unless it is given a slug of its own (`wp_insert_term`); an update may rename or
+//!   re-parent a term onto a sibling's name, since it keeps or is given its own slug
+//!   (`wp_update_term`). Only the slug must be unique; an inline tag of a name two
+//!   siblings share reuses the same one every time (`ferropress_core::reusable_term`).
 //! * **Hierarchy**: `parent` only in a `hierarchical` taxonomy, same-taxonomy only,
 //!   cycle-free, and the whole chain (plus the moved subtree) stays ≤
 //!   `MAX_TERM_DEPTH`. Guards run on an in-memory snapshot of the taxonomy's terms
