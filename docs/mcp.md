@@ -159,7 +159,7 @@ you reorder them.
  ]}
 ```
 
-Every field but `type` may be left out:
+Every layout and cell field but `type` may be left out:
 
 | Field | Values | Left out |
 |---|---|---|
@@ -171,7 +171,8 @@ Every field but `type` may be left out:
 | cell `size` | a track size (below) | an equal share (`1fr`) |
 | cell `size_medium`, `size_narrow` | a track size, used at that breakpoint and below when the layout isn't stacked there | the next wider size |
 
-A **spacer** is empty vertical space, `{"type": "spacer", "height": "3rem"}`, with no children.
+A **spacer** is empty vertical space, `{"type": "spacer", "height": "3rem"}`, with no children;
+its `height` is required.
 
 Sizes are a number (up to 5 digits, and up to 4 after a `.`) and a unit, from a short grammar,
 never free CSS:

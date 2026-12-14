@@ -388,7 +388,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
 | Separator | `<hr>` |
 | Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
-| Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. The `style` is absent when the author left the height to the theme. |
+| Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. A spacer's `height` is required, so the `style` is always there for a valid tree. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width

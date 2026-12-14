@@ -6,8 +6,10 @@
 //! reader markup as text, or loses the sizes. **Styled**: core's layout markup is plain
 //! `<div>`s whose arrangement lives entirely in the theme's CSS, so a theme whose
 //! stylesheets never use the layout hooks shows every author's columns stacked, whatever
-//! sizes they chose. The scan reads every `.css` asset and every template (a theme may
-//! inline its CSS in a `<style>`), CSS comments aside, for each hook in [`HOOKS`]. Whether
+//! sizes they chose. The scan reads every `.css` asset and the `<style>` elements of every
+//! template (a theme may inline its CSS), CSS comments aside, for each hook in [`HOOKS`]; a
+//! template's markup outside `<style>` doesn't count, so a `data-stack` attribute of its own
+//! isn't taken for a rule. Whether
 //! the rules *look* right is the theme's own business; only their presence is checked.
 
 use ferropress_core::{Block, BlockKind, BlockTree};
@@ -112,7 +114,16 @@ pub(super) fn layout_blocks(theme: &ThemeUnderCheck) -> Vec<Finding> {
     }
 
     let mut css = String::new();
-    for (_, text) in theme.stylesheets.iter().chain(&theme.templates) {
+    let inline = theme
+        .templates
+        .iter()
+        .flat_map(|(_, html)| style_elements(html));
+    for text in theme
+        .stylesheets
+        .iter()
+        .map(|(_, t)| t.as_str())
+        .chain(inline)
+    {
         css.push_str(&strip_css_comments(text));
         css.push('\n');
     }
@@ -147,6 +158,33 @@ fn mentions(text: &str, token: &str) -> bool {
     })
 }
 
+/// The contents of `html`'s `<style>` elements (an unclosed one runs to the end), the tag
+/// names in any case.
+fn style_elements(html: &str) -> Vec<&str> {
+    // ASCII lowercasing keeps every byte offset, so they index `html` too.
+    let lower = html.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(open) = lower[at..].find("<style") {
+        let tag = at + open + "<style".len();
+        // `<style>` or `<style …>`, not `<styles>`.
+        if !lower[tag..].starts_with(|c: char| c == '>' || c.is_ascii_whitespace()) {
+            at = tag;
+            continue;
+        }
+        let Some(gt) = lower[tag..].find('>') else {
+            break;
+        };
+        let start = tag + gt + 1;
+        let end = lower[start..]
+            .find("</style")
+            .map_or(html.len(), |e| start + e);
+        out.push(&html[start..end]);
+        at = end;
+    }
+    out
+}
+
 /// `text` without its `/* … */` comments (an unclosed one runs to the end).
 fn strip_css_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -175,6 +213,14 @@ mod tests {
         assert!(!mentions(".fp-layouts{}", ".fp-layout"));
         let css = strip_css_comments("a{} /* .fp-cell */ b{} /* open");
         assert_eq!(css, "a{}  b{} ");
+    }
+
+    #[test]
+    fn only_a_templates_style_elements_count_as_css() {
+        let html = "<div data-stack=\"x\"><STYLE media=\"all\">.fp-cell{}</STYLE>\
+                    <styles>.fp-gap</styles><style>.fp-layout{}";
+        assert_eq!(style_elements(html), [".fp-cell{}", ".fp-layout{}"]);
+        assert!(style_elements("<p data-stack>no css</p>").is_empty());
     }
 
     #[test]
