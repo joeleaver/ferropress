@@ -17,14 +17,14 @@ const PAGER_HOOK: &str = "data-fp-pager>";
 const NEXT_HOOK: &str = "data-fp-next>";
 
 /// Collects one check's findings.
-struct Findings<'a> {
+pub(super) struct Findings<'a> {
     theme: &'a ThemeUnderCheck,
     check: Check,
     found: Vec<Finding>,
 }
 
 impl<'a> Findings<'a> {
-    fn new(theme: &'a ThemeUnderCheck, check: Check) -> Self {
+    pub(super) fn new(theme: &'a ThemeUnderCheck, check: Check) -> Self {
         Self {
             theme,
             check,
@@ -33,7 +33,13 @@ impl<'a> Findings<'a> {
     }
 
     /// Record a finding; `rendered` is the output that showed it, when there is one.
-    fn push(&mut self, template: &str, subject: &str, message: String, rendered: Option<&str>) {
+    pub(super) fn push(
+        &mut self,
+        template: &str,
+        subject: &str,
+        message: String,
+        rendered: Option<&str>,
+    ) {
         self.found.push(Finding {
             check: self.check,
             template: template.to_owned(),
@@ -46,7 +52,7 @@ impl<'a> Findings<'a> {
     /// Render `template` with `ctx`; a render error is recorded as a finding whose subject is
     /// `"<subject>: render"` (distinct from what the caller then checks in the output) and
     /// gives `None`.
-    fn render(&mut self, template: &str, subject: &str, ctx: &Value) -> Option<String> {
+    pub(super) fn render(&mut self, template: &str, subject: &str, ctx: &Value) -> Option<String> {
         match self.theme.engine.render(template, ctx) {
             Ok(html) => Some(html),
             Err(e) => {
@@ -61,7 +67,7 @@ impl<'a> Findings<'a> {
         }
     }
 
-    fn into_vec(self) -> Vec<Finding> {
+    pub(super) fn into_vec(self) -> Vec<Finding> {
         self.found
     }
 }

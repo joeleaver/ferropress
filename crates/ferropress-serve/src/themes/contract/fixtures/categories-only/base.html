@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>{{ page_title }}</title>
+<style>
+.fp-layout { --fp-gap: 1rem; --fp-row-gap: var(--fp-gap); display: flex; gap: var(--fp-row-gap) var(--fp-gap); }
+.fp-cell { --fp-cell-flex: 1 1 0%; --fp-cell-flex-medium: var(--fp-cell-flex); --fp-cell-flex-narrow: var(--fp-cell-flex-medium); flex: var(--fp-cell-flex); }
+.fp-spacer { height: var(--fp-spacer-height, 2rem); }
+@media (max-width: 40rem) { .fp-cell { flex: var(--fp-cell-flex-narrow); } .fp-layout[data-stack="narrow"] { flex-direction: column; } }
+</style>
 </head>
 <body>
 {% if preview_status %}<p role="status">Preview: {{ preview_status }}</p>{% endif %}

@@ -387,10 +387,95 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | Image | `<figure class="fp-image fp-align-left">` holding the `<img>` (with `width="640"` when the author set one), wrapped in `<a href>` when it links somewhere, then `<figcaption>` when it has a caption. Each part is left out when unset; `fp-align-*` is one of `left`, `right`, `center`, `wide`, `full`, or absent for the theme's default placement. |
 | Gallery | `<figure class="fp-gallery" data-columns="3">` holding its images, each an image figure as above. `data-columns` (1–8) is absent when the author left it to the theme. |
 | Separator | `<hr>` |
+| Layout | `<div class="fp-layout" data-stack="narrow">` holding its cells, each a `<div class="fp-cell">` holding the cell's blocks (layouts included). See [Layouts](#layouts) below. |
+| Spacer | `<div class="fp-spacer" aria-hidden="true" style="--fp-spacer-height:40px"></div>`: empty space. The `style` is absent when the author left the height to the theme. |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
-image for `wide`/`full`, and a grid whose column count follows `data-columns`.
+image for `wide`/`full`, a grid whose column count follows `data-columns`, and the layouts below.
+
+### Layouts
+
+A layout is a row of cells: columns, a picture beside its text, a row of cards. The author picks
+each cell's size and the layout's spacing, alignment and responsive behaviour; the theme decides
+what those look like. The block says *what* through hooks, and the theme's stylesheet says *how*:
+
+```html
+<div class="fp-layout" data-stack="narrow" data-justify="center" data-align="center" data-wrap
+     style="--fp-gap:2rem;--fp-row-gap:1rem">
+  <div class="fp-cell" data-size="33.33%" data-size-narrow="100%" data-align="end"
+       style="--fp-cell-flex:0 1 calc(33.33% - 0.6667 * var(--fp-gap));--fp-cell-flex-narrow:0 1 100%">…</div>
+  <div class="fp-cell">…</div>
+</div>
+```
+
+| Hook | On | Values | Absent means |
+|---|---|---|---|
+| `data-stack` | layout | `never`, `medium`, `narrow` (always present) | — |
+| `data-justify` | layout | `start`, `center`, `end`, `space-between`, `space-around`, `space-evenly` | `start` |
+| `data-align` | layout | `start`, `center`, `end`, `stretch` | `stretch` |
+| `data-wrap` | layout | present: cells that don't fit wrap onto the next row | cells shrink to fit one row |
+| `--fp-gap`, `--fp-row-gap` | layout | a length (`2rem`, `0px`, `2%`) | the theme's gap |
+| `data-size`, `data-size-medium`, `data-size-narrow` | cell | the cell's size, normalised: `2fr`, `33.33%`, `240px`, `auto` | an equal share |
+| `--fp-cell-flex`, `--fp-cell-flex-medium`, `--fp-cell-flex-narrow` | cell | the size as a `flex` value (below) | the theme's default |
+| `data-align` | cell | as the layout's, for this cell only | the layout's |
+
+**Breakpoints are the theme's.** The block names two, `medium` (tablets) and `narrow` (phones), and
+never says how wide they are: the theme's media queries do. `data-stack="narrow"` (the default)
+stacks the cells, one above the next and full width, on narrow screens; `medium` stacks them on
+medium screens and below; `never` keeps them side by side everywhere. A cell's `-medium` and
+`-narrow` sizes apply at those breakpoints when the layout isn't stacked there (with `data-wrap`,
+four `25%` cells with a `50%` medium size become two rows of two on a tablet).
+
+**Sizes become `flex` values**, worked out by the renderer from the parsed size, so a theme only
+has to apply them: `2fr` is `2 1 0%` (a share of the free space), `240px` is `0 1 240px`, `auto` is
+`0 0 auto` (the content's width), and a percentage is of the row *less its gaps*: `33.33%` is
+`0 1 calc(33.33% - 0.6667 * var(--fp-gap))`, so cells adding up to 100% fill the row exactly with
+their gaps between them.
+
+**Every value is generated.** The `style` attributes carry only custom properties the renderer
+writes from sizes it parsed against a fixed grammar (a number and one of `fr`, `%`, `px`, `rem`, `em`,
+`ch`, `vw`, `vh`); no CSS an author or an import wrote reaches the page. The `data-*` values come
+from fixed lists too.
+
+The reference rules, which `examples/themes/minimal` uses (change the gap, margins and the two
+breakpoint widths to suit; keep the defaults set on each element, since custom properties inherit
+and a nested layout must not take its parent's sizes):
+
+```css
+.fp-layout {
+  --fp-gap: 1.5rem; --fp-row-gap: var(--fp-gap);
+  display: flex; gap: var(--fp-row-gap) var(--fp-gap); margin: 1.5rem 0; clear: both;
+}
+.fp-layout[data-wrap] { flex-wrap: wrap; }
+.fp-layout[data-justify="center"] { justify-content: center; }
+/* …end, space-between, space-around, space-evenly likewise; start is the default */
+.fp-layout[data-align="start"] { align-items: flex-start; }
+/* …center, end likewise; stretch is the default */
+.fp-cell {
+  --fp-cell-flex: 1 1 0%;
+  --fp-cell-flex-medium: var(--fp-cell-flex);
+  --fp-cell-flex-narrow: var(--fp-cell-flex-medium);
+  flex: var(--fp-cell-flex); min-width: 0;
+}
+.fp-cell[data-align="start"] { align-self: flex-start; }
+/* …center, end, stretch likewise */
+.fp-spacer { height: var(--fp-spacer-height, 2rem); }
+@media (max-width: 56rem) {
+  .fp-cell { flex: var(--fp-cell-flex-medium); }
+  .fp-layout[data-stack="medium"] { flex-direction: column; }
+  .fp-layout[data-stack="medium"] > .fp-cell { flex: 0 0 auto; align-self: stretch; }
+}
+@media (max-width: 37.5rem) {
+  .fp-cell { flex: var(--fp-cell-flex-narrow); }
+  .fp-layout[data-stack="medium"], .fp-layout[data-stack="narrow"] { flex-direction: column; }
+  .fp-layout[data-stack="medium"] > .fp-cell,
+  .fp-layout[data-stack="narrow"] > .fp-cell { flex: 0 0 auto; align-self: stretch; }
+}
+```
+
+The [contract check](#checking-a-theme-against-the-contract) renders a layout and a spacer through
+every theme and checks the markup reaches the page; whether it *looks* right is the theme's to test.
 
 ### Full posts in a listing
 
@@ -695,7 +780,9 @@ Ferropress ships a checker for the structural contract above: that every theme f
 (including that templates read only declared [theme options](#theme-options)), the pager and
 archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
-escaped, that every page shape renders, and that every literal `asset_url` reference resolves.
+escaped, that every page shape renders, that every literal `asset_url` reference resolves, and
+that a [layout](#layouts) and a spacer reach the page and the theme's stylesheets use their
+hooks.
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or
