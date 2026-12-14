@@ -111,6 +111,14 @@ dark theme with an amber accent:
 }
 ```
 
+The islands fit whatever width the theme's content column gives them, down to a
+phone's: nothing in them sets a minimum width. The comment form puts the name
+and email fields side by side only while each gets at least 12rem, and stacks
+them otherwise; long words and links in comments and results wrap. If you
+restyle the islands' grids or form fields in your own rules, keep that true:
+give a grid column a zero minimum (`minmax(0, 1fr)`, not a bare `1fr`, whose
+minimum is its content's width) and a field `min-width: 0`.
+
 The islands render into the page's own DOM (no shadow root), so for anything the
 properties don't cover, write ordinary rules against the islands' classes, for
 example `.fp-island a { text-decoration: underline; }` or
