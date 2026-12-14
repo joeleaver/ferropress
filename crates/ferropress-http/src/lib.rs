@@ -234,9 +234,22 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     // shape, but a base that resolves to NEITHER must still fall through to the ordinary 404
     // flow rather than 301 to a dead page.
     if let Some(base) = strip_bare_page_one_suffix(&path)
-        && (base.is_empty() || state.taxonomies.term_path_owns(base))
+        && (base.is_empty()
+            || state.taxonomies.term_path_owns(base)
+            || posts_listing_owns(&state, base))
     {
         return page_one_to_base(&req, base);
+    }
+
+    // With a static homepage and a posts page, the post listing lives at the posts page
+    // (WordPress's `page_for_posts`): the root's own `/page/{n}` is sent to the same page there
+    // (`ferropress_serve::root_listing_moved_to`). Canonical-URL normalization like the
+    // `/page/1` rule above, so it outranks the redirect table and carries the query across.
+    if let Some(("", n)) =
+        ferropress_serve::strip_page_suffix(ferropress_serve::slug_from_path(&path))
+        && let Some(to) = ferropress_serve::root_listing_moved_to(&state.chrome().chrome(), n)
+    {
+        return page_one_to_base(&req, to.trim_start_matches('/'));
     }
 
     // The comments feed and every live term archive's feed are claimed here, before the
@@ -262,6 +275,7 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     // /a → /b committed while the loop is behind, /a 301s to /b at once but /b can 404 until the
     // loop applies the page's own change. That corrects itself when the loop catches up.
     if !path_is_front_or_archive_owned(&state.taxonomies, &path)
+        && !posts_listing_owns(&state, &path)
         && let Some(target) = state.redirects.lookup(&raw)
     {
         let status = StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
@@ -302,10 +316,11 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         // an alias never shadows a route, an archive, a redirect or content
         // (`ferropress_core::media_aliases`, "Precedence").
         Resolved::NotFound => {
-            if let Some(target) = state
-                .redirects
-                .lookup_archive_page(&raw, |archive| state.taxonomies.term_path_owns(archive))
-            {
+            // The posts page's listing pages move with it the same way (WordPress's old-slug
+            // redirect keeps the page number too): `/old-blog/page/2` → `/blog/page/2`.
+            if let Some(target) = state.redirects.lookup_archive_page(&raw, |listing| {
+                state.taxonomies.term_path_owns(listing) || posts_listing_owns(&state, listing)
+            }) {
                 let status =
                     StatusCode::from_u16(target.status).unwrap_or(StatusCode::MOVED_PERMANENTLY);
                 return (status, [(axum::http::header::LOCATION, target.to)]).into_response();
@@ -383,6 +398,18 @@ async fn date_archive_owns(state: &AppState, base: &str) -> bool {
             false
         }
     }
+}
+
+/// Whether the live posts page's listing (`reading.page_for_posts`) answers `path`: the posts
+/// page's own path, or one of its `/page/{n}` pages. The read path's twin of
+/// [`path_is_front_or_archive_owned`]: a redirect recorded at one of these paths is never used,
+/// so the table is not consulted for them and the admin refuses to record one. Deliberately
+/// NOT part of that function: content moves use it to decide whether to record a move's
+/// redirect, and the posts page's OLD path must still get one when the page is renamed.
+pub(crate) fn posts_listing_owns(state: &AppState, path: &str) -> bool {
+    let term_path = ferropress_serve::slug_from_path(path);
+    let base = ferropress_serve::strip_page_suffix(term_path).map_or(term_path, |(base, _)| base);
+    !base.is_empty() && state.chrome().chrome().posts_page_at(base).is_some()
 }
 
 /// Whether `path` is currently claimed by the front page or a live term archive —
