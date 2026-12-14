@@ -172,14 +172,20 @@ pub(super) fn canonical_path(chrome: &Chrome<'_>, request_path: &str, is_home: b
 
 /// Shape cached listing rows into the theme's [`PostSummary`] rows: the dateline formatted and
 /// the byline name + chips resolved LIVE (from the settings, the author directory and the
-/// taxonomy set). Shared by the home galley and term archives so the two never drift.
-pub(super) fn post_summaries(chrome: &Chrome<'_>, rows: &[CachedHomePost]) -> Vec<PostSummary> {
+/// taxonomy set), and the excerpt cut to `theme`'s `[listing] excerpt_chars`
+/// ([`listing_excerpt`]). Shared by the home galley and term archives so the two never drift.
+pub(super) fn post_summaries(
+    theme: &ThemeEngine,
+    chrome: &Chrome<'_>,
+    rows: &[CachedHomePost],
+) -> Vec<PostSummary> {
+    let excerpt_chars = excerpt_chars_of(theme);
     rows.iter()
         .map(|p| PostSummary {
             title: p.title.clone(),
             // Baked decoded (`/{slug}`), sent encoded.
             url: encode_path(&p.url),
-            excerpt: p.excerpt.clone(),
+            excerpt: listing_excerpt(&p.own_excerpt, &p.summary_head, excerpt_chars),
             body: p.body.clone(),
             dateline: p.published_at.map(|ms| {
                 datefmt::format_datetime(
@@ -349,7 +355,7 @@ pub(super) async fn compose_listing(
         })
     });
 
-    let posts = post_summaries(chrome, rows);
+    let posts = post_summaries(theme, chrome, rows);
 
     let ctx = HomeCtx {
         page_title,

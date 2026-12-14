@@ -267,7 +267,8 @@ async fn a_listing_envelope_from_before_bodies_is_rebuilt_not_served_bodiless() 
         rows: vec![crate::content::CachedHomePost {
             title: "Legacy".to_owned(),
             url: "/story".to_owned(),
-            excerpt: "Legacy excerpt".to_owned(),
+            own_excerpt: "Legacy excerpt".to_owned(),
+            summary_head: String::new(),
             body: String::new(),
             published_at: None,
             author_id: None,

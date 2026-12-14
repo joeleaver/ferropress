@@ -122,9 +122,15 @@ pub(crate) struct CachedHomePost {
     pub title: String,
     /// The post permalink (`"/<slug>"`).
     pub url: String,
-    /// A short summary for the galley card: the author's excerpt, else the body's
-    /// auto-summary ([`excerpt_or_summary`]).
-    pub excerpt: String,
+    /// The author's own excerpt, as written (may be empty). Shown whole when it has text
+    /// ([`listing_excerpt`]).
+    pub own_excerpt: String,
+    /// The head of the body's plain text ([`summary_head`]), which the compose step cuts to
+    /// the active theme's `[listing] excerpt_chars` when the author wrote no excerpt. Baked
+    /// uncut because a listing envelope is theme-agnostic: a theme switch serves it as is.
+    /// These two fields replaced a baked `excerpt` cut at a fixed length; an envelope from
+    /// before them fails to deserialize and is rebuilt on first access.
+    pub summary_head: String,
     /// The post's full rendered body, sanitized and media-rewritten exactly like its
     /// permalink's [`CachedPage::body`], so a theme can expand some rows in full (the newest
     /// few, say) and show the excerpt for the rest. Baked here, at build time, so a cache hit
