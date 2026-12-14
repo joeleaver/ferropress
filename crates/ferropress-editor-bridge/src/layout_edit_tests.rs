@@ -92,7 +92,15 @@ fn cells_are_added_after_one_or_at_the_end_up_to_the_most_a_layout_holds() {
 fn a_cell_is_removed_with_its_content_but_the_last_one_stays() {
     let layout = layout_of(Preset::Halves);
     let [a, b] = <[String; 2]>::try_from(uids(&layout)).unwrap();
-    let layout = edit_layout(&layout, LayoutEdit::CellContent(a.clone(), vec![para("x")])).unwrap();
+    let layout = edit_layout(
+        &layout,
+        LayoutEdit::CellContent {
+            uid: a.clone(),
+            depth: 1,
+            blocks: vec![para("x")],
+        },
+    )
+    .unwrap();
     let one = edit_layout(&layout, LayoutEdit::RemoveCell(a)).unwrap();
     assert_eq!(uids(&one), std::slice::from_ref(&b));
     let err = edit_layout(&one, LayoutEdit::RemoveCell(b)).unwrap_err();
@@ -105,7 +113,15 @@ fn a_cell_is_removed_with_its_content_but_the_last_one_stays() {
 fn a_cell_moves_with_its_size_and_content_but_not_past_either_end() {
     let layout = layout_of(Preset::ThirdTwoThirds);
     let [a, b] = <[String; 2]>::try_from(uids(&layout)).unwrap();
-    let layout = edit_layout(&layout, LayoutEdit::CellContent(b.clone(), vec![para("y")])).unwrap();
+    let layout = edit_layout(
+        &layout,
+        LayoutEdit::CellContent {
+            uid: b.clone(),
+            depth: 1,
+            blocks: vec![para("y")],
+        },
+    )
+    .unwrap();
     let moved = edit_layout(&layout, LayoutEdit::MoveCell(b.clone(), -1)).unwrap();
     assert_eq!(uids(&moved), [b.clone(), a.clone()]);
     assert_eq!(sizes(&moved), [Some("2fr".to_owned()), None]);
@@ -209,18 +225,53 @@ fn a_cell_takes_any_valid_blocks_but_no_cell() {
     let inner = layout_of(Preset::Thirds);
     let l = edit_layout(
         &layout,
-        LayoutEdit::CellContent(a.clone(), vec![para("h"), inner.clone()]),
+        LayoutEdit::CellContent {
+            uid: a.clone(),
+            depth: 1,
+            blocks: vec![para("h"), inner.clone()],
+        },
     )
     .unwrap();
     valid(&l);
     assert_eq!(l.children[0].children.len(), 2);
     let cell = inner.children[0].clone();
-    let err = edit_layout(&l, LayoutEdit::CellContent(a.clone(), vec![cell])).unwrap_err();
+    let err = edit_layout(
+        &l,
+        LayoutEdit::CellContent {
+            uid: a.clone(),
+            depth: 1,
+            blocks: vec![cell],
+        },
+    )
+    .unwrap_err();
     assert!(err.contains("cell of its own"), "{err}");
     let mut bad = layout_of(Preset::Halves);
     bad.children.clear();
-    let err = edit_layout(&l, LayoutEdit::CellContent(a, vec![bad])).unwrap_err();
+    let err = edit_layout(
+        &l,
+        LayoutEdit::CellContent {
+            uid: a,
+            depth: 1,
+            blocks: vec![bad],
+        },
+    )
+    .unwrap_err();
     assert!(err.contains("can't be kept"), "{err}");
+}
+
+#[test]
+fn a_cells_content_may_nest_layouts_only_as_deep_as_the_limit() {
+    let layout = layout_of(Preset::Halves);
+    let a = uids(&layout)[0].clone();
+    let inner = vec![layout_of(Preset::Thirds)];
+    let at = |depth| LayoutEdit::CellContent {
+        uid: a.clone(),
+        blocks: inner.clone(),
+        depth,
+    };
+    assert!(edit_layout(&layout, at(LAYOUT_DEPTH_MAX - 1)).is_ok());
+    let err = edit_layout(&layout, at(LAYOUT_DEPTH_MAX)).unwrap_err();
+    assert!(err.contains("at most"), "{err}");
 }
 
 #[test]

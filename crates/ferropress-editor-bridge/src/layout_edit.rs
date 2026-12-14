@@ -172,8 +172,14 @@ pub enum LayoutEdit {
     /// A cell's alignment across the row: one of [`LAYOUT_ALIGN`], or `None` for
     /// the layout's.
     CellAlign(String, Option<String>),
-    /// A cell's content: the blocks the cell editor gave back.
-    CellContent(String, Vec<Block>),
+    /// A cell's content: the blocks the cell editor gave back, for a layout that
+    /// sits `depth` deep (1 for a layout in the document itself), so the blocks'
+    /// own layouts are checked against [`LAYOUT_DEPTH_MAX`] ([`fits_in_cell`]).
+    CellContent {
+        uid: String,
+        blocks: Vec<Block>,
+        depth: usize,
+    },
     /// The gap between cells ([`SizeUse::Gap`]); empty is the theme's.
     Gap(String),
     /// The gap between rows ([`SizeUse::Gap`]); empty is the same as the gap.
@@ -256,8 +262,9 @@ pub fn edit_layout(block: &Block, edit: LayoutEdit) -> Result<Block, String> {
                 *align = choice;
             }
         }
-        LayoutEdit::CellContent(uid, blocks) => {
+        LayoutEdit::CellContent { uid, blocks, depth } => {
             let i = cell_index(&block.children, &uid)?;
+            fits_in_cell(depth, &blocks)?;
             if blocks
                 .iter()
                 .any(|b| matches!(b.kind, BlockKind::Cell { .. }))

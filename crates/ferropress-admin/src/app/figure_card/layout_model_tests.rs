@@ -101,7 +101,15 @@ fn a_cell_is_summed_up_in_a_few_lines() {
         layout_of(Preset::Thirds),
         para("left out"),
     ];
-    let l = edit_layout(&layout, LayoutEdit::CellContent(a.clone(), content)).unwrap();
+    let l = edit_layout(
+        &layout,
+        LayoutEdit::CellContent {
+            uid: a.clone(),
+            depth: 1,
+            blocks: content,
+        },
+    )
+    .unwrap();
     let view = layout_view(&l).unwrap();
     let cell = &view.cells[0];
     let kinds: Vec<_> = cell.lines.iter().map(|l| l.kind.as_str()).collect();

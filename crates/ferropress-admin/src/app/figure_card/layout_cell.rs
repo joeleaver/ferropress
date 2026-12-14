@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ferropress_core::SizeUse;
 use ferropress_core::block::Block;
-use ferropress_editor_bridge::layout_edit::{Breakpoint, LayoutEdit, fits_in_cell};
+use ferropress_editor_bridge::layout_edit::{Breakpoint, LayoutEdit};
 use rinch::prelude::*;
 
 use super::Nesting;
@@ -95,8 +95,11 @@ pub(super) fn cell_panel(
                 depth: layout_depth,
                 blocks: content_of(&uid),
                 done: Rc::new(move |blocks: Vec<Block>| {
-                    fits_in_cell(layout_depth, &blocks)?;
-                    edit(LayoutEdit::CellContent(done_uid.clone(), blocks))
+                    edit(LayoutEdit::CellContent {
+                        uid: done_uid.clone(),
+                        blocks,
+                        depth: layout_depth,
+                    })
                 }),
             });
         }
