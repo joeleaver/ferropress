@@ -6,6 +6,7 @@ use super::*;
 use crate::media::AttachmentFiles;
 use crate::wxr::{self, Export};
 
+mod layout;
 mod nesting;
 
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");
@@ -540,7 +541,7 @@ fn unclosed_brackets_are_linear() {
 #[test]
 fn containers_flatten_and_keep_their_content() {
     let fx = Fixture::new();
-    let body = r#"<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Left</p><!-- /wp:paragraph --></div><!-- /wp:column --><!-- wp:column --><div class="wp-block-column"><!-- wp:image {"id":21} --><figure class="wp-block-image"><img src="https://www.example.org/wp-content/uploads/2024/03/dog.png" class="wp-image-21"/></figure><!-- /wp:image --></div><!-- /wp:column --></div><!-- /wp:columns -->"#;
+    let body = r#"<!-- wp:group --><div class="wp-block-group"><!-- wp:paragraph --><p>Left</p><!-- /wp:paragraph --><!-- wp:image {"id":21} --><figure class="wp-block-image"><img src="https://www.example.org/wp-content/uploads/2024/03/dog.png" class="wp-image-21"/></figure><!-- /wp:image --></div><!-- /wp:group -->"#;
     let out = fx.convert_str(body, 1);
     assert_eq!(kinds(&out.tree.blocks), vec!["p", "img"]);
     assert!(codes(&out).contains(&"layout_flattened"));

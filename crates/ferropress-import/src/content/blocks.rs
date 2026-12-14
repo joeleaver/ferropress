@@ -5,7 +5,8 @@
 //! image's attachment id and width, a gallery's columns, an embed's URL), the
 //! blocks with no HTML at all (dynamic blocks, reusable-block references,
 //! footnotes), and the layout containers, whose pieces are walked one by one so
-//! the blocks inside keep their attributes.
+//! the blocks inside keep their attributes (columns, rows and spacers become
+//! Ferropress layouts: [`super::layout`]).
 
 use ferropress_core::{Block, BlockKind};
 use scraper::{ElementRef, Html};
@@ -40,10 +41,11 @@ const HTML_BLOCKS: [&str; 17] = [
     "core/file",
 ];
 
-/// Layout blocks: their content is kept, their arrangement is not.
-const CONTAINERS: [&str; 7] = [
+/// Layout blocks Ferropress has no layout for: their content is kept, their
+/// arrangement is not. (A group is a row when its layout is horizontal flex,
+/// [`is_row`]; a column outside a columns block has no layout to sit in.)
+const CONTAINERS: [&str; 6] = [
     "core/group",
-    "core/columns",
     "core/column",
     "core/cover",
     "core/media-text",
@@ -98,11 +100,9 @@ impl Converter<'_, '_> {
                 "page_break_dropped",
                 "a page break was removed; the pages are now one",
             )),
-            "core/spacer" => self.issue(Issue::new(
-                Level::Note,
-                "layout_flattened",
-                "a spacer block (empty space) was removed",
-            )),
+            "core/spacer" => out.extend(self.spacer_block(b)),
+            "core/columns" => self.columns_block(b, out),
+            "core/group" | "core/row" if is_row(b) => self.row_block(b, out),
             "core/block" => {
                 let id = b.attr_u64("ref").unwrap_or(0);
                 if !self.reusable(id, out) {
@@ -139,13 +139,21 @@ impl Converter<'_, '_> {
 
     /// A container's pieces in order: its own HTML (a cover's background image, a
     /// media-and-text block's picture) and its inner blocks.
-    fn walk_pieces(&mut self, b: &GBlock, out: &mut Vec<Block>) {
+    pub(super) fn walk_pieces(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         for piece in &b.inner {
             match piece {
-                Inner::Html(h) if !h.trim().is_empty() => self.html_into(h, out),
-                Inner::Html(_) => {}
                 Inner::Block(inner) => self.map_block(inner, out),
+                Inner::Html(_) => self.walk_html(piece, out),
             }
+        }
+    }
+
+    /// A container's own HTML between its inner blocks.
+    pub(super) fn walk_html(&mut self, piece: &Inner, out: &mut Vec<Block>) {
+        if let Inner::Html(h) = piece
+            && !h.trim().is_empty()
+        {
+            self.html_into(h, out);
         }
     }
 
@@ -391,6 +399,18 @@ impl Converter<'_, '_> {
             "footnotes became a numbered list at the end of the post",
         ));
         out.push(block_with(BlockKind::List { ordered: true }, items));
+    }
+}
+
+/// Whether a group block is a row: its layout is flex and not vertical (a vertical
+/// flex group is a stack, which is just blocks one after another). `core/row` is
+/// the same block under the name some editors gave it.
+fn is_row(b: &GBlock) -> bool {
+    let layout = b.attrs.get("layout");
+    let get = |key: &str| layout.and_then(|l| l.get(key)).and_then(Value::as_str);
+    match b.name.as_str() {
+        "core/row" => get("orientation") != Some("vertical"),
+        _ => get("type") == Some("flex") && get("orientation") != Some("vertical"),
     }
 }
 

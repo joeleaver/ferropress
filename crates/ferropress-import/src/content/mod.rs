@@ -24,6 +24,7 @@ mod flat;
 mod gutenberg;
 mod html;
 mod inline;
+mod layout;
 mod markup;
 mod parse;
 mod shortcodes;
@@ -137,6 +138,9 @@ pub(crate) struct Converter<'c, 'a> {
     /// Where in [`Self::issues`] nesting past [`MAX_NESTING`] was reported (once
     /// per body is enough).
     too_deep_reported: Option<usize>,
+    /// How many layouts (`core/columns`, rows) the walk is inside, against
+    /// [`ferropress_core::LAYOUT_DEPTH_MAX`].
+    pub(crate) layouts: usize,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -148,6 +152,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             reusable_active: Vec::new(),
             depth: 0,
             too_deep_reported: None,
+            layouts: 0,
         }
     }
 
