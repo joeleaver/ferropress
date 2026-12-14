@@ -197,22 +197,23 @@ pub(super) fn post_summaries(chrome: &Chrome<'_>, rows: &[CachedHomePost]) -> Ve
         .collect()
 }
 
-/// Resolve the site root, or one of its paginated `/page/{n}` pages, **uncached** (the
-/// SSR-on-demand form used by [`resolve_path`] + tests): [`build_front`] the envelope, then
-/// [`compose_front`] it live. The cache-first hot path is [`serve_front`]; both share
-/// `build_front`/`compose_front`, so the cached and uncached front pages are byte-for-byte
-/// identical. `Ok(None)` from `build_front` (an out-of-range page, or `page >= 2` on a static
-/// front) is [`Resolved::NotFound`].
+/// Resolve listing page `page` served `at` the root or the posts page, **uncached** (the
+/// SSR-on-demand form used by [`resolve_path`] + tests): build the envelope
+/// ([`ListingAt::build`]), then [`compose_front`] it live. The cache-first hot path is
+/// [`serve_front`]; both share the build and the compose, so the cached and uncached listing
+/// pages are byte-for-byte identical. `Ok(None)` from the build (an out-of-range page, or
+/// `page >= 2` on a static front) is [`Resolved::NotFound`].
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn front_page(
     store: &Arc<dyn RhypeStore>,
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
     chrome: &Chrome<'_>,
+    at: ListingAt,
     page: usize,
 ) -> Resolved {
-    match build_front(store, custom, chrome.settings, page).await {
-        Ok(Some(front)) => match compose_front(theme, chrome, &front).await {
+    match at.build(store, custom, chrome.settings, page).await {
+        Ok(Some(front)) => match compose_front(theme, chrome, &front, at).await {
             Ok(html) => Resolved::Found(html),
             Err(e) => Resolved::Error(e),
         },
@@ -221,15 +222,16 @@ pub(super) async fn front_page(
     }
 }
 
-/// Compose the final front-page HTML from a cached [`CachedFront`], live. The static case
-/// is framed exactly like its own permalink (only the `is_home` nav flag differs); the
-/// galley formats each row's dateline (from the live settings) and resolves its byline name
-/// (from the live [`AuthorDirectory`]) — so a settings edit or an author rename is reflected
-/// with no `/` regeneration, exactly as on the single-page path.
+/// Compose the final HTML of a listing page from a cached [`CachedFront`], live, served `at`
+/// the root or the posts page. The static case (only ever at the root) is framed exactly like
+/// its own permalink (only the `is_home` nav flag differs); a galley page is
+/// [`compose_galley`] — so a settings edit or an author rename is reflected with no
+/// regeneration, exactly as on the single-page path.
 pub(super) async fn compose_front(
     theme: &ThemeEngine,
     chrome: &Chrome<'_>,
     front: &CachedFront,
+    at: ListingAt,
 ) -> Result<String, ResolveError> {
     match front {
         // A static front never paginates (page is always 1), so its own path (the site root)
@@ -238,64 +240,7 @@ pub(super) async fn compose_front(
             compose_single(theme, chrome, page, true, None, Some("/")).await
         }
         CachedFront::Galley { rows, total, page } => {
-            let posts = post_summaries(chrome, rows);
-
-            // This page's own path (EXACT-match aria_current: page 2+ is NOT current at "/").
-            let current_path = if *page > 1 {
-                format!("/page/{page}")
-            } else {
-                "/".to_owned()
-            };
-            let page_title = if *page > 1 {
-                format!("{} — Page {page}", chrome.settings.title_or_default())
-            } else {
-                chrome.settings.title_or_default().to_owned()
-            };
-            // Self-URL canonical on every page (page 2+ is canonical to itself, never page 1).
-            let canonical = Some(crate::site_url::abs_url(
-                crate::site_url::site_base(chrome.settings),
-                &current_path,
-            ));
-            let description = (!chrome.settings.tagline.trim().is_empty())
-                .then(|| chrome.settings.tagline.clone());
-            let meta = MetaCtx::new(
-                chrome.settings,
-                "",
-                description.as_deref(),
-                false,
-                canonical.as_deref(),
-                None,
-            );
-            let pager = build_pager(*page, *total, chrome.settings.posts_per_page, "/", |n| {
-                format!("/page/{n}")
-            });
-
-            let ctx = HomeCtx {
-                page_title,
-                page_description: description,
-                canonical,
-                meta,
-                site: SiteCtx::from(chrome.settings),
-                // Only the ACTUAL site root counts as home for the theme's own fallback
-                // "Front page" link (which points at "/") — matches the EXACT-match discipline
-                // aria_current already uses everywhere else.
-                is_home: *page == 1,
-                preview_status: None,
-                nav: chrome
-                    .menus
-                    .compose(chrome.index, chrome.taxonomies, Some(&current_path)),
-                features: chrome.features,
-                widgets: chrome.widget_areas(),
-                archive: None,
-                pager,
-                posts,
-                total: *total,
-            };
-
-            theme
-                .render_async(HOME_TEMPLATE, &ctx)
-                .await
-                .map_err(ResolveError::Theme)
+            compose_galley(theme, chrome, rows, *total, *page, at).await
         }
     }
 }
@@ -419,6 +364,7 @@ pub(super) async fn compose_listing(
         features: chrome.features,
         widgets: chrome.widget_areas(),
         archive: Some(heading),
+        posts_page: None,
         pager,
         posts,
         total,

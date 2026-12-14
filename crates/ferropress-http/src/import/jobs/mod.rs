@@ -32,7 +32,9 @@ use ferropress_import::wxr::{self, Export};
 use tokio::sync::watch;
 
 use super::progress::Progress;
-use super::{Importer, MediaSource, Options, Outcome, Stop, WebFetch, apply, describe};
+use super::{
+    Importer, MediaSource, Options, Outcome, Stop, WebFetch, apply, describe, normalize_posts_page,
+};
 use crate::AppState;
 use crate::admin::AdminError;
 
@@ -124,6 +126,9 @@ pub struct StartImport {
     pub overwrite: bool,
     /// The role new authors' accounts get; `None` is `author`.
     pub author_role: Option<String>,
+    /// The page to make the posts page, by its path on the old site
+    /// ([`Options::posts_page`]); `None` or blank sets none.
+    pub posts_page: Option<String>,
 }
 
 impl ImportJobs {
@@ -208,6 +213,13 @@ impl ImportJobs {
             .on_field("author_role")
             .into());
         }
+        let posts_page = match req.posts_page.as_deref().map(normalize_posts_page) {
+            None => None,
+            Some(Ok(path)) => path,
+            Some(Err(why)) => {
+                return Err(AdminError::BadRequest(why).on_field("posts_page").into());
+            }
+        };
         let mut inner = self.lock();
         inner.expire();
         let upload = inner
@@ -239,6 +251,7 @@ impl ImportJobs {
             author_role,
             dry_run: req.dry_run,
             overwrite: req.overwrite,
+            posts_page,
             progress: Some(Arc::clone(&progress)),
             stop: Some(Arc::clone(&stop)),
         };

@@ -111,6 +111,10 @@ pub(super) struct HomeCtx<'a> {
     /// `Some` only when this is a term-archive listing — the theme conditionalizes its eyebrow
     /// on this field (`{% if archive %}` the heading, `{% else %}` the site-wide "Latest …").
     pub(super) archive: Option<ArchiveCtx>,
+    /// `Some` on the post listing while the site has a live posts page
+    /// (`reading.page_for_posts`): that page's title and URL, the listing's own address.
+    /// `None` on an archive, and on a site whose listing is the front page.
+    pub(super) posts_page: Option<PostsPageCtx>,
     /// The pagination control, `None` when the whole listing fits on one page — the theme
     /// conditionalizes its `<nav>` pager on this field.
     pub(super) pager: Option<PagerCtx>,

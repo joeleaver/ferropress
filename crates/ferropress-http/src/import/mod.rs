@@ -5,7 +5,8 @@
 //! Only Administrators may import ([`Importer`]).
 //!
 //! The steps run in order, each needing ids from the ones before: authors, terms,
-//! media, posts and pages, comments, menus, redirects. Each object's
+//! media, posts and pages (and then the posts page, when one is named: [`posts_page`]),
+//! comments, menus, redirects. Each object's
 //! [`ImportRecord`](ferropress_core::import_records::ImportRecord) makes a re-run
 //! write only what changed ([`ledger`]).
 
@@ -19,6 +20,7 @@ pub mod jobs;
 mod ledger;
 mod media;
 mod menus;
+mod posts_page;
 mod progress;
 mod redirects;
 mod stop;
@@ -42,6 +44,7 @@ use crate::admin::{AdminError, AuthedUser};
 pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
 pub use importer::{Importer, ONLY_ADMINISTRATORS};
 pub use ledger::Tally;
+pub use posts_page::normalize as normalize_posts_page;
 pub use progress::{Progress, ProgressSnapshot, STEPS};
 pub use stop::Stop;
 
@@ -54,6 +57,11 @@ pub struct Options {
     pub dry_run: bool,
     /// Replace objects edited in Ferropress since the import, and bring back deleted ones.
     pub overwrite: bool,
+    /// The page that listed the posts on the old site (WordPress's `page_for_posts`,
+    /// which an export does not carry), by its path there (`blog`, `news/blog`): made
+    /// the posts page (`reading.page_for_posts`) once the pages are imported. `None`
+    /// sets nothing ([`normalize_posts_page`] gives the form it is kept in).
+    pub posts_page: Option<String>,
     /// Where the run reports how far it has got, if anyone watches.
     pub progress: Option<Arc<Progress>>,
     /// Set to cancel the run: it stops before its next object ([`Stop`]).
@@ -66,6 +74,7 @@ impl Default for Options {
             author_role: "author".to_owned(),
             dry_run: false,
             overwrite: false,
+            posts_page: None,
             progress: None,
             stop: None,
         }
@@ -287,6 +296,9 @@ pub async fn apply<M: MediaSource>(
         }
         step(now, sizes.entries);
         content::run(&mut run).await?;
+        if !run.halted.load(Relaxed) {
+            posts_page::run(&mut run).await?;
+        }
         if run.halts_before(&mut now, "comments") {
             break 'steps;
         }

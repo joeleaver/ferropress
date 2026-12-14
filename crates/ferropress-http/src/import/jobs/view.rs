@@ -115,6 +115,8 @@ pub struct JobView {
     pub dry_run: bool,
     pub overwrite: bool,
     pub author_role: String,
+    /// The page it makes the posts page, by its path on the old site (`news/blog`).
+    pub posts_page: Option<String>,
     /// Epoch milliseconds.
     pub started_at: i64,
     pub finished_at: Option<i64>,
@@ -163,6 +165,7 @@ pub(super) struct JobInfo {
     dry_run: bool,
     overwrite: bool,
     author_role: String,
+    posts_page: Option<String>,
     started_at: i64,
     pub(super) finished_at: Option<i64>,
 }
@@ -182,6 +185,7 @@ impl JobInfo {
             dry_run: opts.dry_run,
             overwrite: opts.overwrite,
             author_role: opts.author_role.clone(),
+            posts_page: opts.posts_page.clone(),
             started_at: now,
             finished_at: None,
         }
@@ -212,6 +216,7 @@ impl Job {
             dry_run: i.dry_run,
             overwrite: i.overwrite,
             author_role: i.author_role.clone(),
+            posts_page: i.posts_page.clone(),
             started_at: i.started_at,
             finished_at: i.finished_at,
             progress: self.progress.snapshot(),

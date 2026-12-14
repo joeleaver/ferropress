@@ -273,7 +273,9 @@ pub(crate) struct SitemapUrl {
 /// Resolve the envelope against the live settings + taxonomy set: `/` first (its lastmod the
 /// static front page's when one is configured and published, else the newest post's), then
 /// every row in envelope order — minus the front page's own permalink, and minus an archive the
-/// live set can no longer resolve.
+/// live set can no longer resolve. The posts page (`reading.page_for_posts`) is listed at its
+/// own path like any page, but with the newest post's lastmod: its address shows the post
+/// listing, not the page's content.
 pub(crate) fn sitemap_urls(
     sitemap: &CachedSitemap,
     settings: &SiteSettings,
@@ -285,14 +287,15 @@ pub(crate) fn sitemap_urls(
             .iter()
             .find(|e| matches!(&e.target, SitemapTarget::Page { id, .. } if *id == front))
     });
+    let newest_post = sitemap
+        .entries
+        .iter()
+        .filter(|e| matches!(e.target, SitemapTarget::Post { .. }))
+        .filter_map(|e| e.lastmod)
+        .max();
     let home_lastmod = match front_page {
         Some(page) => page.lastmod,
-        None => sitemap
-            .entries
-            .iter()
-            .filter(|e| matches!(e.target, SitemapTarget::Post { .. }))
-            .filter_map(|e| e.lastmod)
-            .max(),
+        None => newest_post,
     };
 
     // The front page's id, only when that page is actually listed (published): an unpublished
@@ -312,10 +315,11 @@ pub(crate) fn sitemap_urls(
                 None => continue,
             },
         };
-        urls.push(SitemapUrl {
-            path,
-            lastmod: entry.lastmod,
-        });
+        let lastmod = match &entry.target {
+            SitemapTarget::Page { id, .. } if Some(*id) == settings.posts_page_id => newest_post,
+            _ => entry.lastmod,
+        };
+        urls.push(SitemapUrl { path, lastmod });
     }
     urls
 }

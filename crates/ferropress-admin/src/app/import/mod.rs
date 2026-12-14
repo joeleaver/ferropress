@@ -58,6 +58,8 @@ pub(super) struct ImportScreen {
     cancelling: Signal<bool>,
     overwrite: Signal<bool>,
     author_role: Signal<String>,
+    /// The page that listed the posts on the old site, by its path there; blank for none.
+    posts_page: Signal<String>,
     /// The findings tab showing (`error`, `warning`, `note`).
     level: Signal<String>,
     /// The findings read so far, of `level`.
@@ -91,6 +93,7 @@ impl ImportScreen {
             cancelling: Signal::new(false),
             overwrite: Signal::new(false),
             author_role: Signal::new(model::DEFAULT_ROLE.to_owned()),
+            posts_page: Signal::new(String::new()),
             level: Signal::new("warning".to_owned()),
             findings: Signal::new(Vec::new()),
             reading: Signal::new(false),
@@ -273,6 +276,7 @@ impl ImportScreen {
             dry_run,
             overwrite: self.overwrite.get(),
             author_role: self.author_role.get(),
+            posts_page: Some(self.posts_page.get().trim().to_owned()).filter(|p| !p.is_empty()),
         };
         self.generation.update(|g| *g += 1);
         self.starting.set(true);

@@ -186,3 +186,50 @@ async fn settings_are_an_administrators() {
         "forbidden"
     );
 }
+
+/// MCP parity for the posts page: `update_settings` takes `reading.page_for_posts` and refuses
+/// it as the settings screen does (not a published page, or the homepage), naming the field.
+#[tokio::test]
+async fn the_posts_page_is_set_and_refused_over_mcp_as_in_the_admin() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = boot(dir.path());
+    let admin = token_for(&store, "root", "administrator").await;
+    let page = |title: &str, status: &str| json!({ "title": title, "status": status, "markdown": "Body." });
+    let home = ok(&state, &admin, "create_page", page("Home", "published")).await["id"]
+        .as_u64()
+        .unwrap();
+    let blog = ok(&state, &admin, "create_page", page("Blog", "published")).await["id"]
+        .as_u64()
+        .unwrap();
+    let draft = ok(&state, &admin, "create_page", page("Draft", "draft")).await["id"]
+        .as_u64()
+        .unwrap();
+
+    let saved = ok(
+        &state,
+        &admin,
+        "update_settings",
+        json!({ "values": {
+            "reading.show_on_front": "page",
+            "reading.page_on_front": home,
+            "reading.page_for_posts": blog,
+        }}),
+    )
+    .await;
+    assert_eq!(saved["values"]["reading.page_for_posts"], blog);
+    let trash_view = ok(&state, &admin, "get_page", json!({ "id": blog })).await;
+    assert_eq!(trash_view["is_posts_page"], true, "{trash_view}");
+
+    for (posts_page, says) in [(draft, "must be published"), (home, "different pages")] {
+        let (is_error, answer) = call(
+            &state,
+            &admin,
+            "update_settings",
+            json!({ "values": { "reading.page_for_posts": posts_page } }),
+        )
+        .await;
+        assert!(is_error, "{answer}");
+        assert_eq!(answer["field"], "reading.page_for_posts", "{answer}");
+        assert!(answer.to_string().contains(says), "{answer}");
+    }
+}
