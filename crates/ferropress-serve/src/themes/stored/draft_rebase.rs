@@ -124,8 +124,8 @@ impl StoredThemes {
                 &tree,
                 &format!(
                     "rebasing the draft of {theme_id} would exceed the theme's limits: the \
-                     draft's own files and the newer ones together are too many; delete files \
-                     from the draft and rebase again"
+                     draft's files merged with the newer version are too many; delete files \
+                     in the draft (its own, or ones it shares with the theme) and rebase again"
                 ),
             )?;
             let older_versions: Vec<String> = upstream
