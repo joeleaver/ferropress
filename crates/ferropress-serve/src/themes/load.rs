@@ -136,8 +136,10 @@ fn page_template_line(manifest: &str, name: &str) -> Option<usize> {
     for (index, line) in manifest.lines().enumerate() {
         let line = line.trim();
         if line.starts_with('[') {
+            // A header may end in a comment (`[page_templates] # offered in the editor`).
+            let header = line.split('#').next().unwrap_or("").trim();
             in_table =
-                line.trim_start_matches('[').trim_end_matches(']').trim() == "page_templates";
+                header.trim_start_matches('[').trim_end_matches(']').trim() == "page_templates";
             continue;
         }
         if in_table {

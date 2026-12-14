@@ -113,6 +113,17 @@ fn a_missing_template_points_at_its_key_not_the_same_word_elsewhere() {
 }
 
 #[test]
+fn a_table_header_with_a_comment_still_points_at_the_key() {
+    let manifest = "[page_templates] # offered in the page editor\n\nchapter = \"Chapter\"\n";
+    let error = load(manifest, &[]).err().expect("refused");
+    assert_eq!(
+        error.line,
+        Some(4),
+        "the key under the commented header, not the header itself"
+    );
+}
+
+#[test]
 fn a_declared_template_without_its_file_names_the_declaration() {
     let error = load("[page_templates]\nchapter = \"Chapter\"\n", &[])
         .err()
