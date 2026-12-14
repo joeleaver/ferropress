@@ -32,7 +32,7 @@ themes/
     ├── base.html         page frame every other template extends (required)
     ├── single.html       one post or page (required)
     ├── page-wide.html    a page whose template is "Wide" (required)
-    ├── home.html         the front page, its older pages, term and date archives (required)
+    ├── home.html         the post listing (front page or posts page), archives (required)
     ├── 404.html          the not-found page (optional)
     └── assets/           static files served to browsers (optional)
         ├── css/site.css
@@ -201,7 +201,7 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | `base.html` | Not rendered on its own. The others `{% extends "base.html" %}` and fill its blocks. |
 | `single.html` | A post, or a page with the default template. Also the front page when the site uses a static page as its front page (`is_home` is then `true`). |
 | `page-wide.html` | A page whose template is set to **Wide** in the editor. Same context as `single.html`. |
-| `home.html` | The front page's list of latest posts and its older pages (`/page/2`, …), every term archive (`/category/…`, `/tag/…`), and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive. |
+| `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 
 Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two values are
@@ -253,7 +253,8 @@ template, but not one that only blows up on real content they don't render.
 
 | URL | What it serves |
 | --- | --- |
-| `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page). |
+| `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page, which has no older pages). |
+| `/<posts-page>` and `…/page/2` | With a static front page and a posts page, the list of latest posts and its older pages (`home.html`). |
 | `/<post-slug>`, `/<page>/<child>` | A published post or page. |
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
 | `/<taxonomy>/<term>/feed`, `…/feed/atom` | The term archive's RSS and Atom feeds (its newest posts, as many as **Feed items**). |
@@ -268,12 +269,37 @@ URL. When two could claim one address, the first of these wins:
 2. the comments feed and a live term archive's feed (`feed` is a reserved term slug, so no
    archive can sit at a feed's address, and no page may take the comments feed's path);
 3. a live term archive and its pages;
-4. a redirect recorded in **Redirects**;
-5. a published post or page;
-6. a date archive.
+4. the posts page's list and its pages;
+5. a redirect recorded in **Redirects**;
+6. a published post or page;
+7. a date archive.
 
 So a post slugged `2024`, or a page at `2024/03`, keeps its address, and the date archive there
 is simply not served; nothing has to be reserved for date archives.
+
+### The posts page
+
+Like WordPress, a site can show a static page as its front page and its list of posts at
+another page's address: **Settings › Reading** sets **Your homepage displays** to *A static
+page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_front`,
+`reading.page_on_front` and `reading.page_for_posts` in the settings API and MCP). Then:
+
+- the posts page's address (`/blog`, or `/news/blog` for a child page) and its `/page/2`, … serve
+  `home.html` with the list of posts, exactly as the front page would. The page's own content
+  isn't shown; `posts_page.title` and `posts_page.url` let the theme head the list with its
+  title. The page is never rendered with `single.html` while it is the posts page;
+- `canonical`, `meta.url` and the pager point at the posts page. `is_home` is false there;
+- the front page has no older pages, so `/page/2`, … redirect (301) to the same page of the
+  posts page's list;
+- renaming or moving the posts page moves the list with it, and its old address redirects
+  to the new one, older pages included (`/old/page/2` to `/new/page/2`);
+- the posts page must be published and must not be the homepage too: the settings API refuses
+  either. If it is later unpublished or trashed, the list has no address of its own until the
+  page is published again or another is picked (the setting is kept). Trashing it says so
+  first. If the homepage itself is missing or unpublished, the front page falls back to the
+  list, whose canonical URL and pager still point at the posts page;
+- with **Your homepage displays** set to *Your latest posts*, the posts page setting is
+  ignored and the page is an ordinary page.
 
 ## Context reference
 
@@ -374,6 +400,9 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `archive.feed` | object or null | home | A term archive's own feeds, to advertise in `<head>`; null on a date archive. |
 | `archive.feed.rss` | string | home | The archive's RSS feed (`/category/fiction/feed`). |
 | `archive.feed.atom` | string | home | The archive's Atom feed (`/category/fiction/feed/atom`). |
+| `posts_page` | object or null | home | Set on the list of posts when the site has a posts page (see [The posts page](#the-posts-page)): the page whose address the list is at. Null on an archive, and on a site whose list is the front page. |
+| `posts_page.title` | string | home | The posts page's title ("Blog"), to head the list with. |
+| `posts_page.url` | string | home | The posts page's URL: the list's first page. |
 | `path` | string | 404 | The requested path that was not found. |
 <!-- context-reference:end -->
 

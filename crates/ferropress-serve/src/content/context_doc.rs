@@ -145,6 +145,10 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serd
         features: Features { search: true },
         widgets,
         archive: Some(archive),
+        posts_page: Some(PostsPageCtx {
+            title: "Blog".to_owned(),
+            url: "/blog".to_owned(),
+        }),
         pager: build_pager(2, 30, 10, "/", |n| format!("/page/{n}")),
         posts: vec![PostSummary {
             title: "T".to_owned(),
