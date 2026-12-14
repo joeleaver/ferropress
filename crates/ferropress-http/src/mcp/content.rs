@@ -23,15 +23,20 @@ pub(super) struct ContentInput {
     /// (`---`), images that are uploaded Media (`![alt](/media/<uuid>)`, alone in their
     /// paragraph), and embeds and plugin blocks as fenced JSON (```` ```fp:embed ````
     /// holding `{"provider", "url"}`, ```` ```fp:custom ```` holding
-    /// `{"plugin", "name", "data"}`). An image's caption, alignment, link and width, and
-    /// galleries, are written through `block_tree`. What a post can't hold is refused,
+    /// `{"plugin", "name", "data"}`). An image's caption, alignment, link and width,
+    /// galleries, layouts (blocks side by side in cells) and spacers are written through
+    /// `block_tree`. What a post can't hold is refused,
     /// never dropped: HTML, footnotes and unsafe links with their line; tables, task
     /// lists, and other formatting with the block they are in.
     #[serde(default)]
     pub markdown: Option<String>,
     /// The body as Ferropress block-tree JSON (`{"schema_version":1,"blocks":[…]}`),
     /// for what Markdown can't say exactly (a read's `markdown_omits` names it). Read
-    /// one back from any get_* tool to see the shape.
+    /// one back from any get_* tool to see the shape. A layout is
+    /// `{"type":"layout","gap","row_gap","justify","align","wrap","stack"}` whose children
+    /// are 1 to 12 `{"type":"cell","size","size_medium","size_narrow","align"}` blocks,
+    /// each holding any blocks; a spacer is `{"type":"spacer","height":"3rem"}`. Sizes
+    /// are a number and a unit (`2fr`, `33.33%`, `240px`, `auto`), never free CSS.
     #[serde(default)]
     pub block_tree: Option<Value>,
 }

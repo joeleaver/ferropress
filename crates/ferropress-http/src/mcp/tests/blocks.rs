@@ -11,7 +11,7 @@ const TINY_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4
 
 /// Upload a one-pixel image; return the `media` value an image block stores for it
 /// and the URL the public page serves it at.
-async fn uploaded(state: &AppState, token: &str) -> (String, String) {
+pub(super) async fn uploaded(state: &AppState, token: &str) -> (String, String) {
     let url = ok(
         state,
         token,
