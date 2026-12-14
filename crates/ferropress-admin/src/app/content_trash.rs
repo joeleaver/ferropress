@@ -97,11 +97,21 @@ pub(super) fn delete_question(kind: EntityKind, title: &str) -> String {
 
 /// What moving a page to the trash would leave behind, said before it goes (`None`
 /// when nothing would).
-pub(super) fn page_trash_warning(is_front_page: bool, live_children: u32) -> Option<String> {
+pub(super) fn page_trash_warning(
+    is_front_page: bool,
+    is_posts_page: bool,
+    live_children: u32,
+) -> Option<String> {
     let mut said: Vec<String> = Vec::new();
     if is_front_page {
         said.push(
             "It is your site's homepage: the front page will show your latest posts until you choose another page in Settings."
+                .to_owned(),
+        );
+    }
+    if is_posts_page {
+        said.push(
+            "It is your site's posts page: your post listing will have no address until you choose another posts page in Settings."
                 .to_owned(),
         );
     }
@@ -306,17 +316,25 @@ mod tests {
     }
 
     #[test]
+    fn a_page_warns_when_it_is_the_posts_page() {
+        let blog = page_trash_warning(false, true, 0).unwrap();
+        assert!(blog.contains("posts page"), "{blog}");
+        assert!(blog.contains("no address"), "{blog}");
+        assert!(!blog.contains("homepage"), "{blog}");
+    }
+
+    #[test]
     fn a_page_warns_when_it_is_the_homepage_or_has_live_children() {
-        assert_eq!(page_trash_warning(false, 0), None);
-        let home = page_trash_warning(true, 0).unwrap();
+        assert_eq!(page_trash_warning(false, false, 0), None);
+        let home = page_trash_warning(true, false, 0).unwrap();
         assert!(home.contains("homepage"), "{home}");
         assert!(!home.contains("child"), "{home}");
         assert!(
-            page_trash_warning(false, 1)
+            page_trash_warning(false, false, 1)
                 .unwrap()
                 .contains("Its child page stays live")
         );
-        let both = page_trash_warning(true, 3).unwrap();
+        let both = page_trash_warning(true, false, 3).unwrap();
         assert!(
             both.contains("homepage") && both.contains("Its 3 child pages"),
             "{both}"

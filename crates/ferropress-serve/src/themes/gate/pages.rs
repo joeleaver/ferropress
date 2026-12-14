@@ -1,8 +1,14 @@
 //! Step 7: render a sample of this site's own pages with the draft engine, uncached, and fail
 //! on any render error, naming the page (`docs/design/theme-editing.md` section 4.2). The
-//! sample is the front page and its page 2, the newest five posts, the newest three pages (one
-//! with the Wide template if the site has one), the largest archive of a hierarchical
-//! taxonomy (categories) and of a flat one (tags), and a 404.
+//! sample is the front page and its page 2, the newest five posts, the newest three pages and
+//! the newest page of each other page template in use that the draft renders, the largest
+//! archive of a hierarchical taxonomy (categories) and of a flat one (tags), and a 404.
+//!
+//! The step also warns about pages whose page template the draft does not offer (it dropped a
+//! `[page_templates]` entry, say, or the theme never had it): they render with the default
+//! template while this theme is active, which is not an error but must not happen unnoticed.
+//! Only real page template values (`page-<name>`) count; any other stored value never named a
+//! template.
 //!
 //! Every render goes through [`content::resolve_path`], the uncached read path, so the gate
 //! reads the store and writes nothing: no cache entry, no row.
@@ -11,10 +17,11 @@
 //! times; once one still fails, the rest of the sample is reported unchecked
 //! (`server-busy`) rather than rendered (page 2 of the front page only if it exists).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use ferropress_core::error::CoreError;
+use ferropress_core::status::Status;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{Object, PAGE_TYPE, POST_TYPE, TERM_TYPE};
@@ -26,8 +33,9 @@ use crate::content::{
     self, Chrome, ResolveError, Resolved, is_published, sort_newest_first, str_field,
 };
 use crate::content_index::href_from_fields;
+use crate::page_templates::{name_of_value, template_name_for};
 use crate::taxonomies::TaxonomySet;
-use crate::templates::NOT_FOUND_TEMPLATE;
+use crate::templates::{NOT_FOUND_TEMPLATE, SINGLE_TEMPLATE};
 use crate::themes::host_retry::{is_host_failure, retry_async};
 use crate::themes::load::engine_location;
 
@@ -38,9 +46,6 @@ pub(crate) const NOT_FOUND_SAMPLE_PATH: &str = "/_fp/theme-gate/no-such-page";
 const NEWEST_POSTS: usize = 5;
 const NEWEST_PAGES: usize = 3;
 
-/// The `template` value of a page using the Wide template.
-const WIDE_TEMPLATE_VALUE: &str = "page-wide";
-
 /// Pick the sample, render each page with `engine`, and return the pages rendered with the
 /// issues found (errors for render failures; output-size warnings go to step 8, in
 /// `size_warnings`).
@@ -50,7 +55,10 @@ pub(crate) async fn render_sample(
     size_warnings: &mut Vec<Issue>,
 ) -> (Vec<SampledPage>, Vec<Issue>) {
     let chrome = site.chrome.chrome();
-    let candidates = match pick_sample(&site.store, chrome.taxonomies).await {
+    let renders = |value: &str| {
+        template_name_for(Some(value), |name| engine.has_template(name)) != SINGLE_TEMPLATE
+    };
+    let candidates = match pick_sample(&site.store, chrome.taxonomies, &renders).await {
         Ok(candidates) => candidates,
         Err(e) => {
             return (
@@ -63,7 +71,13 @@ pub(crate) async fn render_sample(
         }
     };
     let mut sampled = Vec::new();
-    let mut issues = Vec::new();
+    let mut issues = match dropped_templates(&site.store, &renders).await {
+        Ok(warnings) => warnings,
+        Err(e) => vec![Issue::error(
+            "site-content",
+            format!("could not read the site's pages to check their templates: {e}"),
+        )],
+    };
     // The label of the first page whose render the host failed through every retry. The
     // host is failing renders then, so the pages after it are not rendered (each would spend
     // its own retries, minutes in all, inside a publish) but reported unchecked.
@@ -266,6 +280,7 @@ fn unchecked(page: &SampledPage, first: &str) -> Issue {
 async fn pick_sample(
     store: &Arc<dyn RhypeStore>,
     taxonomies: &TaxonomySet,
+    renders: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<Vec<SampledPage>, CoreError> {
     let mut out = vec![
         sampled("front page", "/".to_owned()),
@@ -286,12 +301,11 @@ async fn pick_sample(
 
     let mut pages: Vec<Object> = published(store, PAGE_TYPE).await?;
     sort_newest_first(&mut pages);
-    for page in newest_pages(&pages) {
+    for page in sample_pages(&pages, renders) {
         if let Some(url) = href(PAGE_TYPE, page) {
-            let label = if is_wide(page) {
-                format!("page {:?} (Wide template)", str_field(page, "title"))
-            } else {
-                format!("page {:?}", str_field(page, "title"))
+            let label = match template_of(page).filter(|v| renders(v)) {
+                Some(value) => format!("page {:?} ({value} template)", str_field(page, "title")),
+                None => format!("page {:?}", str_field(page, "title")),
             };
             out.push(sampled(&label, url));
         }
@@ -339,21 +353,68 @@ fn href(type_name: &str, obj: &Object) -> Option<String> {
     })
 }
 
-fn is_wide(page: &Object) -> bool {
-    matches!(page.get("template"), Some(Value::String(t)) if t == WIDE_TEMPLATE_VALUE)
+/// A page's `template` value, when it chose one (the empty value is the default).
+fn template_of(page: &Object) -> Option<&str> {
+    match page.get("template") {
+        Some(Value::String(t)) if !t.is_empty() => Some(t),
+        _ => None,
+    }
 }
 
-/// The newest [`NEWEST_PAGES`] of `pages` (newest first), with the last swapped for the newest
-/// Wide page when none of them uses the Wide template and an older page does.
-fn newest_pages(pages: &[Object]) -> Vec<&Object> {
+/// The newest [`NEWEST_PAGES`] of `pages` (newest first), then, for each page template in use
+/// that the draft renders (`renders`) and none of those pages uses, the newest page using it:
+/// every template a real page reaches is rendered once.
+fn sample_pages<'a>(
+    pages: &'a [Object],
+    renders: &(dyn Fn(&str) -> bool + Sync),
+) -> Vec<&'a Object> {
     let mut chosen: Vec<&Object> = pages.iter().take(NEWEST_PAGES).collect();
-    if !chosen.iter().any(|p| is_wide(p))
-        && let Some(wide) = pages.iter().skip(NEWEST_PAGES).find(|p| is_wide(p))
-    {
-        chosen.pop();
-        chosen.push(wide);
+    let mut covered: BTreeSet<&str> = chosen.iter().filter_map(|p| template_of(p)).collect();
+    for page in pages.iter().skip(NEWEST_PAGES) {
+        if let Some(value) = template_of(page)
+            && renders(value)
+            && covered.insert(value)
+        {
+            chosen.push(page);
+        }
     }
     chosen
+}
+
+/// A warning for each page template value (`page-<name>`) that pages use but the draft does
+/// not offer (`renders` is false for it): those pages render with the default template while
+/// this theme is active. Every non-trashed page counts, drafts too, since they keep the value.
+/// The gate does not know which theme is live (it checks new themes too), so the warning says
+/// what this theme does, not what changes from the live one.
+async fn dropped_templates(
+    store: &Arc<dyn RhypeStore>,
+    renders: &(dyn Fn(&str) -> bool + Sync),
+) -> Result<Vec<Issue>, CoreError> {
+    let mut dropped: BTreeMap<String, usize> = BTreeMap::new();
+    for page in store.scan(&TypeName::from(PAGE_TYPE)).await? {
+        if str_field(&page, "status") == Status::Trashed.as_str() {
+            continue;
+        }
+        if let Some(value) = template_of(&page)
+            && name_of_value(value).is_some()
+            && !renders(value)
+        {
+            *dropped.entry(value.to_owned()).or_default() += 1;
+        }
+    }
+    Ok(dropped
+        .into_iter()
+        .map(|(value, count)| {
+            Issue::warning(
+                "page-template-dropped",
+                format!(
+                    "{count} page(s) use the page template {value:?}, which this theme does not \
+                     offer; while it is active they render with the default template \
+                     (single.html), until the theme declares the template or they choose another"
+                ),
+            )
+        })
+        .collect())
 }
 
 /// The term, of a hierarchical taxonomy (`hierarchical`) or a flat one, whose archive lists

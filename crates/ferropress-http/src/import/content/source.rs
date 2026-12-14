@@ -184,7 +184,10 @@ fn is_bookkeeping(key: &str) -> bool {
 
 /// Meta the import reads.
 fn is_read(key: &str) -> bool {
-    matches!(key, "_thumbnail_id" | "_wp_old_slug" | "footnotes")
+    matches!(
+        key,
+        "_thumbnail_id" | "_wp_old_slug" | "footnotes" | "_wp_page_template"
+    )
 }
 
 /// The fingerprint of an item: every source field the post is made from, in a fixed

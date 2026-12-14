@@ -36,7 +36,9 @@ fn trash_open_entry(ectx: EditorCtx) {
         let warning = match kind {
             EntityKind::Post => None,
             EntityKind::Page => match api::get_page(id).await {
-                Ok(page) => page_trash_warning(page.is_front_page, page.live_children),
+                Ok(page) => {
+                    page_trash_warning(page.is_front_page, page.is_posts_page, page.live_children)
+                }
                 Err(e) => {
                     let what = format!("Couldn't move {} to the trash", quoted(&title));
                     ectx.trash.failed(e, what);

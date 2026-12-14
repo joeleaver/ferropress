@@ -95,7 +95,7 @@ pub(super) struct UpdatePage {
     /// A new sibling order.
     #[serde(default)]
     pub menu_order: Option<i32>,
-    /// A new template value ("" for the default).
+    /// A new template value from list_page_templates ("" for the default).
     #[serde(default)]
     pub template: Option<String>,
     /// A new featured image (Media id).
@@ -125,7 +125,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "List the page templates the active theme offers (value and label), for create_page / update_page `template`.",
+        description = "List the page templates the active theme offers (value and label): \"\" (Default), \"page-wide\" (Full width), then the theme's own (\"page-<name>\"), for create_page / update_page `template`. get_page's template_unavailable says when a page's template is not one of them (it then renders with the default).",
         annotations(read_only_hint = true)
     )]
     async fn list_page_templates(
@@ -133,7 +133,10 @@ impl FerropressMcp {
         Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        reply(service::templates(&who).map(|templates| json!({ "templates": templates })))
+        reply(
+            service::templates(&self.state, &who)
+                .map(|templates| json!({ "templates": templates })),
+        )
     }
 
     #[tool(
@@ -222,7 +225,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it. get_page's is_front_page (it is the homepage: the site shows the latest posts once it is gone) and live_children (published child pages that stay live under its address) say what trashing it leaves behind.",
+        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it. get_page's is_front_page (it is the homepage: the site shows the latest posts once it is gone), is_posts_page (it is the posts page, reading.page_for_posts: the post listing has no address once it is gone, until another posts page is chosen or this one is published again) and live_children (published child pages that stay live under its address) say what trashing it leaves behind.",
         annotations(destructive_hint = true)
     )]
     async fn delete_page(

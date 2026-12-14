@@ -384,7 +384,12 @@ async fn set(store: &Arc<dyn RhypeStore>, ty: &str, id: u64, field: &str, value:
         .unwrap();
 }
 
-async fn field(store: &Arc<dyn RhypeStore>, ty: &str, id: u64, name: &str) -> Option<Value> {
+pub(super) async fn field(
+    store: &Arc<dyn RhypeStore>,
+    ty: &str,
+    id: u64,
+    name: &str,
+) -> Option<Value> {
     store
         .get(&TypeName::from(ty), ObjectId(id))
         .await

@@ -228,7 +228,7 @@ async fn the_example_theme_passes_clean() {
 }
 
 /// Step 7 renders the site's own pages: the front page and its page 2, the newest five posts,
-/// the newest three pages with the Wide one swapped in, the largest category archive (by its
+/// the newest three pages plus the newest page of each other template in use (the Wide one), the largest category archive (by its
 /// rollup), the tag archive and a 404. A draft that breaks only on real content fails there,
 /// naming the page.
 #[tokio::test]
@@ -252,6 +252,7 @@ async fn the_sample_renders_use_real_site_content() {
             "/post-8",
             "/colophon",
             "/contact",
+            "/about",
             "/wide",
             "/category/fiction",
             "/tag/rust",
@@ -520,4 +521,86 @@ async fn missing_asset_references_are_found_statically() {
         Some("assets/css/site.css")
     );
     assert!(warnings.issues[0].message.contains("assets/img/nope.svg"));
+}
+
+/// Set the page at `slug`'s stored template value, as the admin save does.
+async fn set_page_template(site: &Site, slug: &str, value: &str) {
+    let store = &site.gate.store;
+    let page = store
+        .scan(&TypeName::from(PAGE_TYPE))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| crate::content::str_field(p, "slug") == slug)
+        .expect("the page exists");
+    let mut patch = HashMap::new();
+    patch.insert("template".to_owned(), Value::String(value.to_owned()));
+    store
+        .update(&TypeName::from(PAGE_TYPE), page.id, patch)
+        .await
+        .expect("set the template");
+}
+
+/// The example theme with a declared `chapter` page template.
+fn with_chapter(tree: BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+    let mut tree = edited(tree, "theme.toml", |s| {
+        format!("{s}\n[page_templates]\nchapter = \"Chapter\"\n")
+    });
+    tree.insert(
+        "page-chapter.html".to_owned(),
+        b"{% extends \"base.html\" %}{% block main %}<article class=\"chapter\">{{ body | safe }}</article>{% endblock %}"
+            .to_vec(),
+    );
+    tree
+}
+
+/// A page using a template the draft declares is sampled through it, with no warning.
+#[tokio::test]
+async fn a_declared_page_template_in_use_is_sampled() {
+    let site = seeded_site().await;
+    set_page_template(&site, "contact", "page-chapter").await;
+    let report = run(
+        &site,
+        "minimal",
+        example_tree(),
+        with_chapter(example_tree()),
+    )
+    .await;
+    assert_clean(&report);
+    assert!(
+        report
+            .sampled_pages
+            .iter()
+            .any(|p| p.url == "/contact" && p.label.contains("(page-chapter template)")),
+        "{:#?}",
+        report.sampled_pages
+    );
+}
+
+/// A draft that drops a template pages use passes, with a warning that counts them. A stored
+/// value that is no page template at all never named one, so it draws no warning.
+#[tokio::test]
+async fn a_draft_that_drops_a_template_in_use_warns() {
+    let site = seeded_site().await;
+    set_page_template(&site, "contact", "page-chapter").await;
+    set_page_template(&site, "about", "page-chapter").await;
+    set_page_template(&site, "colophon", "not-a-template").await;
+    let report = run(
+        &site,
+        "minimal",
+        with_chapter(example_tree()),
+        example_tree(),
+    )
+    .await;
+    assert!(report.passed(), "{report:#?}");
+    let warnings: Vec<_> = report.warnings().map(|(_, i)| i).collect();
+    assert_eq!(warnings.len(), 1, "{warnings:#?}");
+    assert_eq!(warnings[0].check, "page-template-dropped");
+    assert!(
+        warnings[0]
+            .message
+            .starts_with("2 page(s) use the page template \"page-chapter\""),
+        "{}",
+        warnings[0].message
+    );
 }

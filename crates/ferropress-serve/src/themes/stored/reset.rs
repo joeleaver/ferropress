@@ -10,7 +10,7 @@ use ferropress_core::theme_editor::ThemeEditor;
 
 use super::StoredThemes;
 use super::error::{Result, StoredThemeError};
-use super::limits::{check_path, check_tree, check_write_count};
+use super::limits::{check_path, check_write_count};
 use super::merge::conflicts_from_json;
 use super::read::At;
 use super::records::{Draft, ThemeState};
@@ -86,7 +86,6 @@ impl StoredThemes {
                     }
                 }
             }
-            check_tree(&draft.tree)?;
             let held = conflicts_from_json(draft.conflicts.as_ref())?;
             let settled: Vec<String> = match paths {
                 Some(paths) => paths.to_vec(),

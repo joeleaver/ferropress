@@ -306,6 +306,7 @@ mod media_aliases;
 mod media_serving;
 mod non_ascii_paths;
 mod plugins;
+mod posts_page;
 mod publish_flow;
 mod redirect_admin;
 mod redirect_mcp;

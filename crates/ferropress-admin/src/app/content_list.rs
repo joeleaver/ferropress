@@ -68,15 +68,12 @@ pub(super) fn load_pages(
     });
 }
 
-/// Fetch the theme's page templates into `templates` for the editor's Template picker.
-/// Best-effort and idempotent: skips the fetch when already loaded (theme metadata is
-/// ~static), routes a 401 to login, and on any other failure leaves the list empty (the
-/// picker offers only what loaded; a save then defaults the template) rather than
-/// blocking the page list.
+/// Fetch the active theme's page templates into `templates` for the editor's Template
+/// picker. Fetched each time the Pages galley opens: the list belongs to the active
+/// theme, which can be switched or edited in between. Routes a 401 to login; on any
+/// other failure it keeps the list it had (the picker offers only what loaded; the
+/// server still validates a save) rather than blocking the page list.
 fn load_templates(templates: Signal<Vec<api::TemplateOption>>, auth: AuthCtx) {
-    if !templates.get().is_empty() {
-        return;
-    }
     spawn_local(async move {
         match api::list_templates().await {
             Ok(list) => templates.set(list),

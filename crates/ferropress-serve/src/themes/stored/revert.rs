@@ -21,6 +21,7 @@ use ferropress_core::theme_editor::ThemeEditor;
 use super::StoredThemes;
 use super::blobs::load_tree;
 use super::error::{Result, StoredThemeError};
+use super::limits::refuse_past_limits;
 use super::merge::{ConflictSource, FileConflict, conflicts_to_json, three_way};
 use super::publish::Published;
 use super::records::{Draft, DraftRevert, RevertMode, Revision, Source, ThemeState};
@@ -81,7 +82,9 @@ impl StoredThemes {
     /// the gate's report attached) when the gate fails it (bring it into the draft to fix
     /// it). Refused with `conflict` when the theme moved while the revert committed, or
     /// when it goes into the draft (`into_draft`, or an `edits_only` rebase that conflicted)
-    /// while a draft exists. A direct revert leaves an existing draft alone; that draft
+    /// while a draft exists. Refused with `invalid_input` when the result would exceed the
+    /// theme's limits (an `edits_only` merge of r's files with the newest ones), listing
+    /// each limit it breaks. A direct revert leaves an existing draft alone; that draft
     /// then waits for a rebase before it can publish, as after any other publish.
     ///
     /// A revert brought into the draft stays recorded on it through later edits and
@@ -97,6 +100,18 @@ impl StoredThemes {
         let state = self.writable_state(theme_id).await?;
         let target = self.revision(theme_id, request.to).await?;
         let outcome = self.revert_outcome(&state, &target, request.mode).await?;
+        // An `edits_only` merge can bring r's own files and the newest base's together past
+        // the theme's limits (r adds page templates, the newest files add others). Refused
+        // here, before the gate or the draft, so neither a published revision nor a draft
+        // holds a tree that would not read back.
+        refuse_past_limits(
+            &outcome.tree,
+            &format!(
+                "reverting {theme_id} to r{} would exceed the theme's limits: its own files and \
+                 the newest ones together are too many",
+                target.number
+            ),
+        )?;
         let live = self.revision(theme_id, state.live).await?;
         // A conflicted rebase's tree holds the newest files at the conflicted paths, so it
         // can equal live's; the conflicts still need the person, in the draft.

@@ -204,8 +204,8 @@ pub fn app() -> NodeHandle {
     let posts = Signal::new(Vec::<PostSummary>::new());
     let page_list = Signal::new(Vec::<api::PageSummary>::new());
     let list_state = Signal::new(Load::Loading);
-    // The theme's page templates, for the editor's Template picker. Loaded once when
-    // the pages list is first opened (theme metadata, effectively static).
+    // The active theme's page templates, for the editor's Template picker. Fetched
+    // each time the pages list opens (the active theme can change in between).
     let templates = Signal::new(Vec::<api::TemplateOption>::new());
 
     // Editor view. The handle lives in a Signal (Copy) so it flows into every

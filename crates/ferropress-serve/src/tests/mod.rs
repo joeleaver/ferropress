@@ -273,6 +273,7 @@ mod media_alias_feed;
 mod pages;
 mod pagination;
 mod permalink_cache;
+mod posts_page;
 mod preview_and_bylines;
 mod redirect_feed;
 mod search_feature;

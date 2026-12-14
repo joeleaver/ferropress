@@ -24,32 +24,12 @@ pub const BASE_TEMPLATE: &str = "base.html";
 pub const SINGLE_TEMPLATE: &str = "single.html";
 /// Template name for the front-page galley (post list).
 pub const HOME_TEMPLATE: &str = "home.html";
-/// Template name for the full-width **page** template (an alternate a Page may select).
+/// Template name for the built-in Full width **page** template (an alternate a Page may select;
+/// see [`crate::page_templates`], which also covers the templates a theme declares).
 pub const PAGE_WIDE_TEMPLATE: &str = "page-wide.html";
 /// Template name for the not-found page. OPTIONAL for a disk theme: one that ships no
 /// `404.html` gets core's minimal fallback document (see [`crate::render_not_found`]).
 pub const NOT_FOUND_TEMPLATE: &str = "404.html";
-
-/// The page templates a Page author may choose from, as `(value, label)`. The empty value is
-/// the default (the shared [`SINGLE_TEMPLATE`]); each other value is a registered alternate.
-/// The admin editor renders these in its Template `<select>`, the page save validates the
-/// submitted value against this set, and [`template_name_for`] maps a stored value to the
-/// MiniJinja template to render. Adding a theme template means adding a row here + registering
-/// it in [`default_theme`](crate::content::default_theme) + mapping it in [`template_name_for`].
-pub fn page_templates() -> &'static [(&'static str, &'static str)] {
-    &[("", "Default"), ("page-wide", "Full width")]
-}
-
-/// Map a stored Page `template` value to the registered MiniJinja template NAME to render.
-/// The empty value, `None`, OR an unknown value all fall back to the default single template —
-/// so a theme change that drops a template degrades gracefully (a stale `template` scalar
-/// becomes a harmless dead reference) rather than erroring at compose time.
-pub fn template_name_for(value: Option<&str>) -> &'static str {
-    match value {
-        Some("page-wide") => PAGE_WIDE_TEMPLATE,
-        _ => SINGLE_TEMPLATE,
-    }
-}
 
 /// The shared chrome: `<head>` (title/description/robots/canonical + the `meta.*` Open Graph /
 /// Twitter card tags), the letterpress

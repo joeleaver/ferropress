@@ -47,6 +47,7 @@ pub mod hook_bridge;
 mod media_alias_feed;
 pub mod media_aliases;
 pub mod menus;
+pub mod page_templates;
 mod recent_comments;
 mod redirect_feed;
 pub mod redirects;
@@ -69,9 +70,10 @@ pub use authors::{AuthorDirectory, AuthorsHandle, load_author_directory};
 pub use cache::{PrerenderCache, RenderTicket};
 pub use clock::{Clock, ManualTime};
 pub use content::{
-    Chrome, ChromeSnapshot, Features, NOT_FOUND_TITLE, ResolveError, Resolved, default_theme,
-    default_theme_handle, is_date_archive, render_not_found, render_preview, resolve_path,
-    resolve_published_entity, serve_path, slug_from_path, status_page, strip_page_suffix,
+    Chrome, ChromeSnapshot, Features, NOT_FOUND_TITLE, PostsPage, ResolveError, Resolved,
+    default_theme, default_theme_handle, is_date_archive, render_not_found, render_preview,
+    resolve_path, resolve_published_entity, root_listing_moved_to, serve_path, slug_from_path,
+    status_page, strip_page_suffix,
 };
 pub use content_index::{ContentEntry, ContentIndex, ContentIndexHandle, load_content_index};
 pub use feed::{
@@ -210,6 +212,21 @@ pub(crate) const HOME_PAGINATION_CACHE_PREFIX: &str = "prerender/listing/page";
 pub(crate) fn home_page_cache_key(page: usize) -> BlobKey {
     debug_assert!(page >= 2, "home page 1 uses cache_key(\"/\"), not this key");
     BlobKey(format!("{HOME_PAGINATION_CACHE_PREFIX}/{page}.html"))
+}
+
+/// The prerender-cache key for page `page` (1-based) of the posts page's listing
+/// (`reading.page_for_posts`): `…/page/posts/{page}.html`. It lives inside the home-pagination
+/// subtree, so the same blunt eviction that refreshes the root's later pages (every post
+/// change, a `posts_per_page` change, a plugin change) refreshes all of it. It is its own key,
+/// never the root's page-`n` key: the root does not paginate beside a static front page, and a
+/// shared key would let `/page/{n}` serve the posts page's cached listing. Keyed on the page
+/// NUMBER only, never the posts page's path or id: the rows don't depend on which page shows
+/// them, so a rename, a re-parent or a new posts page needs no eviction.
+pub(crate) fn posts_listing_cache_key(page: usize) -> BlobKey {
+    BlobKey(format!(
+        "{HOME_PAGINATION_CACHE_PREFIX}/posts/{}.html",
+        page.max(1)
+    ))
 }
 
 /// The prerender-cache key for an [`OutputPage`]. Thin wrapper over [`cache_key`]

@@ -40,7 +40,7 @@ pub async fn serve_path(
         // live from the current settings + author directory. `serve_front` is cache-first
         // (build + write-through on a miss); the change-driven regen loop EVICTS `/` when a
         // content/settings change can reshape it, and this read path is the sole populator.
-        return serve_front(store, cache, theme, custom, chrome, 1).await;
+        return serve_front(store, cache, theme, custom, chrome, ListingAt::Root, 1).await;
     }
 
     // A structural `/page/{n}` suffix, claim-only-on-resolve — mirrors `resolve_path`'s: only
@@ -49,10 +49,14 @@ pub async fn serve_path(
     // nested Page whose own path happens to end `.../page/{n}` still resolves as itself).
     if let Some((base, page)) = strip_page_suffix(term_path) {
         if base.is_empty() {
-            return serve_front(store, cache, theme, custom, chrome, page).await;
+            return serve_front(store, cache, theme, custom, chrome, ListingAt::Root, page).await;
         }
         if let Some(term_id) = chrome.taxonomies.resolve_archive_path(base) {
             return serve_archive(store, cache, theme, custom, chrome, term_id, base, page).await;
+        }
+        if chrome.posts_page_at(base).is_some() {
+            let at = ListingAt::PostsPage;
+            return serve_front(store, cache, theme, custom, chrome, at, page).await;
         }
     }
 
@@ -64,6 +68,13 @@ pub async fn serve_path(
     // is nothing to cache for a path nobody claims.
     if let Some(term_id) = chrome.taxonomies.resolve_archive_path(term_path) {
         return serve_archive(store, cache, theme, custom, chrome, term_id, term_path, 1).await;
+    }
+
+    // The posts page (`reading.page_for_posts`) is the post listing at its path, never the page
+    // as a single: claimed before the permalink cache, so its own envelope (kept fresh by the
+    // regen loop for when it stops being the posts page) is not served while it is one.
+    if chrome.posts_page_at(term_path).is_some() {
+        return serve_front(store, cache, theme, custom, chrome, ListingAt::PostsPage, 1).await;
     }
 
     let key = cache_key(path);
@@ -130,16 +141,18 @@ pub async fn serve_path(
     }
 }
 
-/// Cache-first resolution of the site root (`/`) or one of its paginated `/page/{n}` pages,
-/// mirroring [`serve_path`] for permalinks.
+/// Cache-first resolution of a page of the post listing `at` the site root (`/` and its
+/// `/page/{n}`) or the posts page (its path and its `/page/{n}`), mirroring [`serve_path`] for
+/// permalinks.
 ///
-/// 1. Try the prerender cache (`page == 1` -> `cache_key("/")`; `page >= 2` ->
-///    [`home_page_cache_key`], its OWN reserved subtree). On a hit, deserialize the
+/// 1. Try the prerender cache ([`ListingAt::cache_key`]: the root's page 1 at
+///    `cache_key("/")`, every other page in the home-pagination subtree). On a hit, deserialize the
 ///    [`CachedFront`] envelope and compose it live (chrome + datelines + bylines + the pager —
 ///    from the current settings + author directory + the envelope's baked `total`, **no store
 ///    scan, no block re-render**). A corrupt/legacy entry that fails to deserialize is treated
 ///    as a miss (self-heal).
-/// 2. On a miss, [`build_front`] the envelope (a static Page or a galley page-slice), write it
+/// 2. On a miss, build the envelope ([`ListingAt::build`]: a static Page or a galley page-slice
+///    at the root, a galley page-slice at the posts page), write it
 ///    *through* to the cache, and compose. `Ok(None)` (an out-of-range page, or `page >= 2` on
 ///    a static front — it never paginates) is [`Resolved::NotFound`] with NO write-through:
 ///    there is nothing to cache for a page that does not exist.
@@ -156,18 +169,15 @@ pub(super) async fn serve_front(
     theme: &ThemeEngine,
     custom: &dyn CustomBlockRenderer,
     chrome: &Chrome<'_>,
+    at: ListingAt,
     page: usize,
 ) -> Resolved {
-    let key = if page <= 1 {
-        cache_key("/")
-    } else {
-        home_page_cache_key(page)
-    };
+    let key = at.cache_key(page);
 
     match cache.get(&key).await {
         Ok(bytes) => match serde_json::from_slice::<CachedFront>(&bytes) {
             Ok(front) => {
-                return match compose_front(theme, chrome, &front).await {
+                return match compose_front(theme, chrome, &front, at).await {
                     Ok(html) => Resolved::Found(html),
                     Err(e) => Resolved::Error(e),
                 };
@@ -193,13 +203,13 @@ pub(super) async fn serve_front(
     // a real, currently-cached page 1 can arm this (see `home_range_gate`); when it can't
     // (never cached, or stale/corrupt), fall through and pay for the query exactly as before.
     if page > 1
-        && let Some(pages) = home_range_gate(cache, chrome.settings).await
+        && let Some(pages) = home_range_gate(cache, chrome.settings, at).await
         && page > pages
     {
         return Resolved::NotFound;
     }
 
-    match build_front(store, custom, chrome.settings, page).await {
+    match at.build(store, custom, chrome.settings, page).await {
         Ok(Some(front)) => {
             match serde_json::to_vec(&front) {
                 Ok(bytes) => {
@@ -211,7 +221,7 @@ pub(super) async fn serve_front(
                     tracing::warn!(page, error = %e, "could not serialize the home envelope for the cache; serving uncached render");
                 }
             }
-            match compose_front(theme, chrome, &front).await {
+            match compose_front(theme, chrome, &front, at).await {
                 Ok(html) => Resolved::Found(html),
                 Err(e) => Resolved::Error(e),
             }
@@ -225,7 +235,7 @@ pub(super) async fn serve_front(
         // not a repeated full scan. Best-effort: a failure here changes nothing about THIS
         // response.
         Ok(None) => {
-            arm_home_range_gate(store, cache, custom, chrome.settings).await;
+            arm_home_range_gate(store, cache, custom, chrome.settings, at).await;
             Resolved::NotFound
         }
         Err(e) => Resolved::Error(e.into()),
@@ -233,7 +243,7 @@ pub(super) async fn serve_front(
 }
 
 /// The out-of-range CHEAP GATE for [`serve_front`]'s paginated miss path (F4 / review finding
-/// C5): read page 1's OWN cached envelope (never the store) and, if present and current-shape,
+/// C5): read page 1's OWN cached envelope `at` this place (never the store) and, if present and current-shape,
 /// return its total page count — `None` when page 1 has never been cached, or its entry is
 /// stale/corrupt, in which case the caller falls through to the ordinary (expensive) query
 /// exactly as before this gate existed. A [`CachedFront::Static`] front never paginates, so it
@@ -243,8 +253,9 @@ pub(super) async fn serve_front(
 pub(super) async fn home_range_gate(
     cache: &RenderTicket,
     settings: &SiteSettings,
+    at: ListingAt,
 ) -> Option<usize> {
-    let bytes = cache.get(&cache_key("/")).await.ok()?;
+    let bytes = cache.get(&at.cache_key(1)).await.ok()?;
     let front: CachedFront = serde_json::from_slice(&bytes).ok()?;
     Some(match front {
         CachedFront::Static(_) => 1,
@@ -262,11 +273,12 @@ pub(super) async fn arm_home_range_gate(
     cache: &RenderTicket,
     custom: &dyn CustomBlockRenderer,
     settings: &SiteSettings,
+    at: ListingAt,
 ) {
-    match build_front(store, custom, settings, 1).await {
+    match at.build(store, custom, settings, 1).await {
         Ok(Some(front)) => match serde_json::to_vec(&front) {
             Ok(bytes) => {
-                if let Err(e) = cache.fill(&cache_key("/"), bytes).await {
+                if let Err(e) = cache.fill(&at.cache_key(1), bytes).await {
                     tracing::warn!(error = %e, "arming the home out-of-range gate: write-through failed");
                 }
             }

@@ -10,6 +10,8 @@
 //! - An edited theme whose merge is clean and brings nothing older back: run the
 //!   validation gate on the merged tree, and publish it as a `deploy` revision marked
 //!   merged if it passes (Q1). If it fails, the rebase waits, its reason the gate's errors.
+//!   A merge past the per-theme limits (`super::limits::tree_problems`) waits the same way
+//!   without reaching the gate, its reason those limits.
 //! - Otherwise (conflicts, or files going back to a version an earlier base had): change
 //!   nothing live; record `pending_rebase = { from_base: O, onto: N }` (step 4). What it
 //!   holds is computed when read ([`StoredThemes::pending_rebase`]), from the live tree and
@@ -39,12 +41,13 @@ use super::StoredThemes;
 use super::blobs::read_entry;
 use super::commit::{Outcome, Plan, Role, commit};
 use super::error::{Result, StoredThemeError};
+use super::limits::tree_problems;
 use super::merge::{FileConflict, Merge, older_versions, same, three_way};
 use super::records::{Revision, STATE_TYPE, Source, ThemeBase, ThemeState};
 use super::revisions::{RevisionMeta, StateChange};
 use super::tree::Tree;
 use crate::themes::files::ThemeFiles;
-use crate::themes::gate::{self, GateInput, GateReport, GateSite};
+use crate::themes::gate::{self, GateInput, GateReport, GateSite, Issue};
 
 /// How many times a rebase re-reads and decides again after another writer moved the
 /// theme under it, before reporting a conflict.
@@ -66,16 +69,17 @@ pub struct RebaseProblem {
 
 impl RebaseProblem {
     fn errors_of(report: &GateReport) -> Vec<Self> {
-        report
-            .errors()
-            .map(|(_, issue)| Self {
-                check: issue.check.clone(),
-                path: issue.path.clone(),
-                line: issue.line,
-                page: issue.page.clone(),
-                message: issue.message.clone(),
-            })
-            .collect()
+        report.errors().map(|(_, issue)| Self::of(issue)).collect()
+    }
+
+    fn of(issue: &Issue) -> Self {
+        Self {
+            check: issue.check.clone(),
+            path: issue.path.clone(),
+            line: issue.line,
+            page: issue.page.clone(),
+            message: issue.message.clone(),
+        }
     }
 }
 
@@ -93,8 +97,8 @@ pub struct PendingRebase {
     /// The files the merge takes from N that go back to a version (or absence) an earlier
     /// base had: "older version", for a person to check.
     pub older_versions: Vec<String>,
-    /// The gate errors that held an otherwise clean merge; empty when conflicts or older
-    /// versions held it.
+    /// The gate errors, or the per-theme limits broken, that held an otherwise clean merge;
+    /// empty when conflicts or older versions held it.
     pub rejected: Vec<RebaseProblem>,
 }
 
@@ -206,10 +210,20 @@ impl StoredThemes {
                     .older_versions
                     .iter()
                     .any(|path| live.resolutions.iter().any(|r| &r.path == path));
+            let clean = rebase.merge.is_clean() && rebase.older_versions.is_empty();
+            let past_limits = tree_problems(&rebase.merge.tree);
             let attempt = if unedited {
                 self.publish_deploy(&state, onto, onto.tree.clone(), false, &bytes, None)
                     .await?
-            } else if rebase.merge.is_clean() && rebase.older_versions.is_empty() {
+            } else if !clean {
+                self.hold(&state, &live, onto, rebase, Vec::new()).await?
+            } else if !past_limits.is_empty() {
+                // A clean merge can still be past the theme's limits (the live edits add page
+                // templates, the deploy adds others). It could not be loaded, let alone
+                // published, so it holds as a gate failure does, its reason those limits.
+                let rejected = past_limits.iter().map(RebaseProblem::of).collect();
+                self.hold(&state, &live, onto, rebase, rejected).await?
+            } else {
                 let input = GateInput {
                     theme_id: theme_id.to_owned(),
                     live: super::blobs::load_tree(self.blobs.as_ref(), &live.tree).await?,
@@ -224,8 +238,6 @@ impl StoredThemes {
                     let rejected = RebaseProblem::errors_of(&report);
                     self.hold(&state, &live, onto, rebase, rejected).await?
                 }
-            } else {
-                self.hold(&state, &live, onto, rebase, Vec::new()).await?
             };
             if let Some(outcome) = attempt {
                 return Ok(outcome);

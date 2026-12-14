@@ -13,7 +13,7 @@ use super::limits::{END_RECORD_BYTES, ENTRY_RECORD_BYTES, IGNORED_BYTES};
 use super::tests::{MANIFEST_TOML, Raw, checks, minimal, raw_zip, refusal};
 use super::*;
 use crate::themes::assets::MAX_THEME_ASSET_BYTES;
-use crate::themes::files::{MAX_PATH_BYTES, TREE_FILES, ThemeFiles};
+use crate::themes::files::{MAX_PATH_BYTES, MAX_TEXT_FILES, ThemeFiles};
 use crate::themes::gate::MAX_TEXT_FILE_BYTES;
 
 /// A name of exactly `len` bytes: `prefix`, then `a`s, then `suffix`.
@@ -47,7 +47,7 @@ fn the_most_entries_with_the_longest_names_fit_beside_the_largest_theme() {
         records <= allowed,
         "{records} bytes of records exceed the {allowed} the reader allows"
     );
-    let theme_bytes = MAX_THEME_ASSET_BYTES as usize + TREE_FILES.len() * MAX_TEXT_FILE_BYTES;
+    let theme_bytes = MAX_THEME_ASSET_BYTES as usize + MAX_TEXT_FILES * MAX_TEXT_FILE_BYTES;
     assert!(
         records + theme_bytes + IGNORED_BYTES <= MAX_ARCHIVE_BYTES,
         "{records} bytes of records and {theme_bytes} of files exceed {MAX_ARCHIVE_BYTES}"

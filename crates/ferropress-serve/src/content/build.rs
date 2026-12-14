@@ -115,7 +115,7 @@ pub(crate) async fn cached_page_from_object(
             Vec::new()
         },
         // The page's chosen template value (posts carry no `template` field → None). An empty
-        // string is treated as the default (None), matching the "" default in `page_templates`.
+        // string is treated as the default (None), matching the "" default of [`crate::page_templates`].
         template: match obj.get("template") {
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
             _ => None,

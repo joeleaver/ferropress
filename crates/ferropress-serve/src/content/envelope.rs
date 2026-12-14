@@ -53,12 +53,12 @@ pub(crate) struct CachedPage {
     /// (the `template` field's precedent).
     #[serde(default)]
     pub term_ids: Vec<u64>,
-    /// The chosen theme template VALUE for a page (e.g. `"page-wide"`), or `None` for the
+    /// The chosen theme template VALUE for a page (e.g. `"page-wide"`, `"page-chapter"`), or `None` for the
     /// default single template. Content-stable (a template edit is a Page save that
     /// regenerates this envelope), so it is cached rather than resolved live. Posts never set
     /// it. Composed at request time via
-    /// [`template_name_for`](crate::templates::template_name_for), which falls back to the
-    /// default on an unknown/absent value — so a legacy envelope with no `template` key
+    /// [`template_name_for`](crate::page_templates::template_name_for), which falls back to the
+    /// default on an absent value or one the rendering theme does not declare — so a legacy envelope with no `template` key
     /// deserializes to `None` (serde defaults a missing `Option`) and renders the default with
     /// NO re-render.
     #[serde(default)]

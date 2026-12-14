@@ -95,7 +95,6 @@ impl StoredThemes {
         let edit = |_: &ThemeState, draft: &mut Draft| {
             check_markers(theme_id, draft, changes, &texts)?;
             apply(&mut draft.tree, changes)?;
-            check_tree(&draft.tree)?;
             // Writing or deleting a conflicted file resolves it with the content written
             // (section 3.4, step 4: "keep ours, take theirs, or edit"), and writing a
             // resolved one changes its resolution.
@@ -123,6 +122,9 @@ impl StoredThemes {
     /// `draft_version` 0 starts a draft from the live revision, `edit` being tried on it
     /// first so a change that cannot apply opens no row; any other version must be the
     /// draft's current one. `bytes` holds, by SHA-256, the new blobs it brings, stored after the commit.
+    ///
+    /// The edited tree is held to the per-theme limits ([`check_tree`]) here, for every
+    /// caller, so no write, reset or revert can leave a draft that would not read back.
     pub(super) async fn edit_draft<F>(
         &self,
         editor: &ThemeEditor,
@@ -143,7 +145,9 @@ impl StoredThemes {
             let mut next = match (draft_version, row) {
                 (0, None) => {
                     // Refuse a change that cannot apply before opening a row for it.
-                    edit(&state, &mut self.fresh_draft(&state).await?)?;
+                    let mut trial = self.fresh_draft(&state).await?;
+                    edit(&state, &mut trial)?;
+                    check_tree(&trial.tree)?;
                     return self.open_draft(&state).await;
                 }
                 (0, Some(d)) if d.version == 0 && d.from_revision != state.live => {
@@ -172,14 +176,12 @@ impl StoredThemes {
             let mut plan = Plan::new();
             // Guarded on the tree's origin too: bringing an opened row up to date keeps it at
             // version 0 but changes `from_revision` (and the tree the deltas below are from).
-            plan.update_if(
-                Role::Draft,
-                DRAFT_TYPE,
-                next.id,
-                next.fields(),
+            stage_draft(
+                &mut plan,
+                &next,
                 Guard::field_eq("version", GuardValue::U64(old_version))
                     .and_eq("from_revision", GuardValue::U64(old_from_revision)),
-            );
+            )?;
             let at = now_ms();
             plan.audit(|tx| {
                 for (action, paths) in &audit {
@@ -240,6 +242,7 @@ impl StoredThemes {
     /// Whoever opens it, the caller re-reads and writes to it.
     pub(super) async fn open_draft(&self, state: &ThemeState) -> Result<Attempt<Draft>> {
         let opened = self.fresh_draft(state).await?;
+        check_tree(&opened.tree)?;
         let mut plan = Plan::new();
         plan.create(Role::Draft, DRAFT_TYPE, opened.fields());
         let deltas = ref_deltas_of(BTreeSet::new(), opened.blobs());
@@ -261,14 +264,12 @@ impl StoredThemes {
         fresh.from_base = live.base_hash;
         fresh.tree = live.tree;
         let mut plan = Plan::new();
-        plan.update_if(
-            Role::Draft,
-            DRAFT_TYPE,
-            opened.id,
-            fresh.fields(),
+        stage_draft(
+            &mut plan,
+            &fresh,
             Guard::field_eq("version", GuardValue::U64(0))
                 .and_eq("from_revision", GuardValue::U64(opened.from_revision)),
-        );
+        )?;
         let deltas = ref_deltas_of(opened.blobs(), fresh.blobs());
         if let Staged::Deleting(sha) = stage_refs(self.store.as_ref(), &mut plan, &deltas).await? {
             return Ok(Attempt::WaitForSweep(sha));
@@ -326,6 +327,20 @@ impl StoredThemes {
         })
         .await
     }
+}
+
+/// Stage `draft` as its row's new fields in `plan`, guarded by `guard`, once its tree is
+/// within the per-theme limits ([`check_tree`]); refused with `invalid_input` otherwise.
+///
+/// The one way a draft row is updated: an edit ([`StoredThemes::edit_draft`]), a rebase
+/// and a conflict resolution (`super::draft_rebase`), and bringing an opened row up to date
+/// all stage it here, and opening a row checks its tree the same way. So however a draft's
+/// tree was made (written, reset, merged by a rebase or a revert, or a side taken at a
+/// conflict), the stored draft reads back: `ThemeFiles::new` never refuses it as corrupt.
+pub(super) fn stage_draft(plan: &mut Plan, draft: &Draft, guard: Guard) -> Result<()> {
+    check_tree(&draft.tree)?;
+    plan.update_if(Role::Draft, DRAFT_TYPE, draft.id, draft.fields(), guard);
+    Ok(())
 }
 
 /// The audit rows a write records: one `write` naming the paths written, one `delete`

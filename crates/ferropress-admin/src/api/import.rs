@@ -118,6 +118,8 @@ pub struct ImportJob {
     pub dry_run: bool,
     pub overwrite: bool,
     pub author_role: String,
+    /// The page it makes the posts page, by its path on the old site (`news/blog`).
+    pub posts_page: Option<String>,
     pub started_at: i64,
     pub finished_at: Option<i64>,
     pub progress: ImportProgress,
@@ -132,6 +134,10 @@ pub struct StartImport {
     pub dry_run: bool,
     pub overwrite: bool,
     pub author_role: String,
+    /// The page to make the posts page, by its path on the old site (`blog`); left out
+    /// when none is named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub posts_page: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -367,11 +373,17 @@ mod tests {
             dry_run: true,
             overwrite: false,
             author_role: "author".to_owned(),
+            posts_page: None,
         };
         assert_eq!(
             serde_json::to_value(&body).unwrap(),
             serde_json::json!({"upload_id":"u","dry_run":true,"overwrite":false,
                 "author_role":"author"})
         );
+        let body = StartImport {
+            posts_page: Some("blog".to_owned()),
+            ..body
+        };
+        assert_eq!(serde_json::to_value(&body).unwrap()["posts_page"], "blog");
     }
 }

@@ -13,7 +13,8 @@
 //! - a term archive and a date archive each surface `archive.name`, as a distinct branch,
 //!   keeping the pager hooks;
 //! - term chips surface their `name` and `href` on a single page and on a listing row;
-//! - every canonical page shape renders without error (including `404.html` when shipped);
+//! - every canonical page shape renders without error (including `404.html` when shipped, and
+//!   every page template the theme declares, with a body of several `<h2>` sections);
 //! - with `features.search` false, no page mounts the search island;
 //! - a listing row's `body`, when shown as markup, is written unescaped;
 //! - a layout and a spacer in a post's body reach the page as rendered, and the theme's
@@ -275,6 +276,9 @@ pub struct ThemeUnderCheck {
     pub engine: ThemeEngine,
     /// The widget areas the theme declares, `(key, label)`.
     pub widget_areas: Vec<(String, String)>,
+    /// The page templates the theme declares, `(name, label)` (its file is
+    /// `page-<name>.html`; the built-in Full width is not listed).
+    pub page_templates: Vec<(String, String)>,
     /// The theme's template sources, `(template name, source)`, for the static scans.
     pub templates: Vec<(String, String)>,
     /// Every asset path the theme ships (relative to its `assets/`).
@@ -337,11 +341,8 @@ impl ThemeUnderCheck {
             id: id.to_owned(),
             engine,
             widget_areas: sources.widget_areas.clone(),
-            templates: sources
-                .template_sources()
-                .into_iter()
-                .map(|(name, source)| (name.to_owned(), source))
-                .collect(),
+            page_templates: sources.declared_page_templates(),
+            templates: sources.template_sources(),
             asset_paths: sources.assets.paths().map(str::to_owned).collect(),
             stylesheets: sources
                 .assets

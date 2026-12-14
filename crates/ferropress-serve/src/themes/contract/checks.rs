@@ -6,8 +6,10 @@ use serde_json::{Value, json};
 
 use super::probes;
 use super::{Check, Finding, ThemeUnderCheck};
+use crate::page_templates::file_of;
 use crate::templates::{HOME_TEMPLATE, NOT_FOUND_TEMPLATE, PAGE_WIDE_TEMPLATE, SINGLE_TEMPLATE};
 use crate::themes::not_found_sample_context;
+use crate::themes::samples::SECTIONED_BODY;
 
 /// The three endless-scroll hook attributes, as a real (boolean) markup attribute writes them.
 /// The trailing `>` tells the attribute apart from a script's own `[data-fp-rows]`-style
@@ -308,14 +310,20 @@ pub(super) fn term_chips(theme: &ThemeUnderCheck) -> Vec<Finding> {
 }
 
 /// [`Check::CanonicalShapesRender`]: the same breadth of shapes the registry's boot probe
-/// renders (single and page-wide, a paginated and an empty front page, a paginated and an
-/// empty archive, and `404.html` when the theme ships one, which is optional) render without
-/// error. No content is asserted; the other checks go deeper.
+/// renders (single and page-wide, every page template the theme declares, a paginated and an
+/// empty front page, a paginated and an empty archive, and `404.html` when the theme ships
+/// one, which is optional) render without error. A declared page template renders a Page
+/// whose body has several `<h2>` sections, since a template may split the body at its
+/// headings. No content is asserted; the other checks go deeper.
 pub(super) fn canonical_shapes_render(theme: &ThemeUnderCheck) -> Vec<Finding> {
     let mut f = Findings::new(theme, Check::CanonicalShapesRender);
     let single = probes::single_with_byline();
     f.render(SINGLE_TEMPLATE, "single", &single);
     f.render(PAGE_WIDE_TEMPLATE, "page-wide", &single);
+    let page = probes::page_with_sections(SECTIONED_BODY);
+    for (name, _) in &theme.page_templates {
+        f.render(&file_of(name), &format!("{name} page template"), &page);
+    }
 
     let mut home_full = probes::base_ctx();
     home_full["is_home"] = json!(true);
@@ -358,35 +366,52 @@ pub(super) fn search_omitted_without_backend(theme: &ThemeUnderCheck) -> Vec<Fin
         ctx["features"] = json!({"search": false});
         ctx
     };
-    let mut shapes = vec![
-        (SINGLE_TEMPLATE, "single", no_search(probes::single())),
+    let mut shapes: Vec<(String, String, Value)> = vec![
         (
-            HOME_TEMPLATE,
-            "front page",
-            no_search(probes::home_bare(Vec::new(), 0)),
+            SINGLE_TEMPLATE.to_owned(),
+            "single".to_owned(),
+            no_search(probes::single()),
         ),
         (
-            HOME_TEMPLATE,
-            "archive",
-            no_search(probes::archive(
-                "Sample Term",
-                Some("A sample."),
-                Vec::new(),
-                0,
-                Value::Null,
-            )),
+            PAGE_WIDE_TEMPLATE.to_owned(),
+            "page-wide".to_owned(),
+            no_search(probes::single()),
         ),
     ];
+    for (name, _) in &theme.page_templates {
+        shapes.push((
+            file_of(name),
+            format!("{name} page template"),
+            no_search(probes::page_with_sections(SECTIONED_BODY)),
+        ));
+    }
+    shapes.push((
+        HOME_TEMPLATE.to_owned(),
+        "front page".to_owned(),
+        no_search(probes::home_bare(Vec::new(), 0)),
+    ));
+    shapes.push((
+        HOME_TEMPLATE.to_owned(),
+        "archive".to_owned(),
+        no_search(probes::archive(
+            "Sample Term",
+            Some("A sample."),
+            Vec::new(),
+            0,
+            Value::Null,
+        )),
+    ));
     if theme.engine.has_template(NOT_FOUND_TEMPLATE) {
         shapes.push((
-            NOT_FOUND_TEMPLATE,
-            "not found",
+            NOT_FOUND_TEMPLATE.to_owned(),
+            "not found".to_owned(),
             no_search(not_found_sample_context()),
         ));
     }
 
     let mut f = Findings::new(theme, Check::SearchOmittedWithoutBackend);
     for (template, subject, ctx) in shapes {
+        let (template, subject) = (template.as_str(), subject.as_str());
         let Some(html) = f.render(template, subject, &ctx) else {
             continue;
         };

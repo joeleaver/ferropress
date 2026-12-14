@@ -12,6 +12,7 @@ so it always matches what this page describes.
 - [`theme.toml`](#themetoml)
 - [Theme options](#theme-options)
 - [Templates](#templates)
+  - [Page templates](#page-templates)
 - [Context reference](#context-reference)
 - [Hooks and islands](#hooks-and-islands)
 - [Assets and `asset_url`](#assets-and-asset_url)
@@ -31,8 +32,9 @@ themes/
     ├── theme.toml        manifest (required)
     ├── base.html         page frame every other template extends (required)
     ├── single.html       one post or page (required)
-    ├── page-wide.html    a page whose template is "Wide" (required)
-    ├── home.html         the front page, its older pages, term and date archives (required)
+    ├── page-wide.html    a page whose template is "Full width" (required)
+    ├── page-chapter.html a page template the manifest declares (optional, any number up to 32)
+    ├── home.html         the post listing (front page or posts page), archives (required)
     ├── 404.html          the not-found page (optional)
     └── assets/           static files served to browsers (optional)
         ├── css/site.css
@@ -62,6 +64,9 @@ footer = "Footer Navigation"
 [widget_areas]                       # optional
 sidebar = "Sidebar"
 
+[page_templates]                     # optional, see "Page templates"
+chapter = "Chapter"
+
 [settings.home_full_posts]           # optional, see "Theme options"
 type = "integer"
 label = "Posts shown in full"
@@ -76,6 +81,7 @@ max = 10
 | `name` | The label the admin shows. Defaults to `id`. |
 | `[menus]` | The nav locations the theme renders, as `key = "Label"`. The admin assigns a menu to each; templates read it as `nav.<key>`. Absent or empty means one location, `primary`. |
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Absent means none. |
+| `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 
 ## Theme options
@@ -200,13 +206,55 @@ key both set and reset). Nothing is written then. The same reads and writes are 
 | --- | --- |
 | `base.html` | Not rendered on its own. The others `{% extends "base.html" %}` and fill its blocks. |
 | `single.html` | A post, or a page with the default template. Also the front page when the site uses a static page as its front page (`is_home` is then `true`). |
-| `page-wide.html` | A page whose template is set to **Wide** in the editor. Same context as `single.html`. |
-| `home.html` | The front page's list of latest posts and its older pages (`/page/2`, …), every term archive (`/category/…`, `/tag/…`), and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive. |
+| `page-wide.html` | A page whose template is set to **Full width** in the editor. Same context as `single.html`. |
+| `page-<name>.html` | A page whose template is set to one the manifest declares in `[page_templates]`. Same context as `single.html`. See [Page templates](#page-templates). |
+| `home.html` | The list of latest posts and its older pages: on the front page (`/page/2`, …), or on the posts page when the site has one (`/blog`, `/blog/page/2`, …; see [The posts page](#the-posts-page)). Also every term archive (`/category/…`, `/tag/…`) and every date archive (`/2024`, `/2024/03`, `/2024/03/15`). `archive` is set only on an archive, `posts_page` only on the posts page's list. |
 | `404.html` | Any URL with nothing to show. Optional: without it, core serves a plain fallback page. |
 
 Templates are HTML with autoescape always on: `{{ value }}` is escaped. Two values are
 already HTML and must be written with `| safe`: `body` (the rendered post) and a widget's
 `html`. Both are sanitized by core before your template sees them.
+
+### Page templates
+
+Every page has a template, chosen in the page editor (or with `template` in the admin API and
+MCP). Every theme offers two: **Default**, which renders `single.html`, and **Full width**,
+which renders `page-wide.html`. A theme adds its own in `theme.toml`:
+
+```toml
+[page_templates]
+chapter = "Chapter"
+projects = "Projects"
+```
+
+Each name renders `page-<name>.html` (`page-chapter.html`, `page-projects.html`) with the same
+context as `single.html`, and the label is what the editor shows (a blank label shows the
+name). One rule covers them all: a template has a name, a label and the file
+`page-<name>.html`, and a page stores the file's stem as its template value (`page-chapter`;
+Full width is the built-in name `wide`, value `page-wide`; Default is the empty value).
+
+- A name is lowercase ASCII letters and digits in runs joined by single hyphens (`about-me`,
+  `v2`), at most 40 bytes. `wide` is taken by Full width. A theme declares at most 32.
+- Every declared name needs its file, and every `page-<name>.html` needs its declaration: a
+  page template file nothing declares would never be rendered, so the theme is refused
+  rather than letting it sit there silently. `page-wide.html` is required and never declared.
+- Like every template, each declared one must render with sample content for the theme to
+  load. A page template's sample is a page whose body has an introduction and several
+  `<h2>` sections, so a template may split the body at its headings, for example into cards:
+
+  ```jinja
+  {% for part in body | split("<h2>") %}
+    {% if not loop.first %}<section class="card"><h2>{{ part | safe }}</section>{% endif %}
+  {% endfor %}
+  ```
+
+When a page's template is one the active theme does not declare (it was chosen under another
+theme), the page renders with **Default**. Its stored value is kept, so switching back to a
+theme that declares it restores the layout. The admin editor marks such a page, and the admin
+API's and MCP's page answers say so with `template_unavailable: true`. A save may keep that
+value but not newly choose one the active theme lacks. Before an edited theme is published,
+the [validation gate](#edited-themes-serving-the-live-revision) warns about pages whose
+template the draft no longer declares.
 
 ### What a template may call, and how long it may run
 
@@ -253,7 +301,8 @@ template, but not one that only blows up on real content they don't render.
 
 | URL | What it serves |
 | --- | --- |
-| `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page). |
+| `/`, `/page/2`, … | The front page and its older pages (`home.html`, or `single.html` for a static front page, which has no older pages). |
+| `/<posts-page>` and `…/page/2` | With a static front page and a posts page, the list of latest posts and its older pages (`home.html`). |
 | `/<post-slug>`, `/<page>/<child>` | A published post or page. |
 | `/<taxonomy>/<term>[/<child>…]` and `…/page/2` | A term archive (`home.html`), its posts and its descendants' posts. |
 | `/<taxonomy>/<term>/feed`, `…/feed/atom` | The term archive's RSS and Atom feeds (its newest posts, as many as **Feed items**). |
@@ -268,17 +317,45 @@ URL. When two could claim one address, the first of these wins:
 2. the comments feed and a live term archive's feed (`feed` is a reserved term slug, so no
    archive can sit at a feed's address, and no page may take the comments feed's path);
 3. a live term archive and its pages;
-4. a redirect recorded in **Redirects**;
-5. a published post or page;
-6. a date archive.
+4. the posts page's list and its pages;
+5. a redirect recorded in **Redirects**;
+6. a published post or page;
+7. a date archive.
 
 So a post slugged `2024`, or a page at `2024/03`, keeps its address, and the date archive there
 is simply not served; nothing has to be reserved for date archives.
 
+### The posts page
+
+Like WordPress, a site can show a static page as its front page and its list of posts at
+another page's address: **Settings › Reading** sets **Your homepage displays** to *A static
+page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_front`,
+`reading.page_on_front` and `reading.page_for_posts` in the settings API and MCP). Then:
+
+- the posts page's address (`/blog`, or `/news/blog` for a child page) and its `/page/2`, … serve
+  `home.html` with the list of posts, exactly as the front page would. The page's own content
+  isn't shown; `posts_page.title` and `posts_page.url` let the theme head the list with its
+  title. The page is never rendered with `single.html` while it is the posts page;
+- `canonical`, `meta.url` and the pager point at the posts page. `is_home` is false there;
+- the front page has no older pages, so `/page/2`, … redirect (301) to the same page of the
+  posts page's list;
+- renaming or moving the posts page moves the list with it, and its old address redirects
+  to the new one, older pages included (`/old/page/2` to `/new/page/2`);
+- the posts page must be published and must not be the homepage too: the settings API refuses
+  either. If it is later unpublished or trashed, the list has no address of its own until the
+  page is published again or another is picked (the setting is kept). Trashing it says so
+  first. If the homepage itself is missing or unpublished, the front page falls back to the
+  list, whose canonical URL and pager still point at the posts page, and whose `posts_page`
+  and page title are the posts page's (it is that list, shown at the root); its `/page/2`, …
+  redirect to the posts page's as above;
+- with **Your homepage displays** set to *Your latest posts*, the posts page setting is
+  ignored and the page is an ordinary page.
+
 ## Context reference
 
 Every variable a template can read, with the templates that receive it (`all` means `single`,
-`page-wide`, `home` and `404`; `single` here includes `page-wide`). `a[].b` is field `b` of
+the page templates, `home` and `404`; `single` here includes `page-wide` and every declared
+`page-<name>`). `a[].b` is field `b` of
 each item of list `a`; `<location>` and `<area>` stand for the keys your manifest declares.
 "or null" means the value may be missing; test it with `{% if … %}`.
 
@@ -374,6 +451,9 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `archive.feed` | object or null | home | A term archive's own feeds, to advertise in `<head>`; null on a date archive. |
 | `archive.feed.rss` | string | home | The archive's RSS feed (`/category/fiction/feed`). |
 | `archive.feed.atom` | string | home | The archive's Atom feed (`/category/fiction/feed/atom`). |
+| `posts_page` | object or null | home | Set on the list of posts when the site has a posts page (see [The posts page](#the-posts-page)): the page whose address the list is at. Null on an archive, and on a site whose list is the front page. |
+| `posts_page.title` | string | home | The posts page's title ("Blog"), to head the list with. |
+| `posts_page.url` | string | home | The posts page's URL: the list's first page. |
 | `path` | string | 404 | The requested path that was not found. |
 <!-- context-reference:end -->
 
@@ -780,9 +860,10 @@ Ferropress ships a checker for the structural contract above: that every theme f
 (including that templates read only declared [theme options](#theme-options)), the pager and
 archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
-escaped, that every page shape renders, that every literal `asset_url` reference resolves, and
-that a [layout](#layouts) and a spacer reach the page and the theme's stylesheets use their
-hooks.
+escaped, that every page shape renders (every declared [page template](#page-templates)
+included, with a body of several `<h2>` sections), that every literal `asset_url` reference
+resolves, and that a [layout](#layouts) and a spacer reach the page and the theme's
+stylesheets use their hooks.
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or

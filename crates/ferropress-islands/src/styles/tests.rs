@@ -15,6 +15,7 @@
 
 mod colour;
 mod contrast;
+mod narrow;
 mod reader;
 
 use super::{ISLAND_CSS, island_theme};
