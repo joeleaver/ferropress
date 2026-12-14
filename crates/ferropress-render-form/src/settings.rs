@@ -175,6 +175,26 @@ pub fn schema_for_settings(themes: &[Choice]) -> FormSchema {
                         }),
                     },
                     Field {
+                        key: "reading.page_for_posts".to_owned(),
+                        label: "Posts page".to_owned(),
+                        help: Some(
+                            "The published page whose address lists your posts (for example \
+                             /blog, with /blog/page/2 and on). The page's own content isn't \
+                             shown there. If unset, or the page is unpublished or trashed, the \
+                             post listing has no address while the homepage is a static page."
+                                .to_owned(),
+                        ),
+                        // Null = "no posts page"; a set value is the chosen Page's object id.
+                        default: Value::Null,
+                        widget: ControlKind::EntityRef {
+                            entity: "page".to_owned(),
+                        },
+                        visible_when: Some(Condition {
+                            key: "reading.show_on_front".to_owned(),
+                            equals: Value::String("page".to_owned()),
+                        }),
+                    },
+                    Field {
                         key: "reading.posts_per_page".to_owned(),
                         label: "Posts per page".to_owned(),
                         help: Some(
