@@ -141,20 +141,35 @@ async fn every_listing_cuts_the_derived_excerpt_at_the_themes_length() {
     let at_270 = derive_summary(&text, 270);
     let at_default = derive_summary(&text, EXCERPT_CHARS_DEFAULT);
     assert_ne!(at_270, at_default);
-    for path in ["/", "/category/fiction", "/2024", "/2024/03", "/2024/03/15"] {
-        // The first serve builds and caches the envelope; the second theme is served the same
-        // cached envelope, cut to its own length: a theme switch needs no rebuild.
+    let paths = ["/", "/category/fiction", "/2024", "/2024/03", "/2024/03/15"];
+    // The first serve of each listing builds and caches its envelope.
+    for path in paths {
         let html = serve(&store, &blobs, &long, &taxonomies, path).await;
         assert_eq!(
             excerpts(&html),
             std::slice::from_ref(&at_270),
             "{path} at 270"
         );
+    }
+    // Change the body behind the cache's back (no regen loop runs here, so nothing evicts):
+    // a listing that still shows the old text was served from its cached envelope.
+    let mut fields = HashMap::new();
+    fields.insert(
+        "block_tree".to_owned(),
+        Value::Json(paragraph_block_tree_json()),
+    );
+    store
+        .update(&TypeName::from(POST_TYPE), id, fields)
+        .await
+        .unwrap();
+    // Another theme is served those same cached envelopes, cut to its own length: a theme
+    // switch rebuilds nothing.
+    for path in paths {
         let html = serve(&store, &blobs, &plain, &taxonomies, path).await;
         assert_eq!(
             excerpts(&html),
             std::slice::from_ref(&at_default),
-            "{path} at the default"
+            "{path} at the default, from the cache"
         );
     }
 }

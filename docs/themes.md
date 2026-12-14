@@ -95,8 +95,8 @@ wrote none, it is derived from the post's body: its plain text, cut at a word bo
 most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
 It applies to every listing: the home page, term archives and date archives. It does not
-change the page's meta description, which is always cut at 155 characters, nor an excerpt the
-author wrote.
+change an excerpt the author wrote, nor the page's meta description (the author's excerpt, or
+else one derived from the body at 155 characters).
 
 A value outside that range, a value that is not a whole number, or any other key under
 `[listing]` stops the theme from loading, with an error naming it, the same as any other
