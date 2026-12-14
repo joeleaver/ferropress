@@ -80,12 +80,12 @@
 //! nothing outside that adapter reads or writes it. Its `stale_at` field
 //! (`DateTime @indexed`: when the row counts as a dead feed's, set from the
 //! writing instance's own staleness window so instances with different canary
-//! settings stop sweeping each other's live rows) is new in the release after
-//! 0.7.0 the same additive way: a remote server needs it added to
-//! `FeedHeartbeat` before this build connects.
+//! settings stop sweeping each other's live rows) is new in 0.8.0 the same
+//! additive way: a remote server needs it added to `FeedHeartbeat` before this
+//! build connects.
 //!
-//! The media delete guard (`ferropress_core::media_usage`) is new in the release after
-//! 0.7.0 too. `Post.featured_media`, `Page.featured_media` and `User.avatar_media` are
+//! The media delete guard (`ferropress_core::media_usage`) is new in
+//! 0.8.0 too. `Post.featured_media`, `Page.featured_media` and `User.avatar_media` are
 //! `@on_delete(deny)` (they were `remove`), so the store refuses to delete media still
 //! linked; and `MediaUsage` is a new type, one row per post, page, widget or setting that
 //! uses media through plain data, linked to its holder (`@on_delete(cascade)`) and to each
