@@ -511,6 +511,13 @@ what those look like. The block says *what* through hooks, and the theme's style
 </div>
 ```
 
+**Changed in 0.9.0:** layouts are new, and the contract check now has a `layout-blocks` step that
+fails a theme whose stylesheets don't style `.fp-layout`, `.fp-cell` and the `--fp-cell-flex*`
+properties. A theme written for 0.8.0 fails `theme-contract-check` until it adds layout rules: copy
+the reference CSS below. In the theme-editing gate, an edit to a stored theme that already lacked
+them is not blocked by it (the finding is inherited from the live revision), but a new theme
+imported without them is refused.
+
 | Hook | On | Values | Absent means |
 |---|---|---|---|
 | `data-stack` | layout | `never`, `medium`, `narrow` (always present) | — |
