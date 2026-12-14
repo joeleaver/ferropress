@@ -305,16 +305,25 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// A spacer in a row is space along it: its own flex size when it fills the
-    /// row or has a fixed one, else its `width`, if it has one that fits. A spacer
-    /// with neither is removed, and the report says so.
+    /// A spacer in a row is space along it: `1fr` when it fills the row, its
+    /// fixed `flexSize` when it has one that fits (as WordPress, which sets a
+    /// flex basis only then), else its `width`, if it has one that fits. A spacer
+    /// with none of these is removed, and the report says so.
     fn row_spacer_width(&mut self, spacer: &GBlock) -> Option<String> {
         let flex = spacer.attrs.get("style").and_then(|s| s.get("layout"));
-        let stretch = flex
-            .and_then(|f| f.get("selfStretch"))
-            .and_then(Value::as_str);
-        if matches!(stretch, Some("fill" | "fixed")) {
-            return Some(self.item_size(spacer));
+        let get = |key: &str| flex.and_then(|f| f.get(key)).and_then(Value::as_str);
+        match (get("selfStretch"), get("flexSize")) {
+            (Some("fill"), _) => return Some("1fr".to_owned()),
+            (Some("fixed"), Some(raw)) => match size(raw, SizeUse::Track) {
+                Ok(fixed) => return Some(fixed),
+                Err(why) => self.setting_dropped(
+                    spacer,
+                    format!(
+                        "a spacer's size in a row {raw:?} was not kept ({why}); its width is used"
+                    ),
+                ),
+            },
+            _ => {}
         }
         let raw = match spacer.attrs.get("width") {
             Some(Value::Number(n)) => format!("{n}px"),

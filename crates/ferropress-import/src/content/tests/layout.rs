@@ -309,8 +309,9 @@ fn a_row_becomes_a_wrapping_layout_of_its_blocks() {
     assert!(layout.children[1].children.is_empty());
 }
 
-/// A spacer in a row: its own fill size before its `width`, its `width` alone,
-/// and with neither it is removed with a note rather than quietly.
+/// A spacer in a row: filling, then a fixed `flexSize`, then its `width` (a
+/// `fixed` one with no `flexSize` included); with none it is removed with a
+/// note rather than quietly.
 #[test]
 fn a_rows_spacer_takes_its_flex_size_then_its_width_or_is_reported() {
     let fx = Fixture::new();
@@ -325,6 +326,14 @@ fn a_rows_spacer_takes_its_flex_size_then_its_width_or_is_reported() {
 <div style="height:100px;width:40px" aria-hidden="true" class="wp-block-spacer"></div>
 <!-- /wp:spacer -->
 
+<!-- wp:spacer {"width":"3rem","style":{"layout":{"selfStretch":"fixed"}}} -->
+<div style="height:100px;width:3rem" aria-hidden="true" class="wp-block-spacer"></div>
+<!-- /wp:spacer -->
+
+<!-- wp:spacer {"width":"2rem","style":{"layout":{"selfStretch":"fixed","flexSize":"5rem"}}} -->
+<div style="height:100px;width:2rem;flex-basis:5rem" aria-hidden="true" class="wp-block-spacer"></div>
+<!-- /wp:spacer -->
+
 <!-- wp:spacer {"height":"20px"} -->
 <div style="height:20px" aria-hidden="true" class="wp-block-spacer"></div>
 <!-- /wp:spacer -->
@@ -336,7 +345,14 @@ fn a_rows_spacer_takes_its_flex_size_then_its_width_or_is_reported() {
     let sizes: Vec<_> = layout.children.iter().map(|c| cell_kind(c).0).collect();
     assert_eq!(
         sizes,
-        vec![Some("auto"), Some("1fr"), Some("40px"), Some("auto")]
+        vec![
+            Some("auto"),
+            Some("1fr"),
+            Some("40px"),
+            Some("3rem"),
+            Some("5rem"),
+            Some("auto")
+        ]
     );
     assert_eq!(codes(&out), vec!["layout_setting_dropped"]);
     assert!(
