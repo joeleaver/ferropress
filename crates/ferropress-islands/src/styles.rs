@@ -71,15 +71,18 @@ const STYLE_ID: &str = "fp-islands-style";
 /// alike. Links are left to the host theme's own `a` rules.
 ///
 /// It also fits any content column the theme gives it, down to a phone's
-/// (issue #210): no rule lets the island's content set a minimum width that
-/// could overflow the column and scroll the page sideways. So every grid
-/// declares its columns with a zero minimum (`minmax(0, 1fr)`; a bare `1fr`
-/// or an implicit column has an `auto` minimum, which is its content's
-/// width), the name and email row puts its fields side by side only while
-/// each gets at least 12rem, every flex row wraps, the form controls fill
-/// their track and may shrink below their intrinsic width (an `<input>`'s is
-/// about 20 characters), and text wraps anywhere a long word or link would
-/// otherwise stick out.
+/// (issue #210), so a post never scrolls sideways because of an island.
+/// Every grid declares its columns with a zero minimum (`minmax(0, 1fr)`; a
+/// bare `1fr` or an implicit column has an `auto` minimum, which is its
+/// content's width), and the name and email row puts its fields side by side
+/// only while each gets at least 12rem. Every flex row may wrap (the comment
+/// head's date drops below a long name; the search input shrinks first, so
+/// its button moves down only in a column narrower than the button). The
+/// form controls fill their track and may shrink below their intrinsic
+/// width (an `<input>`'s is about 20 characters), and text wraps anywhere a
+/// long word or link would otherwise stick out. `styles/tests/narrow.rs`
+/// checks each of these; it can't lay a page out, so a new rule that sets a
+/// fixed width needs the same care.
 pub const ISLAND_CSS: &str = r#"
 .fp-island {
   color: var(--fp-fg, currentColor);

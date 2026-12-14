@@ -108,9 +108,23 @@ fn every_grid_column_can_shrink_to_the_content_column() {
     );
 }
 
-/// Every flex row in the islands wraps, so a row of items whose widths add
-/// up to more than the column moves its last item down instead of
-/// overflowing.
+/// Whether a flex container's declarations let it wrap, by whichever of
+/// `flex-wrap` and `flex-flow` comes last.
+fn wraps(decls: &[(String, String)]) -> bool {
+    decls
+        .iter()
+        .rev()
+        .find(|(p, _)| p == "flex-wrap" || p == "flex-flow")
+        .is_some_and(|(_, v)| {
+            v.split_whitespace()
+                .any(|w| w == "wrap" || w == "wrap-reverse")
+        })
+}
+
+/// Every flex row in the islands may wrap (`flex-wrap`, or the `flex-flow`
+/// shorthand, naming `wrap` or `wrap-reverse`), so a row of items whose
+/// minimum widths add up to more than the column moves its last item down
+/// instead of overflowing.
 #[test]
 fn every_flex_row_wraps() {
     let sheet = sheet();
@@ -121,7 +135,7 @@ fn every_flex_row_wraps() {
     assert!(rows.len() >= 2, "the reader found the flex rows: {rows:?}");
     let unwrapped: Vec<_> = rows
         .iter()
-        .filter(|(_, d)| value(d, "flex-wrap") != Some("wrap"))
+        .filter(|(_, d)| !wraps(d))
         .map(|(s, _)| s)
         .collect();
     assert!(
