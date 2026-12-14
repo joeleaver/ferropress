@@ -305,12 +305,27 @@ impl Converter<'_, '_> {
         }
     }
 
-    /// A spacer in a row is space along it: its `width`, if it has one that fits.
+    /// A spacer in a row is space along it: its own flex size when it fills the
+    /// row or has a fixed one, else its `width`, if it has one that fits. A spacer
+    /// with neither is removed, and the report says so.
     fn row_spacer_width(&mut self, spacer: &GBlock) -> Option<String> {
-        let raw = match spacer.attrs.get("width")? {
-            Value::Number(n) => format!("{n}px"),
-            Value::String(s) => s.trim().to_owned(),
-            _ => return None,
+        let flex = spacer.attrs.get("style").and_then(|s| s.get("layout"));
+        let stretch = flex
+            .and_then(|f| f.get("selfStretch"))
+            .and_then(Value::as_str);
+        if matches!(stretch, Some("fill" | "fixed")) {
+            return Some(self.item_size(spacer));
+        }
+        let raw = match spacer.attrs.get("width") {
+            Some(Value::Number(n)) => format!("{n}px"),
+            Some(Value::String(s)) => s.trim().to_owned(),
+            _ => {
+                self.setting_dropped(
+                    spacer,
+                    "a spacer in a row with no width was removed".to_owned(),
+                );
+                return None;
+            }
         };
         size(&raw, SizeUse::Track)
             .map_err(|why| {

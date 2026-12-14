@@ -441,8 +441,12 @@ cell holds blocks):
   `nowrap`, never stacked (a row wraps instead), centred across unless
   `verticalAlignment` says otherwise, `justifyContent` as `justify` (left →
   `start`, right → `end`). A block that fills the row gets `1fr`, one with a fixed
-  size that size, any other `auto` (as wide as its content). A spacer in a row is
-  space along it: an empty cell as wide as the spacer.
+  size that size, any other `auto` (as wide as its content). A `1fr` cell starts
+  from no width and shares the free space, so cells that fill a wrapping row
+  shrink to share one line rather than wrapping as WordPress's do (they start from
+  their content's width there). A spacer in a row is space along it: an empty cell
+  sized as the spacer fills or fixes it, or else as wide as its `width`; a spacer
+  with none of these is removed, with a `layout_setting_dropped` note.
 - **`core/spacer`** → a spacer of the same height (a number is pixels; no height
   is WordPress's 100px).
 - **Other groups** (the default flow, a vertical stack), cover, media-and-text
