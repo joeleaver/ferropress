@@ -95,7 +95,7 @@ pub(super) struct UpdatePage {
     /// A new sibling order.
     #[serde(default)]
     pub menu_order: Option<i32>,
-    /// A new template value ("" for the default).
+    /// A new template value from list_page_templates ("" for the default).
     #[serde(default)]
     pub template: Option<String>,
     /// A new featured image (Media id).
@@ -125,7 +125,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "List the page templates the active theme offers (value and label), for create_page / update_page `template`.",
+        description = "List the page templates the active theme offers (value and label): \"\" (Default), \"page-wide\" (Full width), then the theme's own (\"page-<name>\"), for create_page / update_page `template`. get_page's template_unavailable says when a page's template is not one of them (it then renders with the default).",
         annotations(read_only_hint = true)
     )]
     async fn list_page_templates(
@@ -133,7 +133,10 @@ impl FerropressMcp {
         Extension(parts): Extension<Parts>,
     ) -> Result<CallToolResult, ErrorData> {
         let who = caller(&parts)?;
-        reply(service::templates(&who).map(|templates| json!({ "templates": templates })))
+        reply(
+            service::templates(&self.state, &who)
+                .map(|templates| json!({ "templates": templates })),
+        )
     }
 
     #[tool(

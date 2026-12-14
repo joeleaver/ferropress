@@ -28,6 +28,7 @@ mod import_control;
 mod import_limit;
 mod media_and_settings;
 mod menus;
+mod page_templates;
 mod plugins;
 mod posts;
 mod preview;
