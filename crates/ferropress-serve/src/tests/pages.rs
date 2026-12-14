@@ -386,6 +386,88 @@ async fn a_page_template_renders_a_different_layout() {
     );
 }
 
+/// Render `path` through `theme` with a fresh render cache.
+async fn render_page_with(
+    store: &Arc<dyn RhypeStore>,
+    blobs: &Arc<dyn BlobStore>,
+    theme: &ThemeEngine,
+    path: &str,
+) -> String {
+    let chrome = Chrome {
+        settings: &SiteSettings::defaults(),
+        authors: &AuthorDirectory::default(),
+        menus: &crate::MenuSet::default(),
+        index: &crate::ContentIndex::default(),
+        taxonomies: &crate::TaxonomySet::default(),
+        widgets: &WidgetBoard::default(),
+        features: crate::Features::default(),
+    };
+    let ticket = PrerenderCache::new(Arc::clone(blobs)).begin_render();
+    match serve_path(store, &ticket, theme, &NoCustomBlocks, &chrome, path).await {
+        crate::Resolved::Found(html) => html,
+        other => panic!("expected Found, got {other:?}"),
+    }
+}
+
+/// A theme that declares a `chapter` page template, as `<dir>/paged`.
+fn write_paged_theme(dir: &Path) {
+    let theme = dir.join("paged");
+    std::fs::create_dir_all(&theme).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(theme.join(name), text).unwrap();
+    write(
+        "theme.toml",
+        "id = \"paged\"\n[page_templates]\nchapter = \"Chapter\"\n",
+    );
+    write(
+        "base.html",
+        "<!doctype html><html><body>{% block main %}{% endblock %}</body></html>",
+    );
+    write(
+        "single.html",
+        "{% extends \"base.html\" %}{% block main %}<main class=\"single\">{{ body | safe }}</main>{% endblock %}",
+    );
+    write(
+        "home.html",
+        "{% extends \"base.html\" %}{% block main %}home{% endblock %}",
+    );
+    write(
+        "page-wide.html",
+        "{% extends \"base.html\" %}{% block main %}<main class=\"wide\">{{ body | safe }}</main>{% endblock %}",
+    );
+    write(
+        "page-chapter.html",
+        "{% extends \"base.html\" %}{% block main %}<main class=\"chapter\">{{ title }}{{ body | safe }}</main>{% endblock %}",
+    );
+}
+
+#[tokio::test]
+async fn a_declared_page_template_renders_and_falls_back_when_the_theme_lacks_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, blobs, builtin) = boot(dir.path());
+    let page = seed_page(&store, "story", Status::Published, "Once.").await;
+    set_template(&store, page, "page-chapter").await;
+    crate::backfill_page_paths(&store).await.expect("backfill");
+
+    let themes = dir.path().join("themes");
+    write_paged_theme(&themes);
+    let paged = crate::themes::ThemeRegistry::load_dir(&themes)
+        .build("paged")
+        .expect("the paged theme builds");
+
+    let html = render_page_with(&store, &blobs, &paged, "/story").await;
+    assert!(
+        html.contains("class=\"chapter\"") && html.contains("Once."),
+        "the page renders through page-chapter.html: {html}"
+    );
+    // A theme with no `chapter` renders the same page with Default (its single
+    // template), and the page keeps its stored value.
+    let html = render_page_with(&store, &blobs, &builtin, "/story").await;
+    assert!(
+        !html.contains("class=\"chapter\"") && html.contains("Once."),
+        "the built-in theme falls back to single.html: {html}"
+    );
+}
+
 #[test]
 fn legacy_envelope_without_template_deserializes_to_none() {
     // An envelope written before `template` existed carries no `template` key.

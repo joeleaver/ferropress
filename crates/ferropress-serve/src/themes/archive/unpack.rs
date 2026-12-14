@@ -7,7 +7,7 @@ use std::io::{Cursor, Read};
 use zip::ZipArchive;
 
 use crate::themes::assets::{ASSETS_DIR, MAX_ASSET_BYTES, MAX_ASSET_FILES, MAX_THEME_ASSET_BYTES};
-use crate::themes::files::{MANIFEST, TREE_FILES, ThemeFiles};
+use crate::themes::files::{MANIFEST, ThemeFiles, is_text_file};
 use crate::themes::gate::{Issue, MAX_TEXT_FILE_BYTES};
 
 use super::limits::{
@@ -370,9 +370,10 @@ fn layout_refusal(entries: &[Entry]) -> ArchiveRefusal {
 }
 
 /// `rel`, a path inside the theme folder, when it is part of a theme tree (`theme.toml`, a
-/// template, or a visible file under `assets/`); `None` for anything the loader ignores.
+/// template, a page template file, or a visible file under `assets/`); `None` for anything the
+/// loader ignores.
 fn tree_path(rel: &str) -> Option<String> {
-    if TREE_FILES.contains(&rel) {
+    if is_text_file(rel) {
         return Some(rel.to_owned());
     }
     let asset = rel.strip_prefix(ASSETS_DIR)?.strip_prefix('/')?;

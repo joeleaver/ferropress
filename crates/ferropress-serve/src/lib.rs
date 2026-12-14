@@ -47,6 +47,7 @@ pub mod hook_bridge;
 mod media_alias_feed;
 pub mod media_aliases;
 pub mod menus;
+pub mod page_templates;
 mod recent_comments;
 mod redirect_feed;
 pub mod redirects;

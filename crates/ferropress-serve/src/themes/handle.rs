@@ -13,6 +13,7 @@ use super::ThemeRegistry;
 use super::assets::ThemeAsset;
 use super::live::{FailureLog, FallbackEngine, LiveStatus, ServedAsset, ServedTheme, Serving};
 use super::settings::ThemeSettings;
+use crate::page_templates::PageTemplateOption;
 
 /// The current live theme: the built [`ThemeEngine`] paired with the `appearance.theme` id it
 /// was built from. The id is kept so the regen loop can rebuild only when the active theme
@@ -32,6 +33,9 @@ struct ThemeState {
     /// The widget areas the CURRENTLY RENDERED theme declares, kept in lockstep like
     /// `locations`.
     widget_areas: Vec<(String, String)>,
+    /// The page templates the CURRENTLY RENDERED theme offers, kept in lockstep like
+    /// `locations`, so the choices the admin offers are the templates `engine` registers.
+    page_templates: Vec<PageTemplateOption>,
     /// The `theme_settings` values `engine` was built with (the rendered theme's options,
     /// resolved from the stored values), so a stored-value change rebuilds only when it
     /// changes what the rendered theme sees.
@@ -84,6 +88,7 @@ impl ThemeState {
             engine: Arc::new(engine),
             locations: registry.locations(id),
             widget_areas: registry.widget_areas(id),
+            page_templates: registry.page_templates(id),
             values: rendered_values(registry, id, stored),
             fallback,
             revision,
@@ -564,5 +569,11 @@ impl ThemeHandle {
     /// admin Widgets screen's area picker.
     pub fn widget_areas(&self) -> Vec<(String, String)> {
         self.state.read().widget_areas.clone()
+    }
+
+    /// The page templates the currently-rendered theme offers (Default, Full width, then the
+    /// theme's own), for the admin editor's Template picker, the admin API and MCP.
+    pub fn page_templates(&self) -> Vec<PageTemplateOption> {
+        self.state.read().page_templates.clone()
     }
 }

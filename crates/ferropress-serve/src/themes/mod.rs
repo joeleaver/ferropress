@@ -11,14 +11,17 @@
 //! The manifest may also declare the theme's own options (`[settings]`, see [`settings`]),
 //! which templates read as `theme_settings.<key>`.
 //!
-//! The template NAMES + the page-template mapping ([`crate::templates`]) and the render
+//! The manifest may also declare page templates of its own (`[page_templates]`, see
+//! [`crate::page_templates`]): each is one more template file `page-<name>.html`, which a Page
+//! may choose instead of `single.html`.
+//!
+//! The template NAMES ([`crate::templates`], [`crate::page_templates`]) and the render
 //! context (`SingleCtx`/`HomeCtx`/`SiteCtx` in [`crate::content`]) are SHARED across every
 //! theme; only the SOURCES registered under those names differ. Because a page's cached
 //! envelope stores only the theme-agnostic body HTML (chrome is composed live at request
 //! time), switching theme evicts **nothing** — the next request frames the same body with the
-//! new theme. A v1 theme restyles that fixed set of four slots (plus the optional `404.html`);
-//! it cannot add partials or new page-template slots (those still require a core change to
-//! [`crate::templates`]).
+//! new theme. A theme restyles the fixed slots (plus the optional `404.html`) and adds the
+//! page templates it declares; it cannot add partials.
 //!
 //! Loading is deliberately strict so a broken disk theme can never brick a later boot or 500
 //! every page: [`ThemeRegistry::load_dir`] compiles AND smoke-renders each candidate before
@@ -46,6 +49,7 @@ use serde_json::Map;
 use self::assets::ThemeAssets;
 use self::files::{MANIFEST, ThemeFiles};
 use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
+use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
     PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SINGLE_SRC, SINGLE_TEMPLATE,
@@ -65,7 +69,7 @@ pub(crate) fn check_theme_folder(folder: &Path) -> Result<(), String> {
         .map(|_| ())
 }
 
-/// A theme's human label + its four template sources + the nav locations it declares. A
+/// A theme's human label + its template sources + the nav locations it declares. A
 /// theme is fully described by these (the template NAMES + the render-context contract are
 /// shared across all themes).
 #[derive(Clone)]
@@ -76,6 +80,8 @@ struct ThemeSources {
     single: String,
     home: String,
     page_wide: String,
+    /// The page templates the theme declares (`[page_templates]`), in name order.
+    page_templates: Vec<PageTemplateSource>,
     /// The OPTIONAL not-found template (`404.html`). `None` when a disk theme ships none; the
     /// 404 path then serves core's minimal fallback page instead of erroring.
     not_found: Option<String>,
@@ -104,20 +110,49 @@ struct ThemeSources {
     tree_hash: Option<String>,
 }
 
+/// One page template a theme declares: its name (`chapter`), its label (`Chapter`) and the
+/// source of its file (`page-chapter.html`).
+#[derive(Clone)]
+struct PageTemplateSource {
+    name: String,
+    label: String,
+    source: String,
+}
+
+impl PageTemplateSource {
+    /// The template's file name, the name it is registered under.
+    fn file(&self) -> String {
+        page_templates::file_of(&self.name)
+    }
+}
+
 impl ThemeSources {
-    /// The theme's template sources as `(template name, source)`, the optional `404.html`
-    /// last when shipped.
-    fn template_sources(&self) -> Vec<(&'static str, String)> {
+    /// The theme's template sources as `(template name, source)`: the fixed slots, the
+    /// declared page templates, then the optional `404.html` when shipped.
+    fn template_sources(&self) -> Vec<(String, String)> {
         let mut out = vec![
-            (BASE_TEMPLATE, self.base.clone()),
-            (SINGLE_TEMPLATE, self.single.clone()),
-            (HOME_TEMPLATE, self.home.clone()),
-            (PAGE_WIDE_TEMPLATE, self.page_wide.clone()),
+            (BASE_TEMPLATE.to_owned(), self.base.clone()),
+            (SINGLE_TEMPLATE.to_owned(), self.single.clone()),
+            (HOME_TEMPLATE.to_owned(), self.home.clone()),
+            (PAGE_WIDE_TEMPLATE.to_owned(), self.page_wide.clone()),
         ];
+        out.extend(
+            self.page_templates
+                .iter()
+                .map(|t| (t.file(), t.source.clone())),
+        );
         if let Some(nf) = &self.not_found {
-            out.push((NOT_FOUND_TEMPLATE, nf.clone()));
+            out.push((NOT_FOUND_TEMPLATE.to_owned(), nf.clone()));
         }
         out
+    }
+
+    /// The page templates the theme declares, `(name, label)`.
+    fn declared_page_templates(&self) -> Vec<(String, String)> {
+        self.page_templates
+            .iter()
+            .map(|t| (t.name.clone(), t.label.clone()))
+            .collect()
     }
 }
 
@@ -147,6 +182,10 @@ struct ThemeManifest {
     /// The theme's own options, as a `[settings]` table of `[settings.<key>]` sub-tables
     /// (see [`settings`]). Absent → none.
     settings: Option<settings::RawSettings>,
+    /// The page templates the theme adds, as a `[page_templates]` table of
+    /// `name = "Human Label"`; each needs its file `page-<name>.html` (see
+    /// [`crate::page_templates`]). Absent → only the built-in Default and Full width.
+    page_templates: Option<BTreeMap<String, String>>,
 }
 
 /// The built-in theme's sources — the "Composing Room" letterpress (the [`crate::templates`]
@@ -159,6 +198,8 @@ fn builtin_sources() -> ThemeSources {
         single: SINGLE_SRC.to_owned(),
         home: HOME_SRC.to_owned(),
         page_wide: PAGE_WIDE_SRC.to_owned(),
+        // The built-in offers only the Default and Full width every theme has.
+        page_templates: Vec::new(),
         not_found: Some(NOT_FOUND_SRC.to_owned()),
         // The built-in renders a masthead (`primary`) + a colophon footer (`footer`).
         locations: vec![
@@ -426,6 +467,12 @@ impl ThemeRegistry {
         self.resolve(id).1.widget_areas.clone()
     }
 
+    /// The page templates the theme `id` offers (Default, Full width, then its own), resolved
+    /// like [`locations`](Self::locations), so the choices match the theme actually rendered.
+    pub fn page_templates(&self, id: &str) -> Vec<PageTemplateOption> {
+        page_templates::offered(&self.resolve(id).1.declared_page_templates())
+    }
+
     /// The sources for `id`, falling back to the always-seeded built-in default for an
     /// unknown/stale id (so a misspelled/removed `appearance.theme` degrades to the default
     /// rather than erroring). The single fallback rule shared by [`build`](Self::build) and
@@ -465,7 +512,8 @@ impl ThemeRegistry {
     }
 }
 
-/// Register a theme's four sources (plus its optional `404.html`) into a fresh sandboxed
+/// Register a theme's four sources (plus its declared page templates and its optional
+/// `404.html`) into a fresh sandboxed
 /// [`ThemeEngine`] under the canonical template names, with `asset_url` resolving to theme
 /// `id`'s asset URLs and the `theme_settings` global holding `values` (the theme's resolved
 /// options), under the default [`SandboxLimits`] render budget. Fails only if a source does not
@@ -493,6 +541,9 @@ fn register_engine_within(
     theme.add_template(SINGLE_TEMPLATE.to_owned(), sources.single.clone())?;
     theme.add_template(HOME_TEMPLATE.to_owned(), sources.home.clone())?;
     theme.add_template(PAGE_WIDE_TEMPLATE.to_owned(), sources.page_wide.clone())?;
+    for template in &sources.page_templates {
+        theme.add_template(template.file(), template.source.clone())?;
+    }
     if let Some(not_found) = &sources.not_found {
         theme.add_template(NOT_FOUND_TEMPLATE.to_owned(), not_found.clone())?;
     }
@@ -535,6 +586,8 @@ mod budget_tests;
 mod files_tests;
 #[cfg(test)]
 mod host_failed_tests;
+#[cfg(test)]
+mod page_template_tests;
 #[cfg(test)]
 mod reload_tests;
 #[cfg(test)]

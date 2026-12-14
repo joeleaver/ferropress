@@ -280,7 +280,7 @@ fn check_offline(
         .filter(|(_, _, bytes)| *bytes > OUTPUT_WARN_BYTES)
         .map(|(label, template, bytes)| {
             output_size_warning(*bytes, &format!("the {label} sample shape"))
-                .in_file(*template, None)
+                .in_file(template.as_str(), None)
         })
         .collect();
     let (contract_step, references_step) = contract_steps(&theme_id, &loaded, live);
