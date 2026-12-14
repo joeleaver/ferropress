@@ -149,7 +149,8 @@ The layout branch's validator walks with a `Within` context (it counts `layouts`
 `LAYOUT_DEPTH_MAX`), starting from `Within::default()` in `BlockTree::validate`. Forms add one
 flag to it, `in_form`, and a second entry point, `validate_form_body`, which starts the walk with
 `in_form` set and then makes one pass over the whole tree for the per-form rules (one submit
-button, unique names, the field count), which a per-block flag can't check:
+button, unique names, the field count, and a worst-case encoded size within the operator's body
+ceiling, 2.2), which a per-block flag can't check:
 
 - `form_field` and `form_submit` are refused unless `in_form` (so a post body can never hold a
   bare field that posts nowhere).
@@ -241,8 +242,10 @@ Each step is cheap before the next, and nothing is written until all pass:
 4. **Size**: the body is read with a cap **derived from the form's definition**: the worst-case
    URL-encoded size of every field at its `max_len` (12 bytes per character: a 4-byte UTF-8
    character percent-encodes to 12), plus the names and reserved keys, and never above an operator
-   ceiling (1 MiB by default). So input the form allows can never be refused for size: a
-   20,000-character message in any script fits. Past the cap: 413. At most 300 keys; valid UTF-8.
+   ceiling (1 MiB by default). The key limit is derived the same way (one key per field, one per
+   option of a multiple choice, plus the reserved keys). Saving a form whose worst case exceeds the
+   ceiling is refused (1.4), so input the form allows can never be refused for size: a
+   20,000-character message in any script fits. Past the cap: 413. Valid UTF-8 only.
 5. **Honeypot and ticket** (2.3).
 6. **Validation** against the latest `FormDefinition`, never against what the client sent: each
    defined field's value is read (several values only for multiple choices), trimmed, checked
@@ -543,7 +546,7 @@ MCP, over the same services (`docs/mcp.md`'s tool table and `mcp/parity.rs`):
 
 | Area | Tools |
 | --- | --- |
-| Forms (`ManageForms`) | `list_forms`, `get_form`, `create_form`, `update_form` (needs `rev`; body as block-tree JSON; never changes actions), `get_form` (its actions included, secrets only as "set"), `duplicate_form`, `delete_form` (to the trash), `list_trashed_forms`, `restore_form`, `delete_form_permanently` |
+| Forms (`ManageForms`) | `list_forms`, `create_form`, `update_form` (needs `rev`; body as block-tree JSON; never changes actions), `get_form` (its actions included, secrets only as "set"), `duplicate_form`, `delete_form` (to the trash), `list_trashed_forms`, `restore_form`, `delete_form_permanently` |
 | Submissions (`ManageForms`) | `list_form_submissions` (filters, cursor), `get_form_submission`, `mark_form_submissions` (read, unread, spam, not spam), `delete_form_submissions` (ids or a filter), `export_form_submissions` (CSV or JSON, paged), `search_form_submissions` (find by value) |
 | Actions (`ManageFormActions`) | `list_form_action_kinds` (webhook, and each plugin action with its config schema), `update_form_actions` (the only writer of `Form.actions`), `list_form_deliveries`, `retry_form_delivery`, `rotate_webhook_secret` |
 
@@ -602,10 +605,13 @@ a provider outage loses nothing, and retries need no other queue. Retention (3.4
 the stored copy outlives delivery.
 
 `on_suspect` says whether the action runs for suspect submissions (default no). Spam never runs
-actions. Either way the delivery is written `held`, which the worker skips; marking the
+actions. A delivery that doesn't run for its submission's verdict is written `held`, which the
+worker skips; marking the
 submission "not spam" turns its held deliveries `pending`, and deleting it deletes them.
 
-Action ids are random and never reused within a form. When an Administrator removes an action, its
+Action ids are random and never reused within a form. Removing a form's last action is refused
+while its retention is `until_delivered` (change the retention first), so that setting always has
+something to wait for. When an Administrator removes an action, its
 `pending` and `held` deliveries end `dead` with the message "action removed"; when they change an
 action's config, deliveries not yet run use the new config (the delivery names the action, not a
 copy of it).
