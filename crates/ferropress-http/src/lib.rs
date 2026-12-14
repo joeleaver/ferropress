@@ -241,8 +241,9 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
         return page_one_to_base(&req, base);
     }
 
-    // With a static homepage and a posts page, the post listing lives at the posts page
-    // (WordPress's `page_for_posts`): the root's own `/page/{n}` is sent to the same page there
+    // Whenever the site has a live posts page (homepage set to a static page, one picked or
+    // not), the post listing lives at the posts page (WordPress's `page_for_posts`): the
+    // root's own `/page/{n}` is sent to the same page there
     // (`ferropress_serve::root_listing_moved_to`). Canonical-URL normalization like the
     // `/page/1` rule above, so it outranks the redirect table and carries the query across.
     if let Some(("", n)) =
