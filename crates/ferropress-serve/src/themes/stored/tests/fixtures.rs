@@ -126,13 +126,17 @@ pub(crate) fn lineage(theme: &str) -> NewLineage {
     }
 }
 
+/// Where [`theme_files`] keeps the example theme's layout rules.
+pub(crate) const LAYOUT_CSS: &str = "assets/css/layouts.css";
+
 /// The stylesheet every fixture theme starts with, at [`CSS`] and again at `copy.css` (the
 /// same bytes at two paths).
 pub(crate) const START_CSS: &[u8] = b"body { color: black; }\n";
 
 /// A real theme, so publishes pass the real gate: the bundled example theme with its id set
-/// to `theme`, its stylesheet set to [`START_CSS`] and copied to `assets/css/copy.css`, and
-/// a binary logo at [`LOGO`].
+/// to `theme`, its stylesheet set to [`START_CSS`] and copied to `assets/css/copy.css`, its
+/// layout rules (which the contract requires) moved to [`LAYOUT_CSS`], and a binary logo at
+/// [`LOGO`].
 pub(crate) fn theme_files(theme: &str) -> ThemeFiles {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal");
@@ -146,6 +150,11 @@ pub(crate) fn theme_files(theme: &str) -> ThemeFiles {
     );
     let manifest = manifest.replacen("id = \"minimal\"\n", &format!("id = \"{theme}\"\n"), 1);
     files.insert("theme.toml".to_owned(), manifest.into_bytes());
+    let site = String::from_utf8(files[CSS].clone()).expect("a UTF-8 stylesheet");
+    let layouts = site
+        .find("/* Layouts:")
+        .expect("the example stylesheet's layout rules moved");
+    files.insert(LAYOUT_CSS.to_owned(), site[layouts..].as_bytes().to_vec());
     files.insert(CSS.to_owned(), START_CSS.to_vec());
     files.insert("assets/css/copy.css".to_owned(), START_CSS.to_vec());
     files.insert(LOGO.to_owned(), PNG.to_vec());
