@@ -318,7 +318,7 @@ instance). A short store outage would then restart every server together, and a 
 restarted while the store is still down stops at boot. Neither state serves a cached page
 that might be stale.
 
-**Changed in the next release:** `/readyz` is new. `/healthz` answered `200 ok` whenever
+**Changed in 0.8.0:** `/readyz` is new. `/healthz` answered `200 ok` whenever
 the server was up through 0.7.0; it now also fails once the regen loop has ended. Like
 `/healthz`, `/readyz` is answered before any content, so a post, page, redirect or media
 alias at that path is no longer reachable there: give it another path before upgrading.

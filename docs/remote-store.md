@@ -85,7 +85,7 @@ refuses to connect and prints the diff. The module docs of
   `target_id: u64`, `fingerprint: String`, `stamp: String`, `adopted: Bool`,
   `imported_at: DateTime`): what an import (`docs/import.md`) made of each object it
   read, so a re-run changes only what changed.
-- **The release after 0.7.0:** a new field on `FeedHeartbeat`,
+- **0.8.0:** a new field on `FeedHeartbeat`,
   `stale_at: DateTime @indexed`: when a change feed's heartbeat row counts as
   left behind by a dead feed. Each instance sets it from its own staleness
   window, so instances with different canary settings no longer delete each
@@ -93,7 +93,7 @@ refuses to connect and prints the diff. The module docs of
   older instance still running during a rolling upgrade judges rows by their
   last beat against its own window (600 s by default), which a live feed of the
   new release, beating every 30 s, never exceeds.
-- **The release after 0.7.0:** the media delete guard. Three typed links to
+- **0.8.0:** the media delete guard. Three typed links to
   `Media` change their delete policy from `@on_delete(remove)` to
   `@on_delete(deny)`, so the server refuses to delete media still linked:
   `Post.featured_media`, `Page.featured_media` and `User.avatar_media`. And a
