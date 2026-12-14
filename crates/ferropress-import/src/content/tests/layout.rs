@@ -3,16 +3,17 @@
 
 use super::*;
 
-fn layout_kind(
-    b: &Block,
-) -> (
-    &Option<String>,
-    &Option<String>,
-    &Option<String>,
+/// A layout's settings: gap, row gap, justify, wrap, align, stack.
+type Settings<'a> = (
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
     bool,
-    &Option<String>,
-    &Option<String>,
-) {
+    Option<&'a str>,
+    Option<&'a str>,
+);
+
+fn layout_kind(b: &Block) -> Settings<'_> {
     let BlockKind::Layout {
         gap,
         row_gap,
@@ -24,7 +25,14 @@ fn layout_kind(
     else {
         panic!("not a layout: {b:#?}")
     };
-    (gap, row_gap, justify, *wrap, align, stack)
+    (
+        gap.as_deref(),
+        row_gap.as_deref(),
+        justify.as_deref(),
+        *wrap,
+        align.as_deref(),
+        stack.as_deref(),
+    )
 }
 
 fn cell_kind(b: &Block) -> (Option<&str>, Option<&str>) {
@@ -62,11 +70,11 @@ fn columns_become_a_layout_with_their_widths_alignment_and_stacking() {
     let blocks = &out.tree.blocks;
     assert_eq!(kinds(blocks), vec!["layout"]);
     let (gap, row_gap, justify, wrap, align, stack) = layout_kind(&blocks[0]);
-    assert_eq!(gap.as_deref(), Some("2em"));
-    assert_eq!(row_gap.as_deref(), Some("1em"));
-    assert_eq!((justify, wrap), (&None, false));
-    assert_eq!(align.as_deref(), Some("center"));
-    assert_eq!(stack.as_deref(), Some("never"));
+    assert_eq!(gap, Some("2em"));
+    assert_eq!(row_gap, Some("1em"));
+    assert_eq!((justify, wrap), (None, false));
+    assert_eq!(align, Some("center"));
+    assert_eq!(stack, Some("never"));
 
     let cells = &blocks[0].children;
     assert_eq!(kinds(cells), vec!["cell", "cell"]);
@@ -99,7 +107,7 @@ fn plain_columns_keep_every_default() {
     let (gap, row_gap, justify, wrap, align, stack) = layout_kind(layout);
     assert_eq!(
         (gap, row_gap, justify, wrap, align, stack),
-        (&None, &None, &None, false, &None, &None)
+        (None, None, None, false, None, None)
     );
     let sizes: Vec<_> = layout.children.iter().map(cell_kind).collect();
     assert_eq!(sizes, vec![(None, None); 3]);
@@ -158,7 +166,7 @@ fn settings_that_cant_be_kept_drop_alone() {
         "{:?}",
         out.issues
     );
-    assert_eq!(layout_kind(&out.tree.blocks[0]).0, &None);
+    assert_eq!(layout_kind(&out.tree.blocks[0]).0, None);
     assert_eq!(cell_kind(&out.tree.blocks[0].children[0]).0, None);
 }
 
@@ -288,11 +296,11 @@ fn a_row_becomes_a_wrapping_layout_of_its_blocks() {
     assert!(out.issues.is_empty(), "{:#?}", out.issues);
     let layout = &out.tree.blocks[0];
     let (gap, _, justify, wrap, align, stack) = layout_kind(layout);
-    assert_eq!(gap, &None);
-    assert_eq!(justify.as_deref(), Some("space-between"));
+    assert_eq!(gap, None);
+    assert_eq!(justify, Some("space-between"));
     assert!(!wrap);
-    assert_eq!(align.as_deref(), Some("center"));
-    assert_eq!(stack.as_deref(), Some("never"));
+    assert_eq!(align, Some("center"));
+    assert_eq!(stack, Some("never"));
     let sizes: Vec<_> = layout.children.iter().map(|c| cell_kind(c).0).collect();
     assert_eq!(
         sizes,
