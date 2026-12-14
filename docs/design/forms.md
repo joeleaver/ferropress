@@ -24,7 +24,7 @@ rhypedb schema (`crates/ferropress-schema-sdl`), the WASM plugin host and its ca
 | Field changes | Every change to the field list makes a new immutable **`FormDefinition`** version. Each submission points at the version it was validated against, so old submissions keep their own labels and types. Nothing stored is rewritten. |
 | Intake | `POST /_fp/forms/{uuid}`: a plain HTML form post that works with no JavaScript (303 to a result page, or 422 with the form re-rendered), and the same endpoint answers JSON to a small core enhancer script. |
 | Trust | The server validates against the stored definition only. Unknown keys are ignored; hidden values come from the definition, never the client. |
-| Abuse | Origin check (CSRF), a body cap derived from the form's fields, per-client rate limits, a per-form honeypot, a time-to-submit ticket when JavaScript ran, and a **challenge** extension point for plugins. Failed checks reject; weak signals mark a submission *suspect*. |
+| Abuse | Origin check (CSRF), a fixed 1 MiB body cap that every form is checked to fit at save (so valid input never meets it), per-client rate limits, a per-form honeypot, a time-to-submit ticket when JavaScript ran, and a **challenge** extension point for plugins. Failed checks reject; weak signals mark a submission *suspect*. |
 | Results | Rendered through the theme: an optional `form.html` template, a core fallback, and documented `fp-form*` markup classes and `data-fp-*` hooks. The contract checker learns `form.html`. |
 | Storage | New types `Form`, `FormDefinition`, `FormSubmission`, `FormDelivery`, `FormUsage`. Submission values are plain JSON keyed by field name, never vectorized, never sent through the change-feed hook bridge. |
 | Admin and MCP | A Forms section (forms, inbox, export, delete, find-by-value for erasure requests) and the matching MCP tools, over the same services. |
@@ -112,7 +112,7 @@ tagged by `type`:
 | `text` | `<input type="text">` | `placeholder`, `min_len`, `max_len` (default 200, cap 1,000), `autocomplete` (a closed list: `name`, `given-name`, `family-name`, `organization`, …). |
 | `email` | `<input type="email">` | `placeholder`. The same address check comments use (`comment_fields::author_email`, moved to a shared module). Max 254. |
 | `textarea` | `<textarea>` | `placeholder`, `rows`, `min_len`, `max_len` (default 5,000, cap 20,000). Keeps newlines. |
-| `number` | `<input type="number">` | `min`, `max`, `step` (integer or decimal places). Parsed as a decimal, stored as a JSON number. |
+| `number` | `<input type="number">` | `min`, `max`, `step` (integer or decimal places). Max 40 characters. Parsed as a decimal, stored as a JSON number. |
 | `url` | `<input type="url">` | `http`/`https` only (`is_safe_href`). Max 2,000. |
 | `tel` | `<input type="tel">` | Free text of digits, spaces and `+()-.`, max 40. No country rules. |
 | `date` | `<input type="date">` | `min`, `max` (ISO dates). Stored `YYYY-MM-DD`. |
@@ -149,18 +149,41 @@ The layout branch's validator walks with a `Within` context (it counts `layouts`
 `LAYOUT_DEPTH_MAX`), starting from `Within::default()` in `BlockTree::validate`. Forms add one
 flag to it, `in_form`, and a second entry point, `validate_form_body`, which starts the walk with
 `in_form` set and then makes one pass over the whole tree for the per-form rules (one submit
-button, unique names, the field count, and a worst-case encoded size within the operator's body
-ceiling, 2.2), which a per-block flag can't check:
+button, unique names, the field and option counts, and the size budget), which a per-block flag
+can't check:
 
 - `form_field` and `form_submit` are refused unless `in_form` (so a post body can never hold a
   bare field that posts nowhere).
 - `form_embed` is refused inside a form body (no nested forms; HTML forbids them too).
 - A form body has exactly one `form_submit`, at least one field that is not `hidden`, at most 100
-  fields, and unique field `name`s.
+  fields, at most 1,000 `choice` options in all, and unique field `name`s.
+- **Size budget.** The form's worst-case body, every field filled to its limit, fits in
+  `FORM_BODY_MAX` (1 MiB, 2.2). The worst case is computed by one function,
+  `form_body_worst_case`, that intake's tests share: for each field, its `name` plus `=` and `&`,
+  plus its value at most: 12 bytes per character of its maximum length for every typed control
+  (`text`, `textarea`, `email`, `url`, `tel`, `number`, `date`; a 4-byte UTF-8 character
+  percent-encodes to 12 bytes, and a newline, posted as `%0D%0A`, to 6), 64 bytes for a single
+  `choice`, one `name=value&` per option for a multiple `choice`, 2 for a `checkbox`, nothing for
+  `hidden` (not rendered). Plus `FORM_RESERVED_MAX` (32 KiB) for the `fp_*` and challenge keys
+  (2.1). That leaves 1,015,808 bytes for fields: about 84,600 characters of text, so four
+  20,000-character textareas fit (240,009 bytes each with the name `message`) and five don't.
+  Without this rule the largest form the per-field caps allow (100 textareas at 20,000) would be
+  24 MB. The error names the total, the limit and the biggest fields, for example: *"Filled to
+  their maximum lengths, this form's body comes to 1,232,813 bytes (fields 1,200,045, reserved
+  keys 32,768); the limit is 1,048,576. Largest: message (textarea, 20,000 characters, 240,009
+  bytes), details (…). Lower a maximum length or remove a field."* The option count's error names
+  the count and the limit the same way.
 - Every `form_field` has a non-empty label, attributes within the caps above, and options valid for
   its control.
 - `form_embed.form` must name an existing, non-deleted form (checked by the save service, like a
   media reference; see the usage index in 3.1).
+
+**Every write of a form body goes through `validate_form_body`**, in the form service, so no path
+skips it: the admin form editor's Save, MCP `create_form`, `update_form` and `duplicate_form`
+(a duplicate is validated again, not copied on trust), the importer's mapped forms (5) and the
+Newsletter conversion (6). `restore_form` brings back a body that passed these rules when saved;
+since the limits are constants that never go down (2.2), it still passes. Plugins can't write
+forms: neither `form_actions` nor `form_challenge` grants it.
 
 ### 1.5 The form's own settings
 
@@ -225,11 +248,15 @@ with `fp_`):
 
 | Key | Set by | Used for |
 | --- | --- | --- |
-| `fp_from` | render | The path of the page the form was on, for the result page's back link and the submission's `source_path`. Must be a relative path starting with a single `/` (not `//` or `/\`, which browsers read as another host) with no scheme; anything else is dropped. Context, not security. |
+| `fp_from` | render | The path of the page the form was on, for the result page's back link and the submission's `source_path`. Rendered percent-encoded, at most 2,048 bytes (a longer path is not written). Must be a relative path starting with a single `/` (not `//` or `/\`, which browsers read as another host) with no scheme; anything else is dropped. Context, not security. |
 | `fp_v` | render | The definition version the page was rendered with. Lets the error page say "this form has changed" when a stale page misses a new required field. |
 | `fp_hp_<x>` | render | The honeypot (2.3). |
 | `fp_ticket` | enhancer | The time-to-submit ticket (2.3), only when JavaScript ran. |
 | `fp_challenge` | challenge plugin | The challenge response (2.5). |
+
+`FORM_RESERVED_MAX` (32 KiB, 1.4 and 2.2) covers these: `fp_from` 2,048 bytes, `fp_v` 20, the
+honeypot 1,000 characters (its `maxlength`) at 12 bytes each, `fp_ticket` 256, and the challenge's
+posted keys 8 KiB in all, up to 8 keys. With the key names that is under 24,000 bytes.
 
 ### 2.2 Order of checks
 
@@ -239,18 +266,28 @@ Each step is cheap before the next, and nothing is written until all pass:
    not configured: 503 (2.3's tickets and the client hash need a key; see 4.6).
 2. **Origin** (2.4): 403 on failure.
 3. **Rate limit** (2.3): 429.
-4. **Size**: the body is read with a cap **derived from the form's definition**: the worst-case
-   URL-encoded size of every field at its `max_len` (12 bytes per character: a 4-byte UTF-8
-   character percent-encodes to 12), plus the names and reserved keys, and never above an operator
-   ceiling (1 MiB by default). The key limit is derived the same way (one key per field, one per
-   option of a multiple choice, plus the reserved keys). Saving a form whose worst case exceeds the
-   ceiling is refused (1.4), so input the form allows can never be refused for size: a
-   20,000-character message in any script fits. Past the cap: 413. Valid UTF-8 only.
+4. **Size**: every form's body is read with the same cap, **`FORM_BODY_MAX` = 1 MiB**
+   (1,048,576 bytes), and at most **`FORM_KEYS_MAX` = 1,112** keys (100 fields, plus 1,000
+   options, plus 12 reserved and challenge keys). Past either: 413. Valid UTF-8 only. Both are
+   code constants, not settings, and every form is checked at save to fit them (the size budget,
+   1.4), so input the form allows is never refused for size: whatever the visitor types within the
+   fields' limits, in any script, fits. "Allows" means within each field's maximum length, which
+   the renderer writes as the control's `maxlength` on text-like inputs (browsers ignore it on
+   `number` and `date`, whose own caps are tiny). Input past a field's maximum is not "allowed":
+   if it is far enough past to exceed the cap, it gets a 413 rather than a 422. The cap is
+   the same for every form rather than derived from the current definition, so a visitor on a
+   stale page, posting to a field the author has since shortened, gets the 422 with their text
+   kept, not a 413. With no setting there is nothing to change under saved forms, and instances
+   with different configs on one store still agree. The constants never go down (a lower one
+   would refuse forms already saved, and a test pins them). Raising them is a release-notes change
+   like a block-schema bump: every instance sharing a store upgrades before forms are edited, so
+   an older instance never meets a form saved to the larger budget.
 5. **Honeypot and ticket** (2.3).
 6. **Validation** against the latest `FormDefinition`, never against what the client sent: each
    defined field's value is read (several values only for multiple choices), trimmed, checked
    against its control's rules and caps, and normalized (control characters dropped except
-   newlines and tabs in a textarea). Keys that aren't fields are ignored. `hidden` fields get their
+   newlines and tabs in a textarea; a CRLF counts and is stored as one newline, as the size budget
+   counts it). Keys that aren't fields are ignored. `hidden` fields get their
    stored value. Any failure: the invalid result with an error per field.
 7. **Challenge** (2.5), when the form has one.
 8. **Store** the `FormSubmission` and one `FormDelivery` per action in one transaction
@@ -270,7 +307,8 @@ Each step is cheap before the next, and nothing is written until all pass:
   instances each limits on its own; the docs say so. A shared limiter is not worth a store write
   per POST.
 - **Honeypot.** One extra text input per form, rendered off-screen (`position:absolute; left:-10000px`,
-  `tabindex="-1"`, `autocomplete="off"`, `aria-hidden="true"`), named `fp_hp_` plus a few
+  `tabindex="-1"`, `autocomplete="off"`, `aria-hidden="true"`, `maxlength="1000"`, which the size
+  budget assumes; a checkbox posts the value `on`), named `fp_hp_` plus a few
   characters derived from the form's uuid, so a bot can't special-case one global name, and a
   label that no autofill heuristic matches (browsers' autofill keys on names and labels like
   "email" or "name"). Filled in: **spam**. Because autofill heuristics change, a false positive is
@@ -337,7 +375,8 @@ verify = "challenge_verify"   # export: {form, response, client_hint} -> {pass: 
   output is today (raw HTML from an operator-installed plugin; output sanitization and trust tiers
   are a separate, planned plugin-host increment), and core records `script_origins` so a future
   Content-Security-Policy can allow them.
-- **Verify** runs at step 7 with a 3-second limit, given `fp_challenge` (the posted response) and a
+- **Verify** runs at step 7 with a 3-second limit, given `fp_challenge` (the posted response; the
+  widget's posted keys must fit 8 KiB and 8 keys in all, 2.1, which the plugin docs state) and a
   coarse client hint (never the raw IP unless the plugin's manifest also declares
   `form_challenge_ip = true`, which the Plugins screen shows). Fail or timeout: the invalid result
   with a form-level error. A plugin error is a failure, never a pass.
@@ -401,7 +440,8 @@ on a result page, which holds one form), so one form embedded twice on a page st
 `required`/`type` checks still run first; the server stays authoritative.
 
 **The enhancer** (`/_fp/forms.js`, a few KB of plain JavaScript served by core, the same kind of
-theme-agnostic script as the built-in endless scroll) fetches the ticket, submits with `fetch`,
+theme-agnostic script as the built-in endless scroll) fetches the ticket, submits with `fetch` (the form's data as `URLSearchParams`, never a raw `FormData`, which
+would post multipart and get a 415),
 fills error slots and the status line, moves focus to the first invalid field, and on success
 replaces the fields with the message or follows `redirect`. It is not a rinch island on purpose:
 an island would load the WebAssembly bundle and re-render the form's markup, so theme CSS written
@@ -827,7 +867,10 @@ rebuild"), with links to the posts.
 For those, the importer creates a `Form` (status **closed**, no actions, so nothing starts
 accepting personal data before the owner looks) and puts a `form_embed` where the form was,
 reporting `form_mapped` (Note) and, per field it couldn't map (a file upload, a quiz), what it
-dropped. Gravity Forms, WPForms, Ninja Forms and Formidable store definitions in their own
+dropped. A mapped field's maximum length is clamped to its control's cap. The mapped form is saved
+through the form service like any other (1.4); if it still breaks a rule (more than 100 fields,
+the size budget), it isn't created and the form is reported as `form_found` with that rule's
+error. Gravity Forms, WPForms, Ninja Forms and Formidable store definitions in their own
 tables, not in the export, so they stay report-only.
 
 ---
