@@ -154,7 +154,7 @@ pub(crate) fn theme_files(theme: &str) -> ThemeFiles {
     let layouts = site
         .find("/* Layouts:")
         .expect("the example stylesheet's layout rules moved");
-    files.insert(LAYOUT_CSS.to_owned(), site[layouts..].as_bytes().to_vec());
+    files.insert(LAYOUT_CSS.to_owned(), site.as_bytes()[layouts..].to_vec());
     files.insert(CSS.to_owned(), START_CSS.to_vec());
     files.insert("assets/css/copy.css".to_owned(), START_CSS.to_vec());
     files.insert(LOGO.to_owned(), PNG.to_vec());
