@@ -219,7 +219,7 @@ fn new_file_dialog(state: EditorState) -> NodeHandle {
                 div { class: "field",
                     label { r#for: "te-new-path", "Path in the theme" }
                     input { class: "input", id: "te-new-path", r#type: "text",
-                        placeholder: "partials/footer.html",
+                        placeholder: "page-chapter.html",
                         value: {move || new_path.get()},
                         oninput: move |v: String| new_path.set(v),
                     }

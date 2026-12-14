@@ -61,13 +61,33 @@ pub(super) fn status_options() -> Vec<SelectOption> {
         .collect()
 }
 
-/// The page Template options. The server already includes the "Default" (empty
-/// value) entry, so this only converts them.
-pub(super) fn template_options(options: &[api::TemplateOption]) -> Vec<SelectOption> {
-    options
+/// The page Template options: the active theme's templates (the server already
+/// includes the "Default" entry, as the empty value), plus `current` as its own
+/// option when the theme doesn't offer it — a template from a theme since switched
+/// away from. The server keeps such a value on save (switching back restores it), but
+/// the page renders with Default meanwhile, so its label says so. Nothing is appended
+/// while the list hasn't loaded, as then nothing can be told apart.
+pub(super) fn template_options(
+    options: &[api::TemplateOption],
+    current: &str,
+) -> Vec<SelectOption> {
+    let mut out: Vec<SelectOption> = options
         .iter()
         .map(|o| SelectOption::new(o.value.clone(), o.label.clone()))
-        .collect()
+        .collect();
+    if template_unavailable(options, current) {
+        out.push(SelectOption::new(
+            current,
+            format!("{current} (not in this theme \u{2014} shows as Default)"),
+        ));
+    }
+    out
+}
+
+/// The page's template is one the active theme doesn't offer, so it renders with
+/// Default. False while the list hasn't loaded, and for the default itself.
+pub(super) fn template_unavailable(options: &[api::TemplateOption], current: &str) -> bool {
+    !current.is_empty() && !options.is_empty() && !options.iter().any(|o| o.value == current)
 }
 
 /// The page Parent options: a top-level entry first, then every page EXCEPT
@@ -184,7 +204,7 @@ pub(super) fn location_options(
 mod tests {
     use super::{
         api, empty_label, location_options, opt_id, opt_value, parent_options, status_options,
-        term_parent_options,
+        template_options, template_unavailable, term_parent_options,
     };
     use rinch::prelude::SelectOption;
 
@@ -204,6 +224,44 @@ mod tests {
             "id": id, "name": format!("T{id}"), "parent": parent, "depth": depth,
         }))
         .expect("term fixture")
+    }
+
+    fn templates() -> Vec<api::TemplateOption> {
+        serde_json::from_value(serde_json::json!([
+            {"value": "", "label": "Default"},
+            {"value": "page-wide", "label": "Full width"},
+            {"value": "page-chapter", "label": "Chapter"},
+        ]))
+        .expect("template fixture")
+    }
+
+    #[test]
+    fn template_options_list_the_theme_s_templates() {
+        let opts = template_options(&templates(), "page-chapter");
+        assert_eq!(values(&opts), ["", "page-wide", "page-chapter"]);
+        assert!(!template_unavailable(&templates(), "page-chapter"));
+        assert!(!template_unavailable(&templates(), ""));
+    }
+
+    #[test]
+    fn a_template_the_theme_lacks_stays_selectable_and_says_so() {
+        let opts = template_options(&templates(), "page-gallery");
+        assert_eq!(
+            values(&opts),
+            ["", "page-wide", "page-chapter", "page-gallery"]
+        );
+        assert!(
+            opts[3].label.contains("shows as Default"),
+            "{}",
+            opts[3].label
+        );
+        assert!(template_unavailable(&templates(), "page-gallery"));
+    }
+
+    #[test]
+    fn nothing_is_flagged_before_the_list_loads() {
+        assert!(template_options(&[], "page-gallery").is_empty());
+        assert!(!template_unavailable(&[], "page-gallery"));
     }
 
     #[test]

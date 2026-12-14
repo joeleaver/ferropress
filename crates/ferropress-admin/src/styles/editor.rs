@@ -197,7 +197,9 @@ pub(super) const EDITOR_CSS: &str = r#"
 }
 .panelx .field { margin: 0 0 .9rem; }
 .panelx .field:last-child { margin-bottom: 0; }
-.panelx .field-stack { display: grid; gap: .9rem; }
+/* One track that may shrink below its content: a long option label (a Parent title, a
+   template the theme lacks) ellipsizes in its select rather than widening the panel. */
+.panelx .field-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
 .panelx .field-stack .field { margin: 0; }
 /* Labels inside a section wear the admin's field label (sentence case,
    .86rem, ink-2), raw ones and rinch's alike: `.fp-admin` outranks the

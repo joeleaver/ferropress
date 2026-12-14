@@ -18,6 +18,7 @@ use super::editor_fields::{self, EditorField};
 use super::page_editor::PageMeta;
 use super::select_options::{
     empty_label, opt_id, opt_value, parent_options, status_options, template_options,
+    template_unavailable,
 };
 use super::{EditorCtx, api, set_featured_via_picker};
 
@@ -28,6 +29,8 @@ pub(super) fn field_class(ectx: EditorCtx, field: EditorField) -> String {
 
 /// The slug hint's id (the slug input names it in `aria-describedby`).
 const SLUG_HINT_ID: &str = "fp-post-slug-hint";
+/// The note under the Template picker when the page's template isn't the theme's.
+const TEMPLATE_HINT_ID: &str = "fp-page-template-hint";
 
 /// The Slug field. While the slug follows the title it fills in as the title is
 /// typed; typing here takes it over. Empty is allowed: the server then derives the
@@ -150,8 +153,10 @@ pub(super) fn page_meta_fields(
     // cycle); the empty value means top-level.
     let parents =
         Memo::new(move || parent_options(&page_list.get(), current_id.get(), parent.get()));
-    // The theme's page templates (the server sends "Default" as the empty value).
-    let template_list = Memo::new(move || template_options(&templates.get()));
+    // The active theme's page templates (the server sends "Default" as the empty
+    // value), plus this page's own value if the theme doesn't offer it.
+    let template_list = Memo::new(move || template_options(&templates.get(), &template.get()));
+    let template_stale = move || template_unavailable(&templates.get(), &template.get());
 
     rsx! {
         div { class: "field-stack",
@@ -173,6 +178,11 @@ pub(super) fn page_meta_fields(
                     placeholder: {move || empty_label(&template_list.get())},
                     value_fn: move || template.get(),
                     onchange: move |v: String| template.set(v),
+                }
+                if template_stale() {
+                    p { class: "hint", id: TEMPLATE_HINT_ID,
+                        "The active theme has no such template, so this page shows with Default. Saving keeps it, for a theme that has it."
+                    }
                 }
             }
             // Held as a String (what the author typed); parsed to i32 on save. No
