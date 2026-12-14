@@ -40,6 +40,16 @@ pub(crate) fn single() -> Value {
     ctx
 }
 
+/// A Page with `body`, as a page template renders one: no byline author, no term chips.
+pub(crate) fn page_with_sections(body: &str) -> Value {
+    let mut ctx = single();
+    ctx["title"] = json!("Sample Page");
+    ctx["dateline"] = json!("January 1, 2026");
+    ctx["author"] = Value::Null;
+    ctx["body"] = json!(body);
+    ctx
+}
+
 /// [`single`] with every byline field filled, as a real post renders.
 pub(crate) fn single_with_byline() -> Value {
     let mut ctx = single();

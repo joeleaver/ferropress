@@ -140,10 +140,11 @@ pub(super) async fn compose_single(
         body: &page.body,
     };
 
-    // Pick the page's chosen template (default single for a post, an unset page, or an
-    // unknown/dropped value — `template_name_for` is the membership-checked fallback).
+    // Pick the page's chosen template (default single for a post, an unset page, or a value
+    // this theme does not declare — `template_name_for` resolves against this very engine).
+    let template = template_name_for(page.template.as_deref(), |name| theme.has_template(name));
     theme
-        .render_async(template_name_for(page.template.as_deref()), &ctx)
+        .render_async(&template, &ctx)
         .await
         // Kept whole: the HTTP layer logs it, the theme gate reports its template and line.
         .map_err(ResolveError::Theme)

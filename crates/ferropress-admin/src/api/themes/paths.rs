@@ -267,7 +267,7 @@ pub fn export_zip_path(theme: &str, from: At, scope: ZipScope) -> String {
 /// zip records of the most entries an archive may list), so the admin refuses a larger file
 /// before uploading it. The server's
 /// tests pin the two together.
-pub const MAX_IMPORT_ARCHIVE_BYTES: u64 = 151_439_271;
+pub const MAX_IMPORT_ARCHIVE_BYTES: u64 = 190_161_837;
 
 /// `POST /admin/api/themes/import?message=`: the body is the zip archive.
 pub fn import_path(message: &str) -> String {

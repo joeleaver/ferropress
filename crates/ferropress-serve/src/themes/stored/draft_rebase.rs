@@ -25,15 +25,16 @@ use ferropress_core::theme_editor::ThemeEditor;
 use ferropress_core::txn::{Guard, GuardValue};
 
 use super::blobs::{Staged, ref_deltas_of, stage_refs};
-use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
+use super::commit::{Attempt, Outcome, Plan, commit, retrying};
 use super::conflict_sides::deploy_is_newer;
-use super::draft::{gone, moved, stale};
+use super::draft::{gone, moved, stage_draft, stale};
 use super::error::{Result, StoredThemeError};
+use super::limits::refuse_past_limits;
 use super::merge::{
     ConflictSource, FileConflict, conflicts_from_json, conflicts_to_json, same, three_way,
 };
 use super::rebase::{PendingRebase, pending_of};
-use super::records::{DRAFT_TYPE, Draft, ThemeState};
+use super::records::{Draft, ThemeState};
 use super::resolutions::{ConflictResolution, Resolution};
 use super::status::LocalThemes;
 use super::tree::Tree;
@@ -81,6 +82,17 @@ impl StoredThemes {
     /// Bring the theme's draft up to date (module docs), as `editor`, starting one if there
     /// is none. A draft already on the upstream (started from the live revision, on its
     /// base) is returned unchanged.
+    ///
+    /// **A rebase past the theme's limits is refused** with `invalid_input`, listing every
+    /// limit it breaks, and the draft is left as it was: the draft adds 20 page templates, a
+    /// deploy adds 20 others, and together they are more than a theme may declare. That is
+    /// not a conflict: no file's two versions disagree, so there is no side to keep or take
+    /// that the conflict list could offer, and no per-file question would settle it. Nor is
+    /// the draft kept unrebased and reported in a successful result: that leaves the draft
+    /// exactly as a refusal does, still unable to publish until it is rebased, while
+    /// looking like the rebase happened. So it is refused like the rebase's other refusals:
+    /// the person deletes files from the draft (a write may, while the draft sits on its
+    /// old base) and rebases again.
     pub async fn rebase_draft(
         &self,
         editor: &ThemeEditor,
@@ -108,6 +120,14 @@ impl StoredThemes {
                 }));
             }
             let (tree, conflicts) = self.rebased(theme_id, &row, &upstream).await?;
+            refuse_past_limits(
+                &tree,
+                &format!(
+                    "rebasing the draft of {theme_id} would exceed the theme's limits: the \
+                     draft's files merged with the newer version are too many; delete files \
+                     in the draft (its own, or ones it shares with the theme) and rebase again"
+                ),
+            )?;
             let older_versions: Vec<String> = upstream
                 .older_versions
                 .iter()
@@ -139,14 +159,12 @@ impl StoredThemes {
             next.tree = tree;
             next.conflicts = conflicts_to_json(&conflicts);
             let mut plan = Plan::new();
-            plan.update_if(
-                Role::Draft,
-                DRAFT_TYPE,
-                row.id,
-                next.fields(),
+            stage_draft(
+                &mut plan,
+                &next,
                 Guard::field_eq("version", GuardValue::U64(row.version))
                     .and_eq("from_revision", GuardValue::U64(row.from_revision)),
-            );
+            )?;
             let mut paths: BTreeSet<String> = merged.iter().cloned().collect();
             paths.extend(conflicts.iter().map(|c| c.path.clone()));
             plan.audit(|tx| {
@@ -258,13 +276,13 @@ impl StoredThemes {
             next.version += 1;
             next.conflicts = conflicts_to_json(&conflicts);
             let mut plan = Plan::new();
-            plan.update_if(
-                Role::Draft,
-                DRAFT_TYPE,
-                draft.id,
-                next.fields(),
+            // Taking theirs where the draft deleted a file adds it back, which can take the
+            // tree past the limits: staging refuses that (`invalid_input`).
+            stage_draft(
+                &mut plan,
+                &next,
                 Guard::field_eq("version", GuardValue::U64(draft.version)),
-            );
+            )?;
             plan.audit(|tx| {
                 let change = ThemeChange {
                     theme_id: theme_id.to_owned(),

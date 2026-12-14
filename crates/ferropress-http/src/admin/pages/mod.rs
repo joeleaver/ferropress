@@ -23,7 +23,7 @@ use ferropress_core::value::Object;
 
 use super::posts::{FeaturedMediaDto, effective_time};
 use super::publish_date::{DateEdit, PublishDateDto};
-use ferropress_serve::templates::page_templates;
+use ferropress_serve::page_templates::is_offered;
 
 use super::trash::{PurgeResponse, TrashResponse, trashed_at};
 use super::{AdminError, AdminJson, AuthedUser};
@@ -75,16 +75,16 @@ pub struct PageSummary {
     pub trash_impact: TrashImpact,
 }
 
-/// One theme page-template option for the editor's Template `<select>`.
-#[derive(Serialize)]
-pub struct TemplateOption {
-    pub value: String,
-    pub label: String,
-}
+/// One page template the active theme offers (value + label), for the editor's Template
+/// `<select>`, the admin API and MCP; see [`ferropress_serve::page_templates`].
+pub use ferropress_serve::page_templates::PageTemplateOption as TemplateOption;
 
 /// `GET /admin/api/templates` — see [`service::templates`].
-pub async fn templates(who: AuthedUser) -> Result<Json<Vec<TemplateOption>>, AdminError> {
-    service::templates(&who).map(Json)
+pub async fn templates(
+    State(state): State<AppState>,
+    who: AuthedUser,
+) -> Result<Json<Vec<TemplateOption>>, AdminError> {
+    service::templates(&state, &who).map(Json)
 }
 
 /// The full page the editor loads (body + hierarchy meta included).
@@ -104,7 +104,12 @@ pub struct PageDetail {
     pub updated_at: Option<i64>,
     pub menu_order: i32,
     pub parent: Option<u64>,
+    /// The page's template value (`"page-wide"`, `"page-chapter"`), or `None` for the default.
     pub template: Option<String>,
+    /// Whether `template` names a template the active theme does not offer (the theme that
+    /// declared it was switched away from): the page then renders with the default template.
+    /// The value is kept, so switching back restores the layout; a save may keep it unchanged.
+    pub template_unavailable: bool,
     pub featured_media: Option<FeaturedMediaDto>,
     /// The publish date (see [`publish_date`](super::publish_date)).
     #[serde(flatten)]
@@ -190,6 +195,7 @@ pub struct SaveRequest {
     #[serde(default)]
     pub menu_order: i32,
     /// The chosen theme template value (e.g. `"page-wide"`), or `null`/`""` for the default.
+    /// It must be one the active theme offers, or the value the page already has.
     #[serde(default)]
     pub template: Option<String>,
     /// The publish date: absent keeps it, `null` is "Publish immediately", a site
@@ -211,6 +217,9 @@ pub struct SaveResponse {
     pub permalink: String,
     /// The status stored: a publish with a future date is `scheduled`.
     pub status: String,
+    /// Whether the template value saved is one the active theme does not offer (kept from
+    /// before; see [`PageDetail::template_unavailable`]).
+    pub template_unavailable: bool,
     #[serde(flatten)]
     pub publish: PublishDateDto,
 }
@@ -274,16 +283,36 @@ fn template_value(obj: &Object) -> Option<String> {
     }
 }
 
-/// Validate a submitted template value against the theme's registered page templates. The empty
-/// value (default) is stored as `""`; any other value must be a known template, else 400.
-fn validate_template(value: Option<&str>) -> Result<String, AdminError> {
+/// Validate a submitted template value against the page templates the active theme offers
+/// (`offered`). The empty value (default) is stored as `""`. Any other value must be offered,
+/// or be `kept`, the value the page already has: a page whose template the active theme no
+/// longer offers can still be saved without losing it. Anything else is a 400 that lists the
+/// choices.
+fn validate_template(
+    offered: &[TemplateOption],
+    value: Option<&str>,
+    kept: Option<&str>,
+) -> Result<String, AdminError> {
     let v = value.unwrap_or("").trim();
     if v.is_empty() {
         return Ok(String::new());
     }
-    if page_templates().iter().any(|(val, _)| *val == v) {
-        Ok(v.to_owned())
-    } else {
-        Err(AdminError::BadRequest(format!("unknown template {v:?}")))
+    if offered.iter().any(|o| o.value == v) || kept == Some(v) {
+        return Ok(v.to_owned());
     }
+    let choices = offered
+        .iter()
+        .filter(|o| !o.value.is_empty())
+        .map(|o| format!("{:?} ({})", o.value, o.label))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(AdminError::BadRequest(format!(
+        "unknown template {v:?}: the active theme offers \"\" (Default), {choices}"
+    )))
+}
+
+/// Whether the stored template value `value` is one `offered` does not hold (see
+/// [`PageDetail::template_unavailable`]).
+fn template_unavailable(offered: &[TemplateOption], value: Option<&str>) -> bool {
+    !is_offered(value, offered)
 }

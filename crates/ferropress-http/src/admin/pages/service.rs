@@ -10,7 +10,6 @@ use ferropress_core::role::Capability;
 use ferropress_core::status::Status;
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_serve::join_page_path;
-use ferropress_serve::templates::page_templates;
 
 use super::super::authorship::{AuthorNames, Authored};
 use super::super::media_holders::update_content;
@@ -22,8 +21,8 @@ use super::hierarchy::{parent_of, recompute_descendants, resolve_parent_path, se
 use super::impact::{ImpactFacts, TrashImpact};
 use super::relations::{author_of, backfill_author, resolve_featured, set_featured};
 use super::{
-    PageDetail, PageSummary, SaveRequest, SaveResponse, TemplateOption, summary, template_value,
-    validate_template,
+    PageDetail, PageSummary, SaveRequest, SaveResponse, TemplateOption, summary,
+    template_unavailable, template_value, validate_template,
 };
 use crate::AppState;
 use crate::fields::{i32_field, json_field, str_field};
@@ -36,17 +35,12 @@ const KIND: Kind = Kind {
     noun: "page",
 };
 
-/// `GET /admin/api/templates` — the theme's page templates (value + label) for the editor's
-/// Template `<select>`. Any editing role may read them (they are theme metadata, not content).
-pub fn templates(who: &AuthedUser) -> Result<Vec<TemplateOption>, AdminError> {
+/// `GET /admin/api/templates` — the page templates the active theme offers (value + label:
+/// Default, Full width, then the theme's own `[page_templates]`) for the editor's Template
+/// `<select>`. Any editing role may read them (they are theme metadata, not content).
+pub fn templates(state: &AppState, who: &AuthedUser) -> Result<Vec<TemplateOption>, AdminError> {
     who.require(Capability::EditOwnContent)?;
-    Ok(page_templates()
-        .iter()
-        .map(|(value, label)| TemplateOption {
-            value: (*value).to_owned(),
-            label: (*label).to_owned(),
-        })
-        .collect())
+    Ok(state.theme.page_templates())
 }
 
 /// `GET /admin/api/pages` — the non-trashed pages this user may edit, in tree order. Editor+
@@ -162,6 +156,7 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PageDeta
     backfill_author(state, ObjectId(id), who, author).await;
 
     let path = str_field(&obj, "path").unwrap_or_default();
+    let template = template_value(&obj);
     Ok(PageDetail {
         id,
         title: str_field(&obj, "title").unwrap_or_default(),
@@ -178,7 +173,11 @@ pub async fn get(state: &AppState, who: &AuthedUser, id: u64) -> Result<PageDeta
         updated_at: effective_time(&obj),
         menu_order: i32_field(&obj, "menu_order"),
         parent: parent_of(state, ObjectId(id)).await?.map(|p| p.0),
-        template: template_value(&obj),
+        template_unavailable: template_unavailable(
+            &state.theme.page_templates(),
+            template.as_deref(),
+        ),
+        template,
         featured_media: resolve_featured(state, ObjectId(id)).await?,
         publish: PublishDateDto::of(state, &obj),
         trash_impact: ImpactFacts::load(state)
@@ -205,7 +204,6 @@ pub async fn save(
         .and_then(|tree| tree.validate().map(|()| tree))
         .map_err(|e| AdminError::BadRequest(format!("invalid block tree: {e}")))
         .on_field("block_tree")?;
-    let template = validate_template(body.template.as_deref()).on_field("template")?;
     let excerpt = body
         .excerpt
         .as_deref()
@@ -226,6 +224,14 @@ pub async fn save(
         parse_status(&str_field(&current, "status").unwrap_or_default()).unwrap_or(Status::Draft);
     let author = author_of(state, ObjectId(id)).await?;
     who.require_post_access(author)?;
+    let offered = state.theme.page_templates();
+    let template = validate_template(
+        &offered,
+        body.template.as_deref(),
+        template_value(&current).as_deref(),
+    )
+    .on_field("template")?;
+    let template_unavailable = template_unavailable(&offered, Some(&template));
     trash::ensure_editable(KIND, current_status, new_status)?;
     // The status the save stores follows the publish date (a future one schedules);
     // choosing a date is itself a publish act.
@@ -412,6 +418,7 @@ pub async fn save(
         permalink: content_ops::permalink(PAGE_TYPE, &new_path),
         path: new_path,
         status: new_status.as_str().to_owned(),
+        template_unavailable,
         publish: PublishDateDto::new(state, publish.published_at),
     })
 }

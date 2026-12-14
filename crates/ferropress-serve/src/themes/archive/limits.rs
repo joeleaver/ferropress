@@ -18,13 +18,14 @@
 //!   largest folder name bound in turn).
 
 use crate::themes::assets::{MAX_ASSET_FILES, MAX_THEME_ASSET_BYTES};
-use crate::themes::files::{MAX_PATH_BYTES, TREE_FILES};
+use crate::themes::files::{MAX_PATH_BYTES, MAX_TEXT_FILES};
 use crate::themes::gate::MAX_TEXT_FILE_BYTES;
 
 /// The most entries (files and folders) an archive may list. A theme holds at most
-/// [`MAX_ASSET_FILES`] assets and six other files; this leaves room for a folder entry per
-/// file and a few files beside the tree, and bounds the work an archive can ask for.
-pub const MAX_ARCHIVE_ENTRIES: usize = 2 * MAX_ASSET_FILES + 64;
+/// [`MAX_ASSET_FILES`] assets and [`MAX_TEXT_FILES`] other files; this leaves room for a
+/// folder entry per asset and a few files beside the tree, and bounds the work an archive can
+/// ask for.
+pub const MAX_ARCHIVE_ENTRIES: usize = 2 * MAX_ASSET_FILES + MAX_TEXT_FILES + 64;
 
 /// The folder macOS's Finder adds to an archive for resource forks: never part of a theme.
 pub(super) const MACOS_FORKS: &str = "__MACOSX";
@@ -74,12 +75,13 @@ const APPLE_DOUBLE_BYTES: usize = 4096;
 /// which leaves room for a README or a licence beside a theme with fewer files.
 pub(super) const IGNORED_BYTES: usize = MAX_ARCHIVE_ENTRIES * APPLE_DOUBLE_BYTES;
 
-/// The most file bytes an admissible theme holds: its assets and its six text files.
+/// The most file bytes an admissible theme holds: its assets and its text files (the six fixed
+/// ones and its declared page templates).
 const MAX_THEME_BYTES: usize =
-    MAX_THEME_ASSET_BYTES as usize + TREE_FILES.len() * MAX_TEXT_FILE_BYTES;
+    MAX_THEME_ASSET_BYTES as usize + MAX_TEXT_FILES * MAX_TEXT_FILE_BYTES;
 
-/// The most files an admissible theme holds: its assets and its six text files.
-const MAX_THEME_FILES: usize = MAX_ASSET_FILES + TREE_FILES.len();
+/// The most files an admissible theme holds: its assets and its text files.
+const MAX_THEME_FILES: usize = MAX_ASSET_FILES + MAX_TEXT_FILES;
 
 /// The deflate block a writer may start for each 16 KiB of a file, and once more for the
 /// file: the largest dynamic Huffman block header (its code lengths for 286 literal and 30

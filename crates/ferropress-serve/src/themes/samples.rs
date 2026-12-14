@@ -17,7 +17,8 @@ pub(crate) struct SmokeShape {
 /// single and page-wide (only ever framed with `is_home = false`; the front page is the sole
 /// `is_home = true`), the home galley populated and empty, and the term-archive branches
 /// (populated, paginated, empty). The optional `404.html` has its own context,
-/// [`not_found_sample_context`].
+/// [`not_found_sample_context`], and each declared page template its own,
+/// [`page_template_sample_context`].
 pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
     let empty = serde_json::json!([]);
     let one_post = serde_json::json!([{
@@ -177,6 +178,30 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
             ctx: date_archive,
         },
     ]
+}
+
+/// A page body of several `<h2>` sections, each with a paragraph, as a declared page template
+/// is sampled with: a template may split `body` at its headings (a layout of cards, one per
+/// section), and that split must be exercised, not just a one-paragraph body.
+pub(crate) const SECTIONED_BODY: &str = "<p>An introduction.</p>\
+<h2>First section</h2><p>The first section.</p>\
+<h2>Second section</h2><p>The second section, <strong>with markup</strong>.</p>\
+<h2>Third section</h2><p>The third section.</p>";
+
+/// The sample context a declared page template (`page-<name>.html`) is smoke-rendered with: a
+/// Page as `compose_single` frames one (no byline author, no term chips, never the front page
+/// through a page template's own shape) with a [`SECTIONED_BODY`].
+pub(crate) fn page_template_sample_context() -> serde_json::Value {
+    let mut ctx = sample_context(false, serde_json::json!([]));
+    if let Some(obj) = ctx.as_object_mut() {
+        obj.insert("title".to_owned(), serde_json::json!("Sample Page"));
+        obj.insert("kicker".to_owned(), serde_json::Value::Null);
+        obj.insert("author".to_owned(), serde_json::Value::Null);
+        obj.insert("author_initials".to_owned(), serde_json::json!(""));
+        obj.insert("terms".to_owned(), serde_json::json!([]));
+        obj.insert("body".to_owned(), serde_json::json!(SECTIONED_BODY));
+    }
+    ctx
 }
 
 /// The probe context for `404.html`: the shared chrome fields of [`sample_context`] with the

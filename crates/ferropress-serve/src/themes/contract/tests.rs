@@ -246,8 +246,8 @@ fn a_search_mount_without_a_backend_fails() {
         r#"<div id='fp-search'></div>"#,
     );
     let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
-    // base.html frames every page shape: single, front page, archive and the 404.
-    assert_eq!(findings.len(), 4, "{findings:?}");
+    // base.html frames every page shape: single, page-wide, front page, archive and the 404.
+    assert_eq!(findings.len(), 5, "{findings:?}");
 }
 
 #[test]
@@ -261,6 +261,11 @@ fn an_escaped_listing_body_fails() {
 /// A theme straight from sources, bypassing the registry's boot probe, so a template that
 /// fails to render can reach the checks.
 fn bare_theme(page_wide: &str) -> ThemeUnderCheck {
+    bare_theme_declaring(page_wide, &[])
+}
+
+/// [`bare_theme`] that also declares page templates, each `(name, source)`.
+fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnderCheck {
     let mut engine = ThemeEngine::new(SandboxLimits::default());
     let base = "<!doctype html>{% block main %}{% endblock %}";
     let child = r#"{% extends "base.html" %}{% block main %}ok{% endblock %}"#;
@@ -274,10 +279,19 @@ fn bare_theme(page_wide: &str) -> ThemeUnderCheck {
             .add_template(name.to_owned(), source.to_owned())
             .unwrap();
     }
+    for (name, source) in declared {
+        engine
+            .add_template(format!("page-{name}.html"), (*source).to_owned())
+            .unwrap();
+    }
     ThemeUnderCheck {
         id: "bare".to_owned(),
         engine,
         widget_areas: Vec::new(),
+        page_templates: declared
+            .iter()
+            .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
+            .collect(),
         templates: Vec::new(),
         asset_paths: BTreeSet::new(),
     }
@@ -291,6 +305,37 @@ fn a_shape_that_fails_to_render_fails_naming_the_template() {
     assert_eq!(findings[0].template, "page-wide.html");
     assert_eq!(findings[0].subject, "page-wide: render");
     assert!(findings[0].rendered.is_none());
+}
+
+#[test]
+fn a_declared_page_template_that_fails_to_render_fails_naming_it() {
+    let ok = r#"{% extends "base.html" %}{% block main %}ok{% endblock %}"#;
+    let theme = bare_theme_declaring(ok, &[("chapter", "{{ no_such_function() }}")]);
+    let findings = failing(&theme, Check::CanonicalShapesRender);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].template, "page-chapter.html");
+    assert_eq!(findings[0].subject, "chapter page template: render");
+}
+
+#[test]
+fn a_declared_page_template_renders_a_body_of_h2_sections() {
+    // Fails unless the body it is handed has at least three `<h2>` sections.
+    let splits = r#"{% extends "base.html" %}{% block main %}{% set parts = body | split("<h2>") | list %}{% if parts | length < 4 %}{{ no_such_function() }}{% endif %}{% for p in parts %}<section>{{ p | safe }}</section>{% endfor %}{% endblock %}"#;
+    let ok = r#"{% extends "base.html" %}{% block main %}ok{% endblock %}"#;
+    let theme = bare_theme_declaring(ok, &[("projects", splits)]);
+    let report = check_only(&theme, &[Check::CanonicalShapesRender]);
+    assert!(report.passed(), "{report}");
+}
+
+#[test]
+fn a_search_mount_in_a_declared_page_template_fails() {
+    let ok = r#"{% extends "base.html" %}{% block main %}ok{% endblock %}"#;
+    let mounts =
+        r#"{% extends "base.html" %}{% block main %}<div id="fp-search"></div>{% endblock %}"#;
+    let theme = bare_theme_declaring(ok, &[("chapter", mounts)]);
+    let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
+    let subjects: Vec<&str> = findings.iter().map(|f| f.subject.as_str()).collect();
+    assert_eq!(subjects, ["chapter page template"], "{findings:?}");
 }
 
 #[test]

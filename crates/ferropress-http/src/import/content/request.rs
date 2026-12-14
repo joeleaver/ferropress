@@ -6,10 +6,12 @@
 use std::collections::BTreeMap;
 
 use ferropress_import::content::{Converted, plain_text};
+use ferropress_import::page_template::{WpPageTemplate, page_template_name};
 use ferropress_import::report::{Issue, Level};
+use ferropress_serve::page_templates::{self, PageTemplateOption};
 
 use super::source::{Entry, Kind};
-use super::write::Request;
+use super::write::{Request, TemplateChoice};
 use super::{EXCERPT_MAX_CHARS, tree_json};
 use crate::import::ledger::Hasher;
 use crate::import::terms::taxonomy_of;
@@ -35,6 +37,12 @@ pub(super) fn main_fingerprint(
         h.u64(*t);
     }
     answers(&mut h, media);
+    // Hashed only when the theme offers it, so an entry with no template (every entry
+    // fingerprinted before templates were imported) keeps its fingerprint, and declaring a
+    // template WordPress named rewrites the pages that use it on the next run.
+    if let TemplateChoice::Offered(value) = &request.template {
+        h.str(value);
+    }
     h.finish()
 }
 
@@ -150,6 +158,15 @@ pub(super) fn build_request(
             format!("the excerpt is cut to {EXCERPT_MAX_CHARS} characters"),
         ));
     }
+    let template = if entry.kind == Kind::Page {
+        page_template(
+            item.meta("_wp_page_template").unwrap_or(""),
+            &run.state.theme.page_templates(),
+            &mut issues,
+        )
+    } else {
+        TemplateChoice::Default
+    };
     let request = Request {
         title: plain_text(&item.title),
         slug: entry.slug.clone(),
@@ -160,8 +177,118 @@ pub(super) fn build_request(
         terms,
         parent,
         menu_order: item.menu_order,
+        template,
         date: entry.date.clone(),
         author,
     };
     (request, issues)
+}
+
+/// The template a page's `_wp_page_template` value `raw` maps to: the template of the same
+/// name (`templates/chapter.php` → `chapter` → `page-chapter`) when the active theme offers it
+/// (`offered`), else [`TemplateChoice::Unmatched`] with an issue saying how to carry it.
+fn page_template(
+    raw: &str,
+    offered: &[PageTemplateOption],
+    issues: &mut Vec<Issue>,
+) -> TemplateChoice {
+    let name = match page_template_name(raw) {
+        WpPageTemplate::Default => return TemplateChoice::Default,
+        WpPageTemplate::Named(name) => name,
+    };
+    if !page_templates::is_valid_name(&name) {
+        issues.push(Issue::new(
+            Level::Warning,
+            "page_template_unmatched",
+            format!(
+                "its WordPress page template {raw:?} has no name a Ferropress theme can \
+                 declare ({name:?}); it is not applied (a new page uses the default template, an \
+                 existing one keeps its own)"
+            ),
+        ));
+        return TemplateChoice::Unmatched;
+    }
+    let value = page_templates::value_of(&name);
+    if offered.iter().any(|o| o.value == value) {
+        return TemplateChoice::Offered(value);
+    }
+    issues.push(Issue::new(
+        Level::Warning,
+        "page_template_unmatched",
+        format!(
+            "its WordPress page template {raw:?} is {name:?}, which the active theme does not \
+             declare; it is not applied (a new page uses the default template, an existing one \
+             keeps its own): declare `{name} = \"<label>\"` in the theme's [page_templates] \
+             and import again, or choose a template in the editor"
+        ),
+    ));
+    TemplateChoice::Unmatched
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offered() -> Vec<PageTemplateOption> {
+        page_templates::offered(&[("chapter".to_owned(), "Chapter".to_owned())])
+    }
+
+    fn choose(raw: &str) -> (TemplateChoice, Vec<Issue>) {
+        let mut issues = Vec::new();
+        let choice = page_template(raw, &offered(), &mut issues);
+        (choice, issues)
+    }
+
+    #[test]
+    fn a_wordpress_template_maps_to_the_declared_one_of_the_same_name() {
+        for raw in ["templates/chapter.php", "page-chapter.php", "page-chapter"] {
+            let (choice, issues) = choose(raw);
+            assert_eq!(
+                choice,
+                TemplateChoice::Offered("page-chapter".to_owned()),
+                "{raw:?}"
+            );
+            assert!(issues.is_empty(), "{issues:?}");
+        }
+        // The built-in Full width is the template named `wide`.
+        assert_eq!(
+            choose("page-wide.php").0,
+            TemplateChoice::Offered("page-wide".to_owned())
+        );
+    }
+
+    #[test]
+    fn no_template_is_the_default_without_a_word() {
+        for raw in ["", "default"] {
+            let (choice, issues) = choose(raw);
+            assert_eq!(choice, TemplateChoice::Default);
+            assert!(issues.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_template_the_theme_does_not_declare_is_reported() {
+        let (choice, issues) = choose("templates/full-width.php");
+        assert_eq!(choice, TemplateChoice::Unmatched);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "page_template_unmatched");
+        assert!(
+            issues[0].message.contains("\"full-width\""),
+            "{}",
+            issues[0].message
+        );
+        assert!(
+            issues[0].message.contains("full-width = "),
+            "{}",
+            issues[0].message
+        );
+
+        let (choice, issues) = choose("templates/chapter (old).php");
+        assert_eq!(choice, TemplateChoice::Unmatched);
+        assert!(
+            issues[0].message.contains("no name"),
+            "{}",
+            issues[0].message
+        );
+    }
 }

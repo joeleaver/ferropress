@@ -145,7 +145,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. An answer larger than the largest request MCP accepts (about 193 MiB of JSON) is refused: download the patch or the zip from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
+        description = "Export a theme's changes against its file base, to commit them to the theme's git repo: `from` is \"live\" (the default), \"draft\" or a revision number. Answers `base_hash` (the tree hash of the folder it applies to: compare it with `ferropress-server theme base-hash <dir>`; a store-owned theme's is the empty tree's, so it applies to an empty folder), `tree_hash` (the folder's hash once applied), `patch` (a git-style diff with paths relative to the theme folder: `git apply --directory=themes/<id>` from the repo root; an image, a font or other binary file is in it whole, as a git binary patch) and `files` ({path, status, binary, size, encoding \"utf8\", content}: a text file's content; a binary file has none, as the patch holds it, and `read_theme_file` with the same `from` answers its bytes base64; a deleted file has no size or content). With `format` \"zip\" it answers `zip_base64` instead, a zip archive of the files in a folder named for the theme: `scope` \"changes\" (the default) holds the changed files, the deleted ones listed in `deleted`; \"theme\" holds every file, a whole theme folder import_theme takes; with `paths`, `base_hash`, `tree_hash`, `from`, `revision` and `scope`. An answer larger than the largest request MCP accepts (about 242 MiB of JSON) is refused: download the patch or the zip from the admin instead. Once the exported files are deployed, the site's live edits to them dissolve into the new base.",
         annotations(read_only_hint = true)
     )]
     async fn export_theme_changes(
@@ -244,7 +244,7 @@ mod tests {
     fn the_answer_limit_is_the_one_the_docs_give() {
         assert_eq!(
             (MAX_EXPORT_ANSWER_BYTES as f64 / f64::from(1 << 20)).round(),
-            193.0
+            242.0
         );
     }
 

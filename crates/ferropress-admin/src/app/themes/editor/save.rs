@@ -530,7 +530,7 @@ mod tests {
         );
         assert_eq!(
             refusal_text(
-                "The server answered 400: the theme would exceed its size limits".into(),
+                "The server answered 400: the theme would exceed its limits".into(),
                 &[
                     issue("a.png is 17 MB; at most 16 MB."),
                     issue("b.bmp: not a type.")

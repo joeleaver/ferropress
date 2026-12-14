@@ -249,9 +249,17 @@ media, posts and pages, comments, menus, redirects.
   created private directly (the create services accept `private` as a first status,
   a publish act like `published`); a trashed one is created as a draft and moved to
   the trash. An excerpt over the 1000-character limit is cut (`excerpt_truncated`).
-  Page templates are not carried (theme templates differ); `_wp_page_template` is
-  listed with the other unread meta. A template chosen in Ferropress is kept when
-  the import updates the page, and choosing one counts as a local edit.
+  A page's WordPress template (`_wp_page_template`) is mapped by name to the active
+  theme's [page templates](themes.md#page-templates): the file name is taken from
+  the path, lowercased, `.php` dropped, `_` and spaces made `-`, and a leading
+  `template-`, `page-` or `wp-custom-template-` removed, so `templates/chapter.php`,
+  `page-chapter.php` and `template-chapter.php` all name `chapter`, and
+  `page-wide.php` names the built-in Full width. `default` (or none) is the
+  default template. A name the active theme declares is applied; one it doesn't is
+  reported (`page_template_unmatched`) and not applied, so declare it in the theme
+  and import again, or pick a template in the editor. A template chosen in
+  Ferropress is kept when the import updates the page (WordPress naming none, or
+  one the theme lacks, changes nothing), and choosing one counts as a local edit.
 - **Comments** are plain text in Ferropress: a body is converted like classic content
   and stored as its text, paragraphs separated by a blank line
   (`comment_as_text` when it had links, formatting or images), cut to 10,000
@@ -415,6 +423,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `page_terms_dropped` | Note | a page with categories or tags → Ferropress pages have no terms |
 | `page_parent_missing` | Warning | a page whose parent was not imported → top level |
 | `excerpt_truncated` | Warning | an excerpt over 1000 characters → cut |
+| `page_template_unmatched` | Warning | a page's WordPress template names one the active theme does not declare (or no name a theme could declare) → not applied: a new page gets the default template, an updated one keeps its own |
 | `comment_parent_missing` | Warning | a reply whose parent is not in the export → top level |
 | `comment_field_dropped` | Warning | an email, URL or IP Ferropress would not accept from a visitor, or a name over 100 characters → dropped |
 | `comment_as_text` | Note | a comment with links, formatting or images → its text |

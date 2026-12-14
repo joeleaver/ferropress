@@ -19,6 +19,7 @@ mod held;
 mod import;
 mod interleave;
 mod interpose;
+mod limits;
 mod lineage;
 mod markers;
 mod newer_deploy;
@@ -74,6 +75,9 @@ scenarios!(
     conflict_sides::a_side_that_lacks_the_file_is_absent,
     conflict_sides::a_text_conflict_comes_with_a_proposed_merge,
     conflict_sides::a_binary_conflict_has_no_proposal,
+    limits::a_draft_rebase_past_the_page_template_limit_is_refused,
+    limits::an_edits_only_revert_past_the_page_template_limit_is_refused,
+    limits::a_clean_deploy_merge_past_the_page_template_limit_holds,
     rebasing::a_held_rebase_resolved_in_the_draft_publishes_onto_the_files,
     rebasing::the_drafts_own_changes_join_the_rebase,
     rebasing::writing_a_conflicted_file_resolves_it,

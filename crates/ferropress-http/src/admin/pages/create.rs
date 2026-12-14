@@ -103,7 +103,12 @@ pub async fn create_by(
         .on_field("block_tree")?;
     let excerpt = content_ops::validate_excerpt(body.excerpt.as_deref().unwrap_or_default())
         .on_field("excerpt")?;
-    let template = validate_template(body.template.as_deref()).on_field("template")?;
+    let template = validate_template(
+        &state.theme.page_templates(),
+        body.template.as_deref(),
+        None,
+    )
+    .on_field("template")?;
     if let Some(mid) = body.featured_media {
         ensure_media_exists(state, mid)
             .await

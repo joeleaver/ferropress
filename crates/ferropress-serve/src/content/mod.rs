@@ -50,8 +50,9 @@ use crate::authors::AuthorDirectory;
 use crate::content_index::ContentIndex;
 use crate::datefmt;
 use crate::menus::{MenuItemCtx, MenuSet};
+use crate::page_templates::template_name_for;
 use crate::taxonomies::TaxonomySet;
-use crate::templates::{HOME_TEMPLATE, template_name_for};
+use crate::templates::HOME_TEMPLATE;
 use crate::{archive_cache_key, cache_key, home_page_cache_key};
 use ferropress_core::ports::BlobKey;
 

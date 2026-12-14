@@ -3,13 +3,15 @@
 //!
 //! This crate is pure: it parses ([`wxr`]), decodes PHP-serialized meta
 //! ([`phpser`]), works out every URL an upload was known by ([`media`],
-//! [`urls`]), converts post bodies to block trees ([`content`]) and collects what
+//! [`urls`]), converts post bodies to block trees ([`content`]), names a page's
+//! template ([`page_template`]) and collects what
 //! could not be carried over exactly ([`report`]). Writing to a store is the
 //! caller's job, through the same services the admin uses. The design and every
 //! mapping choice are in `docs/import.md`.
 
 pub mod content;
 pub mod media;
+pub mod page_template;
 pub mod phpser;
 pub mod report;
 pub mod urls;

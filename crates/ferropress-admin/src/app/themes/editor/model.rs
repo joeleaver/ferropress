@@ -167,7 +167,7 @@ pub(super) fn publish_blocker(
 pub(super) fn check_new_path(path: &str, existing: &[FileEntry]) -> Result<String, &'static str> {
     let path = path.trim().trim_start_matches("./");
     if path.is_empty() {
-        return Err("Type the file\u{2019}s path, such as partials/footer.html.");
+        return Err("Type the file\u{2019}s path, such as page-chapter.html or assets/print.css.");
     }
     check_path_shape(path)?;
     if existing

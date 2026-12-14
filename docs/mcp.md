@@ -211,6 +211,13 @@ page's meta description use it, and fall back to the start of the body when it i
 out of `update_*` to keep it; `""` clears it. `get_post` and `get_page` also answer the entry's
 `permalink`, its root-relative public path.
 
+A page's `template` is one of the values `list_page_templates` answers: `""` (Default),
+`"page-wide"` (Full width), then the active theme's own (`"page-<name>"`, see
+[Page templates](themes.md#page-templates)). Leave it out of `update_page` to keep it. A page
+whose template the active theme does not declare renders with the default; `get_page` and the
+`update_page` answer say so with `template_unavailable: true`, and the value is kept (a save may
+keep it, but not newly choose one the theme lacks).
+
 `delete_post` and `delete_page` move the entry to the trash: it leaves the site and the lists
 but keeps its body, slug and settings, and its slug stays taken until it is deleted for good.
 Nothing can edit a trashed entry, and `update_*` can't move one there: `restore_*` brings it back
@@ -254,7 +261,7 @@ upload is kept for an hour after its last use, one per user). An export may be u
 measured as the export itself, once decoded: however the request's JSON escapes `content` (a
 quote takes two bytes, and an encoder may write any character as a six-byte `\uXXXX`), an
 Administrator's request has room for it (up to six times 64 MiB, plus the envelope). Every
-other token's requests stay within the ordinary limit, about 193 MiB, and a larger one is
+other token's requests stay within the ordinary limit, about 242 MiB, and a larger one is
 answered `413` before its body is read. Import a larger export with the CLI.
 
 An import downloads every image, so it can take minutes. A call waits up to 20 seconds for the job;
@@ -346,7 +353,7 @@ decoded, the largest archive the import admits) and makes a new theme that lives
 full validation gate; an unsafe or oversized archive is refused on `archive` with a problem per
 path, a taken id on `theme.toml`. The site keeps its theme until `appearance.theme` names the new
 one.
-An export answer larger than the largest request MCP accepts (about 193 MiB of JSON) is refused;
+An export answer larger than the largest request MCP accepts (about 242 MiB of JSON) is refused;
 the admin's download has no such limit.
 
 **Forking.** `fork_theme` copies one revision of a theme (its live one unless `revision` is
