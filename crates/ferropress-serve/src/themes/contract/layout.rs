@@ -161,8 +161,9 @@ fn mentions(text: &str, token: &str) -> bool {
 /// The contents of `html`'s `<style>` elements (an unclosed one runs to the end), the tag
 /// names in any case.
 fn style_elements(html: &str) -> Vec<&str> {
-    // ASCII lowercasing keeps every byte offset, so they index `html` too.
-    let lower = html.to_ascii_lowercase();
+    // ASCII lowercasing keeps every byte offset, so they index `html` too; a
+    // `<style>` inside an HTML or template comment never reaches the page.
+    let lower = blank_comments(&html.to_ascii_lowercase());
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(open) = lower[at..].find("<style") {
@@ -183,6 +184,23 @@ fn style_elements(html: &str) -> Vec<&str> {
         at = end;
     }
     out
+}
+
+/// `html` with its `<!-- … -->` and `{# … #}` comments blanked out byte for byte
+/// (ASCII spaces, so offsets still index the original); an unclosed one runs to the end.
+fn blank_comments(html: &str) -> String {
+    let mut bytes = html.as_bytes().to_vec();
+    for (open, close) in [("<!--", "-->"), ("{#", "#}")] {
+        let mut at = 0;
+        while let Some(start) = html[at..].find(open).map(|s| at + s) {
+            let end = html[start + open.len()..]
+                .find(close)
+                .map_or(html.len(), |e| start + open.len() + e + close.len());
+            bytes[start..end].fill(b' ');
+            at = end;
+        }
+    }
+    String::from_utf8(bytes).expect("only whole comments, ASCII-delimited, were blanked")
 }
 
 /// `text` without its `/* … */` comments (an unclosed one runs to the end).
@@ -221,6 +239,9 @@ mod tests {
                     <styles>.fp-gap</styles><style>.fp-layout{}";
         assert_eq!(style_elements(html), [".fp-cell{}", ".fp-layout{}"]);
         assert!(style_elements("<p data-stack>no css</p>").is_empty());
+        let commented = "<!-- <style>.fp-cell{}</style> -->{# <style>.fp-gap{}</style> #}\
+                         <style>é.fp-layout{}</style>";
+        assert_eq!(style_elements(commented), ["é.fp-layout{}"]);
     }
 
     #[test]
