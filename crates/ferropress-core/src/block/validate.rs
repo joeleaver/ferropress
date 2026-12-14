@@ -8,13 +8,16 @@
 //! a gallery holding something other than images, an image holding children
 //! (hidden on the page, yet indexed by search), an empty gallery. Each block's
 //! `uid` is its identity, so two blocks sharing one is refused too (the editor
-//! tells a gallery's images apart by it). The error names the block by its path
+//! tells a gallery's images apart by it). A layout holds only cells, a cell sits
+//! only in a layout, layouts nest at most [`LAYOUT_DEPTH_MAX`] deep, and every
+//! size is checked against its grammar ([`SizeUse`]). The error names the block by its path
 //! (`blocks[2].children[0]`) so an author or agent can find it.
 
 use std::collections::HashMap;
 
 use super::{
     Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE,
+    LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK, SizeUse,
 };
 use crate::error::{CoreError, Result};
 
@@ -27,10 +30,18 @@ impl BlockTree {
     /// - a `gallery` holds at least one block, all of them `image`s, and its
     ///   `columns` is within [`GALLERY_COLUMNS_RANGE`];
     /// - a `separator` has no children;
+    /// - a `layout` holds [`LAYOUT_CELLS_RANGE`] blocks, all of them `cell`s; its
+    ///   `gap` and `row_gap` parse as [`SizeUse::Gap`], `justify` is one of
+    ///   [`LAYOUT_JUSTIFY`], `align` one of [`LAYOUT_ALIGN`], `stack` one of
+    ///   [`LAYOUT_STACK`]; and it sits inside at most `LAYOUT_DEPTH_MAX - 1` other
+    ///   layouts;
+    /// - a `cell` is a layout's child, its sizes parse as [`SizeUse::Track`] and its
+    ///   `align` is one of [`LAYOUT_ALIGN`];
+    /// - a `spacer`'s `height` parses as [`SizeUse::Height`], and it has no children;
     /// - no two blocks anywhere in the tree share a `uid`.
     pub fn validate(&self) -> Result<()> {
         for (i, block) in self.blocks.iter().enumerate() {
-            block.validate(&format!("blocks[{i}]"))?;
+            block.validate(&format!("blocks[{i}]"), Within::default())?;
         }
         let mut seen = HashMap::new();
         for (i, block) in self.blocks.iter().enumerate() {
@@ -44,8 +55,47 @@ fn invalid(path: &str, what: &str, detail: String) -> CoreError {
     CoreError::Validation(format!("{path} ({what}): {detail}"))
 }
 
+/// Where a block sits, for the rules that depend on its parent.
+#[derive(Debug, Clone, Copy, Default)]
+struct Within {
+    /// Its parent is a `layout`.
+    layout: bool,
+    /// How many layouts enclose it.
+    layouts: usize,
+}
+
+/// Refuse `value` unless it is one of `allowed`.
+fn one_of(path: &str, what: &str, field: &str, value: &str, allowed: &[&str]) -> Result<()> {
+    if allowed.contains(&value) {
+        return Ok(());
+    }
+    Err(invalid(
+        path,
+        what,
+        format!("{field} {value:?} is not one of {}", allowed.join(", ")),
+    ))
+}
+
+/// Refuse `value` unless it parses as a size for `use_`.
+fn size(path: &str, what: &str, field: &str, value: &str, use_: SizeUse) -> Result<()> {
+    use_.parse(value)
+        .map(|_| ())
+        .map_err(|why| invalid(path, what, format!("{field}: {why}")))
+}
+
 impl Block {
-    fn validate(&self, path: &str) -> Result<()> {
+    fn validate(&self, path: &str, within: Within) -> Result<()> {
+        if matches!(self.kind, BlockKind::Cell { .. }) != within.layout {
+            let detail = if within.layout {
+                format!(
+                    "a layout holds only cells, not a {} block",
+                    self.kind.type_name()
+                )
+            } else {
+                "a cell belongs only in a layout".to_owned()
+            };
+            return Err(invalid(path, self.kind.type_name(), detail));
+        }
         match &self.kind {
             BlockKind::Image {
                 align, href, width, ..
@@ -138,6 +188,90 @@ impl Block {
                     ));
                 }
             }
+            BlockKind::Layout {
+                gap,
+                row_gap,
+                justify,
+                align,
+                wrap: _,
+                stack,
+            } => {
+                const W: &str = "layout";
+                if within.layouts + 1 > LAYOUT_DEPTH_MAX {
+                    return Err(invalid(
+                        path,
+                        W,
+                        format!("layouts nest at most {LAYOUT_DEPTH_MAX} deep"),
+                    ));
+                }
+                if !LAYOUT_CELLS_RANGE.contains(&self.children.len()) {
+                    return Err(invalid(
+                        path,
+                        W,
+                        format!(
+                            "a layout holds {} to {} cells, not {}",
+                            LAYOUT_CELLS_RANGE.start(),
+                            LAYOUT_CELLS_RANGE.end(),
+                            self.children.len()
+                        ),
+                    ));
+                }
+                if let Some(gap) = gap {
+                    size(path, W, "gap", gap, SizeUse::Gap)?;
+                }
+                if let Some(row_gap) = row_gap {
+                    size(path, W, "row_gap", row_gap, SizeUse::Gap)?;
+                }
+                if let Some(justify) = justify {
+                    one_of(path, W, "justify", justify, &LAYOUT_JUSTIFY)?;
+                }
+                if let Some(align) = align {
+                    one_of(path, W, "align", align, &LAYOUT_ALIGN)?;
+                }
+                if let Some(stack) = stack {
+                    one_of(path, W, "stack", stack, &LAYOUT_STACK)?;
+                }
+                for (i, child) in self.children.iter().enumerate() {
+                    child.validate(
+                        &format!("{path}.children[{i}]"),
+                        Within {
+                            layout: true,
+                            layouts: within.layouts + 1,
+                        },
+                    )?;
+                }
+                return Ok(());
+            }
+            BlockKind::Cell {
+                size: track,
+                size_medium,
+                size_narrow,
+                align,
+            } => {
+                const W: &str = "cell";
+                for (field, value) in [
+                    ("size", track),
+                    ("size_medium", size_medium),
+                    ("size_narrow", size_narrow),
+                ] {
+                    if let Some(value) = value {
+                        size(path, W, field, value, SizeUse::Track)?;
+                    }
+                }
+                if let Some(align) = align {
+                    one_of(path, W, "align", align, &LAYOUT_ALIGN)?;
+                }
+            }
+            BlockKind::Spacer { height } => {
+                size(path, "spacer", "height", height, SizeUse::Height)?;
+                if !self.children.is_empty() {
+                    return Err(invalid(
+                        path,
+                        "spacer",
+                        "a spacer holds no children".to_owned(),
+                    ));
+                }
+            }
             BlockKind::Paragraph { .. }
             | BlockKind::Heading { .. }
             | BlockKind::Quote { .. }
@@ -146,8 +280,12 @@ impl Block {
             | BlockKind::Embed { .. }
             | BlockKind::Custom { .. } => {}
         }
+        let within = Within {
+            layout: false,
+            layouts: within.layouts,
+        };
         for (i, child) in self.children.iter().enumerate() {
-            child.validate(&format!("{path}.children[{i}]"))?;
+            child.validate(&format!("{path}.children[{i}]"), within)?;
         }
         Ok(())
     }
@@ -186,6 +324,28 @@ impl BlockKind {
         }
     }
 
+    /// A layout with every option left to the theme (cells stack on narrow screens).
+    pub fn layout() -> BlockKind {
+        BlockKind::Layout {
+            gap: None,
+            row_gap: None,
+            justify: None,
+            align: None,
+            wrap: false,
+            stack: None,
+        }
+    }
+
+    /// A cell taking an equal share of its layout's row.
+    pub fn cell() -> BlockKind {
+        BlockKind::Cell {
+            size: None,
+            size_medium: None,
+            size_narrow: None,
+            align: None,
+        }
+    }
+
     /// The kind's `type` tag on the wire (`"paragraph"`, `"image"`, …).
     pub fn type_name(&self) -> &'static str {
         match self {
@@ -194,6 +354,9 @@ impl BlockKind {
             BlockKind::Image { .. } => "image",
             BlockKind::Gallery { .. } => "gallery",
             BlockKind::Separator {} => "separator",
+            BlockKind::Layout { .. } => "layout",
+            BlockKind::Cell { .. } => "cell",
+            BlockKind::Spacer { .. } => "spacer",
             BlockKind::Quote { .. } => "quote",
             BlockKind::List { .. } => "list",
             BlockKind::Code { .. } => "code",

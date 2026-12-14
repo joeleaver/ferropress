@@ -45,12 +45,13 @@ pub(crate) fn attrs1(key: &str, value: JsonAttr) -> BTreeMap<String, JsonAttr> {
 
 /// `block` as the editor node(s) that stand for it.
 ///
-/// With `figures` (the admin editor), an `Image` or `Gallery` becomes a figure
-/// `embed` whose block `figures` holds (see [`crate::figures`]). Without (the
-/// Markdown path), an image is the inline `image` atom in a paragraph of its own,
-/// keeping its width, and a gallery is its images, one such paragraph each; what an
-/// inline image can't carry (a caption, an alignment, a link, the gallery itself)
-/// is left out, and the Markdown reports it (`markdown_omits`).
+/// With `figures` (the admin editor), an `Image`, `Gallery`, `Layout` or `Spacer`
+/// becomes a figure `embed` whose block `figures` holds (see [`crate::figures`]).
+/// Without (the Markdown path), an image is the inline `image` atom in a paragraph
+/// of its own, keeping its width, a gallery is its images, one such paragraph each,
+/// a layout is its cells' blocks one after another, and a spacer is nothing; what
+/// that can't carry (a caption, an alignment, a link, the gallery or layout itself,
+/// the space) is left out, and the Markdown reports it (`markdown_omits`).
 pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> Vec<DocNode> {
     if let Some(figures) = figures.as_deref_mut()
         && let Some(embed) = figures.embed_for(block)
@@ -123,6 +124,27 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         }
 
         BlockKind::Separator {} => branch("horizontal_rule", BTreeMap::new(), Vec::new()),
+
+        // The Markdown path (a figure store took them above): a layout is its cells'
+        // blocks in order, a cell its blocks (a stray block straight in a layout is
+        // itself), and a spacer leaves nothing.
+        BlockKind::Layout { .. } | BlockKind::Cell { .. } => {
+            let mut out = Vec::new();
+            for child in &block.children {
+                let blocks: &[Block] = match child.kind {
+                    BlockKind::Cell { .. } if matches!(block.kind, BlockKind::Layout { .. }) => {
+                        &child.children
+                    }
+                    _ => std::slice::from_ref(child),
+                };
+                for b in blocks {
+                    out.extend(block_to_doc(b, figures.as_deref_mut()));
+                }
+            }
+            return out;
+        }
+
+        BlockKind::Spacer { .. } => return Vec::new(),
 
         BlockKind::Embed { provider, url } => sentinel(
             SENTINEL_EMBED,

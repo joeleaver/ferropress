@@ -20,6 +20,7 @@
 //! a raw `String` further down the pipeline.
 
 pub mod blocks;
+mod layout;
 
 use ferropress_core::BlockTree;
 
@@ -115,6 +116,8 @@ pub fn render_with(tree: &BlockTree, mode: RenderMode, custom: &dyn CustomBlockR
 
 #[cfg(test)]
 mod block_tests;
+#[cfg(test)]
+mod layout_tests;
 
 #[cfg(test)]
 mod tests {

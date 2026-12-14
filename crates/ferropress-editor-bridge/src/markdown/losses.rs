@@ -49,6 +49,15 @@ fn blocks(want: &[Block], got: &[Block], noun: &str, prefix: &str, out: &mut Vec
             (i, j) = (i + 1, j + read);
             continue;
         }
+        if let BlockKind::Layout { .. } | BlockKind::Cell { .. } = want[i].kind {
+            // A layout is written as its cells' blocks one after another
+            // (`to_doc::block_to_doc`): report it, and step over what they read
+            // back as.
+            out.push(format!("{at}: {}", describe(&want[i], Some(other))));
+            let read = written_len(&want[i]).min(got.len() - j);
+            (i, j) = (i + 1, j + read);
+            continue;
+        }
         if same(&want[i], other) {
             (i, j) = (i + 1, j + 1);
             continue;
@@ -113,6 +122,29 @@ fn blocks(want: &[Block], got: &[Block], noun: &str, prefix: &str, out: &mut Vec
     }
 }
 
+/// How many top-level blocks `block` is written as on the Markdown path
+/// (`to_doc::block_to_doc` without a figure store): a layout or cell the blocks of
+/// its cells, a gallery its images, a spacer none, anything else one.
+fn written_len(block: &Block) -> usize {
+    match block.kind {
+        BlockKind::Layout { .. } | BlockKind::Cell { .. } => block
+            .children
+            .iter()
+            .map(|child| match child.kind {
+                BlockKind::Cell { .. } => child.children.iter().map(written_len).sum(),
+                _ => written_len(child),
+            })
+            .sum(),
+        BlockKind::Gallery { .. } => block
+            .children
+            .iter()
+            .filter(|c| matches!(c.kind, BlockKind::Image { .. }))
+            .count(),
+        BlockKind::Spacer { .. } => 0,
+        _ => 1,
+    }
+}
+
 /// Whether `b` is plausibly what `a` read back as: the same kind of block (a list
 /// the same kind of list) and, for text, the same words.
 fn alike(a: &Block, b: &Block) -> bool {
@@ -140,7 +172,10 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
     let what = if !want.children.is_empty()
         && !matches!(
             want.kind,
-            BlockKind::List { .. } | BlockKind::Gallery { .. }
+            BlockKind::List { .. }
+                | BlockKind::Gallery { .. }
+                | BlockKind::Layout { .. }
+                | BlockKind::Cell { .. }
         ) {
         format!(
             "{} block(s) under a {} (only lists hold blocks)",
@@ -166,6 +201,12 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
                  one, without their captions, alignments and links)"
                     .to_owned()
             }
+            (BlockKind::Layout { .. } | BlockKind::Cell { .. }, _) => {
+                "a layout (Markdown has no columns: its cells' blocks are written one after \
+                 another, without the layout)"
+                    .to_owned()
+            }
+            (BlockKind::Spacer { .. }, _) => "a spacer (Markdown has no empty space)".to_owned(),
             (BlockKind::List { .. }, _) if want.children.is_empty() => "an empty list".to_owned(),
             (
                 BlockKind::Code {
@@ -248,6 +289,9 @@ fn kind_name(kind: &BlockKind) -> &'static str {
         BlockKind::Image { .. } => "image",
         BlockKind::Gallery { .. } => "gallery",
         BlockKind::Separator {} => "separator",
+        BlockKind::Layout { .. } => "layout",
+        BlockKind::Cell { .. } => "cell",
+        BlockKind::Spacer { .. } => "spacer",
         BlockKind::Quote { .. } => "quote",
         BlockKind::List { .. } => "list",
         BlockKind::Code { .. } => "code block",

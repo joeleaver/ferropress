@@ -20,7 +20,10 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+mod size;
 mod validate;
+
+pub use size::{CssSize, Number, SizeUse, Unit};
 
 /// The values [`BlockKind::Image`]'s `align` may take.
 pub const IMAGE_ALIGNMENTS: [&str; 5] = ["left", "right", "center", "wide", "full"];
@@ -30,6 +33,40 @@ pub const IMAGE_WIDTH_RANGE: RangeInclusive<u32> = 1..=10_000;
 
 /// The column counts [`BlockKind::Gallery`]'s `columns` may take.
 pub const GALLERY_COLUMNS_RANGE: RangeInclusive<u8> = 1..=8;
+
+/// The number of cells a [`BlockKind::Layout`] may hold.
+pub const LAYOUT_CELLS_RANGE: RangeInclusive<usize> = 1..=12;
+
+/// How deep layouts may nest: a layout inside a cell of a layout is depth 2. Deeper
+/// is refused on save, so a page's layout stays something a reader's screen (and an
+/// author's editor) can draw.
+pub const LAYOUT_DEPTH_MAX: usize = 4;
+
+/// The values a [`BlockKind::Layout`]'s `justify` may take: how its cells share the
+/// row's space along it when they don't fill it (CSS `justify-content`).
+pub const LAYOUT_JUSTIFY: [&str; 6] = [
+    "start",
+    "center",
+    "end",
+    "space-between",
+    "space-around",
+    "space-evenly",
+];
+
+/// The values a layout's `align` (and a cell's own `align`) may take: where a cell
+/// sits across the row when it is shorter than the row (CSS `align-items` /
+/// `align-self`). `stretch`, the default, makes every cell as tall as the row.
+pub const LAYOUT_ALIGN: [&str; 4] = ["start", "center", "end", "stretch"];
+
+/// The values a layout's `stack` may take: the breakpoint at and below which its
+/// cells stack, one above the next, full width. `never` keeps them side by side on
+/// every screen. The breakpoints are named, not sized: the theme says how wide
+/// `medium` and `narrow` are (see `docs/themes.md`).
+pub const LAYOUT_STACK: [&str; 3] = ["never", "medium", "narrow"];
+
+/// A layout's `stack` when it leaves it out: stack on narrow screens (phones), as
+/// WordPress's columns do by default.
+pub const LAYOUT_STACK_DEFAULT: &str = "narrow";
 
 /// Bumped whenever the on-the-wire block JSON shape changes incompatibly. Stored
 /// in every `BlockTree` so a reader can refuse / migrate older trees explicitly.
@@ -135,10 +172,14 @@ impl Block {
                     out.push('\n');
                 }
             }
-            // `List` / `Gallery` hold their items as children; `Separator` is a rule;
+            // `List` / `Gallery` / `Layout` / `Cell` hold their content as children;
+            // `Separator` is a rule and `Spacer` empty space;
             // `Embed`/`Custom` carry no prose to index (a URL / opaque plugin payload).
             BlockKind::List { .. }
             | BlockKind::Gallery { .. }
+            | BlockKind::Layout { .. }
+            | BlockKind::Cell { .. }
+            | BlockKind::Spacer { .. }
             | BlockKind::Separator {}
             | BlockKind::Embed { .. }
             | BlockKind::Custom { .. } => {}
@@ -230,6 +271,70 @@ pub enum BlockKind {
     },
     /// A thematic break between sections (`<hr>`). Holds nothing.
     Separator {},
+    /// A row of cells laid out side by side: columns, a media-and-text split, a row of
+    /// buttons, a card grid. Its children are [`Cell`](BlockKind::Cell) blocks
+    /// ([`LAYOUT_CELLS_RANGE`] of them) and nothing else; each cell holds any blocks,
+    /// layouts included (down to [`LAYOUT_DEPTH_MAX`]).
+    ///
+    /// **Why cells, not sizes on the layout.** A cell's size, alignment and content
+    /// belong together: moving a cell moves all three, and a cell can hold several
+    /// blocks (a heading, a paragraph and an image make one column). A list of sizes
+    /// on the layout, matched to its children by position, would come apart on the
+    /// first reorder.
+    ///
+    /// Every field is optional, and left out means the theme's default. Sizes are
+    /// strings in [`SizeUse`]'s grammar, never CSS copied into the page.
+    Layout {
+        /// The space between cells side by side ([`SizeUse::Gap`]). `None`: the theme's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap: Option<String>,
+        /// The space between rows, when cells wrap or stack ([`SizeUse::Gap`]).
+        /// `None`: the same as `gap`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        row_gap: Option<String>,
+        /// How the cells share the row when they don't fill it: one of
+        /// [`LAYOUT_JUSTIFY`]. `None`: `start`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        justify: Option<String>,
+        /// Where the cells sit across the row: one of [`LAYOUT_ALIGN`]. `None`:
+        /// `stretch`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
+        /// Whether cells that don't fit on one row wrap onto the next (each keeping
+        /// its size) rather than shrinking to fit.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wrap: bool,
+        /// The breakpoint at and below which the cells stack: one of
+        /// [`LAYOUT_STACK`]. `None`: [`LAYOUT_STACK_DEFAULT`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stack: Option<String>,
+    },
+    /// One cell of a [`Layout`](BlockKind::Layout), and only ever a layout's child. Its
+    /// children are its content: any blocks, in order. It may be empty (a blank
+    /// column holds its space).
+    Cell {
+        /// Its size along the row ([`SizeUse::Track`]): a share of the free space
+        /// (`2fr`), a percentage of the row (`33.33%`), a length (`240px`), or
+        /// `auto` (as wide as its content). `None`: an equal share (`1fr`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<String>,
+        /// Its size on `medium` screens and below, when the layout isn't stacked
+        /// there. `None`: `size`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size_medium: Option<String>,
+        /// Its size on `narrow` screens, when the layout isn't stacked there.
+        /// `None`: `size_medium`, else `size`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size_narrow: Option<String>,
+        /// Where it sits across the row, overriding the layout's `align`: one of
+        /// [`LAYOUT_ALIGN`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
+    },
+    /// Empty vertical space, `height` tall ([`SizeUse::Height`]). Holds nothing.
+    Spacer {
+        height: String,
+    },
     Quote {
         runs: Vec<InlineRun>,
     },
@@ -272,5 +377,7 @@ pub struct InlineRun {
     pub href: Option<String>,
 }
 
+#[cfg(test)]
+mod layout_tests;
 #[cfg(test)]
 mod tests;
