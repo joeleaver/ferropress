@@ -457,7 +457,7 @@ Publishing, a revert and an automatic rebase of an edited theme all run the same
    the newest page of each other page template in use that the draft renders, the largest
    category archive and one tag archive, and a 404. Any render error fails the gate, naming the
    page. Pages whose template the draft does not offer are a warning
-   (`page-template-dropped`): once published they render with the default template.
+   (`page-template-dropped`): while that theme is active they render with the default template.
 8. **Warnings:** CSS `url(…)` references to theme-relative paths that don't exist (a parse of
    `url()` in `.css` assets), and an output size close to the cap.
 

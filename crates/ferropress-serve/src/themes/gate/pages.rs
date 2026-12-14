@@ -5,8 +5,10 @@
 //! archive of a hierarchical taxonomy (categories) and of a flat one (tags), and a 404.
 //!
 //! The step also warns about pages whose page template the draft does not offer (it dropped a
-//! `[page_templates]` entry, say): they would render with the default template once the draft
-//! is published, which is not an error but must not happen unnoticed.
+//! `[page_templates]` entry, say, or the theme never had it): they render with the default
+//! template while this theme is active, which is not an error but must not happen unnoticed.
+//! Only real page template values (`page-<name>`) count; any other stored value never named a
+//! template.
 //!
 //! Every render goes through [`content::resolve_path`], the uncached read path, so the gate
 //! reads the store and writes nothing: no cache entry, no row.
@@ -31,7 +33,7 @@ use crate::content::{
     self, Chrome, ResolveError, Resolved, is_published, sort_newest_first, str_field,
 };
 use crate::content_index::href_from_fields;
-use crate::page_templates::template_name_for;
+use crate::page_templates::{name_of_value, template_name_for};
 use crate::taxonomies::TaxonomySet;
 use crate::templates::{NOT_FOUND_TEMPLATE, SINGLE_TEMPLATE};
 use crate::themes::host_retry::{is_host_failure, retry_async};
@@ -379,9 +381,11 @@ fn sample_pages<'a>(
     chosen
 }
 
-/// A warning for each page template value that pages use but the draft does not offer
-/// (`renders` is false for it): those pages would render with the default template once the
-/// draft is published. Every non-trashed page counts, drafts too, since they keep the value.
+/// A warning for each page template value (`page-<name>`) that pages use but the draft does
+/// not offer (`renders` is false for it): those pages render with the default template while
+/// this theme is active. Every non-trashed page counts, drafts too, since they keep the value.
+/// The gate does not know which theme is live (it checks new themes too), so the warning says
+/// what this theme does, not what changes from the live one.
 async fn dropped_templates(
     store: &Arc<dyn RhypeStore>,
     renders: &(dyn Fn(&str) -> bool + Sync),
@@ -392,6 +396,7 @@ async fn dropped_templates(
             continue;
         }
         if let Some(value) = template_of(&page)
+            && name_of_value(value).is_some()
             && !renders(value)
         {
             *dropped.entry(value.to_owned()).or_default() += 1;
@@ -403,9 +408,9 @@ async fn dropped_templates(
             Issue::warning(
                 "page-template-dropped",
                 format!(
-                    "{count} page(s) use the page template {value:?}, which this draft does not \
-                     offer; once it is published they render with the default template \
-                     (single.html) until the template is declared again or they choose another"
+                    "{count} page(s) use the page template {value:?}, which this theme does not \
+                     offer; while it is active they render with the default template \
+                     (single.html), until the theme declares the template or they choose another"
                 ),
             )
         })

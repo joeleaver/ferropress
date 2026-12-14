@@ -577,12 +577,14 @@ async fn a_declared_page_template_in_use_is_sampled() {
     );
 }
 
-/// A draft that drops a template pages use passes, with a warning that counts them.
+/// A draft that drops a template pages use passes, with a warning that counts them. A stored
+/// value that is no page template at all never named one, so it draws no warning.
 #[tokio::test]
 async fn a_draft_that_drops_a_template_in_use_warns() {
     let site = seeded_site().await;
     set_page_template(&site, "contact", "page-chapter").await;
     set_page_template(&site, "about", "page-chapter").await;
+    set_page_template(&site, "colophon", "not-a-template").await;
     let report = run(
         &site,
         "minimal",

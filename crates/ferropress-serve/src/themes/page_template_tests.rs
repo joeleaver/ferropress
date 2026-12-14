@@ -101,6 +101,18 @@ fn a_declared_template_loads_and_is_smoke_rendered_with_sections() {
 }
 
 #[test]
+fn a_missing_template_points_at_its_key_not_the_same_word_elsewhere() {
+    let manifest =
+        "# chapter pages read like a book\n[page_templates]\n\"chapter\" = \"Chapter\"\n";
+    let error = load(manifest, &[]).err().expect("refused");
+    assert_eq!(
+        error.line,
+        Some(4),
+        "the quoted key, not the comment above it"
+    );
+}
+
+#[test]
 fn a_declared_template_without_its_file_names_the_declaration() {
     let error = load("[page_templates]\nchapter = \"Chapter\"\n", &[])
         .err()

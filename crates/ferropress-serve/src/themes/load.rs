@@ -128,6 +128,33 @@ pub(crate) fn first_line_of_name(text: &str, name: &str) -> Option<usize> {
         .map(|(at, _)| line_at(text, at))
 }
 
+/// The 1-based line declaring page template `name` in `manifest`: its key inside the
+/// `[page_templates]` table (bare or quoted), else the first line naming the table (a dotted
+/// or inline declaration), so the same word elsewhere (`id = "chapter"`) is never pointed at.
+fn page_template_line(manifest: &str, name: &str) -> Option<usize> {
+    let mut in_table = false;
+    for (index, line) in manifest.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_table =
+                line.trim_start_matches('[').trim_end_matches(']').trim() == "page_templates";
+            continue;
+        }
+        if in_table {
+            let key = line
+                .split('=')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches(['"', '\'']);
+            if line.contains('=') && key == name {
+                return Some(index + 1);
+            }
+        }
+    }
+    first_line_of_name(manifest, "page_templates")
+}
+
 /// The file and line a template-engine error points at, if it names them. A budget refusal or a
 /// worker fault names the template being rendered, with no line.
 pub(crate) fn engine_location(error: &ThemeError) -> (Option<String>, Option<usize>) {
@@ -494,7 +521,7 @@ fn page_template_sources(
                     "theme.toml's [page_templates] declares {name:?}, but the theme has no {file}"
                 ),
             )
-            .at_line(first_line_of_name(manifest, &name))
+            .at_line(page_template_line(manifest, &name))
         })?;
         out.push(PageTemplateSource {
             name,
