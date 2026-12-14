@@ -20,6 +20,7 @@ use super::assets::{ASSETS_DIR, ThemeAssets};
 use super::files::is_page_template_file;
 use super::files::{MANIFEST, ThemeFiles};
 use super::host_retry::{HOST_ATTEMPTS, is_host_failure, retry_blocking};
+use super::listing::ListingOptions;
 use super::samples::{
     archive_and_is_home_pairing_is_valid, not_found_sample_context, page_template_sample_context,
     smoke_shapes,
@@ -262,6 +263,7 @@ pub(crate) fn load_theme_detailed_within(
     let widget_areas = widget_areas(manifest.widget_areas).map_err(manifest_error)?;
     let settings = ThemeSettings::from_manifest(manifest.settings).map_err(manifest_error)?;
     let declared = declared_page_templates(manifest.page_templates).map_err(manifest_error)?;
+    let listing = ListingOptions::from_manifest(manifest.listing).map_err(manifest_error)?;
     let mut take = |file: &'static str| -> Result<String, LoadError> {
         texts.remove(file).ok_or_else(|| {
             LoadError::new(
@@ -295,6 +297,7 @@ pub(crate) fn load_theme_detailed_within(
         widget_areas,
         assets: Arc::new(assets),
         settings,
+        listing,
         tree_hash: Some(tree_hash),
     };
 

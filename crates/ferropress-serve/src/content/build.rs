@@ -209,9 +209,10 @@ pub(super) async fn build_galley(
 
 /// Project published posts + their batched [`RowLinks`] into [`CachedHomePost`] rows — the ONE
 /// row-shaping rule [`build_galley`] and [`build_archive`] share, so a home row and an archive
-/// row can never independently drift on which fields they carry. A row's excerpt is the
-/// author's excerpt, else the auto-summary of its body ([`excerpt_or_summary`]); its `body` is
-/// the published render through [`render_body`], the same path the permalink and the feed bake.
+/// row can never independently drift on which fields they carry. A row bakes the author's
+/// excerpt and the head of its body's plain text ([`summary_head`]), from which the compose
+/// step derives the excerpt at the theme's length; its `body` is the published render through
+/// [`render_body`], the same path the permalink and the feed bake.
 ///
 /// A row whose block tree is missing or does not parse gets an empty summary and body (logged)
 /// rather than failing the listing: one bad row must not take down every page it appears on.
@@ -229,9 +230,8 @@ pub(super) fn to_cached_home_posts(
             CachedHomePost {
                 title: str_field(obj, "title"),
                 url: format!("/{}", str_field(obj, "slug")),
-                excerpt: excerpt_or_summary(str_field(obj, "excerpt"), || {
-                    tree.as_ref().map(tree_summary).unwrap_or_default()
-                }),
+                own_excerpt: str_field(obj, "excerpt"),
+                summary_head: tree.as_ref().map(summary_head).unwrap_or_default(),
                 body: tree
                     .as_ref()
                     .map(|tree| render_body(tree, RenderMode::Publish, custom))

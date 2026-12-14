@@ -207,7 +207,7 @@ pub(super) async fn compose_galley(
             url: encode_path(p.href),
         }),
         pager,
-        posts: post_summaries(chrome, rows),
+        posts: post_summaries(theme, chrome, rows),
         total,
     };
 

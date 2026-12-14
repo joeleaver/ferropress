@@ -9,7 +9,8 @@
 //! [`crate::render_not_found`]), and optionally an `assets/` folder of static files served at
 //! a cache-busting URL (see [`assets`]; templates reach them with `asset_url("css/site.css")`).
 //! The manifest may also declare the theme's own options (`[settings]`, see [`settings`]),
-//! which templates read as `theme_settings.<key>`.
+//! which templates read as `theme_settings.<key>`, and how its listings present their rows
+//! (`[listing]`, see [`listing`]: the length of a row's derived excerpt).
 //!
 //! The manifest may also declare page templates of its own (`[page_templates]`, see
 //! [`crate::page_templates`]): each is one more template file `page-<name>.html`, which a Page
@@ -48,6 +49,7 @@ use serde_json::Map;
 
 use self::assets::ThemeAssets;
 use self::files::{MANIFEST, ThemeFiles};
+use self::listing::ListingOptions;
 use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
 use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
@@ -104,6 +106,9 @@ struct ThemeSources {
     /// The options the theme declares (`[settings]`), which templates read as
     /// `theme_settings.<key>`.
     settings: ThemeSettings,
+    /// How the theme's listings present their rows (`[listing]`): the derived excerpt's
+    /// length, carried on every engine built from these sources.
+    listing: ListingOptions,
     /// The tree hash of the files these sources were loaded from (section 2.1 of the
     /// theme-editing design), so a stored live revision whose tree equals a theme's folder is
     /// served from the folder already loaded. `None` for the built-in, which has no files.
@@ -186,6 +191,9 @@ struct ThemeManifest {
     /// `name = "Human Label"`; each needs its file `page-<name>.html` (see
     /// [`crate::page_templates`]). Absent → only the built-in Default and Full width.
     page_templates: Option<BTreeMap<String, String>>,
+    /// How the theme's listings present their rows, as a `[listing]` table (see [`listing`]).
+    /// Absent → the defaults.
+    listing: Option<listing::RawListing>,
 }
 
 /// The built-in theme's sources — the "Composing Room" letterpress (the [`crate::templates`]
@@ -215,6 +223,8 @@ fn builtin_sources() -> ThemeSources {
         assets: Arc::new(ThemeAssets::empty()),
         // The built-in has no options.
         settings: ThemeSettings::default(),
+        // The built-in's galley shows excerpts at the default length.
+        listing: ListingOptions::default(),
         tree_hash: None,
     }
 }
@@ -537,6 +547,7 @@ fn register_engine_within(
     let mut theme = ThemeEngine::new(limits);
     theme.set_asset_urls(sources.assets.url_map(id));
     theme.set_global(THEME_SETTINGS_GLOBAL, values);
+    theme.set_listing_excerpt_chars(sources.listing.excerpt_chars);
     theme.add_template(BASE_TEMPLATE.to_owned(), sources.base.clone())?;
     theme.add_template(SINGLE_TEMPLATE.to_owned(), sources.single.clone())?;
     theme.add_template(HOME_TEMPLATE.to_owned(), sources.home.clone())?;
@@ -568,6 +579,7 @@ pub mod files;
 pub mod gate;
 mod handle;
 pub(crate) mod host_retry;
+mod listing;
 pub mod live;
 mod load;
 pub mod preview;

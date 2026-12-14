@@ -164,6 +164,9 @@ pub struct ThemeEngine {
     /// Renders of this engine whose callers are still waiting for them (see
     /// [`renders_awaited`](Self::renders_awaited)).
     awaited: Arc<AtomicUsize>,
+    /// The listing excerpt length the theme declared (see
+    /// [`set_listing_excerpt_chars`](Self::set_listing_excerpt_chars)); `None` until set.
+    listing_excerpt_chars: Option<usize>,
 }
 
 impl ThemeEngine {
@@ -175,7 +178,23 @@ impl ThemeEngine {
             env,
             limits,
             awaited: Arc::new(AtomicUsize::new(0)),
+            listing_excerpt_chars: None,
         }
+    }
+
+    /// Record the length, in characters, the theme wants a listing row's derived excerpt cut
+    /// to. This crate only carries the number with the theme's templates, so every engine
+    /// built from one theme answers the same; the caller (the serve layer) validates it and
+    /// does the cutting when it shapes a listing's context.
+    pub fn set_listing_excerpt_chars(&mut self, chars: usize) {
+        self.listing_excerpt_chars = Some(chars);
+    }
+
+    /// The listing excerpt length set with
+    /// [`set_listing_excerpt_chars`](Self::set_listing_excerpt_chars), or `None` when none
+    /// was (the caller's default applies).
+    pub fn listing_excerpt_chars(&self) -> Option<usize> {
+        self.listing_excerpt_chars
     }
 
     /// How many renders of this engine are submitted and still awaited by their callers:
@@ -243,6 +262,7 @@ impl ThemeEngine {
             env: Arc::clone(&self.env),
             limits: self.limits.clone(),
             awaited: Arc::clone(&self.awaited),
+            listing_excerpt_chars: self.listing_excerpt_chars,
         };
         copy.set_asset_urls(urls);
         copy

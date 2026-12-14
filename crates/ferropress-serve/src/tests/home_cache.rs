@@ -97,7 +97,8 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
         rows: vec![crate::content::CachedHomePost {
             title: SENTINEL.to_owned(),
             url: "/sentinel".to_owned(),
-            excerpt: String::new(),
+            own_excerpt: String::new(),
+            summary_head: String::new(),
             body: String::new(),
             published_at: None,
             author_id: None,

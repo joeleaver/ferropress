@@ -67,6 +67,9 @@ sidebar = "Sidebar"
 [page_templates]                     # optional, see "Page templates"
 chapter = "Chapter"
 
+[listing]                            # optional, see "Listing excerpts"
+excerpt_chars = 270
+
 [settings.home_full_posts]           # optional, see "Theme options"
 type = "integer"
 label = "Posts shown in full"
@@ -83,6 +86,25 @@ max = 10
 | `[widget_areas]` | The widget areas the theme renders, as `key = "Label"`. Keys use ASCII letters, digits, `-` and `_`, and may not start with `_`. Templates read an area as `widgets.<key>` (or `widgets["below-post"]` for a key with a `-`). Absent means none. |
 | `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
+| `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
+
+### Listing excerpts
+
+A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. When the author
+wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
+most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
+155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
+It applies to every listing: the home page, term archives and date archives. It does not
+change the page's meta description, which is always cut at 155 characters, nor an excerpt the
+author wrote.
+
+A value outside that range, a value that is not a whole number, or any other key under
+`[listing]` stops the theme from loading, with an error naming it, the same as any other
+mistake in `theme.toml`.
+
+Switching to a theme with a different length rebuilds nothing: listings are cached with the
+start of each post's text, and the excerpt is cut to the active theme's length when the page is
+served.
 
 ## Theme options
 
@@ -421,7 +443,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts` | list | home | The posts on this page of the list. |
 | `posts[].title` | string | home | The post title. |
 | `posts[].url` | string | home | The post's URL. |
-| `posts[].excerpt` | string | home | Its excerpt (may be empty). |
+| `posts[].excerpt` | string | home | The author's excerpt, else one derived from the body at the theme's length (see [Listing excerpts](#listing-excerpts)). Empty only when both are. |
 | `posts[].body` | HTML | home | Its full rendered body, sanitized; write it with `\| safe`. For showing some rows in full (see [Full posts in a listing](#full-posts-in-a-listing)). |
 | `posts[].dateline` | string or null | home | Its formatted publish date. |
 | `posts[].author` | string or null | home | Its author's display name. |
@@ -772,7 +794,8 @@ A whole-theme zip from another site's Export screen imports as the very same fil
 ## Checking a theme against the contract
 
 Ferropress ships a checker for the structural contract above: that every theme folder loads
-(including that templates read only declared [theme options](#theme-options)), the pager and
+(including that templates read only declared [theme options](#theme-options), and that
+`[listing]` is valid), the pager and
 archive hooks, that terms, archive fields and every declared widget area reach the page, that search is not
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders (every declared [page template](#page-templates)

@@ -84,3 +84,15 @@ fn autoescape_still_applies_to_html_named_templates() {
 
     assert_eq!(out, "&lt;script&gt;");
 }
+
+/// The listing excerpt length is unset on a new engine, kept once set, and carried over to a
+/// copy made for other asset URLs (the theme preview renders through such a copy).
+#[test]
+fn listing_excerpt_chars_is_carried_by_asset_url_copies() {
+    let mut engine = ThemeEngine::new(SandboxLimits::default());
+    assert_eq!(engine.listing_excerpt_chars(), None);
+    engine.set_listing_excerpt_chars(270);
+    assert_eq!(engine.listing_excerpt_chars(), Some(270));
+    let copy = engine.with_asset_urls(BTreeMap::new());
+    assert_eq!(copy.listing_excerpt_chars(), Some(270));
+}
