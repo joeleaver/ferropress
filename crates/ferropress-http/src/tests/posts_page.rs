@@ -218,3 +218,42 @@ async fn clearing_the_setting_gives_the_page_back() {
     let (code, _, _) = site.visit("/blog/page/2").await;
     assert_eq!(code, StatusCode::NOT_FOUND);
 }
+
+/// "A static page" with no homepage picked: the root falls back to the listing, whose pager
+/// points at the posts page, so the root's own `/page/{n}` goes there too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_homepage_the_roots_older_pages_still_move_to_the_posts_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let (site, cookie, _blog) = site_with_a_blog(dir.path()).await;
+    let (code, body) = site
+        .admin(
+            "PUT",
+            "/admin/api/settings",
+            &cookie,
+            serde_json::json!({ "values": { "reading.page_on_front": null } }),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    site.visit_until("/", "the fallback listing", |s, b| {
+        s == StatusCode::OK && titles(b) == ["Three"]
+    })
+    .await;
+    let (code, to, _) = site.visit("/page/2").await;
+    assert_eq!(code, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(to.as_deref(), Some("/blog/page/2"));
+}
+
+/// Only the posts page's own path has a `/page/1` to normalize: a doubled suffix is no
+/// listing page, and is not sent to one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_doubled_page_suffix_is_not_normalized() {
+    let dir = tempfile::tempdir().unwrap();
+    let (site, _cookie, _blog) = site_with_a_blog(dir.path()).await;
+    site.visit_until("/blog", "the listing", |s, b| {
+        s == StatusCode::OK && titles(b) == ["Three"]
+    })
+    .await;
+    let (code, to, _) = site.visit("/blog/page/2/page/1").await;
+    assert_eq!(to, None);
+    assert_eq!(code, StatusCode::NOT_FOUND);
+}

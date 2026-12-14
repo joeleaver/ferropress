@@ -297,7 +297,9 @@ page*, picks the **Homepage**, and picks a **Posts page** (`reading.show_on_fron
   either. If it is later unpublished or trashed, the list has no address of its own until the
   page is published again or another is picked (the setting is kept). Trashing it says so
   first. If the homepage itself is missing or unpublished, the front page falls back to the
-  list, whose canonical URL and pager still point at the posts page;
+  list, whose canonical URL and pager still point at the posts page, and whose `posts_page`
+  and page title are the posts page's (it is that list, shown at the root); its `/page/2`, …
+  redirect to the posts page's as above;
 - with **Your homepage displays** set to *Your latest posts*, the posts page setting is
   ignored and the page is an ordinary page.
 

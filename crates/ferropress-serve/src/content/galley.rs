@@ -100,16 +100,18 @@ impl<'a> Chrome<'a> {
 }
 
 /// Where a request for the root's listing page `page` (`/page/{n}`, `n >= 2`) must go instead:
-/// the same page of the posts page's listing, when the front page is a static page and the
-/// site has a live posts page. WordPress serves the post listing only at the posts page in
+/// the same page of the posts page's listing, when the site has a live posts page (which it
+/// only has while "Your homepage displays" is a static page, whether or not a homepage page is
+/// picked and published: the root then shows the fallback galley, whose pager and canonical
+/// URL point at the posts page too). WordPress serves the post listing only at the posts page in
 /// that configuration, so an old `/page/{n}` link (from before the front page was static, or
 /// from an imported site) is sent where its listing now lives. `None` otherwise: the root
 /// serves its own pages (the galley front), or `/page/{n}` stays a 404 (a static front page
-/// with no posts page; it never paginates).
+/// with no posts page never paginates).
 ///
 /// The returned path is decoded; the caller percent-encodes it for a `Location`.
 pub fn root_listing_moved_to(chrome: &Chrome<'_>, page: usize) -> Option<String> {
-    if page < 2 || chrome.settings.front_page_id.is_none() {
+    if page < 2 {
         return None;
     }
     chrome.posts_page().map(|p| p.page_href(page))

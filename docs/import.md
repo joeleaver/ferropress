@@ -292,7 +292,7 @@ by that page's path on the old site: `--posts-page blog` on the command line, `p
 the admin API's job body (`POST /admin/api/import/jobs`) and MCP's `import_wordpress`, and the
 **Posts page** field on Tools › Import. The path is given as it was in the old site's address,
 with or without slashes (`blog`, `/blog/`; `news/blog` for a page under another), and
-percent-encoded or not; blank names none. `/` alone, an empty segment (`news//blog`) or
+percent-encoded or not. A blank field or argument names none (the CLI's `--posts-page` takes a path, so leave the flag out instead). `/` alone, an empty segment (`news//blog`) or
 whitespace is refused before the run starts (a 400 on `posts_page`, an `invalid_input` over
 MCP, an error from the CLI). A job answers the path it was given as `posts_page`.
 

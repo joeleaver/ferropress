@@ -236,7 +236,7 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     if let Some(base) = strip_bare_page_one_suffix(&path)
         && (base.is_empty()
             || state.taxonomies.term_path_owns(base)
-            || posts_listing_owns(&state, base))
+            || is_posts_page_path(&state, base))
     {
         return page_one_to_base(&req, base);
     }
@@ -409,6 +409,14 @@ async fn date_archive_owns(state: &AppState, base: &str) -> bool {
 pub(crate) fn posts_listing_owns(state: &AppState, path: &str) -> bool {
     let term_path = ferropress_serve::slug_from_path(path);
     let base = ferropress_serve::strip_page_suffix(term_path).map_or(term_path, |(base, _)| base);
+    !base.is_empty() && state.chrome().chrome().posts_page_at(base).is_some()
+}
+
+/// Whether `base` (a path without a page suffix) is the live posts page's own path, so its
+/// `/page/1` is the listing's page 1. Exact, unlike [`posts_listing_owns`]: `/blog/page/2/page/1`
+/// is no listing page at all and must not be normalized to `/blog/page/2`.
+fn is_posts_page_path(state: &AppState, base: &str) -> bool {
+    let base = ferropress_serve::slug_from_path(base);
     !base.is_empty() && state.chrome().chrome().posts_page_at(base).is_some()
 }
 
