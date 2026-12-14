@@ -24,12 +24,12 @@ rhypedb schema (`crates/ferropress-schema-sdl`), the WASM plugin host and its ca
 | Field changes | Every change to the field list makes a new immutable **`FormDefinition`** version. Each submission points at the version it was validated against, so old submissions keep their own labels and types. Nothing stored is rewritten. |
 | Intake | `POST /_fp/forms/{uuid}`: a plain HTML form post that works with no JavaScript (303 to a result page, or 422 with the form re-rendered), and the same endpoint answers JSON to a small core enhancer script. |
 | Trust | The server validates against the stored definition only. Unknown keys are ignored; hidden values come from the definition, never the client. |
-| Abuse | Origin check (CSRF), body and field size limits, per-client and per-form rate limits, a per-form honeypot, a time-to-submit ticket when JavaScript ran, and a **challenge** extension point for plugins. Failed checks reject; weak signals mark a submission *suspect*. |
+| Abuse | Origin check (CSRF), a body cap derived from the form's fields, per-client rate limits, a per-form honeypot, a time-to-submit ticket when JavaScript ran, and a **challenge** extension point for plugins. Failed checks reject; weak signals mark a submission *suspect*. |
 | Results | Rendered through the theme: an optional `form.html` template, a core fallback, and documented `fp-form*` markup classes and `data-fp-*` hooks. The contract checker learns `form.html`. |
 | Storage | New types `Form`, `FormDefinition`, `FormSubmission`, `FormDelivery`, `FormUsage`. Submission values are plain JSON keyed by field name, never vectorized, never sent through the change-feed hook bridge. |
 | Admin and MCP | A Forms section (forms, inbox, export, delete, find-by-value for erasure requests) and the matching MCP tools, over the same services. |
-| Retention | Per form: keep for N days (default 180, *D4*), forever, or until every action has delivered. A daily sweep deletes the rest. Spam is kept 7 days. IP addresses are not stored. |
-| Actions | Storing always happens first (it is the outbox). Then each of the form's actions runs from a durable delivery queue with retries and a log. Core ships a **signed webhook**. Anything provider-specific is a WASM plugin using a new deny-by-default capability, **`form_actions`**. |
+| Retention | Per form: keep for N days (default 180, *D4*), forever, or until every action has delivered. An hourly sweep deletes the rest, never while a delivery is still retrying. Spam is kept 7 days. IP addresses are not stored. |
+| Actions | Storing always happens first (it is the outbox). Then each of the form's actions runs from a durable delivery queue with retries and a log (held for suspect and spam submissions until the owner decides). Actions are set only by Administrators. Core ships a **signed webhook**. Anything provider-specific is a WASM plugin using a new deny-by-default capability, **`form_actions`**. |
 | Secrets | A new write-only `secret` control kind for plugin settings, stored encrypted under a key derived from the server secret, readable only by the owning plugin. *(D5.)* |
 | Importer | Reports every form it finds (`form_found`). Stretch: maps Jetpack and Contact Form 7 forms, whose definitions are in the export. |
 | Newsletter widget | Converted, once, into a `Form` (closed until the owner opens it) shown by a new `form` widget; the `newsletter` kind goes away. *(D3.)* |
@@ -118,7 +118,7 @@ tagged by `type`:
 | `date` | `<input type="date">` | `min`, `max` (ISO dates). Stored `YYYY-MM-DD`. |
 | `checkbox` | one `<input type="checkbox">` | A yes/no. `required` means it must be ticked (consent). Stored `true`/`false`. |
 | `choice` | `<select>`, radios, or checkboxes | `options: [{value, label}]` (values stable, `[A-Za-z0-9_-]{1,64}`, unique; at most 100), `display: select\|radios\|checkboxes`, `multiple` (for `select` and `checkboxes`), `min_choices`, `max_choices`. The value must be one of `options`. Stored as a string, or an array when multiple. |
-| `hidden` | nothing | `value`: fixed by the author. Not rendered; the server stamps the stored value on every submission whatever is posted. For tagging submissions ("source": "footer") and for actions' use. |
+| `hidden` | nothing | `value`: fixed by the author. Not rendered; the server stamps the stored value on every submission whatever is posted. For values an action needs that the visitor shouldn't choose ("list": "main"). Where on the site a submission came from is recorded anyway (`source_path`, 2.1). |
 
 Deliberately not in v1:
 
@@ -146,7 +146,10 @@ classic "text on the left, sign-up on the right").
 ### 1.4 Validation rules (core, on save)
 
 The layout branch's validator walks with a `Within` context (it counts `layouts` for
-`LAYOUT_DEPTH_MAX`). Forms add one flag to it, `in_form`:
+`LAYOUT_DEPTH_MAX`), starting from `Within::default()` in `BlockTree::validate`. Forms add one
+flag to it, `in_form`, and a second entry point, `validate_form_body`, which starts the walk with
+`in_form` set and then makes one pass over the whole tree for the per-form rules (one submit
+button, unique names, the field count), which a per-block flag can't check:
 
 - `form_field` and `form_submit` are refused unless `in_form` (so a post body can never hold a
   bare field that posts nowhere).
@@ -164,13 +167,22 @@ Stored on `Form.settings` (JSON, validated by core), edited in the form editor's
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `status` | `open` (accepts submissions) or `closed` (renders `closed_message`, the endpoint answers closed). Trash is the entity's own state. | `open` |
 | `success_message` | Plain text shown after a good submission. | "Thanks, we got it." |
 | `redirect_to` | Instead of the message, go to a page or post (an entity reference, so it follows slug changes). | none |
-| `closed_message` | Plain text shown in place of the fields when closed. | "This form is closed." |
+| `closed_message` | Plain text shown when the form is closed, with its fields rendered disabled. | "This form is closed." |
 | `retention` | `{days: N}`, `forever`, or `until_delivered` (section 3.4). | `{days: 180}` (D4) |
 | `antispam` | `min_seconds` (time-to-submit), `challenge` (a plugin challenge, section 2.5), per-form rate overrides. | 3 s, none |
-| `actions` | The ordered list of actions (section 4). | empty |
+
+Two things are deliberately **not** settings. Whether the form is `open` or `closed` is the
+form's `status` field, and being in the trash is separate (`trashed_at`), so a form restored from
+the trash comes back open or closed as it was. Its **actions** are a field of their own,
+`Form.actions`, written only through the actions service, which needs `ManageFormActions`
+(section 4.1): the form editor, `update_form` and `duplicate_form` never touch them.
+
+A closed form renders its fields disabled (no `action`, every control `disabled`) with the closed
+message as its status line, and the endpoint answers closed. A trashed form that is still embedded
+renders nothing on the public site, and the endpoint answers 404; the post editor marks the embed
+as pointing at a trashed form.
 
 The submit button's label lives on `form_submit`; everything the visitor reads in the form itself
 is content.
@@ -212,7 +224,7 @@ with `fp_`):
 
 | Key | Set by | Used for |
 | --- | --- | --- |
-| `fp_from` | render | The path of the page the form was on, for the result page's back link and the submission's `source_path`. Must be a same-site relative path; anything else is dropped. Context, not security. |
+| `fp_from` | render | The path of the page the form was on, for the result page's back link and the submission's `source_path`. Must be a relative path starting with a single `/` (not `//` or `/\`, which browsers read as another host) with no scheme; anything else is dropped. Context, not security. |
 | `fp_v` | render | The definition version the page was rendered with. Lets the error page say "this form has changed" when a stale page misses a new required field. |
 | `fp_hp_<x>` | render | The honeypot (2.3). |
 | `fp_ticket` | enhancer | The time-to-submit ticket (2.3), only when JavaScript ran. |
@@ -222,11 +234,15 @@ with `fp_`):
 
 Each step is cheap before the next, and nothing is written until all pass:
 
-1. **Route and status.** Unknown or trashed form: 404. Closed: the closed result.
+1. **Route and status.** Unknown or trashed form: 404. Closed: the closed result. Server secret
+   not configured: 503 (2.3's tickets and the client hash need a key; see 4.6).
 2. **Origin** (2.4): 403 on failure.
 3. **Rate limit** (2.3): 429.
-4. **Size**: the body is read with a hard cap (64 KiB by default, configurable) and refused with
-   413 past it; at most 300 keys; valid UTF-8.
+4. **Size**: the body is read with a cap **derived from the form's definition**: the worst-case
+   URL-encoded size of every field at its `max_len` (12 bytes per character: a 4-byte UTF-8
+   character percent-encodes to 12), plus the names and reserved keys, and never above an operator
+   ceiling (1 MiB by default). So input the form allows can never be refused for size: a
+   20,000-character message in any script fits. Past the cap: 413. At most 300 keys; valid UTF-8.
 5. **Honeypot and ticket** (2.3).
 6. **Validation** against the latest `FormDefinition`, never against what the client sent: each
    defined field's value is read (several values only for multiple choices), trimmed, checked
@@ -234,13 +250,17 @@ Each step is cheap before the next, and nothing is written until all pass:
    newlines and tabs in a textarea). Keys that aren't fields are ignored. `hidden` fields get their
    stored value. Any failure: the invalid result with an error per field.
 7. **Challenge** (2.5), when the form has one.
-8. **Store** the `FormSubmission` and its pending `FormDelivery` rows in one transaction.
+8. **Store** the `FormSubmission` and one `FormDelivery` per action in one transaction
+   (`pending`, or `held` when the action doesn't run for this verdict; 4.1).
 9. **Respond**: the success result. Actions run afterwards, off the request (section 4).
 
 ### 2.3 Abuse controls
 
-- **Rate limits.** In memory, per instance: a token bucket per (client, form), default 5 a minute
-  and 30 an hour, and one per form, default 120 a minute. The client key is a keyed hash of the IP
+- **Rate limits.** In memory, per instance: a token bucket per (client, form), default 10 a minute
+  and 60 an hour (generous, because a school or a carrier-grade NAT puts many people behind one
+  address). A request answered *invalid* gives its token back, so a visitor correcting a mistake is
+  never limited. There is no per-form global limit by default: it would let one client with a
+  large IPv6 block lock everyone out of a form. An operator may set one per form. The client key is a keyed hash of the IP
   (an IPv6 address by its /64), held only in memory. The IP is the socket's peer, or the forwarded
   address when the request came from a configured **trusted proxy**: Ferropress has no
   trusted-proxy setting yet, so this adds one (`--trusted-proxy <cidr>`, repeatable). With several
@@ -248,21 +268,28 @@ Each step is cheap before the next, and nothing is written until all pass:
   per POST.
 - **Honeypot.** One extra text input per form, rendered off-screen (`position:absolute; left:-10000px`,
   `tabindex="-1"`, `autocomplete="off"`, `aria-hidden="true"`), named `fp_hp_` plus a few
-  characters derived from the form's uuid, so a bot can't special-case one global name. Filled in:
-  **spam**.
+  characters derived from the form's uuid, so a bot can't special-case one global name, and a
+  label that no autofill heuristic matches (browsers' autofill keys on names and labels like
+  "email" or "name"). Filled in: **spam**. Because autofill heuristics change, a false positive is
+  possible; spam is kept 7 days and visible in the inbox, where "not spam" restores it and runs its
+  actions.
 - **Time-to-submit.** A prerendered page can't carry a per-visit timestamp (one minted at
   prerender time is as old as the page), and putting one in at serve time would break static
-  caching. So the ticket comes from the enhancer: on the visitor's first focus inside the form it
-  fetches `GET /_fp/forms/{uuid}/ticket`, answered `{ticket}` where the ticket is
-  `issued_at` plus an HMAC over (form uuid, issued_at) under a key derived from the server secret.
-  No cookie, nothing stored. At intake: a ticket younger than `min_seconds` is **spam**; older
-  than 24 hours or with a bad MAC is **suspect**; **no ticket** (JavaScript off, or a bot) is
-  recorded as a signal, `no_ticket`, and on its own does not make a submission suspect (D6), so
-  the no-JS path keeps working.
+  caching. So the ticket comes from the enhancer: when it loads on a page with a form it fetches
+  `GET /_fp/forms/{uuid}/ticket` (one cheap HMAC, nothing stored, `no-store`), answered
+  `{ticket}` where the ticket is `issued_at` plus an HMAC over (form uuid, issued_at) under the
+  server's signing key for this purpose. No cookie. Measuring from page load, not first focus,
+  means a person who lets autofill fill the field and clicks at once has still spent the
+  page-reading time. At intake: a ticket younger than `min_seconds` or older than 24 hours, or with
+  a bad MAC, is **suspect** (never spam: a fast human must not silently lose a sign-up); **no
+  ticket** (JavaScript off, or a bot) is recorded as a signal, `no_ticket`, and on its own does not
+  make a submission suspect (D6), so the no-JS path keeps working. The ticket is a signal, not a
+  wall: a bot that leaves it out is met by the honeypot, rate limits and a challenge.
 - **Verdicts.** Each submission gets `verdict`: `ok`, `suspect` or `spam`, and the list of signals
   behind it. Spam gets the success response (so a bot learns nothing), is stored with 7-day
-  retention for the owner to check false positives, and runs no actions. Suspect is stored and
-  shown in the inbox; actions run on suspect submissions only if the action says so (4.1).
+  retention for the owner to check false positives, and its deliveries are `held`. Suspect is
+  stored and shown in the inbox; its deliveries are `held` unless the action runs on suspect
+  submissions (4.1).
 
 ### 2.4 CSRF and origin on static pages
 
@@ -271,11 +298,13 @@ neither fits a static page nor is needed. What matters is that another site can'
 browsers submit to this one (spam relayed through real browsers, or forged sign-ups that look
 like the visitor's). The check:
 
-- `Origin` present: it must equal the site's origin (`site_url`) or one of the hosts the server
-  answers for. `Origin: null` is refused.
-- `Origin` absent (old browsers on same-origin posts): `Sec-Fetch-Site` must be `same-origin`,
-  `same-site` or `none`; with neither header, `Referer` must be same-origin; with none of the
-  three, the request is refused.
+- `Origin` present and not `null`: it must equal the site's origin (`site_url`) or one of the
+  hosts the server answers for.
+- `Origin: null` or absent: browsers send `null` on a same-origin POST from a page under
+  `Referrer-Policy: no-referrer` (which an operator or theme may set; Ferropress sets it on theme
+  previews), and older browsers send none. Then `Sec-Fetch-Site` must be `same-origin`; with no
+  `Sec-Fetch-Site`, `Referer` must be same-origin; with none of them, the request is refused.
+  `same-site` is not enough: it would let a sibling subdomain post.
 
 This stops browser-driven cross-site posts. It does nothing against a bot that sends its own
 headers; those are what the honeypot, the ticket, rate limits and the challenge are for. The
@@ -364,8 +393,8 @@ renders a form embed as:
 <script type="module" src="/_fp/forms.js"></script>
 ```
 
-Ids are prefixed with the embed block's uid, so one form embedded twice on a page stays valid
-HTML. Errors set `aria-invalid="true"` on the input and fill its error slot. Browsers' own
+Ids are prefixed with the embed's own key (the embed block's uid, a `form` widget's id, or `r`
+on a result page, which holds one form), so one form embedded twice on a page stays valid HTML. Errors set `aria-invalid="true"` on the input and fill its error slot. Browsers' own
 `required`/`type` checks still run first; the server stays authoritative.
 
 **The enhancer** (`/_fp/forms.js`, a few KB of plain JavaScript served by core, the same kind of
@@ -399,9 +428,10 @@ entry a remote server needs):
 type Form {
     uuid: String @unique
     title: String
-    status: String @indexed          # open | closed | trash
+    status: String @indexed          # open | closed
     block_tree: Json                 # the form's body
     settings: Json                   # section 1.5
+    actions: Json                    # section 4.1; written only with ManageFormActions
     definition_version: u32          # the latest FormDefinition's version
     created_at: DateTime @indexed
     updated_at: DateTime
@@ -438,9 +468,9 @@ type FormSubmission {
 
 type FormDelivery {
     key: String @unique              # "<submission uuid>:<action id>"
-    action: String                   # the action's id in Form.settings.actions
+    action: String                   # the action's id in Form.actions (never reused)
     kind: String                     # "webhook" | "plugin:<plugin id>/<action name>"
-    state: String @indexed           # pending | running | done | failed | dead
+    state: String @indexed           # pending | held | running | done | dead
     attempts: u32
     next_attempt_at: DateTime @indexed
     lease_until: DateTime
@@ -487,7 +517,8 @@ type FormUsage {
 Admin, a new **Forms** section in the sidebar:
 
 - **Forms**: title, status, where it's embedded (from `FormUsage`), submission counts (unread,
-  suspect). New, duplicate (a new uuid, no submissions), trash, restore, delete permanently (only
+  suspect). New, duplicate (a new uuid, no submissions, and **no actions**: they send personal data
+  somewhere, so an Administrator adds them to the copy deliberately), trash, restore, delete permanently (only
   from the trash, refused while embedded, and the confirmation says how many submissions go with
   it).
 - **Form editor**: the block editor offering prose, layout and form blocks only, and the settings
@@ -512,9 +543,9 @@ MCP, over the same services (`docs/mcp.md`'s tool table and `mcp/parity.rs`):
 
 | Area | Tools |
 | --- | --- |
-| Forms (`ManageForms`) | `list_forms`, `get_form`, `create_form`, `update_form` (needs `rev`; body as block-tree JSON), `duplicate_form`, `delete_form` (to the trash), `list_trashed_forms`, `restore_form`, `delete_form_permanently` |
+| Forms (`ManageForms`) | `list_forms`, `get_form`, `create_form`, `update_form` (needs `rev`; body as block-tree JSON; never changes actions), `get_form` (its actions included, secrets only as "set"), `duplicate_form`, `delete_form` (to the trash), `list_trashed_forms`, `restore_form`, `delete_form_permanently` |
 | Submissions (`ManageForms`) | `list_form_submissions` (filters, cursor), `get_form_submission`, `mark_form_submissions` (read, unread, spam, not spam), `delete_form_submissions` (ids or a filter), `export_form_submissions` (CSV or JSON, paged), `search_form_submissions` (find by value) |
-| Actions (`ManageFormActions`) | `list_form_action_kinds` (webhook, and each plugin action with its config schema), `update_form_actions`, `list_form_deliveries`, `retry_form_delivery`, `rotate_webhook_secret` |
+| Actions (`ManageFormActions`) | `list_form_action_kinds` (webhook, and each plugin action with its config schema), `update_form_actions` (the only writer of `Form.actions`), `list_form_deliveries`, `retry_form_delivery`, `rotate_webhook_secret` |
 
 As with comments, every visitor-written value comes back under an `untrusted` key: an agent reads
 it as data, never as instructions. Form bodies have no Markdown form (fields aren't Markdown), so
@@ -526,11 +557,15 @@ Per form, `retention`:
 
 - `{days: N}` (1 to 3,650; default 180, D4): a submission is deleted N days after `created_at`.
 - `forever`.
-- `until_delivered`: deleted once every one of its deliveries is `done`; one with a `dead`
-  delivery is kept 30 days so the owner can see and retry it. For a form that only relays (a
-  sign-up whose real list lives at a provider), the site keeps nothing it doesn't need.
+- `until_delivered`: deleted once it has at least one delivery and every one of its deliveries is
+  `done`; one with a `dead` delivery is kept 30 days so the owner can see and retry it, and one
+  with a `held` delivery is kept by the `{days: 180}` rule until the owner decides. The setting is
+  refused on a form with no actions (there would be nothing to wait for). For a form that only
+  relays (a sign-up whose real list lives at a provider), the site keeps nothing it doesn't need.
 
-Spam is deleted after 7 days whatever the setting. A sweep on the existing scheduler
+Spam is deleted after 7 days whatever the setting. Whatever the rule, the sweep **never deletes a
+submission with a `pending` or `running` delivery**: a 1-day retention can't cut short a delivery
+that is still retrying. It waits until the delivery ends `done` or `dead`. A sweep on the existing scheduler
 (`ferropress-sched-tokiocron`) runs hourly, using the `created_at` index per form, in batches.
 Shortening a form's retention applies to existing submissions at the next sweep, and the setting
 says so.
@@ -550,7 +585,8 @@ says so.
 
 ### 4.1 The model
 
-A form's `settings.actions` is an ordered list:
+A form's `actions` (its own field, written only through the actions service with
+`ManageFormActions`) is an ordered list:
 
 ```json
 [
@@ -560,28 +596,37 @@ A form's `settings.actions` is an ordered list:
 ```
 
 Storing is not an action: every accepted submission is stored first, in the same transaction as
-one `FormDelivery` per action (state `pending`). The store is the outbox, so a crash, a restart or
+one `FormDelivery` per action: `pending`, or `held` when the action doesn't run for the
+submission's verdict. The store is the outbox, so a crash, a restart or
 a provider outage loses nothing, and retries need no other queue. Retention (3.4) decides how long
 the stored copy outlives delivery.
 
-`on_suspect` says whether the action runs for suspect submissions (default no; the owner's
-"not spam" runs it later). Spam never runs actions.
+`on_suspect` says whether the action runs for suspect submissions (default no). Spam never runs
+actions. Either way the delivery is written `held`, which the worker skips; marking the
+submission "not spam" turns its held deliveries `pending`, and deleting it deletes them.
+
+Action ids are random and never reused within a form. When an Administrator removes an action, its
+`pending` and `held` deliveries end `dead` with the message "action removed"; when they change an
+action's config, deliveries not yet run use the new config (the delivery names the action, not a
+copy of it).
 
 ### 4.2 Delivery, retries and logs
 
 A delivery worker in `ferropress-serve` claims due deliveries (`state = pending` and
 `next_attempt_at <= now`, by index) by setting `running` and a `lease_until` in a transaction, so
 several instances on one remote store never run the same delivery twice at once; a lease that
-expires (a crashed instance) makes it due again. Outcomes:
+expires (a crashed instance) makes it due again. A worker that finishes a delivery whose row is
+gone (the owner deleted the submission meanwhile) drops the result. Outcomes:
 
 - **done**: success.
 - **retry**: back to `pending`, `next_attempt_at` after backoff: 30 s, 2 min, 10 min, 1 h, 6 h,
   24 h, 24 h, 24 h (8 attempts over about 3½ days), with jitter. After the last: `dead`.
-- **failed**: permanent (the receiver said the request itself is wrong): straight to `dead`.
+- **failed** (an outcome, not a state): the receiver said the request itself is wrong, so it goes
+  straight to `dead` without further attempts.
 
 Each attempt appends `{at, outcome, status, message}` to `log` (last 10 kept; message capped at
 500 characters; never a secret or a response body beyond that). The inbox and
-`list_form_deliveries` show it; **Retry** (admin, `retry_form_delivery`) sets a dead or failed
+`list_form_deliveries` show it; **Retry** (admin, `retry_form_delivery`) sets a dead
 delivery back to pending with attempts reset. A count of dead deliveries shows on the Forms
 screen and in `/readyz`'s detail (not its status).
 
@@ -694,17 +739,21 @@ fits an API key an owner enters in the admin (MCP parity forbids "set an env var
 
 - `FormSchema` gains a **`secret`** control kind: write-only. The admin shows *set* / *not set* and
   **Replace**; `get_plugin_settings` and every other read answer `{"set": true}`, never the value.
-- Values are stored **encrypted** (XChaCha20-Poly1305) under a key derived (HKDF, a fixed label)
-  from the server secret Ferropress already loads for its signing key. A database dump alone
-  doesn't reveal them.
+- Values are stored **encrypted** (XChaCha20-Poly1305) under a key derived from the server secret
+  Ferropress already loads, through the existing purpose-separated derivation
+  (`SigningKey::for_purpose` in `ferropress-auth`), as tickets and the client hash (2.3) are. A
+  database dump alone doesn't reveal them.
+- The server secret is optional today (without it the admin is off). Without it, forms can't run
+  safely, so intake answers 503 and embeds render closed; the server logs why at start.
 - A plugin reads its own secret with a new host function `fp_get_secret`, wired only with
   `plugin_settings`, namespaced by plugin id exactly like `fp_get_setting`.
 - An environment variable overrides a stored value (`FERROPRESS_PLUGIN_<ID>_<KEY>`), through the
   `SecretStore` port, for operators who keep secrets out of the database.
 - If the server secret changes, stored secrets no longer decrypt: they show as "needs re-entry",
-  and the plugin sees them as absent.
+  and the plugin sees them as absent. Webhook secrets too: each webhook then needs
+  `rotate_webhook_secret` and its receiver the new secret. The upgrade and operations docs say so.
 
-Webhook secrets use the same encryption, on `Form.settings`.
+Webhook secrets use the same encryption, inside `Form.actions`.
 
 ### 4.7 A provider without core changes
 
@@ -745,7 +794,10 @@ silently or as a generic `shortcode_dropped` / `block_from_html`. The importer g
 | --- | --- | --- |
 | `form_found` | Warning | a form in a post or page (which plugin, its id or title when known, and where in the body) → not imported; rebuild it as a Ferropress form |
 
-It replaces the generic code for these cases, so each form is reported once, as a form:
+It replaces the codes these cases report under today (`shortcode_dropped`, `block_from_html`,
+`block_unsupported` for dynamic form blocks, `element_dropped` for a literal `<form>`,
+`shortcode_kept_as_text` for a bare `[contact-form]`, `post_type_skipped` for form post types), so
+each form is reported once, as a form:
 
 - Blocks: `jetpack/contact-form`, `contact-form-7/contact-form-selector`,
   `wpforms/form-selector`, `gravityforms/form`, `ninja-forms/form`, `formidable/simple-form`,
@@ -753,8 +805,7 @@ It replaces the generic code for these cases, so each form is reported once, as 
 - Shortcodes: `[contact-form-7]`, `[contact-form]` (Jetpack), `[wpforms]`, `[gravityform]`,
   `[ninja_form]`, `[formidable]`, `[mc4wp_form]`.
 - A literal `<form>` in classic HTML or a `core/html` block.
-- The export's form post types (`wpcf7_contact_form`, `mc4wp-form`), which
-  today report as `post_type_skipped`.
+- The export's form post types (`wpcf7_contact_form`, `mc4wp-form`).
 
 The admin's import result and the CLI report list forms in a group of their own ("Forms to
 rebuild"), with links to the posts.
@@ -784,18 +835,21 @@ business, so the kind goes away (D3):
 1. A new widget kind, **`form`**: config `{form: EntityRef(Form)}`. It renders the form through the
    shared render crate, composed live like every widget (edits show at once).
 2. **A one-time conversion** at the first start of the release: each `newsletter` widget becomes a
-   `Form` titled "Newsletter sign-up" whose body is its `headline` (a heading), its `blurb`
+   `Form` titled "Newsletter sign-up" whose body is its `headline` (a paragraph, as it is today, so the sidebar's heading outline
+   doesn't change), its `blurb`
    (paragraphs), a required `email` field, a `form_submit` with its `button_label`, and its
    `privacy_line` (a paragraph); the widget becomes a `form` widget showing it, keeping its area,
    order and title. The form is created **closed** with the closed message "Sign-ups are not open
-   yet.", so the page looks and behaves as before and nothing begins collecting addresses until the
+   yet.". A closed form renders its fields disabled with that message as its status line, which
+   is what the widget shows today, so the page reads and behaves as before (class names aside, 4.) and nothing begins collecting addresses until the
    owner opens it and decides where they go.
 3. The `newsletter` kind leaves the registry in the same release. The conversion is idempotent: it converts
    each widget in one transaction that also rewrites its kind, so a second run (or a second new
    instance starting at the same time) finds no `newsletter` widget left to convert; an old instance meets a `form` widget it
    doesn't know and leaves it out, as it does today for any unknown kind.
 4. Release notes tell theme authors that `fp-newsletter__*` classes are gone and the form classes
-   (2.6) replace them.
+   (2.6) replace them. The built-in theme's CSS (`ferropress-serve/src/templates.rs`), the example
+   theme's, and the widget kind list in `docs/themes.md` change in the same slice.
 
 ---
 
