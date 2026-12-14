@@ -92,6 +92,8 @@ A **theme tree** is exactly what the loader reads, and nothing else:
 
 - `theme.toml`, `base.html`, `single.html`, `home.html`, `page-wide.html`, and `404.html` if
   present;
+- the page template files `page-<name>.html` at the top (a theme declares them in
+  `[page_templates]`; at most 32, see [Page templates](../themes.md#page-templates));
 - every admitted file under `assets/`, by its path (`assets/css/site.css`).
 
 A README, a LICENSE or a `.git` folder beside the templates is not part of the tree; the loader
@@ -451,9 +453,11 @@ Publishing, a revert and an automatic rebase of an edited theme all run the same
 6. **Literal `asset_url('…')` references** in every template branch resolve (the checker's static
    scan).
 7. **Real pages:** render, with the draft engine and no caching, a sample of this site's own
-   content: the front page and its page 2, the newest five posts, the newest three pages (one
-   with the Wide template if any exists), the largest category archive and one tag archive, and a
-   404. Any render error fails the gate, naming the page.
+   content: the front page and its page 2, the newest five posts, the newest three pages plus
+   the newest page of each other page template in use that the draft renders, the largest
+   category archive and one tag archive, and a 404. Any render error fails the gate, naming the
+   page. Pages whose template the draft does not offer are a warning
+   (`page-template-dropped`): once published they render with the default template.
 8. **Warnings:** CSS `url(…)` references to theme-relative paths that don't exist (a parse of
    `url()` in `.css` assets), and an output size close to the cap.
 
