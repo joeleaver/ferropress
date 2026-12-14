@@ -94,7 +94,7 @@ A listing row's `post.excerpt` is the excerpt the author wrote, shown whole. Whe
 wrote none, it is derived from the post's body: its plain text, cut at a word boundary to at
 most `excerpt_chars` characters, with `…` when anything was cut. `excerpt_chars` defaults to
 155 and may be any whole number from 20 to 1000 (WordPress sites commonly showed about 270).
-It applies to every listing: the home page, term archives and date archives. It does not
+It applies to every listing: the home page, the posts page, term archives and date archives. It does not
 change an excerpt the author wrote, nor the page's meta description (the author's excerpt, or
 else one derived from the body at 155 characters).
 

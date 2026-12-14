@@ -58,6 +58,26 @@ async fn serve(
     taxonomies: &TaxonomySet,
     path: &str,
 ) -> String {
+    serve_with(
+        store,
+        blobs,
+        theme,
+        taxonomies,
+        &SiteSettings::defaults(),
+        path,
+    )
+    .await
+}
+
+/// [`serve`] under `settings`.
+async fn serve_with(
+    store: &Arc<dyn RhypeStore>,
+    blobs: &Arc<dyn BlobStore>,
+    theme: &ThemeEngine,
+    taxonomies: &TaxonomySet,
+    settings: &SiteSettings,
+    path: &str,
+) -> String {
     let index = crate::load_content_index(store).await.unwrap();
     match serve_path(
         store,
@@ -65,7 +85,7 @@ async fn serve(
         theme,
         &NoCustomBlocks,
         &Chrome {
-            settings: &SiteSettings::defaults(),
+            settings,
             authors: &AuthorDirectory::default(),
             menus: &crate::MenuSet::default(),
             index: &index,
@@ -172,6 +192,39 @@ async fn every_listing_cuts_the_derived_excerpt_at_the_themes_length() {
             "{path} at the default, from the cache"
         );
     }
+}
+
+#[tokio::test]
+async fn the_posts_page_listing_cuts_at_the_themes_length() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (store, blobs, _) = boot(tmp.path());
+    let dir = tmp.path().join("themes");
+    write_theme(&dir, "long", "[listing]\nexcerpt_chars = 270\n");
+    let long = crate::themes::ThemeRegistry::load_dir(&dir)
+        .build("long")
+        .unwrap();
+    let text = long_text();
+    seed(&store, "story", &text, "").await;
+    let blog = seed_page_with_block_tree(
+        &store,
+        "blog",
+        Status::Published,
+        paragraph_block_tree_json(),
+    )
+    .await;
+    let mut settings = SiteSettings::defaults();
+    settings.posts_page_id = Some(blog.0);
+
+    let html = serve_with(
+        &store,
+        &blobs,
+        &long,
+        &TaxonomySet::default(),
+        &settings,
+        "/blog",
+    )
+    .await;
+    assert_eq!(excerpts(&html), [derive_summary(&text, 270)], "{html}");
 }
 
 #[tokio::test]
