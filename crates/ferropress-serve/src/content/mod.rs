@@ -54,6 +54,7 @@ use crate::page_templates::template_name_for;
 use crate::taxonomies::TaxonomySet;
 use crate::templates::HOME_TEMPLATE;
 use crate::{archive_cache_key, cache_key, home_page_cache_key};
+use ferropress_core::ports::BlobKey;
 
 mod body;
 mod build;
@@ -64,6 +65,7 @@ mod context;
 mod context_doc;
 mod date_archive;
 mod envelope;
+mod galley;
 mod lookup;
 mod not_found;
 mod serve;
@@ -76,6 +78,10 @@ use self::compose::*;
 use self::context::*;
 pub(crate) use self::context::{sample_chip, sample_date_archive, sample_term_archive};
 pub(crate) use self::envelope::*;
+pub(crate) use self::galley::ListingAt;
+use self::galley::PostsPageCtx;
+use self::galley::compose_galley;
+pub use self::galley::{PostsPage, root_listing_moved_to};
 pub(crate) use self::lookup::*;
 pub(crate) use self::summary::*;
 
@@ -271,7 +277,7 @@ pub async fn resolve_path(
 ) -> Resolved {
     let term_path = slug_from_path(path);
     if term_path.is_empty() {
-        return front_page(store, theme, custom, chrome, 1).await;
+        return front_page(store, theme, custom, chrome, ListingAt::Root, 1).await;
     }
 
     // A structural `/page/{n}` suffix, claim-only-on-resolve: only consumed when the stripped
@@ -280,10 +286,13 @@ pub async fn resolve_path(
     // happens to end `.../page/{n}`, e.g. `docs/page/3`).
     if let Some((base, page)) = strip_page_suffix(term_path) {
         if base.is_empty() {
-            return front_page(store, theme, custom, chrome, page).await;
+            return front_page(store, theme, custom, chrome, ListingAt::Root, page).await;
         }
         if let Some(term_id) = chrome.taxonomies.resolve_archive_path(base) {
             return resolve_archive_page(store, theme, custom, chrome, term_id, page).await;
+        }
+        if chrome.posts_page_at(base).is_some() {
+            return front_page(store, theme, custom, chrome, ListingAt::PostsPage, page).await;
         }
     }
 
@@ -294,6 +303,11 @@ pub async fn resolve_path(
     // does not resolve, so it falls through untouched to the ordinary permalink flow below.
     if let Some(term_id) = chrome.taxonomies.resolve_archive_path(term_path) {
         return resolve_archive_page(store, theme, custom, chrome, term_id, 1).await;
+    }
+    // The posts page's path is the post listing, never the page as a single (same precedence
+    // as `serve_path`).
+    if chrome.posts_page_at(term_path).is_some() {
+        return front_page(store, theme, custom, chrome, ListingAt::PostsPage, 1).await;
     }
 
     match build_page(store, custom, path).await {

@@ -188,7 +188,7 @@ since you read it.
 | Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (administrators) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
-| WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `author_role`), `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
+| WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `author_role`, `posts_page`: the old site's posts page path, made the posts page once imported), `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
 | Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`, `delete_theme`, `restore_theme`, `list_deleted_themes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage, and delete and restore a theme stored on the site (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
@@ -198,6 +198,13 @@ since you read it.
 block-tree JSON, the same limit the admin editor has. `update_widget` needs the
 widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
+
+`update_settings` sets the posts page as **Settings › Reading** does: `reading.page_for_posts`
+is a page id, honored while `reading.show_on_front` is `"page"` (the page's address then lists
+the posts; see [The posts page](themes.md#the-posts-page)). It is refused (`invalid_input` on
+that key) unless the id is a published page, and when it is the `reading.page_on_front` page
+too (on whichever key the call changed). `get_page`'s `is_posts_page` says a page is the live
+posts page, so trashing it would leave the list of posts without an address.
 
 A post or page's `excerpt` is plain text of at most 1,000 characters: listings, feeds and the
 page's meta description use it, and fall back to the start of the body when it is empty. Leave it

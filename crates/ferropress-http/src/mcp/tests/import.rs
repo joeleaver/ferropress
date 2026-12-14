@@ -176,3 +176,43 @@ async fn an_import_is_refused_what_it_cannot_read() {
         "not_found"
     );
 }
+
+#[tokio::test]
+async fn an_agent_names_the_posts_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = import_site(dir.path()).await;
+    let admin = token_for(&store, "root", "administrator").await;
+
+    assert_eq!(
+        refused(
+            &state,
+            &admin,
+            "import_wordpress",
+            json!({ "content": SAMPLE, "posts_page": "/" })
+        )
+        .await,
+        "invalid_input"
+    );
+
+    let answer = ok(
+        &state,
+        &admin,
+        "import_wordpress",
+        json!({ "content": SAMPLE, "posts_page": "/about/" }),
+    )
+    .await;
+    let job = done(&state, &admin, answer).await;
+    assert_eq!(job["posts_page"], "about", "{job}");
+    let codes = job["result"]["codes"].as_array().unwrap();
+    assert!(codes.iter().any(|c| c["code"] == "posts_page_set"), "{job}");
+    // The export's one page, About, is the posts page.
+    let pages = store
+        .scan(&ferropress_core::value::TypeName::from(
+            ferropress_core::PAGE_TYPE,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(pages.len(), 1);
+    let values = ferropress_serve::load_values(&store).await.unwrap();
+    assert_eq!(values["reading.page_for_posts"], json!(pages[0].id.0));
+}

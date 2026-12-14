@@ -24,7 +24,7 @@ const POLL: Duration = Duration::from_millis(10);
 
 /// Re-run `probe` until it yields `Some`, and return that value. Panics naming `what` when
 /// the regen loop has not produced it within [`WAIT`].
-async fn wait_until<T, F, Fut>(what: &str, mut probe: F) -> T
+pub(super) async fn wait_until<T, F, Fut>(what: &str, mut probe: F) -> T
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<T>>,

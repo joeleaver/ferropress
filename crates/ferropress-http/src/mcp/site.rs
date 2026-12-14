@@ -51,7 +51,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Change site settings: give only the keys to change. Each value is checked against the schema, and every change is saved together or not at all; answers the settings as saved. `appearance.theme` can't name a deleted theme (restore_theme it first)."
+        description = "Change site settings: give only the keys to change. Each value is checked against the schema, and every change is saved together or not at all; answers the settings as saved. `appearance.theme` can't name a deleted theme (restore_theme it first). `reading.page_for_posts` (the posts page: its address lists the posts, with /page/2 and on, while `reading.show_on_front` is \"page\") must be a published page and can't be the `reading.page_on_front` page too."
     )]
     async fn update_settings(
         &self,

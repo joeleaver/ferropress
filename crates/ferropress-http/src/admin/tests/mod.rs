@@ -76,6 +76,8 @@ mod role_scoping;
 
 /// A save that starts using media and a delete of that media, raced at each point.
 mod media_race;
+/// The posts page setting: its schema field, its save rules and the trash confirm's flag.
+mod posts_page_setting;
 /// A store that runs another writer's write at a chosen point of a request.
 mod racing_store;
 /// Site settings (GET/PUT /admin/api/settings — ManageSettings).
@@ -207,6 +209,8 @@ mod import_hardening;
 mod import_jobs;
 /// WordPress page templates on import: mapped to the theme's own, or reported.
 mod import_page_templates;
+/// The posts page an import is told: set through the Settings service, or reported.
+mod import_posts_page;
 mod import_services;
 /// Comment ids shared by two comments of one source: rebuilt sites, moved comments.
 mod import_shared_ids;

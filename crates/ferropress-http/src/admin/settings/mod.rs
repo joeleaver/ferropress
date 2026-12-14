@@ -25,6 +25,7 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
+mod reading;
 pub mod service;
 
 /// `GET`/`PUT` response: the declarative schema, the current value for every key

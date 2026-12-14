@@ -145,6 +145,12 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serd
         features: Features { search: true },
         widgets,
         archive: Some(archive),
+        // Never set beside `archive` in a real render (an archive is not the posts page's
+        // listing); the sample sets every field so the reference table can be checked whole.
+        posts_page: Some(PostsPageCtx {
+            title: "Blog".to_owned(),
+            url: "/blog".to_owned(),
+        }),
         pager: build_pager(2, 30, 10, "/", |n| format!("/page/{n}")),
         posts: vec![PostSummary {
             title: "T".to_owned(),

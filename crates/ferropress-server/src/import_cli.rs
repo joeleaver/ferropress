@@ -71,6 +71,13 @@ pub struct WordpressArgs {
     #[arg(long)]
     pub overwrite: bool,
 
+    /// The page that listed the posts on the old site, by its path there (`blog`, or
+    /// `news/blog` for a page under another): made the posts page
+    /// (`reading.page_for_posts`) once the pages are imported. WordPress exports don't
+    /// include it. It must be a published page of the export.
+    #[arg(long, value_name = "PATH", value_parser = posts_page)]
+    pub posts_page: Option<String>,
+
     /// Which store backs the content (and where it is). With the embedded store,
     /// stop the server first.
     #[command(flatten)]
@@ -125,6 +132,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         author_role: args.author_role.clone(),
         dry_run: args.dry_run,
         overwrite: args.overwrite,
+        posts_page: args.posts_page.clone(),
         progress: None,
         stop: Some(stop),
     };
@@ -164,6 +172,12 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         anyhow::bail!("the import was cancelled before it finished");
     }
     Ok(())
+}
+
+/// `--posts-page`, as the path it names (`/news/blog/` is `news/blog`).
+fn posts_page(raw: &str) -> Result<String, String> {
+    import::normalize_posts_page(raw)?
+        .ok_or_else(|| "give the page's path on the old site, like blog".to_owned())
 }
 
 /// The app state the admin services need, over the store and blob dir: the live
@@ -242,6 +256,34 @@ fn read_upload(dir: &Path, file: &str, limit: usize) -> Result<Vec<u8>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wordpress_args(extra: &[&str]) -> Result<WordpressArgs, clap::Error> {
+        use clap::Parser;
+        let argv = [
+            "ferropress-server",
+            "import",
+            "wordpress",
+            "x.xml",
+            "--as",
+            "admin",
+        ];
+        let cli = crate::config::Cli::try_parse_from(argv.iter().chain(extra))?;
+        match cli.command {
+            crate::config::Command::Import(ImportArgs {
+                source: ImportSource::Wordpress(args),
+            }) => Ok(args),
+            other => panic!("not an import: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_posts_page_flag_takes_a_path() {
+        assert_eq!(wordpress_args(&[]).unwrap().posts_page, None);
+        let args = wordpress_args(&["--posts-page", "/news/blog/"]).unwrap();
+        assert_eq!(args.posts_page.as_deref(), Some("news/blog"));
+        assert!(wordpress_args(&["--posts-page", "/"]).is_err());
+        assert!(wordpress_args(&["--posts-page", ""]).is_err());
+    }
 
     #[test]
     fn upload_paths_stay_inside_the_folder() {

@@ -93,6 +93,24 @@ fn a_front_page_that_is_not_listed_drops_nothing() {
     assert_eq!(urls[0].lastmod, Some(9_000));
 }
 
+#[test]
+fn the_posts_page_is_listed_at_its_path_with_the_newest_post_lastmod() {
+    let mut s = settings(Some(6));
+    s.posts_page_id = Some(5);
+    let urls = sitemap_urls(&sample(), &s, &taxonomies());
+    assert_eq!(paths(&urls), ["/", "/about", "/b", "/a", "/category/news"]);
+    assert_eq!(
+        urls[0].lastmod,
+        Some(3_000),
+        "the static front keeps its own"
+    );
+    assert_eq!(
+        urls[1].lastmod,
+        Some(9_000),
+        "/about lists the posts, so it changes when they do"
+    );
+}
+
 fn url(path: &str, lastmod: Option<i64>) -> SitemapUrl {
     SitemapUrl {
         path: path.into(),

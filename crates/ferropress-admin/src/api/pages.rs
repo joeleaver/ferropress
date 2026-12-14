@@ -55,6 +55,10 @@ pub struct PageSummary {
     /// It is the homepage the site shows now (trashing it brings back the latest posts).
     #[serde(default)]
     pub is_front_page: bool,
+    /// It is the posts page the site shows now (trashing it leaves the post listing with no
+    /// address).
+    #[serde(default)]
+    pub is_posts_page: bool,
     /// How many of its child pages are published (they stay live if it is trashed).
     #[serde(default)]
     pub live_children: u32,
@@ -100,6 +104,10 @@ pub struct PageDetail {
     /// It is the homepage the site shows now (trashing it brings back the latest posts).
     #[serde(default)]
     pub is_front_page: bool,
+    /// It is the posts page the site shows now (trashing it leaves the post listing with no
+    /// address).
+    #[serde(default)]
+    pub is_posts_page: bool,
     /// How many of its child pages are published (they stay live if it is trashed).
     #[serde(default)]
     pub live_children: u32,

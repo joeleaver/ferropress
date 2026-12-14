@@ -224,6 +224,8 @@ async fn check_free_of_the_site(state: &AppState, path: &str) -> Result<(), Admi
     }
     let shadowed_by = if crate::path_is_front_or_archive_owned(&state.taxonomies, &decoded) {
         Some("the home page's listing or a category/tag archive")
+    } else if crate::posts_listing_owns(state, &decoded) {
+        Some("the posts page's listing")
     } else if redirect_from(state, path, &decoded).await? {
         Some("a redirect")
     } else if !occupants_of(state, decoded.trim_start_matches('/'))

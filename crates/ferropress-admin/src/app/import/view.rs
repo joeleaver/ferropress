@@ -176,6 +176,7 @@ fn controls(screen: ImportScreen) -> NodeHandle {
         tried,
         overwrite,
         author_role,
+        posts_page,
         ..
     } = screen;
     rsx! {
@@ -208,6 +209,22 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                             for (value, label) in ROLES {
                                 option { key: value, value: value, {label} }
                             }
+                        }
+                    }
+                    div { class: "imp__opt",
+                        label { r#for: "imp-posts-page", "Posts page" }
+                        input {
+                            id: "imp-posts-page",
+                            class: "input",
+                            r#type: "text",
+                            placeholder: "blog",
+                            disabled: {move || screen.running()},
+                            value: {move || posts_page.get()},
+                            oninput: move |v: String| screen.set_option(|s| s.posts_page.set(v)),
+                        }
+                        small {
+                            "The path of the page that lists your posts on the old site (for \
+                             example blog). WordPress exports don't include it."
                         }
                     }
                 }

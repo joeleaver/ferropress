@@ -263,6 +263,13 @@ async fn check_source_is_free_of_the_site(state: &AppState, from: &str) -> Resul
         ))
         .on_field(FROM_FIELD);
     }
+    if crate::posts_listing_owns(state, &decoded) {
+        return Err(AdminError::Conflict(
+            "the posts page's listing is at this path, and it is shown instead of any redirect"
+                .to_owned(),
+        ))
+        .on_field(FROM_FIELD);
+    }
     check_no_content_at(state, from).await
 }
 

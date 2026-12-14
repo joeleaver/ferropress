@@ -51,6 +51,13 @@ pub struct SiteSettings {
     /// layer still checks the page is published before rendering it (a dangling or
     /// unpublished id falls back to the galley).
     pub front_page_id: Option<u64>,
+    /// The object id of the `Page` whose path lists the posts (WordPress's
+    /// `page_for_posts`), or `None`. Resolved from `reading.show_on_front` +
+    /// `reading.page_for_posts`: only `Some` when "A static page" is selected, a page is
+    /// named, and it is not the front page as well (the front page wins). As with
+    /// `front_page_id`, the serve layer still checks the page is published (a dangling or
+    /// unpublished id leaves the listing with no address).
+    pub posts_page_id: Option<u64>,
     /// The active public theme id (`appearance.theme`) — which theme's templates
     /// frame the content. Projected as a plain string; the serve layer's theme
     /// registry maps it to template sources, falling back to the default theme on an
@@ -95,8 +102,20 @@ impl SiteSettings {
 
         // A static front page only applies when "A static page" is selected AND a
         // page id is stored; otherwise the front page is the latest-posts galley.
-        let front_page_id = if string("reading.show_on_front").as_deref() == Some("page") {
+        let static_front = string("reading.show_on_front").as_deref() == Some("page");
+        let front_page_id = if static_front {
             values.get("reading.page_on_front").and_then(Value::as_u64)
+        } else {
+            None
+        };
+        // The posts page, like WordPress's, only applies beside a static front page; and a
+        // page that is both is the front page (the settings API refuses the pair, but a
+        // store written another way must still resolve to one meaning).
+        let posts_page_id = if static_front {
+            values
+                .get("reading.page_for_posts")
+                .and_then(Value::as_u64)
+                .filter(|id| front_page_id != Some(*id))
         } else {
             None
         };
@@ -113,6 +132,7 @@ impl SiteSettings {
             timezone: string("site.timezone").unwrap_or_else(|| "UTC".to_owned()),
             date_format,
             front_page_id,
+            posts_page_id,
             theme: string("appearance.theme").unwrap_or_else(|| DEFAULT_THEME.to_owned()),
             // Not projectable from the values map (a store lookup on the id); the
             // serve layer fills it. See the field doc.
@@ -228,6 +248,38 @@ mod tests {
         unset.insert("reading.show_on_front".into(), json!("page"));
         unset.insert("reading.page_on_front".into(), Value::Null);
         assert_eq!(SiteSettings::from_values(&unset).front_page_id, None);
+    }
+
+    #[test]
+    fn posts_page_id_resolves_only_beside_a_static_front_page() {
+        assert_eq!(SiteSettings::defaults().posts_page_id, None);
+
+        // "Your latest posts": the posts page is ignored (WordPress does the same).
+        let mut latest = Map::new();
+        latest.insert("reading.show_on_front".into(), json!("posts"));
+        latest.insert("reading.page_for_posts".into(), json!(7));
+        assert_eq!(SiteSettings::from_values(&latest).posts_page_id, None);
+
+        // "A static page" with a posts page → that page, front page or not.
+        let mut static_page = Map::new();
+        static_page.insert("reading.show_on_front".into(), json!("page"));
+        static_page.insert("reading.page_for_posts".into(), json!(7));
+        assert_eq!(
+            SiteSettings::from_values(&static_page).posts_page_id,
+            Some(7)
+        );
+        static_page.insert("reading.page_on_front".into(), json!(42));
+        let s = SiteSettings::from_values(&static_page);
+        assert_eq!((s.front_page_id, s.posts_page_id), (Some(42), Some(7)));
+
+        // The same page as both: it is the front page, and there is no posts page.
+        static_page.insert("reading.page_for_posts".into(), json!(42));
+        let s = SiteSettings::from_values(&static_page);
+        assert_eq!((s.front_page_id, s.posts_page_id), (Some(42), None));
+
+        // Unset (null) → none.
+        static_page.insert("reading.page_for_posts".into(), Value::Null);
+        assert_eq!(SiteSettings::from_values(&static_page).posts_page_id, None);
     }
 
     #[test]
