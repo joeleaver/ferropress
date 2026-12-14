@@ -153,7 +153,9 @@ fn page_template_files(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Refuse a tree with more than [`MAX_PAGE_TEMPLATES`] page template files.
-fn check_page_template_count<'a>(paths: impl Iterator<Item = &'a str>) -> Result<(), String> {
+pub(crate) fn check_page_template_count<'a>(
+    paths: impl Iterator<Item = &'a str>,
+) -> Result<(), String> {
     let count = paths.filter(|p| is_page_template_file(p)).count();
     if count > MAX_PAGE_TEMPLATES {
         return Err(format!(

@@ -125,6 +125,26 @@ fn the_per_theme_asset_caps_hold() {
 }
 
 #[test]
+fn a_tree_holds_at_most_the_page_templates_a_theme_may_declare() {
+    use crate::page_templates::MAX_PAGE_TEMPLATES;
+    let mut tree = Tree::new();
+    for i in 0..MAX_PAGE_TEMPLATES {
+        tree.insert(format!("page-t{i}.html"), entry(b"x"));
+    }
+    tree.insert(
+        "page-wide.html".into(),
+        entry(b"the built-in does not count"),
+    );
+    assert!(check_tree(&tree).is_ok());
+    tree.insert("page-one-more.html".into(), entry(b"x"));
+    let Err(StoredThemeError::InvalidInput { problems, .. }) = check_tree(&tree) else {
+        panic!("a tree with one page template too many is refused");
+    };
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].check, "page-template-count");
+}
+
+#[test]
 fn written_files_are_checked_by_kind() {
     let ok = |path: &str, bytes: &[u8]| check_written_file(path, bytes).is_empty();
     let checks = |path: &str, bytes: &[u8]| -> Vec<String> {

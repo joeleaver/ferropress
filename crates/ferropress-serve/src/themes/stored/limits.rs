@@ -16,7 +16,7 @@
 use super::error::{Result, StoredThemeError};
 use super::signature::signature_issue;
 use super::tree::Tree;
-use crate::themes::files::check_tree_path;
+use crate::themes::files::{check_page_template_count, check_tree_path};
 use crate::themes::gate::{
     BINARY_ASSET_TYPES, Issue, TEXT_ASSET_TYPES, asset_extension, check_asset_totals, check_file,
 };
@@ -59,20 +59,24 @@ pub fn check_written_file(path: &str, bytes: &[u8]) -> Vec<Issue> {
     issues
 }
 
-/// Refuse a tree past the per-theme asset limits, from its recorded sizes. Every problem is
-/// listed, so a caller sees all of them at once.
+/// Refuse a tree past the per-theme limits, from its recorded sizes: its assets, and its
+/// page template files (the same count a loaded tree is held to, so a draft a write commits
+/// can always be read back). Every problem is listed, so a caller sees all of them at once.
 pub fn check_tree(tree: &Tree) -> Result<()> {
     let assets: Vec<_> = tree
         .iter()
         .filter(|(p, _)| asset_extension(p).is_some())
         .collect();
     let total: u64 = assets.iter().map(|(_, e)| e.size).sum();
-    let problems = check_asset_totals(assets.len(), total);
+    let mut problems = check_asset_totals(assets.len(), total);
+    if let Err(message) = check_page_template_count(tree.iter().map(|(p, _)| p)) {
+        problems.push(Issue::error("page-template-count", message));
+    }
     if problems.is_empty() {
         return Ok(());
     }
     Err(StoredThemeError::InvalidInput {
-        message: "the theme would exceed its size limits".to_owned(),
+        message: "the theme would exceed its limits".to_owned(),
         field: None,
         problems,
     })
