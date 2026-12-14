@@ -69,32 +69,48 @@ const STYLE_ID: &str = "fp-islands-style";
 /// colour is a theme's `--fp-*` property or, by default, derived from the
 /// text colour the island inherits, so it reads on light and dark themes
 /// alike. Links are left to the host theme's own `a` rules.
+///
+/// It also fits any content column the theme gives it, down to a phone's
+/// (issue #210), so a post never scrolls sideways because of an island.
+/// Every grid declares its columns with a zero minimum (`minmax(0, 1fr)`; a
+/// bare `1fr` or an implicit column has an `auto` minimum, which is its
+/// content's width), and the name and email row puts its fields side by side
+/// only while each gets at least 12rem. Every flex row may wrap (the comment
+/// head's date drops below a long name; the search input shrinks first, so
+/// its button moves down only in a column narrower than the button). The
+/// form controls fill their track and may shrink below their intrinsic
+/// width (an `<input>`'s is about 20 characters), and text wraps anywhere a
+/// long word or link would otherwise stick out. `styles/tests/narrow.rs`
+/// checks each of these; it can't lay a page out, so a new rule that sets a
+/// fixed width needs the same care.
 pub const ISLAND_CSS: &str = r#"
 .fp-island {
   color: var(--fp-fg, currentColor);
   font-size: 0.95rem;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .fp-h2 { font-size: 1.05rem; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 16px; }
 .fp-count { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); font-weight: 400; font-size: 0.85rem; margin-left: 6px; }
 .fp-state { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); padding: 8px 0; }
 .fp-state.err { color: var(--fp-danger, color-mix(in srgb, #d1453b 75%, currentColor)); }
-.fp-thread { display: grid; gap: 16px; }
-.fp-comment { display: grid; gap: 4px; }
+.fp-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.fp-comment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .fp-reply { margin-left: 6px; padding-left: 16px; border-left: 2px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
-.fp-comment-head { display: flex; align-items: baseline; gap: 8px; }
+.fp-comment-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .fp-author { font-weight: 600; }
 .fp-time { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); font-size: 0.8rem; }
 .fp-body { margin: 0; white-space: pre-wrap; }
-.fp-form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); display: grid; gap: 10px; }
+.fp-form { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .fp-form-title { font-weight: 600; }
-.fp-row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
-.fp-field { display: grid; gap: 4px; }
+.fp-row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.fp-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .fp-field label { font-size: 0.8rem; color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); }
 .fp-input, .fp-textarea {
   font: inherit; color: inherit; background: var(--fp-surface, transparent);
   border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 28%, transparent));
   border-radius: var(--fp-radius, 8px); padding: 8px 10px;
+  width: 100%; min-width: 0; box-sizing: border-box;
 }
 /* Placeholders in the muted colour. Without this rule browsers apply their
    own, which miss AA on a light page: Chromium's #757575, and Firefox's
@@ -140,10 +156,10 @@ pub const ISLAND_CSS: &str = r#"
 .fp-btn[disabled] { opacity: 0.6; cursor: default; }
 .fp-confirm { margin-top: 28px; padding: 14px 16px; border-radius: var(--fp-radius, 8px); background: var(--fp-surface-2, color-mix(in srgb, currentColor 6%, transparent)); border: 1px solid var(--fp-border, color-mix(in srgb, currentColor 20%, transparent)); }
 .fp-confirm strong { display: block; }
-.fp-search-bar { display: flex; gap: 8px; }
+.fp-search-bar { display: flex; flex-wrap: wrap; gap: 8px; }
 .fp-search-bar .fp-input { flex: 1; }
-.fp-results { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 14px; }
-.fp-result { display: grid; gap: 2px; }
+.fp-results { margin: 16px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.fp-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .fp-result a { font-weight: 600; }
 .fp-excerpt { color: var(--fp-muted, color-mix(in srgb, currentColor 75%, transparent)); font-size: 0.9rem; }
 "#;
