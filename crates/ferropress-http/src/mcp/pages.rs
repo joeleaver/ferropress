@@ -222,7 +222,7 @@ impl FerropressMcp {
     }
 
     #[tool(
-        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it. get_page's is_front_page (it is the homepage: the site shows the latest posts once it is gone) and live_children (published child pages that stay live under its address) say what trashing it leaves behind.",
+        description = "Move a page to the trash: it leaves the site, and everything about it is kept. restore_page brings it back as a draft; delete_page_permanently removes it for good. Its child pages stay where they are. A published, scheduled or private page needs publish rights over it. get_page's is_front_page (it is the homepage: the site shows the latest posts once it is gone), is_posts_page (it is the posts page, reading.page_for_posts: the post listing has no address once it is gone, until another posts page is chosen or this one is published again) and live_children (published child pages that stay live under its address) say what trashing it leaves behind.",
         annotations(destructive_hint = true)
     )]
     async fn delete_page(

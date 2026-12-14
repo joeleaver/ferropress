@@ -20,6 +20,7 @@ use super::super::setting_refs::build_settings_dto;
 use super::super::setting_store::save_settings;
 use super::super::{AdminError, AuthedUser};
 use super::SettingsDto;
+use super::reading;
 use crate::AppState;
 
 /// The settings schema + current values.
@@ -55,6 +56,10 @@ pub async fn put(
             .join("; ");
         AdminError::BadRequest(format!("invalid settings — {detail}"))
     })?;
+
+    // The rules that need the store (the posts page must be a published page, and not the
+    // homepage too), checked against what is stored now.
+    reading::check(state, &read_values(state).await?, &clean).await?;
 
     let entries: Vec<(String, JsonValue)> = clean.into_iter().collect();
     save_settings(state, &entries, str::to_owned).await?;

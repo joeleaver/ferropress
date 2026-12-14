@@ -337,7 +337,7 @@ pub(super) fn page_rows(
             trashed_at: p.trashed_at,
             thumb: p.featured_media.as_ref().map(|m| m.url.as_str()),
             depth: if nested { p.depth } else { 0 },
-            trash_warning: page_trash_warning(p.is_front_page, p.live_children),
+            trash_warning: page_trash_warning(p.is_front_page, p.is_posts_page, p.live_children),
         })
         .filter(|f| matches_query(query, f.title, &f.address))
         .map(|f| row(f, now))

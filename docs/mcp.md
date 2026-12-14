@@ -199,6 +199,13 @@ block-tree JSON, the same limit the admin editor has. `update_widget` needs the
 widget's `rev` from `list_widgets` and is refused as a `conflict` if it changed since. Refusals come back as tool errors the agent can read:
 `{"error": "forbidden" | "not_found" | "invalid_input" | "conflict", "message": "…", "field": "…"}`.
 
+`update_settings` sets the posts page as **Settings › Reading** does: `reading.page_for_posts`
+is a page id, honored while `reading.show_on_front` is `"page"` (the page's address then lists
+the posts; see [The posts page](themes.md#the-posts-page)). It is refused (`invalid_input` on
+that key) unless the id is a published page, and when it is the `reading.page_on_front` page
+too (on whichever key the call changed). `get_page`'s `is_posts_page` says a page is the live
+posts page, so trashing it would leave the list of posts without an address.
+
 A post or page's `excerpt` is plain text of at most 1,000 characters: listings, feeds and the
 page's meta description use it, and fall back to the start of the body when it is empty. Leave it
 out of `update_*` to keep it; `""` clears it. `get_post` and `get_page` also answer the entry's

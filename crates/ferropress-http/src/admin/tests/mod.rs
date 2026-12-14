@@ -76,6 +76,8 @@ mod role_scoping;
 
 /// A save that starts using media and a delete of that media, raced at each point.
 mod media_race;
+/// The posts page setting: its schema field, its save rules and the trash confirm's flag.
+mod posts_page_setting;
 /// A store that runs another writer's write at a chosen point of a request.
 mod racing_store;
 /// Site settings (GET/PUT /admin/api/settings — ManageSettings).

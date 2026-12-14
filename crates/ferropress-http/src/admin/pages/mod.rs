@@ -70,7 +70,7 @@ pub struct PageSummary {
     /// When the page was moved to the trash (epoch millis); `null` unless it is there.
     pub trashed_at: Option<i64>,
     /// What trashing it would leave behind, for the admin's confirm (`is_front_page`,
-    /// `live_children`).
+    /// `is_posts_page`, `live_children`).
     #[serde(flatten)]
     pub trash_impact: TrashImpact,
 }
