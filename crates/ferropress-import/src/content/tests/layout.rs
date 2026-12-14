@@ -330,6 +330,10 @@ fn a_rows_spacer_takes_its_flex_size_then_its_width_or_is_reported() {
 <div style="height:100px;width:3rem" aria-hidden="true" class="wp-block-spacer"></div>
 <!-- /wp:spacer -->
 
+<!-- wp:spacer {"width":"1.5rem","style":{"layout":{"selfStretch":"fixed","flexSize":"calc(1rem + 2px)"}}} -->
+<div style="height:100px;width:1.5rem" aria-hidden="true" class="wp-block-spacer"></div>
+<!-- /wp:spacer -->
+
 <!-- wp:spacer {"width":"2rem","style":{"layout":{"selfStretch":"fixed","flexSize":"5rem"}}} -->
 <div style="height:100px;width:2rem;flex-basis:5rem" aria-hidden="true" class="wp-block-spacer"></div>
 <!-- /wp:spacer -->
@@ -350,13 +354,18 @@ fn a_rows_spacer_takes_its_flex_size_then_its_width_or_is_reported() {
             Some("1fr"),
             Some("40px"),
             Some("3rem"),
+            Some("1.5rem"),
             Some("5rem"),
             Some("auto")
         ]
     );
-    assert_eq!(codes(&out), vec!["layout_setting_dropped"]);
+    assert_eq!(
+        codes(&out),
+        vec!["layout_setting_dropped", "layout_setting_dropped"]
+    );
+    assert!(out.issues[0].message.contains("calc("), "{:#?}", out.issues);
     assert!(
-        out.issues[0].message.contains("no width"),
+        out.issues[1].message.contains("no width"),
         "{:#?}",
         out.issues
     );

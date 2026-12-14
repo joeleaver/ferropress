@@ -114,16 +114,13 @@ pub(super) fn layout_blocks(theme: &ThemeUnderCheck) -> Vec<Finding> {
     }
 
     let mut css = String::new();
-    let inline = theme
+    let inline: Vec<String> = theme
         .templates
         .iter()
-        .flat_map(|(_, html)| style_elements(html));
-    for text in theme
-        .stylesheets
-        .iter()
-        .map(|(_, t)| t.as_str())
-        .chain(inline)
-    {
+        .flat_map(|(_, html)| style_elements(html))
+        .collect();
+    let stylesheets = theme.stylesheets.iter().map(|(_, t)| t.as_str());
+    for text in stylesheets.chain(inline.iter().map(String::as_str)) {
         css.push_str(&strip_css_comments(text));
         css.push('\n');
     }
@@ -159,15 +156,28 @@ fn mentions(text: &str, token: &str) -> bool {
 }
 
 /// The contents of `html`'s `<style>` elements (an unclosed one runs to the end), the tag
-/// names in any case.
-fn style_elements(html: &str) -> Vec<&str> {
-    // ASCII lowercasing keeps every byte offset, so they index `html` too; a
-    // `<style>` inside an HTML or template comment never reaches the page.
-    let lower = blank_comments(&html.to_ascii_lowercase());
+/// names in any case, read as a browser would after the template engine: `{# … #}`
+/// template comments are gone first, then an `<!-- … -->` comment outside a `<style>` hides
+/// what it holds, while inside one (raw text to HTML) it is part of the CSS.
+fn style_elements(html: &str) -> Vec<String> {
+    let text = blank_template_comments(html);
+    // ASCII lowercasing keeps every byte offset, so they index `text` too.
+    let lower = text.to_ascii_lowercase();
     let mut out = Vec::new();
     let mut at = 0;
-    while let Some(open) = lower[at..].find("<style") {
-        let tag = at + open + "<style".len();
+    loop {
+        let comment = lower[at..].find("<!--").map(|c| at + c);
+        let Some(open) = lower[at..].find("<style").map(|o| at + o) else {
+            break;
+        };
+        if let Some(c) = comment.filter(|&c| c < open) {
+            match lower[c + 4..].find("-->") {
+                Some(end) => at = c + 4 + end + 3,
+                None => break,
+            }
+            continue;
+        }
+        let tag = open + "<style".len();
         // `<style>` or `<style …>`, not `<styles>`.
         if !lower[tag..].starts_with(|c: char| c == '>' || c.is_ascii_whitespace()) {
             at = tag;
@@ -179,26 +189,24 @@ fn style_elements(html: &str) -> Vec<&str> {
         let start = tag + gt + 1;
         let end = lower[start..]
             .find("</style")
-            .map_or(html.len(), |e| start + e);
-        out.push(&html[start..end]);
+            .map_or(text.len(), |e| start + e);
+        out.push(text[start..end].to_owned());
         at = end;
     }
     out
 }
 
-/// `html` with its `<!-- … -->` and `{# … #}` comments blanked out byte for byte
-/// (ASCII spaces, so offsets still index the original); an unclosed one runs to the end.
-fn blank_comments(html: &str) -> String {
+/// `html` with its `{# … #}` template comments blanked out (ASCII spaces, so every
+/// offset is kept); an unclosed one runs to the end.
+fn blank_template_comments(html: &str) -> String {
     let mut bytes = html.as_bytes().to_vec();
-    for (open, close) in [("<!--", "-->"), ("{#", "#}")] {
-        let mut at = 0;
-        while let Some(start) = html[at..].find(open).map(|s| at + s) {
-            let end = html[start + open.len()..]
-                .find(close)
-                .map_or(html.len(), |e| start + open.len() + e + close.len());
-            bytes[start..end].fill(b' ');
-            at = end;
-        }
+    let mut at = 0;
+    while let Some(start) = html[at..].find("{#").map(|s| at + s) {
+        let end = html[start + 2..]
+            .find("#}")
+            .map_or(html.len(), |e| start + 2 + e + 2);
+        bytes[start..end].fill(b' ');
+        at = end;
     }
     String::from_utf8(bytes).expect("only whole comments, ASCII-delimited, were blanked")
 }
@@ -242,6 +250,12 @@ mod tests {
         let commented = "<!-- <style>.fp-cell{}</style> -->{# <style>.fp-gap{}</style> #}\
                          <style>é.fp-layout{}</style>";
         assert_eq!(style_elements(commented), ["é.fp-layout{}"]);
+        // Inside a `<style>`, `<!--` is CSS text (legacy wrapping), not a comment;
+        // a template comment is gone before HTML sees it, `<!--` in it included.
+        let legacy = "<style><!-- .fp-layout{} --></style>";
+        assert_eq!(style_elements(legacy), ["<!-- .fp-layout{} -->"]);
+        let jinja_first = "{# old <!-- #}<style>.fp-cell{}</style><!-- note -->";
+        assert_eq!(style_elements(jinja_first), [".fp-cell{}"]);
     }
 
     #[test]
