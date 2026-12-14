@@ -18,10 +18,12 @@ use rinch_editor_core::{EditorState, Pos, Transaction};
 use rinch_web::{EditorHandle, EditorKey, MarginAnchor, MarginLine, OVERLAY_SLOT_ATTR};
 use web_sys::Element;
 
+use super::add_menu::{AddChoice, preset_shares};
 use super::block_moves::{
     block_at, delete_block, first_line, move_block, nudge, open_below,
     paragraph_after_selected_block,
 };
+use crate::app::figure_card::insert_figure_at;
 use crate::app::image_insert::{pick_gallery, pick_image};
 use crate::app::media_picker::Picker;
 use crate::app::{Icon, icon};
@@ -88,67 +90,6 @@ pub(super) fn is_plain_enter(key: &EditorKey<'_>) -> bool {
     key.key == "Enter" && !(key.shift || key.alt || key.primary || key.ctrl || key.meta)
 }
 
-/// A kind of block the "+" menu adds below a block.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum AddChoice {
-    Paragraph,
-    Heading2,
-    Heading3,
-    BulletList,
-    NumberedList,
-    Quote,
-    CodeBlock,
-    Image,
-    Gallery,
-    Separator,
-}
-
-impl AddChoice {
-    pub(super) const ALL: [AddChoice; 10] = [
-        AddChoice::Paragraph,
-        AddChoice::Heading2,
-        AddChoice::Heading3,
-        AddChoice::BulletList,
-        AddChoice::NumberedList,
-        AddChoice::Quote,
-        AddChoice::CodeBlock,
-        AddChoice::Image,
-        AddChoice::Gallery,
-        AddChoice::Separator,
-    ];
-
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            AddChoice::Paragraph => "Paragraph",
-            AddChoice::Heading2 => "Heading 2",
-            AddChoice::Heading3 => "Heading 3",
-            AddChoice::BulletList => "Bulleted list",
-            AddChoice::NumberedList => "Numbered list",
-            AddChoice::Quote => "Quote",
-            AddChoice::CodeBlock => "Code block",
-            AddChoice::Image => "Image",
-            AddChoice::Gallery => "Gallery",
-            AddChoice::Separator => "Separator",
-        }
-    }
-
-    /// The editor command that turns the empty paragraph opened below into this
-    /// kind of block; `None` for a paragraph (it already is one), and an image and
-    /// a gallery (the picker puts the figure there).
-    pub(super) fn command(self) -> Option<&'static str> {
-        match self {
-            AddChoice::Paragraph | AddChoice::Image | AddChoice::Gallery => None,
-            AddChoice::Separator => Some("insertHorizontalRule"),
-            AddChoice::Heading2 => Some("setHeading2"),
-            AddChoice::Heading3 => Some("setHeading3"),
-            AddChoice::BulletList => Some("toggleBulletList"),
-            AddChoice::NumberedList => Some("toggleOrderedList"),
-            AddChoice::Quote => Some("wrapInBlockquote"),
-            AddChoice::CodeBlock => Some("setCodeBlock"),
-        }
-    }
-}
-
 /// Which of the handle's menus is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Menu {
@@ -165,8 +106,8 @@ struct Dragging {
 }
 
 /// The editor's overlay slot on the writing sheet.
-fn overlay() -> Option<Element> {
-    let selector = format!(".sheet [data-pm-editor] > [{OVERLAY_SLOT_ATTR}]");
+fn overlay(root: &str) -> Option<Element> {
+    let selector = format!("{root} [data-pm-editor] > [{OVERLAY_SLOT_ATTR}]");
     web_sys::window()?
         .document()?
         .query_selector(&selector)
@@ -176,8 +117,8 @@ fn overlay() -> Option<Element> {
 
 /// The overlay's top in the viewport, the document's height below it, and the
 /// editor's width: what turns a pointer's viewport `y` into the overlay frame.
-fn frame() -> Option<(f32, f32, f32)> {
-    let slot = overlay()?;
+fn frame(root: &str) -> Option<(f32, f32, f32)> {
+    let slot = overlay(root)?;
     let editor = slot.parent_element()?.get_bounding_client_rect();
     let top = slot.get_bounding_client_rect().top() as f32;
     Some((top, editor.height() as f32, editor.width() as f32))
@@ -186,38 +127,60 @@ fn frame() -> Option<(f32, f32, f32)> {
 /// The pointer over the writing sheet, in the overlay's frame, with the
 /// document's height then; `None` once it leaves. The sheet feeds it
 /// ([`track`](Self::track) on mouse moves, [`leave`](Self::leave)), and the
-/// handle follows it.
+/// handle follows it. `root` is the selector of the sheet the editor is in: the
+/// editor view's, or a cell editor's (`cell_editor`), so each handle measures
+/// its own editor; `depth` is how deep in layouts that editor's document sits (0:
+/// the entry's own, else its cell's layout's), which decides whether "+" offers
+/// layouts.
 #[derive(Clone, Copy)]
-pub(super) struct BlockHover {
+pub(in crate::app) struct BlockHover {
     pointer: Signal<Option<(f32, f32)>>,
+    root: Signal<String>,
+    depth: usize,
 }
 
+/// The editor view's sheet.
+const MAIN_SHEET: &str = ".ed__work > .sheet";
+
 impl BlockHover {
+    /// The pointer over the editor view's sheet.
     pub(super) fn new() -> BlockHover {
+        BlockHover::new_in(MAIN_SHEET.to_owned(), 0)
+    }
+
+    /// The pointer over the sheet `root` selects, its editor `depth` layouts deep.
+    pub(in crate::app) fn new_in(root: String, depth: usize) -> BlockHover {
         BlockHover {
             pointer: Signal::new(None),
+            root: Signal::new(root),
+            depth,
         }
     }
 
+    /// Where this hover's editor is drawn now (see [`frame`]).
+    fn frame(self) -> Option<(f32, f32, f32)> {
+        self.root.with(|root| frame(root))
+    }
+
     /// The pointer moved over the sheet (read from the event's click context).
-    pub(super) fn track(self) {
+    pub(in crate::app) fn track(self) {
         let y = get_click_context().mouse_y;
         self.pointer
-            .set(frame().map(|(top, end, _)| (y - top, end)));
+            .set(self.frame().map(|(top, end, _)| (y - top, end)));
     }
 
     /// The pointer left the sheet.
-    pub(super) fn leave(self) {
+    pub(in crate::app) fn leave(self) {
         self.pointer.set(None);
     }
 }
 
-/// The rule that dims block `index` while it is dragged: the blocks are the
-/// editor's children that carry `data-pm-type`, in document order (its caret,
-/// placeholder and overlay layers carry none).
-pub(super) fn dragged_rule(index: usize) -> String {
+/// The rule that dims block `index` of the editor in the sheet `root` while it
+/// is dragged: the blocks are the editor's children that carry `data-pm-type`, in
+/// document order (its caret, placeholder and overlay layers carry none).
+pub(super) fn dragged_rule(root: &str, index: usize) -> String {
     format!(
-        ".sheet [data-pm-editor] > :nth-child({} of [data-pm-type]) {{ opacity: .45; }}",
+        "{root} [data-pm-editor] > :nth-child({} of [data-pm-type]) {{ opacity: .45; }}",
         index + 1
     )
 }
@@ -237,7 +200,7 @@ fn apply(editor: Signal<EditorHandle>, build: impl FnOnce(&EditorState) -> Optio
 /// The handle, its menus and the drop line; rendered as the editor's overlay
 /// child. `tick` is the view's change counter, `hover` the sheet's pointer.
 #[component]
-pub(super) fn block_handles(
+pub(in crate::app) fn block_handles(
     editor: Signal<EditorHandle>,
     tick: Signal<u64>,
     editor_session: Signal<u64>,
@@ -350,6 +313,18 @@ pub(super) fn block_handles(
                 AddChoice::Gallery => pick_gallery(editor, editor_session, notice, picker),
                 _ => {}
             }
+            // A spacer or a layout takes the empty paragraph's place at once.
+            if let Some(block) = choice.figure() {
+                let handle = editor.get();
+                let anchor = handle.anchor_selection();
+                if !insert_figure_at(&handle, &anchor, block, Placement::ReplacingEmpty) {
+                    notice.set(format!(
+                        "Couldn\u{2019}t add the {} here.",
+                        choice.label().to_lowercase()
+                    ));
+                }
+                handle.focus();
+            }
         });
     };
 
@@ -365,7 +340,8 @@ pub(super) fn block_handles(
                 if drag.get().is_none() && (y - start).abs() < DRAG_START {
                     return;
                 }
-                let to = frame()
+                let to = hover
+                    .frame()
                     .and_then(|(top, end, _)| lines.with(|l| nearest_boundary(l, end, y - top)));
                 drag.set(Some(Dragging { from, to }));
             })
@@ -393,7 +369,7 @@ pub(super) fn block_handles(
     // Where the dragged block would land, and how wide its line is.
     let drop_line = move || {
         let to = drag.get()?.to?;
-        Some((to.1, frame().map_or(0.0, |(_, _, width)| width)))
+        Some((to.1, hover.frame().map_or(0.0, |(_, _, width)| width)))
     };
 
     rsx! {
@@ -426,13 +402,33 @@ pub(super) fn block_handles(
                     }
                     PopoverDropdown {
                         div { class: "blkmenu", role: "menu", aria-label: "Add a block below",
-                            for choice in AddChoice::ALL.to_vec() {
+                            for choice in AddChoice::BLOCKS.to_vec() {
                                 button {
                                     key: choice.label(),
                                     role: "menuitem",
                                     r#type: "button",
                                     onclick: move || add(choice),
                                     {choice.label()}
+                                }
+                            }
+                            span { class: "blkmenu__sep", role: "separator" }
+                            span { class: "blkmenu__group", "Layout" }
+                            div { class: "blkmenu__layouts",
+                                for choice in AddChoice::layouts() {
+                                    button {
+                                        key: choice.label(),
+                                        class: "blkmenu__layout",
+                                        role: "menuitem",
+                                        r#type: "button",
+                                        title: {format!("Layout: {}", choice.label())},
+                                        aria-label: {format!("Layout, {}", choice.label())},
+                                        disabled: !choice.fits_at(hover.depth),
+                                        onclick: move || add(choice),
+                                        span { class: "blkmenu__cells",
+                                            {layout_cells(__scope, choice)}
+                                        }
+                                        span { class: "blkmenu__layout-label", {choice.label()} }
+                                    }
                                 }
                             }
                         }
@@ -492,12 +488,24 @@ pub(super) fn block_handles(
                 }
             }
             // The dragged block, dimmed where it stands until it is dropped.
-            style { {move || drag.get().map(|d| dragged_rule(d.from)).unwrap_or_default()} }
+            style { {move || drag.get().map(|d| hover.root.with(|root| dragged_rule(root, d.from))).unwrap_or_default()} }
             if let Some((top, width)) = drop_line() {
                 div { class: "dropline", style: {move || format!("top:{top}px;width:{width}px")} }
             }
         }
     }
+}
+
+/// A layout choice's row of cells, drawn at their shares.
+fn layout_cells(scope: &mut RenderScope, choice: AddChoice) -> Vec<NodeHandle> {
+    let __scope = scope;
+    let AddChoice::Layout(preset) = choice else {
+        return Vec::new();
+    };
+    preset_shares(preset)
+        .into_iter()
+        .map(|grow| rsx! { span { class: "blkmenu__cell", style: format!("flex-grow:{grow}") } })
+        .collect()
 }
 
 #[cfg(test)]
@@ -560,10 +568,14 @@ mod tests {
     #[test]
     fn the_dragged_block_is_picked_among_the_blocks_only() {
         assert_eq!(
-            dragged_rule(0),
-            ".sheet [data-pm-editor] > :nth-child(1 of [data-pm-type]) { opacity: .45; }"
+            dragged_rule(MAIN_SHEET, 0),
+            ".ed__work > .sheet [data-pm-editor] > :nth-child(1 of [data-pm-type]) { opacity: .45; }"
         );
-        assert!(dragged_rule(4).contains(":nth-child(5 of [data-pm-type])"));
+        assert!(
+            dragged_rule("#fp-celled-1 .sheet", 4).starts_with(
+                "#fp-celled-1 .sheet [data-pm-editor] > :nth-child(5 of [data-pm-type])"
+            )
+        );
     }
 
     #[test]
@@ -574,44 +586,5 @@ mod tests {
         assert_eq!(nudge_key(&key("ArrowUp", false, true, false)), None);
         assert_eq!(nudge_key(&key("ArrowUp", true, true, true)), None);
         assert_eq!(nudge_key(&key("ArrowLeft", true, true, false)), None);
-    }
-
-    #[test]
-    fn each_add_choice_has_its_command() {
-        let commands: Vec<_> = AddChoice::ALL.iter().map(|c| c.command()).collect();
-        assert_eq!(
-            commands,
-            [
-                None,
-                Some("setHeading2"),
-                Some("setHeading3"),
-                Some("toggleBulletList"),
-                Some("toggleOrderedList"),
-                Some("wrapInBlockquote"),
-                Some("setCodeBlock"),
-                None,
-                None,
-                Some("insertHorizontalRule"),
-            ]
-        );
-        // Each names a command the editor really has.
-        let schema = std::rc::Rc::new(rinch_editor_core::Schema::starter_kit());
-        let doc = schema
-            .branch(
-                "doc",
-                rinch_editor_core::Fragment::from_node(
-                    schema
-                        .branch("paragraph", rinch_editor_core::Fragment::empty())
-                        .expect("paragraph"),
-                ),
-            )
-            .expect("doc");
-        let state = EditorState::create(schema, doc, rinch_editor_core::default_plugins());
-        for command in commands.into_iter().flatten() {
-            assert!(
-                state.run(command).is_some(),
-                "{command} runs on a paragraph"
-            );
-        }
     }
 }

@@ -23,6 +23,7 @@ mod forms;
 mod foundation;
 mod home;
 mod import;
+mod layout_block;
 mod lists;
 mod login;
 mod media;
@@ -69,6 +70,7 @@ fn append_style(doc: &Document) {
             editor::EDITOR_CSS,
             editor_blocks::EDITOR_BLOCKS_CSS,
             figure::FIGURE_CSS,
+            layout_block::LAYOUT_BLOCK_CSS,
             forms::FORMS_CSS,
             media::MEDIA_CSS,
             menus::MENUS_CSS,

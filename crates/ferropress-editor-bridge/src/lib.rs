@@ -86,6 +86,9 @@ pub mod figures;
 mod figures_tests;
 mod from_doc;
 mod input_rules;
+pub mod layout_edit;
+#[cfg(test)]
+mod layout_edit_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(feature = "markdown")]

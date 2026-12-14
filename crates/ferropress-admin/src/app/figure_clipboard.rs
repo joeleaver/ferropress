@@ -18,12 +18,16 @@
 //! its input field), for the life of the page. They act only on a clipboard
 //! event aimed at rinch's input field while the post or page editor is showing;
 //! a paste into a figure card's caption, or anywhere else, is left alone.
+//!
+//! While a layout cell's editor (`cell_editor`) is open, the clipboard is the
+//! innermost one's: it is the one with the keyboard, over the others.
 
 use std::collections::BTreeSet;
 
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::figure_clipboard::{FIGURES_MIME, figure_keys_in_html, media_of};
 use ferropress_editor_bridge::figures::figure_keys;
+use rinch::prelude::Signal;
 use rinch_editor_core::serialize::html::clipboard_slice;
 use rinch_editor_core::{PasteContent, Selection};
 use rinch_web::{EditorHandle, SelectionAnchor};
@@ -68,6 +72,33 @@ pub(super) fn install(ectx: EditorCtx) {
     on_paste.forget();
 }
 
+/// The editor a clipboard event is for: the innermost open cell editor, else the
+/// post or page editor.
+#[derive(Clone)]
+struct Target {
+    editor: EditorHandle,
+    notice: Signal<String>,
+    /// The cell editor's id, or none for the entry's own editor.
+    cell: Option<u64>,
+}
+
+impl Target {
+    fn now(ectx: EditorCtx) -> Target {
+        match figure_store::innermost() {
+            Some(nested) => Target {
+                editor: nested.editor,
+                notice: nested.notice,
+                cell: Some(nested.id),
+            },
+            None => Target {
+                editor: ectx.editor.get(),
+                notice: ectx.notice,
+                cell: None,
+            },
+        }
+    }
+}
+
 /// The event is a clipboard event for the post or page editor.
 fn for_the_editor(e: &web_sys::ClipboardEvent, ectx: EditorCtx) -> bool {
     ectx.auth.view.get() == View::Editor
@@ -82,7 +113,7 @@ fn on_copy(e: &web_sys::ClipboardEvent, ectx: EditorCtx) {
     if !for_the_editor(e, ectx) {
         return;
     }
-    let state = ectx.editor.get().state();
+    let state = Target::now(ectx).editor.state();
     let selection = &state.selection;
     if selection.is_empty() || matches!(selection, Selection::Cell(_)) {
         return;
@@ -114,7 +145,8 @@ fn on_paste(e: &web_sys::ClipboardEvent, ectx: EditorCtx) {
     if html.trim().is_empty() {
         return;
     }
-    let handle = ectx.editor.get();
+    let target = Target::now(ectx);
+    let handle = target.editor.clone();
     let keys = figure_keys_in_html(handle.state().schema(), &html);
     if keys.is_empty() {
         return;
@@ -127,7 +159,7 @@ fn on_paste(e: &web_sys::ClipboardEvent, ectx: EditorCtx) {
         Ok(figures) => figures,
         Err(why) => {
             stop(e);
-            ectx.notice.set(format!("Couldn't paste: {why}."));
+            target.notice.set(format!("Couldn't paste: {why}."));
             return;
         }
     };
@@ -137,6 +169,7 @@ fn on_paste(e: &web_sys::ClipboardEvent, ectx: EditorCtx) {
         figures,
         anchor: handle.anchor_selection(),
         session: ectx.editor_session.get(),
+        target,
     };
     spawn_local(async move { paste.finish(ectx).await });
 }
@@ -156,17 +189,20 @@ struct Pending {
     anchor: SelectionAnchor,
     /// The editor session it was made in.
     session: u64,
+    /// The editor it was made in.
+    target: Target,
 }
 
 impl Pending {
     /// Check the figures' media, then adopt them and make the paste; or say why not.
     async fn finish(self, ectx: EditorCtx) {
+        let notice = self.target.notice;
         let media: BTreeSet<String> = self.figures.iter().flat_map(|(_, b)| media_of(b)).collect();
         for token in &media {
             match api::media_exists(token).await {
                 Ok(true) => {}
                 Ok(false) => {
-                    ectx.notice.set(
+                    notice.set(
                         "Couldn't paste: a picture in it isn't in this site's media library \
                          (it was copied from another site, or deleted since), so nothing was \
                          pasted. Upload the picture here first."
@@ -179,7 +215,7 @@ impl Pending {
                     return;
                 }
                 Err(api::ApiError::Message(e)) => {
-                    ectx.notice.set(format!(
+                    notice.set(format!(
                         "Couldn't paste: the pictures in it couldn't be checked ({e}), so \
                          nothing was pasted. Try again."
                     ));
@@ -188,15 +224,25 @@ impl Pending {
             }
         }
         if !ectx.editor.is_alive() || ectx.editor_session.get() != self.session {
-            ectx.notice.set(
+            notice.set(
                 "The paste was cancelled: another entry was opened while its pictures were \
                  checked."
                     .to_owned(),
             );
             return;
         }
-        let Some(at) = self.anchor.selection() else {
+        if let Some(cell) = self.target.cell
+            && !figure_store::is_open(cell)
+        {
             ectx.notice.set(
+                "The paste was cancelled: its cell editor was closed while its pictures were \
+                 checked."
+                    .to_owned(),
+            );
+            return;
+        }
+        let Some(at) = self.anchor.selection() else {
+            notice.set(
                 "Couldn't paste: the text it was aimed at changed while its pictures were \
                  checked. Paste it again."
                     .to_owned(),
@@ -206,11 +252,10 @@ impl Pending {
         for (key, block) in self.figures {
             figure_store::adopt(key, block);
         }
-        let handle: EditorHandle = ectx.editor.get();
+        let handle: EditorHandle = self.target.editor;
         handle.set_selection(at);
         if !handle.paste(&self.content) {
-            ectx.notice
-                .set("Couldn't paste here: the editor refused the content.".to_owned());
+            notice.set("Couldn't paste here: the editor refused the content.".to_owned());
         }
     }
 }

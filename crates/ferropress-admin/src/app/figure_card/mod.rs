@@ -6,7 +6,11 @@
 //! - an image's caption (plain text; its existing formatting is kept, see
 //!   `ferropress_editor_bridge::figure_edit::recaption`), alignment, link, width and
 //!   alt text, and Replace / Remove;
-//! - a gallery's images (add, move, remove, caption each) and its columns.
+//! - a gallery's images (add, move, remove, caption each) and its columns;
+//! - a layout's cells, drawn to scale (add, move, remove, size, align each, and
+//!   write each one's blocks in a [cell editor](super::cell_editor)), and its
+//!   gaps, spread, alignment, wrapping and stacking ([`layout`]);
+//! - a spacer's height ([`spacer`]).
 //!
 //! Every edit holds the edited block under a new key and points the atom at it —
 //! one undo step, which undo takes back. Text fields commit when they lose focus
@@ -14,17 +18,24 @@
 
 mod gallery;
 mod image;
+mod layout;
+mod layout_cell;
+mod layout_model;
+mod layout_options;
 mod model;
+mod spacer;
 
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::figure_place::{Placement, place_figure};
 use ferropress_editor_bridge::figures::{
-    FIGURE_KIND_ATTR, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE, FIGURE_REF_ATTR, figure_kind,
+    FIGURE_KIND_ATTR, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE, FIGURE_KIND_LAYOUT,
+    FIGURE_KIND_SPACER, FIGURE_REF_ATTR, figure_kind,
 };
 use rinch::prelude::*;
 use rinch_editor_core::{Attrs, Fragment};
 use rinch_web::{EditorHandle, NodeViewCtx, NodeViewSpec, SelectionAnchor};
 
+use super::cell_editor::CellEditor;
 use super::figure_store;
 use super::media_picker::Picker;
 
@@ -51,23 +62,44 @@ fn apply(
     error: Signal<String>,
     edit: impl FnOnce(&Block) -> Result<Block, String>,
 ) {
-    let Some(block) = current(ctx) else {
-        return;
-    };
-    match edit(&block) {
-        Ok(edited) => {
-            error.set(String::new());
-            if edited != block {
-                commit(ctx, edited);
-            }
-        }
+    match try_apply(ctx, edit) {
+        Ok(()) => error.set(String::new()),
         Err(why) => error.set(why),
     }
 }
 
+/// Apply `edit` to the card's figure and keep the result (one undo step, none
+/// when nothing changed); `Err` says why not. A figure that can't be read is
+/// left alone.
+fn try_apply(
+    ctx: &NodeViewCtx,
+    edit: impl FnOnce(&Block) -> Result<Block, String>,
+) -> Result<(), String> {
+    let Some(block) = current(ctx) else {
+        return Err(
+            "This block couldn\u{2019}t be read; remove it and insert it again.".to_owned(),
+        );
+    };
+    let edited = edit(&block)?;
+    if edited != block {
+        commit(ctx, edited);
+    }
+    Ok(())
+}
+
+/// Where a figure card's editor sits: the cell editor that opens a layout's
+/// cell, and how deep in layouts the editor's document is (0 for the post's own
+/// document, 1 inside a cell of a layout in it, and so on).
+#[derive(Clone, Copy)]
+pub(super) struct Nesting {
+    pub cells: CellEditor,
+    pub depth: usize,
+}
+
 /// Draw the editor's figure atoms as cards for as long as the calling component
-/// is mounted. `picker` chooses a picture for Replace and a gallery's Add.
-pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker) {
+/// is mounted. `picker` chooses a picture for Replace and a gallery's Add;
+/// `nesting` is where the editor sits, for its layouts' cells.
+pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Nesting) {
     editor
         .get()
         .register_node_view(
@@ -75,13 +107,20 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker) {
                 let kind = ctx.attrs.get().get_str(FIGURE_KIND_ATTR).map(str::to_owned);
                 match kind.as_deref() {
                     Some(FIGURE_KIND_GALLERY) => gallery::gallery_card(scope, ctx, picker),
+                    Some(FIGURE_KIND_LAYOUT) => layout::layout_card(scope, ctx, nesting),
+                    Some(FIGURE_KIND_SPACER) => spacer::spacer_card(scope, ctx),
                     _ => image::image_card(scope, ctx, picker),
                 }
             })
             .matches(|attrs| {
                 matches!(
                     attrs.get_str(FIGURE_KIND_ATTR),
-                    Some(FIGURE_KIND_IMAGE | FIGURE_KIND_GALLERY)
+                    Some(
+                        FIGURE_KIND_IMAGE
+                            | FIGURE_KIND_GALLERY
+                            | FIGURE_KIND_LAYOUT
+                            | FIGURE_KIND_SPACER
+                    )
                 )
             }),
         )
