@@ -460,6 +460,49 @@ URL) and handles blocks with no HTML.
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it.
 
+### Columns, rows and spacers
+
+These become Ferropress [layouts](themes.md#layouts) (a layout holds cells, each
+cell holds blocks):
+
+- **`core/columns`** → a layout with a cell per `core/column`, holding the
+  column's blocks. A column's `width` is the cell's size: `66.66%`, `240px`,
+  `10em`… (an older editor's numeric width is a percentage; a value with more than
+  four decimals is rounded to four). No width: an equal share, as in WordPress.
+  `verticalAlignment` becomes the layout's `align` (top → `start`, center,
+  bottom → `end`, stretch) and a column's own the cell's. `isStackedOnMobile:
+  false` becomes `stack: never`; otherwise the layout stacks on narrow screens.
+  The `blockGap` spacing becomes the layout's `gap` (with `left` and `top`
+  given apart: `gap` and `row_gap`). An empty column stays, as empty space.
+  WordPress's own stylesheet shows unsized columns two to a row between 600 and
+  781px; that step is the WordPress theme's, not the post's, and is not carried:
+  your theme decides what a layout does at each [breakpoint](themes.md#layouts).
+- **A row** (a `core/group` whose layout is horizontal flex, which the editor
+  calls Row) → a layout with a cell per block, wrapping unless `flexWrap` is
+  `nowrap`, never stacked (a row wraps instead), centred across unless
+  `verticalAlignment` says otherwise, `justifyContent` as `justify` (left →
+  `start`, right → `end`). A block that fills the row gets `1fr`, one with a fixed
+  size that size, any other `auto` (as wide as its content). A `1fr` cell starts
+  from no width and shares the free space, so cells that fill a wrapping row
+  shrink to share one line rather than wrapping as WordPress's do (they start from
+  their content's width there). A spacer in a row is space along it: an empty cell
+  sized as the spacer fills or fixes it, or else as wide as its `width`; a spacer
+  with none of these is removed, with a `layout_setting_dropped` note.
+- **`core/spacer`** → a spacer of the same height (a number is pixels; no height
+  is WordPress's 100px).
+- **Other groups** (the default flow, a vertical stack), cover, media-and-text
+  and buttons keep their content in order without the arrangement
+  (`layout_flattened`): a group is a box around blocks, which Ferropress content
+  doesn't draw; a cover or media-and-text block puts text over or beside a
+  picture, which a layout of cells doesn't express.
+
+What a layout can't hold flattens as before, with the reason in the note: more than
+12 columns (or blocks in a row), or layouts nested more than 4 deep (the inner
+ones flatten into the cell). A setting outside the [size grammar](mcp.md#layouts)
+(a `calc()` width, a theme spacing preset like `var:preset|spacing|40`) is dropped
+alone, the layout kept (`layout_setting_dropped`). An issue raised by something
+inside a layout ends with where it was: `(in a layout: column 2 of 3)`.
+
 ### What has no Ferropress counterpart
 
 Each case below is decided, and every one reports what it did. Codes are stable;
@@ -470,7 +513,8 @@ could not be imported).
 |---|---|---|
 | `block_from_html` | Warning | a plugin or unknown block with saved HTML → converted from that HTML |
 | `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; its opening comment is in the report |
-| `layout_flattened` | Note | group / columns / cover / media-text / buttons / spacer / definition list / `<details>` → the content in order, without the layout |
+| `layout_flattened` | Note | a group that isn't a row, cover / media-text / buttons, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
+| `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
 | `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
 | `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL) |

@@ -80,6 +80,14 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
 
         BlockKind::Separator {} => "<hr>".to_owned(),
 
+        BlockKind::Layout { .. } => crate::layout::layout(block, mode, custom),
+
+        // A cell is drawn by its layout; one outside a layout (refused on save) is
+        // just its content.
+        BlockKind::Cell { .. } => crate::layout::content(block, mode, custom),
+
+        BlockKind::Spacer { height } => crate::layout::spacer(height),
+
         BlockKind::Code { language, source } => {
             let class = match language {
                 Some(l) => format!(

@@ -257,6 +257,11 @@ fn type_name_is_the_wire_tag() {
         image("m"),
         BlockKind::Gallery { columns: None },
         BlockKind::Separator {},
+        BlockKind::layout(),
+        BlockKind::cell(),
+        BlockKind::Spacer {
+            height: "2rem".to_owned(),
+        },
         BlockKind::Quote { runs: vec![] },
         BlockKind::List { ordered: true },
         BlockKind::Code {

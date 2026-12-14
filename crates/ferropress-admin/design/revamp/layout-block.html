@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · layout and spacer cards, cell editor</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="figure.css">
+<link rel="stylesheet" href="layout-block.css">
+<style>
+  body { background: var(--paper); }
+  .sheet__col { max-width: 42rem; margin: 0 auto; }
+  p.doc { font: 1.1rem/1.65 var(--ff-display); color: var(--ink-2); }
+  .mock-switch { position: fixed; right: 1rem; top: 1rem; z-index: 100; }
+  .celled--mock { position: relative; inset: auto; z-index: auto; margin: 3rem auto; max-width: 54rem; }
+</style>
+</head>
+<body>
+<button class="btn mock-switch" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+
+<main class="sheet"><div class="sheet__col">
+<p class="doc">A paragraph before the layout.</p>
+
+<!-- The layout card. The second cell is selected: its inspector shows below the row. -->
+<figure class="figcard lycard" data-selected="true">
+  <div class="lycard__head">
+    <span class="lycard__title">Layout</span>
+    <span class="lycard__sum">3 cells, side by side on wide screens, stacked on phones</span>
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link" aria-expanded="false">Layout settings</button>
+    <button class="figcard__link figcard__link--danger">Remove layout</button>
+  </div>
+  <div class="lycard__row" style="--ly-gap:1rem">
+    <button class="lycard__cell" aria-pressed="false" style="--cell-flex:1 1 0%">
+      <span class="lycard__size">1fr</span>
+      <span class="lycard__line lycard__line--heading"><span class="lycard__kind">H2</span><span class="lycard__text">Our story</span></span>
+      <span class="lycard__line"><span class="lycard__kind">¶</span><span class="lycard__text">We started printing in a garage in 1998, with one press and a lot of patience.</span></span>
+      <span class="lycard__more">and 1 more block</span>
+    </button>
+    <button class="lycard__cell" aria-pressed="true" style="--cell-flex:2 1 0%">
+      <span class="lycard__size">2fr</span>
+      <span class="lycard__line"><span class="lycard__kind">Img</span><span class="lycard__text">The press room at dawn</span></span>
+      <span class="lycard__line"><span class="lycard__kind">▥</span><span class="lycard__text">Layout, 2 cells</span></span>
+    </button>
+    <button class="lycard__cell" aria-pressed="false" style="--cell-flex:0 0 auto; --cell-align:center">
+      <span class="lycard__size">auto</span>
+      <span class="lycard__empty">Empty</span>
+    </button>
+    <button class="lycard__addcell" title="Add a cell" aria-label="Add a cell">+</button>
+  </div>
+
+  <div class="lycard__panel">
+    <div class="lycard__panel-head">
+      <strong>Cell 2 of 3</strong>
+      <span class="figcard__spacer"></span>
+      <button class="figcard__link">‹ Move left</button>
+      <button class="figcard__link">Move right ›</button>
+      <button class="btn btn--primary" style="width:auto">Edit content</button>
+      <button class="figcard__link figcard__link--danger">Remove cell</button>
+    </div>
+    <div class="lycard__grid">
+      <label class="lyfield">Width
+        <input type="text" class="is-size" value="2fr">
+        <span class="lypicks">
+          <button aria-pressed="false">equal</button><button aria-pressed="false">auto</button><button aria-pressed="true">2fr</button><button>50%</button><button>240px</button>
+        </span>
+      </label>
+      <label class="lyfield">On medium screens
+        <input type="text" class="is-size" value="30%" aria-invalid="false" placeholder="Same as wide">
+        <span class="lyfield__hint">Empty: the same as wide</span>
+      </label>
+      <label class="lyfield">On narrow screens
+        <input type="text" class="is-size" value="12 col" aria-invalid="true" placeholder="Same as medium">
+        <span class="lyfield__err">Write a number and one of auto, fr, %, px, rem, em, ch, vw.</span>
+      </label>
+      <label class="lyfield">Vertical alignment
+        <select><option>The layout’s</option><option>Top</option><option selected>Center</option><option>Bottom</option><option>Stretch</option></select>
+      </label>
+    </div>
+  </div>
+
+  <!-- Layout settings, open. -->
+  <div class="lycard__panel">
+    <div class="lycard__grid">
+      <label class="lyfield">Gap<input type="text" class="is-size" placeholder="Theme’s" value="1rem"></label>
+      <label class="lyfield">Row gap<input type="text" class="is-size" placeholder="Same as gap"></label>
+      <label class="lyfield">Spread cells<select><option>From the start</option><option>Centered</option><option>To the end</option><option>Space between</option><option>Space around</option><option>Space evenly</option></select></label>
+      <label class="lyfield">Align cells<select><option>Stretch to the row</option><option>Top</option><option>Center</option><option>Bottom</option></select></label>
+      <label class="lyfield">Stack cells<select><option>Never</option><option>On medium screens and below</option><option selected>On narrow screens</option></select></label>
+      <label class="lyfield lyfield--check"><input type="checkbox"> Wrap cells that don’t fit</label>
+    </div>
+  </div>
+</figure>
+
+<p class="doc">A paragraph between.</p>
+
+<figure class="figcard spcard">
+  <div class="spcard__space" style="--sp-h:3rem"><span class="spcard__label">Spacer, 3rem</span></div>
+  <div class="figcard__bar">
+    <span>Height</span>
+    <input value="3rem" aria-label="Height">
+    <span class="lypicks"><button>1rem</button><button>2rem</button><button aria-pressed="true">3rem</button><button>80px</button></span>
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link figcard__link--danger">Remove</button>
+  </div>
+</figure>
+<p class="doc">The end.</p>
+</div></main>
+
+<!-- The cell editor (drawn inline here; in the app it covers the sheet). -->
+<div class="celled celled--mock">
+  <div class="celled__plate" role="dialog" aria-modal="true" aria-labelledby="ce-title">
+    <div class="celled__head">
+      <div class="celled__titles">
+        <span class="celled__crumb">Layout › Cell 2 of 3</span>
+        <h2 class="celled__title" id="ce-title">Edit cell</h2>
+      </div>
+      <span class="celled__spacer"></span>
+      <button class="btn btn--quiet" style="width:auto">Cancel</button>
+      <button class="btn btn--primary" style="width:auto">Done</button>
+    </div>
+    <div class="tb"><div class="tb__row"><button class="tool">B</button><button class="tool">I</button><button class="tool">🔗</button></div></div>
+    <div class="sheet"><div class="sheet__col">
+      <p class="doc">The press room at dawn, before the first run.</p>
+      <figure class="figcard figcard--wide"><div class="figcard__frame"><img alt="" style="width:100%;aspect-ratio:16/7" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 400 175%22%3E%3Crect width=%22400%22 height=%22175%22 fill=%22%23b9c4c0%22/%3E%3Cpath d=%22M0 175 140 70 250 150 310 100 400 170V175Z%22 fill=%22%235f7a72%22/%3E%3C/svg%3E"></div></figure>
+    </div></div>
+    <p class="celled__notice" role="alert">A layout can sit at most 4 deep; this cell is already 4 deep.</p>
+  </div>
+</div>
+</body>
+</html>

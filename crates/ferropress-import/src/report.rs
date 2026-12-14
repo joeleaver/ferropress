@@ -206,7 +206,7 @@ mod tests {
         r.extend_issues(
             &post,
             [
-                Issue::new(Level::Note, "layout_flattened", "columns flattened"),
+                Issue::new(Level::Note, "layout_flattened", "a group flattened"),
                 Issue::new(Level::Warning, "shortcode_dropped", "removed [foo]")
                     .with_detail("[foo bar=1]"),
             ],

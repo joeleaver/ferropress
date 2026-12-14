@@ -294,6 +294,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .collect(),
         templates: Vec::new(),
         asset_paths: BTreeSet::new(),
+        stylesheets: Vec::new(),
     }
 }
 
@@ -499,4 +500,60 @@ fn results_serialize_with_stable_names() {
     for check in Check::ALL {
         assert_eq!(serde_json::to_value(check).unwrap(), check.key());
     }
+}
+
+#[test]
+fn the_example_theme_shows_and_styles_layouts() {
+    let report = check_only(&minimal(), &[Check::LayoutBlocks]);
+    assert!(report.passed(), "{report}");
+}
+
+#[test]
+fn a_stylesheet_missing_a_layout_hook_fails_naming_it() {
+    let theme = minimal_with(
+        "assets/css/site.css",
+        ".fp-spacer { height: var(--fp-spacer-height, 2rem); }",
+        ".fp-spacer { height: 2rem; }",
+    );
+    let findings = failing(&theme, Check::LayoutBlocks);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].template, "stylesheets");
+    assert!(
+        findings[0]
+            .message
+            .starts_with("no stylesheet uses --fp-spacer-height;"),
+        "{}",
+        findings[0].message
+    );
+}
+
+#[test]
+fn a_hook_only_in_a_comment_does_not_count() {
+    let theme = minimal_with(
+        "assets/css/site.css",
+        ".fp-spacer { height: var(--fp-spacer-height, 2rem); }",
+        "/* .fp-spacer { height: var(--fp-spacer-height, 2rem); } */",
+    );
+    let findings = failing(&theme, Check::LayoutBlocks);
+    assert!(
+        findings[0].message.contains("--fp-spacer-height"),
+        "{}",
+        findings[0].message
+    );
+}
+
+#[test]
+fn an_escaped_body_fails_the_layout_check_on_each_page_shape() {
+    let theme = minimal_with_edits("single.html", &[("{{ body | safe }}", "{{ body }}")]);
+    let findings = failing(&theme, Check::LayoutBlocks);
+    let subjects: Vec<&str> = findings.iter().map(|f| f.subject.as_str()).collect();
+    assert!(subjects.contains(&"single"), "{findings:?}");
+}
+
+#[test]
+fn the_builtin_theme_shows_and_styles_layouts() {
+    let theme = ThemeUnderCheck::from_registry(&ThemeRegistry::builtin(), DEFAULT_THEME)
+        .expect("the built-in theme");
+    let report = check_only(&theme, &[Check::LayoutBlocks]);
+    assert!(report.passed(), "{report}");
 }

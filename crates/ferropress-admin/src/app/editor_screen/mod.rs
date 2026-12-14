@@ -5,6 +5,7 @@
 //! count, and the settings panel beside it ([`panel`]). Opening, saving and
 //! previewing live in `post_editor` and `page_editor`.
 
+mod add_menu;
 mod block_handles;
 mod block_moves;
 mod doc_stats;
@@ -14,16 +15,18 @@ mod panel;
 mod permalink;
 pub(super) mod save_state;
 
+pub(in crate::app) use block_handles::{BlockHover, block_handles};
 pub(super) use panel::panel_open_default;
 pub(super) use save_state::SaveState;
 
 use rinch::prelude::*;
 use rinch_web::{Editor, EditorHandle, TabBehavior};
 
+use super::cell_editor::{CellEditor, cell_editor_host};
 use super::content_list::{load_pages, load_posts};
 use super::content_trash::TrashCall;
 use super::editor_fields::{self, EditorField, Invalid};
-use super::figure_card;
+use super::figure_card::{self, Nesting};
 use super::media_picker::{Chosen, Picker, featured_choice};
 use super::page_editor::{PageMeta, preview_page, save_page};
 use super::post_editor::{preview_post, save_post};
@@ -32,7 +35,6 @@ use super::taxonomy::{TermsCtx, before_leaving_editor};
 use super::toolbar::{change_tick, editor_toolbar};
 use super::{AuthCtx, EntityKind, Icon, Load, View, api, dom, editor_send, icon};
 use crate::api::PostSummary;
-use block_handles::{BlockHover, block_handles};
 use doc_stats::doc_stats;
 use panel::{PANEL_ID, TOGGLE_ID, settings_panel};
 use permalink::permalink_line;
@@ -147,8 +149,10 @@ pub(super) fn editor_view(
     } = editor_ctx;
     let view = auth.view;
     let tick = change_tick(editor);
-    // Image and gallery blocks are drawn as figure cards while the editor shows.
-    figure_card::register(editor, picker);
+    // Figures (images, galleries, layouts, spacers) are drawn as cards while the
+    // editor shows; a layout's cells open in cell editors over the view.
+    let cells = CellEditor::new(picker, auth);
+    figure_card::register(editor, picker, Nesting { cells, depth: 0 });
     let hover = BlockHover::new();
     let shown = move || {
         tick.get();
@@ -267,6 +271,7 @@ pub(super) fn editor_view(
                 {doc_stats(__scope, editor, tick)}
             }
             {settings_panel(__scope, editor_ctx, page_meta, page_list, templates)}
+            {cell_editor_host(__scope, cells, editor_session)}
         }
     }
 }

@@ -16,7 +16,10 @@
 //! - every canonical page shape renders without error (including `404.html` when shipped, and
 //!   every page template the theme declares, with a body of several `<h2>` sections);
 //! - with `features.search` false, no page mounts the search island;
-//! - a listing row's `body`, when shown as markup, is written unescaped.
+//! - a listing row's `body`, when shown as markup, is written unescaped;
+//! - a layout and a spacer in a post's body reach the page as rendered, and the theme's
+//!   stylesheets use the layout hooks (`.fp-layout`, `.fp-cell`, the size properties and
+//!   `data-stack`), so an author's columns show as columns.
 //!
 //! Three callers share them: the external-theme tests (`cargo test -p ferropress-serve --lib
 //! external_theme`, which `xtask theme-contract-check` runs against a theme author's own
@@ -39,6 +42,7 @@ use super::{ThemeRegistry, ThemeSources, register_engine};
 
 mod asset_refs;
 mod checks;
+mod layout;
 pub(crate) mod probes;
 #[cfg(test)]
 mod tests;
@@ -67,11 +71,14 @@ pub enum Check {
     SearchOmittedWithoutBackend,
     /// A listing row's `body`, if shown as markup, is not escaped.
     ListingBodyUnescaped,
+    /// A layout and a spacer in a single page's body render as core wrote them, and the
+    /// theme's stylesheets use every layout hook.
+    LayoutBlocks,
 }
 
 impl Check {
     /// Every check, in the order [`check`] runs them.
-    pub const ALL: [Check; 8] = [
+    pub const ALL: [Check; 9] = [
         Check::AssetUrlsResolve,
         Check::WidgetAreasRender,
         Check::PagerHooks,
@@ -80,6 +87,7 @@ impl Check {
         Check::CanonicalShapesRender,
         Check::SearchOmittedWithoutBackend,
         Check::ListingBodyUnescaped,
+        Check::LayoutBlocks,
     ];
 
     /// The check's stable name, as it is serialized (`"pager-hooks"`, …).
@@ -93,6 +101,7 @@ impl Check {
             Check::CanonicalShapesRender => "canonical-shapes-render",
             Check::SearchOmittedWithoutBackend => "search-omitted-without-backend",
             Check::ListingBodyUnescaped => "listing-body-unescaped",
+            Check::LayoutBlocks => "layout-blocks",
         }
     }
 }
@@ -274,6 +283,9 @@ pub struct ThemeUnderCheck {
     pub templates: Vec<(String, String)>,
     /// Every asset path the theme ships (relative to its `assets/`).
     pub asset_paths: BTreeSet<String>,
+    /// The theme's stylesheets, `(asset path, text)`: every `.css` asset, for the static
+    /// scan of which block hooks it styles.
+    pub stylesheets: Vec<(String, String)>,
 }
 
 /// Why a theme could not be prepared for checking.
@@ -332,6 +344,18 @@ impl ThemeUnderCheck {
             page_templates: sources.declared_page_templates(),
             templates: sources.template_sources(),
             asset_paths: sources.assets.paths().map(str::to_owned).collect(),
+            stylesheets: sources
+                .assets
+                .paths()
+                .filter(|path| path.ends_with(".css"))
+                .filter_map(|path| {
+                    let asset = sources.assets.get(path)?;
+                    Some((
+                        path.to_owned(),
+                        String::from_utf8_lossy(&asset.bytes).into_owned(),
+                    ))
+                })
+                .collect(),
         })
     }
 }
@@ -365,5 +389,6 @@ fn run(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
         Check::CanonicalShapesRender => checks::canonical_shapes_render(theme),
         Check::SearchOmittedWithoutBackend => checks::search_omitted_without_backend(theme),
         Check::ListingBodyUnescaped => checks::listing_body_unescaped(theme),
+        Check::LayoutBlocks => layout::layout_blocks(theme),
     }
 }

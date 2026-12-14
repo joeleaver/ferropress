@@ -26,6 +26,7 @@ mod import;
 mod import_control;
 /// An export's size over MCP is its own, not its escaped size in the request.
 mod import_limit;
+mod layouts;
 mod media_and_settings;
 mod menus;
 mod page_templates;

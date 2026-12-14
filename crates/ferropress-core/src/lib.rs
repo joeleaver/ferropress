@@ -54,8 +54,9 @@ pub mod users;
 pub mod value;
 
 pub use block::{
-    BLOCK_SCHEMA_VERSION, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
-    IMAGE_WIDTH_RANGE, InlineRun,
+    BLOCK_SCHEMA_VERSION, Block, BlockKind, BlockTree, CssSize, GALLERY_COLUMNS_RANGE,
+    IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE, InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE,
+    LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_STACK_DEFAULT, SizeUse,
 };
 pub use entity::*;
 pub use error::{CoreError, Result};

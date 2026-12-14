@@ -37,8 +37,12 @@ use super::media_upload::{blob_of, upload_blob};
 use super::{AuthCtx, Icon, api, focus_field, icon};
 use ferropress_editor_bridge::figure_place::Placement;
 
-/// The alt-text field's element id, so opening can move the keyboard into it.
+/// The alt-text fields' element id prefix. Each toolbar has its own image insert (the
+/// post's, and one per open cell editor), so each field gets its own id, numbered by
+/// [`NEXT_ALT_FIELD`], so opening moves the keyboard into the right one.
 const ALT_FIELD_ID: &str = "fp-image-alt";
+
+static NEXT_ALT_FIELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// A picture waiting for its alt text.
 struct PendingImage {
@@ -221,13 +225,16 @@ pub(super) fn image_insert(
 ) -> NodeHandle {
     let queue: Signal<VecDeque<PendingImage>> = Signal::new(VecDeque::new());
     let alt = Signal::new(String::new());
+    let n = NEXT_ALT_FIELD.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // In a signal (which is Copy) so the closures below can each hold it.
+    let alt_field = Signal::new(format!("{ALT_FIELD_ID}-{n}"));
 
     let enqueue = move |image: PendingImage| {
         let was_empty = queue.with(VecDeque::is_empty);
         queue.update(|q| q.push_back(image));
         if was_empty {
             alt.set(String::new());
-            focus_field(ALT_FIELD_ID);
+            focus_field(&alt_field.get());
         }
     };
     // Take the head picture off the queue, then move on to the next one or, with
@@ -239,7 +246,7 @@ pub(super) fn image_insert(
             editor.get().focus();
         } else {
             alt.set(String::new());
-            focus_field(ALT_FIELD_ID);
+            focus_field(&alt_field.get());
         }
         head
     };
@@ -311,7 +318,7 @@ pub(super) fn image_insert(
                         })}
                     }
                     TextInput {
-                        id: ALT_FIELD_ID,
+                        id: alt_field.get(),
                         label: "Alt text",
                         placeholder: "Describe it; leave empty if it is decorative",
                         autocomplete: "off",

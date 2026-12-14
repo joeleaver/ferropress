@@ -134,11 +134,57 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
 - **A gallery**: `{"type": "gallery", "columns": 3}` whose `children` are one or more image blocks
   and nothing else. `columns` (1 to 8) may be left out for the theme's own choice. In Markdown a gallery reads
   as its images one after another.
+- **Layouts and spacers**: see [Layouts](#layouts) below. In Markdown a layout reads as its
+  cells' blocks one after another, and a spacer as nothing.
 
 A line break inside a paragraph, heading, quote or caption is a `\n` in a run's `text` (`\` at the
 end of a line in Markdown). A tree that breaks a block's rules (an alignment not in the list, an
 unsafe link, a width or column count out of range, an image with children, a gallery that is
-empty or holds something other than images, two blocks sharing a `uid`) is refused with the block's path, e.g. `blocks[2] (image): …`.
+empty or holds something other than images, a layout's rules below, two blocks sharing a `uid`) is refused with the block's path, e.g. `blocks[2] (image): …`.
+
+### Layouts
+
+A **layout** puts blocks side by side: its `children` are 1 to 12 **cells**, and each cell's
+`children` are any blocks (another layout included, up to 4 layouts deep). Nothing but a cell goes
+in a layout, and a cell goes nowhere else. Sizes live on the cells, so a cell keeps its size when
+you reorder them.
+
+```json
+{"uid": "…", "kind": {"type": "layout", "gap": "2rem", "row_gap": "1rem",
+  "justify": "space-between", "align": "center", "wrap": true, "stack": "medium"},
+ "children": [
+   {"uid": "…", "kind": {"type": "cell", "size": "2fr", "size_medium": "50%",
+     "size_narrow": "100%", "align": "end"}, "children": [ … blocks … ]},
+   {"uid": "…", "kind": {"type": "cell"}, "children": [ … ]}
+ ]}
+```
+
+Every layout and cell field but `type` may be left out:
+
+| Field | Values | Left out |
+|---|---|---|
+| layout `gap`, `row_gap` | a gap size (below) | the theme's gap; `row_gap`: the same as `gap` |
+| layout `justify` | `start`, `center`, `end`, `space-between`, `space-around`, `space-evenly` | `start` |
+| layout `align`, cell `align` | `start`, `center`, `end`, `stretch` | `stretch` (a cell: the layout's) |
+| layout `wrap` | `true`: cells that don't fit go to the next row | `false` |
+| layout `stack` | `never`, `medium`, `narrow`: below which of the theme's breakpoints the cells stack one above another | `narrow` |
+| cell `size` | a track size (below) | an equal share (`1fr`) |
+| cell `size_medium`, `size_narrow` | a track size, used at that breakpoint and below when the layout isn't stacked there | the next wider size |
+
+A **spacer** is empty vertical space, `{"type": "spacer", "height": "3rem"}`, with no children;
+its `height` is required.
+
+Sizes are a number (up to 5 digits, and up to 4 after a `.`) and a unit, from a short grammar,
+never free CSS:
+
+- **track** (a cell's size): `auto` (as wide as its content), `fr` (a share of the free space, up
+  to 100), `%` and `vw` (up to 100), `px` (up to 10000), `rem`, `em`, `ch` (up to 1000); above 0.
+- **gap**: `0`, or `px` (up to 1000), `rem`, `em`, `ch` (up to 100), `%` (up to 50).
+- **height** (a spacer's): `px` (up to 4000), `rem`, `em` (up to 250), `vh` (up to 100); above 0.
+
+A tree is stored as you wrote it, and the page writes each size in its shortest form (`2.50fr`
+as `2.5fr`). What the page's markup looks like and how a theme styles it:
+[themes.md](themes.md#layouts).
 
 A post, page, term or menu given no slug gets one made from its title or name, as WordPress makes
 it: lowercased, accented Latin letters folded to their base letters (`Café crème` → `cafe-creme`,
