@@ -26,8 +26,25 @@ pub(super) struct Request {
     /// Pages only.
     pub parent: Option<u64>,
     pub menu_order: i32,
+    /// Pages only: the page template its `_wp_page_template` maps to.
+    pub template: TemplateChoice,
     pub date: DateEdit,
     pub author: ObjectId,
+}
+
+/// The page template an imported page is written with. Only a template WordPress names and
+/// the active theme offers changes an existing page's template: WordPress naming none (or
+/// one the theme lacks) says nothing against a template chosen here, so an updated page
+/// keeps the one it has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum TemplateChoice {
+    /// WordPress names no template (or it's a post): a new page gets the default.
+    Default,
+    /// A template the active theme offers, by its value (`page-chapter`).
+    Offered(String),
+    /// WordPress named a template the active theme does not offer (reported): a new page
+    /// gets the default, an updated one keeps the template it has.
+    Unmatched,
 }
 
 /// Create the entry; answers its id and path.
@@ -62,7 +79,10 @@ pub(super) async fn create(
                 featured_media: req.featured,
                 parent: req.parent,
                 menu_order: req.menu_order,
-                template: None,
+                template: match req.template {
+                    TemplateChoice::Offered(value) => Some(value),
+                    TemplateChoice::Default | TemplateChoice::Unmatched => None,
+                },
                 publish_date: req.date,
             };
             let made = pages::service::create_by(run.state, run.who, body, req.author).await?;
@@ -106,8 +126,14 @@ pub(super) async fn update(
                 featured_media: req.featured,
                 parent: req.parent,
                 menu_order: req.menu_order,
-                // Templates are not imported: the page keeps the one chosen here.
-                template: current_template(run, id).await?,
+                // The template WordPress names, when the theme offers it; otherwise the
+                // page keeps the template it has (see `TemplateChoice`).
+                template: match req.template {
+                    TemplateChoice::Offered(value) => Some(value),
+                    TemplateChoice::Default | TemplateChoice::Unmatched => {
+                        current_template(run, id).await?
+                    }
+                },
                 publish_date: req.date,
             };
             pages::service::save(run.state, run.who, id, body)
@@ -227,7 +253,7 @@ fn stamp(
             Some(Value::I64(n)) => *n,
             _ => 0,
         };
-        // Choosing a template here is an edit like any other (templates are not imported).
+        // Choosing another template here is an edit like any other.
         h.i64(order)
             .str(&str_field(obj, "template").unwrap_or_default());
     }
