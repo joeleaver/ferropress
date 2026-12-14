@@ -10,12 +10,21 @@
 //! a new history), and, on the next tick after a hold, whenever the store has
 //! doubled since the last collection. So the store stays the size of what the
 //! editor can still show, however long the page is open.
+//!
+//! **Cell editors share it.** A layout's cell is written in an editor of its own
+//! (`cell_editor`), opened over the main one, and its figures are held here too:
+//! keys are fresh UUIDs, so they never collide, and a figure copied in the post
+//! pastes into a cell (and back) as it is. While any cell editor is open, nothing
+//! is collected, since a collection reads only the main editor and would drop
+//! what the cell editor shows; a cell editor's figures go into its layout's block
+//! when it is done, so its own entries are collected later like any other.
 
 use std::cell::{Cell, RefCell};
 
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::Figures;
 use gloo_timers::future::TimeoutFuture;
+use rinch::prelude::Signal;
 use rinch_web::EditorHandle;
 use wasm_bindgen_futures::spawn_local;
 
@@ -25,6 +34,44 @@ thread_local! {
     static EDITOR: RefCell<Option<EditorHandle>> = const { RefCell::new(None) };
     /// A collection is already scheduled for the next tick.
     static SCHEDULED: Cell<bool> = const { Cell::new(false) };
+    /// The cell editors open over the main one, innermost last.
+    static NESTED: RefCell<Vec<Nested>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A cell editor open over the main editor: what a clipboard event aimed at it
+/// works on.
+#[derive(Clone)]
+pub(super) struct Nested {
+    /// Names it while it is open.
+    pub id: u64,
+    pub editor: EditorHandle,
+    /// Where it shows a refusal.
+    pub notice: Signal<String>,
+}
+
+/// A cell editor has opened over the others.
+pub(super) fn open_nested(nested: Nested) {
+    NESTED.with(|n| n.borrow_mut().push(nested));
+}
+
+/// The cell editor `id` has closed.
+pub(super) fn close_nested(id: u64) {
+    NESTED.with(|n| n.borrow_mut().retain(|e| e.id != id));
+}
+
+/// The innermost open cell editor, which has the keyboard; `None` while only the
+/// main editor is open.
+pub(super) fn innermost() -> Option<Nested> {
+    NESTED.with(|n| n.borrow().last().cloned())
+}
+
+/// Whether the cell editor `id` is still open.
+pub(super) fn is_open(id: u64) -> bool {
+    NESTED.with(|n| n.borrow().iter().any(|e| e.id == id))
+}
+
+fn any_nested() -> bool {
+    NESTED.with(|n| !n.borrow().is_empty())
 }
 
 /// Serve `editor`: the admin's one rich-text editor, for as long as the page.
@@ -58,8 +105,12 @@ pub(super) fn get(key: &str) -> Option<Block> {
 }
 
 /// Drop what the editor's document and history no longer reach, now. Called
-/// right after a document is loaded.
+/// right after a document is loaded. Not while a cell editor is open (see the
+/// module docs).
 pub(super) fn collect_now() {
+    if any_nested() {
+        return;
+    }
     let Some(state) = EDITOR.with(|e| e.borrow().as_ref().map(EditorHandle::state)) else {
         return;
     };

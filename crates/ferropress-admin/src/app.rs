@@ -31,6 +31,7 @@ use ferropress_form_view::{MediaChosen, OnPickMedia};
 use crate::api::{self, PostSummary, UserDto};
 
 mod api_tokens;
+mod cell_editor;
 mod comments;
 mod content_list;
 mod content_rows;

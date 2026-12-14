@@ -3,10 +3,14 @@
 //! with its images and columns. Drawn by the editor's node views (`app/figure_card`).
 
 pub(super) const FIGURE_CSS: &str = r#"
+/* A figure is drawn above the editor's selection layer: rinch paints a selected
+   node's wash over it (an opaque token colour that would hide the card), and the
+   card shows its own selected ring instead. */
+.sheet [data-pm-editor] > [data-fp-figure] { position: relative; z-index: 2; }
 .figcard { margin: 1.4rem 0; border: 1px solid transparent; border-radius: var(--radius-lg);
   padding: .5rem; transition: border-color .12s; font-family: var(--ff-ui); }
 .figcard:hover, .figcard:focus-within, .figcard[data-selected="true"] { border-color: var(--rule-strong); }
-.figcard[data-selected="true"] { box-shadow: 0 0 0 2px var(--minium-wash); }
+.figcard[data-selected="true"] { border-color: var(--minium); box-shadow: 0 0 0 2px var(--minium-wash); }
 /* A node-selected card shows its ring; the browser's text-selection tint would
    paint over the pictures. Fields inside keep theirs. */
 .figcard *:not(textarea):not(input)::selection { background: transparent; }
@@ -35,6 +39,7 @@ pub(super) const FIGURE_CSS: &str = r#"
   padding: .38rem .45rem; border-radius: var(--radius); cursor: pointer; }
 .figcard__link:hover { background: var(--paper-hover); color: var(--ink); }
 .figcard__link--danger:hover { color: var(--minium); }
+.figcard__link:disabled { color: var(--steel-2); background: transparent; cursor: default; opacity: .55; }
 .figcard__fields { display: grid; grid-template-columns: 1fr 1fr 6.5rem; gap: .5rem; margin-top: .5rem; }
 .figcard__fields label { display: grid; gap: .2rem; font: 600 .68rem/1 var(--ff-ui); letter-spacing: .06em;
   text-transform: uppercase; color: var(--steel); }
