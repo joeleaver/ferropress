@@ -14,6 +14,7 @@ use serde_json::Value as Json;
 use super::blobs::{Staged, ref_deltas, ref_deltas_of, stage_refs, write_missing};
 use super::commit::{Attempt, Outcome, Plan, Role, commit, retrying};
 use super::error::{Result, StoredThemeError};
+use super::limits::check_tree;
 use super::records::{
     BASE_TYPE, DRAFT_TYPE, Draft, Origin, REVISION_TYPE, RevertMode, Revision, STATE_TYPE, Source,
     ThemeBase, ThemeState, opt_json, opt_time, s,
@@ -292,6 +293,9 @@ impl StoredThemes {
     /// or the draft moved, nothing is written and the result is `conflict`. Because the
     /// number is allocated inside the committing transaction, a failed attempt leaves no
     /// gap; the revision's unique key means no code path can create the same number twice.
+    ///
+    /// A tree past the per-theme limits ([`check_tree`]) is refused with `invalid_input`
+    /// before anything is read or written.
     pub async fn commit_revision(
         &self,
         state: &ThemeState,
@@ -301,6 +305,9 @@ impl StoredThemes {
         consume_draft: Option<&Draft>,
         bytes: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Revision> {
+        // Whatever made the tree (a publish, a revert, a deploy's merge), a revision is read
+        // back through `ThemeFiles::new`, so it must be within the per-theme limits.
+        check_tree(&tree)?;
         let parent = self.revision(&state.theme_id, state.live).await?;
         let number = state.head + 1;
         let meta = &meta;
