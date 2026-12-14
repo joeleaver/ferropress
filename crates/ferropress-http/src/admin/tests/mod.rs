@@ -204,6 +204,8 @@ mod import_cancel_last;
 mod import_hardening;
 /// The Import API: uploads, jobs, only Administrators may start and see them.
 mod import_jobs;
+/// The posts page an import is told: set through the Settings service, or reported.
+mod import_posts_page;
 mod import_services;
 /// Comment ids shared by two comments of one source: rebuilt sites, moved comments.
 mod import_shared_ids;

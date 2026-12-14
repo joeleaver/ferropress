@@ -7,7 +7,8 @@
 //!   (at most [`MAX_EXPORT_BYTES`]). 201 with `{ "upload": UploadInfo }`: its id and what
 //!   it holds. A file that is not a WordPress export is a 400.
 //! * `POST /admin/api/import/jobs` — `{ "upload_id", "dry_run", "overwrite",
-//!   "author_role" }`. 202 with `{ "job": JobView }`, running. While another import
+//!   "author_role", "posts_page" }` (`posts_page`: the page to make the posts page, by
+//!   its path on the old site, `blog`). 202 with `{ "job": JobView }`, running. While another import
 //!   runs on the site, a 409 whose body also holds that job, `{ "error", "running_job":
 //!   JobView }`: who started it, on which export, and how far it has got, so the caller
 //!   can wait for it or cancel it.
@@ -97,6 +98,9 @@ pub struct StartBody {
     pub overwrite: bool,
     #[serde(default)]
     pub author_role: Option<String>,
+    /// The page to make the posts page, by its path on the old site (`blog`).
+    #[serde(default)]
+    pub posts_page: Option<String>,
 }
 
 /// A file name as kept: trimmed, its folders dropped, at most [`MAX_NAME_CHARS`].
@@ -146,6 +150,7 @@ pub async fn start(
             dry_run: body.dry_run,
             overwrite: body.overwrite,
             author_role: body.author_role,
+            posts_page: body.posts_page,
         },
     )?;
     Ok((StatusCode::ACCEPTED, Json(JobResponse { job })))

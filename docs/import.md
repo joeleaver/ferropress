@@ -177,7 +177,8 @@ command line:
 ```sh
 ferropress-server import wordpress export.xml --as admin \
     [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
-    [--author-role author] [--dry-run] [--overwrite] [--data-dir … | --store remote …] [--blob-dir …]
+    [--author-role author] [--posts-page blog] [--dry-run] [--overwrite] \
+    [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
 - `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
@@ -283,6 +284,33 @@ media, posts and pages, comments, menus, redirects.
   out (`menu_item_dropped`). A menu whose items are still refused is not kept
   (`menu_failed`), so a later run makes it whole.
 
+### The posts page
+
+A WordPress export doesn't carry the site's options, so it doesn't say which page listed the
+posts (WordPress's `page_for_posts`, set under Settings › Reading). The import can be told,
+by that page's path on the old site: `--posts-page blog` on the command line, `posts_page` in
+the admin API's job body (`POST /admin/api/import/jobs`) and MCP's `import_wordpress`, and the
+**Posts page** field on Tools › Import. The path is given as it was in the old site's address,
+with or without slashes (`blog`, `/blog/`; `news/blog` for a page under another), and
+percent-encoded or not; blank names none. `/` alone, an empty segment (`news//blog`) or
+whitespace is refused before the run starts (a 400 on `posts_page`, an `invalid_input` over
+MCP, an error from the CLI). A job answers the path it was given as `posts_page`.
+
+At the end of the posts-and-pages step, once every page is imported, the page of the export at
+that path (its slug under its parent pages' slugs; of two at one path, the published one) is
+looked up in what the run made of it (its import record, so it is always the page this export
+made, wherever its Ferropress path ended up), and its id saved as `reading.page_for_posts`
+through the Settings service as the importing user, validated exactly as a save on the Settings
+screen: the page must be published, and not also the homepage. A dry run saves nothing and
+says what it would set, foretelling the same refusals from the export (a page that isn't
+`publish` in the export, or one that is the homepage now). What keeps it from being set is an
+Error finding, and the rest of the import stands: `posts_page_not_found` when no page of the
+export has that path, `posts_page_not_set` when the page wasn't imported or the setting was
+refused (a draft, private or trashed page). When it is set, `posts_page_set` (a Note) names the
+address the posts are listed at, and adds that it takes effect only while the homepage displays
+a static page (`reading.show_on_front` = `page`) when the site's homepage shows the latest posts.
+A re-run sets it again, to the same page.
+
 ### In the admin and over MCP
 
 Tools › Import in the admin, and MCP's `import_wordpress` ([docs/mcp.md](mcp.md#wordpress-import)),
@@ -291,8 +319,9 @@ Administrator (see *Who may import*). An export of up to 64 MiB is uploaded once
 (`POST /admin/api/import/uploads`), parsed at once (a file that is not an export is refused
 then), and held in memory for its owner for an hour after its last use; a new upload replaces
 theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
-**job** in the background. Its progress is the step it is on (of seven: authors, terms, media,
-entries, comments, menus, redirects) and how many of that step's objects are done. When it finishes it holds
+**job** in the background. Its job body takes `dry_run`, `overwrite`, `author_role` and
+`posts_page` (*The posts page* above). Its progress is the step it is on (of seven: authors, terms, media,
+entries, comments, menus, redirects; the posts page is set at the end of entries) and how many of that step's objects are done. When it finishes it holds
 the outcome: the tally and the findings (paged, or by level). Every Administrator sees every
 job (each names who started it); an upload is only its owner's. A job is kept for an hour after
 it ends (the newest 20).
@@ -376,6 +405,9 @@ object not imported; the rest were imported with what is said changed or left ou
 | `slug_changed` | Warning | another item of the export has its address → the next free `-2`, `-3`… suffix |
 | `slug_taken` | Error | its address is held by content the import did not make → not imported |
 | `item_failed` | Error | the post or page service refused it |
+| `posts_page_set` | Note | the page at the `posts_page` path is (or, in a dry run, would be) the posts page, with a caveat when the homepage doesn't display a static page |
+| `posts_page_not_found` | Error | no page of the export has the `posts_page` path → the posts page is not set |
+| `posts_page_not_set` | Error | the page at the `posts_page` path wasn't imported, or the Settings service refused it (not published, or the homepage) → the posts page is not set |
 | `not_trashed` | Warning | a trashed item was imported but could not be moved to the trash |
 | `trashed_not_updated` | Warning | the source changed but the Ferropress copy is in the trash → left alone |
 | `links_not_updated` | Warning | a post linking to an item whose path changed could not be saved again → its links point at the predicted path |

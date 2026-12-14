@@ -33,6 +33,7 @@ async fn a_busy_site_answers_the_running_job_which_an_agent_cancels() {
                 dry_run: false,
                 overwrite: false,
                 author_role: None,
+                posts_page: None,
             },
         )
         .unwrap();
