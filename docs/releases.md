@@ -264,6 +264,20 @@ Don't work around the refusal: the error mentions an option that retires the unk
 which is one-way and takes the newer release's types and fields out of the schema for good.
 Ferropress doesn't expose it.
 
+**Changed in 0.11.0:** images get smaller copies for `srcset` (see "Responsive images" in
+[`docs/themes.md`](themes.md)). The store schema doesn't change, but three things happen on the
+first start after the upgrade:
+
+- **Pages render again.** Every page cached before the upgrade is rendered once more on its next
+  request or regeneration, so it picks up its `srcset`s.
+- **Images get their copies in the background.** The server sweeps all existing media and makes
+  their copies. On one site that took about 47 seconds for 496 images, single-threaded, and the
+  blob dir grew by about 26%. The server serves pages meanwhile, and a copy that's requested before
+  the sweep reaches its image is made on that request.
+- **Themes need a change.** A theme that writes its own featured-image `<img>` gets no `srcset`
+  until it adds `srcset="{{ post.featured_image_srcset }}"` and a `sizes`, as that section shows.
+  Body images get theirs from core.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout
