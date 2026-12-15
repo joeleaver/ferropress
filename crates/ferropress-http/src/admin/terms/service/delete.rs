@@ -26,11 +26,16 @@ use crate::fields::str_field;
 /// whole subtree's) archive path — the same moves [`fn@super::update`] guards — so delete runs
 /// the same checks over the simulated post-delete tree and 409s (naming the
 /// offending child) rather than silently violating per-sibling uniqueness or
-/// landing a promoted archive path on a live post/page. Delete must not be the one
-/// mutation that can break the invariants every other mutation enforces.
+/// landing a promoted archive path on a live post/page, a manual redirect or a site
+/// file. Delete must not be the one mutation that can break the invariants every other
+/// mutation enforces.
 pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), AdminError> {
     who.require(Capability::ManageTerms)?;
 
+    // Lock order: `AppState::redirect_lock` → `taxonomy_lock`, as create and update take
+    // them. Re-homing moves archives to new URLs, and what may answer there (a manual
+    // redirect, a site file) is checked and written under the redirect lock.
+    let _redirects = state.redirect_lock.lock().await;
     let _guard = state.taxonomy_lock.lock().await;
     state
         .store
@@ -87,6 +92,7 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         for cid in &children {
             moved.extend(descendants_of(&next, *cid));
         }
+        let mut new_keys = Vec::with_capacity(moved.len());
         for term in moved {
             let path = archive_path(&taxonomy_key, &next, term);
             if content_ops::is_taken(state, &path, &[]).await? {
@@ -96,7 +102,12 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
                      or re-parent the child first"
                 )));
             }
+            new_keys.push(path);
         }
+        // (c) Nor may a moved archive answer where a manual redirect starts or a site
+        // file is served: the checks create and update run on the URLs they move to.
+        let keys: Vec<&str> = new_keys.iter().map(String::as_str).collect();
+        super::archive_urls::ensure_no_manual_redirects(state, &keys).await?;
         // Re-home the children BEFORE the delete (only needed when the term has a
         // parent — a root term's children reach the same end state via the SDL
         // `@on_delete(remove)`). The re-links are eventless, but the Term Delete

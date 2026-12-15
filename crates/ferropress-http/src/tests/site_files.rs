@@ -415,6 +415,15 @@ async fn a_live_table_that_trails_a_replace_serves_the_new_file_not_a_404() {
         upload("<p>two!</p>", true),
     )
     .await;
+    let stale = state
+        .site_files
+        .lookup("/tool.html")
+        .expect("still in the table");
+    assert_eq!(
+        stale.etag(),
+        old_etag,
+        "the table still names the old bytes"
+    );
     let (status, headers, body) = send(&state, "GET", "/tool.html", None).await;
     assert_eq!(
         (status, body.as_slice()),

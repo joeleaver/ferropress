@@ -276,3 +276,30 @@ async fn an_automatic_redirect_gives_way_to_a_file() {
         "the automatic redirect was retired: {redirects}"
     );
 }
+
+#[tokio::test]
+async fn deleting_a_term_cant_move_a_child_archive_onto_a_file() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = crate::mcp::tests::boot(tmp.path());
+    crate::mcp::tests::seed_taxonomy(&store, "category", true, true).await;
+    let token = token_for(&store, "root", "administrator").await;
+    let term = |args: serde_json::Value| {
+        let (state, token) = (state.clone(), token.clone());
+        async move { ok(&state, &token, "create_term", args).await["id"].clone() }
+    };
+    let parent = term(json!({ "taxonomy": "category", "name": "A", "slug": "a" })).await;
+    term(json!({ "taxonomy": "category", "name": "Tool", "slug": "tool.html", "parent": parent }))
+        .await;
+    // Free now: the child's archive is at /category/a/tool.html.
+    ok(
+        &state,
+        &token,
+        "upload_site_file",
+        json!({ "path": "/category/tool.html", "text": "<p>tool</p>" }),
+    )
+    .await;
+
+    // Deleting `a` would move the child up, onto the file's path.
+    let kind = refusal(&state, &token, "delete_term", json!({ "id": parent })).await;
+    assert_eq!(kind, "conflict");
+}
