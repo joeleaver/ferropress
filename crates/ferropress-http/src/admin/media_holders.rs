@@ -125,8 +125,9 @@ impl MediaFields {
 }
 
 /// The admin answer to a failed holder write: references to media that does not exist
-/// are a 400 on `field_of` the missing references, a write that kept losing races a 409,
-/// and anything else the store's own error.
+/// are a 400 on `field_of` the missing references, a new embed of a form that does not
+/// exist or is in the trash a 400 on `block_tree` (the only field that embeds forms), a
+/// write that kept losing races a 409, and anything else the store's own error.
 pub(crate) fn usage_error(
     e: UsageError,
     field_of: impl Fn(&MediaRefs) -> &'static str,
@@ -136,6 +137,11 @@ pub(crate) fn usage_error(
             AdminError::BadRequest(format!("no such media: {}", refs.describe()))
                 .on_field(field_of(&refs))
         }
+        UsageError::MissingForms(uuids) => AdminError::BadRequest(format!(
+            "no such form, or it is in the trash: {}",
+            uuids.into_iter().collect::<Vec<_>>().join(", ")
+        ))
+        .on_field("block_tree"),
         UsageError::Store(e) => store_error(e),
     }
 }

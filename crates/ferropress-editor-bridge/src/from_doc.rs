@@ -5,7 +5,7 @@ use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 use uuid::Uuid;
 
-use super::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
 use crate::figures::Figures;
 
 // ── DocNode → BlockTree ────────────────────────────────────────────────────────────
@@ -142,7 +142,7 @@ pub(crate) fn image_block(node: &DocNode) -> Block {
     )
 }
 
-/// A `code_block` node → a `Code` block, or the `Embed`/`Custom` it parks when its
+/// A `code_block` node → a `Code` block, or the `Embed`/`Custom`/form block it parks when its
 /// `language` is a reserved sentinel (the reverse of [`sentinel`]).
 pub(crate) fn code_or_revived(node: &DocNode) -> Block {
     let lang = attr_str(node, "language");
@@ -154,6 +154,11 @@ pub(crate) fn code_or_revived(node: &DocNode) -> Block {
     }
     if lang == SENTINEL_CUSTOM
         && let Some(block) = revive_custom(&source)
+    {
+        return block;
+    }
+    if lang == SENTINEL_FORM
+        && let Some(block) = revive_form(&source)
     {
         return block;
     }
@@ -342,6 +347,16 @@ pub(crate) fn revive_custom(source: &str) -> Option<Block> {
         BlockKind::Custom { plugin, name, data },
         Vec::new(),
     ))
+}
+
+/// Revive a parked form block: its kind's JSON, which must be one of the form kinds.
+pub(crate) fn revive_form(source: &str) -> Option<Block> {
+    let kind: BlockKind = serde_json::from_str(source).ok()?;
+    matches!(
+        kind,
+        BlockKind::FormEmbed { .. } | BlockKind::FormField { .. } | BlockKind::FormSubmit { .. }
+    )
+    .then(|| new_block(kind, Vec::new()))
 }
 
 /// Recover a media reference token from an image node's `src`. A `src` that isn't a

@@ -139,6 +139,15 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
                 }
             }
         }
+
+        // A form's markup needs the form itself (its uuid, its definition version), which
+        // this pure renderer doesn't have; resolving embeds is the render slice of forms
+        // (docs/design/forms.md, 7.2). Until a resolver is passed in, an embed renders
+        // nothing, as an embed of a form in the trash does. Field and submit blocks only
+        // ever sit in a form's own body, which a post's or page's render never walks.
+        BlockKind::FormEmbed { .. }
+        | BlockKind::FormField { .. }
+        | BlockKind::FormSubmit { .. } => String::new(),
     };
     Html(html)
 }

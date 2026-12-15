@@ -66,6 +66,12 @@ pub enum Capability {
     /// only the role that may do all of that holds it; the import services take an
     /// `Importer`, which proves it.
     ImportContent,
+    /// Forms and their submissions: create, edit, trash, restore and delete forms, read,
+    /// mark, export and delete submissions (`docs/design/forms.md`, 3.3). Editor and up.
+    ManageForms,
+    /// A form's off-site actions (a webhook, a plugin action): they send visitors'
+    /// personal data elsewhere, so Administrators only (`docs/design/forms.md`, 4.1).
+    ManageFormActions,
 }
 
 impl Role {
@@ -95,6 +101,7 @@ impl Role {
                     ManageSettings,
                     ManageRedirects,
                     ImportContent,
+                    ManageFormActions,
                 ]);
                 caps.extend(Role::Editor.capabilities());
             }
@@ -105,6 +112,7 @@ impl Role {
                     ManageTerms,
                     ManageMenus,
                     ManageWidgets,
+                    ManageForms,
                     CommentModerate,
                 ]);
                 caps.extend(Role::Author.capabilities());
@@ -169,6 +177,20 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
             assert_eq!(role.as_str().parse::<Role>(), Ok(role));
+        }
+    }
+
+    #[test]
+    fn manage_forms_is_editor_plus_and_form_actions_administrator_only() {
+        for (role, forms, actions) in [
+            (Role::Subscriber, false, false),
+            (Role::Contributor, false, false),
+            (Role::Author, false, false),
+            (Role::Editor, true, false),
+            (Role::Administrator, true, true),
+        ] {
+            assert_eq!(role.has(Capability::ManageForms), forms, "{role:?}");
+            assert_eq!(role.has(Capability::ManageFormActions), actions, "{role:?}");
         }
     }
 

@@ -4,7 +4,7 @@
 use ferropress_core::block::{Block, BlockKind, BlockTree, InlineRun};
 
 use crate::to_doc::simple_mark;
-use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
 
 /// One entry per block of `tree` that `read` (what its Markdown reads back as)
 /// doesn't match, up to uids and the spelling of marks.
@@ -213,10 +213,10 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
                     language: Some(l), ..
                 },
                 _,
-            ) if l == SENTINEL_EMBED || l == SENTINEL_CUSTOM => {
+            ) if l == SENTINEL_EMBED || l == SENTINEL_CUSTOM || l == SENTINEL_FORM => {
                 format!(
-                    "a code block in the `{l}` language, which Markdown keeps for embeds and \
-                     plugin blocks"
+                    "a code block in the `{l}` language, which Markdown keeps for embeds, \
+                     plugin blocks and forms"
                 )
             }
             (BlockKind::Paragraph { runs }, _) if runs.iter().all(|r| r.text.is_empty()) => {
@@ -297,6 +297,9 @@ fn kind_name(kind: &BlockKind) -> &'static str {
         BlockKind::Code { .. } => "code block",
         BlockKind::Embed { .. } => "embed",
         BlockKind::Custom { .. } => "custom block",
+        BlockKind::FormField { .. } => "form field",
+        BlockKind::FormSubmit { .. } => "submit button",
+        BlockKind::FormEmbed { .. } => "form",
     }
 }
 
@@ -325,7 +328,10 @@ fn same(a: &Block, b: &Block) -> bool {
             // refused on the way in, whatever it reads back as here.
             x == y
                 && l.as_deref().filter(|l| !l.is_empty()) == m.as_deref().filter(|m| !m.is_empty())
-                && !matches!(l.as_deref(), Some(SENTINEL_EMBED | SENTINEL_CUSTOM))
+                && !matches!(
+                    l.as_deref(),
+                    Some(SENTINEL_EMBED | SENTINEL_CUSTOM | SENTINEL_FORM)
+                )
         }
         (x, y) => x == y,
     };

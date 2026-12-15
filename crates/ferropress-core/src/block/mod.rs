@@ -20,9 +20,23 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
+mod form;
+mod form_budget;
+mod form_validate;
 mod size;
 mod validate;
 
+pub use form::{
+    CHOICE_OPTIONS_MAX, CHOICE_VALUE_MAX, ChoiceDisplay, ChoiceOption, DATE_MAX_LEN, EMAIL_MAX_LEN,
+    FIELD_HELP_MAX, FIELD_LABEL_MAX, FIELD_NAME_MAX, FIELD_PLACEHOLDER_MAX, FieldControl,
+    HIDDEN_VALUE_MAX, NUMBER_MAX_LEN, RESERVED_FIELD_PREFIX, TEL_MAX_LEN, TEXT_AUTOCOMPLETE,
+    TEXT_MAX_LEN_CAP, TEXT_MAX_LEN_DEFAULT, TEXTAREA_MAX_LEN_CAP, TEXTAREA_MAX_LEN_DEFAULT,
+    TEXTAREA_ROWS_RANGE, URL_MAX_LEN, is_choice_value, is_field_name, is_iso_date,
+};
+pub use form_budget::{
+    FORM_BODY_MAX, FORM_CHOICE_OPTIONS_MAX, FORM_FIELDS_MAX, FORM_KEYS_MAX, FORM_RESERVED_MAX,
+    FieldCost, FormBodyBudget, form_body_worst_case,
+};
 pub use size::{CssSize, Number, SizeUse, Unit};
 
 /// The values [`BlockKind::Image`]'s `align` may take.
@@ -142,6 +156,26 @@ impl BlockTree {
         }
         ids
     }
+
+    /// The uuids of the forms [`FormEmbed`](BlockKind::FormEmbed) blocks anywhere in the
+    /// tree show: what the form usage index records for the post, page or widget holding
+    /// the tree ([`crate::form_usage`]). The walk recurses into every child, like
+    /// [`Self::referenced_plugin_ids`], so an embed in a layout cell is found.
+    pub fn referenced_forms(&self) -> BTreeSet<String> {
+        fn walk(block: &Block, out: &mut BTreeSet<String>) {
+            if let BlockKind::FormEmbed { form } = &block.kind {
+                out.insert(form.clone());
+            }
+            for child in &block.children {
+                walk(child, out);
+            }
+        }
+        let mut out = BTreeSet::new();
+        for block in &self.blocks {
+            walk(block, &mut out);
+        }
+        out
+    }
 }
 
 impl Block {
@@ -183,6 +217,11 @@ impl Block {
             | BlockKind::Separator {}
             | BlockKind::Embed { .. }
             | BlockKind::Custom { .. } => {}
+            // A form's inputs are not reading text (a field's label is the form's, not
+            // the page's), and an embed only names a form.
+            BlockKind::FormField { .. }
+            | BlockKind::FormSubmit { .. }
+            | BlockKind::FormEmbed { .. } => {}
         }
         for child in &self.children {
             child.push_plaintext(out);
@@ -362,6 +401,38 @@ pub enum BlockKind {
         plugin: String,
         name: String,
         data: serde_json::Value,
+    },
+    /// One input of a form ([`FieldControl`] says which). Valid only inside a form's
+    /// body ([`BlockTree::validate_form_body`]), anywhere in it, layouts included.
+    /// Holds no children.
+    FormField {
+        /// The machine name: the key the value is posted and stored under.
+        /// `[a-z][a-z0-9_]{0,62}`, unique within the form, never starting `fp_`
+        /// ([`is_field_name`]). Independent of the label: relabelling a field keeps
+        /// its name, so its stored values stay one column.
+        name: String,
+        /// The visible label. Required and non-empty (accessibility).
+        label: String,
+        /// Render the label visually hidden (still read by screen readers).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        label_hidden: bool,
+        /// Help text under the control, plain.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        help: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        required: bool,
+        /// The kind of input and its own rules.
+        control: FieldControl,
+    },
+    /// The form's submit button. Exactly one per form body. Holds no children.
+    FormSubmit {
+        label: String,
+    },
+    /// Shows a form (a `Form` entity, `docs/design/forms.md` 1.1) in a post, page or any
+    /// block body except a form's own. Holds no children.
+    FormEmbed {
+        /// The form's `uuid`.
+        form: String,
     },
 }
 

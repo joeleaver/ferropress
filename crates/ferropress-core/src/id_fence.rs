@@ -56,6 +56,7 @@ use std::collections::HashMap;
 use crate::ID_FENCE_TYPE;
 use crate::error::{CoreError, Result};
 use crate::store::RhypeStore;
+use crate::txn::{Guard, Transaction};
 use crate::value::{FieldMap, ObjectId, TypeName, Value};
 
 /// Delete the object `id` of `type_`, as [`RhypeStore::delete`] does (its `@on_delete`
@@ -71,6 +72,23 @@ pub async fn delete_retiring_id(
 ) -> Result<()> {
     let fence = raise(store, id).await?;
     store.delete(type_, id).await?;
+    settle(store, fence).await;
+    Ok(())
+}
+
+/// [`delete_retiring_id`], but only while `guard` holds on the object: the delete runs as
+/// a guarded transaction, so a write that changed the object since the caller read it
+/// fails the delete with a guard conflict, and nothing is deleted.
+pub async fn delete_retiring_id_if(
+    store: &dyn RhypeStore,
+    type_: &TypeName,
+    id: ObjectId,
+    guard: Guard,
+) -> Result<()> {
+    let fence = raise(store, id).await?;
+    let mut txn = Transaction::new();
+    txn.delete_if(type_.clone(), id, guard);
+    store.transaction(txn).await?;
     settle(store, fence).await;
     Ok(())
 }
