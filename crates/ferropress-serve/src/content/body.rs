@@ -277,7 +277,10 @@ mod media_rewrite_tests {
             let html = render_with(&tree, RenderMode::Publish, &NoCustomBlocks).into_string();
             let out = rewrite_media_srcs(&html, &sized(1200, 1880));
             assert!(out.contains("srcset="), "has variants: {out}");
-            assert!(out.contains("loading=\"lazy\""), "the renderer's images are lazy: {out}");
+            assert!(
+                out.contains("loading=\"lazy\""),
+                "the renderer's images are lazy: {out}"
+            );
             assert!(!out.contains("sizes=\"auto"), "no `auto` in sizes: {out}");
         }
     }
