@@ -208,6 +208,10 @@ main { padding: 2.4rem 0 3rem; }
 .proof-body .fp-align-center { text-align: center; }
 .proof-body .fp-align-center img { margin: 0 auto; }
 .proof-body .fp-align-wide img, .proof-body .fp-align-full img { width: 100%; }
+.proof-body .fp-text-left { text-align: left; }
+.proof-body .fp-text-center { text-align: center; }
+.proof-body .fp-text-right { text-align: right; }
+.proof-body .fp-text-justify { text-align: justify; }
 .proof-body .fp-button-wrap { margin: 1.5rem 0; }
 .proof-body .fp-button-center { text-align: center; }
 .proof-body .fp-button-right { text-align: right; }
