@@ -63,6 +63,9 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
   grid-template-columns: repeat(var(--fp-columns, 3), minmax(0, 1fr));
 }
 .body .fp-gallery .fp-image { margin: 0; }
+/* An embed: a link to the page, or a provider's frame (a Kindle card) at its own size. */
+.body .fp-embed { margin: 1.5rem 0; }
+.body .fp-embed-frame iframe { display: block; }
 .body .fp-gallery img { width: 100%; }
 .fp-gallery[data-columns="1"] { --fp-columns: 1; }
 .fp-gallery[data-columns="2"] { --fp-columns: 2; }

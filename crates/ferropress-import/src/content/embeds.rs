@@ -92,9 +92,14 @@ pub(crate) fn autoembed_provider(text: &str) -> Option<String> {
 }
 
 /// The provider and page URL for an `<iframe src>`: a YouTube or Vimeo player
-/// becomes the video's own page, anything else keeps its source URL.
+/// becomes the video's own page, a Kindle Instant Preview card the `kindle` embed of
+/// its card URL (only its `asin` and `preview` kept: [`ferropress_core::embed`]),
+/// anything else keeps its source URL.
 pub(crate) fn from_iframe(src: &str) -> (String, String) {
     let src = src.trim();
+    if let Some(card) = ferropress_core::embed::kindle_card(src) {
+        return (ferropress_core::embed::KINDLE_PROVIDER.to_owned(), card);
+    }
     let src = if src.starts_with("//") {
         format!("https:{src}")
     } else {
@@ -192,6 +197,23 @@ mod tests {
         assert_eq!(
             from_iframe("https://player.vimeo.com/video/42?title=0"),
             ("vimeo".to_owned(), "https://vimeo.com/42".to_owned())
+        );
+        assert_eq!(
+            from_iframe(
+                "https://read.amazon.com/kp/card?asin=B00EXAMPLE&preview=inline&linkCode=kpe&tag=x-20"
+            ),
+            (
+                "kindle".to_owned(),
+                "https://read.amazon.com/kp/card?asin=B00EXAMPLE&preview=inline".to_owned()
+            )
+        );
+        // A look-alike host is not a Kindle card: it stays its own URL.
+        assert_eq!(
+            from_iframe("https://read.amazon.com.example.net/kp/card?asin=B0X"),
+            (
+                "read.amazon.com.example.net".to_owned(),
+                "https://read.amazon.com.example.net/kp/card?asin=B0X".to_owned()
+            )
         );
         assert_eq!(
             from_iframe("https://maps.example.net/embed?pb=1"),
