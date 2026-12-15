@@ -11,6 +11,11 @@
 //!   stamp now differs, someone edited it here, and a changed source is a conflict
 //!   rather than an update.
 //!
+//! A post's or page's record also says which converter made its body (`converter`,
+//! `ferropress_import::content::CONVERTER_VERSION`; 0 on a record written before it was
+//! recorded) and the codes that conversion reported (`lossy_codes`), so a re-run after an
+//! upgrade can tell a body a newer converter carries over better.
+//!
 //! An **adopted** record names an object that existed before the import and was matched
 //! rather than created (a user found by email); an import never changes one.
 //!
@@ -45,6 +50,12 @@ pub struct ImportRecord {
     pub adopted: bool,
     /// When the record was last written, epoch millis.
     pub imported_at: i64,
+    /// The converter version that made a post's or page's body; 0 for any other kind,
+    /// and for a record written before versions were recorded.
+    pub converter: u64,
+    /// The codes that conversion reported, sorted, each once (empty for other kinds and
+    /// for version 0, which did not record them).
+    pub lossy_codes: Vec<String>,
 }
 
 impl ImportRecord {
@@ -70,6 +81,15 @@ impl ImportRecord {
                 .get("imported_at")
                 .and_then(Value::as_datetime)
                 .unwrap_or(0),
+            converter: match obj.get("converter") {
+                Some(Value::U64(v)) => *v,
+                _ => 0,
+            },
+            lossy_codes: s("lossy_codes")
+                .split(',')
+                .filter(|c| !c.is_empty())
+                .map(str::to_owned)
+                .collect(),
         }
     }
 
@@ -90,6 +110,12 @@ impl ImportRecord {
         f.insert("stamp".to_owned(), Value::String(self.stamp.clone()));
         f.insert("adopted".to_owned(), Value::Bool(self.adopted));
         f.insert("imported_at".to_owned(), Value::DateTime(self.imported_at));
+        f.insert("converter".to_owned(), Value::U64(self.converter));
+        // Codes are `snake_case` words, so a comma never occurs in one.
+        f.insert(
+            "lossy_codes".to_owned(),
+            Value::String(self.lossy_codes.join(",")),
+        );
         f
     }
 }
@@ -148,6 +174,8 @@ mod tests {
             stamp: "s".to_owned(),
             adopted: true,
             imported_at: 5,
+            converter: 1,
+            lossy_codes: vec!["block_unsupported".to_owned(), "table_flattened".to_owned()],
         };
         let obj = Object {
             type_name: TypeName::from(IMPORT_RECORD_TYPE),
@@ -156,5 +184,20 @@ mod tests {
         };
         assert_eq!(ImportRecord::from_object(&obj), record);
         assert_eq!(record.key, "wp:example.com:post:42");
+    }
+
+    #[test]
+    fn a_record_from_before_converter_versions_reads_as_version_0() {
+        let mut fields = FieldMap::new();
+        fields.insert("key".to_owned(), Value::String("wp:x:post:1".to_owned()));
+        fields.insert("target_id".to_owned(), Value::U64(3));
+        let obj = Object {
+            type_name: TypeName::from(IMPORT_RECORD_TYPE),
+            id: ObjectId(1),
+            fields,
+        };
+        let record = ImportRecord::from_object(&obj);
+        assert_eq!(record.converter, 0);
+        assert!(record.lossy_codes.is_empty());
     }
 }
