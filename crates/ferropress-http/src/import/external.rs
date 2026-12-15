@@ -113,10 +113,15 @@ async fn one<M: MediaSource>(
         Some(target) => existing(run, target).await?,
         None => None,
     };
-    if recorded.is_some() && current.is_none() && !run.ledger.overwrite() {
+    if recorded.is_some() && current.is_none() {
         // Fetched by an earlier run and deleted here since: a link, as without the
-        // option. Said only when the option asks for it again.
-        if run.opts.fetch_external_images {
+        // option. Only the option fetches it again (with overwrite, whatever else
+        // overwrite brings back); a run with the option and without overwrite says why
+        // it does not.
+        if !run.opts.fetch_external_images {
+            return Ok(());
+        }
+        if !run.ledger.overwrite() {
             run.push(
                 Level::Warning,
                 "deleted_locally",
@@ -126,8 +131,8 @@ async fn one<M: MediaSource>(
                 ),
             );
             run.ledger.count(KIND, Did::Conflict);
+            return Ok(());
         }
-        return Ok(());
     }
     let fingerprint = Hasher::new("external_media").str(url).finish();
     let plan = run.ledger.plan(

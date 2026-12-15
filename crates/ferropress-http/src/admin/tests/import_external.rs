@@ -304,7 +304,16 @@ async fn a_fetched_image_deleted_here_is_not_fetched_again_unless_overwrite() {
     assert_eq!(warned.len(), 1, "{:?}", o.report.findings);
     assert_eq!(warned[0].level, ferropress_import::report::Level::Warning);
 
-    // Overwrite fetches it again.
+    // Overwrite without the option brings the page back, as a link: nothing is fetched.
+    let opts = Options {
+        overwrite: true,
+        ..Options::default()
+    };
+    run(&state, &who, &opts, &web).await;
+    assert_eq!(web.asked(), 1);
+    assert!(about(&store).await.contains(COVER));
+
+    // Overwrite with the option fetches it again.
     let opts = Options {
         overwrite: true,
         ..fetching()

@@ -453,8 +453,12 @@ its source). The source is an `<img>` `src` that is `http`, `https` or `//` (tak
   import's records by its URL (`media`, `url:<URL>`). A re-run finds it there and
   fetches nothing again, with the option or without it: what was fetched stays shown
   from the media library. The same picture at another URL is another image.
-- One deleted here since is not fetched again: a run with the option reports it
-  (`deleted_locally`) and shows the link; `--overwrite` fetches it again.
+- One deleted here since is not fetched again: a run without the option shows the link
+  and says nothing more; one with it reports it (`deleted_locally`) and shows the link;
+  with `--overwrite` too, it is fetched again (`--overwrite` alone does not fetch it).
+- The images are fetched for every post and page in the export, before each is planned:
+  a post edited here since, which the run then leaves alone (`edited_locally`), still has
+  its images fetched, ready for a run with `--overwrite`.
 - A dry run with the option predicts each download (`external_image_fetched`) and makes
   none, so it cannot tell which would fail.
 - Only post and page bodies: an image in a comment stays a link.
@@ -469,7 +473,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `import_cancelled` | Warning | the run was cancelled (by whom, in which step) → what came before stays; running it again finishes it |
 | `edited_locally` | Warning | the source changed (or its links did, or `--reconvert` asked) but the Ferropress copy was edited since the import → left alone (`--overwrite` replaces it) |
 | `reconverted` | Note | an unchanged entry converted again (or, in a dry run, that would be): `reconvert` asked for it, or its last conversion reported codes this converter no longer does → written with this conversion; the message says why |
-| `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again); an image fetched from another site is a link again |
+| `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again); an image fetched from another site is a link again (reported only when the run asks to fetch images) |
 | `external_image_not_fetched` | Warning | an image from another site the import was asked to fetch could not be (the host refused or failed, it was too large, it is not an image) → it stays a link to it; the reason in the message ([Images from other sites](#images-from-other-sites)) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
 | `author_matched_by_login` | Warning | an account matched by its username alone, whose email differs from the export's |
