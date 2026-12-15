@@ -262,6 +262,7 @@ async fn a_listing_envelope_with_a_baked_excerpt_is_rebuilt() {
             own_excerpt: String::new(),
             summary_head: String::new(),
             body: String::new(),
+            body_format: crate::content::BODY_FORMAT,
             published_at: None,
             author_id: None,
             term_ids: Vec::new(),
