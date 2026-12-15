@@ -48,6 +48,7 @@ mod media_in_use;
 
 /// A save embedding a missing or trashed form is refused before any of it is written.
 mod form_embeds;
+pub(crate) mod forms_api;
 
 /// Login, logout, the session gate (401) and the capability gate (403).
 mod auth;

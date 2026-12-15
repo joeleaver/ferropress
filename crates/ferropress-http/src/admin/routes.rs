@@ -250,6 +250,27 @@ pub fn api_routes() -> Router<AppState> {
             get(widgets::composite_get).post(widgets::create),
         )
         .route("/admin/api/widgets/order", put(widgets::reorder))
+        // Forms and their inbox (`ManageForms`, but the embed picker: any author).
+        .route("/admin/api/forms", get(forms::list).post(forms::create))
+        .route("/admin/api/forms/trash", get(forms::list_trash))
+        .route("/admin/api/forms/embeddable", get(forms::embeddable))
+        .route(
+            "/admin/api/forms/{uuid}",
+            get(forms::get_one)
+                .put(forms::save)
+                .delete(forms::delete_permanently),
+        )
+        .route("/admin/api/forms/{uuid}/trash", post(forms::trash))
+        .route("/admin/api/forms/{uuid}/restore", post(forms::restore))
+        .route("/admin/api/forms/{uuid}/duplicate", post(forms::duplicate))
+        .route("/admin/api/form-submissions", get(forms::submissions))
+        .route("/admin/api/form-submissions/export", get(forms::export))
+        .route("/admin/api/form-submissions/mark", post(forms::mark))
+        .route(
+            "/admin/api/form-submissions/delete",
+            post(forms::delete_submissions),
+        )
+        .route("/admin/api/form-submissions/{uuid}", get(forms::submission))
         .route("/admin/api/comments", get(comments::list))
         .route("/admin/api/comments/counts", get(comments::counts))
         .route(

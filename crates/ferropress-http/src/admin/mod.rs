@@ -40,6 +40,7 @@ pub mod auth;
 pub(crate) mod authorship;
 pub mod comments;
 mod content_ops;
+pub mod forms;
 pub mod import;
 pub mod media;
 mod media_holders;
