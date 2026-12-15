@@ -94,21 +94,18 @@ pub(crate) fn str_field(obj: &Object, field: &str) -> String {
     }
 }
 
-/// Resolve an object's `featured_media` relation to a public `/media/{uuid}` URL.
-pub(super) async fn featured_image_url(
+/// Resolve an object's `featured_media` relation to the [`FeaturedImage`] pages show.
+pub(super) async fn featured_image(
     store: &Arc<dyn RhypeStore>,
     type_name: &str,
     id: ObjectId,
-) -> Option<String> {
+) -> Option<FeaturedImage> {
     let media_id = single_link(store, type_name, id, "featured_media").await?;
     let media = store
         .get(&TypeName::from(MEDIA_TYPE), media_id)
         .await
         .ok()?;
-    match media.get("uuid") {
-        Some(Value::String(uuid)) if is_media_token(uuid) => Some(media_url(uuid)),
-        _ => None,
-    }
+    FeaturedImage::of_media(&media)
 }
 
 /// The first target of a to-one relation `field` on `(type_name, id)`, if linked.
@@ -134,7 +131,7 @@ pub(super) async fn single_link(
 
 /// Every target id of a to-many relation `field` on `(type_name, id)` (empty when unlinked
 /// OR on a read fault — a term-chip miss must degrade the page, never fail it, matching
-/// [`featured_image_url`]'s best-effort discipline).
+/// [`featured_image`]'s best-effort discipline).
 pub(super) async fn multi_link(
     store: &Arc<dyn RhypeStore>,
     type_name: &str,

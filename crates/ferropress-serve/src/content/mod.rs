@@ -39,7 +39,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{ObjectId, TypeName, Value};
 use ferropress_core::{
     BlockTree, Compare, FilterSpec, MEDIA_TYPE, Object, PAGE_TYPE, POST_TYPE, Seo, Status,
-    TERM_TYPE, encode_path, is_media_token, media_url,
+    TERM_TYPE, encode_path, is_media_token, media_srcset, media_url, variant_source,
 };
 use ferropress_render::{CustomBlockRenderer, RenderMode, render_with};
 use ferropress_render_form::SiteSettings;
@@ -67,6 +67,7 @@ mod date_archive;
 mod envelope;
 mod galley;
 mod lookup;
+mod media_sizes;
 mod not_found;
 mod serve;
 mod summary;
@@ -83,6 +84,7 @@ use self::galley::PostsPageCtx;
 use self::galley::compose_galley;
 pub use self::galley::{PostsPage, root_listing_moved_to};
 pub(crate) use self::lookup::*;
+use self::media_sizes::MediaSizes;
 pub(crate) use self::summary::*;
 
 pub use self::chrome::{Chrome, ChromeSnapshot, Features};

@@ -434,6 +434,9 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `author` | string or null | single | The author's display name. |
 | `author_initials` | string | single | The author's initials, for an avatar placeholder; empty when there is no author. |
 | `featured_image` | string or null | single | URL of the featured image. |
+| `featured_image_srcset` | string or null | single | Its responsive `srcset` (downscaled variants and the original); null when it has none. See [Responsive images](#responsive-images). |
+| `featured_image_width` | number or null | single | Its width in pixels, for the `<img>`'s `width`. |
+| `featured_image_height` | number or null | single | Its height in pixels, for the `<img>`'s `height`. |
 | `terms` | list | single | The post's categories and tags. |
 | `terms[].name` | string | single | The term's name. |
 | `terms[].href` | string | single | The term archive's URL. |
@@ -448,6 +451,9 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | `posts[].dateline` | string or null | home | Its formatted publish date. |
 | `posts[].author` | string or null | home | Its author's display name. |
 | `posts[].featured_image` | string or null | home | URL of its featured image. |
+| `posts[].featured_image_srcset` | string or null | home | As `featured_image_srcset`. |
+| `posts[].featured_image_width` | number or null | home | As `featured_image_width`. |
+| `posts[].featured_image_height` | number or null | home | As `featured_image_height`. |
 | `posts[].terms` | list | home | Its categories and tags. |
 | `posts[].terms[].name` | string | home | As `terms[].name`. |
 | `posts[].terms[].href` | string | home | As `terms[].href`. |
@@ -495,6 +501,42 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
 image for `wide`/`full`, a grid whose column count follows `data-columns`, and the layouts below.
+
+### Responsive images
+
+Core keeps every uploaded JPEG, PNG, WebP, BMP or TIFF image at its original size and also makes
+smaller copies of it, 320, 640, 1024 and 1600 pixels wide (only the widths below the original's).
+They keep the original's shape, are turned upright by its EXIF orientation, and carry no camera
+metadata. An opaque image's copies are JPEG; one with transparency gets lossless WebP. GIFs and
+animated PNG or WebP images get no copies: their `srcset` is null and the original is all there is.
+
+A copy's URL is the original's with its width added: `/media/<id>.320w`. Like the original, it never
+changes, so browsers and CDNs may cache it for good. Core makes the copies once, in the background,
+when an image is uploaded; an image that has none yet (one uploaded before this existed) gets them
+on the first request for one, or from the sweep the server runs over all media when it starts.
+
+**In the body**, core does this for you: every image block's `<img>` gets a `srcset` listing the
+copies and the original, and a `sizes` that says it is shown at most as wide as the block's width
+(or the original's) and never wider than the screen. Feeds keep the plain `src`.
+
+**A featured image** is the theme's to place, so the theme writes the `srcset` and `sizes`. Core
+gives you `featured_image_srcset` (and `posts[].featured_image_srcset` in a listing), plus the image's
+`width` and `height` so the browser can reserve its space. `sizes` tells the browser how wide your
+CSS shows the image, so it can pick the smallest copy that is still sharp; write it to match your
+stylesheet. A 150-pixel listing thumbnail would be:
+
+```jinja
+{% if post.featured_image %}
+  <img src="{{ post.featured_image }}" alt=""
+    {%- if post.featured_image_width %} width="{{ post.featured_image_width }}" height="{{ post.featured_image_height }}"{% endif %}
+    {%- if post.featured_image_srcset %} srcset="{{ post.featured_image_srcset }}" sizes="150px"{% endif %}
+    loading="lazy">
+{% endif %}
+```
+
+On a high-density screen the browser picks a copy at twice that (here the 320-pixel one), still a
+few tens of kilobytes where the original may be megabytes. Without a `srcset` the browser downloads
+the original, whatever size the image is shown at.
 
 ### Layouts
 

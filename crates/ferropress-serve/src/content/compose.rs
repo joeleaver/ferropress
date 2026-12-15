@@ -114,7 +114,7 @@ pub(super) async fn compose_single(
         description,
         page.is_post,
         canonical.as_deref(),
-        page.featured_image.as_deref(),
+        page.featured.as_ref().map(|f| f.url.as_str()),
     );
 
     let ctx = SingleCtx {
@@ -135,7 +135,10 @@ pub(super) async fn compose_single(
         kicker: None,
         author,
         author_initials: author.map(initials).unwrap_or_default(),
-        featured_image: page.featured_image.as_deref(),
+        featured_image: page.featured.as_ref().map(|f| f.url.as_str()),
+        featured_image_srcset: page.featured.as_ref().and_then(|f| f.srcset.as_deref()),
+        featured_image_width: page.featured.as_ref().and_then(|f| f.width),
+        featured_image_height: page.featured.as_ref().and_then(|f| f.height),
         terms: resolve_chips(chrome.taxonomies, &page.term_ids),
         body: &page.body,
     };
@@ -199,7 +202,10 @@ pub(super) fn post_summaries(
                 .and_then(|id| chrome.authors.name(id))
                 .map(str::to_owned),
             terms: resolve_chips(chrome.taxonomies, &p.term_ids),
-            featured_image: p.featured_image.clone(),
+            featured_image: p.featured.as_ref().map(|f| f.url.clone()),
+            featured_image_srcset: p.featured.as_ref().and_then(|f| f.srcset.clone()),
+            featured_image_width: p.featured.as_ref().and_then(|f| f.width),
+            featured_image_height: p.featured.as_ref().and_then(|f| f.height),
         })
         .collect()
 }

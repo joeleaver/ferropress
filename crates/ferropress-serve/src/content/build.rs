@@ -43,7 +43,7 @@ pub(crate) async fn build_archive(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(&published, &links, custom);
+    let rows = to_cached_home_posts(store, &published, &links, custom).await;
 
     Ok(Some(CachedTermArchive {
         term_id,
@@ -84,9 +84,9 @@ pub(crate) async fn cached_page_from_object(
     };
 
     // Render the block body, then rewrite `data-media-id` placeholders into real
-    // media `src`s — the serve layer's job, not the pure renderer's. This runs
-    // pre-cache so cached envelopes always carry final URLs.
-    let body = render_body(&tree, mode, custom);
+    // media `src`s and `srcset`s — the serve layer's job, not the pure renderer's. This
+    // runs pre-cache so cached envelopes always carry final URLs.
+    let body = render_body_responsive(store, &tree, mode, custom).await;
     let summary = tree_summary(&tree);
 
     let is_post = type_name == POST_TYPE;
@@ -105,7 +105,7 @@ pub(crate) async fn cached_page_from_object(
         } else {
             None
         },
-        featured_image: featured_image_url(store, type_name, obj.id).await,
+        featured: featured_image(store, type_name, obj.id).await,
         is_post,
         // `Post.terms` is a Post-only relation — a Page has no `terms` field at all, so it
         // always bakes an empty chip list (WP parity, mirroring the `author_id` gate above).
@@ -203,7 +203,7 @@ pub(super) async fn build_galley(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(&published, &links, custom);
+    let rows = to_cached_home_posts(store, &published, &links, custom).await;
     Ok(Some((rows, total)))
 }
 
@@ -211,36 +211,44 @@ pub(super) async fn build_galley(
 /// row-shaping rule [`build_galley`] and [`build_archive`] share, so a home row and an archive
 /// row can never independently drift on which fields they carry. A row bakes the author's
 /// excerpt and the head of its body's plain text ([`summary_head`]), from which the compose
-/// step derives the excerpt at the theme's length; its `body` is the published render through
-/// [`render_body`], the same path the permalink and the feed bake.
+/// step derives the excerpt at the theme's length; its `body` is the published render with its
+/// media rewritten as [`render_body_responsive`] does for the permalink (the rows' images
+/// looked up together).
 ///
 /// A row whose block tree is missing or does not parse gets an empty summary and body (logged)
 /// rather than failing the listing: one bad row must not take down every page it appears on.
 /// Its own permalink still fails loudly ([`cached_page_from_object`]).
-pub(super) fn to_cached_home_posts(
+pub(super) async fn to_cached_home_posts(
+    store: &Arc<dyn RhypeStore>,
     posts: &[Object],
     links: &RowLinks,
     custom: &dyn CustomBlockRenderer,
 ) -> Vec<CachedHomePost> {
+    let trees: Vec<Option<BlockTree>> = posts.iter().map(listing_tree).collect();
+    let raw_bodies: Vec<String> = trees
+        .iter()
+        .map(|tree| {
+            tree.as_ref()
+                .map(|tree| render_with(tree, RenderMode::Publish, custom).into_string())
+                .unwrap_or_default()
+        })
+        .collect();
+    // One lookup for the whole page of rows: an image shown by several rows is read once.
+    let sizes = MediaSizes::of_bodies(store, raw_bodies.iter().map(String::as_str)).await;
     posts
         .iter()
+        .zip(trees.iter().zip(&raw_bodies))
         .enumerate()
-        .map(|(i, obj)| {
-            let tree = listing_tree(obj);
-            CachedHomePost {
-                title: str_field(obj, "title"),
-                url: format!("/{}", str_field(obj, "slug")),
-                own_excerpt: str_field(obj, "excerpt"),
-                summary_head: tree.as_ref().map(summary_head).unwrap_or_default(),
-                body: tree
-                    .as_ref()
-                    .map(|tree| render_body(tree, RenderMode::Publish, custom))
-                    .unwrap_or_default(),
-                published_at: obj.get("published_at").and_then(Value::as_datetime),
-                author_id: links.authors[i].first().map(|id| id.0),
-                term_ids: links.terms[i].iter().map(|id| id.0).collect(),
-                featured_image: links.featured[i].clone(),
-            }
+        .map(|(i, (obj, (tree, raw)))| CachedHomePost {
+            title: str_field(obj, "title"),
+            url: format!("/{}", str_field(obj, "slug")),
+            own_excerpt: str_field(obj, "excerpt"),
+            summary_head: tree.as_ref().map(summary_head).unwrap_or_default(),
+            body: rewrite_media_srcs(raw, &sizes),
+            published_at: obj.get("published_at").and_then(Value::as_datetime),
+            author_id: links.authors[i].first().map(|id| id.0),
+            term_ids: links.terms[i].iter().map(|id| id.0).collect(),
+            featured: links.featured[i].clone(),
         })
         .collect()
 }
@@ -314,12 +322,12 @@ pub(crate) fn sort_newest_first(objects: &mut [Object]) {
 }
 
 /// The batched relations of a page of listing rows, positionally aligned with the rows: each
-/// post's `author` target ids, its `terms` membership ids, and its featured image's public
-/// `/media/{uuid}` URL (`None` when unset or the media is gone).
+/// post's `author` target ids, its `terms` membership ids, and its [`FeaturedImage`] (`None`
+/// when unset or the media is gone).
 pub(crate) struct RowLinks {
     pub(crate) authors: Vec<Vec<ObjectId>>,
     pub(crate) terms: Vec<Vec<ObjectId>>,
-    pub(crate) featured: Vec<Option<String>>,
+    pub(crate) featured: Vec<Option<FeaturedImage>>,
 }
 
 /// Resolve `posts`' author ids, term ids, and featured images in a FIXED number of batched
@@ -327,8 +335,8 @@ pub(crate) struct RowLinks {
 /// batching discipline [`recent_published_posts`] and [`rollup_published_posts`] share. Neither
 /// the byline name nor the chip name/href is stored — both are looked up live at compose time
 /// (the author directory / the SAME TaxonomySet the single-page path uses, so every listing and
-/// the permalink can never disagree). The featured image URL IS baked (like the permalink's
-/// own `featured_image`): choosing an image is a Post save, whose settling update evicts every
+/// the permalink can never disagree). The featured image IS baked (like the permalink's
+/// own `featured`): choosing an image is a Post save, whose settling update evicts every
 /// listing that shows the row.
 pub(super) async fn batch_row_links(
     store: &Arc<dyn RhypeStore>,
@@ -346,18 +354,15 @@ pub(super) async fn batch_row_links(
         .iter()
         .filter_map(|links| links.first().copied())
         .collect();
-    let urls: HashMap<ObjectId, String> = store
+    let images: HashMap<ObjectId, FeaturedImage> = store
         .get_many(&TypeName::from(MEDIA_TYPE), &media_ids)
         .await?
         .into_iter()
-        .filter_map(|media| match media.get("uuid") {
-            Some(Value::String(uuid)) if is_media_token(uuid) => Some((media.id, media_url(uuid))),
-            _ => None,
-        })
+        .filter_map(|media| Some((media.id, FeaturedImage::of_media(&media)?)))
         .collect();
     let featured = media_links
         .iter()
-        .map(|links| links.first().and_then(|id| urls.get(id).cloned()))
+        .map(|links| links.first().and_then(|id| images.get(id).cloned()))
         .collect();
     Ok(RowLinks {
         authors,

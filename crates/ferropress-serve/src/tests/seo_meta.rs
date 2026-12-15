@@ -9,7 +9,7 @@ use crate::{MenuSet, WidgetBoard};
 const MEDIA_UUID: &str = "11111111-2222-4333-8444-555555555555";
 
 /// The theme autoescapes `/` in attribute values as `&#x2f;`.
-fn esc(s: &str) -> String {
+pub(super) fn esc(s: &str) -> String {
     s.replace('/', "&#x2f;")
 }
 
@@ -17,7 +17,7 @@ fn meta(attr: &str, name: &str, content: &str) -> String {
     format!("<meta {attr}=\"{name}\" content=\"{}\">", esc(content))
 }
 
-async fn render(
+pub(super) async fn render(
     store: &Arc<dyn RhypeStore>,
     blobs: &Arc<dyn BlobStore>,
     theme: &ThemeEngine,
@@ -51,7 +51,7 @@ async fn render(
     }
 }
 
-async fn link_featured(store: &Arc<dyn RhypeStore>, post: ObjectId, media: ObjectId) {
+pub(super) async fn link_featured(store: &Arc<dyn RhypeStore>, post: ObjectId, media: ObjectId) {
     let edge = Edge {
         type_name: TypeName::from(POST_TYPE),
         id: post,
