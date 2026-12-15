@@ -75,6 +75,23 @@ flate2 = { workspace = true }
 zip = { workspace = true }
 # The stored-theme service's `ValidationGate` seam is an async trait object.
 async-trait = { workspace = true }
+# Sealed stored secrets (`secrets`, a webhook's signing secret): the sealer is derived
+# from the server secret's signing key.
+ferropress-auth = { workspace = true }
+# The form webhook (`forms::webhook`): its HMAC-SHA256 signature, and hyper over TCP and
+# rustls streams it opens itself, to the address its SSRF guard checked (no second
+# lookup). Its URL is parsed with `url`, a `Retry-After` date with `httpdate`.
+hmac = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+http-body-util = { workspace = true }
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+webpki-roots = { workspace = true }
+url = { workspace = true }
+httpdate = { workspace = true }
+# A delivery's retry jitter, and a webhook's new signing secret.
+rand_core = { workspace = true }
 
 [dev-dependencies]
 # The cache + regen tests drive a REAL embedded store and local-FS blobs (no
@@ -92,3 +109,7 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 # Assert the composed RSS/Atom feeds are well-formed XML (parse or fail the test).
 roxmltree = { workspace = true }
+# The form webhook's tests run a real receiver: hyper's HTTP/1.1 server, over TLS with
+# a self-signed certificate.
+hyper = { workspace = true, features = ["server"] }
+rcgen = { workspace = true }

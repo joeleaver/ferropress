@@ -56,6 +56,7 @@ mod regen;
 mod resync;
 pub mod robots;
 pub mod scheduled;
+pub mod secrets;
 #[cfg(test)]
 use regen::setting_reshapes_front;
 pub mod settings;

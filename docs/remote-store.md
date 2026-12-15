@@ -147,6 +147,10 @@ refuses to connect and prints the diff. The module docs of
   An older instance still running during a rolling upgrade has no forms: it can't read
   a body that holds a form block, and its saves keep no form index, so upgrade every
   instance sharing the store before using forms.
+  The same release adds `StoredSecret` (`slot: String @unique`, `sealed: String`,
+  `updated_at: DateTime`): secrets an owner enters in the admin (a plugin's `secret`
+  settings), sealed under a key derived from the server secret. Every instance sharing
+  the store needs the same server secret (`FERROPRESS_ADMIN_SECRET`) to open them.
 
 ## What happens with an older server
 

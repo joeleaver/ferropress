@@ -128,12 +128,16 @@ async fn dispatch_change_is_gated_by_has_hooks() {
 }
 
 #[tokio::test]
-async fn form_types_never_reach_action_hooks() {
+async fn form_types_and_stored_secrets_never_reach_action_hooks() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (store, _blobs, _theme) = boot(tmp.path());
     // A plugin registering every form action still gets none of them: submissions carry
     // visitors' personal data, and actions need no capability (docs/design/forms.md, 4.3).
-    let names: Vec<String> = ferropress_core::forms::FORM_TYPES
+    let types: Vec<&str> = ferropress_core::forms::FORM_TYPES
+        .into_iter()
+        .chain([ferropress_core::stored_secrets::STORED_SECRET_TYPE])
+        .collect();
+    let names: Vec<String> = types
         .iter()
         .flat_map(|t| {
             let t = t.to_ascii_lowercase();
@@ -145,7 +149,7 @@ async fn form_types_never_reach_action_hooks() {
         seen: Mutex::new(Vec::new()),
     });
     let bridge = HookBridge::new(store, rec.clone());
-    for (i, type_name) in ferropress_core::forms::FORM_TYPES.iter().enumerate() {
+    for (i, type_name) in types.iter().enumerate() {
         for kind in [ChangeKind::Create, ChangeKind::Update, ChangeKind::Delete] {
             bridge
                 .dispatch_change(&change_of(kind, type_name, i as u64 + 1, 1))
@@ -153,7 +157,11 @@ async fn form_types_never_reach_action_hooks() {
         }
     }
     assert!(rec.events().is_empty(), "{:?}", rec.events());
-    assert_eq!(names.len(), 15, "every form type, every verb");
+    assert_eq!(
+        names.len(),
+        18,
+        "every form type and stored secrets, every verb"
+    );
 }
 
 /// Re-run `probe` until it yields `Some` (the bridge dispatches asynchronously),

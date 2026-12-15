@@ -113,6 +113,14 @@
 //! server needs all five types and the new `MediaUsage.form` added before this build
 //! connects.
 //!
+//! The same release adds `StoredSecret` (`docs/design/forms.md`, 4.6): one sealed secret
+//! per slot (a plugin's `secret` setting, `plugin:<id>:<key>`), encrypted under a key
+//! derived from the server secret (`ferropress_auth::sealed`), so a database dump alone
+//! doesn't reveal it. It is a type of its own, not a `Setting` row, so nothing that reads
+//! settings (the settings screens, the plugin settings reader, the change-feed hook
+//! bridge) ever sees it. The embedded store's open-time reconcile adds it; a remote server
+//! needs it added before this build connects.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -550,6 +558,12 @@ type FormUsage {
     forms: [Form] @on_delete(deny)
 }
 
+type StoredSecret {
+    slot: String @unique
+    sealed: String
+    updated_at: DateTime
+}
+
 type IdFence {
     retired: u64
 }
@@ -610,10 +624,11 @@ mod tests {
         ] {
             assert!(schema.get_type(form_type).is_some(), "{form_type}");
         }
+        assert!(schema.get_type("StoredSecret").is_some());
         // 14 content types, media aliases, the API tokens, the theme audit trail, the six stored-theme
-        // records, the import records, the media usage index, the five form types, the id fence and
-        // the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 32);
+        // records, the import records, the media usage index, the five form types, the stored
+        // secrets, the id fence and the feed heartbeat; single-site (no tenancy types).
+        assert_eq!(schema.types.len(), 33);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

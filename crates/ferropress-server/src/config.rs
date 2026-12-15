@@ -448,6 +448,25 @@ pub struct ServerConfig {
     /// Admin session lifetime, in hours (cookie Max-Age + token expiry).
     #[arg(long, env = "FERROPRESS_ADMIN_SESSION_HOURS", default_value_t = 168)]
     pub admin_session_hours: u32,
+
+    /// Let form webhooks reach loopback, private, shared (CGNAT) and unique-local
+    /// addresses. Link-local and cloud metadata addresses stay blocked.
+    #[arg(
+        long,
+        env = "FERROPRESS_FORM_WEBHOOK_ALLOW_PRIVATE",
+        default_value_t = false,
+        action = clap::ArgAction::Set
+    )]
+    pub form_webhook_allow_private: bool,
+
+    /// A host form webhooks may use plain `http` for (repeat, or comma-separate in the
+    /// env). Every other webhook must be `https`.
+    #[arg(
+        long,
+        env = "FERROPRESS_FORM_WEBHOOK_HTTP_HOSTS",
+        value_delimiter = ','
+    )]
+    pub form_webhook_http_host: Vec<String>,
 }
 
 /// Parse `--themes-built-at` (RFC 3339) into epoch milliseconds, UTC.
