@@ -94,7 +94,7 @@ fn exif_orientation_is_applied_and_reported_by_the_probe() {
 
 #[test]
 fn metadata_is_stripped_but_the_colour_profile_is_kept() {
-    let icc = b"fake-icc-profile-bytes-for-the-test".to_vec();
+    let icc = profile(b"RGB ");
     let original = jpeg(
         &photo(900, 600),
         Some(exif_with_orientation(1)),
@@ -112,6 +112,40 @@ fn metadata_is_stripped_but_the_colour_profile_is_kept() {
         "an EXIF segment was written"
     );
     assert!(contains(&v.bytes, &icc), "the ICC profile was dropped");
+}
+
+/// The first bytes of an ICC profile naming `space` as its data colour space (header bytes
+/// 16-19), with a marker to find it by.
+fn profile(space: &[u8; 4]) -> Vec<u8> {
+    let mut icc = vec![0u8; 16];
+    icc.extend_from_slice(space);
+    icc.extend_from_slice(b"fake-icc-profile-body-for-the-test");
+    icc
+}
+
+/// A variant's pixels are RGB, so a profile for another colour model (here greyscale) would
+/// misdescribe them: it is left out, and the variant is read as sRGB.
+#[test]
+fn a_profile_for_another_colour_model_is_left_out() {
+    let grey = profile(b"GRAY");
+    let original = jpeg(&photo(900, 600), None, Some(grey.clone()));
+    let v = &make_variants(&original, &[320]).unwrap()[0];
+    assert!(!v.bytes.windows(grey.len()).any(|w| w == grey.as_slice()));
+}
+
+/// WebP sides stop at 16383 px: a transparent strip whose variant is taller than that is
+/// encoded as PNG, still lossless, rather than losing its variants.
+#[test]
+fn a_transparent_variant_too_tall_for_webp_is_png() {
+    let strip = png_rgba(400, 20_000, |x, _| if x < 200 { 0 } else { 255 });
+    let v = &make_variants(&strip, &[320]).unwrap()[0];
+    assert_eq!((v.width, v.height), (320, 16_000));
+    assert_eq!(v.mime, "image/webp", "16000 px still fits WebP");
+    let taller = png_rgba(330, 20_000, |x, _| if x < 100 { 0 } else { 255 });
+    let v = &make_variants(&taller, &[320]).unwrap()[0];
+    assert_eq!((v.width, v.height), (320, 19_394));
+    assert_eq!(v.mime, "image/png");
+    assert_eq!(image::guess_format(&v.bytes).unwrap(), ImageFormat::Png);
 }
 
 #[test]
@@ -162,6 +196,26 @@ fn a_declared_canvas_over_the_bounds_is_refused_from_its_header() {
     wide.extend(png_chunk(b"IEND", &[]));
     assert!(matches!(
         make_variants(&wide, &[320]),
+        Err(ImagingError::TooLarge)
+    ));
+}
+
+/// The memory bound counts bytes, not pixels: a 6000 × 6000 canvas (36 MP, under the
+/// pixel cap) at 16 bits per RGBA channel needs a 288 MB buffer, over
+/// [`MAX_DECODE_ALLOC`], and is refused before that buffer is allocated.
+#[test]
+fn a_deep_canvas_over_the_memory_bound_is_refused_before_allocating() {
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&6_000u32.to_be_bytes());
+    ihdr.extend_from_slice(&6_000u32.to_be_bytes());
+    ihdr.extend_from_slice(&[16, 6, 0, 0, 0]);
+    let mut deep = b"\x89PNG\r\n\x1a\n".to_vec();
+    deep.extend(png_chunk(b"IHDR", &ihdr));
+    deep.extend(png_chunk(b"IDAT", TINY_ZLIB));
+    deep.extend(png_chunk(b"IEND", &[]));
+    const { assert!(6_000u64 * 6_000 * 8 > MAX_DECODE_ALLOC) };
+    assert!(matches!(
+        make_variants(&deep, &[320]),
         Err(ImagingError::TooLarge)
     ));
 }

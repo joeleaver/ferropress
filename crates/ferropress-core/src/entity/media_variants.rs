@@ -37,8 +37,11 @@ pub const MEDIA_VARIANT_WIDTHS: [u32; 4] = [320, 640, 1024, 1600];
 pub const MAX_VARIANT_SOURCE_PIXELS: u64 = 50_000_000;
 
 /// The `Media.meta` key the pipeline sets to `true` on an original it found it cannot make
-/// variants of (an animation, whose frames a still copy would lose, or bytes that don't
-/// decode). Such an item lists no `srcset` and is always served as the original.
+/// variants of: an animation, whose frames a still copy would lose; bytes that don't
+/// decode; or an original no ladder width is narrower than, or over the pixel cap, as its
+/// own header gives its size. Each is a property of the original, which never changes, so
+/// the item is never read for variants again. It lists no `srcset` and is always served as
+/// the original.
 pub const MEDIA_META_NO_VARIANTS: &str = "no_variants";
 
 /// The stored types the pipeline can decode and downscale. GIF is not among them: a GIF is

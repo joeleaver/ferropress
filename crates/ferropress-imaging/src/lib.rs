@@ -43,7 +43,8 @@ pub struct Variant {
     pub height: u32,
     /// The encoded bytes.
     pub bytes: Vec<u8>,
-    /// Their media type: `image/jpeg` or `image/webp`.
+    /// Their media type: `image/jpeg`, `image/webp`, or `image/png` for a transparent variant
+    /// too tall for WebP.
     pub mime: &'static str,
 }
 

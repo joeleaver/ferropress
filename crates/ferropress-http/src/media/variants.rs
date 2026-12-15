@@ -13,9 +13,11 @@
 //!
 //! [`ensure`](MediaVariants::ensure) is idempotent (it makes only the widths not already
 //! stored) and single-flight per item (callers asking for one item at once share one run).
-//! Decoding is CPU- and memory-heavy, so runs are bounded: at most
-//! [`MAX_CONCURRENT_RUNS`] at once across the process, each on a blocking thread, each
-//! decode bounded by `ferropress-imaging`'s limits.
+//! Each run is a task of its own that callers only wait on, so a caller that goes away (a
+//! visitor who closes the connection) neither cancels the run nor lets a second one start
+//! beside it. Decoding is CPU- and memory-heavy, so runs are bounded: at most
+//! [`MAX_CONCURRENT_RUNS`] decodes at once across the process, each on a blocking thread
+//! holding its slot until it ends, each bounded by `ferropress-imaging`'s limits.
 //!
 //! An original that yields no variants for a reason in its bytes (an animation, bytes that
 //! don't decode, a canvas over the limits) is marked with
@@ -28,7 +30,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{OnceCell, Semaphore};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 use ferropress_core::error::CoreError;
 use ferropress_core::ports::{BlobKey, BlobStore};
@@ -65,12 +67,16 @@ pub struct MediaVariants {
     inner: Arc<Inner>,
 }
 
+/// How a run ends, as every caller waiting on it sees it: `None` until it does. A fault is
+/// carried as its message (`CoreError` is not `Clone`).
+type Outcome = Option<Result<Ensured, String>>;
+
 struct Inner {
     store: Arc<dyn RhypeStore>,
     blobs: Arc<dyn BlobStore>,
-    runs: Semaphore,
-    /// The run in flight for each item, by token; joined by every caller asking meanwhile.
-    in_flight: Mutex<HashMap<String, Arc<OnceCell<Ensured>>>>,
+    runs: Arc<Semaphore>,
+    /// The run in flight for each item, by token; every caller asking meanwhile waits on it.
+    in_flight: Mutex<HashMap<String, watch::Receiver<Outcome>>>,
 }
 
 impl MediaVariants {
@@ -79,7 +85,7 @@ impl MediaVariants {
             inner: Arc::new(Inner {
                 store,
                 blobs,
-                runs: Semaphore::new(MAX_CONCURRENT_RUNS),
+                runs: Arc::new(Semaphore::new(MAX_CONCURRENT_RUNS)),
                 in_flight: Mutex::new(HashMap::new()),
             }),
         }
@@ -92,21 +98,47 @@ impl MediaVariants {
         if !is_media_token(token) {
             return Ok(Ensured::Missing);
         }
-        let cell = {
-            let mut in_flight = self.lock_in_flight();
-            Arc::clone(in_flight.entry(token.to_owned()).or_default())
-        };
-        let result = cell.get_or_try_init(|| self.run(token)).await.cloned();
-        // The run is over (done or failed): the next caller starts afresh, reading what this
-        // one stored. Remove only this run's cell, never a newer one.
-        let mut in_flight = self.lock_in_flight();
-        if in_flight
-            .get(token)
-            .is_some_and(|current| Arc::ptr_eq(current, &cell))
-        {
-            in_flight.remove(token);
+        let mut outcome = self.join_or_start(token);
+        let ended = outcome
+            .wait_for(Option::is_some)
+            .await
+            .map(|seen| seen.clone())
+            // The run's task ended without an outcome: only a panic in it does that.
+            .map_err(|_| CoreError::Unavailable("the variant run stopped".to_owned()))?;
+        match ended {
+            Some(Ok(ensured)) => Ok(ensured),
+            Some(Err(fault)) => Err(CoreError::Unavailable(fault)),
+            None => unreachable!("wait_for returns only an outcome that is_some"),
         }
-        result
+    }
+
+    /// The outcome of the run in flight for `token`, starting one if there is none.
+    fn join_or_start(&self, token: &str) -> watch::Receiver<Outcome> {
+        let (send, outcome) = {
+            let mut in_flight = self.lock_in_flight();
+            if let Some(outcome) = in_flight.get(token) {
+                return outcome.clone();
+            }
+            let (send, outcome) = watch::channel(None);
+            in_flight.insert(token.to_owned(), outcome.clone());
+            (send, outcome)
+        };
+        // Takes the run out of the map when its task ends, however it ends: done, panicked,
+        // or dropped unpolled by a runtime shutting down. So the next caller starts afresh
+        // and reads what this run stored. Built before the spawn (and with the map unlocked,
+        // as dropping it locks the map) so even an unpolled task leaves no entry behind.
+        let done = Forget {
+            variants: self.clone(),
+            token: token.to_owned(),
+            own: outcome.clone(),
+        };
+        let this = self.clone();
+        tokio::spawn(async move {
+            let result = this.run(&done.token).await.map_err(|e| e.to_string());
+            send.send_replace(Some(result));
+            drop(done);
+        });
+        outcome
     }
 
     /// Start [`ensure`](Self::ensure) for `token` in the background, logging a fault: what an
@@ -128,6 +160,12 @@ impl MediaVariants {
             .await
     }
 
+    /// How many decode slots are free now (of [`MAX_CONCURRENT_RUNS`]).
+    #[cfg(test)]
+    pub(crate) fn free_run_slots(&self) -> usize {
+        self.inner.runs.available_permits()
+    }
+
     /// The store the media rows are read from.
     pub(crate) fn store(&self) -> &dyn RhypeStore {
         self.inner.store.as_ref()
@@ -138,7 +176,9 @@ impl MediaVariants {
         find_media(self.inner.store.as_ref(), token).await
     }
 
-    fn lock_in_flight(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<OnceCell<Ensured>>>> {
+    fn lock_in_flight(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, watch::Receiver<Outcome>>> {
         // A panic while holding this lock leaves only a map of cells, still consistent.
         self.inner
             .in_flight
@@ -160,18 +200,21 @@ impl MediaVariants {
         if !recorded.is_empty() && self.missing(token, &recorded).await?.is_empty() {
             return Ok(Ensured::Stored(recorded));
         }
-        let _permit = self
-            .inner
-            .runs
-            .acquire()
+        let permit = Arc::clone(&self.inner.runs)
+            .acquire_owned()
             .await
             .map_err(|e| CoreError::Unavailable(format!("variant runs closed: {e}")))?;
-        self.generate(token, &media).await
+        self.generate(token, &media, permit).await
     }
 
     /// Read the original, correct the row's size if its header disagrees, and make and store
-    /// every missing variant. Holds a run permit.
-    async fn generate(&self, token: &str, media: &Object) -> Result<Ensured, CoreError> {
+    /// every missing variant. `permit` is the run's slot, held until they are stored.
+    async fn generate(
+        &self,
+        token: &str,
+        media: &Object,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<Ensured, CoreError> {
         let blobs = &self.inner.blobs;
         let Some(Value::String(blob_key)) = media.get("blob_key") else {
             return Ok(Ensured::None);
@@ -194,16 +237,26 @@ impl MediaVariants {
         }
         let widths = variant_widths(header.width, header.height);
         if widths.is_empty() {
-            return Ok(Ensured::None);
+            // Too small for any ladder width, or over the pixel cap: mark it, so neither a
+            // request nor a later sweep reads the original again to find that out.
+            let why = "no ladder width is narrower than it, or it is over the pixel cap";
+            return self.mark_none(media, token, &why).await;
         }
         let missing = self.missing(token, &widths).await?;
         if missing.is_empty() {
             return Ok(Ensured::Stored(widths));
         }
-        let made = tokio::task::spawn_blocking(move || make_variants(&original, &missing)).await;
-        let variants = match made {
-            Ok(Ok(variants)) => variants,
-            Ok(Err(e)) => return self.mark_none(media, token, &e).await,
+        // The slot goes with the decode and comes back with its result, so it is never freed
+        // while the decode runs (a panic in it frees it as the closure unwinds), and is held
+        // until the variants are stored below.
+        let made = tokio::task::spawn_blocking(move || {
+            let made = make_variants(&original, &missing);
+            (made, permit)
+        })
+        .await;
+        let (variants, _permit) = match made {
+            Ok((Ok(variants), permit)) => (variants, permit),
+            Ok((Err(e), _)) => return self.mark_none(media, token, &e).await,
             // A decoder that panics on these bytes would panic on them every time: mark
             // the item like any other undecodable one, so it is never decoded again.
             Err(join) if join.is_panic() => {
@@ -254,7 +307,7 @@ impl MediaVariants {
         &self,
         media: &Object,
         token: &str,
-        why: &ImagingError,
+        why: &(dyn std::fmt::Display + Sync),
     ) -> Result<Ensured, CoreError> {
         tracing::info!(media_token = %token, reason = %why, "media item gets no variants");
         let mut meta = match media.get("meta") {
@@ -292,6 +345,26 @@ impl MediaVariants {
         {
             Ok(()) | Err(CoreError::NotFound { .. }) => Ok(()),
             Err(e) => Err(e),
+        }
+    }
+}
+
+/// Takes a run out of the in-flight map when its task ends. Removes only that run's entry,
+/// never a newer one for the same item.
+struct Forget {
+    variants: MediaVariants,
+    token: String,
+    own: watch::Receiver<Outcome>,
+}
+
+impl Drop for Forget {
+    fn drop(&mut self) {
+        let mut in_flight = self.variants.lock_in_flight();
+        if in_flight
+            .get(&self.token)
+            .is_some_and(|current| current.same_channel(&self.own))
+        {
+            in_flight.remove(&self.token);
         }
     }
 }

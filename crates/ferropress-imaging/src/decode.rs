@@ -15,7 +15,8 @@ pub const MAX_DIMENSION: u32 = 20_000;
 
 /// The most memory one decode may allocate: the largest accepted canvas
 /// ([`MAX_VARIANT_SOURCE_PIXELS`]) as 8-bit RGBA, plus room for the decoder's own buffers.
-/// A deeper image (16 bits per channel) at that size is over it and gets no variants.
+/// A deeper image (16 bits per channel) at that size is over it and gets no variants: its
+/// pixel buffer is reserved against this before it is allocated.
 pub const MAX_DECODE_ALLOC: u64 = MAX_VARIANT_SOURCE_PIXELS * 4 + 64 * 1024 * 1024;
 
 /// What an original's header says, read without decoding its pixels.
@@ -67,14 +68,34 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Decoded, ImagingError> {
     }
     let orientation = orientation(&mut decoder);
     // A profile that can't be read is left out, as if there were none: the variant is then
-    // read as sRGB, which is what most profiles are.
-    let icc = decoder.icc_profile().ok().flatten();
+    // read as sRGB, which is what most profiles are. So is one for another colour model
+    // (a greyscale or CMYK original), as the variant's pixels are RGB.
+    let icc = decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .filter(|profile| describes_rgb(profile));
+    // The pixel buffer `from_decoder` allocates is `total_bytes`, which depends on the bit
+    // depth as well as the pixel count (a 16-bit RGBA canvas is twice an 8-bit one). The
+    // limits handed to the decoder bound only its own allocations, so reserve the buffer
+    // against them first, as `ImageReader::decode` does, and give the decoder what is left.
+    let mut limits = limits();
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(|_| ImagingError::TooLarge)?;
+    decoder.set_limits(limits).map_err(decode_error)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
     image.apply_orientation(orientation);
     Ok(Decoded {
         image: crate::encode::normalize(image),
         icc,
     })
+}
+
+/// Whether an ICC profile describes RGB pixels: its header's data colour space (bytes 16-19)
+/// is `RGB `.
+fn describes_rgb(profile: &[u8]) -> bool {
+    profile.get(16..20) == Some(b"RGB ".as_slice())
 }
 
 /// A reader over `bytes` whose format is sniffed from them and is one the pipeline reads,

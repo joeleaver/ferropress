@@ -189,6 +189,7 @@ fn variant_mime(bytes: &[u8]) -> &'static str {
     match imagesize::image_type(bytes) {
         Ok(imagesize::ImageType::Jpeg) => "image/jpeg",
         Ok(imagesize::ImageType::Webp) => "image/webp",
+        Ok(imagesize::ImageType::Png) => "image/png",
         _ => "application/octet-stream",
     }
 }

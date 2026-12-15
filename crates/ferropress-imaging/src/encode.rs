@@ -1,6 +1,7 @@
 //! Making one variant: scale the decoded original, then encode it afresh.
 
 use fast_image_resize::{ResizeOptions, Resizer};
+use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::{DynamicImage, ExtendedColorType, GenericImageView, ImageEncoder};
 use jpeg_encoder::{ColorType, Encoder as JpegEncoder, SamplingFactor};
@@ -14,8 +15,11 @@ use crate::{ImagingError, Variant};
 /// tables optimized for the picture.
 pub(crate) const JPEG_QUALITY: u8 = 80;
 
+/// The longest side a WebP image can have.
+const MAX_WEBP_SIDE: u32 = 16_383;
+
 /// Scale `decoded` to `width` (aspect ratio kept) and encode it: JPEG when it is opaque,
-/// lossless WebP when any pixel is see-through.
+/// lossless WebP when any pixel is see-through (PNG if it is too tall for WebP).
 pub(crate) fn variant(decoded: &Decoded, width: u32) -> Result<Variant, ImagingError> {
     let (src_width, src_height) = decoded.image.dimensions();
     if width == 0 || width >= src_width {
@@ -33,12 +37,22 @@ pub(crate) fn variant(decoded: &Decoded, width: u32) -> Result<Variant, ImagingE
 
     let mut bytes = Vec::new();
     let mime = if transparent {
-        let mut encoder = WebPEncoder::new_lossless(&mut bytes);
-        set_profile(&mut encoder, decoded.icc.as_ref());
-        encoder
-            .write_image(scaled.as_bytes(), width, height, ExtendedColorType::Rgba8)
-            .map_err(|e| ImagingError::Encode(e.to_string()))?;
-        "image/webp"
+        if width.max(height) <= MAX_WEBP_SIDE {
+            let mut encoder = WebPEncoder::new_lossless(&mut bytes);
+            set_profile(&mut encoder, decoded.icc.as_ref());
+            encoder
+                .write_image(scaled.as_bytes(), width, height, ExtendedColorType::Rgba8)
+                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            "image/webp"
+        } else {
+            // Taller than WebP can be (a narrow strip of a picture): PNG, as lossless.
+            let mut encoder = PngEncoder::new(&mut bytes);
+            set_profile(&mut encoder, decoded.icc.as_ref());
+            encoder
+                .write_image(scaled.as_bytes(), width, height, ExtendedColorType::Rgba8)
+                .map_err(|e| ImagingError::Encode(e.to_string()))?;
+            "image/png"
+        }
     } else {
         jpeg(
             &mut bytes,
@@ -128,10 +142,10 @@ fn jpeg(
         .map_err(|e| ImagingError::Encode(e.to_string()))
 }
 
-/// Carry the original's colour profile onto a WebP variant.
+/// Carry the original's colour profile onto a WebP or PNG variant.
 fn set_profile(encoder: &mut impl ImageEncoder, icc: Option<&Vec<u8>>) {
     if let Some(icc) = icc {
-        // The WebP encoder embeds any profile; it refuses only if it has no profile support.
+        // Both encoders embed any profile; one refuses only if it has no profile support.
         let _ = encoder.set_icc_profile(icc.clone());
     }
 }

@@ -11,7 +11,8 @@ use ferropress_imaging::fixtures::{exif_with_orientation, jpeg, photo, photo_jpe
 
 use super::media_serving::fetch;
 use super::*;
-use crate::media::SweepReport;
+use crate::media::variants::MAX_CONCURRENT_RUNS;
+use crate::media::{Ensured, SweepReport};
 
 const PHOTO: &str = "0192abcd-0000-7000-8000-0000000000a1";
 const OTHER: &str = "0192abcd-0000-7000-8000-0000000000a2";
@@ -283,4 +284,53 @@ async fn the_startup_sweep_backfills_existing_media() {
         .and_then(|m| m.modified())
         .expect("variant file");
     assert_eq!(before, after, "a stored variant is not made again");
+}
+
+/// A visitor who closes the connection while their variant is being made must not cancel the
+/// run, or free its decode slot while the decode goes on: otherwise each reconnect would
+/// start another decode beside the last, unbounded. The run carries on, holding its slot,
+/// and the next request joins it or finds its variants stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_caller_that_goes_away_neither_cancels_nor_duplicates_the_run() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = boot_state(tmp.path());
+    seed(
+        &state,
+        &store,
+        PHOTO,
+        "image/jpeg",
+        (4000, 5000),
+        photo_jpeg(4000, 5000),
+    )
+    .await;
+    let variants = state.media_variants.clone();
+
+    let caller = {
+        let variants = variants.clone();
+        tokio::spawn(async move { variants.ensure(PHOTO).await })
+    };
+    // Wait for the run to take its slot, then drop the caller mid-run.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while variants.free_run_slots() == MAX_CONCURRENT_RUNS {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the run never started"
+        );
+        tokio::task::yield_now().await;
+    }
+    caller.abort();
+    let _ = caller.await;
+
+    // Still decoding (its slot taken) or already done (its variants stored), never a slot
+    // freed under a decode that is still running.
+    let stored = variant_stored(&state, PHOTO, 320).await;
+    assert!(
+        variants.free_run_slots() == MAX_CONCURRENT_RUNS - 1 || stored,
+        "the slot was freed while the decode went on"
+    );
+    assert_eq!(
+        variants.ensure(PHOTO).await.expect("ensure"),
+        Ensured::Stored(vec![320, 640, 1024, 1600])
+    );
+    assert_eq!(variants.free_run_slots(), MAX_CONCURRENT_RUNS);
 }
