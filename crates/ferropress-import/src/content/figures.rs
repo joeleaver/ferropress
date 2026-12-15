@@ -62,7 +62,9 @@ impl Converter<'_, '_> {
 
     /// Whether an `<img>` is a tracking pixel: hosted on another site (`http(s)` or
     /// protocol-relative, not the old site's) and declared 1×1 or 0×0 by its `width`
-    /// and `height` attributes. Such an image is there to be fetched, not seen.
+    /// and `height` attributes. Such an image is there to be fetched, not seen. One that
+    /// names an attachment (a `wp-image-N` class, a `data-id`) is never one: it is kept
+    /// for the converter to resolve as that attachment's image.
     pub(crate) fn tracking_pixel(&self, img: ElementRef) -> bool {
         let el = img.value();
         let src = el.attr("src").unwrap_or_default().trim();

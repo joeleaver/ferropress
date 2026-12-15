@@ -239,3 +239,31 @@ pub(super) async fn settle_kept(
     }
     Ok(Settled::Done)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(codes: &[&'static str]) -> Summary {
+        Summary {
+            codes: codes.iter().copied().collect(),
+            holds_layout: false,
+        }
+    }
+
+    #[test]
+    fn a_superseded_code_is_named_once() {
+        let now = summary(&["tracking_pixel_dropped"]);
+        // The pixel was the body's only external image: its bare code is gone too.
+        let gone = with_superseded(["external_image".to_owned()].into(), 3, &now);
+        assert_eq!(
+            gone.into_iter().collect::<Vec<_>>(),
+            vec!["external_image (for a tracking pixel)".to_owned()]
+        );
+        // Another code gone stays named beside it.
+        let gone = with_superseded(["block_unsupported".to_owned()].into(), 3, &now);
+        assert_eq!(gone.len(), 2);
+        // Converter 4 made it: nothing superseded.
+        assert!(with_superseded(BTreeSet::new(), 4, &now).is_empty());
+    }
+}
