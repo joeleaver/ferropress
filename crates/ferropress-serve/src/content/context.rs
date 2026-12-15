@@ -64,7 +64,15 @@ pub(super) struct SingleCtx<'a> {
     pub(super) kicker: Option<&'a str>,
     pub(super) author: Option<&'a str>,
     pub(super) author_initials: String,
+    /// The featured image's URL (`/media/{uuid}`), the hero's `src`, if set.
     pub(super) featured_image: Option<&'a str>,
+    /// Its responsive `srcset` (variants and original), if it has variants. A theme lists it
+    /// with a `sizes` saying how wide it shows the image.
+    pub(super) featured_image_srcset: Option<&'a str>,
+    /// Its displayed width and height in pixels, for the `<img>`'s `width`/`height` (so the
+    /// page doesn't shift as it loads), if on record.
+    pub(super) featured_image_width: Option<u32>,
+    pub(super) featured_image_height: Option<u32>,
     /// This entry's term chips, resolved live (see [`resolve_chips`]) — direct assignments
     /// only, name-sorted for a deterministic display order.
     pub(super) terms: Vec<TermChipCtx>,
@@ -305,6 +313,12 @@ pub(super) struct PostSummary {
     pub(super) terms: Vec<TermChipCtx>,
     /// The post's featured image (`/media/{uuid}`) — the listing thumbnail — if set.
     pub(super) featured_image: Option<String>,
+    /// Its responsive `srcset`, if it has variants — the galley twin of
+    /// [`SingleCtx::featured_image_srcset`].
+    pub(super) featured_image_srcset: Option<String>,
+    /// Its displayed width and height in pixels, if on record.
+    pub(super) featured_image_width: Option<u32>,
+    pub(super) featured_image_height: Option<u32>,
 }
 
 /// One resolved term chip: display name + canonical archive href (percent-encoded for

@@ -297,7 +297,7 @@ pub const SINGLE_SRC: &str = r##"{% extends "base.html" %}
         {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
       </header>
-      {% if featured_image %}<figure class="figure"><img src="{{ featured_image }}" alt="{{ title }}" loading="lazy"></figure>{% endif %}
+      {% if featured_image %}<figure class="figure"><img src="{{ featured_image }}" alt="{{ title }}"{% if featured_image_width %} width="{{ featured_image_width }}" height="{{ featured_image_height }}"{% endif %}{% if featured_image_srcset %} srcset="{{ featured_image_srcset }}" sizes="(max-width: 37rem) 100vw, 34rem"{% endif %} loading="lazy"></figure>{% endif %}
       <div class="proof-body">{{ body | safe }}</div>
       <div class="article__foot">
         <div class="press-rule" aria-hidden="true"></div>
@@ -334,7 +334,7 @@ pub const HOME_SRC: &str = r##"{% extends "base.html" %}
         {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
         <a class="proof__more" href="{{ post.url }}">Read the proof &rarr;</a>
         </div>
-        {% if post.featured_image %}<a class="proof__thumb" href="{{ post.url }}" tabindex="-1" aria-hidden="true"><img src="{{ post.featured_image }}" alt="" loading="lazy"></a>{% endif %}
+        {% if post.featured_image %}<a class="proof__thumb" href="{{ post.url }}" tabindex="-1" aria-hidden="true"><img src="{{ post.featured_image }}" alt=""{% if post.featured_image_width %} width="{{ post.featured_image_width }}" height="{{ post.featured_image_height }}"{% endif %}{% if post.featured_image_srcset %} srcset="{{ post.featured_image_srcset }}" sizes="(max-width: 36rem) 100vw, 10rem"{% endif %} loading="lazy"></a>{% endif %}
       </li>
       {% endfor %}
     </ol>
@@ -368,7 +368,7 @@ pub const PAGE_WIDE_SRC: &str = r##"{% extends "base.html" %}
         {% if cats %}<p class="filed">Filed under {% for term in cats %}<a href="{{ term.href }}" rel="category">{{ term.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
         {% if tags %}<ul class="chips">{% for term in tags %}<li><a class="chip" href="{{ term.href }}" rel="tag">{{ term.name }}</a></li>{% endfor %}</ul>{% endif %}
       </header>
-      {% if featured_image %}<figure class="figure"><img src="{{ featured_image }}" alt="{{ title }}" loading="lazy"></figure>{% endif %}
+      {% if featured_image %}<figure class="figure"><img src="{{ featured_image }}" alt="{{ title }}"{% if featured_image_width %} width="{{ featured_image_width }}" height="{{ featured_image_height }}"{% endif %}{% if featured_image_srcset %} srcset="{{ featured_image_srcset }}" sizes="(max-width: 63rem) 100vw, 60rem"{% endif %} loading="lazy"></figure>{% endif %}
       <div class="proof-body">{{ body | safe }}</div>
       <div class="article__foot">
         <div class="press-rule" aria-hidden="true"></div>

@@ -89,7 +89,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
         excerpt: String::new(),
         published_at: None,
         author_id: None,
-        featured_image: None,
+        featured: None,
         is_post: true,
         term_ids: Vec::new(),
         template: None,

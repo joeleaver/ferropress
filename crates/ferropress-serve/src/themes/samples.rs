@@ -25,7 +25,9 @@ pub(crate) fn smoke_shapes() -> Vec<SmokeShape> {
         "title": "Sample Post", "url": "/sample-post", "excerpt": "An excerpt.",
         "body": "<p>Sample <strong>body</strong>.</p>",
         "dateline": "January 1, 2026", "author": "A. Writer",
-        "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000"
+        "terms": sample_terms(), "featured_image": "/media/00000000-0000-4000-8000-000000000000",
+        "featured_image_srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w, /media/00000000-0000-4000-8000-000000000000 400w",
+        "featured_image_width": 400, "featured_image_height": 300
     }]);
     let single_ctx = sample_context(false, empty.clone());
     // A multi-page home galley (`pager: Some`) — the home twin of the archive-paged shape

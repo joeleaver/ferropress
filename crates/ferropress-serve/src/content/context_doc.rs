@@ -94,6 +94,9 @@ fn single(widgets: &BTreeMap<String, Vec<WidgetCtx>>) -> serde_json::Value {
         author: Some("A. Writer"),
         author_initials: "AW".to_owned(),
         featured_image: Some("/media/x"),
+        featured_image_srcset: Some("/media/x.320w 320w, /media/x 400w"),
+        featured_image_width: Some(400),
+        featured_image_height: Some(300),
         terms: chips(),
         body: "<p>b</p>",
     })
@@ -161,6 +164,9 @@ fn home(widgets: &BTreeMap<String, Vec<WidgetCtx>>, archive: ArchiveCtx) -> serd
             author: Some("A. Writer".to_owned()),
             terms: chips(),
             featured_image: Some("/media/x".to_owned()),
+            featured_image_srcset: Some("/media/x.320w 320w, /media/x 400w".to_owned()),
+            featured_image_width: Some(400),
+            featured_image_height: Some(300),
         }],
         total: 30,
     })

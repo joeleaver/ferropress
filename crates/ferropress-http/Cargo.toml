@@ -30,6 +30,9 @@ tokio = { workspace = true }
 # Media uploads: sniff the real image type + dimensions from the bytes (never trust
 # the client content-type). Header-only, no full decode.
 imagesize = { workspace = true }
+# The media image pipeline: reads an upload's upright size and makes the responsive
+# variants the media route serves (`media::variants`).
+ferropress-imaging = { workspace = true }
 # Island API request/response bodies (search results, comment list/create) are
 # JSON; serde derives the DTOs, serde_json is the codec axum's `Json` uses.
 serde = { workspace = true }
@@ -73,6 +76,8 @@ ferropress-serve = { workspace = true, features = ["test-support"] }
 # `rhypedb-*` deps, which stay on store-embedded/schema-sdl).
 ferropress-store-embedded = { workspace = true }
 ferropress-blob-localfs = { workspace = true }
+# Real photos (JPEG, EXIF orientation) for the media variant tests.
+ferropress-imaging = { workspace = true, features = ["fixtures"] }
 # The custom-block e2e test drives a real plugin host (loading the built callout
 # wasm) as the AppState renderer, proving router -> serve -> render -> plugin.
 # (serde_json is already a normal dep, used by the test to build the block data.)

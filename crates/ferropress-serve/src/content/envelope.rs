@@ -38,8 +38,13 @@ pub(crate) struct CachedPage {
     /// deserialize and is re-rendered live on first access — the byline self-heals
     /// rather than silently vanishing.
     pub author_id: Option<u64>,
-    /// Featured image URL (`/media/{uuid}`) for the hero, if set.
-    pub featured_image: Option<String>,
+    /// The featured image for the hero, if set.
+    ///
+    /// Named `featured`, where envelopes baked before responsive images had
+    /// `featured_image` (a bare URL): every such envelope now fails to deserialize
+    /// (`deny_unknown_fields`) and is re-rendered on first access, so its body gains the
+    /// `srcset`s it was baked without too. Keep that in mind before renaming it back.
+    pub featured: Option<FeaturedImage>,
     /// Whether this is a `Post` (shows a byline) vs a `Page` (does not).
     pub is_post: bool,
     /// The `Post.terms` M:N membership as BAKED ids only (posts only; a `Page` has no
@@ -150,10 +155,49 @@ pub(crate) struct CachedHomePost {
     /// field and are NOT independently default-tolerant; only newly-added fields need it).
     #[serde(default)]
     pub term_ids: Vec<u64>,
-    /// The post's featured image as a site-relative `/media/{uuid}` URL — the listing
-    /// thumbnail. Baked like [`CachedPage::featured_image`]: choosing an image is a Post save
-    /// whose settling update evicts every listing that shows this row.
-    pub featured_image: Option<String>,
+    /// The post's featured image — the listing thumbnail. Baked like
+    /// [`CachedPage::featured`] (and renamed from `featured_image` with it, for the same
+    /// re-render): choosing an image is a Post save whose settling update evicts every
+    /// listing that shows this row.
+    pub featured: Option<FeaturedImage>,
+}
+
+/// A featured image as the envelopes bake it: its URL, size and responsive `srcset`, all
+/// read from its `Media` row when the envelope is built. A media item's original and size
+/// never change after it is uploaded, so neither does any of this.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FeaturedImage {
+    /// The original's site-relative URL (`/media/{uuid}`), the `src`.
+    pub url: String,
+    /// The original's displayed width in pixels; `None` when not on record.
+    pub width: Option<u32>,
+    /// The original's displayed height in pixels; `None` when not on record.
+    pub height: Option<u32>,
+    /// Its variants and original as a `srcset` ([`ferropress_core::media_srcset`]); `None`
+    /// when it has no variants.
+    pub srcset: Option<String>,
+}
+
+impl FeaturedImage {
+    /// The featured image a `Media` row describes, or `None` if its uuid is not a media
+    /// token (a row no URL can name).
+    pub(crate) fn of_media(media: &Object) -> Option<Self> {
+        let token = match media.get("uuid") {
+            Some(Value::String(uuid)) if is_media_token(uuid) => uuid.as_str(),
+            _ => return None,
+        };
+        let dim = |field: &str| match media.get(field) {
+            Some(Value::U32(n)) if *n > 0 => Some(*n),
+            _ => None,
+        };
+        Some(Self {
+            url: media_url(token),
+            width: dim("width"),
+            height: dim("height"),
+            srcset: variant_source(media).and_then(|source| media_srcset(token, &source)),
+        })
+    }
 }
 
 /// The cached, content-stable render of a term archive listing (`/{taxonomy_key}/{chain}`):

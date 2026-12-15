@@ -31,8 +31,12 @@ use crate::admin::AdminConfig;
 pub struct AppState {
     /// The typed object store (page resolution + island API).
     pub store: Arc<dyn RhypeStore>,
-    /// Prerendered HTML + media originals. (Hot path / media serving: TODO.)
+    /// Prerendered HTML, media originals and their variants.
     pub blobs: Arc<dyn BlobStore>,
+    /// Makes and keeps media items' responsive variants (`crate::media::variants`), over
+    /// `store` and `blobs`: on upload, on a request for one not stored yet, and in the
+    /// boot-time sweep the composition root starts.
+    pub media_variants: crate::media::MediaVariants,
     /// The prerender cache the public read path serves from and writes through to, over
     /// `blobs`. Share the `ServeEngine`'s via
     /// [`with_prerender_cache`](Self::with_prerender_cache), so request renders carry the
@@ -214,6 +218,10 @@ impl AppState {
     /// blocks render as placeholders until [`with_custom_renderer`](Self::with_custom_renderer).
     pub fn new(store: Arc<dyn RhypeStore>, blobs: Arc<dyn BlobStore>, theme: ThemeHandle) -> Self {
         Self {
+            media_variants: crate::media::MediaVariants::new(
+                Arc::clone(&store),
+                Arc::clone(&blobs),
+            ),
             store,
             cache: PrerenderCache::new(Arc::clone(&blobs)),
             blobs,

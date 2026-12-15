@@ -265,7 +265,7 @@ async fn a_listing_envelope_with_a_baked_excerpt_is_rebuilt() {
             published_at: None,
             author_id: None,
             term_ids: Vec::new(),
-            featured_image: None,
+            featured: None,
         }],
         total: 1,
         page: 1,

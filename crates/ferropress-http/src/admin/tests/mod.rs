@@ -40,6 +40,9 @@ mod media_library;
 /// Upload size limits: over axum's 2 MiB default accepted; over the cap a JSON error.
 mod upload_limits;
 
+/// Responsive variants: an upload makes them, a delete removes them.
+mod media_variant_uploads;
+
 /// Media held as plain data (site setting, plugin setting, widget) blocks delete.
 mod media_in_use;
 

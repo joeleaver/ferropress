@@ -445,6 +445,12 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
         }
     });
 
+    // 3c. Give every existing media item the responsive variants it lacks, in the
+    //     background and one item at a time (`ferropress_http::media::sweep`): media
+    //     uploaded before variants existed gets them without a re-upload. Variants a
+    //     request needs first are made by the media route meanwhile.
+    app_state.media_variants.sweep_in_background();
+
     // 4. Boot the owned HTTP server. The static-first prerender cache is now live
     //    (cache-first read path + change-driven regen loop above).
     ferropress_http::serve(app_state, cfg.bind)

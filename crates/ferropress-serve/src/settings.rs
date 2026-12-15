@@ -124,7 +124,7 @@ pub async fn load_theme_values(store: &Arc<dyn RhypeStore>) -> Result<Map<String
 
 /// Resolve a `Media` object id to its public `/media/{uuid}` URL, or `None` if the
 /// media is missing or lacks a uuid-shaped token. Mirrors the serve layer's
-/// `featured_image_url`, but keyed by a raw id (a settings value) rather than a
+/// `featured_image`, but keyed by a raw id (a settings value) rather than a
 /// relation.
 async fn media_url_by_id(store: &Arc<dyn RhypeStore>, id: u64) -> Option<String> {
     let media = store

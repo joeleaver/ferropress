@@ -277,6 +277,7 @@ mod permalink_cache;
 mod posts_page;
 mod preview_and_bylines;
 mod redirect_feed;
+mod responsive_images;
 mod search_feature;
 mod seo_meta;
 mod settings_theme;

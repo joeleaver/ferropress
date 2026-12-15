@@ -479,7 +479,7 @@ fn legacy_envelope_without_template_deserializes_to_none() {
         "excerpt": "",
         "published_at": null,
         "author_id": null,
-        "featured_image": null,
+        "featured": null,
         "is_post": false,
         "summary": "",
         "seo": null,
@@ -488,6 +488,41 @@ fn legacy_envelope_without_template_deserializes_to_none() {
     let page: crate::content::CachedPage =
         serde_json::from_value(json).expect("a pre-template envelope must still deserialize");
     assert_eq!(page.template, None);
+}
+
+/// Envelopes baked before responsive images stored the featured image as a bare
+/// `featured_image` URL and their bodies' `<img>`s without a `srcset`. Both the page and the
+/// listing-row envelope must reject that shape, so the read path re-renders them after an
+/// upgrade and every cached page gains its `srcset`s without a purge.
+#[test]
+fn a_pre_responsive_image_envelope_is_rejected_so_it_rebuilds() {
+    let page = serde_json::json!({
+        "title": "Legacy", "excerpt": "", "published_at": null, "author_id": null,
+        "featured_image": "/media/00000000-0000-4000-8000-000000000000",
+        "is_post": true, "summary": "", "seo": null, "body": "<p>x</p>"
+    });
+    assert!(serde_json::from_value::<crate::content::CachedPage>(page).is_err());
+
+    let row = serde_json::json!({
+        "title": "Legacy", "url": "/legacy", "own_excerpt": "", "summary_head": "",
+        "body": "", "published_at": null, "author_id": null, "term_ids": [],
+        "featured_image": "/media/00000000-0000-4000-8000-000000000000"
+    });
+    assert!(serde_json::from_value::<crate::content::CachedHomePost>(row).is_err());
+
+    // The current shape, with every featured-image field set, still round-trips.
+    let current = serde_json::json!({
+        "title": "Now", "excerpt": "", "published_at": null, "author_id": null,
+        "featured": {
+            "url": "/media/00000000-0000-4000-8000-000000000000", "width": 800, "height": 600,
+            "srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w"
+        },
+        "is_post": true, "summary": "", "seo": null, "body": "<p>x</p>"
+    });
+    let page: crate::content::CachedPage =
+        serde_json::from_value(current).expect("the current envelope deserializes");
+    let featured = page.featured.expect("featured image kept");
+    assert_eq!((featured.width, featured.height), (Some(800), Some(600)));
 }
 
 /// Unlike `template`, `summary` has NO serde default: an envelope cached before it existed
@@ -500,7 +535,7 @@ fn a_pre_summary_envelope_is_rejected_so_it_rebuilds() {
         "excerpt": "",
         "published_at": null,
         "author_id": null,
-        "featured_image": null,
+        "featured": null,
         "is_post": false,
         "seo": null,
         "body": "<p>x</p>"

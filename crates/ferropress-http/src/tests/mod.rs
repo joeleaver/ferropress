@@ -304,6 +304,7 @@ mod health_probes;
 pub(crate) mod live_site;
 mod media_aliases;
 mod media_serving;
+mod media_variants;
 mod non_ascii_paths;
 mod plugins;
 mod posts_page;

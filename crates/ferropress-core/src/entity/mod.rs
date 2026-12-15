@@ -21,6 +21,7 @@
 
 pub mod comment;
 pub mod media;
+pub mod media_variants;
 pub mod menu;
 pub mod page;
 pub mod post;
@@ -34,6 +35,11 @@ pub mod widget;
 pub use comment::Comment;
 pub use media::{
     MEDIA_ID_ATTR, MEDIA_URL_PREFIX, Media, is_media_token, media_token_from_url, media_url,
+};
+pub use media_variants::{
+    MAX_VARIANT_SOURCE_PIXELS, MEDIA_META_NO_VARIANTS, MEDIA_VARIANT_WIDTHS, VariantSource,
+    has_no_variants_mark, is_resizable_mime, media_srcset, media_variant_key, media_variant_prefix,
+    media_variant_url, parse_media_variant, variant_source, variant_widths,
 };
 pub use menu::{LinkTarget, Menu, MenuItem, MenuLocation, sanitize_href};
 pub use page::Page;
