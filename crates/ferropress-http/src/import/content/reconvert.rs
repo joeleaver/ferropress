@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use ferropress_core::import_records::ImportRecord;
 use ferropress_import::content::CONVERTER_VERSION;
-use ferropress_import::content::version::{Summary, earlier_codes, renamed_codes};
+use ferropress_import::content::version::{Summary, earlier_codes, renamed_codes, superseded};
 use ferropress_import::report::Level;
 
 use super::source::Entry;
@@ -63,29 +63,44 @@ impl Why {
 /// The codes `record`'s conversion reported that this one (`now`) does not, as far as can
 /// be told without reading the stored body: version 0 recorded none, so the most it can
 /// have lost is assumed. A code this converter reports under another name for the same
-/// loss ([`renamed_codes`]) is not gone.
+/// loss ([`renamed_codes`]) is not gone; one it reported for something this converter
+/// carries over better under a code of its own ([`superseded`]) is.
 fn gone_at_most(record: &ImportRecord, now: &Summary) -> BTreeSet<String> {
     if record.converter == 0 {
         return gone(0, earlier_codes(0, now, None), now);
     }
     let renamed = renamed_codes(record.converter, now);
-    record
+    let gone = record
         .lossy_codes
         .iter()
         .filter(|c| !now.codes.contains(c.as_str()) && !renamed.contains(c.as_str()))
         .cloned()
-        .collect()
+        .collect();
+    with_superseded(gone, record.converter, now)
+}
+
+/// `gone` with what converter `version` reported that this one ([`superseded`]) reports
+/// better: each in its own words (`external_image (for a tracking pixel)`), in place of
+/// the bare code when that is gone too, so one image is not named twice.
+fn with_superseded(mut gone: BTreeSet<String>, version: u64, now: &Summary) -> BTreeSet<String> {
+    for what in superseded(version, now) {
+        let code = what.split_once(' ').map_or(what, |(code, _)| code);
+        gone.remove(code);
+        gone.insert(what.to_owned());
+    }
+    gone
 }
 
 /// The codes of `earlier`, reported by converter `version`, that `now` does not report
-/// (renamed ones aside).
+/// (renamed ones aside), and those it [`superseded`].
 fn gone(version: u64, earlier: BTreeSet<&'static str>, now: &Summary) -> BTreeSet<String> {
     let renamed = renamed_codes(version, now);
-    earlier
+    let gone = earlier
         .difference(&now.codes)
         .filter(|c| !renamed.contains(*c))
         .map(|c| (*c).to_owned())
-        .collect()
+        .collect();
+    with_superseded(gone, version, now)
 }
 
 /// Whether a newer converter carries `entry` over better than the one that made it: the
@@ -223,4 +238,32 @@ pub(super) async fn settle_kept(
         }
     }
     Ok(Settled::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(codes: &[&'static str]) -> Summary {
+        Summary {
+            codes: codes.iter().copied().collect(),
+            holds_layout: false,
+        }
+    }
+
+    #[test]
+    fn a_superseded_code_is_named_once() {
+        let now = summary(&["tracking_pixel_dropped"]);
+        // The pixel was the body's only external image: its bare code is gone too.
+        let gone = with_superseded(["external_image".to_owned()].into(), 3, &now);
+        assert_eq!(
+            gone.into_iter().collect::<Vec<_>>(),
+            vec!["external_image (for a tracking pixel)".to_owned()]
+        );
+        // Another code gone stays named beside it.
+        let gone = with_superseded(["block_unsupported".to_owned()].into(), 3, &now);
+        assert_eq!(gone.len(), 2);
+        // Converter 4 made it: nothing superseded.
+        assert!(with_superseded(BTreeSet::new(), 4, &now).is_empty());
+    }
 }
