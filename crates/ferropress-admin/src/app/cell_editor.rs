@@ -34,7 +34,7 @@ use rinch_web::{Editor, EditorHandle, TabBehavior, create_editor};
 use wasm_bindgen_futures::spawn_local;
 
 use super::editor_screen::{BlockHover, block_handles};
-use super::figure_card::{self, Nesting};
+use super::figure_card::{self, Body, Nesting};
 use super::figure_store::{self, Nested};
 use super::media_picker::Picker;
 use super::modal::close_on_escape;
@@ -79,16 +79,20 @@ pub(super) struct CellEditor {
     next_id: Signal<u64>,
     picker: Picker,
     auth: AuthCtx,
+    /// What the editor view writes (a post or page, or a form), which its cells
+    /// write too.
+    pub(super) body: Body,
 }
 
 impl CellEditor {
     /// No cell editor open yet. Created by the editor view, so they close with it.
-    pub(super) fn new(picker: Picker, auth: AuthCtx) -> Self {
+    pub(super) fn new(picker: Picker, auth: AuthCtx, body: Body) -> Self {
         CellEditor {
             sessions: Signal::new(Vec::new()),
             next_id: Signal::new(1),
             picker,
             auth,
+            body,
         }
     }
 
@@ -211,7 +215,7 @@ fn cell_dialog(cells: CellEditor, session: Session) -> NodeHandle {
     // Its document, for the block handle (which follows it), never changes.
     let doc_session = Signal::new(id);
     let root_selector = format!("#{} .sheet", dialog_id(session.depth));
-    let hover = BlockHover::new_in(root_selector, session.depth);
+    let hover = BlockHover::new_in(root_selector, session.depth, cells.body);
 
     let dirty = move || {
         let now = editor.get().doc().to_doc().ok();

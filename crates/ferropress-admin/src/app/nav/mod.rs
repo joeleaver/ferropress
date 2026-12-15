@@ -28,6 +28,10 @@ pub(super) enum NavTarget {
     Pages,
     /// Comment moderation (Editor+, `CommentModerate`).
     Comments,
+    /// The site's forms (Editor+, `ManageForms`).
+    Forms,
+    /// What visitors sent through the forms (under Forms).
+    Submissions,
     /// One taxonomy's term list, by taxonomy key (`"category"`, `"tag"`, or a
     /// custom one).
     Taxonomy(String),
@@ -62,6 +66,8 @@ impl NavTarget {
             NavTarget::Posts => "posts".to_owned(),
             NavTarget::Pages => "pages".to_owned(),
             NavTarget::Comments => "comments".to_owned(),
+            NavTarget::Forms => "forms".to_owned(),
+            NavTarget::Submissions => "submissions".to_owned(),
             NavTarget::Taxonomy(key) => format!("taxonomy:{key}"),
             NavTarget::Taxonomies => "taxonomies".to_owned(),
             NavTarget::Media => "media".to_owned(),
@@ -112,7 +118,7 @@ enum Access {
     /// Author, Editor and Administrator (`UploadMedia`).
     AuthorPlus,
     /// Editor and Administrator (`ManageMenus` / `ManageTerms` / `ManageWidgets` /
-    /// `CommentModerate`).
+    /// `CommentModerate` / `ManageForms`).
     EditorPlus,
     /// Administrator only (`ManageUsers` / `ManagePlugins` / `ManageSettings` /
     /// `ManageThemes` / `ManageRedirects` / `ImportContent`).
@@ -201,6 +207,17 @@ const NAV: &[Row] = &[
         Slot::Screen(NavTarget::Comments, "Comments"),
         Access::EditorPlus,
         NavGroup::Content,
+    ),
+    row(
+        Slot::Screen(NavTarget::Forms, "Forms"),
+        Access::EditorPlus,
+        NavGroup::Content,
+    ),
+    sub(
+        Slot::Screen(NavTarget::Submissions, "Submissions"),
+        Access::EditorPlus,
+        NavGroup::Content,
+        NavTarget::Forms,
     ),
     row(
         Slot::Screen(NavTarget::Appearance, "Appearance"),
@@ -343,6 +360,8 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Menus | View::MenuEditor => Some(NavTarget::Menus),
         View::Widgets => Some(NavTarget::Widgets),
         View::Comments => Some(NavTarget::Comments),
+        View::Forms | View::FormEditor => Some(NavTarget::Forms),
+        View::Submissions => Some(NavTarget::Submissions),
         View::Plugins => Some(NavTarget::Plugins),
         View::Settings => Some(match route.settings_target {
             SettingsTarget::Site => NavTarget::Settings,

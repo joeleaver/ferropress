@@ -45,12 +45,15 @@ mod editor_send;
 mod figure_card;
 mod figure_clipboard;
 mod figure_store;
+mod form_choices;
+mod forms;
 mod home;
 mod home_model;
 mod home_view;
 mod icons;
 mod image_insert;
 mod import;
+mod inbox;
 mod link_popover;
 mod login;
 mod media_browse;
@@ -112,10 +115,12 @@ use content_table::content_list_view;
 use dom::install_beforeunload_guard;
 use editor_fields::Invalid;
 use editor_screen::editor_view;
+use forms::{FormsScreen, form_editor_view, forms_view};
 use home::{HomeScreen, ListCtx};
 use home_view::home_view;
 use icons::{Icon, icon};
 use import::{ImportScreen, import_view};
+use inbox::{InboxScreen, inbox_view};
 use login::login_plate;
 use media_library::{MediaScreen, media_view};
 use media_picker::{Chosen, Picker, media_picker};
@@ -162,6 +167,12 @@ enum View {
     Comments,
     /// The accounts list and one account's editor (`users`, Administrator-only).
     Users,
+    /// Every form and the trash (`forms`, Editor+).
+    Forms,
+    /// One form's editor: its body on the sheet, its settings beside it.
+    FormEditor,
+    /// What visitors sent through the forms (`inbox`, Editor+).
+    Submissions,
     /// Every redirect, and one redirect's form (`redirects`, Administrator-only).
     Redirects,
     /// Bring a WordPress site in from its export (`import`, Administrator-only).
@@ -280,6 +291,8 @@ pub fn app() -> NodeHandle {
     let media_screen = MediaScreen::new(notice, view, auth);
     let users_screen = UsersScreen::new(view, me_user, auth);
     let redirects_screen = RedirectsScreen::new(view, auth);
+    let inbox_screen = InboxScreen::new(view, auth);
+    let forms_screen = FormsScreen::new(editor, editor_session, picker, inbox_screen, view, auth);
     let import_screen = ImportScreen::new(view, auth);
     let profile_screen = ProfileScreen::new(view, me_user, auth);
 
@@ -339,6 +352,7 @@ pub fn app() -> NodeHandle {
             pages: page_list,
             state: list_state,
         },
+        forms: form_choices::FormChoices::new(auth),
     };
     // A figure copied here keeps its block when pasted into another tab's editor.
     figure_clipboard::install(editor_ctx);
@@ -450,6 +464,8 @@ pub fn app() -> NodeHandle {
         home,
         users: users_screen,
         redirects: redirects_screen,
+        forms: forms_screen,
+        inbox: inbox_screen,
         import: import_screen,
         profile: profile_screen,
         plugins,
@@ -470,7 +486,7 @@ pub fn app() -> NodeHandle {
             if signed_in.get() {
                 div {
                     // The editor folds the sidebar to an icon rail.
-                    class: move || if view.get() == View::Editor { "shell shell--rail" } else { "shell" },
+                    class: move || if matches!(view.get(), View::Editor | View::FormEditor) { "shell shell--rail" } else { "shell" },
                     // The first stop for the keyboard: past the sidebar, into
                     // the screen. Hidden until focused. A button, not an
                     // `<a href="#…">`: the address's fragment is the theme
@@ -517,6 +533,9 @@ pub fn app() -> NodeHandle {
                             View::Comments => div { {comments_view(__scope, comments_screen)} },
                             View::Users => div { {users_view(__scope, users_screen)} },
                             View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
+                            View::Forms => div { {forms_view(__scope, forms_screen)} },
+                            View::FormEditor => {form_editor_view(__scope, forms_screen)},
+                            View::Submissions => div { {inbox_view(__scope, inbox_screen)} },
                             View::Import => div { {import_view(__scope, import_screen)} },
                             View::Profile => div { {profile_view(__scope, profile_screen)} },
                             View::Themes => div { {themes_view(__scope, themes)} },

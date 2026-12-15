@@ -16,9 +16,11 @@ use wasm_bindgen_futures::spawn_local;
 
 use super::comments::CommentsScreen;
 use super::drawer::{Drawer, SIDE_ID};
+use super::forms::FormsScreen;
 use super::home::HomeScreen;
 use super::icons::{Icon, icon};
 use super::import::ImportScreen;
+use super::inbox::InboxScreen;
 use super::media_library::MediaScreen;
 use super::nav::{self, NavEntry, NavTarget, Route};
 use super::plugins::PluginsScreen;
@@ -60,6 +62,8 @@ pub(super) struct NavCtx {
     pub(super) media: MediaScreen,
     pub(super) widgets: WidgetsScreen,
     pub(super) comments: CommentsScreen,
+    pub(super) forms: FormsScreen,
+    pub(super) inbox: InboxScreen,
     pub(super) home: HomeScreen,
     pub(super) users: UsersScreen,
     pub(super) redirects: RedirectsScreen,
@@ -82,6 +86,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
         View::Widgets => ctx.widgets.may_leave(),
         View::Users => ctx.users.may_leave(),
         View::Redirects => ctx.redirects.may_leave(),
+        View::FormEditor => ctx.forms.may_leave(),
         View::Profile => ctx.profile.may_leave(),
         View::Themes => ctx.themes.may_leave(),
         _ => true,
@@ -150,6 +155,8 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Menus => open_menus(ctx.menu),
         NavTarget::Widgets => ctx.widgets.open(),
         NavTarget::Comments => ctx.comments.open(),
+        NavTarget::Forms => ctx.forms.open(),
+        NavTarget::Submissions => ctx.inbox.open_for(None),
         NavTarget::Users => ctx.users.open(),
         NavTarget::Redirects => ctx.redirects.open(),
         NavTarget::Import => ctx.import.open(),
@@ -231,6 +238,7 @@ fn entry_icon(target: &NavTarget) -> Icon {
         NavTarget::Pages => Icon::Page,
         NavTarget::Media => Icon::Media,
         NavTarget::Comments => Icon::Comment,
+        NavTarget::Forms | NavTarget::Submissions => Icon::Form,
         NavTarget::Taxonomy(_) | NavTarget::Taxonomies => Icon::Tag,
         NavTarget::Appearance => Icon::Brush,
         NavTarget::ThemeEditor => Icon::Code,
@@ -321,6 +329,23 @@ pub(super) fn admin_nav(ctx: NavCtx) -> NodeHandle {
                 comments.refresh_counts();
             } else {
                 comments.clear_counts();
+            }
+        });
+    });
+
+    // A form embed's "Edit form" (in a post or page) opens the form editor once the
+    // entry may be left, through the same guard as the nav.
+    let choices = ctx.editor.forms;
+    Effect::new(move || {
+        let Some(uuid) = choices.edit.get() else {
+            return;
+        };
+        untracked(|| {
+            choices.edit.set(None);
+            if leave_current_view(ctx) {
+                forget_address();
+                ctx.editor_session.update(|g| *g += 1);
+                ctx.forms.edit(uuid);
             }
         });
     });

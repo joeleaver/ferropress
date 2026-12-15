@@ -6,6 +6,7 @@
 //! previewing live in `post_editor` and `page_editor`.
 
 mod add_menu;
+mod add_popover;
 mod block_handles;
 mod block_moves;
 mod doc_stats;
@@ -26,7 +27,8 @@ use super::cell_editor::{CellEditor, cell_editor_host};
 use super::content_list::{load_pages, load_posts};
 use super::content_trash::TrashCall;
 use super::editor_fields::{self, EditorField, Invalid};
-use super::figure_card::{self, Nesting};
+use super::figure_card::{self, Body, Nesting};
+use super::form_choices::FormChoices;
 use super::media_picker::{Chosen, Picker, featured_choice};
 use super::page_editor::{PageMeta, preview_page, save_page};
 use super::post_editor::{preview_post, save_post};
@@ -78,6 +80,8 @@ pub(super) struct EditorCtx {
     pub(super) save_state: SaveState,
     /// The trash, and what its actions reload.
     pub(super) trash: TrashCall,
+    /// The forms the entry may show.
+    pub(super) forms: FormChoices,
 }
 
 /// Whether the open entry may be left: nothing unsaved, or the author agrees to
@@ -151,9 +155,9 @@ pub(super) fn editor_view(
     let tick = change_tick(editor);
     // Figures (images, galleries, layouts, spacers) are drawn as cards while the
     // editor shows; a layout's cells open in cell editors over the view.
-    let cells = CellEditor::new(picker, auth);
+    let cells = CellEditor::new(picker, auth, Body::Entry(editor_ctx.forms));
     figure_card::register(editor, picker, Nesting { cells, depth: 0 });
-    let hover = BlockHover::new();
+    let hover = BlockHover::main(Body::Entry(editor_ctx.forms));
     let shown = move || {
         tick.get();
         save_state::shown(

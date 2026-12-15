@@ -1,10 +1,13 @@
 //! What the block handle's "+" menu adds below a block: the text blocks (made by
 //! an editor command on the empty paragraph opened for them), the figures a
 //! picker fills (an image, a gallery), a separator, a spacer, and a layout in one
-//! of the [`Preset`] shapes, each drawn in the menu as its row of cells.
+//! of the [`Preset`] shapes, each drawn in the menu as its row of cells. In a
+//! form's body it also adds the form's fields, one per [`FieldType`], and its submit
+//! button; in a post or page, a form to show (picked from the site's forms).
 
 use ferropress_core::LAYOUT_DEPTH_MAX;
 use ferropress_core::block::Block;
+use ferropress_editor_bridge::form_edit::{FieldType, new_field, new_submit};
 use ferropress_editor_bridge::layout_edit::{Preset, layout_of, spacer};
 
 /// A kind of block the "+" menu adds below a block.
@@ -22,6 +25,10 @@ pub(super) enum AddChoice {
     Separator,
     Spacer,
     Layout(Preset),
+    /// A form's field of this kind (in a form's body only).
+    Field(FieldType),
+    /// A form's submit button (in a form's body only).
+    Submit,
 }
 
 impl AddChoice {
@@ -39,6 +46,16 @@ impl AddChoice {
         AddChoice::Separator,
         AddChoice::Spacer,
     ];
+
+    /// The menu's form inputs, for a form's body: a field of each kind, then the
+    /// submit button.
+    pub(super) fn fields() -> Vec<AddChoice> {
+        FieldType::ALL
+            .into_iter()
+            .map(AddChoice::Field)
+            .chain(std::iter::once(AddChoice::Submit))
+            .collect()
+    }
 
     /// The menu's layouts, one per preset.
     pub(super) fn layouts() -> Vec<AddChoice> {
@@ -59,6 +76,8 @@ impl AddChoice {
             AddChoice::Separator => "Separator",
             AddChoice::Spacer => "Spacer",
             AddChoice::Layout(preset) => preset.label(),
+            AddChoice::Field(ty) => ty.label(),
+            AddChoice::Submit => "Submit button",
         }
     }
 
@@ -71,7 +90,9 @@ impl AddChoice {
             | AddChoice::Image
             | AddChoice::Gallery
             | AddChoice::Spacer
-            | AddChoice::Layout(_) => None,
+            | AddChoice::Layout(_)
+            | AddChoice::Field(_)
+            | AddChoice::Submit => None,
             AddChoice::Separator => Some("insertHorizontalRule"),
             AddChoice::Heading2 => Some("setHeading2"),
             AddChoice::Heading3 => Some("setHeading3"),
@@ -83,11 +104,14 @@ impl AddChoice {
     }
 
     /// The figure that takes the empty paragraph's place, made at once (no
-    /// picker): a spacer, or a layout of empty cells.
-    pub(super) fn figure(self) -> Option<Block> {
+    /// picker): a spacer, a layout of empty cells, or a form's field (named apart
+    /// from the `taken` names) or submit button.
+    pub(super) fn figure(self, taken: &[String]) -> Option<Block> {
         match self {
             AddChoice::Spacer => Some(spacer()),
             AddChoice::Layout(preset) => Some(layout_of(preset)),
+            AddChoice::Field(ty) => Some(new_field(ty, taken)),
+            AddChoice::Submit => Some(new_submit()),
             _ => None,
         }
     }
@@ -161,12 +185,15 @@ mod tests {
 
     #[test]
     fn spacers_and_layouts_go_in_whole_and_layouts_only_where_they_fit() {
-        assert!(AddChoice::Spacer.figure().is_some());
-        assert!(AddChoice::Image.figure().is_none(), "the picker places it");
+        assert!(AddChoice::Spacer.figure(&[]).is_some());
+        assert!(
+            AddChoice::Image.figure(&[]).is_none(),
+            "the picker places it"
+        );
         let layouts = AddChoice::layouts();
         assert_eq!(layouts.len(), Preset::ALL.len());
         for choice in &layouts {
-            let block = choice.figure().expect("a layout");
+            let block = choice.figure(&[]).expect("a layout");
             ferropress_core::block::BlockTree::from_blocks(vec![block])
                 .validate()
                 .expect("a save keeps it");
@@ -174,6 +201,26 @@ mod tests {
             assert!(!choice.fits_at(LAYOUT_DEPTH_MAX));
         }
         assert!(AddChoice::Spacer.fits_at(LAYOUT_DEPTH_MAX));
+    }
+
+    #[test]
+    fn a_forms_inputs_are_made_whole_and_named_apart() {
+        let fields = AddChoice::fields();
+        assert_eq!(fields.len(), FieldType::ALL.len() + 1);
+        assert_eq!(fields.last(), Some(&AddChoice::Submit));
+        assert!(fields.iter().all(|c| c.command().is_none()));
+        let taken = vec!["email".to_owned()];
+        let Some(block) = AddChoice::Field(FieldType::Email).figure(&taken) else {
+            panic!("a field");
+        };
+        let ferropress_core::block::BlockKind::FormField { name, .. } = &block.kind else {
+            panic!("a field");
+        };
+        assert_eq!(name, "email_2");
+        let body = vec![block, AddChoice::Submit.figure(&[]).expect("a button")];
+        ferropress_core::block::BlockTree::from_blocks(body)
+            .validate_form_body()
+            .expect("a save keeps it");
     }
 
     #[test]

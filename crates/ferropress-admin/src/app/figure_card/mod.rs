@@ -10,12 +10,17 @@
 //! - a layout's cells, drawn to scale (add, move, remove, size, align each, and
 //!   write each one's blocks in a [cell editor](super::cell_editor)), and its
 //!   gaps, spread, alignment, wrapping and stacking ([`layout`]);
-//! - a spacer's height ([`spacer`]).
+//! - a spacer's height ([`spacer`]);
+//! - in a form, a field (its label, name, kind and the kind's own settings) and the
+//!   submit button ([`form_field`], [`form_parts`]); in a post or page, the form it
+//!   shows ([`form_parts`]).
 //!
 //! Every edit holds the edited block under a new key and points the atom at it —
 //! one undo step, which undo takes back. Text fields commit when they lose focus
 //! (or on Enter in a one-line field), so a caption is one step, not one per letter.
 
+mod form_field;
+mod form_parts;
 mod gallery;
 mod image;
 mod layout;
@@ -28,8 +33,9 @@ mod spacer;
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::figure_place::{Placement, place_figure};
 use ferropress_editor_bridge::figures::{
-    FIGURE_KIND_ATTR, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE, FIGURE_KIND_LAYOUT,
-    FIGURE_KIND_SPACER, FIGURE_REF_ATTR, figure_kind,
+    FIGURE_KIND_ATTR, FIGURE_KIND_FORM_EMBED, FIGURE_KIND_FORM_FIELD, FIGURE_KIND_FORM_SUBMIT,
+    FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE, FIGURE_KIND_LAYOUT, FIGURE_KIND_SPACER,
+    FIGURE_REF_ATTR, figure_kind,
 };
 use rinch::prelude::*;
 use rinch_editor_core::{Attrs, Fragment};
@@ -37,6 +43,7 @@ use rinch_web::{EditorHandle, NodeViewCtx, NodeViewSpec, SelectionAnchor};
 
 use super::cell_editor::CellEditor;
 use super::figure_store;
+use super::form_choices::{FormBody, FormChoices};
 use super::media_picker::Picker;
 
 /// The figure the card's atom points at now (it follows undo and redo).
@@ -87,6 +94,15 @@ fn try_apply(
     Ok(())
 }
 
+/// What an editor writes: what its "+" menu offers and what its form cards know.
+#[derive(Clone, Copy)]
+pub(in crate::app) enum Body {
+    /// A post's or page's: a form is shown in it, never written in it.
+    Entry(FormChoices),
+    /// A form's: its fields and its submit button.
+    Form(FormBody),
+}
+
 /// Where a figure card's editor sits: the cell editor that opens a layout's
 /// cell, and how deep in layouts the editor's document is (0 for the post's own
 /// document, 1 inside a cell of a layout in it, and so on).
@@ -105,7 +121,11 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
         .register_node_view(
             NodeViewSpec::new("embed", move |scope: &mut RenderScope, ctx: NodeViewCtx| {
                 let kind = ctx.attrs.get().get_str(FIGURE_KIND_ATTR).map(str::to_owned);
+                let body = nesting.cells.body;
                 match kind.as_deref() {
+                    Some(FIGURE_KIND_FORM_FIELD) => form_field::field_card(scope, ctx, body),
+                    Some(FIGURE_KIND_FORM_SUBMIT) => form_parts::submit_card(scope, ctx),
+                    Some(FIGURE_KIND_FORM_EMBED) => form_parts::embed_card(scope, ctx, body),
                     Some(FIGURE_KIND_GALLERY) => gallery::gallery_card(scope, ctx, picker),
                     Some(FIGURE_KIND_LAYOUT) => layout::layout_card(scope, ctx, nesting),
                     Some(FIGURE_KIND_SPACER) => spacer::spacer_card(scope, ctx),
@@ -120,6 +140,9 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
                             | FIGURE_KIND_GALLERY
                             | FIGURE_KIND_LAYOUT
                             | FIGURE_KIND_SPACER
+                            | FIGURE_KIND_FORM_FIELD
+                            | FIGURE_KIND_FORM_SUBMIT
+                            | FIGURE_KIND_FORM_EMBED
                     )
                 )
             }),

@@ -18,16 +18,20 @@ use rinch_editor_core::{EditorState, Pos, Transaction};
 use rinch_web::{EditorHandle, EditorKey, MarginAnchor, MarginLine, OVERLAY_SLOT_ATTR};
 use web_sys::Element;
 
-use super::add_menu::{AddChoice, preset_shares};
+use super::add_menu::AddChoice;
+use super::add_popover::add_menu_items;
 use super::block_moves::{
     block_at, delete_block, first_line, move_block, nudge, open_below,
     paragraph_after_selected_block,
 };
-use crate::app::figure_card::insert_figure_at;
+use crate::app::figure_card::{Body, insert_figure_at};
+use crate::app::figure_store;
 use crate::app::image_insert::{pick_gallery, pick_image};
 use crate::app::media_picker::Picker;
 use crate::app::{Icon, icon};
 use ferropress_editor_bridge::figure_place::Placement;
+use ferropress_editor_bridge::form_edit::{field_names, new_embed};
+use std::rc::Rc;
 
 /// How far outside the blocks (in CSS px) the pointer still counts as beside one.
 const SLACK: f32 = 12.0;
@@ -131,29 +135,32 @@ fn frame(root: &str) -> Option<(f32, f32, f32)> {
 /// editor view's, or a cell editor's (`cell_editor`), so each handle measures
 /// its own editor; `depth` is how deep in layouts that editor's document sits (0:
 /// the entry's own, else its cell's layout's), which decides whether "+" offers
-/// layouts.
+/// layouts; `body` is what the editor writes, which decides whether it offers a
+/// form's fields or a form to show.
 #[derive(Clone, Copy)]
 pub(in crate::app) struct BlockHover {
     pointer: Signal<Option<(f32, f32)>>,
     root: Signal<String>,
-    depth: usize,
+    pub(super) depth: usize,
+    pub(super) body: Body,
 }
 
-/// The editor view's sheet.
+/// The editor view's sheet (the form editor's has the same frame).
 const MAIN_SHEET: &str = ".ed__work > .sheet";
 
 impl BlockHover {
-    /// The pointer over the editor view's sheet.
-    pub(super) fn new() -> BlockHover {
-        BlockHover::new_in(MAIN_SHEET.to_owned(), 0)
+    /// The pointer over the editor view's sheet (a post's, a page's or a form's).
+    pub(in crate::app) fn main(body: Body) -> BlockHover {
+        BlockHover::new_in(MAIN_SHEET.to_owned(), 0, body)
     }
 
     /// The pointer over the sheet `root` selects, its editor `depth` layouts deep.
-    pub(in crate::app) fn new_in(root: String, depth: usize) -> BlockHover {
+    pub(in crate::app) fn new_in(root: String, depth: usize, body: Body) -> BlockHover {
         BlockHover {
             pointer: Signal::new(None),
             root: Signal::new(root),
             depth,
+            body,
         }
     }
 
@@ -183,6 +190,16 @@ pub(super) fn dragged_rule(root: &str, index: usize) -> String {
         "{root} [data-pm-editor] > :nth-child({} of [data-pm-type]) {{ opacity: .45; }}",
         index + 1
     )
+}
+
+/// The names of the form fields in `handle`'s document, so a new one is named apart.
+fn names_in(handle: &EditorHandle) -> Vec<String> {
+    let Ok(doc) = handle.doc().to_doc() else {
+        return Vec::new();
+    };
+    figure_store::with(|figures| ferropress_editor_bridge::editor_doc_to_block_tree(&doc, figures))
+        .map(|tree| field_names(&tree.blocks))
+        .unwrap_or_default()
 }
 
 /// The block holding the caret.
@@ -286,6 +303,10 @@ pub(in crate::app) fn block_handles(
         if is_open(which) {
             menu.set(None);
         } else if let Some(index) = shown() {
+            // The forms a post may show change elsewhere: read them as the menu opens.
+            if let (Menu::Add, Body::Entry(choices)) = (which, hover.body) {
+                choices.refresh();
+            }
             menu.set(Some((which, index)));
         }
     };
@@ -313,8 +334,13 @@ pub(in crate::app) fn block_handles(
                 AddChoice::Gallery => pick_gallery(editor, editor_session, notice, picker),
                 _ => {}
             }
-            // A spacer or a layout takes the empty paragraph's place at once.
-            if let Some(block) = choice.figure() {
+            // A spacer, a layout or a form's input takes the empty paragraph's
+            // place at once.
+            let taken = match choice {
+                AddChoice::Field(_) => names_in(&editor.get()),
+                _ => Vec::new(),
+            };
+            if let Some(block) = choice.figure(&taken) {
                 let handle = editor.get();
                 let anchor = handle.anchor_selection();
                 if !insert_figure_at(&handle, &anchor, block, Placement::ReplacingEmpty) {
@@ -327,6 +353,26 @@ pub(in crate::app) fn block_handles(
             }
         });
     };
+
+    // A form shown in a post or page, in place of the empty paragraph opened below.
+    let embed = move |uuid: String| {
+        on_menu_block(&|index| {
+            apply(editor, |state| open_below(state, index));
+            let handle = editor.get();
+            let anchor = handle.anchor_selection();
+            if !insert_figure_at(
+                &handle,
+                &anchor,
+                new_embed(&uuid),
+                Placement::ReplacingEmpty,
+            ) {
+                notice.set("Couldn\u{2019}t add the form here.".to_owned());
+            }
+            handle.focus();
+        });
+    };
+    let add_rc: Rc<dyn Fn(AddChoice)> = Rc::new(add);
+    let embed_rc: Rc<dyn Fn(String)> = Rc::new(embed);
 
     let grip_down = move || {
         let Some(from) = shown() else {
@@ -401,37 +447,7 @@ pub(in crate::app) fn block_handles(
                         }
                     }
                     PopoverDropdown {
-                        div { class: "blkmenu", role: "menu", aria-label: "Add a block below",
-                            for choice in AddChoice::BLOCKS.to_vec() {
-                                button {
-                                    key: choice.label(),
-                                    role: "menuitem",
-                                    r#type: "button",
-                                    onclick: move || add(choice),
-                                    {choice.label()}
-                                }
-                            }
-                            span { class: "blkmenu__sep", role: "separator" }
-                            span { class: "blkmenu__group", "Layout" }
-                            div { class: "blkmenu__layouts",
-                                for choice in AddChoice::layouts() {
-                                    button {
-                                        key: choice.label(),
-                                        class: "blkmenu__layout",
-                                        role: "menuitem",
-                                        r#type: "button",
-                                        title: {format!("Layout: {}", choice.label())},
-                                        aria-label: {format!("Layout, {}", choice.label())},
-                                        disabled: !choice.fits_at(hover.depth),
-                                        onclick: move || add(choice),
-                                        span { class: "blkmenu__cells",
-                                            {layout_cells(__scope, choice)}
-                                        }
-                                        span { class: "blkmenu__layout-label", {choice.label()} }
-                                    }
-                                }
-                            }
-                        }
+                        {add_menu_items(__scope, add_rc.clone(), embed_rc.clone(), hover)}
                     }
                 }
                 Popover {
@@ -496,95 +512,6 @@ pub(in crate::app) fn block_handles(
     }
 }
 
-/// A layout choice's row of cells, drawn at their shares.
-fn layout_cells(scope: &mut RenderScope, choice: AddChoice) -> Vec<NodeHandle> {
-    let __scope = scope;
-    let AddChoice::Layout(preset) = choice else {
-        return Vec::new();
-    };
-    preset_shares(preset)
-        .into_iter()
-        .map(|grow| rsx! { span { class: "blkmenu__cell", style: format!("flex-grow:{grow}") } })
-        .collect()
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn line(top: f32) -> Option<Line> {
-        Some(Line { top, height: 20.0 })
-    }
-
-    #[test]
-    fn the_pointer_shows_the_block_whose_first_line_is_above_it() {
-        let lines = [line(0.0), line(40.0), line(100.0)];
-        assert_eq!(hovered_block(&lines, 160.0, 5.0), Some(0));
-        assert_eq!(hovered_block(&lines, 160.0, 40.0), Some(1));
-        assert_eq!(hovered_block(&lines, 160.0, 99.0), Some(1));
-        assert_eq!(hovered_block(&lines, 160.0, 150.0), Some(2));
-        // Just above the first block still counts as beside it.
-        assert_eq!(hovered_block(&lines, 160.0, -SLACK + 1.0), Some(0));
-    }
-
-    #[test]
-    fn a_pointer_clear_of_the_blocks_shows_none() {
-        let lines = [line(0.0), line(40.0)];
-        assert_eq!(hovered_block(&lines, 80.0, -SLACK - 1.0), None);
-        assert_eq!(hovered_block(&lines, 80.0, 80.0 + SLACK + 1.0), None);
-        assert_eq!(hovered_block(&[], 80.0, 10.0), None);
-        assert_eq!(hovered_block(&[None, None], 80.0, 10.0), None);
-    }
-
-    #[test]
-    fn a_block_without_geometry_is_skipped() {
-        let lines = [line(0.0), None, line(100.0)];
-        assert_eq!(hovered_block(&lines, 160.0, 60.0), Some(0));
-    }
-
-    #[test]
-    fn a_drop_lands_at_the_nearest_boundary() {
-        let lines = [line(0.0), line(40.0), line(100.0)];
-        assert_eq!(nearest_boundary(&lines, 160.0, 15.0), Some((0, 0.0)));
-        assert_eq!(nearest_boundary(&lines, 160.0, 25.0), Some((1, 40.0)));
-        assert_eq!(nearest_boundary(&lines, 160.0, 90.0), Some((2, 100.0)));
-        // Past the middle of the last block: the end of the document.
-        assert_eq!(nearest_boundary(&lines, 160.0, 140.0), Some((3, 160.0)));
-        assert_eq!(nearest_boundary(&[], 160.0, 10.0), None);
-    }
-
-    fn key(name: &str, alt: bool, shift: bool, primary: bool) -> EditorKey<'_> {
-        EditorKey {
-            key: name,
-            primary,
-            ctrl: primary,
-            meta: false,
-            shift,
-            alt,
-            repeat: false,
-        }
-    }
-
-    #[test]
-    fn the_dragged_block_is_picked_among_the_blocks_only() {
-        assert_eq!(
-            dragged_rule(MAIN_SHEET, 0),
-            ".ed__work > .sheet [data-pm-editor] > :nth-child(1 of [data-pm-type]) { opacity: .45; }"
-        );
-        assert!(
-            dragged_rule("#fp-celled-1 .sheet", 4).starts_with(
-                "#fp-celled-1 .sheet [data-pm-editor] > :nth-child(5 of [data-pm-type])"
-            )
-        );
-    }
-
-    #[test]
-    fn alt_shift_arrows_nudge_and_nothing_else_does() {
-        assert_eq!(nudge_key(&key("ArrowUp", true, true, false)), Some(true));
-        assert_eq!(nudge_key(&key("ArrowDown", true, true, false)), Some(false));
-        assert_eq!(nudge_key(&key("ArrowUp", true, false, false)), None);
-        assert_eq!(nudge_key(&key("ArrowUp", false, true, false)), None);
-        assert_eq!(nudge_key(&key("ArrowUp", true, true, true)), None);
-        assert_eq!(nudge_key(&key("ArrowLeft", true, true, false)), None);
-    }
-}
+#[path = "block_handles_tests.rs"]
+mod tests;

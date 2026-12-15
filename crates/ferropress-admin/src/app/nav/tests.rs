@@ -49,6 +49,8 @@ fn an_administrator_sees_every_screen_and_every_taxonomy() {
             "Pages",
             "Media",
             "Comments",
+            "Forms",
+            "Submissions",
             "Appearance",
             "Menus",
             "Widgets",
@@ -81,6 +83,8 @@ fn an_editor_sees_content_taxonomies_and_menus_but_no_admin_screens() {
             "Pages",
             "Media",
             "Comments",
+            "Forms",
+            "Submissions",
             "Menus",
             "Widgets"
         ],
@@ -132,6 +136,8 @@ fn an_unloaded_vocabulary_shows_one_taxonomies_entry() {
                 "Pages",
                 "Media",
                 "Comments",
+                "Forms",
+                "Submissions",
                 "Menus",
                 "Widgets"
             ],
@@ -147,7 +153,15 @@ fn a_site_without_taxonomies_has_no_taxonomy_entries() {
     assert_eq!(
         labels(&entries),
         [
-            "Home", "Posts", "Pages", "Media", "Comments", "Menus", "Widgets"
+            "Home",
+            "Posts",
+            "Pages",
+            "Media",
+            "Comments",
+            "Forms",
+            "Submissions",
+            "Menus",
+            "Widgets"
         ]
     );
 }
@@ -203,6 +217,9 @@ fn every_signed_in_view_marks_its_screen() {
         (View::Settings, Some(NavTarget::Settings)),
         (View::Widgets, Some(NavTarget::Widgets)),
         (View::Comments, Some(NavTarget::Comments)),
+        (View::Forms, Some(NavTarget::Forms)),
+        (View::FormEditor, Some(NavTarget::Forms)),
+        (View::Submissions, Some(NavTarget::Submissions)),
         (View::Users, Some(NavTarget::Users)),
         (View::Redirects, Some(NavTarget::Redirects)),
         (View::Import, Some(NavTarget::Import)),
@@ -265,6 +282,9 @@ fn exactly_one_entry_is_active_on_every_screen() {
         View::MenuEditor,
         View::Widgets,
         View::Comments,
+        View::Forms,
+        View::FormEditor,
+        View::Submissions,
         View::Users,
         View::Redirects,
         View::Import,
@@ -322,6 +342,8 @@ fn a_session_end_makes_the_next_session_refetch_the_vocabulary() {
                 "Pages",
                 "Media",
                 "Comments",
+                "Forms",
+                "Submissions",
                 "Menus",
                 "Widgets"
             ]
@@ -372,6 +394,7 @@ fn an_administrators_sidebar_groups_content_site_and_admin() {
                     ("Pages", vec![]),
                     ("Media", vec![]),
                     ("Comments", vec![]),
+                    ("Forms", vec!["Submissions"]),
                 ]
             ),
             (
@@ -405,6 +428,7 @@ fn an_editor_without_appearance_gets_menus_and_widgets_at_the_top_of_site() {
                     ("Pages", vec![]),
                     ("Media", vec![]),
                     ("Comments", vec![]),
+                    ("Forms", vec!["Submissions"]),
                 ]
             ),
             (NavGroup::Site, vec![("Menus", vec![]), ("Widgets", vec![])]),

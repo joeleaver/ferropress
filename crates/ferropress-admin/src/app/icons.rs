@@ -15,6 +15,7 @@ pub(super) enum Icon {
     Page,
     Media,
     Comment,
+    Form,
     Brush,
     Plug,
     Redirect,
@@ -63,6 +64,8 @@ impl Icon {
                 "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M7 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M21 16l-5-5-9 9"
             }
             Icon::Comment => "M4 4h16v12H9l-5 4z",
+            // A sheet with two lines to fill in and a button under them.
+            Icon::Form => "M4 3h16v18H4z M7.5 7h9M7.5 11h9 M7.5 15h5v2.5h-5z",
             Icon::Brush => "M14 4l6 6-8 8-6-6z M6 12l-2 8 8-2",
             Icon::Plug => "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
             Icon::Redirect => "M4 7h11a5 5 0 0 1 0 10H8 M11 14l-3 3 3 3",
