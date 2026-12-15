@@ -11,13 +11,22 @@
 //! - its **definition** ([`DefinedField`], [`definition_of`]): the normalized list of
 //!   fields a submission is validated against. Every change to it makes a new immutable
 //!   `FormDefinition` version; a change to prose, layout or settings alone makes none;
-//! - its settings ([`FormSettings`]), validated on every save.
+//! - its settings ([`FormSettings`]), validated on every save;
+//! - its actions and their deliveries ([`FormAction`], [`DeliveryState`],
+//!   [`initial_deliveries`]): what the delivery worker in `ferropress-serve` runs after
+//!   a submission is stored.
 //!
 //! The body's own rules, the size budget included, are [`BlockTree::validate_form_body`]'s.
 //! The writes (create, save, trash, restore, delete) are the form service's, in
 //! `ferropress-serve`; the index of where each form is embedded is [`crate::form_usage`].
 
+mod actions;
 mod settings;
+
+pub use actions::{
+    ActionKind, DeliveryState, FormAction, PLUGIN_KIND_PREFIX, Verdict, WEBHOOK_KIND,
+    WebhookConfig, delivery_key, initial_deliveries, parse_actions, webhook_secret_slot,
+};
 
 pub use settings::{
     Antispam, CLOSED_MESSAGE_DEFAULT, EntityLink, FORM_MESSAGE_MAX, FormSettings, LinkKind,

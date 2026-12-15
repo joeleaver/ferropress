@@ -30,7 +30,9 @@
 //! the form types ([`FORM_TYPES`]: forms, their definitions, submissions, deliveries and
 //! usage index) are skipped entirely: a submission's values are visitors' personal data,
 //! and the only way a plugin sees one is the `form_actions` capability, for the forms an
-//! Administrator attached it to (`docs/design/forms.md`, 4.3).
+//! Administrator attached it to (`docs/design/forms.md`, 4.3). Stored secrets
+//! ([`STORED_SECRET_TYPE`]) are skipped too: sealed or not, they are nobody's business
+//! but the plugin they belong to.
 
 use std::sync::Arc;
 
@@ -39,6 +41,7 @@ use ferropress_core::hook::{HookDispatcher, HookEvent, HookKind};
 use ferropress_core::plugin_caps::PLUGIN_ORIGIN;
 use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
 use ferropress_core::store::RhypeStore;
+use ferropress_core::stored_secrets::STORED_SECRET_TYPE;
 use futures_core::stream::BoxStream;
 
 /// The hook bridge's change feed, opened by [`HookBridge::start`] and consumed by
@@ -135,8 +138,9 @@ impl HookBridge {
         if change.origin == Some(PLUGIN_ORIGIN) {
             return;
         }
-        // Form data never reaches a capability-zero action (module docs).
-        if FORM_TYPES.contains(&change.type_name.as_str()) {
+        // Form data and stored secrets never reach a capability-zero action (module docs).
+        let type_name = change.type_name.as_str();
+        if FORM_TYPES.contains(&type_name) || type_name == STORED_SECRET_TYPE {
             return;
         }
         let name = action_name(change);
