@@ -46,3 +46,24 @@ fn a_converter_before_5_made_a_link_of_what_is_now_a_button() {
     }
     assert_eq!(earlier_codes(5, &now, None), now.codes);
 }
+
+#[test]
+fn a_converter_before_6_dropped_what_is_now_an_alignment() {
+    use crate::content::version::TEXT_ALIGN_DROPPED;
+    let centred = "<!-- wp:paragraph {\"align\":\"center\"} -->\
+        <p class=\"has-text-align-center\">Hi</p><!-- /wp:paragraph -->";
+    let now = Summary::of(&Fixture::new().convert_str(centred, 1));
+    assert!(now.holds_text_align);
+    assert!(now.codes.is_empty(), "{:?}", now.codes);
+    for version in 0..6 {
+        assert!(
+            earlier_codes(version, &now, None).contains(TEXT_ALIGN_DROPPED),
+            "{version}"
+        );
+    }
+    assert_eq!(earlier_codes(6, &now, None), now.codes);
+    // A body with no alignment is not converted again for it.
+    let plain = Summary::of(&Fixture::new().convert_str("<p>Hi</p>", 1));
+    assert!(!plain.holds_text_align);
+    assert!(!earlier_codes(5, &plain, None).contains(TEXT_ALIGN_DROPPED));
+}

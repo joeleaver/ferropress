@@ -9,7 +9,7 @@ use ferropress_core::BlockKind;
 
 use super::html::{Flow, TextKind};
 use super::inline::Style;
-use super::{Converter, block, block_with};
+use super::{Converter, block, block_with, text_align};
 use crate::report::{Issue, Level};
 
 impl Converter<'_, '_> {
@@ -29,6 +29,8 @@ impl Converter<'_, '_> {
 
     fn list_items(&mut self, el: ElementRef, f: &Flow) -> Option<ferropress_core::Block> {
         let ordered = el.value().name() == "ol";
+        // The alignment its items' text inherits: the list's own, else the flow's.
+        let list_align = text_align::of_element(el).or(f.align);
         let mut items = Vec::new();
         for child in el.children() {
             let Some(child_el) = ElementRef::wrap(child) else {
@@ -39,13 +41,14 @@ impl Converter<'_, '_> {
                     // An item is one block; a list inside it follows that block
                     // (which is how the editor nests lists).
                     let mut item = f.nested();
+                    item.align = text_align::of_element(child_el).or(list_align);
                     for node in child.children() {
                         let nested = ElementRef::wrap(node)
                             .filter(|e| matches!(e.value().name(), "ul" | "ol"));
                         match nested {
                             Some(nested) => {
                                 self.flush(&mut item);
-                                let list = self.list(nested, f);
+                                let list = self.list(nested, &item);
                                 item.out.extend(list);
                             }
                             None => self.inline_node(node, &Style::default(), &mut item),
@@ -54,7 +57,11 @@ impl Converter<'_, '_> {
                     self.flush(&mut item);
                     items.extend(item.out);
                 }
-                "ul" | "ol" => items.extend(self.list(child_el, f)),
+                "ul" | "ol" => {
+                    let mut within = f.nested();
+                    within.align = list_align;
+                    items.extend(self.list(child_el, &within));
+                }
                 _ => {}
             }
         }

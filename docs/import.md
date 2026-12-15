@@ -163,10 +163,12 @@ something it now carries over better does count, even where the old code is stil
 reported for something else in the body: converter 4 removes tracking pixels
 (`tracking_pixel_dropped`), which converters before it made links and reported as
 `external_image`, so an entry with one is converted again (`reported external_image
-(for a tracking pixel)`).Converter 5 makes buttons where
+(for a tracking pixel)`). Converter 5 makes buttons where
 converter 4 left their links in a paragraph: an entry converter 4 or older made whose
 body now holds a button counts as having reported `button_flattened`, so it is converted
-again. For a version-0
+again. Converter 6 keeps the [alignment](#text-alignment) of paragraphs and headings that
+converter 5 and older dropped: an entry they made whose body now holds an aligned one
+counts as having reported `text_align_dropped`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -630,6 +632,17 @@ a `div.wp-block-buttons` holding `div.wp-block-button`s, each with its `<a>`.
 - **A button's own look** (its colours, gradient, border, width, or a block style like
   *Outline*) → dropped, the button kept (`style_dropped`): the theme draws buttons.
 
+### Text alignment
+
+A paragraph's or heading's alignment (left, center, right, justify) is kept, from wherever
+WordPress wrote it: the block editor's `has-text-align-*` class, the `textAlign` attribute
+(and a paragraph's older `align`, or `style.typography.textAlign`, where the markup has no
+class), and in classic content an inline `text-align`, an `align="…"` attribute or
+`<center>`. Text inherits the alignment of the block it sits in, as in a browser: a centred
+`<div>` or list centres the paragraphs and items inside it, unless one sets its own. A
+heading's `align` (`wide`, `full`) is its width, not its text's, and `start`, `end` and other
+values leave the theme's default. Nothing is reported: the alignment arrives as it was.
+
 ### What has no Ferropress counterpart
 
 Each case below is decided, and every one reports what it did. Codes are stable;
@@ -646,6 +659,7 @@ could not be imported).
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
 | `style_dropped` | Note | a button's own colours, gradient, border, width or block style → dropped, the button kept and drawn by the theme |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
+| `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
 | `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |

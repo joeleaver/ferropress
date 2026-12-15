@@ -13,6 +13,7 @@ mod forms;
 mod layout;
 mod nesting;
 mod pixels;
+mod text_align;
 mod version;
 
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");

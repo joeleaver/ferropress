@@ -31,6 +31,7 @@ mod markup;
 mod parse;
 mod shortcodes;
 mod structure;
+mod text_align;
 pub mod version;
 
 #[cfg(test)]

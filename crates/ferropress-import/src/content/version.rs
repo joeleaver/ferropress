@@ -43,12 +43,20 @@ use super::Converted;
 /// - **5**: buttons (`core/buttons`, `core/button`, their markup in HTML) become button
 ///   blocks, where version 4 kept each as a link in a paragraph and reported a group as
 ///   `layout_flattened` (a lone button not at all: see [`BUTTON_FLATTENED`]).
-pub const CONVERTER_VERSION: u64 = 5;
+/// - **6**: a paragraph's or heading's alignment (the `has-text-align-*` class, the
+///   `textAlign` attribute, an inline `text-align`, `align="…"`, `<center>`) is kept,
+///   where version 5 dropped it without a word (see [`TEXT_ALIGN_DROPPED`]).
+pub const CONVERTER_VERSION: u64 = 6;
 
 /// What a converter before version 5 lost when it turned a button into a link in a
 /// paragraph. It never reported it; [`earlier_codes`] assumes it for a body this
 /// converter makes a button of, so a re-run converts that entry again.
 pub const BUTTON_FLATTENED: &str = "button_flattened";
+
+/// What a converter before version 6 lost when it dropped a paragraph's or heading's
+/// alignment. It never reported it; [`earlier_codes`] assumes it for a body this
+/// converter keeps an alignment in, so a re-run converts that entry again.
+pub const TEXT_ALIGN_DROPPED: &str = "text_align_dropped";
 
 /// The codes a converter before version 2 reported a form's pieces under, which this
 /// one reports as `form_found`: the same loss, named differently.
@@ -61,13 +69,15 @@ pub const FORM_CODES_BEFORE_2: [&str; 5] = [
 ];
 
 /// What a re-run compares of a conversion: the codes it reported, each once (what it
-/// could not carry over exactly), and whether its tree holds a layout or a spacer, or a
+/// could not carry over exactly), and whether its tree holds a layout or a spacer, a
 /// button.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Summary {
     pub codes: BTreeSet<&'static str>,
     pub holds_layout: bool,
     pub holds_button: bool,
+    /// A paragraph or heading with an alignment.
+    pub holds_text_align: bool,
 }
 
 impl Summary {
@@ -78,6 +88,13 @@ impl Summary {
             holds_button: holds(&converted.tree.blocks, &|k| {
                 matches!(k, BlockKind::Button { .. })
             }),
+            holds_text_align: holds(&converted.tree.blocks, &|k| {
+                matches!(
+                    k,
+                    BlockKind::Paragraph { align: Some(_), .. }
+                        | BlockKind::Heading { align: Some(_), .. }
+                )
+            }),
         }
     }
 }
@@ -85,7 +102,7 @@ impl Summary {
 /// What the converter of `version` reported for a body this converter converts as
 /// `now`, as far as is known from what each version changed, together with the losses
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
-/// [`BUTTON_FLATTENED`]). `stored` is the tree that
+/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`]). `stored` is the tree that
 /// conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
 /// converter. `None` predicts the most an older converter can have lost.
@@ -101,6 +118,9 @@ pub fn earlier_codes(
     }
     if version < 5 && now.holds_button {
         codes.insert(BUTTON_FLATTENED);
+    }
+    if version < 6 && now.holds_text_align {
+        codes.insert(TEXT_ALIGN_DROPPED);
     }
     codes
 }
