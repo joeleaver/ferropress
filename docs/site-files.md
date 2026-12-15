@@ -76,9 +76,10 @@ to 25 MiB, and a site can hold up to 1,000 site files.
   a copy but check it on every visit, so a replacement is seen at once, and an unchanged file
   costs a `304 Not Modified`.
 - `HEAD` is answered without reading the file.
-- No `Content-Security-Policy` is added. A site file is your own page on your own address, so its
-  scripts, cookies and storage work as on any page of the site. Upload only what you'd put in
-  your theme.
+- No `Content-Security-Policy` or sandbox is added, by design: a site file is your own page on
+  your own address, so its scripts, cookies and storage work as on any page of the site. That is
+  why only Administrators (`ManageSiteFiles`) can upload one, with the same trust as editing the
+  theme. Upload only what you'd put in your theme.
 
 A file is checked before anything else at its address, so a site file always answers where it's
 served; the rules above make sure nothing else could answer there.
