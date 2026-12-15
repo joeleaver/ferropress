@@ -234,6 +234,7 @@ since you read it.
 | Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (administrators) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
+| Site files (Administrators: `ManageSiteFiles`) | `upload_site_file` (`path`, the file as `text` or `data_base64`, `replace` to overwrite the file already there), `list_site_files`, `delete_site_file`: files served exactly as uploaded at a path of their own (see [Site files](site-files.md)) |
 | WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `reconvert`, `author_role`, `posts_page`: the old site's posts page path, made the posts page once imported), `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
