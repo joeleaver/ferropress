@@ -48,6 +48,28 @@ impl ImageOutcome {
 
 const NO_CASE: CaseSensitivity = CaseSensitivity::AsciiCaseInsensitive;
 
+/// The longest image URL the import fetches from (and keys a media item by).
+pub const MAX_EXTERNAL_URL: usize = 2048;
+
+/// `src` as the URL of an image on another site that an import may fetch: `http(s)`
+/// or protocol-relative (taken as `https`), not on the old site, safe as a link, and
+/// at most [`MAX_EXTERNAL_URL`] long. `None` for anything else.
+pub(crate) fn external_url(src: &str, urls: &crate::urls::UrlIndex) -> Option<String> {
+    let src = src.trim();
+    let lower = src.to_ascii_lowercase();
+    let url = if lower.starts_with("https://") || lower.starts_with("http://") {
+        src.to_owned()
+    } else if src.starts_with("//") {
+        format!("https:{src}")
+    } else {
+        return None;
+    };
+    (url.len() <= MAX_EXTERNAL_URL
+        && ferropress_core::is_safe_href(&url)
+        && urls.site().local(&url).is_none())
+    .then_some(url)
+}
+
 impl Converter<'_, '_> {
     /// An `<img>` outside a figure (with the link around it, if any).
     pub(crate) fn loose_image(&mut self, img: ElementRef, link: Option<String>, f: &mut Flow) {
@@ -131,6 +153,32 @@ impl Converter<'_, '_> {
                 Some(LinkTarget::Upload { file }) => self.ctx.resolve.upload(file),
                 _ => None,
             });
+        // An image from another site is the media item fetched from it, when the
+        // import fetched one.
+        let external = (token.is_none() && target.is_none())
+            .then(|| external_url(&src, self.ctx.urls))
+            .flatten();
+        let token = match (token, &external) {
+            (Some(t), _) => Some(t),
+            (None, Some(url)) => {
+                if !self.external_images.contains(url) {
+                    self.external_images.push(url.clone());
+                }
+                let fetched = self.ctx.resolve.external(url);
+                if fetched.is_some() {
+                    self.issue(
+                        Issue::new(
+                            Level::Note,
+                            crate::report::EXTERNAL_IMAGE_FETCHED,
+                            "an image from another site is shown from the media item fetched from it",
+                        )
+                        .with_detail(url),
+                    );
+                }
+                fetched
+            }
+            (None, None) => None,
+        };
         let alt = el.attr("alt").unwrap_or_default().trim().to_owned();
         let Some(media) = token else {
             return ImageOutcome::Fallback(self.image_fallback(

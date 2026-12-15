@@ -176,6 +176,7 @@ fn controls(screen: ImportScreen) -> NodeHandle {
         tried,
         overwrite,
         reconvert,
+        fetch_external,
         author_role,
         posts_page,
         ..
@@ -214,6 +215,23 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                              version, as if new. Without it, only those this version converts \
                              better are. What was edited here stays as it is unless you also \
                              tick Replace."
+                        }
+                    }
+                    div { class: "imp__opt",
+                        label {
+                            input {
+                                r#type: "checkbox",
+                                checked: {move || fetch_external.get()},
+                                disabled: {move || screen.running()},
+                                oninput: move |v: String| screen.set_option(|s| s.fetch_external.set(v == "true")),
+                            }
+                            " Download images from other sites"
+                        }
+                        small {
+                            "Images posts show from another site (a CDN, an image host) are \
+                             copied into the media library and stay images. Without it they \
+                             become links to where they are. The dry run lists them and \
+                             downloads nothing."
                         }
                     }
                     div { class: "imp__opt",

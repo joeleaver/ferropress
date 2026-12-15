@@ -22,11 +22,11 @@ use ferropress_import::report::{Issue, Level};
 
 use super::ledger::{ConverterMark, Did, Plan};
 use super::media::MediaRef;
-use super::{Run, describe, is_fatal};
+use super::{MediaSource, Run, describe, is_fatal};
 use crate::admin::AdminError;
 use crate::admin::publish_date::site_zone;
 use request::{build_request, links_hash, main_fingerprint};
-use source::Entry;
+pub(in crate::import) use source::Entry;
 pub(crate) use source::Kind;
 pub(super) use source::wall_clock;
 use write::Request;
@@ -47,9 +47,11 @@ pub(super) struct Placed {
 /// which entries and attachments it was asked about and what it answered.
 struct Resolver<'r> {
     media: &'r HashMap<u64, MediaRef>,
+    external: &'r HashMap<String, MediaRef>,
     paths: &'r HashMap<u64, String>,
     asked: RefCell<BTreeMap<u64, Option<String>>>,
     media_asked: RefCell<BTreeMap<u64, Option<String>>>,
+    external_asked: RefCell<BTreeMap<String, Option<String>>>,
 }
 
 impl Resolve for Resolver<'_> {
@@ -71,6 +73,14 @@ impl Resolve for Resolver<'_> {
         self.asked.borrow_mut().insert(item, path.clone());
         path
     }
+
+    fn external(&self, url: &str) -> Option<String> {
+        let token = self.external.get(url).map(|m| m.token.clone());
+        self.external_asked
+            .borrow_mut()
+            .insert(url.to_owned(), token.clone());
+        token
+    }
 }
 
 /// A conversion and the entry paths and media it used.
@@ -78,14 +88,17 @@ struct Conversion {
     converted: Converted,
     asked: BTreeMap<u64, Option<String>>,
     media: BTreeMap<u64, Option<String>>,
+    external: BTreeMap<String, Option<String>>,
 }
 
 fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>) -> Conversion {
     let resolver = Resolver {
         media: &run.media,
+        external: &run.external,
         paths,
         asked: RefCell::new(BTreeMap::new()),
         media_asked: RefCell::new(BTreeMap::new()),
+        external_asked: RefCell::new(BTreeMap::new()),
     };
     let ctx = Context {
         urls: &run.urls,
@@ -100,6 +113,7 @@ fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>)
         converted,
         asked: resolver.asked.into_inner(),
         media: resolver.media_asked.into_inner(),
+        external: resolver.external_asked.into_inner(),
     }
 }
 
@@ -140,10 +154,11 @@ fn stored_links(run: &Run<'_>, kind: Kind, wp_id: u64) -> Option<String> {
     r.fingerprint.split_once('|').map(|(_, l)| l.to_owned())
 }
 
-pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
+pub(super) async fn run<M: MediaSource>(run: &mut Run<'_>, media: &M) -> Result<(), AdminError> {
     let zone = site_zone(run.state);
     let mut entries = source::select(run, &zone);
     source::report_unread_meta(run, &entries);
+    super::external::prepare(run, media, &entries).await?;
     let (mut paths, renamed) = paths::settle_paths(&mut entries);
     for r in renamed {
         let e = &entries[r.index];
@@ -307,7 +322,7 @@ async fn import_one(
     // Converted first: what the references resolve to is part of the fingerprint.
     let conversion = convert_entry(run, entry, paths);
     let (request, request_issues) = build_request(run, entry, &conversion.converted);
-    let main = main_fingerprint(entry, &request, &conversion.media);
+    let main = main_fingerprint(entry, &request, &conversion.media, &conversion.external);
     let mut issues = conversion.converted.issues.clone();
     issues.extend(request_issues.iter().cloned());
     let summary = Summary::of(&conversion.converted);

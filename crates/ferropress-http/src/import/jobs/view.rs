@@ -116,6 +116,8 @@ pub struct JobView {
     pub overwrite: bool,
     /// Whether it converts every unchanged post and page again.
     pub reconvert: bool,
+    /// Whether it fetches images linked from other sites into the media library.
+    pub fetch_external_images: bool,
     pub author_role: String,
     /// The page it makes the posts page, by its path on the old site (`news/blog`).
     pub posts_page: Option<String>,
@@ -167,6 +169,7 @@ pub(super) struct JobInfo {
     dry_run: bool,
     overwrite: bool,
     reconvert: bool,
+    fetch_external_images: bool,
     author_role: String,
     posts_page: Option<String>,
     started_at: i64,
@@ -188,6 +191,7 @@ impl JobInfo {
             dry_run: opts.dry_run,
             overwrite: opts.overwrite,
             reconvert: opts.reconvert,
+            fetch_external_images: opts.fetch_external_images,
             author_role: opts.author_role.clone(),
             posts_page: opts.posts_page.clone(),
             started_at: now,
@@ -220,6 +224,7 @@ impl Job {
             dry_run: i.dry_run,
             overwrite: i.overwrite,
             reconvert: i.reconvert,
+            fetch_external_images: i.fetch_external_images,
             author_role: i.author_role.clone(),
             posts_page: i.posts_page.clone(),
             started_at: i.started_at,

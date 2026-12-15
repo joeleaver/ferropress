@@ -119,6 +119,9 @@ pub struct ImportJob {
     pub overwrite: bool,
     /// Whether it converts every unchanged post and page again.
     pub reconvert: bool,
+    /// Whether it fetches images posts show from other sites into the media library.
+    #[serde(default)]
+    pub fetch_external_images: bool,
     pub author_role: String,
     /// The page it makes the posts page, by its path on the old site (`news/blog`).
     pub posts_page: Option<String>,
@@ -137,6 +140,8 @@ pub struct StartImport {
     pub overwrite: bool,
     /// Convert every unchanged post and page again.
     pub reconvert: bool,
+    /// Download the images posts show from other sites into the media library.
+    pub fetch_external_images: bool,
     pub author_role: String,
     /// The page to make the posts page, by its path on the old site (`blog`); left out
     /// when none is named.
@@ -377,13 +382,14 @@ mod tests {
             dry_run: true,
             overwrite: false,
             reconvert: true,
+            fetch_external_images: true,
             author_role: "author".to_owned(),
             posts_page: None,
         };
         assert_eq!(
             serde_json::to_value(&body).unwrap(),
             serde_json::json!({"upload_id":"u","dry_run":true,"overwrite":false,
-                "reconvert":true,"author_role":"author"})
+                "reconvert":true,"fetch_external_images":true,"author_role":"author"})
         );
         let body = StartImport {
             posts_page: Some("blog".to_owned()),

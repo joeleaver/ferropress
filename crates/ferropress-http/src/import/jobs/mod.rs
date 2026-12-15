@@ -126,6 +126,9 @@ pub struct StartImport {
     pub overwrite: bool,
     /// Convert every unchanged post and page again ([`Options::reconvert`]).
     pub reconvert: bool,
+    /// Fetch images linked from other sites into the media library
+    /// ([`Options::fetch_external_images`]).
+    pub fetch_external_images: bool,
     /// The role new authors' accounts get; `None` is `author`.
     pub author_role: Option<String>,
     /// The page to make the posts page, by its path on the old site
@@ -254,6 +257,7 @@ impl ImportJobs {
             dry_run: req.dry_run,
             overwrite: req.overwrite,
             reconvert: req.reconvert,
+            fetch_external_images: req.fetch_external_images,
             posts_page,
             progress: Some(Arc::clone(&progress)),
             stop: Some(Arc::clone(&stop)),
