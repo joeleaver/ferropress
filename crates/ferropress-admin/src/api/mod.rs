@@ -18,6 +18,8 @@ use web_sys::RequestCredentials;
 use gloo_net::http::{Request, Response};
 
 mod comments;
+mod form_submissions;
+mod forms;
 mod import;
 mod media;
 mod menus;
@@ -33,6 +35,8 @@ mod users;
 mod widgets;
 
 pub use comments::*;
+pub use form_submissions::*;
+pub use forms::*;
 pub use import::*;
 pub use media::*;
 pub use menus::*;
@@ -343,6 +347,16 @@ pub fn status_label(api: &str) -> String {
 /// "just now" / "Nm ago" / "Nh ago" / "yesterday" / "Nd ago". Empty when absent.
 pub fn fmt_relative(ms: Option<i64>) -> String {
     fmt_relative_from(ms, js_sys::Date::now() as i64)
+}
+
+/// An RFC 3339 instant's age ("2h ago"), empty if it doesn't parse.
+pub fn fmt_age(rfc3339: &str) -> String {
+    let ms = js_sys::Date::parse(rfc3339);
+    if ms.is_nan() {
+        String::new()
+    } else {
+        fmt_relative(Some(ms as i64))
+    }
 }
 
 /// [`fmt_relative`] measured from `now` (epoch millis), so it can be tested off the

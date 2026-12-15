@@ -14,23 +14,13 @@ use crate::api::CommentRow;
 /// How much of a comment Home shows.
 const EXCERPT_CHARS: usize = 160;
 
-/// A comment's age ("2h ago"), empty if its date doesn't parse.
-fn comment_age(rfc3339: &str) -> String {
-    let ms = js_sys::Date::parse(rfc3339);
-    if ms.is_nan() {
-        String::new()
-    } else {
-        api::fmt_relative(Some(ms as i64))
-    }
-}
-
 /// The line over a pending comment: who, on what, when.
 fn comment_line(c: &CommentRow) -> String {
     let mut line = String::new();
     if let Some(on) = c.on.as_ref().filter(|on| !on.title.is_empty()) {
         line.push_str(&format!("on {}", on.title));
     }
-    let age = comment_age(&c.created_at);
+    let age = api::fmt_age(&c.created_at);
     if !age.is_empty() {
         if !line.is_empty() {
             line.push_str(", ");

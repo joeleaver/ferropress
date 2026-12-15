@@ -32,6 +32,7 @@ mod redirects;
 mod rinch_skin;
 mod settings_tables;
 mod shell;
+mod site_forms;
 mod terms;
 mod themes;
 mod themes_diff;
@@ -72,6 +73,7 @@ fn append_style(doc: &Document) {
             figure::FIGURE_CSS,
             layout_block::LAYOUT_BLOCK_CSS,
             forms::FORMS_CSS,
+            site_forms::SITE_FORMS_CSS,
             media::MEDIA_CSS,
             menus::MENUS_CSS,
             widgets::WIDGETS_CSS,

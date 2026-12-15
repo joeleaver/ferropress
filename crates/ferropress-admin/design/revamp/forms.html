@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · forms, the form editor and the inbox</title>
+<!-- HTML-first mockup (CLAUDE.md §2) for docs/design/forms.md 3.3. The rinch port
+     mirrors these classes: src/styles/site_forms.rs holds forms.css. -->
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="screens.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="figure.css">
+<link rel="stylesheet" href="layout-block.css">
+<link rel="stylesheet" href="forms.css">
+<style>
+  .mock { max-width: 64rem; margin: 0 auto 4rem; }
+  .mock > h2 { font: 600 .9rem var(--ff-ui); color: var(--steel); margin: 3rem 0 .6rem; }
+  .mock-switch { position: fixed; right: 1rem; top: 1rem; z-index: 100; }
+  .sheet__col { max-width: 42rem; margin: 0 auto; }
+  p.doc { font: 1.1rem/1.65 var(--ff-display); color: var(--ink-2); }
+</style>
+</head>
+<body style="background:var(--paper)">
+<button class="btn mock-switch" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+<div class="mock">
+
+<h2>Forms list</h2>
+<header class="bar"><h1>Forms</h1><div class="bar__actions"><button class="btn">Submissions</button><button class="btn btn--primary">New form</button></div></header>
+<div class="tabs" role="tablist"><button aria-selected="true">All<span class="n">3</span></button><button aria-selected="false">Trash<span class="n">1</span></button></div>
+<table class="table">
+  <thead><tr><th>Title</th><th>Status</th><th>Submissions</th><th>Shown on</th><th>Updated</th><th class="t-actions"></th></tr></thead>
+  <tbody>
+    <tr><td><button class="fmlist__title">Contact</button></td><td><span class="stamp stamp--open">Open</span></td>
+      <td><span class="fmlist__count">42<b>5 new</b></span></td>
+      <td class="fmlist__where"><a href="#">Contact us</a> (page), <a href="#">Footer</a> (widget)</td><td>2 hours ago</td>
+      <td class="t-actions"><span class="t-row-actions"><button class="figcard__link">Copy</button> <button class="figcard__link figcard__link--danger">Trash</button></span></td></tr>
+    <tr><td><button class="fmlist__title">Newsletter sign-up</button></td><td><span class="stamp stamp--open">Open</span></td>
+      <td><span class="fmlist__count">318</span></td><td class="fmlist__where">Not shown anywhere</td><td>3 days ago</td><td></td></tr>
+    <tr><td><button class="fmlist__title">Workshop RSVP</button></td><td><span class="stamp stamp--closed">Closed</span></td>
+      <td><span class="fmlist__count">27</span></td><td class="fmlist__where"><a href="#">Spring workshop</a> (post)</td><td>Nov 30</td><td></td></tr>
+  </tbody>
+</table>
+
+<h2>Form editor: the body is written like a post; fields are proofs of themselves</h2>
+<header class="bar"><button class="btn btn--quiet">‹ Forms</button><span class="bar__crumb">Saved 2 minutes ago</span>
+  <div class="bar__actions"><button class="btn">Submissions</button><button class="btn" aria-pressed="true">Settings</button><button class="btn btn--primary">Save</button></div></header>
+<main class="sheet"><div class="sheet__col">
+  <div class="sheet__title-wrap"><textarea class="sheet__title" rows="1">Contact</textarea></div>
+  <p class="doc">Questions about an order or a print run? Write to us and we answer within a working day.</p>
+
+  <figure class="figcard fmcard">
+    <div class="fmcard__proof">
+      <span class="fmcard__label">Your email<span class="fmcard__req" aria-label="required">*</span></span>
+      <span class="fmcard__mark">Email · <b>your_email</b></span>
+      <div class="fmcard__blank">you@example.com</div>
+    </div>
+  </figure>
+
+  <figure class="figcard fmcard" data-selected="true">
+    <div class="fmcard__proof">
+      <span class="fmcard__label">Topic<span class="fmcard__req">*</span></span>
+      <span class="fmcard__mark">Choice · <b>topic</b></span>
+      <p class="fmcard__help">So the right person answers.</p>
+      <ul class="fmcard__opts"><li>An order</li><li>A print quote</li><li>Something else</li></ul>
+    </div>
+    <div class="fmcard__panel">
+      <div class="lycard__grid">
+        <label class="lyfield">Label<input type="text" value="Topic"></label>
+        <label class="lyfield">Name<input type="text" value="topic" class="is-size"><span class="lyfield__hint">Stored under this name. Changing it starts a new column.</span></label>
+        <label class="lyfield">Kind<select><option>Text</option><option>Email</option><option>Message</option><option>Number</option><option>Link</option><option>Phone</option><option>Date</option><option>Checkbox</option><option selected>Choice</option><option>Hidden</option></select></label>
+        <label class="lyfield">Help text<input type="text" value="So the right person answers."></label>
+        <label class="lyfield lyfield--check"><input type="checkbox" checked> Required</label>
+        <label class="lyfield lyfield--check"><input type="checkbox"> Hide the label</label>
+        <label class="lyfield">Show as<select><option>A list</option><option selected>Buttons, pick one</option><option>Boxes, pick several</option></select></label>
+      </div>
+      <div class="fmcard__options" style="margin-top:.7rem">
+        <div class="fmcard__option lyfield"><input type="text" value="An order"><input type="text" class="is-size" value="order"><button class="figcard__link figcard__link--danger">Remove</button></div>
+        <div class="fmcard__option lyfield"><input type="text" value="A print quote"><input type="text" class="is-size" value="quote"><button class="figcard__link figcard__link--danger">Remove</button></div>
+        <div class="fmcard__option lyfield"><input type="text" value="Something else"><input type="text" class="is-size" value="other"><button class="figcard__link figcard__link--danger">Remove</button></div>
+        <button class="figcard__link" style="justify-self:start">Add an option</button>
+      </div>
+      <div class="fmcard__bar"><span class="figcard__spacer"></span><button class="figcard__link figcard__link--danger">Remove field</button></div>
+    </div>
+  </figure>
+
+  <figure class="figcard fmcard">
+    <div class="fmcard__proof">
+      <span class="fmcard__label">Message</span>
+      <span class="fmcard__mark">Message · <b>message</b></span>
+      <div class="fmcard__blank fmcard__blank--area"></div>
+    </div>
+  </figure>
+
+  <figure class="figcard fmcard">
+    <div class="fmcard__proof"><span class="fmcard__tick fmcard__label">I agree to be contacted about my question<span class="fmcard__req">*</span></span><span class="fmcard__mark">Checkbox · <b>consent</b></span></div>
+  </figure>
+
+  <figure class="figcard fmcard">
+    <div class="fmsubmit"><span class="fmsubmit__button">Send</span><input type="text" value="Send" aria-label="Button label"><span class="figcard__spacer"></span><button class="figcard__link figcard__link--danger">Remove</button></div>
+  </figure>
+</div></main>
+
+<h2>The "+" menu in a form adds fields</h2>
+<div class="blkmenu" role="menu" style="position:static;width:16rem">
+  <button>Paragraph</button><button>Heading 2</button><span class="blkmenu__sep"></span>
+  <span class="blkmenu__group">Fields</span>
+  <button>Text</button><button>Email</button><button>Message</button><button>Choice</button><button>Checkbox</button><button>More fields…</button>
+  <button>Submit button</button>
+</div>
+
+<h2>Form settings (the editor's side panel)</h2>
+<aside class="panel" style="max-width:22rem">
+  <div class="lycard__grid" style="grid-template-columns:1fr">
+    <label class="lyfield">Status<select><option selected>Open: taking submissions</option><option>Closed</option></select></label>
+    <label class="lyfield">After a good submission<textarea rows="2">Thanks, we got it.</textarea></label>
+    <label class="lyfield">When closed<textarea rows="2">This form is closed.</textarea></label>
+    <label class="lyfield">Keep submissions<select><option selected>For a number of days</option><option>Until I delete them</option><option>Until every action delivered them</option></select></label>
+    <label class="lyfield">Days<input type="text" class="is-size" value="180"><span class="lyfield__hint">Spam goes after 7 days whatever this says.</span></label>
+    <label class="lyfield">Least time to fill it in (seconds)<input type="text" class="is-size" value="3"><span class="lyfield__hint">Faster is marked suspect: people take a moment, bots don’t.</span></label>
+  </div>
+</aside>
+
+<h2>A form in a post</h2>
+<main class="sheet"><div class="sheet__col">
+  <p class="doc">Want to come? Tell us below.</p>
+  <figure class="figcard fmembed">
+    <span class="fmembed__glyph" aria-hidden="true">✉</span>
+    <span class="fmembed__title">Workshop RSVP</span>
+    <span class="fmembed__acts"><button class="figcard__link">Edit form</button><button class="figcard__link">Change</button><button class="figcard__link figcard__link--danger">Remove</button></span>
+    <span class="fmembed__sub">Form, closed: visitors see “This form is closed.”</span>
+  </figure>
+  <figure class="figcard fmembed" data-state="trashed">
+    <span class="fmembed__glyph" aria-hidden="true">✉</span>
+    <span class="fmembed__title">Old contact form</span>
+    <span class="fmembed__acts"><button class="figcard__link">Change</button><button class="figcard__link figcard__link--danger">Remove</button></span>
+    <span class="fmembed__sub">This form is in the trash, so the page shows nothing here.</span>
+  </figure>
+</div></main>
+
+<h2>Inbox</h2>
+<header class="bar"><h1>Submissions</h1><div class="bar__actions fminbox__exports"><a class="btn" href="#">Export CSV</a><a class="btn" href="#">Export JSON</a></div></header>
+<div class="tabs" role="tablist"><button aria-selected="true">Inbox<span class="n">47</span></button><button>Suspect<span class="n">3</span></button><button>Spam<span class="n">12</span></button></div>
+<div class="fminbox__filters">
+  <select class="select"><option>All forms</option><option selected>Contact</option></select>
+  <select class="select"><option>Read and unread</option><option>Unread only</option></select>
+  <input class="search" type="search" placeholder="Find a value, like an email address">
+  <input type="date" class="select" aria-label="From"><input type="date" class="select" aria-label="Until">
+</div>
+<div class="bulk"><span>2 selected</span><button class="btn">Mark read</button><button class="btn">Spam</button><button class="btn btn--danger">Delete</button><span class="tools__right" style="color:inherit"><button class="btn">Delete all 47 that match</button></span></div>
+<table class="table">
+  <thead><tr><th class="check"><input type="checkbox"></th><th></th><th>Submission</th><th>Form</th><th>Submitted</th><th></th></tr></thead>
+  <tbody>
+    <tr class="fminbox__row is-selected" data-unread="true"><td class="check"><input type="checkbox" checked></td><td><span class="fminbox__dot"></span></td>
+      <td class="fminbox__gist"><span>ann@example.org</span><span>A print quote</span><span>Could you print 500 copies of a 40-page zine by March?</span></td><td>Contact</td><td>12 minutes ago</td><td></td></tr>
+    <tr class="fminbox__row" data-unread="false"><td class="check"><input type="checkbox" checked></td><td><span class="fminbox__dot"></span></td>
+      <td class="fminbox__gist"><span>bo@example.net</span><span>An order</span><span>Order 1182 arrived with a torn cover.</span></td><td>Contact</td><td>Yesterday</td><td><span class="stamp verdict--suspect">Suspect</span></td></tr>
+  </tbody>
+</table>
+
+<h2>One submission</h2>
+<header class="bar"><button class="btn btn--quiet">‹ Submissions</button><span class="bar__crumb">Contact, 12 minutes ago, from /contact/</span>
+  <div class="bar__actions"><button class="btn">Mark unread</button><button class="btn">Spam</button><button class="btn btn--danger">Delete</button></div></header>
+<div class="fmsub" style="max-width:46rem">
+  <dl class="fmsub__values">
+    <dt>Your email</dt><dd>ann@example.org</dd>
+    <dt>Topic</dt><dd>A print quote</dd>
+    <dt>Message</dt><dd>Could you print 500 copies of a 40-page zine by March?
+Two colours, stapled.</dd>
+    <dt>I agree to be contacted</dt><dd>Yes</dd>
+    <dt>Phone (earlier field)</dt><dd class="is-empty">Not filled in</dd>
+  </dl>
+  <div class="fmsub__meta">Checks: <span class="fmsub__signals"><span class="chip">filled in after 41 s</span></span></div>
+  <div><strong>Deliveries</strong><ul class="fmsub__deliveries"><li>Webhook to crm.example.com: delivered on the first try</li></ul></div>
+</div>
+</div>
+</body>
+</html>
