@@ -1,0 +1,20 @@
+[package]
+name = "ferropress-imaging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The media image pipeline: safely decode an uploaded original and make its downscaled responsive variants."
+
+[lints]
+workspace = true
+
+[features]
+# Test pictures (`fixtures`) for other crates' tests; enabled only as a dev-dependency.
+fixtures = []
+
+[dependencies]
+ferropress-core = { workspace = true }
+image = { workspace = true }
+fast_image_resize = { workspace = true }
+jpeg-encoder = { workspace = true }
+thiserror = { workspace = true }

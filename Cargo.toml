@@ -86,6 +86,7 @@ ferropress-render-form     = { path = "crates/ferropress-render-form" }
 ferropress-theme           = { path = "crates/ferropress-theme" }
 ferropress-secrets-env     = { path = "crates/ferropress-secrets-env" }
 ferropress-blob-localfs    = { path = "crates/ferropress-blob-localfs" }
+ferropress-imaging         = { path = "crates/ferropress-imaging" }
 ferropress-sched-tokiocron = { path = "crates/ferropress-sched-tokiocron" }
 ferropress-cert-acme       = { path = "crates/ferropress-cert-acme" }
 ferropress-plugin-host     = { path = "crates/ferropress-plugin-host" }
@@ -198,6 +199,14 @@ html5ever = "0.39"
 # the admin media-upload handler so `mime_type`/`width`/`height` come from the
 # bytes themselves, never the client's (untrusted) content-type.
 imagesize = "0.13"
+# The media image pipeline (`ferropress-imaging`): decoding with limits, EXIF orientation
+# and ICC profiles from `image`; SIMD Lanczos downscaling from `fast_image_resize`. No
+# default features: only the formats Ferropress accepts as uploads, no rayon pool.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "bmp", "tiff"] }
+fast_image_resize = { version = "6.2", features = ["image"] }
+# The opaque variants' JPEG encoder: 4:2:0 chroma subsampling and optimized Huffman tables
+# (`image`'s own encoder writes 4:4:4 with the stock tables, about a third larger).
+jpeg-encoder = "0.7"
 
 # --- Scheduler / certs / secrets adapters ------------------------------------
 cron = "0.12"
@@ -276,6 +285,30 @@ cap = { version = "0.1.2", features = ["stats"] }
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# Image decoding, resizing and encoding (the media variant pipeline) is just as slow
+# unoptimized: a phone photo's variants take seconds in a dev build. Same remedy, for the
+# codec and resize crates and the pipeline crate over them.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3
+
+[profile.dev.package.ferropress-imaging]
 opt-level = 3
 
 # Cross-crate (thin) LTO, so that the release server binary does not depend on where
