@@ -211,6 +211,8 @@ mod import_jobs;
 mod import_page_templates;
 /// The posts page an import is told: set through the Settings service, or reported.
 mod import_posts_page;
+/// Re-runs after an upgrade: older conversions converted again, and `reconvert`.
+mod import_reconvert;
 mod import_services;
 /// Comment ids shared by two comments of one source: rebuilt sites, moved comments.
 mod import_shared_ids;

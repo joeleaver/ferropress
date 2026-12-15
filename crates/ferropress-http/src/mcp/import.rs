@@ -64,6 +64,13 @@ pub(super) struct ImportWordpress {
     /// back what was deleted. Without it those are reported as conflicts and left alone.
     #[serde(default)]
     pub overwrite: bool,
+    /// Convert every post and page again whose export entry is unchanged since an earlier
+    /// import of this export, so they take this version's conversion (an upgrade made
+    /// columns into layouts, say). What was edited here since is reported and left alone
+    /// unless overwrite. Without it, a re-run converts again only what this version
+    /// carries over better than the one that imported it (reported as reconverted).
+    #[serde(default)]
+    pub reconvert: bool,
     /// The role a new author's account gets: subscriber, contributor, author (the
     /// default), editor or administrator.
     #[serde(default)]
@@ -106,7 +113,7 @@ pub(super) struct CancelImportJob {
 #[tool_router(router = import_router, vis = "pub(super)")]
 impl FerropressMcp {
     #[tool(
-        description = "Import a WordPress export (WXR, from WordPress › Tools › Export) into this site: its authors, categories and tags, images, posts and pages, comments, menus, and redirects from the old addresses. Run it with dry_run first: it plans everything and writes nothing, and its report says what would be created, updated or skipped and what would change on the way (findings: error = not imported, warning = changed or lost, note = carried over in another form). Then run it again without dry_run (pass the upload_id the dry run answered instead of the file). Running it again later changes only what changed in the export; what was edited here since is a conflict, left alone unless overwrite. A WordPress export doesn't include which page listed the posts: pass posts_page (that page's path on the old site, like blog) to make it this site's posts page; the report says whether it was set (posts_page_set) or why not. Images are downloaded from their URLs (public addresses only). Waits up to 20 seconds: a job still running is answered with status \"running\" and its progress; call get_import_job until it has ended (\"done\", \"cancelled\" or \"failed\"). Answers the job: result.tally per kind of object, result.codes (each finding code and how often), and a page of findings. One import runs at a time on a site: while another runs, this is refused as a conflict whose running_job says whose it is, on which export and how far it has got (wait for it with get_import_job, or stop it with cancel_import_job), and whose upload_id runs this export later. Administrators only; exports up to 64 MiB."
+        description = "Import a WordPress export (WXR, from WordPress › Tools › Export) into this site: its authors, categories and tags, images, posts and pages, comments, menus, and redirects from the old addresses. Run it with dry_run first: it plans everything and writes nothing, and its report says what would be created, updated or skipped and what would change on the way (findings: error = not imported, warning = changed or lost, note = carried over in another form). Then run it again without dry_run (pass the upload_id the dry run answered instead of the file). Running it again later changes only what changed in the export; what was edited here since is a conflict, left alone unless overwrite. A post or page whose entry is unchanged is converted again when this version carries it over better than the one that imported it (finding reconverted, saying why); pass reconvert to convert every unchanged one again. A WordPress export doesn't include which page listed the posts: pass posts_page (that page's path on the old site, like blog) to make it this site's posts page; the report says whether it was set (posts_page_set) or why not. Images are downloaded from their URLs (public addresses only). Waits up to 20 seconds: a job still running is answered with status \"running\" and its progress; call get_import_job until it has ended (\"done\", \"cancelled\" or \"failed\"). Answers the job: result.tally per kind of object, result.codes (each finding code and how often), and a page of findings. One import runs at a time on a site: while another runs, this is refused as a conflict whose running_job says whose it is, on which export and how far it has got (wait for it with get_import_job, or stop it with cancel_import_job), and whose upload_id runs this export later. Administrators only; exports up to 64 MiB."
     )]
     async fn import_wordpress(
         &self,
@@ -155,6 +162,7 @@ impl FerropressMcp {
                 upload_id,
                 dry_run: args.dry_run,
                 overwrite: args.overwrite,
+                reconvert: args.reconvert,
                 author_role: args.author_role,
                 posts_page: args.posts_page,
             },

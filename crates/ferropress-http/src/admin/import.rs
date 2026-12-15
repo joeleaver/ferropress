@@ -7,8 +7,9 @@
 //!   (at most [`MAX_EXPORT_BYTES`]). 201 with `{ "upload": UploadInfo }`: its id and what
 //!   it holds. A file that is not a WordPress export is a 400.
 //! * `POST /admin/api/import/jobs` — `{ "upload_id", "dry_run", "overwrite",
-//!   "author_role", "posts_page" }` (`posts_page`: the page to make the posts page, by
-//!   its path on the old site, `blog`). 202 with `{ "job": JobView }`, running. While another import
+//!   "reconvert", "author_role", "posts_page" }` (`reconvert`: convert every unchanged
+//!   post and page again; `posts_page`: the page to make the posts page, by its path on
+//!   the old site, `blog`). 202 with `{ "job": JobView }`, running. While another import
 //!   runs on the site, a 409 whose body also holds that job, `{ "error", "running_job":
 //!   JobView }`: who started it, on which export, and how far it has got, so the caller
 //!   can wait for it or cancel it.
@@ -96,6 +97,9 @@ pub struct StartBody {
     pub dry_run: bool,
     #[serde(default)]
     pub overwrite: bool,
+    /// Convert every unchanged post and page again (`Options::reconvert`).
+    #[serde(default)]
+    pub reconvert: bool,
     #[serde(default)]
     pub author_role: Option<String>,
     /// The page to make the posts page, by its path on the old site (`blog`).
@@ -149,6 +153,7 @@ pub async fn start(
             upload_id: body.upload_id,
             dry_run: body.dry_run,
             overwrite: body.overwrite,
+            reconvert: body.reconvert,
             author_role: body.author_role,
             posts_page: body.posts_page,
         },

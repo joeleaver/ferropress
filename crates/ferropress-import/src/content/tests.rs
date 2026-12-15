@@ -8,6 +8,7 @@ use crate::wxr::{self, Export};
 
 mod layout;
 mod nesting;
+mod version;
 
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");
 

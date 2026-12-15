@@ -102,6 +102,8 @@ type ImportRecord {
     stamp: String             # SHA-256 of the object's fields as the import wrote them
     adopted: Bool             # an existing object the import matched, never changed
     imported_at: DateTime
+    converter: u64            # posts and pages: the converter version that made the body
+    lossy_codes: String       # posts and pages: the codes that conversion reported, comma-separated
 }
 ```
 
@@ -133,13 +135,51 @@ imported now, with the same `edited_locally` rule.
 
 Block uids are fresh on every conversion, so the fingerprint is of the source,
 not of the converted tree. Each field is fed to the hash length-prefixed, so it is
-stable across Ferropress versions: a newer converter does not by itself rewrite posts
-imported by an older one. The editor's bookkeeping meta (`_edit_lock`, `_edit_last`,
+stable across Ferropress versions: a newer converter does not change the fingerprint,
+and whether it rewrites posts imported by an older one is decided apart (*Re-running
+after an upgrade* below). The editor's bookkeeping meta (`_edit_lock`, `_edit_last`,
 `_pingme`, `_encloseme`, `_wp_trash_meta_*`, `_wp_desired_post_slug`,
 `_wp_old_date`) and the oEmbed caches (`_oembed_*`) are not part of the fingerprint
 and are not listed in the report: they record who had the editor open and when, or
 cache what an embed's provider answered, not content. A Scheduled post that has gone
 live since the import still counts as unchanged.
+
+### Re-running after an upgrade
+
+A newer Ferropress may convert a body better than the one that imported it: 0.9.0
+made columns, rows and spacers into layouts where 0.8.0 flattened them. A post's or
+page's record says which converter made its body (`converter`, a version this build
+names as `CONVERTER_VERSION`) and the codes that conversion reported (`lossy_codes`).
+A record written before these were kept (0.9.0 and older) counts as version 0, the
+oldest converter.
+
+A re-run converts every body again anyway (the fingerprint needs what its references
+resolve to), so it can compare. An entry whose source is unchanged is **converted
+again** when its last conversion reported a code this one no longer does for the same
+body: something the last converter lost that this one carries over. For a version-0
+record, which kept no codes, what it reported is worked out from what each version
+changed: a body that now holds a layout or a spacer was flattened
+(`layout_flattened`), unless its stored body already holds one (it was imported by
+0.9.0, whose conversion this is). It is converted again only when it is as the
+import left it: an entry edited in Ferropress since (its stamp differs), or in the
+trash, is left alone and nothing is said about it; `--reconvert` lists those.
+
+`--reconvert` (the admin's *Convert unchanged posts again*, MCP's `reconvert`, a job
+body's `reconvert`) converts every post and page whose source is unchanged again,
+whether or not this converter does better, and writes it. One edited in Ferropress
+since is reported `edited_locally` and left alone, unless `--overwrite` is given too;
+one in the trash is `trashed_not_updated`. `--overwrite` alone never rewrites an
+unchanged entry.
+
+Each entry converted again is counted as updated and reported `reconverted` (a Note),
+saying why: `reconvert was asked for`, or which codes its last conversion reported,
+by which converter, that this one no longer does, or both. The conversion's own
+findings follow, as for any entry written. The record then holds this converter and
+its codes, so the next run finds nothing to do. A dry run reports the same, as
+`would be converted again`, and writes nothing. Only posts and pages are converted;
+comments, menus and the rest are not affected.
+
+### Dry runs
 
 `--dry-run` does the whole conversion and prints the full report, and writes
 nothing. It reads the store (records, users, terms, slugs, redirects) to say what
@@ -177,7 +217,7 @@ command line:
 ```sh
 ferropress-server import wordpress export.xml --as admin \
     [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
-    [--author-role author] [--posts-page blog] [--dry-run] [--overwrite] \
+    [--author-role author] [--posts-page blog] [--dry-run] [--overwrite] [--reconvert] \
     [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
@@ -327,7 +367,8 @@ Administrator (see *Who may import*). An export of up to 64 MiB is uploaded once
 (`POST /admin/api/import/uploads`), parsed at once (a file that is not an export is refused
 then), and held in memory for its owner for an hour after its last use; a new upload replaces
 theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
-**job** in the background. Its job body takes `dry_run`, `overwrite`, `author_role` and
+**job** in the background. Its job body takes `dry_run`, `overwrite`, `reconvert`
+(*Re-running after an upgrade* above), `author_role` and
 `posts_page` (*The posts page* above). Its progress is the step it is on (of seven: authors, terms, media,
 entries, comments, menus, redirects; the posts page is set at the end of entries) and how many of that step's objects are done. When it finishes it holds
 the outcome: the tally and the findings (paged, or by level). Every Administrator sees every
@@ -390,7 +431,8 @@ object not imported; the rest were imported with what is said changed or left ou
 | Code | Level | Case → what happens |
 |---|---|---|
 | `import_cancelled` | Warning | the run was cancelled (by whom, in which step) → what came before stays; running it again finishes it |
-| `edited_locally` | Warning | the source changed but so did the Ferropress copy since the import → left alone (`--overwrite` replaces it) |
+| `edited_locally` | Warning | the source changed (or its links did, or `--reconvert` asked) but the Ferropress copy was edited since the import → left alone (`--overwrite` replaces it) |
+| `reconverted` | Note | an unchanged entry converted again (or, in a dry run, that would be): `reconvert` asked for it, or its last conversion reported codes this converter no longer does → written with this conversion; the message says why |
 | `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
 | `author_matched_by_login` | Warning | an account matched by its username alone, whose email differs from the export's |

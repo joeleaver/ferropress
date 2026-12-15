@@ -7,6 +7,7 @@ use ferropress_core::value::{Object, ObjectId, TypeName, Value};
 use super::super::Run;
 use super::super::ledger::Hasher;
 use super::source::Kind;
+use crate::AppState;
 use crate::admin::authorship::set_author;
 use crate::admin::publish_date::DateEdit;
 use crate::admin::{AdminError, pages, posts};
@@ -169,6 +170,24 @@ pub(super) async fn trash(run: &Run<'_>, kind: Kind, id: u64) -> Result<(), Admi
     }
 }
 
+/// The body of the entry `id` as stored, `None` when it is gone or does not read as a tree.
+pub(super) async fn stored_tree(
+    run: &Run<'_>,
+    kind: Kind,
+    id: u64,
+) -> Result<Option<ferropress_core::BlockTree>, AdminError> {
+    let ty = TypeName::from(kind.type_name());
+    let obj = match run.state.store.get(&ty, ObjectId(id)).await {
+        Ok(obj) => obj,
+        Err(ferropress_core::error::CoreError::NotFound { .. }) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    Ok(match obj.get("block_tree") {
+        Some(Value::Json(j)) => serde_json::from_value(j.clone()).ok(),
+        _ => None,
+    })
+}
+
 /// An entry as it stands.
 pub(super) struct Current {
     pub stamp: String,
@@ -182,13 +201,22 @@ pub(super) async fn current(
     kind: Kind,
     id: u64,
 ) -> Result<Option<Current>, AdminError> {
+    read_current(run.state, kind, id).await
+}
+
+/// [`current`], from the store alone.
+pub(super) async fn read_current(
+    state: &AppState,
+    kind: Kind,
+    id: u64,
+) -> Result<Option<Current>, AdminError> {
     let ty = TypeName::from(kind.type_name());
-    let obj = match run.state.store.get(&ty, ObjectId(id)).await {
+    let obj = match state.store.get(&ty, ObjectId(id)).await {
         Ok(obj) => obj,
         Err(ferropress_core::error::CoreError::NotFound { .. }) => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    let links = |field: &'static str| link_ids(run, kind, id, field);
+    let links = |field: &'static str| link_ids(state, kind, id, field);
     let author = links("author").await?;
     let featured = links("featured_media").await?;
     let mut extra = match kind {
@@ -261,13 +289,12 @@ fn stamp(
 }
 
 async fn link_ids(
-    run: &Run<'_>,
+    state: &AppState,
     kind: Kind,
     id: u64,
     field: &'static str,
 ) -> Result<Vec<u64>, AdminError> {
-    Ok(run
-        .state
+    Ok(state
         .store
         .get_links(&Edge {
             type_name: TypeName::from(kind.type_name()),
@@ -281,7 +308,7 @@ async fn link_ids(
 }
 
 async fn authors_of(run: &Run<'_>, kind: Kind, id: u64) -> Result<Vec<ObjectId>, AdminError> {
-    Ok(link_ids(run, kind, id, "author")
+    Ok(link_ids(run.state, kind, id, "author")
         .await?
         .into_iter()
         .map(ObjectId)

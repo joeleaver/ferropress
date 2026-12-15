@@ -57,6 +57,8 @@ pub(super) struct ImportScreen {
     /// A cancel has been asked for and the server hasn't answered yet.
     cancelling: Signal<bool>,
     overwrite: Signal<bool>,
+    /// Convert every unchanged post and page again.
+    reconvert: Signal<bool>,
     author_role: Signal<String>,
     /// The page that listed the posts on the old site, by its path there; blank for none.
     posts_page: Signal<String>,
@@ -92,6 +94,7 @@ impl ImportScreen {
             busy: Signal::new(None),
             cancelling: Signal::new(false),
             overwrite: Signal::new(false),
+            reconvert: Signal::new(false),
             author_role: Signal::new(model::DEFAULT_ROLE.to_owned()),
             posts_page: Signal::new(String::new()),
             level: Signal::new("warning".to_owned()),
@@ -275,6 +278,7 @@ impl ImportScreen {
             upload_id,
             dry_run,
             overwrite: self.overwrite.get(),
+            reconvert: self.reconvert.get(),
             author_role: self.author_role.get(),
             posts_page: Some(self.posts_page.get().trim().to_owned()).filter(|p| !p.is_empty()),
         };

@@ -29,6 +29,7 @@ mod markup;
 mod parse;
 mod shortcodes;
 mod structure;
+pub mod version;
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,7 @@ use crate::report::Issue;
 use crate::urls::{LinkTarget, UrlIndex};
 
 pub use gutenberg::{GBlock, Inner, parse as parse_blocks};
+pub use version::CONVERTER_VERSION;
 
 /// What the importer has made of the old site's objects, for rewriting links.
 pub trait Resolve {

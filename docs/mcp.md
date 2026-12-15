@@ -234,7 +234,7 @@ since you read it.
 | Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (administrators) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
 | Redirects | `list_redirects`, `create_redirect`, `update_redirect`, `delete_redirect` (administrators) |
-| WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `author_role`, `posts_page`: the old site's posts page path, made the posts page once imported), `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
+| WordPress import (Administrators: `import_content`) | `import_wordpress` (an export as `content`, `content_base64` or the `upload_id` an earlier call answered; `dry_run`, `overwrite`, `reconvert`, `author_role`, `posts_page`: the old site's posts page path, made the posts page once imported), `get_import_job`, `list_import_jobs`, `cancel_import_job` (see [WordPress import](#wordpress-import)) |
 | Users (Administrators) | `list_users`, `create_user`, `update_user` (role, display name, email), `delete_user` (giving their posts and pages to another user) |
 | Widgets | `list_widgets`, `create_widget`, `update_widget`, `delete_widget`, `reorder_widgets` (order within an area, and moves between areas) |
 | Themes (Administrators: `ManageThemes`) | `list_themes`, `list_theme_files`, `read_theme_file`, `write_theme_files`, `discard_theme_draft`, `reset_theme_files`, `resolve_theme_conflicts`, `validate_theme`, `preview_theme`, `publish_theme`, `list_theme_revisions`, `get_theme_revision`, `diff_theme`, `revert_theme`, `rebase_theme`, `get_theme_conflicts`, `export_theme_changes`, `import_theme`, `fork_theme`, `get_theme_lineage`, `delete_theme`, `restore_theme`, `list_deleted_themes`: edit a theme's templates, stylesheets, scripts, images and fonts in a draft, check it with the validation gate, render a page with it before it is live, publish it live as a new revision, read and diff the history, revert, bring a draft up to date with a deploy and resolve its conflicts, export the live edits as a patch for the theme's git repo or as a zip, import a theme from a zip, and fork a theme (the built-in included) into a new one stored on the site and follow its lineage, and delete and restore a theme stored on the site (see [Themes](#themes-and-what-an-administrators-token-can-do)) |
@@ -335,7 +335,10 @@ For any other role all four tools stay listed in `tools/list` (as every role-gat
 are refused with `{"error": "forbidden", "message": "only Administrators can import a WordPress
 export"}` before the export is read. Images come only from public addresses (never the
 server's own network). Running the same export again changes only what changed in it; what was
-edited on the site since is a conflict, left alone unless `overwrite`.
+edited on the site since is a conflict, left alone unless `overwrite`. A post or page whose
+export entry is unchanged is converted again when this version converts it better than the one
+that imported it, and `reconvert` converts every unchanged one again; each is reported
+`reconverted`, saying why ([docs/import.md](import.md#re-running-after-an-upgrade)).
 
 ## Themes, and what an Administrator's token can do
 

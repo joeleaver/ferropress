@@ -41,6 +41,8 @@ use ferropress_import::wxr::{Export, Item};
 use crate::AppState;
 use crate::admin::{AdminError, AuthedUser};
 
+#[cfg(test)]
+pub(crate) use content::{Kind as EntryKind, stamp_for_tests};
 pub use fetch::{HostPolicy, WebFetch, is_public, read_limited};
 pub use importer::{Importer, ONLY_ADMINISTRATORS};
 pub use ledger::Tally;
@@ -57,6 +59,11 @@ pub struct Options {
     pub dry_run: bool,
     /// Replace objects edited in Ferropress since the import, and bring back deleted ones.
     pub overwrite: bool,
+    /// Convert every post and page again whose source is unchanged, even when the
+    /// converter would not do better, and write it unless it was edited in Ferropress since
+    /// the import (with `overwrite`, those too). Without it, a re-run converts again only
+    /// what a newer converter carries over better (`docs/import.md`).
+    pub reconvert: bool,
     /// The page that listed the posts on the old site (WordPress's `page_for_posts`,
     /// which an export does not carry), by its path there (`blog`, `news/blog`): made
     /// the posts page (`reading.page_for_posts`) once the pages are imported. `None`
@@ -74,6 +81,7 @@ impl Default for Options {
             author_role: "author".to_owned(),
             dry_run: false,
             overwrite: false,
+            reconvert: false,
             posts_page: None,
             progress: None,
             stop: None,

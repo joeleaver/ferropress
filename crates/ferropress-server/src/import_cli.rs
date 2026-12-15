@@ -71,6 +71,13 @@ pub struct WordpressArgs {
     #[arg(long)]
     pub overwrite: bool,
 
+    /// Convert every post and page again whose export entry is unchanged since the last
+    /// import, so they take this version's conversion. What was edited in Ferropress
+    /// since is left alone unless --overwrite. Without it, a re-run converts again only
+    /// what this version carries over better than the one that imported it.
+    #[arg(long)]
+    pub reconvert: bool,
+
     /// The page that listed the posts on the old site, by its path there (`blog`, or
     /// `news/blog` for a page under another): made the posts page
     /// (`reading.page_for_posts`) once the pages are imported. WordPress exports don't
@@ -132,6 +139,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         author_role: args.author_role.clone(),
         dry_run: args.dry_run,
         overwrite: args.overwrite,
+        reconvert: args.reconvert,
         posts_page: args.posts_page.clone(),
         progress: None,
         stop: Some(stop),

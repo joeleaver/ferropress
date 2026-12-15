@@ -262,3 +262,35 @@ async fn uploads_are_their_owners_and_jobs_every_administrators() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["field"], "author_role", "{body}");
 }
+
+#[tokio::test]
+async fn a_job_asked_to_reconvert_converts_every_unchanged_entry_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_store, state, cookie) = jobs_site(dir.path()).await;
+    let (_, body) = upload(&state, &cookie, SAMPLE).await;
+    let upload_id = body["upload"]["id"].as_str().unwrap().to_owned();
+    let (_, body) = start(&state, &cookie, json!({ "upload_id": upload_id })).await;
+    finished(&state, &cookie, body["job"]["id"].as_str().unwrap(), "").await;
+
+    let (status, body) = start(
+        &state,
+        &cookie,
+        json!({ "upload_id": upload_id, "reconvert": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body["job"]["reconvert"], true);
+    let job = finished(&state, &cookie, body["job"]["id"].as_str().unwrap(), "").await;
+    assert_eq!(job["reconvert"], true);
+    assert_eq!(job["result"]["wrote"], true, "{job}");
+    let codes = job["result"]["codes"].as_array().unwrap();
+    let reconverted = codes
+        .iter()
+        .find(|c| c["code"] == "reconverted")
+        .unwrap_or_else(|| panic!("{job}"));
+    assert_eq!(reconverted["level"], "note");
+    let tally = &job["result"]["tally"];
+    let updated =
+        tally["post"]["updated"].as_u64().unwrap() + tally["page"]["updated"].as_u64().unwrap();
+    assert_eq!(reconverted["count"].as_u64(), Some(updated), "{job}");
+}
