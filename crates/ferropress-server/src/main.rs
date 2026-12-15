@@ -19,6 +19,7 @@ mod accounts;
 mod bootstrap;
 mod commands;
 mod config;
+mod forms;
 mod import_cli;
 mod store_select;
 mod theme_bases;
@@ -318,7 +319,10 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     // which is the safe default (never a weak/guessable key). The SPA bundle is
     // served only if its build dir exists, so the API is usable before the wasm is
     // built.
-    if let Some(admin) = select_admin_config(&cfg, secrets.as_ref()).await? {
+    let admin = select_admin_config(&cfg, secrets.as_ref()).await?;
+    // Form webhook secrets are sealed under a key derived from the same server secret.
+    let form_key = admin.as_ref().map(|a| Arc::clone(&a.signing_key));
+    if let Some(admin) = admin {
         app_state = app_state.with_admin(admin);
     } else {
         tracing::warn!(
@@ -351,6 +355,10 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
     if form_usage > 0 {
         tracing::info!(sets = form_usage, "form usage index reconciled");
     }
+    // Forms: deliver submissions to their actions, and delete them when their
+    // retention runs out (now, then hourly).
+    forms::start_delivery(&cfg, Arc::clone(&store), form_key.as_deref());
+    forms::start_retention(scheduler.as_ref(), Arc::clone(&store)).await?;
 
     // Scheduled publishing: the admin save arms a one-shot per Scheduled post/page on
     // the `Scheduler` port; firing it publishes the entry (an ordinary status write,
