@@ -53,6 +53,7 @@ mod preview;
 mod redirects;
 mod reply;
 mod site;
+mod site_files;
 mod terms;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -259,6 +260,7 @@ impl FerropressMcp {
                 + Self::terms_router()
                 + Self::comments_router()
                 + Self::redirects_router()
+                + Self::site_files_router()
                 + Self::import_router()
                 + Self::users_router()
                 + Self::appearance_router()

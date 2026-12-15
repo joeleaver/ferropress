@@ -60,6 +60,7 @@ pub(crate) use session::caller_of;
 mod setting_refs;
 mod setting_store;
 pub mod settings;
+pub mod site_files;
 pub mod terms;
 pub mod theme_settings;
 pub mod themes;

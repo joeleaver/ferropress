@@ -87,6 +87,9 @@ pub struct RegenFeed {
     /// The media-alias table's own feed, when a media-alias handle is wired
     /// ([`crate::media_alias_feed`]).
     pub(crate) media_aliases: Option<BoxStream<'static, FeedEvent>>,
+    /// The site-file table's own feed, when a site-file handle is wired
+    /// ([`crate::site_files`]).
+    pub(crate) site_files: Option<BoxStream<'static, FeedEvent>>,
     /// Marks the loop running from the moment the feed exists: a feed dropped before
     /// [`run_regen`](ServeEngine::run_regen) ever polled it (its task aborted or never
     /// started) poisons the cache clock as a loop that ended does.
@@ -137,6 +140,15 @@ impl ServeEngine {
             }
             None => None,
         };
+        // The site-file table's feed, then its load, in the same order.
+        let site_files = match &self.site_files {
+            Some(handle) => {
+                let feed = crate::site_files::subscribe(&self.store).await?;
+                handle.set(crate::site_files::load_site_files(&self.store).await?);
+                Some(feed)
+            }
+            None => None,
+        };
         let suspended = self.cache.suspend_reads();
         let floor = self.supersede_cache().await?;
         drop(suspended);
@@ -153,6 +165,7 @@ impl ServeEngine {
             stream,
             redirects,
             media_aliases,
+            site_files,
             running: self.cache.regen_running(),
         })
     }

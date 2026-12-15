@@ -3,7 +3,7 @@
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 
 use super::*;
 use crate::AppState;
@@ -239,6 +239,15 @@ pub fn api_routes() -> Router<AppState> {
             get(media::get).put(media::update).delete(media::delete),
         )
         .route("/admin/api/media/{id}/aliases", put(media::set_aliases))
+        // Site files: files served as uploaded at a path of their own (`/tool.html`),
+        // Administrator-only — see [`site_files`].
+        .route(
+            "/admin/api/site-files",
+            get(site_files::list)
+                .post(site_files::upload)
+                .layer(DefaultBodyLimit::max(site_files::UPLOAD_BODY_LIMIT)),
+        )
+        .route("/admin/api/site-files/{id}", delete(site_files::delete))
         // Widgets: the composite cold-session GET + the split write contract (per-
         // widget create/update/delete, one whole-board order PUT). Gated on
         // `ManageWidgets` (Editor+). `MAX_WIDGET_CONFIG_BYTES` (128 KiB) and every

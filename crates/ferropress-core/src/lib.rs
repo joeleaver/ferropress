@@ -45,6 +45,7 @@ pub mod sanitize;
 pub mod seed;
 pub mod seo;
 pub mod session;
+pub mod site_files;
 pub mod status;
 pub mod store;
 pub mod stored_secrets;

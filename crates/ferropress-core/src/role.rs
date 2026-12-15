@@ -72,6 +72,11 @@ pub enum Capability {
     /// A form's off-site actions (a webhook, a plugin action): they send visitors'
     /// personal data elsewhere, so Administrators only (`docs/design/forms.md`, 4.1).
     ManageFormActions,
+    /// Upload, replace and delete site files: files served as uploaded at a path of
+    /// their own, such as `/tool.html` (`ferropress_core::site_files`). An HTML or SVG
+    /// file runs its scripts on the site's origin, in a signed-in Administrator's
+    /// browser too, the same trust as editing the theme, so Administrators only.
+    ManageSiteFiles,
 }
 
 impl Role {
@@ -102,6 +107,7 @@ impl Role {
                     ManageRedirects,
                     ImportContent,
                     ManageFormActions,
+                    ManageSiteFiles,
                 ]);
                 caps.extend(Role::Editor.capabilities());
             }
@@ -192,6 +198,19 @@ mod tests {
             assert_eq!(role.has(Capability::ManageForms), forms, "{role:?}");
             assert_eq!(role.has(Capability::ManageFormActions), actions, "{role:?}");
         }
+    }
+
+    #[test]
+    fn manage_site_files_is_administrator_only() {
+        for role in [
+            Role::Subscriber,
+            Role::Contributor,
+            Role::Author,
+            Role::Editor,
+        ] {
+            assert!(!role.has(Capability::ManageSiteFiles), "{role:?}");
+        }
+        assert!(Role::Administrator.has(Capability::ManageSiteFiles));
     }
 
     #[test]

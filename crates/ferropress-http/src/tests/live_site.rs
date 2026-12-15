@@ -15,8 +15,8 @@ use ferropress_core::value::now_millis;
 use ferropress_render::NoCustomBlocks;
 use ferropress_serve::{
     ContentIndexHandle, MediaAliasHandle, MenuHandle, RedirectHandle, ResyncBackoff, ServeEngine,
-    SettingsHandle, TaxonomyHandle, WidgetHandle, load_content_index, load_menus, load_redirects,
-    load_site_settings, load_taxonomies, load_widget_board,
+    SettingsHandle, SiteFileHandle, TaxonomyHandle, WidgetHandle, load_content_index, load_menus,
+    load_redirects, load_site_settings, load_taxonomies, load_widget_board,
 };
 
 use super::*;
@@ -69,6 +69,7 @@ pub(super) async fn boot_live_with_backoff(
     let redirects = RedirectHandle::new(load_redirects(&store).await.expect("redirects"));
     // Loaded by `start_regen` (below), after it opens the table's own feed, as in the server.
     let media_aliases = MediaAliasHandle::default();
+    let site_files = SiteFileHandle::default();
     let menus = MenuHandle::new(load_menus(&store).await.expect("menus"));
     let content_index =
         ContentIndexHandle::new(load_content_index(&store).await.expect("content index"));
@@ -84,6 +85,7 @@ pub(super) async fn boot_live_with_backoff(
     .with_authors(authors.clone())
     .with_redirects(redirects.clone())
     .with_media_aliases(media_aliases.clone())
+    .with_site_files(site_files.clone())
     .with_theme(theme.clone())
     .with_menus(menus.clone())
     .with_content_index(content_index.clone())
@@ -97,6 +99,7 @@ pub(super) async fn boot_live_with_backoff(
         .with_authors(authors)
         .with_redirects(redirects)
         .with_media_aliases(media_aliases)
+        .with_site_files(site_files)
         .with_menus(menus)
         .with_content_index(content_index)
         .with_taxonomies(taxonomies)
