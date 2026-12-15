@@ -1,0 +1,78 @@
+//! Which converter made a conversion, and what an older one reported for the same body.
+//!
+//! The importer records, with each post and page it writes, the [`CONVERTER_VERSION`]
+//! that converted it and the codes that conversion reported ([`Summary::codes`]). A re-run
+//! whose source is unchanged converts the body again anyway (the fingerprint needs what
+//! its references resolve to), so it can compare: a code the last conversion reported
+//! that this one no longer does is something this converter now carries over that the
+//! last one lost, and the entry is converted again (`docs/import.md`, *Re-running after
+//! an upgrade*).
+//!
+//! Records written before versions were recorded hold none: they count as version 0,
+//! the oldest converter, and what it reported is worked out from what changed since
+//! ([`earlier_codes`]).
+//!
+//! **Bump [`CONVERTER_VERSION`] whenever the converter's output changes for some input**,
+//! and teach [`earlier_codes`] what the version before reported where this one does
+//! better, so records made by it can be judged without their codes.
+
+use std::collections::BTreeSet;
+
+use ferropress_core::{Block, BlockKind, BlockTree};
+
+use super::Converted;
+
+/// The converter this build has.
+///
+/// - **0**: every converter before versions were recorded (0.9.0 and older). Up to 0.8.0
+///   it flattened columns, rows and spacers (`layout_flattened`); 0.9.0 made them
+///   layouts but did not record its version.
+/// - **1**: columns, rows and spacers become layouts (0.9.0's conversion), with the
+///   version and codes recorded.
+pub const CONVERTER_VERSION: u64 = 1;
+
+/// What a re-run compares of a conversion: the codes it reported, each once (what it
+/// could not carry over exactly), and whether its tree holds a layout or a spacer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub codes: BTreeSet<&'static str>,
+    pub holds_layout: bool,
+}
+
+impl Summary {
+    pub fn of(converted: &Converted) -> Self {
+        Summary {
+            codes: converted.issues.iter().map(|i| i.code).collect(),
+            holds_layout: holds_layout(&converted.tree),
+        }
+    }
+}
+
+/// What the converter of `version` reported for a body this converter converts as
+/// `now`, as far as is known from what each version changed. `stored` is the tree that
+/// conversion wrote, when it is still as written (the record's stamp matches): it tells
+/// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
+/// converter. `None` predicts the most an older converter can have lost.
+pub fn earlier_codes(
+    version: u64,
+    now: &Summary,
+    stored: Option<&BlockTree>,
+) -> BTreeSet<&'static str> {
+    let mut codes = now.codes.clone();
+    if version == 0 && now.holds_layout && !stored.is_some_and(holds_layout) {
+        // Up to 0.8.0 every column, row and spacer was flattened, with this note.
+        codes.insert("layout_flattened");
+    }
+    codes
+}
+
+/// Whether a tree holds a layout or a spacer anywhere: what only version 1 makes.
+pub fn holds_layout(tree: &BlockTree) -> bool {
+    fn any(blocks: &[Block]) -> bool {
+        blocks.iter().any(|b| {
+            matches!(b.kind, BlockKind::Layout { .. } | BlockKind::Spacer { .. })
+                || any(&b.children)
+        })
+    }
+    any(&tree.blocks)
+}

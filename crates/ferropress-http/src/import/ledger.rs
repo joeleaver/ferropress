@@ -124,6 +124,14 @@ impl Tally {
     }
 }
 
+/// Which converter made an object's body, and the codes its conversion reported (sorted,
+/// each once); the default, version 0 with no codes, for what is not converted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct ConverterMark {
+    pub version: u64,
+    pub codes: Vec<String>,
+}
+
 /// What to do with one source object, given its record and the target as it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Plan {
@@ -254,6 +262,7 @@ impl Ledger {
     }
 
     /// Remember what this run made of `kind` `id` (nothing is written in a dry run).
+    /// Which converter made the object is kept as the record has it.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn save(
         &mut self,
@@ -266,6 +275,42 @@ impl Ledger {
         stamp: &str,
         adopted: bool,
     ) -> Result<(), AdminError> {
+        let mark = self
+            .record(kind, id)
+            .map(|r| ConverterMark {
+                version: r.converter,
+                codes: r.lossy_codes.clone(),
+            })
+            .unwrap_or_default();
+        self.save_converted(
+            state,
+            kind,
+            id,
+            target_type,
+            target_id,
+            fingerprint,
+            stamp,
+            adopted,
+            mark,
+        )
+        .await
+    }
+
+    /// [`Self::save`], for an object whose body this run converted: `mark` is the
+    /// converter and the codes its conversion reported.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn save_converted(
+        &mut self,
+        state: &AppState,
+        kind: &'static str,
+        id: &str,
+        target_type: &str,
+        target_id: u64,
+        fingerprint: &str,
+        stamp: &str,
+        adopted: bool,
+        mark: ConverterMark,
+    ) -> Result<(), AdminError> {
         if self.dry_run {
             return Ok(());
         }
@@ -277,6 +322,8 @@ impl Ledger {
                 && r.fingerprint == fingerprint
                 && r.stamp == stamp
                 && r.adopted == adopted
+                && r.converter == mark.version
+                && r.lossy_codes == mark.codes
         });
         if unchanged {
             return Ok(());
@@ -292,6 +339,8 @@ impl Ledger {
             stamp: stamp.to_owned(),
             adopted,
             imported_at: self.now,
+            converter: mark.version,
+            lossy_codes: mark.codes,
         };
         let saved = import_records::save(state.store.as_ref(), record).await?;
         self.records.insert(key, saved);

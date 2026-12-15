@@ -32,6 +32,7 @@ async fn a_busy_site_answers_the_running_job_which_an_agent_cancels() {
                 upload_id: up.id,
                 dry_run: false,
                 overwrite: false,
+                reconvert: false,
                 author_role: None,
                 posts_page: None,
             },

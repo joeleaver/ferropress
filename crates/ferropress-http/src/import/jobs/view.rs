@@ -114,6 +114,8 @@ pub struct JobView {
     pub upload: UploadInfo,
     pub dry_run: bool,
     pub overwrite: bool,
+    /// Whether it converts every unchanged post and page again.
+    pub reconvert: bool,
     pub author_role: String,
     /// The page it makes the posts page, by its path on the old site (`news/blog`).
     pub posts_page: Option<String>,
@@ -164,6 +166,7 @@ pub(super) struct JobInfo {
     upload: UploadInfo,
     dry_run: bool,
     overwrite: bool,
+    reconvert: bool,
     author_role: String,
     posts_page: Option<String>,
     started_at: i64,
@@ -184,6 +187,7 @@ impl JobInfo {
             upload,
             dry_run: opts.dry_run,
             overwrite: opts.overwrite,
+            reconvert: opts.reconvert,
             author_role: opts.author_role.clone(),
             posts_page: opts.posts_page.clone(),
             started_at: now,
@@ -215,6 +219,7 @@ impl Job {
             upload: i.upload.clone(),
             dry_run: i.dry_run,
             overwrite: i.overwrite,
+            reconvert: i.reconvert,
             author_role: i.author_role.clone(),
             posts_page: i.posts_page.clone(),
             started_at: i.started_at,

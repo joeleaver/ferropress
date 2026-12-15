@@ -63,7 +63,12 @@
 //! `@inverse` on `Media` (`aliases: [MediaAlias] @inverse(MediaAlias.media)`): a remote
 //! server needs both added before this build connects. `ImportRecord` (what an import made
 //! of each object it read, and the fingerprint and stamp a re-run compares,
-//! `docs/import.md`) is new in 0.7.0 the same way. A `Comment` attaches to EITHER a
+//! `docs/import.md`) is new in 0.7.0 the same way. In the release after 0.9.0 it gains
+//! `converter: u64` and `lossy_codes: String` (which converter made a post's or page's
+//! body, and the codes it reported, so a re-run after an upgrade reconverts what a newer
+//! converter carries over better); a row without them reads as version 0, the oldest
+//! converter. The embedded store's open-time reconcile adds both fields; a remote server
+//! needs them added to its `ImportRecord` type before this build connects. A `Comment` attaches to EITHER a
 //! `Post` OR a `Page`: it
 //! holds BOTH `post` and `page` relations (mirroring `Revision`'s dual
 //! `parent_post`/`parent_page`); the mutual exclusion is enforced app-level.
@@ -451,6 +456,8 @@ type ImportRecord {
     stamp: String
     adopted: Bool
     imported_at: DateTime
+    converter: u64
+    lossy_codes: String
 }
 
 type MediaUsage {

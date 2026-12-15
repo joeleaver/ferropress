@@ -6,6 +6,7 @@
 //! again and saved.
 
 mod paths;
+mod reconvert;
 mod request;
 mod source;
 mod write;
@@ -15,17 +16,19 @@ use std::collections::{BTreeMap, HashMap};
 
 use ferropress_core::value::{TypeName, Value};
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
-use ferropress_import::content::{self as convert, Context, Converted, Resolve};
+use ferropress_import::content::version::Summary;
+use ferropress_import::content::{self as convert, CONVERTER_VERSION, Context, Converted, Resolve};
 use ferropress_import::report::{Issue, Level};
 
-use super::ledger::{Did, Plan};
+use super::ledger::{ConverterMark, Did, Plan};
 use super::media::MediaRef;
 use super::{Run, describe, is_fatal};
 use crate::admin::AdminError;
 use crate::admin::publish_date::site_zone;
 use request::{build_request, links_hash, main_fingerprint};
 use source::Entry;
-pub(super) use source::{Kind, wall_clock};
+pub(crate) use source::Kind;
+pub(super) use source::wall_clock;
 use write::Request;
 
 /// The longest excerpt Ferropress keeps, in characters.
@@ -113,11 +116,21 @@ struct Done {
     /// The request's own findings (author, featured image, …).
     request_issues: Vec<Issue>,
     issues: Vec<Issue>,
+    /// What the conversion reported, for its record and for judging a kept entry's.
+    summary: Summary,
 }
 
 impl Done {
     fn fingerprint(&self) -> String {
         format!("{}|{}", self.main, links_hash(&self.asked))
+    }
+
+    /// This build's converter and the codes its conversion of the entry reported.
+    fn mark(&self) -> ConverterMark {
+        ConverterMark {
+            version: CONVERTER_VERSION,
+            codes: self.summary.codes.iter().map(|c| (*c).to_owned()).collect(),
+        }
     }
 }
 
@@ -178,6 +191,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
         }
         if let Some(again) = again {
             d.request.tree = tree_json(&again.converted);
+            d.summary = Summary::of(&again.converted);
             d.asked = again.asked;
             d.issues = again.converted.issues;
             d.issues.extend(d.request_issues.iter().cloned());
@@ -188,7 +202,13 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
                     rewrite_links(run, entry, d).await?;
                 }
             }
-            Some(adopted) => keep_or_relink(run, entry, d, adopted).await?,
+            Some(adopted) => {
+                if reconvert::settle_kept(run, entry, d, adopted).await?
+                    == reconvert::Settled::Halted
+                {
+                    break;
+                }
+            }
         }
     }
     for d in done {
@@ -204,7 +224,7 @@ pub(super) async fn run(run: &mut Run<'_>) -> Result<(), AdminError> {
 async fn rewrite_links(run: &mut Run<'_>, entry: &Entry<'_>, d: &Done) -> Result<(), AdminError> {
     match write::update(run, entry.kind, d.target, d.request.clone()).await {
         Ok(_) => {
-            record(run, entry, d.target, &d.fingerprint()).await?;
+            record(run, entry, d.target, &d.fingerprint(), d.mark()).await?;
         }
         Err(e) if is_fatal(&e) => return Err(e),
         Err(e) => {
@@ -273,82 +293,6 @@ fn links_as_recorded(
     stored_links(run, entry.kind, entry.item.id).as_deref() == Some(links_hash(asked).as_str())
 }
 
-/// A kept entry: unchanged when its links resolve as they did when it was written;
-/// otherwise written again, unless it was edited (or trashed) in Ferropress since.
-async fn keep_or_relink(
-    run: &mut Run<'_>,
-    entry: &Entry<'_>,
-    d: &mut Done,
-    adopted: bool,
-) -> Result<(), AdminError> {
-    let kind = entry.kind.ledger_kind();
-    if adopted || links_as_recorded(run, entry, &d.asked) {
-        run.ledger.count(
-            kind,
-            if adopted {
-                Did::Adopted
-            } else {
-                Did::Unchanged
-            },
-        );
-        d.issues.clear();
-        return Ok(());
-    }
-    let recorded = run
-        .ledger
-        .record(kind, &entry.item.id.to_string())
-        .map(|r| r.stamp.clone())
-        .unwrap_or_default();
-    let current = write::current(run, entry.kind, d.target)
-        .await?
-        .ok_or(AdminError::NotFound)?;
-    if current.status == "trashed" {
-        run.push(
-            Level::Warning,
-            "trashed_not_updated",
-            &entry.subject,
-            "its links changed, but it is in the Ferropress trash; restore it to take the changes",
-        );
-        run.ledger.count(kind, Did::Conflict);
-        d.issues.clear();
-        return Ok(());
-    }
-    if current.stamp != recorded && !run.ledger.overwrite() {
-        run.push(
-            Level::Warning,
-            "edited_locally",
-            &entry.subject,
-            "its links changed, but it was edited in Ferropress since it was imported; left as it is (--overwrite to replace it)",
-        );
-        run.ledger.count(kind, Did::Conflict);
-        d.issues.clear();
-        return Ok(());
-    }
-    if run.ledger.dry_run() {
-        run.ledger.count(kind, Did::Updated);
-        return Ok(());
-    }
-    match write::update(run, entry.kind, d.target, d.request.clone()).await {
-        Ok(_) => {
-            record(run, entry, d.target, &d.fingerprint()).await?;
-            run.ledger.count(kind, Did::Updated);
-        }
-        Err(e) if is_fatal(&e) => return Err(e),
-        Err(e) => {
-            restamp_if_written(run, entry, d.target, &current.stamp).await?;
-            run.push(
-                Level::Error,
-                "item_failed",
-                &entry.subject,
-                format!("its links were not updated: {}", describe(&e)),
-            );
-            run.ledger.count(kind, Did::Failed);
-            d.issues.clear();
-        }
-    }
-    Ok(())
-}
-
 async fn import_one(
     run: &mut Run<'_>,
     entry: &Entry<'_>,
@@ -366,6 +310,7 @@ async fn import_one(
     let main = main_fingerprint(entry, &request, &conversion.media);
     let mut issues = conversion.converted.issues.clone();
     issues.extend(request_issues.iter().cloned());
+    let summary = Summary::of(&conversion.converted);
     let mut d = Done {
         entry: idx,
         target: 0,
@@ -375,6 +320,7 @@ async fn import_one(
         main,
         request_issues,
         issues,
+        summary,
     };
 
     let current = match run.ledger.record(ledger_kind, &id_key) {
@@ -538,24 +484,26 @@ async fn import_one(
         );
     }
     run.ledger.count(ledger_kind, did);
-    let path = record(run, entry, id, &d.fingerprint()).await?;
+    let path = record(run, entry, id, &d.fingerprint(), d.mark()).await?;
     place(run, paths, wp_id, kind, id, path);
     d.target = id;
     Ok(Some(d))
 }
 
-/// Save the entry's record from how it now stands; answers its path.
+/// Save the entry's record from how it now stands, with the converter that made its
+/// body (`mark`); answers its path.
 async fn record(
     run: &mut Run<'_>,
     entry: &Entry<'_>,
     id: u64,
     fingerprint: &str,
+    mark: ConverterMark,
 ) -> Result<String, AdminError> {
     let c = write::current(run, entry.kind, id)
         .await?
         .ok_or(AdminError::NotFound)?;
     run.ledger
-        .save(
+        .save_converted(
             run.state,
             entry.kind.ledger_kind(),
             &entry.item.id.to_string(),
@@ -564,6 +512,7 @@ async fn record(
             fingerprint,
             &c.stamp,
             false,
+            mark,
         )
         .await?;
     Ok(c.path)
@@ -630,6 +579,17 @@ async fn path_holder(
         }
     }
     Ok(None)
+}
+
+/// The stamp of the post or page `id` as it stands: what its import record holds when it
+/// was not edited since (tests that set up an earlier release's records need it).
+#[cfg(test)]
+pub(crate) async fn stamp_for_tests(state: &crate::AppState, kind: Kind, id: u64) -> String {
+    write::read_current(state, kind, id)
+        .await
+        .expect("reads")
+        .expect("exists")
+        .stamp
 }
 
 pub(super) fn tree_json(converted: &Converted) -> serde_json::Value {

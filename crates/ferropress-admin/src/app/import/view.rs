@@ -175,6 +175,7 @@ fn controls(screen: ImportScreen) -> NodeHandle {
         upload,
         tried,
         overwrite,
+        reconvert,
         author_role,
         posts_page,
         ..
@@ -196,6 +197,23 @@ fn controls(screen: ImportScreen) -> NodeHandle {
                         small {
                             "Posts and pages changed on this site since an earlier import are left \
                              alone unless you tick this."
+                        }
+                    }
+                    div { class: "imp__opt",
+                        label {
+                            input {
+                                r#type: "checkbox",
+                                checked: {move || reconvert.get()},
+                                disabled: {move || screen.running()},
+                                oninput: move |v: String| screen.set_option(|s| s.reconvert.set(v == "true")),
+                            }
+                            " Convert unchanged posts again"
+                        }
+                        small {
+                            "Posts and pages imported before are converted again with this \
+                             version, as if new. Without it, only those this version converts \
+                             better are. What was edited here stays as it is unless you also \
+                             tick Replace."
                         }
                     }
                     div { class: "imp__opt",

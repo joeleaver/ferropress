@@ -124,6 +124,8 @@ pub struct StartImport {
     pub upload_id: String,
     pub dry_run: bool,
     pub overwrite: bool,
+    /// Convert every unchanged post and page again ([`Options::reconvert`]).
+    pub reconvert: bool,
     /// The role new authors' accounts get; `None` is `author`.
     pub author_role: Option<String>,
     /// The page to make the posts page, by its path on the old site
@@ -251,6 +253,7 @@ impl ImportJobs {
             author_role,
             dry_run: req.dry_run,
             overwrite: req.overwrite,
+            reconvert: req.reconvert,
             posts_page,
             progress: Some(Arc::clone(&progress)),
             stop: Some(Arc::clone(&stop)),

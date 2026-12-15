@@ -117,6 +117,8 @@ pub struct ImportJob {
     pub upload: ImportUpload,
     pub dry_run: bool,
     pub overwrite: bool,
+    /// Whether it converts every unchanged post and page again.
+    pub reconvert: bool,
     pub author_role: String,
     /// The page it makes the posts page, by its path on the old site (`news/blog`).
     pub posts_page: Option<String>,
@@ -133,6 +135,8 @@ pub struct StartImport {
     pub upload_id: String,
     pub dry_run: bool,
     pub overwrite: bool,
+    /// Convert every unchanged post and page again.
+    pub reconvert: bool,
     pub author_role: String,
     /// The page to make the posts page, by its path on the old site (`blog`); left out
     /// when none is named.
@@ -372,13 +376,14 @@ mod tests {
             upload_id: "u".to_owned(),
             dry_run: true,
             overwrite: false,
+            reconvert: true,
             author_role: "author".to_owned(),
             posts_page: None,
         };
         assert_eq!(
             serde_json::to_value(&body).unwrap(),
             serde_json::json!({"upload_id":"u","dry_run":true,"overwrite":false,
-                "author_role":"author"})
+                "reconvert":true,"author_role":"author"})
         );
         let body = StartImport {
             posts_page: Some("blog".to_owned()),

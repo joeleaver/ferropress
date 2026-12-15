@@ -216,3 +216,35 @@ async fn an_agent_names_the_posts_page() {
     let values = ferropress_serve::load_values(&store).await.unwrap();
     assert_eq!(values["reading.page_for_posts"], json!(pages[0].id.0));
 }
+
+#[tokio::test]
+async fn an_agent_asks_for_every_unchanged_entry_to_be_converted_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state) = import_site(dir.path()).await;
+    let admin = token_for(&store, "root", "administrator").await;
+    let answer = ok(
+        &state,
+        &admin,
+        "import_wordpress",
+        json!({ "content": SAMPLE }),
+    )
+    .await;
+    let first = done(&state, &admin, answer).await;
+    let upload_id = first["upload"]["id"].as_str().unwrap().to_owned();
+
+    // A dry run predicts it, then the run does it.
+    for dry_run in [true, false] {
+        let answer = ok(
+            &state,
+            &admin,
+            "import_wordpress",
+            json!({ "upload_id": upload_id, "reconvert": true, "dry_run": dry_run }),
+        )
+        .await;
+        let job = done(&state, &admin, answer).await;
+        assert_eq!(job["reconvert"], true, "{job}");
+        assert_eq!(job["result"]["wrote"], !dry_run, "{job}");
+        let codes = job["result"]["codes"].as_array().unwrap();
+        assert!(codes.iter().any(|c| c["code"] == "reconverted"), "{job}");
+    }
+}
