@@ -23,9 +23,18 @@
 //! engine's JSON projection of the changed scalar fields, forwarded verbatim, so it
 //! is present whenever the change carried scalars — on create/update AND on delete
 //! (which carries the deleted object's pre-delete scalars).
+//!
+//! ## What never rides it: forms
+//!
+//! Actions reach every plugin that registers the hook, with no capability at all. So
+//! the form types ([`FORM_TYPES`]: forms, their definitions, submissions, deliveries and
+//! usage index) are skipped entirely: a submission's values are visitors' personal data,
+//! and the only way a plugin sees one is the `form_actions` capability, for the forms an
+//! Administrator attached it to (`docs/design/forms.md`, 4.3).
 
 use std::sync::Arc;
 
+use ferropress_core::forms::FORM_TYPES;
 use ferropress_core::hook::{HookDispatcher, HookEvent, HookKind};
 use ferropress_core::plugin_caps::PLUGIN_ORIGIN;
 use ferropress_core::query::{Change, ChangeKind, FeedEvent, SubscribeFilter};
@@ -124,6 +133,10 @@ impl HookBridge {
         // the "a plugin write never re-triggers an action" invariant local to the
         // dispatch itself.
         if change.origin == Some(PLUGIN_ORIGIN) {
+            return;
+        }
+        // Form data never reaches a capability-zero action (module docs).
+        if FORM_TYPES.contains(&change.type_name.as_str()) {
             return;
         }
         let name = action_name(change);
