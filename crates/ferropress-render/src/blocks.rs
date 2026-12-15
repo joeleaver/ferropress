@@ -112,15 +112,24 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
             // empty) URL renders as inert text, never a clickable anchor —
             // attribute-escaping alone does NOT neutralize a script scheme.
             let _ = mode;
-            let provider = html_escape::encode_double_quoted_attribute(provider);
-            let label = html_escape::encode_text(url);
-            let inner = if is_renderable_href(url) {
-                let href = html_escape::encode_double_quoted_attribute(url);
-                format!("<a href=\"{href}\" rel=\"noopener\">{label}</a>")
+            // The few providers shown as their own frame, each only for the one host
+            // and path it frames from, the URL rebuilt from the parameters it needs
+            // (`ferropress_core::embed`): whatever the stored URL holds besides is
+            // never emitted. The provider name stored with it is not consulted, so a
+            // card imported before it was named `kindle` shows too.
+            if let Some(card) = ferropress_core::embed::kindle_card(url) {
+                render_kindle_card(&card)
             } else {
-                format!("<span>{label}</span>")
-            };
-            format!("<div class=\"fp-embed\" data-provider=\"{provider}\">{inner}</div>")
+                let provider = html_escape::encode_double_quoted_attribute(provider);
+                let label = html_escape::encode_text(url);
+                let inner = if is_renderable_href(url) {
+                    let href = html_escape::encode_double_quoted_attribute(url);
+                    format!("<a href=\"{href}\" rel=\"noopener\">{label}</a>")
+                } else {
+                    format!("<span>{label}</span>")
+                };
+                format!("<div class=\"fp-embed\" data-provider=\"{provider}\">{inner}</div>")
+            }
         }
 
         BlockKind::Custom { plugin, name, data } => {
@@ -150,6 +159,21 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
         | BlockKind::FormSubmit { .. } => String::new(),
     };
     Html(html)
+}
+
+/// A Kindle Instant Preview card's frame, for its card URL as
+/// [`ferropress_core::embed::kindle_card`] rebuilt it: at the size Amazon serves it,
+/// never wider than its column, with the card's own sandbox.
+fn render_kindle_card(card: &str) -> String {
+    use ferropress_core::embed::{KINDLE_CARD_SIZE, KINDLE_PROVIDER, KINDLE_SANDBOX};
+    let (w, h) = KINDLE_CARD_SIZE;
+    let src = html_escape::encode_double_quoted_attribute(card);
+    format!(
+        "<div class=\"fp-embed fp-embed-frame\" data-provider=\"{KINDLE_PROVIDER}\">\
+         <iframe src=\"{src}\" width=\"{w}\" height=\"{h}\" style=\"max-width:100%;border:0\" \
+         sandbox=\"{KINDLE_SANDBOX}\" loading=\"lazy\" title=\"Kindle Instant Preview\">\
+         </iframe></div>"
+    )
 }
 
 /// Whether `href` should be emitted as a live `<a href>` target: it must be

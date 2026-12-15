@@ -345,11 +345,17 @@ impl Converter<'_, '_> {
             .push(block_with(BlockKind::Gallery { columns }, images));
     }
 
-    /// An embed block for a URL.
+    /// An embed block for a URL. A Kindle Instant Preview card is the `kindle` embed
+    /// of its card URL, whichever way it came (a frame, an embed block).
     pub(crate) fn embed(&mut self, provider: &str, url: &str, f: &mut Flow) {
         let url = url.trim();
         let web = url.starts_with("https://") || url.starts_with("http://");
-        if web && ferropress_core::is_safe_href(url) {
+        if let Some(card) = ferropress_core::embed::kindle_card(url) {
+            f.out.push(block(BlockKind::Embed {
+                provider: ferropress_core::embed::KINDLE_PROVIDER.to_owned(),
+                url: card,
+            }));
+        } else if web && ferropress_core::is_safe_href(url) {
             f.out.push(block(BlockKind::Embed {
                 provider: provider.to_owned(),
                 url: url.to_owned(),
@@ -437,14 +443,12 @@ impl Converter<'_, '_> {
             .to_owned();
         if name == "iframe" && !src.is_empty() {
             let (provider, url) = embeds::from_iframe(&src);
-            self.issue(
-                Issue::new(
-                    Level::Note,
-                    "embed_from_iframe",
-                    "an inline frame became an embed (shown as a link until a theme renders it)",
-                )
-                .with_detail(&src),
-            );
+            let message = if provider == ferropress_core::embed::KINDLE_PROVIDER {
+                "a Kindle Instant Preview frame became a Kindle card embed (shown as its frame)"
+            } else {
+                "an inline frame became an embed (shown as a link until a theme renders it)"
+            };
+            self.issue(Issue::new(Level::Note, "embed_from_iframe", message).with_detail(&src));
             self.embed(&provider, &url, f);
             return;
         }

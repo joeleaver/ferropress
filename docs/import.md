@@ -504,6 +504,23 @@ URL) and handles blocks with no HTML.
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it.
 
+### Embeds
+
+An embed keeps its provider and the URL of the embedded page, and the site shows it
+as a link to that page (`<div class="fp-embed">`, [docs/themes.md](themes.md#the-bodys-markup)).
+A YouTube or Vimeo player frame becomes the video's own page.
+
+A **Kindle Instant Preview** card (an `<iframe>` of `https://read.amazon.com/kp/card?…`,
+which Amazon's *Embed* button gives a book's page, often pasted into a Custom HTML
+block) becomes a `kindle` embed, and the site shows it as the card's frame: 336×550,
+never wider than its column, sandboxed `allow-scripts allow-same-origin allow-popups`.
+Only that host and path count (a look-alike host stays an ordinary embed), and only
+the card's `asin` and `preview` (`inline` or `newtab`) are kept; every other parameter
+(an affiliate `tag`, `linkCode`, `ref_`) is dropped. The renderer applies the same
+check to whatever an embed holds, so a card imported by an older Ferropress, under the
+provider `read.amazon.com` with its whole URL, shows as the same frame without
+importing again.
+
 ### Columns, rows and spacers
 
 These become Ferropress [layouts](themes.md#layouts) (a layout holds cells, each
@@ -562,7 +579,7 @@ could not be imported).
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
 | `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
-| `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL) |
+| `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |
 | `non_image_media` | Warning | `<video>`, `<audio>`, `[audio]`, `[video]` → a link to the file; `[playlist]` → removed |
 | `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media) |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |

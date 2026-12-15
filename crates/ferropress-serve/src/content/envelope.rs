@@ -10,7 +10,9 @@ use super::*;
 ///
 /// * 1 (0.11.1): image `sizes` no longer starts with `auto`. 0.11.0's bodies did, and
 ///   browsers laid those images out 150 px tall. Its envelopes have no `body_format`.
-pub(crate) const BODY_FORMAT: u32 = 1;
+/// * 2 (the release after 0.11.1): a Kindle Instant Preview card's embed is its frame,
+///   where it was a link to the card's URL.
+pub(crate) const BODY_FORMAT: u32 = 2;
 
 /// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
 fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {

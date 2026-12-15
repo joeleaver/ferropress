@@ -32,7 +32,12 @@ use super::Converted;
 /// - **2**: each form (a form plugin's block or shortcode, a `<form>`) is removed whole
 ///   and reported once, as `form_found`, where version 1 reported its pieces under other
 ///   codes ([`FORM_CODES_BEFORE_2`]) and kept a bare `[contact-form]` as text.
-pub const CONVERTER_VERSION: u64 = 2;
+/// - **3**: a Kindle Instant Preview card is the `kindle` embed of its card URL, only
+///   its `asin` and `preview` kept, where version 2 kept the frame's whole URL under
+///   the provider `read.amazon.com`. Both report `embed_from_iframe`, so no code tells
+///   them apart and an unchanged entry is not converted again for it: the renderer
+///   shows a card stored either way as the same frame (`ferropress_core::embed`).
+pub const CONVERTER_VERSION: u64 = 3;
 
 /// The codes a converter before version 2 reported a form's pieces under, which this
 /// one reports as `form_found`: the same loss, named differently.
