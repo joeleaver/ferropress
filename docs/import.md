@@ -587,8 +587,9 @@ a `div.wp-block-buttons` holding `div.wp-block-button`s, each with its `<a>`.
   `alignleft` or `alignright` keeps that alignment.
 - **Two or more side by side** → a [layout](themes.md#layouts) of `auto` cells, one
   button each: wrapping, never stacked, centred across, `justify` as the group's
-  justification (left → `start`, right → `end`, center, space-between). More than 12
-  can't be one layout: each becomes a button on its own line.
+  justification (left → `start`, right → `end`, center, space-between). A row a layout
+  can't hold (more than 12 buttons, or inside layouts already nested 4 deep) is
+  stacked instead, each button aligned as the group justifies (`layout_flattened`).
 - **A button with no usable link** (none, empty, or `javascript:` and other unsafe
   schemes) → its label as a paragraph (`button_unlinked`). A button's link follows the
   same rewriting as any other: one to an imported page becomes its new path.
@@ -606,7 +607,7 @@ could not be imported).
 | `form_found` | Warning | a form: a form plugin's block or shortcode, or a literal `<form>` (see [Forms](#forms)) → not imported, nothing of it left in the body; which plugin made it, its id or title when the source names them, and which form of the body it is (`form 2 of this body`), the source in the report |
 | `block_from_html` | Warning | a plugin or unknown block with saved HTML → converted from that HTML |
 | `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; its opening comment is in the report |
-| `layout_flattened` | Note | a group that isn't a row, cover / media-text, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
+| `layout_flattened` | Note | a group that isn't a row, cover / media-text, a row of buttons a layout can't hold, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
 | `style_dropped` | Note | a button's own colours, gradient, border, width or block style → dropped, the button kept and drawn by the theme |

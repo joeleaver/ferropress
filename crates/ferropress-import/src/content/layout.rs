@@ -175,7 +175,7 @@ impl Converter<'_, '_> {
     }
 
     /// Why `n` blocks can't become a layout here, if they can't.
-    fn cannot_lay_out(&self, n: usize, what: &str) -> Option<String> {
+    pub(super) fn cannot_lay_out(&self, n: usize, what: &str) -> Option<String> {
         if n == 0 {
             Some(format!("it holds no {what}"))
         } else if !LAYOUT_CELLS_RANGE.contains(&n) {

@@ -3,6 +3,7 @@
 //! saves it.
 
 use super::*;
+use ferropress_core::LAYOUT_DEPTH_MAX;
 
 /// A button's label, link, alignment and new-window flag.
 fn button(b: &Block) -> (&str, &str, Option<&str>, bool) {
@@ -196,4 +197,57 @@ fn an_empty_group_leaves_nothing() {
     let out = fx.convert_str(body, 1);
     assert!(out.tree.blocks.is_empty());
     assert!(out.issues.is_empty(), "{:#?}", out.issues);
+}
+
+/// Two buttons in a `core/buttons` group, justified right.
+const PAIR: &str = r#"<!-- wp:buttons {"layout":{"type":"flex","justifyContent":"right"}} -->
+<div class="wp-block-buttons"><!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link" href="/a/">A</a></div>
+<!-- /wp:button -->
+
+<!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link" href="/b/">B</a></div>
+<!-- /wp:button --></div>
+<!-- /wp:buttons -->"#;
+
+#[test]
+fn a_row_of_buttons_too_deep_for_a_layout_stacks_and_still_saves() {
+    let fx = Fixture::new();
+    let mut deep = PAIR.to_owned();
+    for _ in 0..LAYOUT_DEPTH_MAX {
+        deep = format!(
+            r#"<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column">{deep}</div><!-- /wp:column --></div><!-- /wp:columns -->"#
+        );
+    }
+    let out = fx.convert_str(&deep, 1);
+    out.tree.validate().expect("a save keeps it");
+    let mut cell = &out.tree.blocks;
+    for _ in 0..LAYOUT_DEPTH_MAX {
+        assert_eq!(kinds(cell), ["layout"]);
+        cell = &cell[0].children[0].children;
+    }
+    // The innermost cell holds the buttons one above another, each aligned as the
+    // group justified them.
+    assert_eq!(kinds(cell), ["button", "button"]);
+    assert_eq!(button(&cell[1]), ("B", "/b/", Some("right"), false));
+    let codes: Vec<_> = out.issues.iter().map(|i| i.code).collect();
+    assert_eq!(codes, ["layout_flattened"], "{:#?}", out.issues);
+    assert!(out.issues[0].message.contains("nest at most 4 deep"));
+}
+
+#[test]
+fn more_buttons_than_a_layout_holds_stack_with_a_note() {
+    let fx = Fixture::new();
+    let one = r#"<!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link" href="/a/">A</a></div>
+<!-- /wp:button -->"#;
+    let body = format!(
+        "<!-- wp:buttons -->\n<div class=\"wp-block-buttons\">{}</div>\n<!-- /wp:buttons -->",
+        one.repeat(13)
+    );
+    let out = fx.convert_str(&body, 1);
+    assert_eq!(kinds(&out.tree.blocks), ["button"; 13]);
+    let codes: Vec<_> = out.issues.iter().map(|i| i.code).collect();
+    assert_eq!(codes, ["layout_flattened"], "{:#?}", out.issues);
+    assert!(out.issues[0].message.contains("13 buttons"));
 }

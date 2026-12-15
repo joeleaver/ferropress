@@ -14,7 +14,7 @@
 //! [`Converter::button`] is the one place a button block is made, so every source
 //! that has buttons (a page builder's, say) maps onto it the same way.
 
-use ferropress_core::{BUTTON_ALIGNMENTS, Block, BlockKind, InlineRun, LAYOUT_CELLS_RANGE};
+use ferropress_core::{BUTTON_ALIGNMENTS, Block, BlockKind, InlineRun};
 use scraper::{CaseSensitivity, ElementRef};
 use serde_json::Value;
 
@@ -235,8 +235,20 @@ impl Converter<'_, '_> {
             .filter(|b| matches!(b.kind, BlockKind::Button { .. }))
             .count();
         let only_buttons = count == items.len();
-        let side_by_side =
-            !group.vertical && only_buttons && count > 1 && LAYOUT_CELLS_RANGE.contains(&count);
+        let mut side_by_side = !group.vertical && only_buttons && count > 1;
+        // A row a layout can't hold here (more than a layout's cells, or nested
+        // past the layout depth): the buttons stack, as a flattened layout does.
+        if side_by_side && let Some(why) = self.cannot_lay_out(count, "buttons") {
+            self.issue(Issue::new(
+                Level::Note,
+                "layout_flattened",
+                format!(
+                    "a buttons group's row was not kept ({why}); its buttons follow one \
+                     above another"
+                ),
+            ));
+            side_by_side = false;
+        }
         if !side_by_side {
             let align = group.justify.and_then(Justify::align);
             for item in &mut items {
