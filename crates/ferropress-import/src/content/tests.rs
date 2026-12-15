@@ -124,6 +124,7 @@ fn kinds(blocks: &[Block]) -> Vec<&'static str> {
             BlockKind::Layout { .. } => "layout",
             BlockKind::Cell { .. } => "cell",
             BlockKind::Spacer { .. } => "spacer",
+            BlockKind::Button { .. } => "button",
             BlockKind::Quote { .. } => "quote",
             BlockKind::List { .. } => "list",
             BlockKind::Code { .. } => "code",

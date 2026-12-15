@@ -16,8 +16,9 @@
 use std::collections::HashMap;
 
 use super::{
-    Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE,
-    LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK, SizeUse,
+    BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
+    IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
+    LAYOUT_STACK, SizeUse,
 };
 use crate::error::{CoreError, Result};
 
@@ -38,6 +39,9 @@ impl BlockTree {
     /// - a `cell` is a layout's child, its sizes parse as [`SizeUse::Track`] and its
     ///   `align` is one of [`LAYOUT_ALIGN`];
     /// - a `spacer`'s `height` parses as [`SizeUse::Height`], and it has no children;
+    /// - a `button`'s `label` is not blank, its `href` is non-empty and passes
+    ///   [`crate::is_safe_href`], its `align` is one of [`BUTTON_ALIGNMENTS`], and it
+    ///   has no children;
     /// - no two blocks anywhere in the tree share a `uid`.
     /// - a `form_field` or `form_submit` is refused: they belong only in a form's body,
     ///   which [`Self::validate_form_body`] checks; a `form_embed` names a form by a
@@ -290,6 +294,33 @@ impl Block {
                     ));
                 }
             }
+            BlockKind::Button {
+                label,
+                href,
+                align,
+                new_window: _,
+            } => {
+                const W: &str = "button";
+                if label.trim().is_empty() {
+                    return Err(invalid(path, W, "a button needs a label".to_owned()));
+                }
+                if href.is_empty() {
+                    return Err(invalid(path, W, "a button needs a link".to_owned()));
+                }
+                if !crate::is_safe_href(href) {
+                    return Err(invalid(
+                        path,
+                        W,
+                        format!("href {href:?} is not a safe link"),
+                    ));
+                }
+                if let Some(align) = align {
+                    one_of(path, W, "align", align, &BUTTON_ALIGNMENTS)?;
+                }
+                if !self.children.is_empty() {
+                    return Err(invalid(path, W, "a button holds no children".to_owned()));
+                }
+            }
             BlockKind::Paragraph { .. }
             | BlockKind::Heading { .. }
             | BlockKind::Quote { .. }
@@ -368,6 +399,17 @@ impl BlockKind {
         }
     }
 
+    /// A button saying `label` that goes to `href`, with the theme's alignment, opening
+    /// in the same window.
+    pub fn button(label: impl Into<String>, href: impl Into<String>) -> BlockKind {
+        BlockKind::Button {
+            label: label.into(),
+            href: href.into(),
+            align: None,
+            new_window: false,
+        }
+    }
+
     /// The kind's `type` tag on the wire (`"paragraph"`, `"image"`, …).
     pub fn type_name(&self) -> &'static str {
         match self {
@@ -379,6 +421,7 @@ impl BlockKind {
             BlockKind::Layout { .. } => "layout",
             BlockKind::Cell { .. } => "cell",
             BlockKind::Spacer { .. } => "spacer",
+            BlockKind::Button { .. } => "button",
             BlockKind::Quote { .. } => "quote",
             BlockKind::List { .. } => "list",
             BlockKind::Code { .. } => "code",

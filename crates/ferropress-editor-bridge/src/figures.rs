@@ -1,15 +1,16 @@
-//! Figures — image, gallery, layout and spacer blocks — in the admin editor.
+//! Figures — image, gallery, layout, spacer and button blocks — in the admin editor.
 //!
 //! An `Image` block carries a caption (inline runs), an alignment, a link and a
 //! width; a `Gallery` holds a list of such images; a `Layout` holds cells of any
-//! blocks; a `Spacer` is a height. rinch's document has room for none of that (its
+//! blocks; a `Spacer` is a height; a `Button` a label, a link, an alignment and
+//! a new-window flag. rinch's document has room for none of that (its
 //! inline `image` atom has no caption, and its node views draw only leaf nodes, so
 //! a layout's cells can't be editable regions of the one document), so in the
 //! editor each figure is the starter kit's `embed` block atom, which the admin draws
 //! with its own node view (the figure card; a layout's card edits each cell's
 //! blocks in an editor of their own). The atom carries two app `data-*` attributes:
 //!
-//! - [`FIGURE_KIND_ATTR`]: `image`, `gallery`, `layout` or `spacer`, so the node
+//! - [`FIGURE_KIND_ATTR`]: `image`, `gallery`, `layout`, `spacer` or `button`, so the node
 //!   view can match it;
 //! - [`FIGURE_REF_ATTR`]: a key into a [`Figures`] store that holds the block itself.
 //!
@@ -53,7 +54,8 @@ use rinch_editor_core::{Fragment, Node};
 use uuid::Uuid;
 
 /// The `embed` attribute naming which figure the atom is: [`FIGURE_KIND_IMAGE`],
-/// [`FIGURE_KIND_GALLERY`], [`FIGURE_KIND_LAYOUT`] or [`FIGURE_KIND_SPACER`].
+/// [`FIGURE_KIND_GALLERY`], [`FIGURE_KIND_LAYOUT`], [`FIGURE_KIND_SPACER`] or
+/// [`FIGURE_KIND_BUTTON`].
 pub const FIGURE_KIND_ATTR: &str = "data-fp-kind";
 /// The `embed` attribute holding the figure's key in its [`Figures`] store.
 pub const FIGURE_REF_ATTR: &str = "data-fp-figure";
@@ -65,6 +67,8 @@ pub const FIGURE_KIND_GALLERY: &str = "gallery";
 pub const FIGURE_KIND_LAYOUT: &str = "layout";
 /// [`FIGURE_KIND_ATTR`]'s value for a `Spacer` block.
 pub const FIGURE_KIND_SPACER: &str = "spacer";
+/// [`FIGURE_KIND_ATTR`]'s value for a `Button` block.
+pub const FIGURE_KIND_BUTTON: &str = "button";
 
 /// The store size below which [`Figures::wants_collect`] never asks: collecting a
 /// handful of entries saves nothing.
@@ -195,6 +199,7 @@ pub fn figure_kind(kind: &BlockKind) -> Option<&'static str> {
         BlockKind::Gallery { .. } => Some(FIGURE_KIND_GALLERY),
         BlockKind::Layout { .. } => Some(FIGURE_KIND_LAYOUT),
         BlockKind::Spacer { .. } => Some(FIGURE_KIND_SPACER),
+        BlockKind::Button { .. } => Some(FIGURE_KIND_BUTTON),
         _ => None,
     }
 }

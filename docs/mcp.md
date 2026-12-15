@@ -136,11 +136,18 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
   as its images one after another.
 - **Layouts and spacers**: see [Layouts](#layouts) below. In Markdown a layout reads as its
   cells' blocks one after another, and a spacer as nothing.
+- **A button**: `{"type": "button", "label": "Book a call", "href": "/contact", "align": "center",
+  "new_window": true}`, with no children. `label` (plain text, not blank) and `href` (http(s),
+  `mailto:`, or a path on this site) are required; `align` (`left`, `center`, `right`) may be left
+  out for the theme's default, and `new_window` (opens the link with `target="_blank"` and
+  `rel="noopener"`) for `false`. Buttons side by side are a [layout](#layouts) of `auto`-sized
+  cells, one button each. In Markdown a button reads as its link alone in a paragraph.
 
 A line break inside a paragraph, heading, quote or caption is a `\n` in a run's `text` (`\` at the
 end of a line in Markdown). A tree that breaks a block's rules (an alignment not in the list, an
 unsafe link, a width or column count out of range, an image with children, a gallery that is
-empty or holds something other than images, a layout's rules below, two blocks sharing a `uid`) is refused with the block's path, e.g. `blocks[2] (image): …`.
+empty or holds something other than images, a button without a label or a safe link, a layout's
+rules below, two blocks sharing a `uid`) is refused with the block's path, e.g. `blocks[2] (image): …`.
 
 ### Layouts
 

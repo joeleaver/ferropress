@@ -262,6 +262,7 @@ fn type_name_is_the_wire_tag() {
         BlockKind::Spacer {
             height: "2rem".to_owned(),
         },
+        BlockKind::button("Go", "/x"),
         BlockKind::Quote { runs: vec![] },
         BlockKind::List { ordered: true },
         BlockKind::Code {

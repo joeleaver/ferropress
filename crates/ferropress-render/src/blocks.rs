@@ -88,6 +88,13 @@ pub fn render_block(block: &Block, mode: RenderMode, custom: &dyn CustomBlockRen
 
         BlockKind::Spacer { height } => crate::layout::spacer(height),
 
+        BlockKind::Button {
+            label,
+            href,
+            align,
+            new_window,
+        } => render_button(label, href, align.as_deref(), *new_window),
+
         BlockKind::Code { language, source } => {
             let class = match language {
                 Some(l) => format!(
@@ -237,6 +244,36 @@ fn render_image(
         format!("<figcaption>{}</figcaption>", render_runs(caption))
     };
     format!("<figure class=\"{class}\">{img}{caption}</figure>")
+}
+
+/// A button block as `<div class="fp-button-wrap …"><a class="fp-button" …>`: the
+/// wrapper carries the alignment (`fp-button-left` / `-center` / `-right`, from the
+/// fixed list, never the stored string), the link opens a new window when asked
+/// (`target="_blank"`, `rel="noopener"`). A link the renderer can't trust (refused on
+/// save, so only a hand-stored tree has one) leaves the label as inert text in a
+/// `<span class="fp-button">`, never an `<a>`; a blank label renders nothing.
+fn render_button(label: &str, href: &str, align: Option<&str>, new_window: bool) -> String {
+    if label.trim().is_empty() {
+        return String::new();
+    }
+    let class =
+        match align.and_then(|a| ferropress_core::BUTTON_ALIGNMENTS.iter().find(|k| **k == a)) {
+            Some(a) => format!("fp-button-wrap fp-button-{a}"),
+            None => "fp-button-wrap".to_owned(),
+        };
+    let text = html_escape::encode_text(label);
+    let inner = if is_renderable_href(href) {
+        let href = html_escape::encode_double_quoted_attribute(href);
+        let target = if new_window {
+            " target=\"_blank\" rel=\"noopener\""
+        } else {
+            ""
+        };
+        format!("<a class=\"fp-button\" href=\"{href}\"{target}>{text}</a>")
+    } else {
+        format!("<span class=\"fp-button\">{text}</span>")
+    };
+    format!("<div class=\"{class}\">{inner}</div>")
 }
 
 /// Render a sequence of inline runs (escaping text, applying marks and links).

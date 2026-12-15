@@ -27,6 +27,7 @@
 //! | `Image { media, alt, … }` / `Gallery` + image children | in the admin editor, an `embed` atom the admin draws as a figure card, its block held in a [`Figures`] store (see [`figures`]); on the Markdown path, `paragraph > image{src,alt,width}` per image (image is an *inline* atom) |
 //! | `Separator`            | `horizontal_rule` |
 //! | `Layout` + cell children / `Spacer` | in the admin editor, a figure `embed` like an image's (the layout card edits each cell's blocks in an editor of its own); on the Markdown path, a layout is its cells' blocks one after another and a spacer nothing |
+//! | `Button`               | in the admin editor, a figure `embed` (the button card edits its label, link, alignment and new-window flag); on the Markdown path, `paragraph > text` with a `link` mark (its alignment and new-window flag are left out) |
 //! | `Embed` / `Custom`     | a `code_block` with a reserved `language` sentinel (see below) |
 //!
 //! Marks are limited to the set BOTH the editor AND the public renderer
@@ -76,6 +77,9 @@ use ferropress_core::block::BlockTree;
 use rinch_editor_core::serialize::DocNode;
 use rinch_editor_core::{Node, Schema};
 
+pub mod button_edit;
+#[cfg(test)]
+mod button_tests;
 pub mod figure_clipboard;
 pub mod figure_edit;
 pub mod figure_place;
