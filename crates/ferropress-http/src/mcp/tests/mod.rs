@@ -18,6 +18,7 @@ use crate::{AppState, router};
 
 mod appearance;
 mod blocks;
+mod buttons;
 mod comments;
 mod content;
 /// WordPress import over MCP: jobs, uploads by id, refusals.

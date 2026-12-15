@@ -163,7 +163,10 @@ something it now carries over better does count, even where the old code is stil
 reported for something else in the body: converter 4 removes tracking pixels
 (`tracking_pixel_dropped`), which converters before it made links and reported as
 `external_image`, so an entry with one is converted again (`reported external_image
-(for a tracking pixel)`). For a version-0
+(for a tracking pixel)`).Converter 5 makes buttons where
+converter 4 left their links in a paragraph: an entry converter 4 or older made whose
+body now holds a button counts as having reported `button_flattened`, so it is converted
+again. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -592,8 +595,8 @@ cell holds blocks):
   with none of these is removed, with a `layout_setting_dropped` note.
 - **`core/spacer`** → a spacer of the same height (a number is pixels; no height
   is WordPress's 100px).
-- **Other groups** (the default flow, a vertical stack), cover, media-and-text
-  and buttons keep their content in order without the arrangement
+- **Other groups** (the default flow, a vertical stack), cover and media-and-text
+  keep their content in order without the arrangement
   (`layout_flattened`): a group is a box around blocks, which Ferropress content
   doesn't draw; a cover or media-and-text block puts text over or beside a
   picture, which a layout of cells doesn't express.
@@ -604,6 +607,28 @@ ones flatten into the cell). A setting outside the [size grammar](mcp.md#layouts
 (a `calc()` width, a theme spacing preset like `var:preset|spacing|40`) is dropped
 alone, the layout kept (`layout_setting_dropped`). An issue raised by something
 inside a layout ends with where it was: `(in a layout: column 2 of 3)`.
+
+### Buttons
+
+A `core/buttons` block becomes Ferropress [buttons](themes.md#the-bodys-markup), one per
+`core/button`: its text is the label, its link the button's, and *Open in new tab*
+(`linkTarget: _blank`) opens it in a new window. Classic markup converts the same way:
+a `div.wp-block-buttons` holding `div.wp-block-button`s, each with its `<a>`.
+
+- **One button**, or buttons stacked (`orientation: vertical`, `is-vertical`) → a button
+  each, aligned as the group's `justifyContent` says (left → none, center, right).
+  `space-between` aligns nothing. A lone `div.wp-block-button` aligned `aligncenter`,
+  `alignleft` or `alignright` keeps that alignment.
+- **Two or more side by side** → a [layout](themes.md#layouts) of `auto` cells, one
+  button each: wrapping, never stacked, centred across, `justify` as the group's
+  justification (left → `start`, right → `end`, center, space-between). A row a layout
+  can't hold (more than 12 buttons, or inside layouts already nested 4 deep) is
+  stacked instead, each button aligned as the group justifies (`layout_flattened`).
+- **A button with no usable link** (none, empty, or `javascript:` and other unsafe
+  schemes) → its label as a paragraph (`button_unlinked`). A button's link follows the
+  same rewriting as any other: one to an imported page becomes its new path.
+- **A button's own look** (its colours, gradient, border, width, or a block style like
+  *Outline*) → dropped, the button kept (`style_dropped`): the theme draws buttons.
 
 ### What has no Ferropress counterpart
 
@@ -616,8 +641,11 @@ could not be imported).
 | `form_found` | Warning | a form: a form plugin's block or shortcode, or a literal `<form>` (see [Forms](#forms)) → not imported, nothing of it left in the body; which plugin made it, its id or title when the source names them, and which form of the body it is (`form 2 of this body`), the source in the report |
 | `block_from_html` | Warning | a plugin or unknown block with saved HTML → converted from that HTML |
 | `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; its opening comment is in the report |
-| `layout_flattened` | Note | a group that isn't a row, cover / media-text / buttons, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
+| `layout_flattened` | Note | a group that isn't a row, cover / media-text, a row of buttons a layout can't hold, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
+| `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
+| `style_dropped` | Note | a button's own colours, gradient, border, width or block style → dropped, the button kept and drawn by the theme |
+| `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
 | `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |

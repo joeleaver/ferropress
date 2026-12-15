@@ -58,10 +58,10 @@ pub mod users;
 pub mod value;
 
 pub use block::{
-    BLOCK_SCHEMA_VERSION, Block, BlockKind, BlockTree, CssSize, FORM_BODY_MAX, FORM_KEYS_MAX,
-    FieldControl, FormBodyBudget, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE,
-    InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK,
-    LAYOUT_STACK_DEFAULT, SizeUse, form_body_worst_case,
+    BLOCK_SCHEMA_VERSION, BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, CssSize, FORM_BODY_MAX,
+    FORM_KEYS_MAX, FieldControl, FormBodyBudget, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
+    IMAGE_WIDTH_RANGE, InlineRun, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX,
+    LAYOUT_JUSTIFY, LAYOUT_STACK, LAYOUT_STACK_DEFAULT, SizeUse, form_body_worst_case,
 };
 pub use entity::*;
 pub use error::{CoreError, Result};

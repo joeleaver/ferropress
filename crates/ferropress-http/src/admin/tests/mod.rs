@@ -212,6 +212,7 @@ mod import_cancel_last;
 /// Images from other sites, fetched into the media library on request.
 mod import_external;
 /// Forms in an export: each reported as `form_found`, in dry and real runs.
+mod import_cards;
 mod import_forms;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;

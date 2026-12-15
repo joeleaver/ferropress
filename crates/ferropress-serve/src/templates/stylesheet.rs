@@ -208,6 +208,14 @@ main { padding: 2.4rem 0 3rem; }
 .proof-body .fp-align-center { text-align: center; }
 .proof-body .fp-align-center img { margin: 0 auto; }
 .proof-body .fp-align-wide img, .proof-body .fp-align-full img { width: 100%; }
+.proof-body .fp-button-wrap { margin: 1.5rem 0; }
+.proof-body .fp-button-center { text-align: center; }
+.proof-body .fp-button-right { text-align: right; }
+.proof-body .fp-button { display: inline-block; padding: .62rem 1.3rem; border-radius: var(--radius);
+  background: var(--minium); color: #fff; font-family: var(--ff-ui); font-weight: 600;
+  line-height: 1.3; text-decoration: none; }
+.proof-body a.fp-button:hover, .proof-body a.fp-button:focus-visible { background: var(--minium-deep); color: #fff; }
+.proof-body .fp-cell > .fp-button-wrap { margin: 0; }
 .proof-body .fp-gallery { display: grid; gap: .8rem; margin: 1.7rem 0; clear: both;
   grid-template-columns: repeat(var(--fp-columns, 3), minmax(0, 1fr)); }
 .proof-body .fp-gallery .fp-image { margin: 0; }

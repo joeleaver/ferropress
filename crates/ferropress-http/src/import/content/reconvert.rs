@@ -62,19 +62,23 @@ impl Why {
 
 /// The codes `record`'s conversion reported that this one (`now`) does not, as far as can
 /// be told without reading the stored body: version 0 recorded none, so the most it can
-/// have lost is assumed. A code this converter reports under another name for the same
-/// loss ([`renamed_codes`]) is not gone; one it reported for something this converter
+/// have lost is assumed; a later version's recorded codes count, with the losses it never
+/// reported ([`earlier_codes`]). A code this converter reports under another name for the
+/// same loss ([`renamed_codes`]) is not gone; one it reported for something this converter
 /// carries over better under a code of its own ([`superseded`]) is.
 fn gone_at_most(record: &ImportRecord, now: &Summary) -> BTreeSet<String> {
     if record.converter == 0 {
         return gone(0, earlier_codes(0, now, None), now);
     }
     let renamed = renamed_codes(record.converter, now);
+    let unreported = earlier_codes(record.converter, now, None);
     let gone = record
         .lossy_codes
         .iter()
-        .filter(|c| !now.codes.contains(c.as_str()) && !renamed.contains(c.as_str()))
-        .cloned()
+        .map(String::as_str)
+        .chain(unreported.iter().copied())
+        .filter(|c| !now.codes.contains(c) && !renamed.contains(c))
+        .map(str::to_owned)
         .collect();
     with_superseded(gone, record.converter, now)
 }
@@ -248,6 +252,7 @@ mod tests {
         Summary {
             codes: codes.iter().copied().collect(),
             holds_layout: false,
+            holds_button: false,
         }
     }
 

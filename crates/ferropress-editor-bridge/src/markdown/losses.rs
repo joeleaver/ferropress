@@ -49,6 +49,14 @@ fn blocks(want: &[Block], got: &[Block], noun: &str, prefix: &str, out: &mut Vec
             (i, j) = (i + 1, j + read);
             continue;
         }
+        if let BlockKind::Button { .. } = want[i].kind {
+            // A button is written as its link alone in a paragraph
+            // (`to_doc::block_to_doc`): report it, and step over that paragraph.
+            out.push(format!("{at}: {}", describe(&want[i], Some(other))));
+            let read = usize::from(matches!(other.kind, BlockKind::Paragraph { .. }));
+            (i, j) = (i + 1, j + read);
+            continue;
+        }
         if let BlockKind::Layout { .. } | BlockKind::Cell { .. } = want[i].kind {
             // A layout is written as its cells' blocks one after another
             // (`to_doc::block_to_doc`): report it, and step over what they read
@@ -207,6 +215,11 @@ fn describe(want: &Block, got: Option<&Block>) -> String {
                     .to_owned()
             }
             (BlockKind::Spacer { .. }, _) => "a spacer (Markdown has no empty space)".to_owned(),
+            (BlockKind::Button { .. }, _) => {
+                "a button (Markdown has no buttons: it is written as its link, alone in a \
+                 paragraph, without its alignment or new-window setting)"
+                    .to_owned()
+            }
             (BlockKind::List { .. }, _) if want.children.is_empty() => "an empty list".to_owned(),
             (
                 BlockKind::Code {
@@ -292,6 +305,7 @@ fn kind_name(kind: &BlockKind) -> &'static str {
         BlockKind::Layout { .. } => "layout",
         BlockKind::Cell { .. } => "cell",
         BlockKind::Spacer { .. } => "spacer",
+        BlockKind::Button { .. } => "button",
         BlockKind::Quote { .. } => "quote",
         BlockKind::List { .. } => "list",
         BlockKind::Code { .. } => "code block",

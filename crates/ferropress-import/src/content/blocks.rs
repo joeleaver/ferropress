@@ -6,7 +6,8 @@
 //! blocks with no HTML at all (dynamic blocks, reusable-block references,
 //! footnotes), and the layout containers, whose pieces are walked one by one so
 //! the blocks inside keep their attributes (columns, rows and spacers become
-//! Ferropress layouts: [`super::layout`]).
+//! Ferropress layouts: [`super::layout`]; a group of buttons, buttons:
+//! [`super::buttons`]).
 
 use ferropress_core::{Block, BlockKind};
 use scraper::{ElementRef, Html};
@@ -44,12 +45,11 @@ const HTML_BLOCKS: [&str; 17] = [
 /// Layout blocks Ferropress has no layout for: their content is kept, their
 /// arrangement is not. (A group is a row when its layout is horizontal flex,
 /// [`is_row`]; a column outside a columns block has no layout to sit in.)
-const CONTAINERS: [&str; 6] = [
+const CONTAINERS: [&str; 5] = [
     "core/group",
     "core/column",
     "core/cover",
     "core/media-text",
-    "core/buttons",
     "core/row",
 ];
 
@@ -105,6 +105,7 @@ impl Converter<'_, '_> {
                 "a page break was removed; the pages are now one",
             )),
             "core/spacer" => out.extend(self.spacer_block(b)),
+            "core/buttons" => self.buttons_block(b, out),
             "core/columns" => self.columns_block(b, out),
             "core/group" | "core/row" if is_row(b) => self.row_block(b, out),
             "core/block" => {
@@ -136,7 +137,7 @@ impl Converter<'_, '_> {
     }
 
     /// A block-editor HTML fragment.
-    fn html_into(&mut self, html: &str, out: &mut Vec<Block>) {
+    pub(super) fn html_into(&mut self, html: &str, out: &mut Vec<Block>) {
         let (html, codes) = self.expand_shortcodes(html);
         out.extend(self.html_blocks(&html, Mode::Html, &codes));
     }

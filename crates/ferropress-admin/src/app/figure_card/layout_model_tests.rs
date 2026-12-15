@@ -188,3 +188,25 @@ fn a_spacer_reads_as_its_height() {
     assert_eq!(spacer_style("40px;x"), "--sp-h:2rem");
     assert!(spacer_height(&layout_of(Preset::Halves)).is_none());
 }
+
+#[test]
+fn a_button_in_a_cell_is_summed_up_by_its_label() {
+    let layout = layout_of(Preset::Halves);
+    let a = layout.children[0].uid.clone();
+    use ferropress_editor_bridge::button_edit::{button, set_button_href, set_button_label};
+    let button = set_button_label(&button(), "Book a walk").unwrap();
+    let button = set_button_href(&button, "/book").unwrap();
+    let l = edit_layout(
+        &layout,
+        LayoutEdit::CellContent {
+            uid: a,
+            depth: 1,
+            blocks: vec![button],
+        },
+    )
+    .unwrap();
+    let view = layout_view(&l).unwrap();
+    let line = &view.cells[0].lines[0];
+    assert_eq!(line.kind, "\u{25ad}");
+    assert_eq!(line.text, "Button, Book a walk");
+}

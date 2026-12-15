@@ -273,6 +273,9 @@ impl Converter<'_, '_> {
             }
             n if DROPPED.contains(&n) => self.dropped(el),
             n if is_inline(n) => self.inline_node(node, &Style::default(), f),
+            // Kept to one call: this walk recurses once per level of nesting, and
+            // its frame is what bounds how deep it can go (`bound`).
+            _ if self.buttons_markup(el, f) => {}
             _ => {
                 // A wrapper (`div`, `section`, an unknown element): its content, as
                 // blocks of their own.

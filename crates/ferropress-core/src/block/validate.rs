@@ -16,8 +16,9 @@
 use std::collections::HashMap;
 
 use super::{
-    Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS, IMAGE_WIDTH_RANGE,
-    LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY, LAYOUT_STACK, SizeUse,
+    BUTTON_ALIGNMENTS, Block, BlockKind, BlockTree, GALLERY_COLUMNS_RANGE, IMAGE_ALIGNMENTS,
+    IMAGE_WIDTH_RANGE, LAYOUT_ALIGN, LAYOUT_CELLS_RANGE, LAYOUT_DEPTH_MAX, LAYOUT_JUSTIFY,
+    LAYOUT_STACK, SizeUse,
 };
 use crate::error::{CoreError, Result};
 
@@ -38,6 +39,9 @@ impl BlockTree {
     /// - a `cell` is a layout's child, its sizes parse as [`SizeUse::Track`] and its
     ///   `align` is one of [`LAYOUT_ALIGN`];
     /// - a `spacer`'s `height` parses as [`SizeUse::Height`], and it has no children;
+    /// - a `button`'s `label` is not blank, its `href` is non-empty and passes
+    ///   [`crate::is_safe_href`], its `align` is one of [`BUTTON_ALIGNMENTS`], and it
+    ///   has no children;
     /// - no two blocks anywhere in the tree share a `uid`.
     /// - a `form_field` or `form_submit` is refused: they belong only in a form's body,
     ///   which [`Self::validate_form_body`] checks; a `form_embed` names a form by a
@@ -100,7 +104,29 @@ fn size(path: &str, what: &str, field: &str, value: &str, use_: SizeUse) -> Resu
 }
 
 impl Block {
+    /// This block's rules, then its children's. The walk recurses once per level of
+    /// nesting, so it holds nothing but the walk: the rules are
+    /// [`Self::validate_own`]'s, kept out of this frame (a debug build gives every
+    /// local of every arm a slot of its own, and a deep tree pays for each at each
+    /// level).
     fn validate(&self, path: &str, within: Within) -> Result<()> {
+        if self.validate_own(path, within)? {
+            return Ok(());
+        }
+        let within = Within {
+            layout: false,
+            ..within
+        };
+        for (i, child) in self.children.iter().enumerate() {
+            child.validate(&format!("{path}.children[{i}]"), within)?;
+        }
+        Ok(())
+    }
+
+    /// The rules of this block itself; `true` when it has checked its children too
+    /// (a layout checks its cells, which only it may hold).
+    #[inline(never)]
+    fn validate_own(&self, path: &str, within: Within) -> Result<bool> {
         if matches!(self.kind, BlockKind::Cell { .. }) != within.layout {
             let detail = if within.layout {
                 format!(
@@ -258,7 +284,7 @@ impl Block {
                         },
                     )?;
                 }
-                return Ok(());
+                return Ok(true);
             }
             BlockKind::Cell {
                 size: track,
@@ -290,6 +316,29 @@ impl Block {
                     ));
                 }
             }
+            BlockKind::Button {
+                label,
+                href,
+                align,
+                new_window: _,
+            } => {
+                const W: &str = "button";
+                if label.trim().is_empty() {
+                    return Err(invalid(path, W, "a button needs a label".to_owned()));
+                }
+                if href.is_empty() {
+                    return Err(invalid(path, W, "a button needs a link".to_owned()));
+                }
+                if !crate::is_safe_href(href) {
+                    return Err(invalid(path, W, format!("href {href:?} is not a safe link")));
+                }
+                if let Some(align) = align {
+                    one_of(path, W, "align", align, &BUTTON_ALIGNMENTS)?;
+                }
+                if !self.children.is_empty() {
+                    return Err(invalid(path, W, "a button holds no children".to_owned()));
+                }
+            }
             BlockKind::Paragraph { .. }
             | BlockKind::Heading { .. }
             | BlockKind::Quote { .. }
@@ -302,14 +351,7 @@ impl Block {
             | BlockKind::FormSubmit { .. }
             | BlockKind::FormEmbed { .. } => {}
         }
-        let within = Within {
-            layout: false,
-            ..within
-        };
-        for (i, child) in self.children.iter().enumerate() {
-            child.validate(&format!("{path}.children[{i}]"), within)?;
-        }
-        Ok(())
+        Ok(false)
     }
 
     /// Refuse a `uid` that a block met earlier in the walk (`seen`: uid → its path)
@@ -368,6 +410,17 @@ impl BlockKind {
         }
     }
 
+    /// A button saying `label` that goes to `href`, with the theme's alignment, opening
+    /// in the same window.
+    pub fn button(label: impl Into<String>, href: impl Into<String>) -> BlockKind {
+        BlockKind::Button {
+            label: label.into(),
+            href: href.into(),
+            align: None,
+            new_window: false,
+        }
+    }
+
     /// The kind's `type` tag on the wire (`"paragraph"`, `"image"`, …).
     pub fn type_name(&self) -> &'static str {
         match self {
@@ -379,6 +432,7 @@ impl BlockKind {
             BlockKind::Layout { .. } => "layout",
             BlockKind::Cell { .. } => "cell",
             BlockKind::Spacer { .. } => "spacer",
+            BlockKind::Button { .. } => "button",
             BlockKind::Quote { .. } => "quote",
             BlockKind::List { .. } => "list",
             BlockKind::Code { .. } => "code",

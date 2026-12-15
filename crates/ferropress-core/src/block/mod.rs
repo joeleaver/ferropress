@@ -42,6 +42,10 @@ pub use size::{CssSize, Number, SizeUse, Unit};
 /// The values [`BlockKind::Image`]'s `align` may take.
 pub const IMAGE_ALIGNMENTS: [&str; 5] = ["left", "right", "center", "wide", "full"];
 
+/// The values [`BlockKind::Button`]'s `align` may take: where the button sits in the
+/// text column.
+pub const BUTTON_ALIGNMENTS: [&str; 3] = ["left", "center", "right"];
+
 /// The widths, in CSS pixels, [`BlockKind::Image`]'s `width` may take.
 pub const IMAGE_WIDTH_RANGE: RangeInclusive<u32> = 1..=10_000;
 
@@ -122,7 +126,7 @@ impl BlockTree {
     /// `plaintext` field carries for `@vectorize` semantic search. Every editor
     /// save re-derives this so the search index tracks the edited body. Prose runs
     /// (paragraph / heading / quote / list items), code, and an image's alt text and
-    /// caption contribute; structural-only kinds (`List` and `Gallery` wrappers,
+    /// caption, and a button's label contribute; structural-only kinds (`List` and `Gallery` wrappers,
     /// `Separator`, `Embed`, `Custom`) do not (their prose, if any, rides on child
     /// blocks). Blocks are separated by newlines; a line break inside a block (a
     /// `\n` in a run, see [`InlineRun`]) stays a newline, which reads as the same
@@ -192,6 +196,10 @@ impl Block {
             }
             BlockKind::Code { source, .. } => {
                 out.push_str(source);
+                out.push('\n');
+            }
+            BlockKind::Button { label, .. } => {
+                out.push_str(label);
                 out.push('\n');
             }
             BlockKind::Image { alt, caption, .. } => {
@@ -374,6 +382,24 @@ pub enum BlockKind {
     Spacer {
         height: String,
     },
+    /// A call to action: a link drawn as a button (`<a class="fp-button">`). Holds
+    /// nothing. Several buttons side by side are a [`Layout`](BlockKind::Layout) of
+    /// cells, one button each.
+    Button {
+        /// What the button says, plain text. Required and not blank.
+        label: String,
+        /// Where it goes. Required, and must pass [`crate::is_safe_href`] (http(s),
+        /// mailto, or a link within the site).
+        href: String,
+        /// Where it sits in the text column: one of [`BUTTON_ALIGNMENTS`]. `None`:
+        /// the theme's default (usually the start of the line).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<String>,
+        /// Open the link in a new window or tab (`target="_blank"`, with
+        /// `rel="noopener"`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        new_window: bool,
+    },
     Quote {
         runs: Vec<InlineRun>,
     },
@@ -448,6 +474,8 @@ pub struct InlineRun {
     pub href: Option<String>,
 }
 
+#[cfg(test)]
+mod button_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]

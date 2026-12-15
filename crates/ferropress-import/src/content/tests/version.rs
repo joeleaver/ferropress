@@ -29,3 +29,20 @@ fn a_body_with_no_layout_converts_alike_in_every_version() {
     assert!(!now.holds_layout);
     assert_eq!(earlier_codes(0, &now, None), now.codes);
 }
+
+#[test]
+fn a_converter_before_5_made_a_link_of_what_is_now_a_button() {
+    use crate::content::version::BUTTON_FLATTENED;
+    let lone = "<!-- wp:button --><div class=\"wp-block-button\">\
+        <a class=\"wp-block-button__link\" href=\"/a\">A</a></div><!-- /wp:button -->";
+    let now = Summary::of(&Fixture::new().convert_str(lone, 1));
+    assert!(now.holds_button);
+    assert!(now.codes.is_empty(), "{:?}", now.codes);
+    for version in [0, 1, 2, 3, 4] {
+        assert!(
+            earlier_codes(version, &now, None).contains(BUTTON_FLATTENED),
+            "{version}"
+        );
+    }
+    assert_eq!(earlier_codes(5, &now, None), now.codes);
+}

@@ -45,13 +45,14 @@ pub(crate) fn attrs1(key: &str, value: JsonAttr) -> BTreeMap<String, JsonAttr> {
 
 /// `block` as the editor node(s) that stand for it.
 ///
-/// With `figures` (the admin editor), an `Image`, `Gallery`, `Layout` or `Spacer`
-/// becomes a figure `embed` whose block `figures` holds (see [`crate::figures`]).
+/// With `figures` (the admin editor), an `Image`, `Gallery`, `Layout`, `Spacer` or
+/// `Button` becomes a figure `embed` whose block `figures` holds (see [`crate::figures`]).
 /// Without (the Markdown path), an image is the inline `image` atom in a paragraph
 /// of its own, keeping its width, a gallery is its images, one such paragraph each,
-/// a layout is its cells' blocks one after another, and a spacer is nothing; what
-/// that can't carry (a caption, an alignment, a link, the gallery or layout itself,
-/// the space) is left out, and the Markdown reports it (`markdown_omits`).
+/// a layout is its cells' blocks one after another, a spacer is nothing, and a
+/// button is its link alone in a paragraph; what that can't carry (a caption, an
+/// alignment, a link, the gallery or layout itself, the space, the button) is left out,
+/// and the Markdown reports it (`markdown_omits`).
 pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> Vec<DocNode> {
     if let Some(figures) = figures.as_deref_mut()
         && let Some(embed) = figures.embed_for(block)
@@ -145,6 +146,18 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         }
 
         BlockKind::Spacer { .. } => return Vec::new(),
+
+        // The Markdown path (a figure store took it above): its link, alone in a
+        // paragraph.
+        BlockKind::Button { label, href, .. } => branch(
+            "paragraph",
+            BTreeMap::new(),
+            runs_to_inline(&[InlineRun {
+                text: label.clone(),
+                marks: Vec::new(),
+                href: Some(href.clone()),
+            }]),
+        ),
 
         BlockKind::Embed { provider, url } => sentinel(
             SENTINEL_EMBED,

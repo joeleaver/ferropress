@@ -75,6 +75,16 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
 .fp-gallery[data-columns="6"] { --fp-columns: 6; }
 .fp-gallery[data-columns="7"] { --fp-columns: 7; }
 .fp-gallery[data-columns="8"] { --fp-columns: 8; }
+/* Buttons: a link drawn as a button; the wrap carries its alignment. */
+.body .fp-button-wrap { margin: 1.5rem 0; }
+.body .fp-button-center { text-align: center; }
+.body .fp-button-right { text-align: right; }
+.body .fp-button {
+  display: inline-block; padding: 0.6rem 1.25rem; border-radius: 0.375rem;
+  background: var(--accent); color: #fff; font-weight: 600; text-decoration: none;
+}
+.body a.fp-button:hover, .body a.fp-button:focus-visible { filter: brightness(1.15); }
+.body .fp-cell > .fp-button-wrap { margin: 0; }
 .body hr { border: 0; border-top: 1px solid var(--rule); margin: 2rem 0; }
 /* Layouts: a row of cells, each sized by the block (docs/themes.md, "Layouts").
    The block sets --fp-gap / --fp-row-gap on the layout and --fp-cell-flex(-medium,-narrow)

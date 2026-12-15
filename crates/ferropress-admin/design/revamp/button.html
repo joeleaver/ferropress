@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferropress admin · button card</title>
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="editor.css">
+<link rel="stylesheet" href="figure.css">
+<link rel="stylesheet" href="button.css">
+<style>body{background:var(--paper)} .sheet__col{max-width:42rem;margin:0 auto} p.doc{font:1.1rem/1.65 var(--ff-display);color:var(--ink-2)}
+.mock-switch{position:fixed;right:1rem;top:1rem;z-index:100}</style>
+</head>
+<body>
+<button class="btn mock-switch" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+<main class="sheet"><div class="sheet__col">
+<p class="doc">We run small-group walks every weekend from April to October.</p>
+
+<!-- A linked, centred button, selected. -->
+<figure class="figcard btcard btcard--center" data-selected="true">
+  <div class="btcard__stage"><input class="btcard__label" aria-label="Button label" value="Book a walk"></div>
+  <div class="btcard__link">
+    <span>Goes to</span>
+    <input type="text" aria-label="Button link" placeholder="https://…, mailto:… or /a-page" value="/book">
+    <label class="btcard__window"><input type="checkbox"> Open in a new window</label>
+  </div>
+  <div class="figcard__bar">
+    <span>Align</span>
+    <div class="figcard__group" role="group" aria-label="Alignment">
+      <button aria-pressed="false">None</button><button aria-pressed="false">Left</button><button aria-pressed="true">Center</button><button aria-pressed="false">Right</button>
+    </div>
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link figcard__link--danger">Remove</button>
+  </div>
+</figure>
+
+<p class="doc">A new button, not linked yet: the link field says what it needs.</p>
+
+<figure class="figcard btcard">
+  <div class="btcard__stage"><input class="btcard__label" aria-label="Button label" value="Button"></div>
+  <div class="btcard__link">
+    <span>Goes to</span>
+    <input type="text" aria-label="Button link" aria-invalid="true" placeholder="https://…, mailto:… or /a-page" value="">
+    <label class="btcard__window"><input type="checkbox"> Open in a new window</label>
+  </div>
+  <div class="figcard__bar">
+    <span>Align</span>
+    <div class="figcard__group" role="group" aria-label="Alignment">
+      <button aria-pressed="true">None</button><button aria-pressed="false">Left</button><button aria-pressed="false">Center</button><button aria-pressed="false">Right</button>
+    </div>
+    <span class="figcard__spacer"></span>
+    <button class="figcard__link figcard__link--danger">Remove</button>
+  </div>
+  <p class="figcard__error" role="alert">A button needs a link: a web address (https://…), a mailto: address, or a path on this site (/about).</p>
+</figure>
+<p class="doc">The end.</p>
+</div></main>
+</body>
+</html>
