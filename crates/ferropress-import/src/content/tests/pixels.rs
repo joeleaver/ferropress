@@ -56,10 +56,17 @@ fn other_images_are_unchanged() {
         "<p><img src=\"https://cdn.example.net/a.jpg\" width=\"1\"></p>",
         "<p><img src=\"https://cdn.example.net/a.jpg\"></p>",
         "<p><img src=\"https://cdn.example.net/a.jpg\" width=\"auto\" height=\"1\"></p>",
+        "<p><img src=\"https://cdn.example.net/a.jpg\" width=\"1\" height=\"0\"></p>",
     ] {
         let out = Fixture::new().convert_str(body, 1);
         assert_eq!(codes(&out), vec!["external_image"], "{body}");
     }
+    // One naming an attachment is that attachment's image.
+    let out = Fixture::new().convert_str(
+        "<p><img class=\"wp-image-20\" src=\"https://cdn.example.net/a.jpg\" width=\"1\" height=\"1\"></p>",
+        1,
+    );
+    assert_eq!(kinds(&out.tree.blocks), vec!["img"]);
     // A 1×1 image on the old site itself is not another site's pixel.
     let out = Fixture::new().convert_str(
         "<p><img src=\"https://www.example.org/wp-content/uploads/2024/01/dot.gif\" width=\"1\" height=\"1\"></p>",

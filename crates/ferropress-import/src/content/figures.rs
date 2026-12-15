@@ -70,13 +70,17 @@ impl Converter<'_, '_> {
         let web = lower.starts_with("https://")
             || lower.starts_with("http://")
             || lower.starts_with("//");
-        let tiny = |attr: &str| {
+        let size = |attr: &str| {
             el.attr(attr)
                 .map(|v| v.trim().trim_end_matches("px").trim())
                 .and_then(|v| v.parse::<u32>().ok())
-                .is_some_and(|n| n <= 1)
         };
-        web && self.ctx.urls.site().local(src).is_none() && tiny("width") && tiny("height")
+        let tiny =
+            matches!((size("width"), size("height")), (Some(w), Some(h)) if w == h && w <= 1);
+        // One that names an attachment is that attachment's image, whatever its size.
+        let names_attachment =
+            attachment_id_from_classes(img).is_some() || el.attr("data-id").is_some();
+        web && tiny && !names_attachment && self.ctx.urls.site().local(src).is_none()
     }
 
     /// Remove a tracking pixel ([`Self::tracking_pixel`]), saying so. Nothing stands in
@@ -95,7 +99,7 @@ impl Converter<'_, '_> {
 
     /// Build an image from an `<img>` and what is known about it.
     pub(crate) fn image(&mut self, img: ElementRef, hint: ImageHint) -> ImageOutcome {
-        if self.tracking_pixel(img) {
+        if hint.id.is_none() && self.tracking_pixel(img) {
             // Met in a figure, a gallery or an image block: only its caption is kept.
             self.drop_tracking_pixel(img);
             let caption = if hint.caption.is_empty() {

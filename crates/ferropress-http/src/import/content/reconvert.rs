@@ -70,29 +70,37 @@ fn gone_at_most(record: &ImportRecord, now: &Summary) -> BTreeSet<String> {
         return gone(0, earlier_codes(0, now, None), now);
     }
     let renamed = renamed_codes(record.converter, now);
-    record
+    let gone = record
         .lossy_codes
         .iter()
         .filter(|c| !now.codes.contains(c.as_str()) && !renamed.contains(c.as_str()))
         .cloned()
-        .chain(
-            superseded(record.converter, now)
-                .into_iter()
-                .map(str::to_owned),
-        )
-        .collect()
+        .collect();
+    with_superseded(gone, record.converter, now)
+}
+
+/// `gone` with what converter `version` reported that this one ([`superseded`]) reports
+/// better: each in its own words (`external_image (for a tracking pixel)`), in place of
+/// the bare code when that is gone too, so one image is not named twice.
+fn with_superseded(mut gone: BTreeSet<String>, version: u64, now: &Summary) -> BTreeSet<String> {
+    for what in superseded(version, now) {
+        let code = what.split_once(' ').map_or(what, |(code, _)| code);
+        gone.remove(code);
+        gone.insert(what.to_owned());
+    }
+    gone
 }
 
 /// The codes of `earlier`, reported by converter `version`, that `now` does not report
 /// (renamed ones aside), and those it [`superseded`].
 fn gone(version: u64, earlier: BTreeSet<&'static str>, now: &Summary) -> BTreeSet<String> {
     let renamed = renamed_codes(version, now);
-    earlier
+    let gone = earlier
         .difference(&now.codes)
         .filter(|c| !renamed.contains(*c))
-        .chain(superseded(version, now).iter())
         .map(|c| (*c).to_owned())
-        .collect()
+        .collect();
+    with_superseded(gone, version, now)
 }
 
 /// Whether a newer converter carries `entry` over better than the one that made it: the

@@ -104,7 +104,7 @@ pub fn renamed_codes(version: u64, now: &Summary) -> BTreeSet<&'static str> {
 
 /// What converter `version` reported, for something in a body this converter (`now`)
 /// carries over better and reports under a code of its own, each as the old code with
-/// what it was for (`external_image (for a tracking pixel)`). The old code may still be
+/// what it was for after a space (`external_image (for a tracking pixel)`). The old code may still be
 /// reported for something else in the body, so its absence cannot tell; the new code
 /// does, and a re-run converts the entry again for it. Before version 4 a tracking pixel
 /// was an `external_image`.
