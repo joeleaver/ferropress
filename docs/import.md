@@ -156,7 +156,9 @@ oldest converter.
 A re-run converts every body again anyway (the fingerprint needs what its references
 resolve to), so it can compare. An entry whose source is unchanged is **converted
 again** when its last conversion reported a code this one no longer does for the same
-body: something the last converter lost that this one carries over. For a version-0
+body: something the last converter lost that this one carries over. A code this converter
+reports under another name, for the same loss, does not count: converter 2
+reports forms as `form_found` ([Forms](#forms)). For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -443,7 +445,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `term_parent_missing` | Warning | a category whose parent is not in the export → top level |
 | `term_failed` | Error | the term service refused the term |
 | `taxonomy_skipped` | Warning | a taxonomy Ferropress does not have (`post_format`, a plugin's) → its terms are not imported, once per taxonomy |
-| `post_type_skipped` | Warning | a custom post type → not imported, once per type with a count |
+| `post_type_skipped` | Warning | a custom post type → not imported, once per type with a count (a form plugin's form post type is reported per form, as `form_found`: see [Forms](#forms)) |
 | `attachment_metadata_unreadable` | Warning | an attachment's serialized metadata does not decode → its size variants are unknown (no aliases for them) |
 | `non_image_attachment` | Warning | an attachment that is not an image → not imported |
 | `media_failed` | Error | an image that could not be read, fetched or stored |
@@ -553,6 +555,7 @@ could not be imported).
 
 | Code | Level | Case → what happens |
 |---|---|---|
+| `form_found` | Warning | a form: a form plugin's block or shortcode, or a literal `<form>` (see [Forms](#forms)) → not imported, nothing of it left in the body; which plugin made it, its id or title when the source names them, and which form of the body it is (`form 2 of this body`), the source in the report |
 | `block_from_html` | Warning | a plugin or unknown block with saved HTML → converted from that HTML |
 | `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; its opening comment is in the report |
 | `layout_flattened` | Note | a group that isn't a row, cover / media-text / buttons, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
@@ -565,8 +568,8 @@ could not be imported).
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `unsafe_link_dropped` | Warning | a `javascript:` (or other unsafe) link → its text kept, the link removed |
-| `element_dropped` | Warning | scripts, styles, forms, `<svg>` and the like, an embed with no URL, a gallery with no imported image → removed, the markup in the report |
-| `shortcode_dropped` | Warning | a plugin shortcode (has `name=value` attributes, a closing tag or `/]`) → removed; an enclosing one keeps its content |
+| `element_dropped` | Warning | scripts, styles, form controls outside a `<form>`, `<svg>` and the like, an embed with no URL, a gallery with no imported image → removed, the markup in the report |
+| `shortcode_dropped` | Warning | a plugin shortcode other than a form's (has `name=value` attributes, a closing tag or `/]`) → removed; an enclosing one keeps its content |
 | `shortcode_kept_as_text` | Note | a bare `[word]` (could be a shortcode or just brackets) → kept as text |
 | `gallery_order_fixed` | Note | a `[gallery]` with a random or other order → the listed order |
 | `more_tag` | Note | `<!--more-->` → removed (the excerpt does its job) |
@@ -574,6 +577,39 @@ could not be imported).
 | `footnotes_as_list` | Note | block-editor footnotes → a numbered list at the end |
 | `footnotes_unreadable` | Warning | footnotes meta that is not valid JSON → not imported |
 | `nesting_too_deep` | Warning | markup nested or tangled past what a linear first pass can bound, or shortcodes nested past 256 levels (block-editor blocks nested past 64 are read as plain HTML, one level up). The first pass counts the elements the HTML parser may hold open, conservatively, against a limit of 254: two under the 256 levels the conversion walks, so markup within it converts in full (the walk itself keeps just the text of anything nested deeper; markup read inside something already nested, such as a `[caption]` shortcode's content, gets what is left). Unclosed paragraphs, list items, cells and inline elements that the parser closes again (`<p><span>x</p>`, `<p><b>x<p>y`, `<li><a href=x>y`) count close to what the parser keeps, so no real post comes near the limit; hostile input can, and so can markup the parser really does nest one level deeper each time (a `<p><b>x</p>` left open, then text outside the paragraph, repeated hundreds of times) → that fragment of HTML is kept as plain paragraphs: its text is kept, in source order, but nothing else: headings, images, links, marks, lists and tables are dropped (the text of `<script>`, `<style>`, `<textarea>` and the like too, character references decoded; block tags, `<br>` and blank lines split it); shortcodes past the limit stay as written. Reported once per post, with the original HTML (shortened) in the report. The first pass reads the HTML parser's own tokens through a model of its tree builder, so a fragment within the limit is parsed exactly as without it; the bound keeps the importer's time linear in the body and its stack bounded on any input |
+
+### Forms
+
+WordPress forms are drawn by their plugin when a page is shown, from a definition
+the export mostly does not hold, so the importer brings none over (`docs/design/forms.md`
+§5). Each form is reported once, as `form_found`, under that code alone (not under the
+codes its pieces would otherwise fall under), so the report is a list of the forms to
+rebuild as Ferropress forms: the text report (the CLI's) shows them in a group of
+their own, *Forms to rebuild*, after the errors. What counts as a form:
+
+- **Blocks**: `jetpack/contact-form`, `contact-form-7/contact-form-selector`,
+  `wpforms/form-selector`, `gravityforms/form`, `ninja-forms/form`,
+  `formidable/simple-form`, `mailchimp-for-wp/form`, and any other block whose name
+  after the namespace is the word `form` or `forms`, alone or first in a dashed or
+  underscored name (`acme/form`, `acme/form-builder`; not `acme/formatted-text`). The
+  block and every block inside it (a Jetpack form's fields) leave nothing behind; its
+  id (`id`, `formId`, `formID`, `form_id`) and title (`title`, `formTitle`) are
+  named when its attributes hold them.
+- **Shortcodes**: `[contact-form-7]`, `[contact-form]` (Jetpack), `[wpforms]`,
+  `[gravityform]`, `[ninja_form]`, `[formidable]`, `[mc4wp_form]`, however written (a
+  bare `[contact-form]` shows Jetpack's default form); an enclosing one goes with what
+  it encloses (Jetpack's `[contact-field]`s). Its `id` and `title` are named.
+- **A literal `<form>`**, in classic HTML, a Custom HTML block or a plugin block's
+  saved HTML: removed with its controls, its plugin unknown.
+- **Form post types** (`wpcf7_contact_form`, `mc4wp-form`): each form definition is
+  reported, with its id and title, rather than the type once with a count
+  (`post_type_skipped`).
+
+Converter 2 is the first to report forms this way; converter 1 reported a form's
+pieces as `shortcode_dropped`, `shortcode_kept_as_text`, `block_from_html`,
+`block_unsupported` or `element_dropped`. That is the same loss named differently,
+so a re-run does not convert an entry again because one of those codes is gone from a
+body where it now finds a form (see *Re-running after an upgrade*).
 
 Shortcodes understood: `[caption]` / `[wp_caption]` (image with caption, alignment,
 width, link), `[gallery]` (ids / include / exclude, or the post's attached images
