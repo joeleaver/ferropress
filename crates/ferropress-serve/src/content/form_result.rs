@@ -10,6 +10,7 @@
 use super::*;
 use crate::Chrome;
 use crate::templates::FORM_RESULT_TEMPLATE;
+use ferropress_render::Html;
 
 /// What happened to a submission, as `form_result.status` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -50,14 +51,15 @@ impl FormResultStatus {
 }
 
 /// A result page's content.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FormResult {
     pub status: FormResultStatus,
     /// The message to show (plain text).
     pub message: String,
     /// On [`FormResultStatus::Invalid`], the form rendered again with the visitor's values and
-    /// the errors (`ferropress_render::render_form` with key `"r"`); empty otherwise.
-    pub form_html: String,
+    /// the errors (`ferropress_render::render_form` with key `"r"`); empty otherwise. It is
+    /// written unescaped, so only rendered markup is accepted, never a plain string.
+    pub form_html: Html,
     /// Where "back" goes: the posted `fp_from` path. One that isn't a path on this site
     /// ([`ferropress_core::forms::safe_from_path`]) is shown as `/`.
     pub back_url: String,
@@ -105,7 +107,7 @@ impl<'a> FormResultCtx<'a> {
             message: &result.message,
             // Only an invalid result shows the form again, whatever the caller passed.
             form_html: if result.status == FormResultStatus::Invalid {
-                &result.form_html
+                result.form_html.as_str()
             } else {
                 ""
             },
@@ -177,7 +179,7 @@ pub(super) fn doc_probe(
     let result = FormResult {
         status: FormResultStatus::Invalid,
         message: "Check the fields marked.".to_owned(),
-        form_html: "<form class=\"fp-form\"></form>".to_owned(),
+        form_html: Html("<form class=\"fp-form\"></form>".to_owned()),
         back_url: "/contact".to_owned(),
         form_title: "Contact".to_owned(),
     };

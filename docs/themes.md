@@ -846,7 +846,6 @@ twice on a page stays valid HTML):
 <form class="fp-form" method="post" action="/_fp/forms/<uuid>" data-fp-form="<uuid>" data-fp-form-v="3">
   <input type="hidden" name="fp_from" value="/about">
   <input type="hidden" name="fp_v" value="3">
-  <div class="fp-form__hp" aria-hidden="true" style="position:absolute;left:-10000px;…">…</div>
   <div class="fp-field fp-field--email" data-fp-field="email">
     <label class="fp-field__label" for="f-<key>-email">Your email<span class="fp-field__required" aria-hidden="true">*</span></label>
     <input class="fp-field__input" type="email" id="f-<key>-email" name="email" required
@@ -855,6 +854,7 @@ twice on a page stays valid HTML):
     <p class="fp-field__error" id="f-<key>-email-err" data-fp-field-error hidden></p>
   </div>
   <button class="fp-form__submit" type="submit">Subscribe</button>
+  <div class="fp-form__hp" aria-hidden="true" style="position:absolute;left:-10000px;…">…</div>
   <div class="fp-form__status" data-fp-form-status role="status" aria-live="polite"></div>
 </form>
 <script type="module" src="/_fp/forms.js"></script>
@@ -873,7 +873,11 @@ twice on a page stays valid HTML):
 - A **closed** form has the class `fp-form--closed`, no `method` or `action`, every control
   `disabled`, its closed message in the status line, and no script. A form in the trash renders
   nothing.
-- The honeypot (`fp-form__hp`) hides itself with an inline style; don't show it.
+- The honeypot (`fp-form__hp`, after the form's blocks) hides itself with an inline style;
+  don't show it.
+- A form in a listing row (a post shown in full on the front page or an archive) posts the
+  post's own address as `fp_from`, so a visitor who posts without the script is sent back to
+  the post, not to the listing page.
 
 **`/_fp/forms.js`** is core's small script for forms. Without it a form still works: it posts,
 and the visitor gets `form.html` back. With it the form is sent in place: errors fill the error

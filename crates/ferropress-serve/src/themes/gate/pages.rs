@@ -239,7 +239,7 @@ fn form_result_sample() -> content::FormResult {
     content::FormResult {
         status: content::FormResultStatus::Invalid,
         message: crate::themes::FORM_RESULT_SAMPLE_MESSAGE.to_owned(),
-        form_html: crate::themes::FORM_RESULT_SAMPLE_FORM.to_owned(),
+        form_html: ferropress_render::Html(crate::themes::FORM_RESULT_SAMPLE_FORM.to_owned()),
         back_url: "/".to_owned(),
         form_title: "Sample Form".to_owned(),
     }
