@@ -104,7 +104,29 @@ fn size(path: &str, what: &str, field: &str, value: &str, use_: SizeUse) -> Resu
 }
 
 impl Block {
+    /// This block's rules, then its children's. The walk recurses once per level of
+    /// nesting, so it holds nothing but the walk: the rules are
+    /// [`Self::validate_own`]'s, kept out of this frame (a debug build gives every
+    /// local of every arm a slot of its own, and a deep tree pays for each at each
+    /// level).
     fn validate(&self, path: &str, within: Within) -> Result<()> {
+        if self.validate_own(path, within)? {
+            return Ok(());
+        }
+        let within = Within {
+            layout: false,
+            ..within
+        };
+        for (i, child) in self.children.iter().enumerate() {
+            child.validate(&format!("{path}.children[{i}]"), within)?;
+        }
+        Ok(())
+    }
+
+    /// The rules of this block itself; `true` when it has checked its children too
+    /// (a layout checks its cells, which only it may hold).
+    #[inline(never)]
+    fn validate_own(&self, path: &str, within: Within) -> Result<bool> {
         if matches!(self.kind, BlockKind::Cell { .. }) != within.layout {
             let detail = if within.layout {
                 format!(
@@ -262,7 +284,7 @@ impl Block {
                         },
                     )?;
                 }
-                return Ok(());
+                return Ok(true);
             }
             BlockKind::Cell {
                 size: track,
@@ -308,11 +330,7 @@ impl Block {
                     return Err(invalid(path, W, "a button needs a link".to_owned()));
                 }
                 if !crate::is_safe_href(href) {
-                    return Err(invalid(
-                        path,
-                        W,
-                        format!("href {href:?} is not a safe link"),
-                    ));
+                    return Err(invalid(path, W, format!("href {href:?} is not a safe link")));
                 }
                 if let Some(align) = align {
                     one_of(path, W, "align", align, &BUTTON_ALIGNMENTS)?;
@@ -333,14 +351,7 @@ impl Block {
             | BlockKind::FormSubmit { .. }
             | BlockKind::FormEmbed { .. } => {}
         }
-        let within = Within {
-            layout: false,
-            ..within
-        };
-        for (i, child) in self.children.iter().enumerate() {
-            child.validate(&format!("{path}.children[{i}]"), within)?;
-        }
-        Ok(())
+        Ok(false)
     }
 
     /// Refuse a `uid` that a block met earlier in the walk (`seen`: uid → its path)
