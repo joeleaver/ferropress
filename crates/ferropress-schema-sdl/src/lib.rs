@@ -99,6 +99,17 @@
 //! its open-time reconcile adds `MediaUsage`; a remote server needs both before this build
 //! connects. The index is filled in for existing content at the server's next boot.
 //!
+//! Forms (`docs/design/forms.md`, 3.1) are new in the release after 0.11.0, the same
+//! additive way: five new types, `Form` (a form: its body, settings, actions and status;
+//! `rev` is the save counter its optimistic-concurrency check guards on), `FormDefinition`
+//! (one immutable version of a form's field list, keyed `"<form uuid>:<version>"`: every
+//! version was checked on save to fit the fixed intake budget, 1 MiB and 1,112 keys,
+//! `ferropress_core::FORM_BODY_MAX` and `FORM_KEYS_MAX`, which never go down),
+//! `FormSubmission`, `FormDelivery` and `FormUsage` (the form usage index, which mirrors
+//! `MediaUsage`: deleting a form a post, page or widget embeds is refused). No form type is
+//! vectorized, and none reaches the change-feed hook bridge. The embedded store's open-time
+//! reconcile adds them; a remote server needs all five added before this build connects.
+//!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
 //! immutable (changing it is a re-index migration): change it before the first
@@ -470,6 +481,71 @@ type MediaUsage {
     media: [Media] @on_delete(deny)
 }
 
+type Form {
+    uuid: String @unique
+    title: String
+    status: String @indexed
+    block_tree: Json
+    settings: Json
+    actions: Json
+    definition_version: u32
+    rev: u64
+    created_at: DateTime @indexed
+    updated_at: DateTime
+    trashed_at: DateTime
+    meta: Json
+
+    definitions: [FormDefinition] @inverse(FormDefinition.form)
+    submissions: [FormSubmission] @inverse(FormSubmission.form)
+}
+
+type FormDefinition {
+    key: String @unique
+    version: u32
+    fields: Json
+    created_at: DateTime
+
+    form: Form @on_delete(cascade)
+}
+
+type FormSubmission {
+    uuid: String @unique
+    created_at: DateTime @indexed
+    verdict: String @indexed
+    signals: Json
+    read: Bool @indexed
+    values: Json
+    source_path: String
+    meta: Json
+
+    form: Form @on_delete(cascade)
+    definition: FormDefinition @on_delete(cascade)
+    deliveries: [FormDelivery] @inverse(FormDelivery.submission)
+}
+
+type FormDelivery {
+    key: String @unique
+    action: String
+    kind: String
+    state: String @indexed
+    attempts: u32
+    next_attempt_at: DateTime @indexed
+    lease_until: DateTime
+    log: Json
+    updated_at: DateTime
+
+    submission: FormSubmission @on_delete(cascade)
+}
+
+type FormUsage {
+    holder: String @unique
+
+    post: Post @on_delete(cascade)
+    page: Page @on_delete(cascade)
+    widget: Widget @on_delete(cascade)
+    forms: [Form] @on_delete(deny)
+}
+
 type IdFence {
     retired: u64
 }
@@ -521,10 +597,19 @@ mod tests {
         assert!(schema.get_type("MediaAlias").is_some());
         assert!(schema.get_type("ImportRecord").is_some());
         assert!(schema.get_type("MediaUsage").is_some());
+        for form_type in [
+            "Form",
+            "FormDefinition",
+            "FormSubmission",
+            "FormDelivery",
+            "FormUsage",
+        ] {
+            assert!(schema.get_type(form_type).is_some(), "{form_type}");
+        }
         // 14 content types, media aliases, the API tokens, the theme audit trail, the six stored-theme
-        // records, the import records, the media usage index, the id fence and the feed heartbeat;
-        // single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 27);
+        // records, the import records, the media usage index, the five form types, the id fence and
+        // the feed heartbeat; single-site (no tenancy types).
+        assert_eq!(schema.types.len(), 32);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

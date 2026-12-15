@@ -343,6 +343,14 @@ async fn run_server(cfg: ServerConfig) -> Result<()> {
             "media usage index reconciled",
         );
     }
+    // The same for the form usage index (`ferropress_core::form_usage`): which forms each
+    // post, page and widget embeds, so a form still embedded can't be deleted.
+    let form_usage = ferropress_core::form_usage::reconcile_all(app_state.store.as_ref())
+        .await
+        .context("reconciling the form usage index")?;
+    if form_usage > 0 {
+        tracing::info!(sets = form_usage, "form usage index reconciled");
+    }
 
     // Scheduled publishing: the admin save arms a one-shot per Scheduled post/page on
     // the `Scheduler` port; firing it publishes the entry (an ordinary status write,

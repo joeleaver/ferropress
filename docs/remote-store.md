@@ -116,6 +116,35 @@ refuses to connect and prints the diff. The module docs of
   converts again what a newer converter carries over better (`docs/import.md`,
   *Re-running after an upgrade*). A record written before them reads as the oldest
   converter.
+- **The release after 0.11.0:** forms (`docs/design/forms.md`), five new types.
+  `Form` (`uuid: String @unique`, `title: String`, `status: String @indexed`,
+  `block_tree: Json`, `settings: Json`, `actions: Json`, `definition_version: u32`,
+  `rev: u64`, `created_at: DateTime @indexed`, `updated_at: DateTime`,
+  `trashed_at: DateTime`, `meta: Json`, and the back-relations
+  `definitions: [FormDefinition] @inverse(FormDefinition.form)` and
+  `submissions: [FormSubmission] @inverse(FormSubmission.form)`).
+  `FormDefinition` (`key: String @unique`, `version: u32`, `fields: Json`,
+  `created_at: DateTime`, `form: Form @on_delete(cascade)`): each version of a form's
+  fields, which its submissions are checked and shown against.
+  `FormSubmission` (`uuid: String @unique`, `created_at: DateTime @indexed`,
+  `verdict: String @indexed`, `signals: Json`, `read: Bool @indexed`, `values: Json`,
+  `source_path: String`, `meta: Json`, `form: Form @on_delete(cascade)`,
+  `definition: FormDefinition @on_delete(cascade)`, and
+  `deliveries: [FormDelivery] @inverse(FormDelivery.submission)`).
+  `FormDelivery` (`key: String @unique`, `action: String`, `kind: String`,
+  `state: String @indexed`, `attempts: u32`, `next_attempt_at: DateTime @indexed`,
+  `lease_until: DateTime`, `log: Json`, `updated_at: DateTime`,
+  `submission: FormSubmission @on_delete(cascade)`).
+  `FormUsage` (`holder: String @unique`, `post: Post @on_delete(cascade)`,
+  `page: Page @on_delete(cascade)`, `widget: Widget @on_delete(cascade)`,
+  `forms: [Form] @on_delete(deny)`): which forms each post, page or widget embeds, so
+  the server refuses to delete a form still embedded. Ferropress fills it in at its next
+  start. A form's submission body is bounded by `FORM_BODY_MAX` (1 MiB) and
+  `FORM_KEYS_MAX` (1,112 keys), recorded in the schema crate's module docs; a later
+  release may raise them but never lowers them, so a stored form always stays valid.
+  An older instance still running during a rolling upgrade has no forms: it can't read
+  a body that holds a form block, and its saves keep no form index, so upgrade every
+  instance sharing the store before using forms.
 
 ## What happens with an older server
 
