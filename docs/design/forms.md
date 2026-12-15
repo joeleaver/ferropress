@@ -667,7 +667,7 @@ gone (the owner deleted the submission meanwhile) drops the result. Outcomes:
 
 - **done**: success.
 - **retry**: back to `pending`, `next_attempt_at` after backoff: 30 s, 2 min, 10 min, 1 h, 6 h,
-  24 h, 24 h, 24 h (8 attempts over about 3½ days), with jitter. After the last: `dead`.
+  24 h, 24 h, 24 h (a first attempt and 8 retries over about 3½ days), with jitter. After the last: `dead`.
 - **failed** (an outcome, not a state): the receiver said the request itself is wrong, so it goes
   straight to `dead` without further attempts.
 
@@ -794,7 +794,8 @@ fits an API key an owner enters in the admin (MCP parity forbids "set an env var
   safely, so intake answers 503 and embeds render closed; the server logs why at start.
 - A plugin reads its own secret with a new host function `fp_get_secret`, wired only with
   `plugin_settings`, namespaced by plugin id exactly like `fp_get_setting`.
-- An environment variable overrides a stored value (`FERROPRESS_PLUGIN_<ID>_<KEY>`), through the
+- An environment variable overrides a stored value (`FERROPRESS_PLUGIN_<ID>__<KEY>`, for a
+  lower-case kebab id and snake key, so that no two plugins' names can meet), through the
   `SecretStore` port, for operators who keep secrets out of the database.
 - If the server secret changes, stored secrets no longer decrypt: they show as "needs re-entry",
   and the plugin sees them as absent. Webhook secrets too: each webhook then needs

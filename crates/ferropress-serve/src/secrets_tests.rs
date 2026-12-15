@@ -190,7 +190,7 @@ async fn the_environment_overrides_a_stored_value() {
         .await
         .unwrap();
     env.0.lock().unwrap().insert(
-        "FERROPRESS_PLUGIN_LIST_SYNC_API_KEY".to_owned(),
+        "FERROPRESS_PLUGIN_LIST_SYNC__API_KEY".to_owned(),
         "from-env".to_owned(),
     );
     assert_eq!(
@@ -206,6 +206,33 @@ async fn the_environment_overrides_a_stored_value() {
             .as_deref(),
         Some("from-env")
     );
+}
+
+#[tokio::test]
+async fn a_plugin_cant_reach_another_plugins_environment_value() {
+    let (store, env) = fixture();
+    let v = vault(&store, "server secret", &env);
+    env.0.lock().unwrap().insert(
+        "FERROPRESS_PLUGIN_LIST_SYNC__API_KEY".to_owned(),
+        "list-sync's key".to_owned(),
+    );
+    // Every other spelling that once named the same variable reads nothing.
+    for (plugin, key) in [
+        ("list", "sync_api_key"),
+        ("list_sync", "api_key"),
+        ("list-sync", "api-key"),
+        ("list", "sync__api_key"),
+    ] {
+        assert_eq!(
+            v.plugin_secret(plugin, key).await.unwrap(),
+            None,
+            "{plugin} {key}"
+        );
+        assert_eq!(
+            v.plugin_secret_status(plugin, key).await.unwrap(),
+            SecretStatus::NotSet
+        );
+    }
 }
 
 #[tokio::test]

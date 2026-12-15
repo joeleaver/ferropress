@@ -99,7 +99,8 @@ that later resolves elsewhere (DNS rebinding) can't redirect a delivery.
 | `--form-webhook-http-host <host>` (`FERROPRESS_FORM_WEBHOOK_HTTP_HOSTS=a,b`) | Allows plain `http` to that host. Repeat for more. |
 
 Always blocked, whatever the flags: link-local (`169.254/16`, `fe80::/10`), cloud metadata
-addresses (`169.254.169.254`, `100.100.100.200`, `192.0.0.192`, `fd00:ec2::254`), multicast,
+addresses (`169.254.169.254`, `100.100.100.200`, `192.0.0.192`, `168.63.129.16`,
+`fd00:ec2::254`), local-use NAT64 (`64:ff9b:1::/48`), multicast,
 broadcast, unspecified, documentation and reserved ranges. An IPv6 address carrying an IPv4
 one (mapped, NAT64, 6to4) is judged by the IPv4 address it carries. URLs with a user name or
 password are refused.

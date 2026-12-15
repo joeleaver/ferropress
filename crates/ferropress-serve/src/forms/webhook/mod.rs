@@ -132,10 +132,19 @@ impl WebhookRunner {
                     .to_owned(),
             );
         };
-        let target = match guard::resolve(&self.policy, &config.url).await {
-            Ok(target) => target,
-            Err(e @ GuardError::Resolve { .. }) => return retry(e.to_string()),
-            Err(e) => return failed(e.to_string()),
+        // One deadline covers the lookup and the request together.
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        let too_slow = || retry(format!("no answer within {} s", TIMEOUT.as_secs()));
+        let target = match tokio::time::timeout_at(
+            deadline,
+            guard::resolve(&self.policy, &config.url),
+        )
+        .await
+        {
+            Ok(Ok(target)) => target,
+            Ok(Err(e @ GuardError::Resolve { .. })) => return retry(e.to_string()),
+            Ok(Err(e)) => return failed(e.to_string()),
+            Err(_) => return too_slow(),
         };
         let body = match serde_json::to_vec(&job.payload) {
             Ok(body) => body,
@@ -148,14 +157,16 @@ impl WebhookRunner {
             (DELIVERY_HEADER, job.key.clone()),
             (SIGNATURE_HEADER, signature(&secret, t, &body)),
         ];
-        let answer =
-            match tokio::time::timeout(TIMEOUT, client::post(&target, &self.tls, &headers, body))
-                .await
-            {
-                Ok(Ok(answer)) => answer,
-                Ok(Err(e)) => return retry(e.to_string()),
-                Err(_) => return retry(format!("no answer within {} s", TIMEOUT.as_secs())),
-            };
+        let answer = match tokio::time::timeout_at(
+            deadline,
+            client::post(&target, &self.tls, &headers, body),
+        )
+        .await
+        {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(e)) => return retry(e.to_string()),
+            Err(_) => return too_slow(),
+        };
         let status = answer.status;
         let quote: String = answer
             .snippet

@@ -10,7 +10,7 @@
 //!   set by the environment, or needs re-entry. The one call that answers the value,
 //!   [`SecretVault::plugin_secret`], is for the plugin host's `fp_get_secret`, which hands
 //!   a plugin its own secrets and nobody else's.
-//! - **The environment wins.** `FERROPRESS_PLUGIN_<ID>_<KEY>`
+//! - **The environment wins.** `FERROPRESS_PLUGIN_<ID>__<KEY>`
 //!   ([`plugin_secret_env`]), read through the [`SecretStore`] port, overrides a stored
 //!   value, for operators who keep secrets out of the database.
 //! - **A changed server secret.** Stored values sealed under the old one no longer open:
@@ -180,9 +180,12 @@ impl SecretVault {
     }
 
     async fn env_value(&self, plugin: &str, key: &str) -> Result<Option<String>> {
+        let Some(name) = plugin_secret_env(plugin, key) else {
+            return Ok(None);
+        };
         Ok(self
             .env
-            .try_get(&SecretRef(plugin_secret_env(plugin, key)))
+            .try_get(&SecretRef(name))
             .await?
             .filter(|v| !v.is_empty()))
     }

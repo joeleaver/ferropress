@@ -71,8 +71,9 @@ pub const LOG_KEEP: usize = 10;
 /// The longest a log message may be, in characters.
 pub const MESSAGE_MAX: usize = 500;
 
-/// How long a claim holds a delivery. A runner is cut off well before
-/// ([`RUN_TIMEOUT`]), so a live worker always records its outcome inside its lease.
+/// How long a claim holds a delivery. A delivery is claimed only when it starts, and
+/// its runner is cut off well before ([`RUN_TIMEOUT`]), so a live worker always records
+/// its outcome inside its lease.
 pub const LEASE: Duration = Duration::from_secs(120);
 
 /// The longest one attempt may run before it counts as a `retry`.

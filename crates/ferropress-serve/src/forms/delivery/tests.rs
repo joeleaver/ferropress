@@ -21,7 +21,7 @@ use crate::{Clock, ManualTime};
 const T0: i64 = 1_700_000_000_000;
 
 /// Something to do in the middle of an attempt.
-type During = Box<dyn Fn() -> futures_util::future::BoxFuture<'static, ()> + Send>;
+type During = Box<dyn Fn(&DeliveryJob) -> futures_util::future::BoxFuture<'static, ()> + Send>;
 
 /// A runner answering from a script (then `done`), recording every job, and running
 /// `during` (if set) in the middle of each attempt.
@@ -48,7 +48,7 @@ impl Scripted {
 impl ActionRunner for Scripted {
     async fn run(&self, job: &DeliveryJob) -> AttemptResult {
         self.jobs.lock().unwrap().push(job.clone());
-        let during = self.during.lock().unwrap().as_ref().map(|f| f());
+        let during = self.during.lock().unwrap().as_ref().map(|f| f(job));
         if let Some(during) = during {
             during.await;
         }
@@ -293,6 +293,63 @@ async fn an_expired_lease_counts_as_an_attempt_and_comes_back() {
 }
 
 #[tokio::test]
+async fn each_attempt_runs_inside_its_own_lease() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let f = fixture(Scripted::answering([]));
+    let form = form(f.store.as_ref(), Retention::Days(30), webhook_actions()).await;
+    let total = worker::CONCURRENCY + 2;
+    for _ in 0..total {
+        submit(f.store.as_ref(), &form, Verdict::Ok, json!({}), T0).await;
+    }
+    // The first CONCURRENCY attempts hang until the clock is past a lease taken at T0;
+    // the rest must still start inside a lease of their own.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let started = Arc::new(AtomicUsize::new(0));
+    let checked = Arc::new(AtomicUsize::new(0));
+    let outside = Arc::new(Mutex::new(Vec::new()));
+    let (store, time) = (Arc::clone(&f.store), f.time.clone());
+    let (g, n, c, out) = (
+        Arc::clone(&gate),
+        Arc::clone(&started),
+        Arc::clone(&checked),
+        Arc::clone(&outside),
+    );
+    *f.runner.during.lock().unwrap() = Some(Box::new(move |job| {
+        let (store, time, gate, checked, out) = (
+            Arc::clone(&store),
+            time.clone(),
+            Arc::clone(&g),
+            Arc::clone(&c),
+            Arc::clone(&out),
+        );
+        let (key, nth) = (job.key.clone(), n.fetch_add(1, Ordering::SeqCst));
+        Box::pin(async move {
+            let lease_until = delivery(store.as_ref(), &key).await.unwrap().lease_until;
+            if lease_until <= Clock::manual(&time).now_millis() {
+                out.lock().unwrap().push(key);
+            }
+            checked.fetch_add(1, Ordering::SeqCst);
+            if nth < worker::CONCURRENCY {
+                gate.acquire().await.unwrap().forget();
+            }
+        })
+    }));
+    let release = async {
+        while checked.load(Ordering::SeqCst) < worker::CONCURRENCY {
+            tokio::task::yield_now().await;
+        }
+        f.time.set(T0 + LEASE.as_millis() as i64 + 60_000);
+        gate.add_permits(worker::CONCURRENCY);
+    };
+    let (report, ()) = tokio::join!(f.worker.run_due(), release);
+    assert_eq!(report.unwrap().done, total);
+    assert!(
+        outside.lock().unwrap().is_empty(),
+        "ran past its lease: {outside:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_worker_whose_claim_was_taken_over_drops_its_result() {
     let f = fixture(Scripted::answering([]));
     let form = form(f.store.as_ref(), Retention::Days(30), webhook_actions()).await;
@@ -300,7 +357,7 @@ async fn a_worker_whose_claim_was_taken_over_drops_its_result() {
     // While the attempt runs, its lease expires and another worker reclaims it (attempt 2).
     let store = Arc::clone(&f.store);
     let key = format!("{sub}:a1");
-    *f.runner.during.lock().unwrap() = Some(Box::new(move || {
+    *f.runner.during.lock().unwrap() = Some(Box::new(move |_| {
         let store = Arc::clone(&store);
         let key = key.clone();
         Box::pin(async move {
@@ -322,7 +379,7 @@ async fn a_submission_deleted_during_an_attempt_drops_the_result() {
     let sub = submit(f.store.as_ref(), &form, Verdict::Ok, json!({}), T0).await;
     let store = Arc::clone(&f.store);
     let uuid = sub.clone();
-    *f.runner.during.lock().unwrap() = Some(Box::new(move || {
+    *f.runner.during.lock().unwrap() = Some(Box::new(move |_| {
         let store = Arc::clone(&store);
         let uuid = uuid.clone();
         Box::pin(async move { delete_submission(store.as_ref(), &uuid).await })
@@ -350,6 +407,7 @@ async fn two_workers_never_run_the_same_delivery() {
     let (a, b) = tokio::join!(f.worker.run_due(), other.run_due());
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_eq!(a.claimed + b.claimed, 5);
+    assert_eq!(runner.jobs().len(), 5, "five runs in all");
     let mut keys: Vec<_> = runner.jobs().into_iter().map(|j| j.key).collect();
     keys.sort();
     keys.dedup();

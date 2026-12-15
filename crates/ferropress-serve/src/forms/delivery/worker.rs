@@ -25,7 +25,7 @@ use crate::forms::{FormError, FormRecord, StoredDefinition};
 /// The most deliveries one pass claims.
 const BATCH: usize = 32;
 /// The most attempts one worker runs at once.
-const CONCURRENCY: usize = 8;
+pub(super) const CONCURRENCY: usize = 8;
 /// The longest the worker sleeps between passes: deliveries another instance stored, and
 /// retries coming due, are picked up within this.
 const POLL: Duration = Duration::from_secs(15);
@@ -44,6 +44,17 @@ pub struct TickReport {
     pub dropped: usize,
     /// Running deliveries whose lease had expired (their worker stopped).
     pub expired: usize,
+}
+
+impl TickReport {
+    fn add(&mut self, other: TickReport) {
+        self.claimed += other.claimed;
+        self.done += other.done;
+        self.retried += other.retried;
+        self.dead += other.dead;
+        self.dropped += other.dropped;
+        self.expired += other.expired;
+    }
 }
 
 /// Wakes the worker at once, for a delivery just stored (intake calls it after its
@@ -143,29 +154,32 @@ impl DeliveryWorker {
             .filter(|rec| rec.next_attempt_at <= now)
             .collect();
         due.sort_by_key(|rec| (rec.next_attempt_at, rec.id));
-        let mut claimed = Vec::new();
-        for rec in due {
-            if claimed.len() == BATCH {
-                break;
-            }
-            if let Some(rec) = self.claim(rec, now).await? {
-                claimed.push(rec);
-            }
-        }
-        report.claimed = claimed.len();
-        let results: Vec<_> = futures_util::stream::iter(claimed)
-            .map(|rec| async move {
-                let result = self.attempt(&rec).await;
-                (rec, result)
-            })
+        due.truncate(BATCH);
+        // Each delivery is claimed only when a slot is free to run it, and its result is
+        // recorded as soon as it ends: its lease covers its own attempt, never a wait
+        // behind others.
+        let passes: Vec<_> = futures_util::stream::iter(due)
+            .map(|rec| self.claim_run_record(rec))
             .buffer_unordered(CONCURRENCY)
             .collect()
             .await;
-        for (rec, result) in results {
-            match result {
-                Some(result) => self.record(&rec, result, &mut report).await,
-                None => report.dropped += 1,
-            }
+        for pass in passes {
+            report.add(pass?);
+        }
+        Ok(report)
+    }
+
+    /// Claim `rec`, run it and record the result; a claim lost to another worker does
+    /// nothing.
+    async fn claim_run_record(&self, rec: DeliveryRecord) -> Result<TickReport, FormError> {
+        let mut report = TickReport::default();
+        let Some(rec) = self.claim(rec, self.clock.now_millis()).await? else {
+            return Ok(report);
+        };
+        report.claimed = 1;
+        match self.attempt(&rec).await {
+            Some(result) => self.record(&rec, result, &mut report).await,
+            None => report.dropped += 1,
         }
         Ok(report)
     }

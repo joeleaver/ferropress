@@ -192,6 +192,7 @@ fn classify_v4(ip: Ipv4Addr) -> Class {
     if ip == Ipv4Addr::new(169, 254, 169, 254)
         || ip == Ipv4Addr::new(100, 100, 100, 200)
         || ip == Ipv4Addr::new(192, 0, 0, 192)
+        || ip == Ipv4Addr::new(168, 63, 129, 16)
     {
         return Class::Never("cloud metadata");
     }
@@ -203,6 +204,7 @@ fn classify_v4(ip: Ipv4Addr) -> Class {
         ([198, 51, 100, 0], 24, "documentation"),
         ([203, 0, 113, 0], 24, "documentation"),
         ([198, 18, 0, 0], 15, "benchmarking"),
+        ([192, 88, 99, 0], 24, "6to4 relay"),
         ([224, 0, 0, 0], 4, "multicast"),
         ([240, 0, 0, 0], 4, "reserved"),
     ];
@@ -230,16 +232,20 @@ fn classify_v6(ip: Ipv6Addr) -> Class {
     let s = ip.segments();
     let embedded = |hi: u16, lo: u16| Ipv4Addr::from(((hi as u32) << 16) | lo as u32);
     // IPv4 inside IPv6: judged by the IPv4 address. Mapped (::ffff:a.b.c.d) and
-    // compatible (::a.b.c.d), NAT64 (64:ff9b::/96 and the local-use 64:ff9b:1::/48),
-    // and 6to4 (2002:AABB:CCDD::/48).
+    // compatible (::a.b.c.d), NAT64 (64:ff9b::/96) and 6to4 (2002:AABB:CCDD::/48). The
+    // local-use NAT64 prefix (64:ff9b:1::/48) puts the IPv4 address wherever its
+    // network's prefix length says, which can't be known from here: never reached.
     if let Some(v4) = ip.to_ipv4_mapped() {
         return classify_v4(v4);
     }
     if s[..6] == [0; 6] && !(s[6] == 0 && s[7] <= 1) {
         return classify_v4(embedded(s[6], s[7]));
     }
-    if s[0] == 0x64 && s[1] == 0xff9b && (s[2..6] == [0; 4] || s[2] == 1) {
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0; 4] {
         return classify_v4(embedded(s[6], s[7]));
+    }
+    if s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1 {
+        return Class::Never("local-use NAT64");
     }
     if s[0] == 0x2002 {
         return classify_v4(embedded(s[1], s[2]));

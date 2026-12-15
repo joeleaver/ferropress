@@ -21,22 +21,33 @@ pub fn plugin_secret_slot(plugin: &str, key: &str) -> String {
 }
 
 /// The environment variable that overrides plugin `plugin`'s secret setting `key`, for
-/// operators who keep secrets out of the database: `FERROPRESS_PLUGIN_<ID>_<KEY>`, upper
-/// case, with every character that isn't a letter or a digit written `_`
-/// (`list-sync` + `api_key` → `FERROPRESS_PLUGIN_LIST_SYNC_API_KEY`).
-pub fn plugin_secret_env(plugin: &str, key: &str) -> String {
-    let part = |s: &str| -> String {
-        s.chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() {
-                    c.to_ascii_uppercase()
-                } else {
-                    '_'
-                }
+/// operators who keep secrets out of the database: `FERROPRESS_PLUGIN_<ID>__<KEY>`, upper
+/// case, the id's `-` written `_` (`list-sync` + `api_key` →
+/// `FERROPRESS_PLUGIN_LIST_SYNC__API_KEY`).
+///
+/// The name must lead back to one secret only, or a plugin could pick a key whose name is
+/// another plugin's and read that one's value. So only a lower-case kebab id (`list-sync`)
+/// and a lower-case snake key (`api_key`), without a doubled, leading or trailing
+/// separator, have an override; for any other pair this answers `None` and the stored
+/// value is the only one. The id then holds no `_`, its words are joined by single `_`, as
+/// are the key's, and only the `__` between them is doubled.
+pub fn plugin_secret_env(plugin: &str, key: &str) -> Option<String> {
+    fn words(s: &str, sep: u8) -> bool {
+        !s.is_empty()
+            && s.split(sep as char).all(|w| {
+                !w.is_empty()
+                    && w.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
             })
-            .collect()
-    };
-    format!("FERROPRESS_PLUGIN_{}_{}", part(plugin), part(key))
+    }
+    if !words(plugin, b'-') || !words(key, b'_') {
+        return None;
+    }
+    Some(format!(
+        "FERROPRESS_PLUGIN_{}__{}",
+        plugin.replace('-', "_").to_ascii_uppercase(),
+        key.to_ascii_uppercase()
+    ))
 }
 
 #[cfg(test)]
@@ -50,9 +61,37 @@ mod tests {
             "plugin:list-sync:api_key"
         );
         assert_eq!(
-            plugin_secret_env("list-sync", "api_key"),
-            "FERROPRESS_PLUGIN_LIST_SYNC_API_KEY"
+            plugin_secret_env("list-sync", "api_key").as_deref(),
+            Some("FERROPRESS_PLUGIN_LIST_SYNC__API_KEY")
         );
-        assert_eq!(plugin_secret_env("a.b", "k-1"), "FERROPRESS_PLUGIN_A_B_K_1");
+        assert_eq!(
+            plugin_secret_env("mailer2", "token").as_deref(),
+            Some("FERROPRESS_PLUGIN_MAILER2__TOKEN")
+        );
+    }
+
+    #[test]
+    fn env_names_never_collide_so_none_is_offered_where_they_could() {
+        // These pairs would all be LIST_SYNC_API_KEY under a looser spelling.
+        assert_eq!(
+            plugin_secret_env("list", "sync_api_key").as_deref(),
+            Some("FERROPRESS_PLUGIN_LIST__SYNC_API_KEY")
+        );
+        for (plugin, key) in [
+            ("list_sync", "api_key"),
+            ("list-sync", "api-key"),
+            ("List-sync", "api_key"),
+            ("list-sync", "API_KEY"),
+            ("list--sync", "key"),
+            ("list-", "key"),
+            ("-list", "key"),
+            ("list", "_key"),
+            ("list", "key_"),
+            ("list", "a__b"),
+            ("", "key"),
+            ("list", ""),
+        ] {
+            assert_eq!(plugin_secret_env(plugin, key), None, "{plugin} {key}");
+        }
     }
 }
