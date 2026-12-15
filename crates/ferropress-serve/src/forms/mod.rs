@@ -30,11 +30,12 @@
 
 mod record;
 mod service;
+pub mod submissions;
 
 pub use record::{FormInput, FormRecord, StoredDefinition};
 pub use service::{
-    create_form, definition, delete_form, embedded_in, get_form, latest_definition, list_forms,
-    restore_form, save_form, submission_count, trash_form,
+    create_form, definition, delete_form, duplicate_form, embedded_in, get_form, latest_definition,
+    list_forms, restore_form, save_form, submission_count, trash_form,
 };
 
 use ferropress_core::error::CoreError;

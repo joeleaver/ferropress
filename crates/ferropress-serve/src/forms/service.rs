@@ -6,7 +6,8 @@ use ferropress_core::MEDIA_USAGE_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::form_usage;
 use ferropress_core::forms::{
-    FORM_DEFINITION_TYPE, FORM_TITLE_MAX, FORM_TYPE, LinkKind, definition_key, definition_of,
+    FORM_DEFINITION_TYPE, FORM_TITLE_MAX, FORM_TYPE, LinkKind, Retention, definition_key,
+    definition_of,
 };
 use ferropress_core::id_fence::delete_retiring_id_if;
 use ferropress_core::media_usage::{
@@ -260,6 +261,39 @@ pub async fn create_form(store: &dyn RhypeStore, input: FormInput, now: i64) -> 
     Err(FormError::Store(
         last.unwrap_or(CoreError::Conflict(Conflict::Guard { op: 0 })),
     ))
+}
+
+/// Copy form `uuid` as a new form: a new uuid, its body, settings and status, no
+/// submissions and **no actions** (they send personal data somewhere, so an
+/// Administrator adds them to the copy deliberately). Titled `title`, or the original's
+/// with " (copy)". The copy is validated again like any new form, never trusted.
+///
+/// A retention of `until_delivered` needs actions to wait for, and the copy has none, so
+/// the copy keeps submissions for the default number of days instead.
+pub async fn duplicate_form(
+    store: &dyn RhypeStore,
+    uuid: &str,
+    title: Option<String>,
+    now: i64,
+) -> Result<FormRecord> {
+    let original = get_form(store, uuid).await?;
+    let title = title.unwrap_or_else(|| {
+        let suffix = " (copy)";
+        let keep = FORM_TITLE_MAX - suffix.chars().count();
+        let base: String = original.title.chars().take(keep).collect();
+        format!("{base}{suffix}")
+    });
+    let mut settings = original.settings;
+    if settings.retention == Retention::UntilDelivered {
+        settings.retention = Retention::default();
+    }
+    let input = FormInput {
+        title,
+        status: original.status,
+        body: original.body,
+        settings,
+    };
+    create_form(store, input, now).await
 }
 
 /// Save `input` over form `uuid`, which the caller read at `expected_rev`. A change to
