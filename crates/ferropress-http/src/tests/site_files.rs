@@ -248,7 +248,7 @@ async fn an_admin_upload_is_replaced_only_on_request_and_a_delete_frees_the_path
         .admin("GET", "/admin/api/site-files", &cookie, json!(null))
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(listed, json!([]));
+    assert_eq!(listed, json!({ "files": [] }));
     // The freed path takes a post.
     let token = token_for(&site.store, "root", "administrator").await;
     ok(

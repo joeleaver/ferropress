@@ -4,7 +4,7 @@
 //!
 //! | Route | Does |
 //! |---|---|
-//! | `GET /admin/api/site-files` | every site file, by path |
+//! | `GET /admin/api/site-files` | every site file, by path, as `{"files": [...]}` |
 //! | `POST /admin/api/site-files` (multipart) | upload one: `file`, `path` (default `/` + the file's name), `replace` (`true` to replace the file already there) |
 //! | `DELETE /admin/api/site-files/{id}` | delete one (204) |
 //!
@@ -75,8 +75,9 @@ fn multipart_error(context: &str, e: MultipartError) -> AdminError {
 pub async fn list(
     State(state): State<AppState>,
     who: AuthedUser,
-) -> Result<Json<Vec<SiteFileRow>>, AdminError> {
-    service::list(&state, &who).await.map(Json)
+) -> Result<Json<serde_json::Value>, AdminError> {
+    let files = service::list(&state, &who).await?;
+    Ok(Json(serde_json::json!({ "files": files })))
 }
 
 /// `POST /admin/api/site-files` — read the multipart body (`file`, required; `path` and
