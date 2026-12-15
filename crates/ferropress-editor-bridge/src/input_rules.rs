@@ -92,7 +92,7 @@ mod tests {
 
     fn runs(kind: &BlockKind) -> &[InlineRun] {
         match kind {
-            BlockKind::Paragraph { runs } => runs,
+            BlockKind::Paragraph { runs, .. } => runs,
             other => panic!("expected a paragraph, got {other:?}"),
         }
     }
@@ -103,7 +103,8 @@ mod tests {
             typed("##", " "),
             Some(BlockKind::Heading {
                 level: 2,
-                runs: Vec::new()
+                runs: Vec::new(),
+                align: None
             })
         );
         assert_eq!(

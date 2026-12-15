@@ -46,7 +46,7 @@ fn run_repeats(run: &InlineRun) -> usize {
 
 fn runs_of(kind: &BlockKind) -> Option<&[InlineRun]> {
     match kind {
-        BlockKind::Paragraph { runs }
+        BlockKind::Paragraph { runs, .. }
         | BlockKind::Heading { runs, .. }
         | BlockKind::Quote { runs } => Some(runs),
         _ => None,

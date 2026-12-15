@@ -56,8 +56,9 @@
 //!   is stable across edits: `block_to_doc` re-wraps each `Image` in its own paragraph,
 //!   so a re-load converges rather than churning.
 //! - **Editor-only constructs** (tables, task-list checkbox state,
-//!   multi-block list items, an ordered list's `start`) and **attributes** (a
-//!   paragraph's or heading's `text_align`/`indent`, an inline image's `title`, a
+//!   multi-block list items, an ordered list's `start`) and **attributes** (the
+//!   `text_align` of a paragraph inside a quote, a paragraph's or heading's `indent`,
+//!   an inline image's `title`, a
 //!   link's `title`/`target`) have no Ferropress representation. Neither the toolbar
 //!   nor the editor's markdown shortcuts ([`MarkdownShortcuts`], which leaves out
 //!   rinch's `[ ] `, `==…==` and numbered-list `start`) create them; one that
@@ -100,6 +101,8 @@ pub mod markdown;
 mod plain_text;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_align_tests;
 mod to_doc;
 
 pub use figures::Figures;
@@ -124,6 +127,10 @@ const SENTINEL_CUSTOM: &str = "fp:custom";
 /// Parks a form block (`form_embed`, or a form body's `form_field` / `form_submit`): its
 /// payload is the block's kind as JSON (`{"type": "form_embed", "form": "…"}`).
 const SENTINEL_FORM: &str = "fp:form";
+
+/// The editor's paragraph and heading attribute that holds a block's `align`
+/// (rinch's `setTextAlign*` commands set it).
+const TEXT_ALIGN_ATTR: &str = "text_align";
 
 // ── Public API ───────────────────────────────────────────────────────────────────
 

@@ -25,6 +25,7 @@ fn para(text: &str) -> Block {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         vec![],
     )

@@ -27,6 +27,7 @@ fn para(text: &str) -> Block {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         vec![],
     )
@@ -81,6 +82,7 @@ fn layout() -> Block {
                                 marks: vec!["bold".to_owned()],
                                 href: None,
                             }],
+                            align: None,
                         },
                         vec![],
                     ),

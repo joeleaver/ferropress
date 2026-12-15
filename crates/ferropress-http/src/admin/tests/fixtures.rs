@@ -12,6 +12,7 @@ pub(crate) fn one_paragraph(text: &str) -> serde_json::Value {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }])

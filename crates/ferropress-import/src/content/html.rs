@@ -151,7 +151,11 @@ impl Converter<'_, '_> {
             return;
         }
         let kind = match f.kind {
-            TextKind::Heading(level) => BlockKind::Heading { level, runs },
+            TextKind::Heading(level) => BlockKind::Heading {
+                level,
+                runs,
+                align: None,
+            },
             TextKind::Quote => BlockKind::Quote { runs },
             TextKind::Paragraph => {
                 // WordPress turns a URL alone on its line into an embed (classic
@@ -167,7 +171,7 @@ impl Converter<'_, '_> {
                         url: only.text.clone(),
                     }
                 } else {
-                    BlockKind::Paragraph { runs }
+                    BlockKind::Paragraph { runs, align: None }
                 }
             }
         };

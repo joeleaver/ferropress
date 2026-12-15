@@ -60,6 +60,7 @@ async fn a_body_markdown_cannot_hold_is_flagged_and_editable_as_a_tree() {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }])

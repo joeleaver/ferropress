@@ -106,6 +106,7 @@ impl Converter<'_, '_> {
                     marks: Vec::new(),
                     href: None,
                 }],
+                align: None,
             }));
         };
         let align = align.and_then(|a| BUTTON_ALIGNMENTS.iter().find(|k| **k == a));

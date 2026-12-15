@@ -106,10 +106,14 @@ fn no_uids(blocks: &[Block]) -> Vec<Block> {
         .map(|b| Block {
             uid: String::new(),
             kind: match &b.kind {
-                BlockKind::Paragraph { runs } => BlockKind::Paragraph { runs: shown(runs) },
-                BlockKind::Heading { level, runs } => BlockKind::Heading {
+                BlockKind::Paragraph { runs, .. } => BlockKind::Paragraph {
+                    runs: shown(runs),
+                    align: None,
+                },
+                BlockKind::Heading { level, runs, .. } => BlockKind::Heading {
                     level: *level,
                     runs: shown(runs),
+                    align: None,
                 },
                 BlockKind::Quote { runs } => BlockKind::Quote { runs: shown(runs) },
                 other => other.clone(),
@@ -138,6 +142,7 @@ fn figures_galleries_separators_and_line_breaks_survive_the_editor_exactly() {
         blk(
             BlockKind::Paragraph {
                 runs: vec![run("one\ntwo", &["bold"], None)],
+                align: None,
             },
             vec![],
         ),
@@ -148,6 +153,7 @@ fn figures_galleries_separators_and_line_breaks_survive_the_editor_exactly() {
             BlockKind::Heading {
                 level: 2,
                 runs: vec![run("a\nb", &[], None)],
+                align: None,
             },
             vec![],
         ),
@@ -249,6 +255,7 @@ fn a_figure_the_store_doesnt_hold_refuses_the_save_rather_than_dropping_it() {
             blk(
                 BlockKind::Paragraph {
                     runs: vec![run("kept", &[], None)],
+                    align: None,
                 },
                 vec![],
             ),

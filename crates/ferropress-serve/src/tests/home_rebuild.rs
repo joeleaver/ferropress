@@ -216,6 +216,7 @@ async fn home_rebuild_reflects_edited_static_front_after_eviction() {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }]);

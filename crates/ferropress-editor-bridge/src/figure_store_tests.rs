@@ -166,7 +166,10 @@ fn a_figure_pasted_without_a_valid_block_is_refused() {
     // Not a figure at all.
     let para = Block {
         uid: "p".to_owned(),
-        kind: BlockKind::Paragraph { runs: Vec::new() },
+        kind: BlockKind::Paragraph {
+            runs: Vec::new(),
+            align: None,
+        },
         children: Vec::new(),
     };
     let not_figure = serde_json::json!({ keys[0].clone(): para }).to_string();

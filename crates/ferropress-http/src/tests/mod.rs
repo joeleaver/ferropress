@@ -45,6 +45,7 @@ fn paragraph_block_tree_json() -> serde_json::Value {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }]);

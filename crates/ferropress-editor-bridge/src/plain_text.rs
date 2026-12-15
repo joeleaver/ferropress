@@ -35,6 +35,7 @@ fn paragraph(text: String) -> Block {
                 marks: Vec::new(),
                 href: None,
             }],
+            align: None,
         },
         children: Vec::new(),
     }
@@ -48,7 +49,7 @@ mod tests {
         tree.blocks
             .iter()
             .map(|b| match &b.kind {
-                BlockKind::Paragraph { runs } => runs.iter().map(|r| r.text.as_str()).collect(),
+                BlockKind::Paragraph { runs, .. } => runs.iter().map(|r| r.text.as_str()).collect(),
                 other => panic!("not a paragraph: {other:?}"),
             })
             .collect()

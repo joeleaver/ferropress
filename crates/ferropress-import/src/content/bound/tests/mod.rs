@@ -106,7 +106,7 @@ fn depth(doc: &Html) -> usize {
 fn flat_text(html: &str) -> String {
     let mut text = String::new();
     for b in flat::paragraphs(html, |_| false) {
-        if let ferropress_core::BlockKind::Paragraph { runs } = b.kind {
+        if let ferropress_core::BlockKind::Paragraph { runs, .. } = b.kind {
             for r in runs {
                 text.push_str(&r.text);
             }

@@ -326,7 +326,7 @@ fn text_of(block: &Block) -> String {
 
 fn push_text(block: &Block, out: &mut String) {
     match &block.kind {
-        BlockKind::Paragraph { runs }
+        BlockKind::Paragraph { runs, .. }
         | BlockKind::Heading { runs, .. }
         | BlockKind::Quote { runs } => {
             for run in runs {

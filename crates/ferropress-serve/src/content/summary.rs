@@ -141,6 +141,7 @@ mod tests {
                     marks: Vec::new(),
                     href: None,
                 }],
+                align: None,
             },
             children: Vec::new(),
         }])

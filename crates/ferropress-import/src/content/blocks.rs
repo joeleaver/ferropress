@@ -381,7 +381,7 @@ impl Converter<'_, '_> {
             self.inline_children(*doc.root_element(), &Style::default(), &mut f);
             let runs = f.runs.take();
             if !runs.is_empty() {
-                items.push(super::block(BlockKind::Paragraph { runs }));
+                items.push(super::block(BlockKind::Paragraph { runs, align: None }));
             }
         }
         if items.is_empty() {
