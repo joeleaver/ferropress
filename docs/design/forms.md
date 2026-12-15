@@ -1,6 +1,7 @@
 # Forms: generic form blocks, safe intake, pluggable actions
 
-Status: **design, for review** (2026-12-14). Nothing here is built yet. Issue:
+Status: **design, decided** (2026-12-14; Joe accepted D1–D7 as recommended on 2026-12-15).
+Nothing here is built yet. Issue:
 joeleaver/ferropress#208.
 
 Owner direction (2026-12-14): forms are **generic**. Core knows nothing about newsletters,
@@ -928,16 +929,19 @@ Each is one PR into `develop`, in this order (later slices depend on earlier one
    and its end-to-end test.
 7. **Widget and migration.** The `form` widget kind and the Newsletter conversion.
 8. **Importer.** `form_found` reporting; then, as its own PR, the Jetpack and CF7 mapping (stretch).
-9. **Email action** (if D7 is yes): a generic SMTP `email` action.
+9. **Email action** (D7): a generic SMTP `email` action, after the v1 slices above.
 
 Each slice is proven by running the server and admin in a browser (a form submitted with and
 without JavaScript, the inbox, an export), not only by tests.
 
 ---
 
-## Decisions for Joe
+## Decisions
 
-| # | Question | Recommendation |
+Joe accepted all seven as recommended on 2026-12-15. The table keeps each question and the
+reasoning behind the answer.
+
+| # | Question | Decided |
 | --- | --- | --- |
 | D1 | Is a form its **own entity**, embedded by a block and a widget, or inline blocks inside a post's body? | **Entity + embed** (1.1): reuse across pages and widgets is the common case, it gives a stable identity and one inbox for free, and keeps action settings out of Author-editable content. The form's body is still blocks and layouts. |
 | D2 | File uploads in v1? | **No.** A separate design (quarantined storage, limits, malware, blob retention). Multipart refused until then. |
