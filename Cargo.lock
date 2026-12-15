@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-auth"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-blob-localfs"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "fd-lock",
@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-cert-acme"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "ferropress-core",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ammonia",
  "async-trait",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-editor-bridge"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "cap",
  "ferropress-core",
@@ -1796,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-http"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-import"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ego-tree",
  "ferropress-core",
@@ -1853,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-plugin-host"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "extism",
  "ferropress-core",
@@ -1869,7 +1869,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-render"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ferropress-core",
  "html-escape",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-render-form"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ferropress-core",
  "serde",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-sched-tokiocron"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "cron",
@@ -1899,7 +1899,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-schema"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1912,14 +1912,14 @@ dependencies = [
 
 [[package]]
 name = "ferropress-schema-sdl"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "rhypedb-schema",
 ]
 
 [[package]]
 name = "ferropress-secrets-env"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "dotenvy",
@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-serve"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-server"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1997,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-store-conformance"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "ferropress-core",
@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-store-embedded"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2031,7 +2031,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-store-remote"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2049,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "ferropress-theme"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ferropress-core",
  "ferropress-render",
