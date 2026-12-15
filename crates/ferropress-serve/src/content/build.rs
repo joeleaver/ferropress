@@ -126,6 +126,7 @@ pub(crate) async fn cached_page_from_object(
             .and_then(Value::as_json)
             .and_then(|j| serde_json::from_value::<Seo>(j.clone()).ok()),
         body,
+        body_format: BODY_FORMAT,
     })
 }
 
@@ -245,6 +246,7 @@ pub(super) async fn to_cached_home_posts(
             own_excerpt: str_field(obj, "excerpt"),
             summary_head: tree.as_ref().map(summary_head).unwrap_or_default(),
             body: rewrite_media_srcs(raw, &sizes),
+            body_format: BODY_FORMAT,
             published_at: obj.get("published_at").and_then(Value::as_datetime),
             author_id: links.authors[i].first().map(|id| id.0),
             term_ids: links.terms[i].iter().map(|id| id.0).collect(),
