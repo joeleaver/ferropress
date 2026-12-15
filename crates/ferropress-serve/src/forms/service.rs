@@ -273,7 +273,6 @@ pub async fn save_form(
     input: FormInput,
     now: i64,
 ) -> Result<FormRecord> {
-    let mut patch = input_fields(&input)?;
     let mut last = None;
     for _ in 0..WRITE_ATTEMPTS {
         // The media set before the row (`media_usage` module docs): a set replaced after
@@ -304,6 +303,7 @@ pub async fn save_form(
             "block_tree".to_owned(),
             Value::Json(current.body.to_json_value()?),
         )]);
+        let mut patch = input_fields(&input)?;
         let media = resolve_media(store, &patch, Some(&before)).await?;
 
         patch.extend([
@@ -312,7 +312,7 @@ pub async fn save_form(
             ("updated_at".to_owned(), Value::DateTime(now)),
         ]);
         let mut txn = Transaction::new();
-        txn.update_if(FORM_TYPE, current.id, patch.clone(), rev_guard(current.rev));
+        txn.update_if(FORM_TYPE, current.id, patch, rev_guard(current.rev));
         media_usage::stage_replace(
             &mut txn,
             HolderKind::Form,
