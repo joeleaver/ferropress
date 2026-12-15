@@ -26,6 +26,7 @@ use super::profile::ProfileScreen;
 use super::redirects::RedirectsScreen;
 use super::scheme::SchemeCtx;
 use super::settings::SettingsScreen;
+use super::site_files::SiteFilesScreen;
 use super::terms_list::open_terms_view;
 use super::themes::{ThemeRoute, ThemesScreen, forget_address};
 use super::users::UsersScreen;
@@ -63,6 +64,7 @@ pub(super) struct NavCtx {
     pub(super) home: HomeScreen,
     pub(super) users: UsersScreen,
     pub(super) redirects: RedirectsScreen,
+    pub(super) site_files: SiteFilesScreen,
     pub(super) import: ImportScreen,
     pub(super) profile: ProfileScreen,
     pub(super) plugins: PluginsScreen,
@@ -82,6 +84,7 @@ fn leave_current_view(ctx: NavCtx) -> bool {
         View::Widgets => ctx.widgets.may_leave(),
         View::Users => ctx.users.may_leave(),
         View::Redirects => ctx.redirects.may_leave(),
+        View::SiteFiles => ctx.site_files.may_leave(),
         View::Profile => ctx.profile.may_leave(),
         View::Themes => ctx.themes.may_leave(),
         _ => true,
@@ -152,6 +155,7 @@ fn go(ctx: NavCtx, target: NavTarget) {
         NavTarget::Comments => ctx.comments.open(),
         NavTarget::Users => ctx.users.open(),
         NavTarget::Redirects => ctx.redirects.open(),
+        NavTarget::SiteFiles => ctx.site_files.open(),
         NavTarget::Import => ctx.import.open(),
         NavTarget::Plugins => ctx.plugins.open(),
         NavTarget::Settings => ctx.settings.open_site(),
@@ -239,6 +243,7 @@ fn entry_icon(target: &NavTarget) -> Icon {
         NavTarget::Users => Icon::Users,
         NavTarget::Plugins => Icon::Plug,
         NavTarget::Redirects => Icon::Redirect,
+        NavTarget::SiteFiles => Icon::SiteFile,
         NavTarget::Import => Icon::Import,
         NavTarget::Settings => Icon::Gear,
     }

@@ -16,7 +16,7 @@
 //!   * [`retire_redirects_at`] — the shadow-guard on create: a live page taking a path drops
 //!     any AUTOMATIC redirect FROM that path so a stale 301 can't mask it.
 //!   * [`ensure_no_manual_redirect_at`] — the other half: content can't take a path an
-//!     administrator's (MANUAL) redirect starts from. Checked before the write, under
+//!     administrator's (MANUAL) redirect starts from, or a site file's path. Checked before the write, under
 //!     [`AppState::redirect_lock`], which the caller holds from that check until its
 //!     redirect bookkeeping is done (see `admin::redirects::service`).
 
@@ -350,11 +350,18 @@ pub(super) async fn ensure_no_manual_redirect_at(
 /// naming what would use it in the 409 (`"a post or page"`, `"a category or tag archive"`).
 /// Same lock discipline: the caller holds [`AppState::redirect_lock`] until its write and
 /// redirect bookkeeping are done.
+///
+/// It refuses a path a site file is served at too (409), so every post, page and term write
+/// that runs it can't take a site file's path ([`super::site_files::claims`]); a site file
+/// checks its own path against the other site files itself.
 pub(super) async fn ensure_no_manual_redirect_for(
     state: &AppState,
     path_key: &str,
     what: &str,
 ) -> Result<(), AdminError> {
+    if what != super::site_files::claims::A_SITE_FILE {
+        super::site_files::claims::ensure_free_for_content(state, path_key).await?;
+    }
     let from_abs = format!("/{path_key}");
     match redirects_from(state, &from_abs)
         .await?

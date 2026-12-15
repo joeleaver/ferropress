@@ -40,27 +40,22 @@ use std::sync::Arc;
 
 use ferropress_core::REDIRECT_TYPE;
 use ferropress_core::error::Result;
-use ferropress_core::query::{FeedEvent, SubscribeFilter};
+use ferropress_core::query::FeedEvent;
 use ferropress_core::store::RhypeStore;
-use ferropress_core::value::TypeName;
 use futures_core::stream::BoxStream;
 
 use crate::feed_follower::Following;
 use crate::health::Stalls;
 use crate::redirects::{RedirectHandle, load_redirects};
-use crate::resync::{ResyncBackoff, drain_queued, retry_until_ok};
+use crate::reload_feed;
+use crate::resync::ResyncBackoff;
 
 /// Subscribe to `Redirect` changes only. Open it BEFORE the boot load of the table, so a
 /// redirect committed in between is on the feed.
 pub(crate) async fn subscribe(
     store: &Arc<dyn RhypeStore>,
 ) -> Result<BoxStream<'static, FeedEvent>> {
-    store
-        .subscribe(SubscribeFilter {
-            type_name: Some(TypeName::from(REDIRECT_TYPE)),
-            ..SubscribeFilter::default()
-        })
-        .await
+    reload_feed::subscribe(store, REDIRECT_TYPE).await
 }
 
 /// [`follow`] running on a task of its own, stopped when it is dropped.
@@ -77,36 +72,22 @@ pub(crate) fn spawn(
 }
 
 /// Keep `handle` current from `stream` (opened by [`subscribe`]) until the stream ends
-/// (which [`Following::ended`] reports as an error):
-/// on each event, fold in everything already queued and reload the whole table. A reload
-/// that fails is retried with `backoff` until it succeeds: no later event is owed for the
-/// changes it would have picked up.
+/// (which [`Following::ended`] reports as an error): on each event, fold in everything
+/// already queued and reload the whole table ([`reload_feed::follow`]).
 pub(crate) async fn follow(
     store: &Arc<dyn RhypeStore>,
     handle: &RedirectHandle,
-    mut stream: BoxStream<'static, FeedEvent>,
+    stream: BoxStream<'static, FeedEvent>,
     backoff: ResyncBackoff,
     stalls: &Stalls,
 ) {
-    use tokio_stream::StreamExt;
-
-    while let Some(event) = stream.next().await {
-        if let FeedEvent::Resync { reason } = &event {
-            tracing::warn!(%reason, "redirect feed gap: reloading the redirect table");
-        }
-        let queued = drain_queued(&mut stream);
-        let table = retry_until_ok(backoff, stalls, "reloading the redirect table", || {
-            load_redirects(store)
-        })
-        .await;
-        handle.set(table);
-        tracing::debug!(
-            folded_in = queued.changes + queued.resyncs,
-            "reloaded the redirect table from its change feed",
-        );
-        if queued.ended {
-            break;
-        }
-    }
-    tracing::warn!("redirect change feed ended");
+    reload_feed::follow(
+        "the redirect table",
+        stream,
+        backoff,
+        stalls,
+        || load_redirects(store),
+        |table| handle.set(table),
+    )
+    .await;
 }

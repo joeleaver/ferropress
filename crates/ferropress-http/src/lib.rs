@@ -42,6 +42,7 @@ pub mod media;
 mod public_doc;
 mod route_paths;
 pub mod seo;
+mod site_files;
 mod state;
 mod theme_assets;
 pub mod theme_preview;
@@ -222,6 +223,12 @@ pub(crate) async fn serve_page(State(state): State<AppState>, req: Request) -> R
     let Some(path) = decoded else {
         return error_pages::page_not_found(&state, &raw).await;
     };
+
+    // A site file is answered first: its path was claimed when it was uploaded, so nothing
+    // below holds it (`site_files`), and a lookup that misses is one `HashMap` probe.
+    if let Some(file) = state.site_files.lookup(&path) {
+        return site_files::serve(&state, req.method(), req.headers(), &path, file).await;
+    }
 
     // A structural `/page/1` suffix is redundant — page 1's canonical URL is the bare base
     // (no suffix; `ferropress_serve`'s own routing never even treats "n == 1" as a pagination

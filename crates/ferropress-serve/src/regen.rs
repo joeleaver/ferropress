@@ -52,9 +52,9 @@ impl ServeEngine {
     /// [`start_regen`](Self::start_regen) on, so a feed dropped before this ever ran (its
     /// task aborted unpolled) poisons the clock too.
     ///
-    /// The redirect table's and the media-alias table's feeds, when
+    /// The redirect table's, the media-alias table's and the site-file table's feeds, when
     /// [`start_regen`](Self::start_regen) opened them, are each followed on a task of its own
-    /// for as long as this call runs, so neither table waits for the loop's cache work (see
+    /// for as long as this call runs, so no table waits for the loop's cache work (see
     /// [`crate::redirect_feed`] and [`crate::media_alias_feed`] for what that trades away). If
     /// a follower stops while the loop runs (its feed ended, or it panicked), this returns an
     /// error: its table would otherwise freeze unnoticed, so it ends the same way a dead loop
@@ -64,6 +64,7 @@ impl ServeEngine {
             stream,
             redirects,
             media_aliases,
+            site_files,
             running: _running,
         } = feed;
         // Stopped when this call ends, however it ends (the loop's feed ended, or the call
@@ -80,6 +81,15 @@ impl ServeEngine {
         }
         if let (Some(feed), Some(handle)) = (media_aliases, &self.media_aliases) {
             following.push(media_alias_feed::spawn(
+                Arc::clone(&self.store),
+                handle.clone(),
+                feed,
+                self.resync_backoff,
+                self.cache.stalls().clone(),
+            ));
+        }
+        if let (Some(feed), Some(handle)) = (site_files, &self.site_files) {
+            following.push(crate::site_files::spawn(
                 Arc::clone(&self.store),
                 handle.clone(),
                 feed,
@@ -321,7 +331,9 @@ impl ServeEngine {
         // 301s /a at once, while /b 404s until this loop applies the page change). It corrects
         // itself; see `redirect_feed`'s docs.
         let ty = change.type_name.as_str();
-        if ty == REDIRECT_TYPE || ty == MEDIA_ALIAS_TYPE {
+        // A `SiteFile` change is the same: the site-file table is kept on its own feed
+        // ([`crate::site_files`]) and no cached page holds a site file.
+        if ty == REDIRECT_TYPE || ty == MEDIA_ALIAS_TYPE || ty == SITE_FILE_TYPE {
             return Ok(());
         }
 

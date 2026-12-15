@@ -503,6 +503,7 @@ async fn queued_gap_reports_cost_one_rebuild() {
         stream: Box::pin(UnboundedReceiverStream::new(rx)),
         redirects: None,
         media_aliases: None,
+        site_files: None,
         running: engine.prerender_cache().regen_running(),
     };
     engine.run_regen(feed).await.expect("the regen loop");

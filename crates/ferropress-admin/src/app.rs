@@ -74,6 +74,7 @@ mod scheme;
 mod select_options;
 mod session;
 mod settings;
+mod site_files;
 mod taxonomy;
 mod term_editor;
 mod term_form;
@@ -128,6 +129,7 @@ use publish_date::PublishDate;
 use redirects::{RedirectsScreen, redirects_view};
 use reports::{Reports, reports_view};
 use settings::{SettingsScreen, settings_view};
+use site_files::{SiteFilesScreen, site_files_view};
 use terms_list::terms_list;
 use themes::{ThemesScreen, themes_view};
 use users::UsersScreen;
@@ -164,6 +166,8 @@ enum View {
     Users,
     /// Every redirect, and one redirect's form (`redirects`, Administrator-only).
     Redirects,
+    /// Files served as uploaded at a path of their own (`site_files`, Administrator-only).
+    SiteFiles,
     /// Bring a WordPress site in from its export (`import`, Administrator-only).
     Import,
     /// Your own display name and password (`profile`, every role).
@@ -280,6 +284,7 @@ pub fn app() -> NodeHandle {
     let media_screen = MediaScreen::new(notice, view, auth);
     let users_screen = UsersScreen::new(view, me_user, auth);
     let redirects_screen = RedirectsScreen::new(view, auth);
+    let site_files_screen = SiteFilesScreen::new(view, auth);
     let import_screen = ImportScreen::new(view, auth);
     let profile_screen = ProfileScreen::new(view, me_user, auth);
 
@@ -450,6 +455,7 @@ pub fn app() -> NodeHandle {
         home,
         users: users_screen,
         redirects: redirects_screen,
+        site_files: site_files_screen,
         import: import_screen,
         profile: profile_screen,
         plugins,
@@ -517,6 +523,7 @@ pub fn app() -> NodeHandle {
                             View::Comments => div { {comments_view(__scope, comments_screen)} },
                             View::Users => div { {users_view(__scope, users_screen)} },
                             View::Redirects => div { {redirects_view(__scope, redirects_screen)} },
+                            View::SiteFiles => div { {site_files_view(__scope, site_files_screen)} },
                             View::Import => div { {import_view(__scope, import_screen)} },
                             View::Profile => div { {profile_view(__scope, profile_screen)} },
                             View::Themes => div { {themes_view(__scope, themes)} },

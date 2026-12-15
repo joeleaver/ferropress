@@ -316,6 +316,8 @@ mod render_budget;
 mod scheduled_publish;
 mod seo;
 mod serve_loop;
+mod site_file_claims;
+mod site_files;
 mod term_archive_urls;
 mod term_redirects;
 mod theme_assets;

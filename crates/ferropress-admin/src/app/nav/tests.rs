@@ -55,6 +55,7 @@ fn an_administrator_sees_every_screen_and_every_taxonomy() {
             "Theme editor",
             "Plugins",
             "Redirects",
+            "Site files",
             "Import",
             "Users",
             "Settings"
@@ -205,6 +206,7 @@ fn every_signed_in_view_marks_its_screen() {
         (View::Comments, Some(NavTarget::Comments)),
         (View::Users, Some(NavTarget::Users)),
         (View::Redirects, Some(NavTarget::Redirects)),
+        (View::SiteFiles, Some(NavTarget::SiteFiles)),
         (View::Import, Some(NavTarget::Import)),
         (View::Profile, None),
         (View::Themes, Some(NavTarget::ThemeEditor)),
@@ -267,6 +269,7 @@ fn exactly_one_entry_is_active_on_every_screen() {
         View::Comments,
         View::Users,
         View::Redirects,
+        View::SiteFiles,
         View::Import,
         View::Plugins,
         View::Settings,
@@ -380,6 +383,7 @@ fn an_administrators_sidebar_groups_content_site_and_admin() {
                     ("Appearance", vec!["Menus", "Widgets", "Theme editor"]),
                     ("Plugins", vec![]),
                     ("Redirects", vec![]),
+                    ("Site files", vec![]),
                     ("Import", vec![]),
                 ]
             ),

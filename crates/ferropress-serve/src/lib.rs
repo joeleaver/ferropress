@@ -28,7 +28,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, TypeName, Value};
 use ferropress_core::{
     BlockTree, COMMENT_TYPE, MEDIA_ALIAS_TYPE, MENU_ITEM_TYPE, MENU_LOCATION_TYPE, MENU_TYPE,
-    PAGE_TYPE, POST_TYPE, REDIRECT_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
+    PAGE_TYPE, POST_TYPE, REDIRECT_TYPE, SITE_FILE_TYPE, TAXONOMY_TYPE, TERM_TYPE, USER_TYPE,
 };
 use ferropress_render::CustomBlockRenderer;
 
@@ -53,10 +53,12 @@ mod recent_comments;
 mod redirect_feed;
 pub mod redirects;
 mod regen;
+mod reload_feed;
 mod resync;
 pub mod robots;
 pub mod scheduled;
 pub mod secrets;
+pub mod site_files;
 #[cfg(test)]
 use regen::setting_reshapes_front;
 pub mod settings;
@@ -92,6 +94,9 @@ pub use robots::{ROBOTS_CONTENT_TYPE, compose_robots};
 pub use scheduled::{Fired, Recovery, ScheduledPublisher};
 pub use settings::{
     SettingsHandle, load_site_settings, load_theme_values, load_values, overlay_settings,
+};
+pub use site_files::{
+    SiteFileEntry, SiteFileHandle, SiteFileMap, load_site_file_at, load_site_files,
 };
 pub use sitemap::{SITEMAP_CONTENT_TYPE, SitemapDoc, serve_sitemap, sitemap_part_path};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
@@ -320,6 +325,12 @@ pub struct ServeEngine {
     /// is answered without waiting for the loop's queued cache work. `None` (tests, a boot
     /// without aliases wired) skips it. Same handle the HTTP read path holds.
     media_aliases: Option<MediaAliasHandle>,
+    /// The live site-file table the HTTP page fallback serves site files from. When present,
+    /// [`start_regen`](Self::start_regen) opens a feed of `SiteFile` changes and
+    /// [`run_regen`](Self::run_regen) follows it beside the loop, reloading the table on each
+    /// change ([`site_files`]). `None` (tests, a boot without site files wired) skips it.
+    /// Same handle the HTTP read path holds.
+    site_files: Option<SiteFileHandle>,
     /// The live public theme the read path frames pages with. When present, an
     /// `appearance.theme` change on the feed rebuilds + swaps it (see
     /// [`apply_change`](Self::apply_change)) — so switching theme takes effect with no
@@ -379,6 +390,7 @@ impl ServeEngine {
             authors: None,
             redirects: None,
             media_aliases: None,
+            site_files: None,
             theme: None,
             menus: None,
             content_index: None,
@@ -428,6 +440,14 @@ impl ServeEngine {
     /// HTTP read path holds, so an alias written on any instance is answered on every one.
     pub fn with_media_aliases(mut self, aliases: MediaAliasHandle) -> Self {
         self.media_aliases = Some(aliases);
+        self
+    }
+
+    /// Wire the live [`SiteFileHandle`] so it is reloaded off its own feed, followed beside
+    /// the regen loop (see [`run_regen`](Self::run_regen)). Pass the SAME handle the HTTP read
+    /// path holds, so a file uploaded on any instance is served on every one.
+    pub fn with_site_files(mut self, site_files: SiteFileHandle) -> Self {
+        self.site_files = Some(site_files);
         self
     }
 

@@ -18,6 +18,7 @@
 //! * **a post or page uses it**, in any status. Serving consults the redirect table
 //!   BEFORE content, so a redirect there would hide the content; a draft is included
 //!   because publishing it doesn't re-check. 409.
+//! * **a site file is served there** (`super::super::site_files`): it is answered first. 409.
 //! * **another redirect already starts there** (`from_path` is `@unique`): a clear 409,
 //!   never an overwrite.
 //! * **it would loop**: to itself, or round a chain of other redirects back to itself. 400.
@@ -270,7 +271,12 @@ async fn check_source_is_free_of_the_site(state: &AppState, from: &str) -> Resul
         ))
         .on_field(FROM_FIELD);
     }
-    check_no_content_at(state, from).await
+    check_no_content_at(state, from).await?;
+    // A site file is served before the redirect table, so a redirect from its path could
+    // never fire.
+    crate::admin::site_files::claims::ensure_free_for_content(state, &decoded)
+        .await
+        .on_field(FROM_FIELD)
 }
 
 /// Refuse a source (escaped form) a post or page (in any status) uses. Content is stored

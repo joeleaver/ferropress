@@ -75,7 +75,7 @@
 //!
 //! `IdFence` keeps the id of every hard-deleted object (a post or page deleted for
 //! good, and any deleted media item, term, menu or menu item, user, comment, widget,
-//! redirect or API token) from being handed out again (`ferropress_core::id_fence`). It
+//! redirect, site file or API token) from being handed out again (`ferropress_core::id_fence`). It
 //! is additive the same way: the embedded store's open-time reconcile adds it, and a
 //! remote rhypedb server needs it added before this build connects.
 //!
@@ -119,6 +119,14 @@
 //! doesn't reveal it. It is a type of its own, not a `Setting` row, so nothing that reads
 //! settings (the settings screens, the plugin settings reader, the change-feed hook
 //! bridge) ever sees it. The embedded store's open-time reconcile adds it; a remote server
+//! needs it added before this build connects.
+//!
+//! `SiteFile` (a file the site owner publishes at a path of their own, such as `/tool.html`,
+//! `ferropress_core::site_files`) is new in the release after 0.11.1, the same additive
+//! way: one row per file (`path: String @unique`, `blob_key: String @unique`,
+//! `content_type: String`, `byte_size: u64`, `sha256: String`,
+//! `created_at: DateTime @indexed`, `updated_at: DateTime`), its bytes in the blob store
+//! under `site-files/`. The embedded store's open-time reconcile adds it; a remote server
 //! needs it added before this build connects.
 //!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
@@ -362,6 +370,16 @@ type Redirect {
     status_code: u32
     manual: Bool
     escaped_paths: Bool
+}
+
+type SiteFile {
+    path: String @unique
+    blob_key: String @unique
+    content_type: String
+    byte_size: u64
+    sha256: String
+    created_at: DateTime @indexed
+    updated_at: DateTime
 }
 
 type Widget {
@@ -625,10 +643,12 @@ mod tests {
             assert!(schema.get_type(form_type).is_some(), "{form_type}");
         }
         assert!(schema.get_type("StoredSecret").is_some());
+        assert!(schema.get_type("SiteFile").is_some());
         // 14 content types, media aliases, the API tokens, the theme audit trail, the six stored-theme
         // records, the import records, the media usage index, the five form types, the stored
-        // secrets, the id fence and the feed heartbeat; single-site (no tenancy types).
-        assert_eq!(schema.types.len(), 33);
+        // secrets, the site files, the id fence and the feed heartbeat; single-site (no
+        // tenancy types).
+        assert_eq!(schema.types.len(), 34);
     }
 
     /// Guard the GLOBAL DECISION embedding choice so a stray edit can't silently

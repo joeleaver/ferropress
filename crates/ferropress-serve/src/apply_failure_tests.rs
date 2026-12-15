@@ -166,6 +166,7 @@ async fn a_failed_cache_eviction_in_the_loop_drops_the_whole_cache() {
             stream: Box::pin(UnboundedReceiverStream::new(rx)),
             redirects: None,
             media_aliases: None,
+            site_files: None,
             running: engine.prerender_cache().regen_running(),
         })
         .await

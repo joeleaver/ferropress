@@ -243,6 +243,18 @@ pub const ADMIN_PARITY: &[Entry] = &[
         Tools(&["set_media_aliases"]),
     ),
     e("DELETE", "/admin/api/media/{id}", Tools(&["delete_media"])),
+    e("GET", "/admin/api/site-files", Tools(&["list_site_files"])),
+    // A replacement is an upload with `replace` set, in both.
+    e(
+        "POST",
+        "/admin/api/site-files",
+        Tools(&["upload_site_file"]),
+    ),
+    e(
+        "DELETE",
+        "/admin/api/site-files/{id}",
+        Tools(&["delete_site_file"]),
+    ),
     e("GET", "/admin/api/widgets", Tools(&["list_widgets"])),
     e("POST", "/admin/api/widgets", Tools(&["create_widget"])),
     e(

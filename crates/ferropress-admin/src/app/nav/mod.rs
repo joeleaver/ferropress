@@ -49,6 +49,8 @@ pub(super) enum NavTarget {
     Plugins,
     /// Redirects from old addresses (Tools → Redirection, in WordPress terms).
     Redirects,
+    /// Files served as uploaded at a path of their own (a standalone page, `/.well-known/…`).
+    SiteFiles,
     /// Bring a WordPress site in from its export (Tools → Import, in WordPress terms).
     Import,
     Settings,
@@ -72,6 +74,7 @@ impl NavTarget {
             NavTarget::Users => "users".to_owned(),
             NavTarget::Plugins => "plugins".to_owned(),
             NavTarget::Redirects => "redirects".to_owned(),
+            NavTarget::SiteFiles => "site-files".to_owned(),
             NavTarget::Import => "import".to_owned(),
             NavTarget::Settings => "settings".to_owned(),
         }
@@ -115,7 +118,7 @@ enum Access {
     /// `CommentModerate`).
     EditorPlus,
     /// Administrator only (`ManageUsers` / `ManagePlugins` / `ManageSettings` /
-    /// `ManageThemes` / `ManageRedirects` / `ImportContent`).
+    /// `ManageThemes` / `ManageRedirects` / `ManageSiteFiles` / `ImportContent`).
     Admin,
 }
 
@@ -236,6 +239,11 @@ const NAV: &[Row] = &[
         NavGroup::Site,
     ),
     row(
+        Slot::Screen(NavTarget::SiteFiles, "Site files"),
+        Access::Admin,
+        NavGroup::Site,
+    ),
+    row(
         Slot::Screen(NavTarget::Import, "Import"),
         Access::Admin,
         NavGroup::Site,
@@ -336,6 +344,7 @@ pub(super) fn active_target(route: &Route<'_>) -> Option<NavTarget> {
         View::Media => Some(NavTarget::Media),
         View::Users => Some(NavTarget::Users),
         View::Redirects => Some(NavTarget::Redirects),
+        View::SiteFiles => Some(NavTarget::SiteFiles),
         View::Import => Some(NavTarget::Import),
         // Opened from your name at the foot of the sidebar, not a nav entry.
         View::Profile => None,

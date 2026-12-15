@@ -68,7 +68,7 @@ pub(crate) async fn serve(
 
 /// Whether the request's `If-None-Match` lists `etag` (or is `*`). Weak validators match too,
 /// as RFC 9110 prescribes for `If-None-Match`.
-fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn if_none_match(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()

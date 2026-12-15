@@ -71,6 +71,8 @@ pub const MENU_LOCATION_TYPE: &str = "MenuLocation";
 pub const SETTING_TYPE: &str = "Setting";
 pub const REVISION_TYPE: &str = "Revision";
 pub const REDIRECT_TYPE: &str = "Redirect";
+/// A file the site owner publishes at a path of their own ([`crate::site_files`]).
+pub const SITE_FILE_TYPE: &str = "SiteFile";
 pub const WIDGET_TYPE: &str = "Widget";
 pub const API_TOKEN_TYPE: &str = "ApiToken";
 pub const THEME_CHANGE_TYPE: &str = "ThemeChange";

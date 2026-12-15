@@ -11,7 +11,8 @@
 //! * **it isn't a valid path** ([`validate_alias_set`]): 400 naming it;
 //! * **the site answers it itself** (feeds, sitemap, `/media/…`, the admin, the APIs): it
 //!   could never be served as an alias. 400;
-//! * **the front page or a term archive, a redirect row, or a post or page holds it**: each
+//! * **the front page or a term archive, a redirect row, a post or page, or a site file
+//!   holds it**: each
 //!   is served first, so the alias would never be. 409;
 //! * **another media item already has it** (`path` is `@unique`): 409 naming that item.
 //!
@@ -233,6 +234,11 @@ async fn check_free_of_the_site(state: &AppState, path: &str) -> Result<(), Admi
         .is_empty()
     {
         Some("a post or page (published or not)")
+    } else if crate::admin::site_files::claims::site_file_at(state, &decoded)
+        .await?
+        .is_some()
+    {
+        Some("a site file")
     } else if ferropress_serve::is_date_archive(
         &state.store,
         &state.content_index.current(),

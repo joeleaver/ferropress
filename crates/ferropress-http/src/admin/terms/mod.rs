@@ -65,9 +65,10 @@
 //! than one takes them in ONE order: **`hierarchy_lock` → `redirect_lock` →
 //! `taxonomy_lock`** (see [`AppState::taxonomy_lock`]).
 //!
-//! * This module's operations ([`service`]) take `taxonomy_lock`; a create or an update,
-//!   which put an archive at new URLs and so check and retire the redirects there, take
-//!   `redirect_lock` first. None takes `hierarchy_lock`, so they can't close a cycle.
+//! * This module's operations ([`service`]) take `taxonomy_lock`; a create, an update or
+//!   a delete (which re-homes children), each putting archives at new URLs it checks for
+//!   manual redirects and site files, take `redirect_lock` first. None takes
+//!   `hierarchy_lock`, so they can't close a cycle.
 //! * Page create/save take all three, in that order, and call
 //!   `all_term_archive_paths` with `taxonomy_lock` held.
 //! * A post create, and a post save that moves its slug or creates inline tags, take
