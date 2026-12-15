@@ -87,6 +87,10 @@ mod tests {
             kindle_card("//read.amazon.com/kp/card/?preview=newtab&asin=1234567890").as_deref(),
             Some("https://read.amazon.com/kp/card?asin=1234567890&preview=newtab")
         );
+        assert_eq!(
+            kindle_card("http://read.amazon.com/kp/card?asin=B0X").as_deref(),
+            Some("https://read.amazon.com/kp/card?asin=B0X")
+        );
         // An unknown preview mode is dropped, the card kept.
         assert_eq!(
             kindle_card("https://read.amazon.com/kp/card?asin=B0X&preview=popup").as_deref(),

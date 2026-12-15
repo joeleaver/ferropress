@@ -519,7 +519,9 @@ the card's `asin` and `preview` (`inline` or `newtab`) are kept; every other par
 (an affiliate `tag`, `linkCode`, `ref_`) is dropped. The renderer applies the same
 check to whatever an embed holds, so a card imported by an older Ferropress, under the
 provider `read.amazon.com` with its whole URL, shows as the same frame without
-importing again.
+importing again. Such an entry keeps that whole URL (an affiliate `tag` included) in
+its stored body, where the editor shows it, until it is converted again
+(`--reconvert`); the page never shows it.
 
 ### Columns, rows and spacers
 
