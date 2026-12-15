@@ -27,9 +27,17 @@
 //! Where forms are embedded is kept by the post and page saves themselves, in the same
 //! transaction as the holder ([`ferropress_core::media_usage::update_holder`] keeps both
 //! indexes); [`embedded_in`] reads it.
+//!
+//! After a submission is stored, its actions run from the delivery queue
+//! ([`delivery`]: the worker with its leases, retries and logs, and the owner's
+//! controls), core's own action being the signed [`webhook`]. The [`retention`] sweep
+//! deletes what each form no longer keeps.
 
+pub mod delivery;
 mod record;
+pub mod retention;
 mod service;
+pub mod webhook;
 
 pub use record::{FormInput, FormRecord, StoredDefinition};
 pub use service::{
@@ -78,5 +86,7 @@ impl From<CoreError> for FormError {
     }
 }
 
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
