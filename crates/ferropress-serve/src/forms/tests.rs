@@ -330,3 +330,65 @@ async fn the_permanent_delete_is_guarded_on_the_rev_it_read() {
     );
     assert!(get_form(store.as_ref(), &form.uuid).await.is_ok());
 }
+
+#[tokio::test]
+async fn a_form_is_a_media_holder() {
+    // A form's body may show images: the media it shows can't be deleted, a save that
+    // drops the image releases it, and a body adding media that doesn't exist is refused.
+    let store = store();
+    let media_type = TypeName::from(ferropress_core::MEDIA_TYPE);
+    let pic = store
+        .create(
+            &media_type,
+            FieldMap::from([
+                ("uuid".to_owned(), Value::String("abc123".to_owned())),
+                (
+                    "blob_key".to_owned(),
+                    Value::String("media/abc123".to_owned()),
+                ),
+            ]),
+        )
+        .await
+        .unwrap();
+    let image =
+        |media: &str| json!({"uid": "pic", "kind": {"type": "image", "media": media, "alt": ""}});
+    let with_image = |media: &str| {
+        let mut input = contact();
+        input.body = body(vec![image(media), field("email", json!({"type": "email"}))]);
+        input
+    };
+
+    match create_form(store.as_ref(), with_image("dead00"), 1).await {
+        Err(FormError::MissingMedia(refs)) => assert!(refs.uuids.contains("dead00")),
+        other => panic!("expected MissingMedia, got {other:?}"),
+    }
+    assert!(list_forms(store.as_ref(), false).await.unwrap().is_empty());
+
+    let form = create_form(store.as_ref(), with_image("abc123"), 1)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.delete(&media_type, pic).await,
+        Err(ferropress_core::CoreError::DeleteDenied { .. })
+    ));
+    let key = ferropress_core::media_usage::row_key(HolderKind::Form, form.id);
+    assert!(
+        ferropress_core::media_usage::current_set(store.as_ref(), &key)
+            .await
+            .unwrap()
+            .is_some(),
+        "the pending key was renamed to the form's"
+    );
+
+    assert!(matches!(
+        save_form(store.as_ref(), &form.uuid, 1, with_image("dead00"), 2).await,
+        Err(FormError::MissingMedia(_))
+    ));
+    save_form(store.as_ref(), &form.uuid, 1, contact(), 2)
+        .await
+        .unwrap();
+    store
+        .delete(&media_type, pic)
+        .await
+        .expect("released by the save");
+}

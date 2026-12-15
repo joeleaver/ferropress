@@ -2,16 +2,19 @@
 
 use std::collections::BTreeMap;
 
+use ferropress_core::MEDIA_USAGE_TYPE;
 use ferropress_core::error::CoreError;
 use ferropress_core::form_usage;
 use ferropress_core::forms::{
     FORM_DEFINITION_TYPE, FORM_TITLE_MAX, FORM_TYPE, LinkKind, definition_key, definition_of,
 };
 use ferropress_core::id_fence::delete_retiring_id_if;
-use ferropress_core::media_usage::HolderKind;
+use ferropress_core::media_usage::{
+    self, HolderKind, MediaRefs, PENDING_PREFIX, WRITE_ATTEMPTS, row_key,
+};
 use ferropress_core::query::{Compare, Edge, FilterSpec};
 use ferropress_core::store::RhypeStore;
-use ferropress_core::txn::{Guard, GuardValue, Transaction};
+use ferropress_core::txn::{Conflict, Guard, GuardValue, Transaction};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
 
@@ -188,8 +191,28 @@ fn definition_fields(uuid: &str, version: u32, input: &FormInput, now: i64) -> R
     ]))
 }
 
+/// The media a form body adds over `before`, resolved: the items to list, or the refs
+/// that name nothing (`MissingMedia`).
+async fn resolve_media(
+    store: &dyn RhypeStore,
+    row: &FieldMap,
+    before: Option<&FieldMap>,
+) -> Result<std::collections::BTreeSet<ObjectId>> {
+    let refs = MediaRefs::of_content(row);
+    let resolved = media_usage::resolve(store, &refs).await?;
+    let added_missing = match before {
+        Some(before) => resolved.missing.added_since(&MediaRefs::of_content(before)),
+        None => resolved.missing,
+    };
+    if added_missing.is_empty() {
+        Ok(resolved.media)
+    } else {
+        Err(FormError::MissingMedia(added_missing))
+    }
+}
+
 /// Create a form from `input` at `now` (epoch milliseconds), with no actions, its
-/// definition at version 1, and rev 1.
+/// definition at version 1, rev 1, and the media set of its body.
 pub async fn create_form(store: &dyn RhypeStore, input: FormInput, now: i64) -> Result<FormRecord> {
     check_input(store, &input, 0).await?;
     let uuid = uuid::Uuid::now_v7().to_string();
@@ -203,20 +226,46 @@ pub async fn create_form(store: &dyn RhypeStore, input: FormInput, now: i64) -> 
         ("updated_at".to_owned(), Value::DateTime(now)),
         ("meta".to_owned(), Value::Json(serde_json::json!({}))),
     ]);
-    let mut txn = Transaction::new();
-    let form = txn.create_row(FORM_TYPE, fields);
-    let def = txn.create_row(
-        FORM_DEFINITION_TYPE,
-        definition_fields(&uuid, 1, &input, now)?,
-    );
-    txn.link(FORM_DEFINITION_TYPE, def, "form", form);
-    store.transaction(txn).await?;
-    get_form(store, &uuid).await
+    let definition = definition_fields(&uuid, 1, &input, now)?;
+    let mut last = None;
+    for _ in 0..WRITE_ATTEMPTS {
+        let media = resolve_media(store, &fields, None).await?;
+        let mut txn = Transaction::new();
+        let form = txn.create_row(FORM_TYPE, fields.clone());
+        let def = txn.create_row(FORM_DEFINITION_TYPE, definition.clone());
+        txn.link(FORM_DEFINITION_TYPE, def, "form", form);
+        // The media set starts under a pending key, as a new post's does: the form's id
+        // isn't known until the commit.
+        let pending = format!("{PENDING_PREFIX}{}", uuid::Uuid::new_v4());
+        media_usage::stage_replace(&mut txn, HolderKind::Form, &pending, form, None, &media);
+        match store.transaction(txn).await {
+            Ok(done) => {
+                let id = done.created[0];
+                let key = row_key(HolderKind::Form, id);
+                media_usage::finish_pending(
+                    store,
+                    MEDIA_USAGE_TYPE,
+                    done.created[2],
+                    &pending,
+                    &key,
+                )
+                .await;
+                return get_form(store, &uuid).await;
+            }
+            // Media deleted since it was resolved: resolve again.
+            Err(e) if media_usage::lost_race(&e) => last = Some(e),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(FormError::Store(
+        last.unwrap_or(CoreError::Conflict(Conflict::Guard { op: 0 })),
+    ))
 }
 
 /// Save `input` over form `uuid`, which the caller read at `expected_rev`. A change to
-/// its fields writes the next definition version in the same transaction. Refused when
-/// the form was saved since (`Stale`) or is in the trash.
+/// its fields writes the next definition version, and the form's media set is replaced,
+/// in the same transaction. Refused when the form was saved since (`Stale`) or is in the
+/// trash.
 pub async fn save_form(
     store: &dyn RhypeStore,
     uuid: &str,
@@ -224,43 +273,72 @@ pub async fn save_form(
     input: FormInput,
     now: i64,
 ) -> Result<FormRecord> {
-    let current = get_form(store, uuid).await?;
-    if current.rev != expected_rev {
-        return Err(FormError::Stale {
-            expected: expected_rev,
-            current: current.rev,
-        });
-    }
-    if current.trashed_at.is_some() {
-        return Err(FormError::Trashed);
-    }
-    check_input(store, &input, current.action_count()).await?;
-
-    let latest = definition(store, uuid, current.definition_version).await?;
-    let fields_changed = latest.fields != definition_of(&input.body);
-    let version = if fields_changed {
-        current.definition_version + 1
-    } else {
-        current.definition_version
-    };
-
     let mut patch = input_fields(&input)?;
-    patch.extend([
-        ("definition_version".to_owned(), Value::U32(version)),
-        ("rev".to_owned(), Value::U64(current.rev + 1)),
-        ("updated_at".to_owned(), Value::DateTime(now)),
-    ]);
-    let mut txn = Transaction::new();
-    txn.update_if(FORM_TYPE, current.id, patch, rev_guard(current.rev));
-    if fields_changed {
-        let def = txn.create_row(
-            FORM_DEFINITION_TYPE,
-            definition_fields(uuid, version, &input, now)?,
+    let mut last = None;
+    for _ in 0..WRITE_ATTEMPTS {
+        // The media set before the row (`media_usage` module docs): a set replaced after
+        // this read fails the commit's guard, and the loop reads both again.
+        let current = get_form(store, uuid).await?;
+        let key = row_key(HolderKind::Form, current.id);
+        let set = media_usage::current_set(store, &key).await?;
+        let current = get_form(store, uuid).await?;
+        if current.rev != expected_rev {
+            return Err(FormError::Stale {
+                expected: expected_rev,
+                current: current.rev,
+            });
+        }
+        if current.trashed_at.is_some() {
+            return Err(FormError::Trashed);
+        }
+        check_input(store, &input, current.action_count()).await?;
+
+        let latest = definition(store, uuid, current.definition_version).await?;
+        let fields_changed = latest.fields != definition_of(&input.body);
+        let version = if fields_changed {
+            current.definition_version + 1
+        } else {
+            current.definition_version
+        };
+        let before = FieldMap::from([(
+            "block_tree".to_owned(),
+            Value::Json(current.body.to_json_value()?),
+        )]);
+        let media = resolve_media(store, &patch, Some(&before)).await?;
+
+        patch.extend([
+            ("definition_version".to_owned(), Value::U32(version)),
+            ("rev".to_owned(), Value::U64(current.rev + 1)),
+            ("updated_at".to_owned(), Value::DateTime(now)),
+        ]);
+        let mut txn = Transaction::new();
+        txn.update_if(FORM_TYPE, current.id, patch.clone(), rev_guard(current.rev));
+        media_usage::stage_replace(
+            &mut txn,
+            HolderKind::Form,
+            &key,
+            current.id.into(),
+            set,
+            &media,
         );
-        txn.link(FORM_DEFINITION_TYPE, def, "form", current.id);
+        if fields_changed {
+            let def = txn.create_row(
+                FORM_DEFINITION_TYPE,
+                definition_fields(uuid, version, &input, now)?,
+            );
+            txn.link(FORM_DEFINITION_TYPE, def, "form", current.id);
+        }
+        match store.transaction(txn).await {
+            Ok(_) => return get_form(store, uuid).await,
+            // Lost a race: a save that committed first shows as a new rev on the next
+            // read (`Stale`); a replaced media set or deleted media is read again.
+            Err(e) if media_usage::lost_race(&e) => last = Some(e),
+            Err(e) => return Err(e.into()),
+        }
     }
-    commit_guarded(store, uuid, expected_rev, txn).await?;
-    get_form(store, uuid).await
+    Err(FormError::Store(
+        last.unwrap_or(CoreError::Conflict(Conflict::Guard { op: 0 })),
+    ))
 }
 
 fn rev_guard(rev: u64) -> Guard {

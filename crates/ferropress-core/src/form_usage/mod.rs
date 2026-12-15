@@ -62,7 +62,8 @@ pub fn holds_forms(kind: HolderKind) -> bool {
 fn source_fields(kind: HolderKind) -> &'static [&'static str] {
     match kind {
         HolderKind::Post | HolderKind::Page => &["block_tree"],
-        HolderKind::Widget | HolderKind::Setting => &[],
+        // A form never embeds another form (`validate_form_body` refuses it).
+        HolderKind::Widget | HolderKind::Setting | HolderKind::Form => &[],
     }
 }
 

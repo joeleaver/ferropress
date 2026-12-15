@@ -19,6 +19,11 @@
 //! the actions service writes them. Nothing here checks the caller's capabilities either:
 //! the admin and MCP layers do (`ManageForms`), as for every other service.
 //!
+//! A form's body may hold images, so a form is a media holder like a post: every create
+//! and save writes its media usage set in the same transaction as the row
+//! ([`ferropress_core::media_usage`], `HolderKind::Form`), a body adding media that does
+//! not exist is refused (`MissingMedia`), and media a form shows can't be deleted.
+//!
 //! Where forms are embedded is kept by the post and page saves themselves, in the same
 //! transaction as the holder ([`ferropress_core::media_usage::update_holder`] keeps both
 //! indexes); [`embedded_in`] reads it.
@@ -33,6 +38,7 @@ pub use service::{
 };
 
 use ferropress_core::error::CoreError;
+use ferropress_core::media_usage::MediaRefs;
 
 /// Why a form service call was refused.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +49,9 @@ pub enum FormError {
     /// The input breaks a rule (the message says which, for the author).
     #[error("{0}")]
     Invalid(String),
+    /// The body adds media that does not exist. Nothing was written.
+    #[error("no such media: {}", .0.describe())]
+    MissingMedia(MediaRefs),
     /// The form was saved since the caller read it.
     #[error("the form changed since you read it (rev {expected}); it is now rev {current}")]
     Stale { expected: u64, current: u64 },

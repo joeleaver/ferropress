@@ -138,7 +138,9 @@ refuses to connect and prints the diff. The module docs of
   `FormUsage` (`holder: String @unique`, `post: Post @on_delete(cascade)`,
   `page: Page @on_delete(cascade)`, `widget: Widget @on_delete(cascade)`,
   `forms: [Form] @on_delete(deny)`): which forms each post, page or widget embeds, so
-  the server refuses to delete a form still embedded. Ferropress fills it in at its next
+  the server refuses to delete a form still embedded. And a new relation on
+  `MediaUsage`, `form: Form @on_delete(cascade)`: a form's body may hold images, so a
+  form is a media holder like a post. Ferropress fills both indexes in at its next
   start. A form's submission body is bounded by `FORM_BODY_MAX` (1 MiB) and
   `FORM_KEYS_MAX` (1,112 keys), recorded in the schema crate's module docs; a later
   release may raise them but never lowers them, so a stored form always stays valid.

@@ -46,6 +46,9 @@ mod media_variant_uploads;
 /// Media held as plain data (site setting, plugin setting, widget) blocks delete.
 mod media_in_use;
 
+/// A save embedding a missing or trashed form is refused before any of it is written.
+mod form_embeds;
+
 /// Login, logout, the session gate (401) and the capability gate (403).
 mod auth;
 

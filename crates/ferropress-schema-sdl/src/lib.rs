@@ -107,8 +107,11 @@
 //! `ferropress_core::FORM_BODY_MAX` and `FORM_KEYS_MAX`, which never go down),
 //! `FormSubmission`, `FormDelivery` and `FormUsage` (the form usage index, which mirrors
 //! `MediaUsage`: deleting a form a post, page or widget embeds is refused). No form type is
-//! vectorized, and none reaches the change-feed hook bridge. The embedded store's open-time
-//! reconcile adds them; a remote server needs all five added before this build connects.
+//! vectorized, and none reaches the change-feed hook bridge. A form's body may hold images,
+//! so `MediaUsage` gains a sixth relation, `form: Form @on_delete(cascade)`: a form is a
+//! media holder like a post. The embedded store's open-time reconcile adds them; a remote
+//! server needs all five types and the new `MediaUsage.form` added before this build
+//! connects.
 //!
 //! Embedding model/dim: `all-MiniLM-L6-v2` @ 384 dims. This is a DEPLOY-TIME
 //! decision baked into every `@index(hnsw)` at first open and effectively
@@ -478,6 +481,7 @@ type MediaUsage {
     page: Page @on_delete(cascade)
     widget: Widget @on_delete(cascade)
     setting: Setting @on_delete(cascade)
+    form: Form @on_delete(cascade)
     media: [Media] @on_delete(deny)
 }
 

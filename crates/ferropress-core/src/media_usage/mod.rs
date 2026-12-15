@@ -55,7 +55,8 @@ mod write;
 pub use reconcile::{ReconcileReport, reconcile, reconcile_all, reconcile_users_of};
 pub use refs::{CUSTOM_MEDIA_KEY, MediaRefs, Resolved, resolve};
 pub use write::{
-    UsageError, WRITE_ATTEMPTS, create_holder, current_set, lost_race, stage_replace, update_holder,
+    UsageError, WRITE_ATTEMPTS, create_holder, current_set, finish_pending, lost_race,
+    stage_replace, update_holder,
 };
 
 use crate::value::ObjectId;
@@ -75,15 +76,19 @@ pub enum HolderKind {
     Widget,
     /// A `Setting` row (a site or plugin setting whose form field picks media).
     Setting,
+    /// A `Form` row: its body is an ordinary block tree, so it may hold images. The form
+    /// service keeps its set (`ferropress_serve::forms`).
+    Form,
 }
 
 impl HolderKind {
     /// Every holder kind.
-    pub const ALL: [HolderKind; 4] = [
+    pub const ALL: [HolderKind; 5] = [
         HolderKind::Post,
         HolderKind::Page,
         HolderKind::Widget,
         HolderKind::Setting,
+        HolderKind::Form,
     ];
 
     /// The holder rows' store type.
@@ -93,6 +98,7 @@ impl HolderKind {
             HolderKind::Page => PAGE_TYPE,
             HolderKind::Widget => WIDGET_TYPE,
             HolderKind::Setting => SETTING_TYPE,
+            HolderKind::Form => crate::forms::FORM_TYPE,
         }
     }
 
@@ -104,6 +110,7 @@ impl HolderKind {
             HolderKind::Page => "page",
             HolderKind::Widget => "widget",
             HolderKind::Setting => "setting",
+            HolderKind::Form => "form",
         }
     }
 }

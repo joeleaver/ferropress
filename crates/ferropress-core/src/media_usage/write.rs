@@ -276,7 +276,7 @@ pub async fn create_holder(
 /// this one is deleted. A failure is logged, not answered: the holder was written and its
 /// media is protected either way, and [`super::reconcile_all`] settles the set at the next
 /// boot.
-pub(super) async fn finish_pending(
+pub async fn finish_pending(
     store: &dyn RhypeStore,
     usage_type: &str,
     set: ObjectId,
