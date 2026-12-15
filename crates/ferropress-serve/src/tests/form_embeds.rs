@@ -176,3 +176,46 @@ async fn saving_a_form_evicts_the_pages_that_embed_it() {
         "a trashed form renders nothing:\n{page}"
     );
 }
+
+/// A plugin's config change evicts the pages that embed a form whose body holds that
+/// plugin's block: the form's markup, the block's output included, is baked into each.
+#[tokio::test]
+async fn a_plugin_change_evicts_pages_embedding_a_form_that_uses_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, blobs, theme) = boot(tmp.path());
+    let mut input = form_input("Send");
+    let callout = BlockTree::from_json_value(custom_block_tree_json("callout"))
+        .expect("callout tree")
+        .blocks;
+    input.body.blocks.splice(0..0, callout);
+    let form = create_form(store.as_ref(), input, 1)
+        .await
+        .expect("a form may hold a plugin's block");
+    seed_holder(&store, "join", embedding_tree(&form.uuid)).await;
+    seed_holder(&store, "plain", paragraph_block_tree_json()).await;
+    serve(&store, &blobs, &theme, "/join").await;
+    serve(&store, &blobs, &theme, "/plain").await;
+
+    let engine = ServeEngine::new(
+        Arc::clone(&store),
+        Arc::clone(&blobs),
+        Arc::new(NoCustomBlocks),
+    )
+    .with_settings(SettingsHandle::new(SiteSettings::defaults()));
+    engine
+        .apply_change(&setting_change_with_key(
+            ChangeKind::Update,
+            "plugin.callout.default_variant",
+        ))
+        .await
+        .expect("plugin-setting change applies");
+
+    assert!(
+        !blobs.exists(&cache_key("/join")).await.unwrap(),
+        "a page embedding a form that bakes the plugin's block is evicted"
+    );
+    assert!(
+        blobs.exists(&cache_key("/plain")).await.unwrap(),
+        "a page using neither survives"
+    );
+}

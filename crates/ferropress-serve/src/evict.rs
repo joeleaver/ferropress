@@ -12,6 +12,7 @@
 
 use ferropress_core::error::Result as CoreResult;
 use ferropress_core::form_usage;
+use ferropress_core::forms::FORM_TYPE;
 use ferropress_core::media_usage::HolderKind;
 use ferropress_core::value::ObjectId;
 
@@ -164,14 +165,15 @@ impl ServeEngine {
     /// path that share a permalink key, or a draft that was never cached, cost at most one
     /// idempotent tombstone — this is a positive argument for EVICT over REGEN, not a bug.)
     ///
-    /// Discovery is a full `Post` + `Page` scan: block trees are opaque `Json` with no
+    /// Discovery is a full `Post` + `Page` + `Form` scan: block trees are opaque `Json` with no
     /// store-side "uses plugin X" query, and the content tables are small (already full-scanned
-    /// for the galley). This runs ONLY on a rare plugin-config change, never on the hot save
+    /// for the galley). A form whose body holds the plugin's blocks adds the pages that embed
+    /// it (from the form usage index), since each bakes the form's body. This runs ONLY on a rare plugin-config change, never on the hot save
     /// path — the opposite tradeoff to a maintained reverse index (which would tax every save).
     /// One plugin-config form save emits one `Setting` change per changed key, so it can drive
     /// a few scans in a burst; bounded and rare, so no coalescing is warranted.
     ///
-    /// A scan fault is contained to this change: without the scan nothing says which pages
+    /// A scan or read fault is contained to this change: without the scan nothing says which pages
     /// bake the plugin, so EVERY cached page is evicted at the commit (one floor over the
     /// whole cache, [`evict_prefix`](PrerenderCache::evict_prefix)). That fully applies the
     /// change, so the loop moves on. Escalating it to a rebuild instead would reload every
@@ -187,15 +189,37 @@ impl ServeEngine {
         plugin_id: &str,
         commit: u64,
     ) -> CoreResult<()> {
-        let scanned = async {
+        let read = async {
             let posts = self.store.scan(&TypeName::from(POST_TYPE)).await?;
             let pages = self.store.scan(&TypeName::from(PAGE_TYPE)).await?;
-            CoreResult::Ok([(POST_TYPE, posts), (PAGE_TYPE, pages)])
+            let forms = self.store.scan(&TypeName::from(FORM_TYPE)).await?;
+            let mut rows = Vec::new();
+            for (type_name, objects) in [(POST_TYPE, posts), (PAGE_TYPE, pages)] {
+                rows.extend(
+                    objects
+                        .into_iter()
+                        .filter(|obj| bakes_plugin(type_name, obj, plugin_id))
+                        .map(|obj| (type_name, obj)),
+                );
+            }
+            // A form's body may hold the plugin's blocks too, and every page that embeds the
+            // form bakes them.
+            for form in forms {
+                if bakes_plugin(FORM_TYPE, &form, plugin_id) {
+                    rows.extend(self.rows_embedding_form(form.id).await?);
+                }
+            }
+            CoreResult::Ok(rows)
         };
-        match scanned.await {
-            Ok(content) => {
-                self.evict_scanned_pages_using_plugin(plugin_id, content, commit)
-                    .await
+        match read.await {
+            Ok(rows) => {
+                let evicted = self.evict_baking_rows(rows, commit).await?;
+                tracing::debug!(
+                    plugin = plugin_id,
+                    evicted,
+                    "evicted prerender pages for a plugin-setting change",
+                );
+                Ok(())
             }
             Err(e) => {
                 tracing::error!(
@@ -212,45 +236,19 @@ impl ServeEngine {
         }
     }
 
-    /// [`evict_pages_using_plugin`](Self::evict_pages_using_plugin) over the scanned posts
-    /// and pages.
-    async fn evict_scanned_pages_using_plugin(
-        &self,
-        plugin_id: &str,
-        content: [(&'static str, Vec<Object>); 2],
-        commit: u64,
-    ) -> CoreResult<()> {
-        let mut baking = Vec::new();
-        for (type_name, objects) in content {
-            for obj in objects {
-                // A missing / non-Json / legacy-unparseable block tree on ONE row is logged and
-                // skipped, never aborting the scan (that would silently leave later plugin pages
-                // stale). `_ => continue` covers a row with no block tree at all.
-                let tree = match obj.get("block_tree") {
-                    Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
-                        Ok(tree) => tree,
-                        Err(e) => {
-                            tracing::warn!(
-                                error = %e, type_name, object_id = obj.id.0,
-                                "skipping a row whose block tree failed to parse",
-                            );
-                            continue;
-                        }
-                    },
-                    _ => continue,
-                };
-                if tree.referenced_plugin_ids().contains(plugin_id) {
-                    baking.push((type_name, obj));
-                }
-            }
+    /// The posts and pages that embed form `form`, from the form usage index
+    /// ([`form_usage::holders_of`]). A holder that is gone by now is left out.
+    async fn rows_embedding_form(&self, form: ObjectId) -> CoreResult<Vec<(&'static str, Object)>> {
+        let holders = form_usage::holders_of(self.store.as_ref(), form).await?;
+        let mut rows = Vec::new();
+        for (kind, type_name) in [(HolderKind::Post, POST_TYPE), (HolderKind::Page, PAGE_TYPE)] {
+            let Some(ids) = holders.get(&kind) else {
+                continue;
+            };
+            let objects = self.store.get_many(&TypeName::from(type_name), ids).await?;
+            rows.extend(objects.into_iter().map(|obj| (type_name, obj)));
         }
-        let evicted = self.evict_baking_rows(baking, commit).await?;
-        tracing::debug!(
-            plugin = plugin_id,
-            evicted,
-            "evicted prerender pages for a plugin-setting change",
-        );
-        Ok(())
+        Ok(rows)
     }
 
     /// Evict every cached page that shows form `form` — the fan-OUT invalidation for a form
@@ -267,25 +265,12 @@ impl ServeEngine {
     ///
     /// A read fault is contained as the plugin path contains a scan fault: without the index
     /// nothing says which pages show the form, so every cached page is evicted at the commit.
-    /// A holder that is gone by the time it is read has no page left to evict.
     pub(super) async fn evict_pages_embedding_form(
         &self,
         form: ObjectId,
         commit: u64,
     ) -> CoreResult<()> {
-        let read = async {
-            let holders = form_usage::holders_of(self.store.as_ref(), form).await?;
-            let mut rows = Vec::new();
-            for (kind, type_name) in [(HolderKind::Post, POST_TYPE), (HolderKind::Page, PAGE_TYPE)]
-            {
-                let Some(ids) = holders.get(&kind) else {
-                    continue;
-                };
-                let objects = self.store.get_many(&TypeName::from(type_name), ids).await?;
-                rows.extend(objects.into_iter().map(|obj| (type_name, obj)));
-            }
-            CoreResult::Ok(rows)
-        };
+        let read = self.rows_embedding_form(form);
         match read.await {
             Ok(rows) => {
                 let evicted = self.evict_baking_rows(rows, commit).await?;
@@ -374,5 +359,26 @@ impl ServeEngine {
             self.evict_date_archives(commit).await?;
         }
         Ok(evicted)
+    }
+}
+
+/// Whether row `obj` (of store type `type_name`) has a body whose blocks include plugin
+/// `plugin_id`'s. A missing, non-Json or legacy-unparseable block tree on ONE row is logged
+/// and skipped, never aborting the scan (that would silently leave later plugin pages stale):
+/// that is the row's data, not a fault a retry would clear, and the row's own render cannot
+/// bake the plugin's output from a tree it cannot parse either.
+fn bakes_plugin(type_name: &str, obj: &Object, plugin_id: &str) -> bool {
+    match obj.get("block_tree") {
+        Some(Value::Json(json)) => match BlockTree::from_json_value(json.clone()) {
+            Ok(tree) => tree.referenced_plugin_ids().contains(plugin_id),
+            Err(e) => {
+                tracing::warn!(
+                    error = %e, type_name, object_id = obj.id.0,
+                    "skipping a row whose block tree failed to parse",
+                );
+                false
+            }
+        },
+        _ => false,
     }
 }
