@@ -1,10 +1,11 @@
 //! What the block handle's "+" menu adds below a block: the text blocks (made by
 //! an editor command on the empty paragraph opened for them), the figures a
-//! picker fills (an image, a gallery), a separator, a spacer, and a layout in one
+//! picker fills (an image, a gallery), a separator, a spacer, a button, and a layout in one
 //! of the [`Preset`] shapes, each drawn in the menu as its row of cells.
 
 use ferropress_core::LAYOUT_DEPTH_MAX;
 use ferropress_core::block::Block;
+use ferropress_editor_bridge::button_edit::button;
 use ferropress_editor_bridge::layout_edit::{Preset, layout_of, spacer};
 
 /// A kind of block the "+" menu adds below a block.
@@ -21,12 +22,13 @@ pub(super) enum AddChoice {
     Gallery,
     Separator,
     Spacer,
+    Button,
     Layout(Preset),
 }
 
 impl AddChoice {
     /// The menu's blocks, in order; the layouts follow under their own heading.
-    pub(super) const BLOCKS: [AddChoice; 11] = [
+    pub(super) const BLOCKS: [AddChoice; 12] = [
         AddChoice::Paragraph,
         AddChoice::Heading2,
         AddChoice::Heading3,
@@ -38,6 +40,7 @@ impl AddChoice {
         AddChoice::Gallery,
         AddChoice::Separator,
         AddChoice::Spacer,
+        AddChoice::Button,
     ];
 
     /// The menu's layouts, one per preset.
@@ -58,6 +61,7 @@ impl AddChoice {
             AddChoice::Gallery => "Gallery",
             AddChoice::Separator => "Separator",
             AddChoice::Spacer => "Spacer",
+            AddChoice::Button => "Button",
             AddChoice::Layout(preset) => preset.label(),
         }
     }
@@ -71,6 +75,7 @@ impl AddChoice {
             | AddChoice::Image
             | AddChoice::Gallery
             | AddChoice::Spacer
+            | AddChoice::Button
             | AddChoice::Layout(_) => None,
             AddChoice::Separator => Some("insertHorizontalRule"),
             AddChoice::Heading2 => Some("setHeading2"),
@@ -83,10 +88,12 @@ impl AddChoice {
     }
 
     /// The figure that takes the empty paragraph's place, made at once (no
-    /// picker): a spacer, or a layout of empty cells.
+    /// picker): a spacer, a button (which asks for its link), or a layout of
+    /// empty cells.
     pub(super) fn figure(self) -> Option<Block> {
         match self {
             AddChoice::Spacer => Some(spacer()),
+            AddChoice::Button => Some(button()),
             AddChoice::Layout(preset) => Some(layout_of(preset)),
             _ => None,
         }
@@ -135,6 +142,7 @@ mod tests {
                 None,
                 Some("insertHorizontalRule"),
                 None,
+                None,
             ]
         );
         assert!(AddChoice::layouts().iter().all(|c| c.command().is_none()));
@@ -162,6 +170,11 @@ mod tests {
     #[test]
     fn spacers_and_layouts_go_in_whole_and_layouts_only_where_they_fit() {
         assert!(AddChoice::Spacer.figure().is_some());
+        assert!(matches!(
+            AddChoice::Button.figure().map(|b| b.kind),
+            Some(ferropress_core::block::BlockKind::Button { .. })
+        ));
+        assert!(AddChoice::Button.fits_at(LAYOUT_DEPTH_MAX));
         assert!(AddChoice::Image.figure().is_none(), "the picker places it");
         let layouts = AddChoice::layouts();
         assert_eq!(layouts.len(), Preset::ALL.len());

@@ -10,12 +10,14 @@
 //! - a layout's cells, drawn to scale (add, move, remove, size, align each, and
 //!   write each one's blocks in a [cell editor](super::cell_editor)), and its
 //!   gaps, spread, alignment, wrapping and stacking ([`layout`]);
-//! - a spacer's height ([`spacer`]).
+//! - a spacer's height ([`spacer`]);
+//! - a button's label, link, new-window choice and alignment ([`button`]).
 //!
 //! Every edit holds the edited block under a new key and points the atom at it —
 //! one undo step, which undo takes back. Text fields commit when they lose focus
 //! (or on Enter in a one-line field), so a caption is one step, not one per letter.
 
+mod button;
 mod gallery;
 mod image;
 mod layout;
@@ -28,8 +30,8 @@ mod spacer;
 use ferropress_core::block::Block;
 use ferropress_editor_bridge::figure_place::{Placement, place_figure};
 use ferropress_editor_bridge::figures::{
-    FIGURE_KIND_ATTR, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE, FIGURE_KIND_LAYOUT,
-    FIGURE_KIND_SPACER, FIGURE_REF_ATTR, figure_kind,
+    FIGURE_KIND_ATTR, FIGURE_KIND_BUTTON, FIGURE_KIND_GALLERY, FIGURE_KIND_IMAGE,
+    FIGURE_KIND_LAYOUT, FIGURE_KIND_SPACER, FIGURE_REF_ATTR, figure_kind,
 };
 use rinch::prelude::*;
 use rinch_editor_core::{Attrs, Fragment};
@@ -109,6 +111,7 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
                     Some(FIGURE_KIND_GALLERY) => gallery::gallery_card(scope, ctx, picker),
                     Some(FIGURE_KIND_LAYOUT) => layout::layout_card(scope, ctx, nesting),
                     Some(FIGURE_KIND_SPACER) => spacer::spacer_card(scope, ctx),
+                    Some(FIGURE_KIND_BUTTON) => button::button_card(scope, ctx),
                     _ => image::image_card(scope, ctx, picker),
                 }
             })
@@ -120,6 +123,7 @@ pub(super) fn register(editor: Signal<EditorHandle>, picker: Picker, nesting: Ne
                             | FIGURE_KIND_GALLERY
                             | FIGURE_KIND_LAYOUT
                             | FIGURE_KIND_SPACER
+                            | FIGURE_KIND_BUTTON
                     )
                 )
             }),

@@ -1,6 +1,6 @@
 //! The figure and gallery cards in the writing sheet (`design/revamp/figure.css`):
 //! an image block drawn with its caption, alignment, link and width, and a gallery
-//! with its images and columns. Drawn by the editor's node views (`app/figure_card`).
+//! with its images and columns, and a button (`design/revamp/button.css`). Drawn by the editor's node views (`app/figure_card`).
 
 pub(super) const FIGURE_CSS: &str = r#"
 /* A figure is drawn above the editor's selection layer: rinch paints a selected
@@ -64,4 +64,24 @@ pub(super) const FIGURE_CSS: &str = r#"
 .figcard__add:hover { border-color: var(--minium); color: var(--minium); }
 .figcard__missing { display: grid; place-items: center; min-height: 6rem; border-radius: var(--radius);
   background: var(--paper-sink); color: var(--steel); font-size: .85rem; }
+/* The button card (app/figure_card/button.rs): the button drawn where it will sit,
+   its label typed into the button itself, the link under it, then the figure bar. */
+.btcard__stage { display: flex; justify-content: flex-start; padding: .9rem .6rem;
+  border-radius: var(--radius); background: var(--paper-sink); }
+.btcard--center .btcard__stage { justify-content: center; }
+.btcard--right .btcard__stage { justify-content: flex-end; }
+.btcard__label { field-sizing: content; min-width: 4ch; max-width: 100%; padding: .6rem 1.25rem;
+  border: 0; border-radius: var(--radius); background: var(--minium); color: var(--on-accent);
+  font: 600 .95rem/1.3 var(--ff-ui); text-align: center; cursor: text; }
+.btcard__label:hover { background: var(--minium-hi); }
+.btcard__label:focus { outline: 2px solid var(--minium-wash); outline-offset: 2px; }
+.btcard__label[aria-invalid="true"] { background: var(--steel-2); }
+.btcard__link { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-top: .5rem;
+  font: 500 .8rem/1.3 var(--ff-ui); color: var(--steel); }
+.btcard__link input[type="text"] { flex: 1 1 14rem; min-width: 0; font: .85rem/1.3 var(--ff-ui); color: var(--ink);
+  background: var(--paper-raise); border: 1px solid var(--rule); border-radius: var(--radius); padding: .38rem .5rem; }
+.btcard__link input[type="text"]:focus { outline: 2px solid var(--minium-wash); border-color: var(--minium); }
+.btcard__link input[aria-invalid="true"] { border-color: var(--minium); background: var(--minium-wash); }
+.btcard__window { display: inline-flex; align-items: center; gap: .35rem; color: var(--ink-2); cursor: pointer; }
+.btcard__window input { accent-color: var(--minium); margin: 0; }
 "#;
