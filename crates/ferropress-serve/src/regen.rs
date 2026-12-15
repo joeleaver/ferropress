@@ -401,6 +401,16 @@ impl ServeEngine {
             return Ok(());
         }
 
+        // A `Form` change (a save, trash or restore) reshapes every page that embeds it: the
+        // form's markup is baked into their bodies. Evict them through the form usage index,
+        // like a plugin config change evicts the pages that bake its blocks. Its definitions,
+        // submissions and deliveries change no page.
+        if ty == ferropress_core::forms::FORM_TYPE {
+            self.evict_pages_embedding_form(change.object_id, change.version)
+                .await?;
+            return Ok(());
+        }
+
         // Only content types map to a page in permalinks v1.
         if ty != POST_TYPE && ty != PAGE_TYPE {
             return Ok(());

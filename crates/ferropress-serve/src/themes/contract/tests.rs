@@ -10,7 +10,7 @@ use ferropress_theme::{SandboxLimits, ThemeEngine};
 use super::asset_refs::literal_asset_refs;
 use super::*;
 
-fn example_theme_dir() -> PathBuf {
+pub(super) fn example_theme_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/themes/minimal")
 }
 
@@ -23,7 +23,7 @@ fn minimal() -> ThemeUnderCheck {
 /// A copy of the example theme with `from` replaced by `to` in `file` (which must contain
 /// `from`), loaded through the registry: a theme that still loads and passes the boot probe,
 /// but breaks one contract rule.
-fn minimal_with(file: &str, from: &str, to: &str) -> ThemeUnderCheck {
+pub(super) fn minimal_with(file: &str, from: &str, to: &str) -> ThemeUnderCheck {
     minimal_with_edits(file, &[(from, to)])
 }
 
@@ -44,7 +44,7 @@ fn minimal_with_edits(file: &str, edits: &[(&str, &str)]) -> ThemeUnderCheck {
         .expect("the edited example theme must still load, so the contract check is what fails")
 }
 
-fn copy_dir(from: &Path, to: &Path) {
+pub(super) fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -58,7 +58,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// The findings of `check` on `theme`, which must have some.
-fn failing(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
+pub(super) fn failing(theme: &ThemeUnderCheck, check: Check) -> Vec<Finding> {
     let report = check_only(theme, &[check]);
     assert!(!report.passed(), "`{check}` must fail on this theme");
     assert!(report.findings.iter().all(|f| f.check == check));
@@ -246,8 +246,9 @@ fn a_search_mount_without_a_backend_fails() {
         r#"<div id='fp-search'></div>"#,
     );
     let findings = failing(&theme, Check::SearchOmittedWithoutBackend);
-    // base.html frames every page shape: single, page-wide, front page, archive and the 404.
-    assert_eq!(findings.len(), 5, "{findings:?}");
+    // base.html frames every page shape: single, page-wide, front page, archive, the 404 and
+    // the form result page.
+    assert_eq!(findings.len(), 6, "{findings:?}");
 }
 
 #[test]

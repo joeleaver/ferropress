@@ -6,7 +6,8 @@
 //! (`id` + optional `name`), the four canonical template files
 //! `base.html` / `single.html` / `home.html` / `page-wide.html`, and optionally `404.html`
 //! (the not-found page; a theme without one gets core's minimal fallback — see
-//! [`crate::render_not_found`]), and optionally an `assets/` folder of static files served at
+//! [`crate::render_not_found`]), optionally `form.html` (a form's result page; likewise, see
+//! [`crate::render_form_result`]), and optionally an `assets/` folder of static files served at
 //! a cache-busting URL (see [`assets`]; templates reach them with `asset_url("css/site.css")`).
 //! The manifest may also declare the theme's own options (`[settings]`, see [`settings`]),
 //! which templates read as `theme_settings.<key>`, and how its listings present their rows
@@ -55,14 +56,18 @@ use crate::block_styles::{self, BlockStyleOption};
 use crate::font_sizes::{self, FontSizeOption};
 use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
-    BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
-    PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SINGLE_SRC, SINGLE_TEMPLATE,
+    BASE_SRC, BASE_TEMPLATE, FORM_RESULT_SRC, FORM_RESULT_TEMPLATE, HOME_SRC, HOME_TEMPLATE,
+    NOT_FOUND_SRC, NOT_FOUND_TEMPLATE, PAGE_WIDE_SRC, PAGE_WIDE_TEMPLATE, SINGLE_SRC,
+    SINGLE_TEMPLATE,
 };
 
 use self::load::load_theme;
-pub(crate) use self::samples::not_found_sample_context;
 #[cfg(test)]
 pub(crate) use self::samples::sample_context;
+pub(crate) use self::samples::{
+    FORM_RESULT_SAMPLE_FORM, FORM_RESULT_SAMPLE_MESSAGE, form_result_sample_context,
+    not_found_sample_context,
+};
 
 /// Load and validate the theme in `folder` exactly as [`ThemeRegistry::load_dir`] does, for the
 /// contract checker: `Err` with the reason the registry would log when it skips the theme.
@@ -93,6 +98,9 @@ struct ThemeSources {
     /// The OPTIONAL not-found template (`404.html`). `None` when a disk theme ships none; the
     /// 404 path then serves core's minimal fallback page instead of erroring.
     not_found: Option<String>,
+    /// The OPTIONAL form result template (`form.html`). `None` when a disk theme ships none;
+    /// a form's result page then serves core's fallback page.
+    form_result: Option<String>,
     /// The nav locations this theme renders, `(key, human label)` in stable key order — the
     /// admin's *assign a menu to a location* surface reads these. A theme that declares none
     /// gets the default single `primary` location (every theme has a masthead). Purely an
@@ -154,6 +162,9 @@ impl ThemeSources {
         );
         if let Some(nf) = &self.not_found {
             out.push((NOT_FOUND_TEMPLATE.to_owned(), nf.clone()));
+        }
+        if let Some(form) = &self.form_result {
+            out.push((FORM_RESULT_TEMPLATE.to_owned(), form.clone()));
         }
         out
     }
@@ -224,6 +235,7 @@ fn builtin_sources() -> ThemeSources {
         block_styles: Vec::new(),
         font_sizes: Vec::new(),
         not_found: Some(NOT_FOUND_SRC.to_owned()),
+        form_result: Some(FORM_RESULT_SRC.to_owned()),
         // The built-in renders a masthead (`primary`) + a colophon footer (`footer`).
         locations: vec![
             ("primary".to_owned(), "Primary Navigation".to_owned()),
@@ -584,6 +596,9 @@ fn register_engine_within(
     }
     if let Some(not_found) = &sources.not_found {
         theme.add_template(NOT_FOUND_TEMPLATE.to_owned(), not_found.clone())?;
+    }
+    if let Some(form_result) = &sources.form_result {
+        theme.add_template(FORM_RESULT_TEMPLATE.to_owned(), form_result.clone())?;
     }
     Ok(theme)
 }

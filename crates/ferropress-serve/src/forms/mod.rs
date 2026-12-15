@@ -34,10 +34,20 @@
 //! deletes what each form no longer keeps.
 
 pub mod delivery;
+mod embed;
 mod record;
 pub mod retention;
 mod service;
 pub mod webhook;
+
+pub use embed::embedded_forms;
+
+/// The forms enhancer, served at [`ferropress_core::forms::FORMS_SCRIPT_PATH`]: plain
+/// JavaScript that submits a form with `fetch` and shows the answer in place
+/// (`docs/design/forms.md`, 2.6). Every form works without it.
+pub const FORMS_SCRIPT: &str = include_str!("forms.js");
+/// The enhancer's `Content-Type`.
+pub const FORMS_SCRIPT_CONTENT_TYPE: &str = "text/javascript; charset=utf-8";
 
 pub use record::{FormInput, FormRecord, StoredDefinition};
 pub use service::{

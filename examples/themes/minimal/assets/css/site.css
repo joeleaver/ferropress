@@ -7,6 +7,12 @@
   --accent: #1f4e5f;
   --muted: #5d6b73;
   --rule: #d9d1c3;
+  /* The shared custom properties the islands and core's forms read (docs/islands.md). */
+  --fp-accent: var(--accent);
+  --fp-on-accent: #fff;
+  --fp-border: var(--rule);
+  --fp-danger: #a1260d;
+  --fp-radius: 4px;
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   color: var(--ink);
   background: var(--paper);
@@ -152,3 +158,30 @@ h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; margin: 0 0 0.5re
   .fp-layout[data-stack="medium"] > .fp-cell,
   .fp-layout[data-stack="narrow"] > .fp-cell { flex: 0 0 auto; align-self: stretch; }
 }
+/* Forms (docs/themes.md, "Forms"): core's markup, styled with the shared custom properties. */
+.fp-form { position: relative; margin: 1.5rem 0; }
+.fp-field { margin: 0 0 1rem; padding: 0; border: 0; min-width: 0; }
+.fp-field__label { display: block; margin-bottom: 0.3rem; font-weight: 600; }
+.fp-field__required { margin-left: 0.2em; color: var(--fp-danger); }
+.fp-field__input { font: inherit; color: inherit; }
+input.fp-field__input:not([type="checkbox"]):not([type="radio"]),
+select.fp-field__input, textarea.fp-field__input {
+  display: block; width: 100%; padding: 0.55rem 0.7rem;
+  border: 1px solid var(--fp-border); border-radius: var(--fp-radius); background: #fff;
+}
+.fp-field__input:focus-visible { outline: 2px solid var(--fp-accent); outline-offset: 1px; }
+.fp-field__input[aria-invalid="true"] { border-color: var(--fp-danger); }
+.fp-field--checkbox { display: flex; align-items: baseline; gap: 0.5rem; }
+.fp-field--checkbox .fp-field__label { display: inline; margin: 0; font-weight: 400; }
+.fp-field__options { display: grid; gap: 0.3rem; }
+.fp-field__option { display: flex; align-items: baseline; gap: 0.45rem; }
+.fp-field__help { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--muted); }
+.fp-field__error { margin: 0.3rem 0 0; font-size: 0.9rem; color: var(--fp-danger); }
+.fp-form__submit {
+  font: inherit; padding: 0.55rem 1.3rem; border: 0; border-radius: var(--fp-radius);
+  background: var(--fp-accent); color: var(--fp-on-accent); cursor: pointer;
+}
+.fp-form__submit:disabled { opacity: 0.6; cursor: default; }
+.fp-form__status:empty { display: none; }
+.fp-form__status { margin-top: 0.75rem; }
+.fp-form--closed .fp-form__status, .fp-form--sent .fp-form__status { font-weight: 600; }

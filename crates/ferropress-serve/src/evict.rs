@@ -1,5 +1,5 @@
 //! The regen loop's cache evictions: the listing pages a change can reshape, and the
-//! pages that bake a plugin's output.
+//! pages that bake a plugin's output or show a form.
 //!
 //! Every eviction is versioned at the change's commit (see [`PrerenderCache`]): a single
 //! key gets a tombstone, a subtree gets a floor. Either way a request render that predates
@@ -11,6 +11,9 @@
 //! whole cache (see [`ServeEngine::apply_change`]).
 
 use ferropress_core::error::Result as CoreResult;
+use ferropress_core::form_usage;
+use ferropress_core::media_usage::HolderKind;
+use ferropress_core::value::ObjectId;
 
 use super::*;
 
@@ -217,21 +220,7 @@ impl ServeEngine {
         content: [(&'static str, Vec<Object>); 2],
         commit: u64,
     ) -> CoreResult<()> {
-        // The configured static front page bakes its body into the `/` LISTING blob (a
-        // different key than its own permalink), so if it uses the plugin we must ALSO evict
-        // `/`. `Some(inner)` = we hold a settings handle and `inner` is the configured static
-        // front (or `None` for a galley front, which bakes no plugin output); the outer `None`
-        // = no handle, so we cannot identify the front and evict `/` conservatively — parity
-        // with `invalidate_front_for_content` (the read path caches `/` regardless of handle).
-        let front_page_id = self.settings.as_ref().map(|h| h.current().front_page_id);
-        let mut front_uses_plugin = false;
-        // The feed AND every listing (the home galley's pages, every term archive) bake
-        // PUBLISHED post BODIES, which may contain this plugin's custom block — stale after a
-        // config change, exactly like a permalink. Track whether any published post uses the
-        // plugin so those listing caches are evicted once, after the scan.
-        let mut listed_post_uses_plugin = false;
-        let mut evicted = 0usize;
-
+        let mut baking = Vec::new();
         for (type_name, objects) in content {
             for obj in objects {
                 // A missing / non-Json / legacy-unparseable block tree on ONE row is logged and
@@ -250,50 +239,140 @@ impl ServeEngine {
                     },
                     _ => continue,
                 };
-                if !tree.referenced_plugin_ids().contains(plugin_id) {
-                    continue;
+                if tree.referenced_plugin_ids().contains(plugin_id) {
+                    baking.push((type_name, obj));
                 }
-                if front_page_id == Some(Some(obj.id.0)) {
-                    front_uses_plugin = true;
-                }
-                // Only a PUBLISHED post is listed (over-eviction on a draft-only match would be
-                // benign, but this matches the listings' published-only membership).
-                if type_name == POST_TYPE && content::is_published(&obj) {
-                    listed_post_uses_plugin = true;
-                }
-                let Some(path) = object_output_path(type_name, &obj) else {
-                    // The page bakes the plugin but carries no slug/path -> no permalink key to
-                    // evict (a not-yet-materialized row); the static-front check above still ran.
-                    continue;
-                };
-                self.cache
-                    .evict(&cache_key(&format!("/{path}")), commit)
-                    .await?;
-                evicted += 1;
             }
         }
-
-        // Evict `/` precisely when the configured static front page bakes the plugin, when a
-        // listed post does (`/` may be the galley that shows it), or conservatively when we have
-        // no settings handle to identify the front page (idempotent delete).
-        if front_uses_plugin || listed_post_uses_plugin || front_page_id.is_none() {
-            self.evict_front(commit).await?;
-        }
-        // A published post that bakes the plugin is in the feed and may be on any listing page:
-        // evict the feed, every later home page and every term archive, once each (blunt, like
-        // a post edit's own listing eviction; they rebuild lazily on the next request).
-        if listed_post_uses_plugin {
-            self.evict_feed(commit).await?;
-            self.evict_home_pagination(commit).await?;
-            self.evict_term_archives(commit).await?;
-            self.evict_date_archives(commit).await?;
-        }
-
+        let evicted = self.evict_baking_rows(baking, commit).await?;
         tracing::debug!(
             plugin = plugin_id,
             evicted,
             "evicted prerender pages for a plugin-setting change",
         );
         Ok(())
+    }
+
+    /// Evict every cached page that shows form `form` — the fan-OUT invalidation for a form
+    /// save, trash or restore (`docs/design/forms.md`, 1.6): the pages that embed it bake its
+    /// markup (its fields, whether it is open, its definition version), so each is evicted at
+    /// commit `commit` and rebuilt from the saved form on its next request. EVICT, not
+    /// regenerate, for the reasons [`evict_pages_using_plugin`](Self::evict_pages_using_plugin)
+    /// gives.
+    ///
+    /// Discovery is the form usage index, read from the form's side
+    /// ([`form_usage::holders_of`]): one indexed traversal, not a content scan, since this runs
+    /// on every form save. Widgets that embed it are not cached pages (widgets compose live),
+    /// so only the posts and pages are evicted here.
+    ///
+    /// A read fault is contained as the plugin path contains a scan fault: without the index
+    /// nothing says which pages show the form, so every cached page is evicted at the commit.
+    /// A holder that is gone by the time it is read has no page left to evict.
+    pub(super) async fn evict_pages_embedding_form(
+        &self,
+        form: ObjectId,
+        commit: u64,
+    ) -> CoreResult<()> {
+        let read = async {
+            let holders = form_usage::holders_of(self.store.as_ref(), form).await?;
+            let mut rows = Vec::new();
+            for (kind, type_name) in [(HolderKind::Post, POST_TYPE), (HolderKind::Page, PAGE_TYPE)]
+            {
+                let Some(ids) = holders.get(&kind) else {
+                    continue;
+                };
+                let objects = self.store.get_many(&TypeName::from(type_name), ids).await?;
+                rows.extend(objects.into_iter().map(|obj| (type_name, obj)));
+            }
+            CoreResult::Ok(rows)
+        };
+        match read.await {
+            Ok(rows) => {
+                let evicted = self.evict_baking_rows(rows, commit).await?;
+                tracing::debug!(
+                    form = form.0,
+                    evicted,
+                    "evicted prerender pages for a form change",
+                );
+                Ok(())
+            }
+            Err(e) => {
+                tracing::error!(
+                    form = form.0,
+                    version = commit,
+                    error = %e,
+                    "could not read the pages that embed a changed form; \
+                     evicting every cached page at the change instead",
+                );
+                self.cache
+                    .evict_prefix(&BlobKey(CACHE_PREFIX.to_owned()), commit)
+                    .await
+            }
+        }
+    }
+
+    /// Evict, at commit `commit`, every cached page that bakes the body of one of `rows`
+    /// (posts and pages, by store type): each row's permalink; `/` when a row is the
+    /// configured static front page or a published post (`/` may be the galley that shows
+    /// it); and, for a published post, the feed and every listing page that may show it.
+    /// Returns how many permalinks were evicted.
+    ///
+    /// Because the action is a pure eviction, any imprecision is benign: an over-eviction only
+    /// triggers a rebuild of byte-identical content, never wrong output. (So a `Post` slug and
+    /// a `Page` path that share a permalink key, or a draft that was never cached, cost at most
+    /// one idempotent tombstone.)
+    async fn evict_baking_rows(
+        &self,
+        rows: Vec<(&'static str, Object)>,
+        commit: u64,
+    ) -> CoreResult<usize> {
+        // The configured static front page bakes its body into the `/` LISTING blob (a
+        // different key than its own permalink), so if it is one of the rows we must ALSO
+        // evict `/`. `Some(inner)` = we hold a settings handle and `inner` is the configured
+        // static front (or `None` for a galley front); the outer `None` = no handle, so we
+        // cannot identify the front and evict `/` conservatively — parity with
+        // `invalidate_front_for_content` (the read path caches `/` regardless of handle).
+        let front_page_id = self.settings.as_ref().map(|h| h.current().front_page_id);
+        let mut front_bakes = false;
+        // The feed AND every listing (the home galley's pages, every term and date archive)
+        // bake PUBLISHED post BODIES. Track whether any row is one, so those listing caches
+        // are evicted once, after the loop.
+        let mut listed_post_bakes = false;
+        let mut evicted = 0usize;
+
+        for (type_name, obj) in rows {
+            if front_page_id == Some(Some(obj.id.0)) {
+                front_bakes = true;
+            }
+            // Only a PUBLISHED post is listed (over-eviction on a draft would be benign, but
+            // this matches the listings' published-only membership).
+            if type_name == POST_TYPE && content::is_published(&obj) {
+                listed_post_bakes = true;
+            }
+            let Some(path) = object_output_path(type_name, &obj) else {
+                // No slug/path -> no permalink key to evict (a not-yet-materialized row); the
+                // static-front check above still ran.
+                continue;
+            };
+            self.cache
+                .evict(&cache_key(&format!("/{path}")), commit)
+                .await?;
+            evicted += 1;
+        }
+
+        if front_bakes || listed_post_bakes || front_page_id.is_none() {
+            self.evict_front(commit).await?;
+        }
+        // A published post among the rows is in the feed and may be on any listing page:
+        // evict the feed, every later home page and every term and date archive, once each
+        // (blunt, like a post edit's own listing eviction; they rebuild lazily on the next
+        // request).
+        if listed_post_bakes {
+            self.evict_feed(commit).await?;
+            self.evict_home_pagination(commit).await?;
+            self.evict_term_archives(commit).await?;
+            self.evict_date_archives(commit).await?;
+        }
+        Ok(evicted)
     }
 }

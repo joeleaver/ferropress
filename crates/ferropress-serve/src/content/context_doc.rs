@@ -2,7 +2,8 @@
 //! render contexts: every variable the templates receive is documented, every documented
 //! variable exists, and each is listed for exactly the templates that receive it.
 //!
-//! The contexts are the real structs ([`SingleCtx`], [`HomeCtx`], the not-found context),
+//! The contexts are the real structs ([`SingleCtx`], [`HomeCtx`], the not-found and form result
+//! contexts),
 //! fully populated and serialized, so a field added, renamed or removed in Rust fails this
 //! test until the docs follow.
 
@@ -280,6 +281,10 @@ fn the_context_reference_matches_the_real_contexts() {
             ],
         ),
         ("404", vec![not_found::doc_probe(site(), nav(), &widgets)]),
+        (
+            "form",
+            vec![form_result::doc_probe(site(), nav(), &widgets)],
+        ),
     ] {
         let mut real: BTreeMap<String, BTreeSet<&'static str>> = BTreeMap::new();
         for ctx in &ctxs {

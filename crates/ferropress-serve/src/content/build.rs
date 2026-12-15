@@ -18,6 +18,8 @@ pub(crate) async fn build_page(
         Some(pair) => pair,
         None => return Ok(None),
     };
+    let permalink =
+        crate::object_output_path(type_name, &object).map(|path| encode_path(&format!("/{path}")));
     Ok(Some(
         cached_page_from_object(
             store,
@@ -26,6 +28,7 @@ pub(crate) async fn build_page(
             typography,
             type_name,
             &object,
+            permalink.as_deref(),
         )
         .await?,
     ))
@@ -53,7 +56,8 @@ pub(crate) async fn build_archive(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(store, &published, &links, custom, typography(settings)).await;
+    let rows =
+        to_cached_home_posts(store, &published, &links, custom, typography(settings)).await?;
 
     Ok(Some(CachedTermArchive {
         term_id,
@@ -65,9 +69,12 @@ pub(crate) async fn build_archive(
 
 /// Render `object` into a [`CachedPage`] envelope: the block body (media-rewritten)
 /// plus the metadata the chrome needs. The block dispatch is solely
-/// `ferropress_render::render_shown` (the one-shared-renderer invariant); `custom`
-/// resolves plugin blocks, and `typography` says whether the body's text is curled. The
-/// title and excerpt are kept as stored: the compose step curls them, from the live setting.
+/// `ferropress_render::render_embeds` (the one-shared-renderer invariant); `custom`
+/// resolves plugin blocks, and the forms the body embeds are read for it
+/// ([`render_body_responsive`]). `typography` says whether the body's text is curled; the
+/// title and excerpt are kept as stored, for the compose step to curl from the live setting.
+/// `page_path` is where the page is shown (percent-encoded), which its forms post as
+/// `fp_from`; `None` for a page with no public URL (a draft preview).
 ///
 /// `mode` is threaded straight to the renderer. The public serve/regen paths pass
 /// [`RenderMode::Publish`]; the authenticated draft preview passes
@@ -82,6 +89,7 @@ pub(crate) async fn cached_page_from_object(
     typography: Typography,
     type_name: &'static str,
     obj: &Object,
+    page_path: Option<&str>,
 ) -> Result<CachedPage, CoreError> {
     // `block_tree` is persisted as a native `Value::Json` (rhypedb Json scalar).
     let tree = match obj.get("block_tree") {
@@ -98,7 +106,7 @@ pub(crate) async fn cached_page_from_object(
     // Render the block body, then rewrite `data-media-id` placeholders into real
     // media `src`s and `srcset`s — the serve layer's job, not the pure renderer's. This
     // runs pre-cache so cached envelopes always carry final URLs.
-    let body = render_body_responsive(store, &tree, mode, custom, typography).await;
+    let body = render_body_responsive(store, &tree, mode, custom, typography, page_path).await?;
     let summary = tree_summary(&tree);
 
     let is_post = type_name == POST_TYPE;
@@ -172,6 +180,7 @@ pub(crate) async fn build_front(
                 if page > 1 {
                     return Ok(None); // a static front never paginates
                 }
+                // Shown at `/`: what its forms post as the page they were on.
                 let cached = cached_page_from_object(
                     store,
                     custom,
@@ -179,6 +188,7 @@ pub(crate) async fn build_front(
                     typography(settings),
                     PAGE_TYPE,
                     &obj,
+                    Some("/"),
                 )
                 .await?;
                 return Ok(Some(CachedFront::Static(Box::new(cached))));
@@ -222,7 +232,8 @@ pub(super) async fn build_galley(
         return Ok(None);
     }
 
-    let rows = to_cached_home_posts(store, &published, &links, custom, typography(settings)).await;
+    let rows =
+        to_cached_home_posts(store, &published, &links, custom, typography(settings)).await?;
     Ok(Some((rows, total)))
 }
 
@@ -235,36 +246,52 @@ pub(super) async fn build_galley(
 /// looked up together), baked with `typography`; the title and excerpts stay as stored, for
 /// the compose step to curl from the live setting.
 ///
+/// A row's embedded forms render as on its permalink (a theme that shows whole posts on the
+/// home page shows working forms), read together for the page of rows; each posts the row's
+/// permalink as `fp_from`, since a listing is baked once for every page it is shown on.
+///
 /// A row whose block tree is missing or does not parse gets an empty summary and body (logged)
 /// rather than failing the listing: one bad row must not take down every page it appears on.
-/// Its own permalink still fails loudly ([`cached_page_from_object`]).
+/// Its own permalink still fails loudly ([`cached_page_from_object`]). A store fault reading
+/// the rows' forms fails the listing, as it fails a permalink.
 pub(super) async fn to_cached_home_posts(
     store: &Arc<dyn RhypeStore>,
     posts: &[Object],
     links: &RowLinks,
     custom: &dyn CustomBlockRenderer,
     typography: Typography,
-) -> Vec<CachedHomePost> {
+) -> Result<Vec<CachedHomePost>, CoreError> {
     let trees: Vec<Option<BlockTree>> = posts.iter().map(listing_tree).collect();
+    let forms = crate::forms::embedded_forms(store.as_ref(), trees.iter().flatten()).await?;
+    let urls: Vec<String> = posts
+        .iter()
+        .map(|obj| format!("/{}", str_field(obj, "slug")))
+        .collect();
     let raw_bodies: Vec<String> = trees
         .iter()
-        .map(|tree| {
+        .zip(&urls)
+        .map(|(tree, url)| {
+            let permalink = encode_path(url);
+            let embeds = Embeds {
+                custom,
+                forms: &forms,
+                page_path: Some(&permalink),
+                typography,
+            };
             tree.as_ref()
-                .map(|tree| {
-                    render_shown(tree, RenderMode::Publish, custom, typography).into_string()
-                })
+                .map(|tree| render_embeds(tree, RenderMode::Publish, &embeds).into_string())
                 .unwrap_or_default()
         })
         .collect();
     // One lookup for the whole page of rows: an image shown by several rows is read once.
     let sizes = MediaSizes::of_bodies(store, raw_bodies.iter().map(String::as_str)).await;
-    posts
+    Ok(posts
         .iter()
-        .zip(trees.iter().zip(&raw_bodies))
+        .zip(trees.iter().zip(raw_bodies.iter().zip(urls)))
         .enumerate()
-        .map(|(i, (obj, (tree, raw)))| CachedHomePost {
+        .map(|(i, (obj, (tree, (raw, url))))| CachedHomePost {
             title: str_field(obj, "title"),
-            url: format!("/{}", str_field(obj, "slug")),
+            url,
             own_excerpt: str_field(obj, "excerpt"),
             summary_head: tree.as_ref().map(summary_head).unwrap_or_default(),
             body: rewrite_media_srcs(raw, &sizes),
@@ -274,7 +301,7 @@ pub(super) async fn to_cached_home_posts(
             term_ids: links.terms[i].iter().map(|id| id.0).collect(),
             featured: links.featured[i].clone(),
         })
-        .collect()
+        .collect())
 }
 
 /// A listing row's block tree, or `None` (logged when present but unparseable).

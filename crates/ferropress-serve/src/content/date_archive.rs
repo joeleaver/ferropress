@@ -214,7 +214,8 @@ pub(crate) async fn build_date_archive(
     let links = batch_row_links(store, &page_slice).await?;
     Ok(Some(CachedDateArchive {
         period,
-        rows: to_cached_home_posts(store, &page_slice, &links, custom, typography(settings)).await,
+        rows: to_cached_home_posts(store, &page_slice, &links, custom, typography(settings))
+            .await?,
         total,
         page,
     }))

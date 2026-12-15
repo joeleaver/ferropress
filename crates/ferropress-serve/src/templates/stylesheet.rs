@@ -285,6 +285,34 @@ main { padding: 2.4rem 0 3rem; }
 .article__foot { max-width: var(--measure); margin: 2.6rem auto 0; }
 .press-rule { height: 6px; margin-bottom: 1.6rem; opacity: .4;
   background-image: repeating-linear-gradient(90deg, var(--rule-ink) 0 1px, transparent 1px 12px); }
+/* Forms (docs/themes.md, "Forms"): core's markup, in the letterpress palette. The help and
+   error lines are paragraphs, so they are scoped to `.fp-form` to win over `.proof-body p`. */
+.fp-form { position: relative; margin: 1.7rem 0; }
+.fp-field { margin: 0 0 1.1rem; padding: 0; border: 0; min-width: 0; }
+.fp-field__label { display: block; margin-bottom: .3rem; font-family: var(--ff-mono);
+  font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--steel); }
+.fp-field__required { margin-left: .2em; color: var(--minium); }
+.fp-field__input { font: inherit; color: var(--ink); }
+input.fp-field__input:not([type="checkbox"]):not([type="radio"]), select.fp-field__input,
+textarea.fp-field__input { display: block; width: 100%; padding: .55rem .65rem;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper-raise); }
+.fp-field__input:focus-visible { outline: 2px solid var(--minium); outline-offset: 1px; }
+.fp-field__input[aria-invalid="true"] { border-color: var(--minium-deep); }
+.fp-field--checkbox { display: flex; align-items: baseline; gap: .5rem; }
+.fp-field--checkbox .fp-field__label { display: inline; margin: 0; font-family: var(--ff-ui);
+  font-size: 1rem; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.fp-field__options { display: grid; gap: .3rem; }
+.fp-field__option { display: flex; align-items: baseline; gap: .45rem; }
+.fp-form .fp-field__help { margin: .3rem 0 0; font-size: .85rem; color: var(--steel); }
+.fp-form .fp-field__error { margin: .3rem 0 0; font-size: .85rem; color: var(--minium-deep); }
+.fp-form__submit { font-family: var(--ff-mono); font-size: .78rem; letter-spacing: .12em;
+  text-transform: uppercase; padding: .6rem 1.2rem; border: 0; border-radius: var(--radius);
+  background: var(--minium-deep); color: #fff; cursor: pointer; }
+.fp-form__submit:hover { background: var(--minium); }
+.fp-form__submit:disabled { opacity: .55; cursor: default; }
+.fp-form__status { margin-top: .8rem; color: var(--ink); }
+.fp-form__status:empty { display: none; }
+.fp-form--closed .fp-form__status, .fp-form--sent .fp-form__status { font-weight: 600; }
 /* Widget areas — the sidebar rail beside the reading column, and a row above the colophon.
    The theme frames each widget (`.widget` + heading); the body arrives pre-rendered. */
 .gauge--rail { max-width: 70rem; display: grid; grid-template-columns: minmax(0, 1fr) 15rem;

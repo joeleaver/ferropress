@@ -35,12 +35,14 @@ use crate::content::{
 use crate::content_index::href_from_fields;
 use crate::page_templates::{name_of_value, template_name_for};
 use crate::taxonomies::TaxonomySet;
-use crate::templates::{NOT_FOUND_TEMPLATE, SINGLE_TEMPLATE};
+use crate::templates::{FORM_RESULT_TEMPLATE, NOT_FOUND_TEMPLATE, SINGLE_TEMPLATE};
 use crate::themes::host_retry::{is_host_failure, retry_async};
 use crate::themes::load::engine_location;
 
 /// The URL the 404 sample renders for: no real page lives under `/_fp/`.
 pub(crate) const NOT_FOUND_SAMPLE_PATH: &str = "/_fp/theme-gate/no-such-page";
+/// The URL the form result sample is reported at (no real page lives under `/_fp/`).
+pub(crate) const FORM_RESULT_SAMPLE_PATH: &str = "/_fp/theme-gate/form-result";
 
 /// How many of the newest posts and pages the sample takes.
 const NEWEST_POSTS: usize = 5;
@@ -170,39 +172,77 @@ pub(crate) async fn render_sample(
             }
         }
     }
-    let not_found = SampledPage {
-        label: "a missing page (404)".to_owned(),
-        url: NOT_FOUND_SAMPLE_PATH.to_owned(),
-    };
-    if let Some(first) = &host_down {
-        if engine.has_template(NOT_FOUND_TEMPLATE) {
-            issues.push(unchecked(&not_found, first));
-            sampled.push(not_found);
+    // The optional pages core renders through the theme when it ships their template: a
+    // miss (404.html) and a form's result page (form.html, in an invalid result's shape, the
+    // fullest). Without the template core's own page answers, and the theme has nothing to
+    // render.
+    let sample_result = form_result_sample();
+    let optional = [
+        (
+            NOT_FOUND_TEMPLATE,
+            SampledPage {
+                label: "a missing page (404)".to_owned(),
+                url: NOT_FOUND_SAMPLE_PATH.to_owned(),
+            },
+        ),
+        (
+            FORM_RESULT_TEMPLATE,
+            SampledPage {
+                label: "a form's result page".to_owned(),
+                url: FORM_RESULT_SAMPLE_PATH.to_owned(),
+            },
+        ),
+    ];
+    for (template, page) in optional {
+        if !engine.has_template(template) {
+            continue;
         }
-        return (sampled, issues);
-    }
-    let rendered = retry_async(
-        || content::render_theme_not_found(engine, &chrome, NOT_FOUND_SAMPLE_PATH),
-        |rendered| matches!(rendered, Some(Err(e)) if is_host_failure(e)),
-    )
-    .await;
-    match rendered {
-        // No 404.html: core's own page answers a miss, and the theme has nothing to render.
-        None => {}
-        Some(Ok(html)) => {
-            if html.len() > OUTPUT_WARN_BYTES {
-                size_warnings.push(
-                    output_size_warning(html.len(), &not_found.label).on_page(&not_found.url),
-                );
+        if let Some(first) = &host_down {
+            issues.push(unchecked(&page, first));
+            sampled.push(page);
+            continue;
+        }
+        let rendered = retry_async(
+            || async {
+                if template == NOT_FOUND_TEMPLATE {
+                    content::render_theme_not_found(engine, &chrome, NOT_FOUND_SAMPLE_PATH).await
+                } else {
+                    content::render_theme_form_result(engine, &chrome, &sample_result).await
+                }
+            },
+            |rendered| matches!(rendered, Some(Err(e)) if is_host_failure(e)),
+        )
+        .await;
+        match rendered {
+            None => {}
+            Some(Ok(html)) => {
+                if html.len() > OUTPUT_WARN_BYTES {
+                    size_warnings
+                        .push(output_size_warning(html.len(), &page.label).on_page(&page.url));
+                }
+                sampled.push(page);
             }
-            sampled.push(not_found);
-        }
-        Some(Err(e)) => {
-            issues.push(theme_failure(&e, &not_found, Some("404.html")));
-            sampled.push(not_found);
+            Some(Err(e)) => {
+                if is_host_failure(&e) {
+                    host_down = Some(page.label.clone());
+                }
+                issues.push(theme_failure(&e, &page, Some(template)));
+                sampled.push(page);
+            }
         }
     }
     (sampled, issues)
+}
+
+/// The result the form result sample renders: an invalid one, which shows the form again.
+fn form_result_sample() -> content::FormResult {
+    content::FormResult {
+        status: content::FormResultStatus::Invalid,
+        message: crate::themes::FORM_RESULT_SAMPLE_MESSAGE.to_owned(),
+        form_html: crate::themes::FORM_RESULT_SAMPLE_FORM.to_owned(),
+        back_url: "/".to_owned(),
+        form_title: "Sample Form".to_owned(),
+    }
 }
 
 /// The front page's second page.

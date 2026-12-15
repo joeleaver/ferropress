@@ -41,7 +41,9 @@ use ferropress_core::{
     BlockTree, Compare, FilterSpec, MEDIA_TYPE, Object, PAGE_TYPE, POST_TYPE, Seo, Status,
     TERM_TYPE, encode_path, is_media_token, media_srcset, media_url, variant_source,
 };
-use ferropress_render::{CustomBlockRenderer, RenderMode, Typography, render_shown};
+use ferropress_render::{
+    CustomBlockRenderer, Embeds, RenderMode, Typography, render_embeds, render_shown,
+};
 use ferropress_render_form::SiteSettings;
 use ferropress_theme::{ThemeEngine, ThemeError};
 use serde::{Deserialize, Serialize};
@@ -65,6 +67,7 @@ mod context;
 mod context_doc;
 mod date_archive;
 mod envelope;
+mod form_result;
 mod galley;
 mod lookup;
 mod media_sizes;
@@ -91,6 +94,8 @@ pub use self::chrome::{Chrome, ChromeSnapshot, Features};
 pub use self::compose::render_preview;
 pub(crate) use self::date_archive::DatePeriod;
 pub use self::date_archive::is_date_archive;
+pub use self::form_result::{FormResult, FormResultStatus, render_form_result};
+pub(crate) use self::form_result::{form_result_fallback, render_theme_form_result};
 pub use self::lookup::resolve_published_entity;
 pub use self::not_found::escape_html;
 pub use self::not_found::{NOT_FOUND_TITLE, render_not_found, status_page};

@@ -66,6 +66,11 @@ fn largest_pages() -> Vec<(&'static str, Value)> {
         .as_object_mut()
         .expect("context object")
         .insert("nav".to_owned(), largest_menu());
+    let mut form_result = form_result_sample_context("invalid");
+    form_result
+        .as_object_mut()
+        .expect("context object")
+        .insert("nav".to_owned(), largest_menu());
     vec![
         (
             SINGLE_TEMPLATE,
@@ -94,6 +99,7 @@ fn largest_pages() -> Vec<(&'static str, Value)> {
             with(sample_context(true, json!([])), json!({})),
         ),
         (NOT_FOUND_TEMPLATE, not_found),
+        (FORM_RESULT_TEMPLATE, form_result),
     ]
 }
 

@@ -30,6 +30,10 @@ pub const PAGE_WIDE_TEMPLATE: &str = "page-wide.html";
 /// Template name for the not-found page. OPTIONAL for a disk theme: one that ships no
 /// `404.html` gets core's minimal fallback document (see [`crate::render_not_found`]).
 pub const NOT_FOUND_TEMPLATE: &str = "404.html";
+/// Template name for a form's result page (`docs/design/forms.md`, 2.6). OPTIONAL for a disk
+/// theme: one that ships no `form.html` gets core's fallback page (see
+/// [`crate::render_form_result`]).
+pub const FORM_RESULT_TEMPLATE: &str = "form.html";
 
 /// The shared chrome: `<head>` (title/description/robots/canonical + the `meta.*` Open Graph /
 /// Twitter card tags), the letterpress
@@ -392,6 +396,26 @@ pub const NOT_FOUND_SRC: &str = r##"{% extends "base.html" %}
       <div class="proof-body">
         <p>Nothing is set in type at <code>{{ path }}</code>. It may have moved, or it never existed.</p>
         <p><a href="/">Return to the front page &rarr;</a></p>
+      </div>
+    </article>
+{% endblock %}
+"##;
+
+/// A form's result page ([`FORM_RESULT_TEMPLATE`]): the shared chrome around the form's title,
+/// the message, the form again when it was invalid, and a way back to the page it was on. Its
+/// context is the shared chrome fields plus `title` and `form_result` (`site.noindex` is always
+/// set).
+pub const FORM_RESULT_SRC: &str = r##"{% extends "base.html" %}
+{% block main %}
+    <article>
+      <header class="article__head">
+        <span class="slugline"><b>Form</b><span class="dot"></span>{{ form_result.status }}</span>
+        <h1 class="article__title">{{ form_result.form.title }}</h1>
+      </header>
+      <div class="proof-body">
+        <p class="fp-form-result fp-form-result--{{ form_result.status }}">{{ form_result.message }}</p>
+        {% if form_result.form_html %}{{ form_result.form_html | safe }}{% endif %}
+        <p><a href="{{ form_result.back_url }}">&larr; Back</a></p>
       </div>
     </article>
 {% endblock %}
