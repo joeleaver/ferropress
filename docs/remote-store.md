@@ -110,7 +110,7 @@ refuses to connect and prints the diff. The module docs of
   every instance sharing the store before relying on the guard. The next start
   after that indexes whatever the old ones wrote.
 
-- **The release after 0.9.0:** two new fields on `ImportRecord`,
+- **0.10.0:** two new fields on `ImportRecord`,
   `converter: u64` and `lossy_codes: String`: which converter made an imported post's
   or page's body, and the codes its conversion reported, so a re-run after an upgrade
   converts again what a newer converter carries over better (`docs/import.md`,

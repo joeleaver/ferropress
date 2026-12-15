@@ -63,7 +63,7 @@
 //! `@inverse` on `Media` (`aliases: [MediaAlias] @inverse(MediaAlias.media)`): a remote
 //! server needs both added before this build connects. `ImportRecord` (what an import made
 //! of each object it read, and the fingerprint and stamp a re-run compares,
-//! `docs/import.md`) is new in 0.7.0 the same way. In the release after 0.9.0 it gains
+//! `docs/import.md`) is new in 0.7.0 the same way. In 0.10.0 it gains
 //! `converter: u64` and `lossy_codes: String` (which converter made a post's or page's
 //! body, and the codes it reported, so a re-run after an upgrade reconverts what a newer
 //! converter carries over better); a row without them reads as version 0, the oldest
