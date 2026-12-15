@@ -9,7 +9,7 @@
 
 use ferropress_core::{Block, BlockKind, InlineRun, TEXT_ALIGNMENTS};
 
-use crate::{CustomBlockRenderer, Html, RenderMode, Typography};
+use crate::{Ctx, Html};
 
 /// A paragraph's or heading's alignment and font size as its class attribute
 /// (`fp-text-center fp-size-large`), or nothing for the theme's defaults. Only a value
@@ -46,21 +46,18 @@ pub(crate) fn style_class(block: &Block) -> String {
 }
 
 /// Render one block (recursing into children) to HTML. Custom (plugin) blocks are
-/// resolved through `custom` (see [`CustomBlockRenderer`]); all other blocks are
+/// resolved through `ctx.embeds.custom` (see [`crate::CustomBlockRenderer`]) and form
+/// embeds through `ctx.embeds.forms` (see [`crate::FormResolver`]); all other blocks are
 /// pure.
 ///
-/// `typography` says how the text an author wrote is shown: the inline text of a
+/// `ctx.embeds.typography` says how the text an author wrote is shown: the inline text of a
 /// paragraph, heading, quote, image caption and button label. A code block's source,
 /// an embed's URL and a plugin block's own output are always shown as they are, as
 /// WordPress shows a shortcode's output and an embed (see [`crate::texturize`]).
 ///
 /// FERROPRESS-RENDER-DISPATCH — the one and only `BlockKind -> HTML` match.
-pub fn render_block(
-    block: &Block,
-    mode: RenderMode,
-    custom: &dyn CustomBlockRenderer,
-    typography: Typography,
-) -> Html {
+pub(crate) fn render_block(block: &Block, ctx: Ctx<'_>) -> Html {
+    let typography = ctx.embeds.typography;
     let text = |runs: &[InlineRun]| typography.html(&render_runs(runs));
     let html = match &block.kind {
         BlockKind::Paragraph {
@@ -94,7 +91,7 @@ pub fn render_block(
             let mut items = String::new();
             for child in &block.children {
                 items.push_str("<li>");
-                items.push_str(render_block(child, mode, custom, typography).as_str());
+                items.push_str(render_block(child, ctx).as_str());
                 items.push_str("</li>");
             }
             format!("<{tag}>{items}</{tag}>")
@@ -125,7 +122,7 @@ pub fn render_block(
             let mut items = String::new();
             for child in &block.children {
                 if matches!(child.kind, BlockKind::Image { .. }) {
-                    items.push_str(render_block(child, mode, custom, typography).as_str());
+                    items.push_str(render_block(child, ctx).as_str());
                 }
             }
             if items.is_empty() {
@@ -142,11 +139,11 @@ pub fn render_block(
 
         BlockKind::Separator {} => "<hr>".to_owned(),
 
-        BlockKind::Layout { .. } => crate::layout::layout(block, mode, custom, typography),
+        BlockKind::Layout { .. } => crate::layout::layout(block, ctx),
 
         // A cell is drawn by its layout; one outside a layout (refused on save) is
         // just its content.
-        BlockKind::Cell { .. } => crate::layout::content(block, mode, custom, typography),
+        BlockKind::Cell { .. } => crate::layout::content(block, ctx),
 
         BlockKind::Spacer { height } => crate::layout::spacer(height),
 
@@ -186,7 +183,7 @@ pub fn render_block(
             // inline link (`is_renderable_href`): a `javascript:` (or other unsafe /
             // empty) URL renders as inert text, never a clickable anchor —
             // attribute-escaping alone does NOT neutralize a script scheme.
-            let _ = mode;
+            let _ = ctx.mode;
             // The few providers shown as their own frame, each only for the one host
             // and path it frames from, the URL rebuilt from the parameters it needs
             // (`ferropress_core::embed`): whatever the stored URL holds besides is
@@ -212,7 +209,7 @@ pub fn render_block(
             // FINAL, trusted output — emitted raw (see `CustomBlockRenderer`). With
             // no host (or an unresolved block) we fall back to a typed placeholder
             // so the tree still renders with the plugin absent.
-            match custom.render(plugin, name, data) {
+            match ctx.embeds.custom.render(plugin, name, data) {
                 Some(rendered) => rendered.into_string(),
                 None => {
                     let plugin = html_escape::encode_double_quoted_attribute(plugin);
@@ -224,14 +221,42 @@ pub fn render_block(
             }
         }
 
-        // A form's markup needs the form itself (its uuid, its definition version), which
-        // this pure renderer doesn't have; resolving embeds is the render slice of forms
-        // (docs/design/forms.md, 7.2). Until a resolver is passed in, an embed renders
-        // nothing, as an embed of a form in the trash does. Field and submit blocks only
-        // ever sit in a form's own body, which a post's or page's render never walks.
-        BlockKind::FormEmbed { .. }
-        | BlockKind::FormField { .. }
-        | BlockKind::FormSubmit { .. } => String::new(),
+        // The form an embed names comes from the resolver (the renderer has no store); one
+        // it doesn't resolve (gone, or in the trash) renders nothing. A form never holds
+        // another (refused on save, and HTML forbids nested forms), so an embed met inside
+        // a form's body renders nothing too.
+        BlockKind::FormEmbed { form } => match (ctx.form, ctx.embeds.forms.form(form)) {
+            (None, Some(form)) => crate::form::embed(form, &block.uid, ctx),
+            _ => String::new(),
+        },
+
+        // A field or the submit button renders only inside the form being rendered; in a
+        // post's or page's own body (refused on save) it would post nowhere.
+        BlockKind::FormField {
+            name,
+            label,
+            label_hidden,
+            help,
+            required,
+            control,
+        } => match ctx.form {
+            Some(scope) => crate::form_fields::field(
+                scope,
+                &crate::form_fields::Field {
+                    name,
+                    label,
+                    label_hidden: *label_hidden,
+                    help,
+                    required: *required,
+                    control,
+                },
+            ),
+            None => String::new(),
+        },
+        BlockKind::FormSubmit { label } => match ctx.form {
+            Some(scope) => crate::form_fields::submit(scope, label),
+            None => String::new(),
+        },
     };
     Html(html)
 }
