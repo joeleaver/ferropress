@@ -100,6 +100,7 @@ async fn serve_front_cache_hit_composes_from_stored_galley() {
             own_excerpt: String::new(),
             summary_head: String::new(),
             body: String::new(),
+            body_format: crate::content::BODY_FORMAT,
             published_at: None,
             author_id: None,
             term_ids: Vec::new(),
