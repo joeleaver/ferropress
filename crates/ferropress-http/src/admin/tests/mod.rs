@@ -209,10 +209,11 @@ mod import_authorship;
 mod import_cancel;
 /// A cancel as the last entry is written: reported in the step after the entries.
 mod import_cancel_last;
+/// The cards fixture end to end: cards with buttons, button groups, and a re-run.
+mod import_cards;
 /// Images from other sites, fetched into the media library on request.
 mod import_external;
 /// Forms in an export: each reported as `form_found`, in dry and real runs.
-mod import_cards;
 mod import_forms;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;
