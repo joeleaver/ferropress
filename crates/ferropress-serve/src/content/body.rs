@@ -49,16 +49,18 @@ pub(crate) async fn render_body_responsive(
 /// preview (which reuses `render`) DB-free.
 ///
 /// The `srcset` lists the item's variants and its original
-/// ([`ferropress_core::media_srcset`]). Its `sizes` is `auto, (max-width: Wpx) 100vw, Wpx`:
-///   * `auto` lets a browser that supports it pick by the width the image is actually laid
-///     out at (it applies to `loading="lazy"` images, which the renderer's are). Only the
-///     layout knows that width: a gallery cell, a column, the theme's content width. The
-///     body is baked theme-agnostic, so nothing here can know it.
-///   * a browser without `auto` reads the rest, WordPress's rule for content images: shown
-///     at most at its own width and at most as wide as the viewport, where `W` is the
-///     block's chosen display width if it has one, else the original's. An image shown
-///     narrower than that (a gallery cell) then costs such a browser a larger candidate
-///     than it needed, never a blurry one.
+/// ([`ferropress_core::media_srcset`]). Its `sizes` is `(max-width: Wpx) 100vw, Wpx`,
+/// WordPress's rule for content images: shown at most at its own width and at most as wide
+/// as the viewport, where `W` is the block's chosen display width if it has one, else the
+/// original's. An image shown narrower than that (a gallery cell) then costs the browser a
+/// larger candidate than it needed, never a blurry one.
+///
+/// It never starts with `auto`. Browsers give an image whose `sizes` starts with `auto`
+/// `contain: size` with a 300×150 fallback intrinsic size (the HTML spec's UA style), so
+/// unless the tag carries both `width` and `height` it lays out 150 px tall whatever its
+/// shape. The renderer writes at most a display `width`, and adding a `height` here would
+/// distort the image in any theme that narrows it with `max-width` but doesn't set
+/// `height: auto`: the body is baked theme-agnostic, so core can't know which.
 ///
 /// This is a **pure string transform** over what the caller looked up: it runs exactly once
 /// per (re)render, BEFORE the HTML is cached, so cached pages always carry final URLs.
@@ -103,7 +105,7 @@ pub(super) fn rewrite_media_srcs(html: &str, sizes: &MediaSizes) -> String {
                 {
                     let shown = display_width(rest).map_or(source.width, |w| w.min(source.width));
                     out.push_str(&format!(
-                        " srcset=\"{srcset}\" sizes=\"auto, (max-width: {shown}px) 100vw, {shown}px\""
+                        " srcset=\"{srcset}\" sizes=\"(max-width: {shown}px) 100vw, {shown}px\""
                     ));
                 }
             }
@@ -237,7 +239,7 @@ mod media_rewrite_tests {
             out.contains(&format!(
                 "srcset=\"/media/{TOKEN}.320w 320w, /media/{TOKEN}.640w 640w, \
                  /media/{TOKEN}.1024w 1024w, /media/{TOKEN} 1200w\" \
-                 sizes=\"auto, (max-width: 1200px) 100vw, 1200px\""
+                 sizes=\"(max-width: 1200px) 100vw, 1200px\""
             )),
             "got: {out}"
         );
@@ -249,6 +251,35 @@ mod media_rewrite_tests {
             out.contains("alt=\"a proof\""),
             "the rest of the tag is kept: {out}"
         );
+    }
+
+    /// Regression (0.11.0): `sizes="auto, …"` on a lazy image with a `width` and no
+    /// `height` makes browsers lay it out 150 px tall (UA `contain: size`,
+    /// `contain-intrinsic-size: 300px 150px`), squashing every body image.
+    #[test]
+    fn sizes_never_starts_with_auto() {
+        let sized_block = Block {
+            uid: "b".to_owned(),
+            kind: BlockKind::Image {
+                media: TOKEN.to_owned(),
+                alt: String::new(),
+                caption: Vec::new(),
+                align: None,
+                href: None,
+                width: Some(250),
+            },
+            children: vec![],
+        };
+        for tree in [
+            BlockTree::from_blocks(vec![image(TOKEN, "no width")]),
+            BlockTree::from_blocks(vec![sized_block]),
+        ] {
+            let html = render_with(&tree, RenderMode::Publish, &NoCustomBlocks).into_string();
+            let out = rewrite_media_srcs(&html, &sized(1200, 1880));
+            assert!(out.contains("srcset="), "has variants: {out}");
+            assert!(out.contains("loading=\"lazy\""), "the renderer's images are lazy: {out}");
+            assert!(!out.contains("sizes=\"auto"), "no `auto` in sizes: {out}");
+        }
     }
 
     #[test]
@@ -273,7 +304,7 @@ mod media_rewrite_tests {
         .into_string();
         let out = rewrite_media_srcs(&html, &sized(1200, 900));
         assert!(
-            out.contains("sizes=\"auto, (max-width: 300px) 100vw, 300px\""),
+            out.contains("sizes=\"(max-width: 300px) 100vw, 300px\""),
             "got: {out}"
         );
         let out = rewrite_media_srcs(&html, &sized(250, 900));

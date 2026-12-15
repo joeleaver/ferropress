@@ -96,6 +96,7 @@ async fn serve_path_cache_hit_composes_from_stored_envelope() {
         summary: String::new(),
         seo: None,
         body: SENTINEL_BODY.to_owned(),
+        body_format: crate::content::BODY_FORMAT,
     };
     blobs
         .put(&key, serde_json::to_vec(&envelope).unwrap())

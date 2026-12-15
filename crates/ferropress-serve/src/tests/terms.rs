@@ -387,6 +387,7 @@ async fn an_unresolvable_term_id_is_dropped_from_chips() {
         summary: String::new(),
         seo: None,
         body: "<p>Body</p>".to_owned(),
+        body_format: crate::content::BODY_FORMAT,
     };
     blobs
         .put(&key, serde_json::to_vec(&envelope).unwrap())
@@ -475,7 +476,8 @@ fn legacy_envelope_without_term_ids_deserializes_to_empty() {
         "template": null,
         "summary": "",
         "seo": null,
-        "body": "<p>x</p>"
+        "body": "<p>x</p>",
+        "body_format": crate::content::BODY_FORMAT
     });
     let page: crate::content::CachedPage =
         serde_json::from_value(json).expect("a pre-term_ids envelope must still deserialize");
