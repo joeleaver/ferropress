@@ -42,6 +42,8 @@ mod body;
 mod comments;
 mod content;
 mod edit;
+mod form_submissions;
+mod forms;
 mod import;
 mod media;
 mod menus;
@@ -259,6 +261,8 @@ impl FerropressMcp {
                 + Self::terms_router()
                 + Self::comments_router()
                 + Self::redirects_router()
+                + Self::forms_router()
+                + Self::form_submissions_router()
                 + Self::import_router()
                 + Self::users_router()
                 + Self::appearance_router()

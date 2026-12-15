@@ -250,6 +250,65 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/widgets/order",
         Tools(&["reorder_widgets"]),
     ),
+    e("GET", "/admin/api/forms", Tools(&["list_forms"])),
+    e("POST", "/admin/api/forms", Tools(&["create_form"])),
+    e(
+        "GET",
+        "/admin/api/forms/trash",
+        Tools(&["list_trashed_forms"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/forms/embeddable",
+        Tools(&["list_embeddable_forms"]),
+    ),
+    e("GET", "/admin/api/forms/{uuid}", Tools(&["get_form"])),
+    e("PUT", "/admin/api/forms/{uuid}", Tools(&["update_form"])),
+    e(
+        "DELETE",
+        "/admin/api/forms/{uuid}",
+        Tools(&["delete_form_permanently"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/forms/{uuid}/trash",
+        Tools(&["delete_form"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/forms/{uuid}/restore",
+        Tools(&["restore_form"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/forms/{uuid}/duplicate",
+        Tools(&["duplicate_form"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/form-submissions",
+        Tools(&["list_form_submissions", "search_form_submissions"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/form-submissions/export",
+        Tools(&["export_form_submissions"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/form-submissions/mark",
+        Tools(&["mark_form_submissions"]),
+    ),
+    e(
+        "POST",
+        "/admin/api/form-submissions/delete",
+        Tools(&["delete_form_submissions"]),
+    ),
+    e(
+        "GET",
+        "/admin/api/form-submissions/{uuid}",
+        Tools(&["get_form_submission"]),
+    ),
     e("GET", "/admin/api/comments", Tools(&["list_comments"])),
     e(
         "GET",

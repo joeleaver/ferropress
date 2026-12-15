@@ -20,6 +20,7 @@ mod appearance;
 mod blocks;
 mod comments;
 mod content;
+mod forms;
 /// WordPress import over MCP: jobs, uploads by id, refusals.
 mod import;
 /// Import control over MCP: the busy answer, cancel_import_job.
