@@ -84,6 +84,9 @@ mod figure_store_tests;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
+pub mod form_edit;
+#[cfg(test)]
+mod form_edit_tests;
 mod from_doc;
 mod input_rules;
 pub mod layout_edit;
