@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Admin authentication primitives: Argon2id password verify/hash + HMAC-SHA256 signed session tokens. Pure, host-testable, no HTTP/rhypedb/rinch."
+description = "Admin authentication primitives: Argon2id password verify/hash + HMAC-SHA256 signed session tokens + sealed (encrypted) stored secrets. Pure, host-testable, no HTTP/rhypedb/rinch."
 
 [lints]
 workspace = true
@@ -19,3 +19,4 @@ rand_core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+chacha20poly1305 = { workspace = true }

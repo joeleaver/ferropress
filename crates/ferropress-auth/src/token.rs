@@ -46,6 +46,11 @@ impl SigningKey {
         mac.update(purpose.as_bytes());
         Self(mac.finalize().into_bytes().into())
     }
+
+    /// The key bytes, for the crate's other primitives (sealing, [`crate::sealed`]).
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 // Never print key material.
