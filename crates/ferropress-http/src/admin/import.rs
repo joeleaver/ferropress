@@ -7,9 +7,10 @@
 //!   (at most [`MAX_EXPORT_BYTES`]). 201 with `{ "upload": UploadInfo }`: its id and what
 //!   it holds. A file that is not a WordPress export is a 400.
 //! * `POST /admin/api/import/jobs` — `{ "upload_id", "dry_run", "overwrite",
-//!   "reconvert", "author_role", "posts_page" }` (`reconvert`: convert every unchanged
-//!   post and page again; `posts_page`: the page to make the posts page, by its path on
-//!   the old site, `blog`). 202 with `{ "job": JobView }`, running. While another import
+//!   "reconvert", "fetch_external_images", "author_role", "posts_page" }` (`reconvert`:
+//!   convert every unchanged post and page again; `fetch_external_images`: download the
+//!   images posts show from other sites into the media library; `posts_page`: the page
+//!   to make the posts page, by its path on the old site, `blog`). 202 with `{ "job": JobView }`, running. While another import
 //!   runs on the site, a 409 whose body also holds that job, `{ "error", "running_job":
 //!   JobView }`: who started it, on which export, and how far it has got, so the caller
 //!   can wait for it or cancel it.
@@ -100,6 +101,9 @@ pub struct StartBody {
     /// Convert every unchanged post and page again (`Options::reconvert`).
     #[serde(default)]
     pub reconvert: bool,
+    /// Download the images posts show from other sites (`Options::fetch_external_images`).
+    #[serde(default)]
+    pub fetch_external_images: bool,
     #[serde(default)]
     pub author_role: Option<String>,
     /// The page to make the posts page, by its path on the old site (`blog`).
@@ -154,6 +158,7 @@ pub async fn start(
             dry_run: body.dry_run,
             overwrite: body.overwrite,
             reconvert: body.reconvert,
+            fetch_external_images: body.fetch_external_images,
             author_role: body.author_role,
             posts_page: body.posts_page,
         },

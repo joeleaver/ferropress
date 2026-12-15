@@ -42,6 +42,7 @@ use ferropress_core::{Block, BlockKind, BlockTree};
 use crate::report::Issue;
 use crate::urls::{LinkTarget, UrlIndex};
 
+pub use figures::MAX_EXTERNAL_URL;
 pub use gutenberg::{GBlock, Inner, parse as parse_blocks};
 pub use version::CONVERTER_VERSION;
 
@@ -54,6 +55,13 @@ pub trait Resolve {
     fn upload(&self, file: &str) -> Option<String>;
     /// The new path (`/hello-world`) of an imported post or page.
     fn item_path(&self, item: u64) -> Option<String>;
+    /// The media token of an image from another site (`url`, as
+    /// [`Converted::external_images`] lists it) that the importer fetched into the
+    /// media library. `None`, the default, keeps it a link to where it is.
+    fn external(&self, url: &str) -> Option<String> {
+        let _ = url;
+        None
+    }
 }
 
 /// What the converter knows about an attachment besides its files: what a
@@ -96,6 +104,10 @@ pub struct Converted {
     /// each: the files whose old URLs need aliases, and any the export has no
     /// attachment for.
     pub uploads: Vec<LinkTarget>,
+    /// The `http(s)` URL of every image the body shows from another site (a tracking
+    /// pixel aside), in order, once each: what an import that fetches them fetches.
+    /// Each is listed whether or not [`Resolve::external`] knew it.
+    pub external_images: Vec<String>,
 }
 
 /// How deep reusable blocks may nest in one another (one showing itself, directly
@@ -139,6 +151,7 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) ctx: &'c Context<'a>,
     pub(crate) issues: Vec<Issue>,
     pub(crate) uploads: Vec<LinkTarget>,
+    pub(crate) external_images: Vec<String>,
     /// The reusable blocks being shown, outermost first.
     reusable_active: Vec<u64>,
     /// How deep the walk is in nested elements or shortcodes.
@@ -161,6 +174,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             ctx,
             issues: Vec::new(),
             uploads: Vec::new(),
+            external_images: Vec::new(),
             reusable_active: Vec::new(),
             depth: 0,
             too_deep_reported: None,
@@ -175,6 +189,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             tree: BlockTree::from_blocks(blocks),
             issues: self.issues,
             uploads: self.uploads,
+            external_images: self.external_images,
         }
     }
 

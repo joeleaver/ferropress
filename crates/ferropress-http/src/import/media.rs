@@ -14,7 +14,7 @@ use crate::admin::AdminError;
 use crate::admin::media::service::{self as media, UploadInput};
 use crate::admin::media::{MAX_UPLOAD_BYTES, MediaDetail};
 
-const KIND: &str = "media";
+pub(super) const KIND: &str = "media";
 
 /// What an attachment became: the media item's id and its URL token (`Media.uuid`).
 #[derive(Debug, Clone)]
@@ -336,13 +336,13 @@ fn fingerprint_of(att: &AttachmentFiles, alt: &str, aliases: &[String]) -> Strin
 }
 
 /// A media item an earlier run made, as the import sees it.
-struct Existing {
-    made: MediaRef,
-    stamp: String,
+pub(super) struct Existing {
+    pub made: MediaRef,
+    pub stamp: String,
 }
 
 /// The media item `id` as it stands, `None` when it is gone.
-async fn existing(run: &Run<'_>, id: u64) -> Result<Option<Existing>, AdminError> {
+pub(super) async fn existing(run: &Run<'_>, id: u64) -> Result<Option<Existing>, AdminError> {
     Ok(detail(run, id).await?.map(|d| Existing {
         made: media_ref(&d),
         stamp: stamp_of(&d),
@@ -350,7 +350,7 @@ async fn existing(run: &Run<'_>, id: u64) -> Result<Option<Existing>, AdminError
 }
 
 /// The media item `id` as it stands, `None` when it is gone.
-async fn detail(run: &Run<'_>, id: u64) -> Result<Option<MediaDetail>, AdminError> {
+pub(super) async fn detail(run: &Run<'_>, id: u64) -> Result<Option<MediaDetail>, AdminError> {
     match media::get(run.state, run.who, id).await {
         Ok(d) => Ok(Some(d)),
         Err(AdminError::NotFound) => Ok(None),
@@ -358,7 +358,7 @@ async fn detail(run: &Run<'_>, id: u64) -> Result<Option<MediaDetail>, AdminErro
     }
 }
 
-fn media_ref(d: &MediaDetail) -> MediaRef {
+pub(super) fn media_ref(d: &MediaDetail) -> MediaRef {
     MediaRef {
         id: d.summary.id,
         token: d
@@ -371,7 +371,7 @@ fn media_ref(d: &MediaDetail) -> MediaRef {
 }
 
 /// The stamp of a media item: what an import sets and an editor can change.
-fn stamp_of(d: &MediaDetail) -> String {
+pub(super) fn stamp_of(d: &MediaDetail) -> String {
     let mut aliases = d.aliases.clone();
     aliases.sort();
     Hasher::new(KIND)

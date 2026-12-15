@@ -7,6 +7,7 @@ use crate::media::AttachmentFiles;
 use crate::wxr::{self, Export};
 
 mod embeds;
+mod external;
 mod forms;
 mod layout;
 mod nesting;
