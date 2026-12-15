@@ -377,6 +377,7 @@ async fn a_recorded_code_this_converter_no_longer_reports_converts_the_entry_aga
     let r = record(&store, "page", 11).await;
     assert_eq!(r.converter, CONVERTER_VERSION);
     let mut patch = FieldMap::new();
+    patch.insert("converter".to_owned(), Value::U64(1));
     patch.insert(
         "lossy_codes".to_owned(),
         Value::String("block_unsupported".to_owned()),

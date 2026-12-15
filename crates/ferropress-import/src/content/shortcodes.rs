@@ -14,6 +14,10 @@
 //!   tag, or a self-closing slash — belonged to a plugin, whose output is not in
 //!   the export: it is removed, an enclosing one keeping its content (Warning
 //!   `shortcode_dropped`).
+//! - A form plugin's shortcode (`[contact-form-7]`, Jetpack's `[contact-form]`…,
+//!   [`crate::forms`]) is removed with whatever it encloses, however it is written,
+//!   and reported once (Warning `form_found`); in a comment it is any other
+//!   shortcode.
 //! - A bare `[word]` may be a plugin's shortcode or just text in brackets: it is
 //!   kept as text (Note `shortcode_kept_as_text`).
 //! - `[[name]]` is WordPress's escape for showing a shortcode as text: it becomes
@@ -268,6 +272,23 @@ impl Converter<'_, '_> {
             })
             .filter(|_| raw.ends_with(&format!("[/{}]", tag.name)));
         let name = tag.name.to_ascii_lowercase();
+        if let Some(plugin) = crate::forms::shortcode_plugin(&name)
+            && self.form_shortcodes
+        {
+            // A form (an enclosing one's content is its fields): one finding, and
+            // nothing left behind, however it is written (a bare `[contact-form]`
+            // shows Jetpack's default form).
+            let (attrs, positional) = parse_attrs(tag.attr_text);
+            let code = Shortcode {
+                name,
+                attrs,
+                positional,
+                content,
+                raw: raw.to_owned(),
+            };
+            self.form_shortcode(&code, plugin);
+            return end;
+        }
         if KNOWN.contains(&name.as_str()) {
             let (attrs, positional) = parse_attrs(tag.attr_text);
             let index = codes.len();

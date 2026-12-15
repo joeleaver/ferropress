@@ -29,7 +29,20 @@ use super::Converted;
 ///   layouts but did not record its version.
 /// - **1**: columns, rows and spacers become layouts (0.9.0's conversion), with the
 ///   version and codes recorded.
-pub const CONVERTER_VERSION: u64 = 1;
+/// - **2**: each form (a form plugin's block or shortcode, a `<form>`) is removed whole
+///   and reported once, as `form_found`, where version 1 reported its pieces under other
+///   codes ([`FORM_CODES_BEFORE_2`]) and kept a bare `[contact-form]` as text.
+pub const CONVERTER_VERSION: u64 = 2;
+
+/// The codes a converter before version 2 reported a form's pieces under, which this
+/// one reports as `form_found`: the same loss, named differently.
+pub const FORM_CODES_BEFORE_2: [&str; 5] = [
+    "shortcode_dropped",
+    "shortcode_kept_as_text",
+    "block_from_html",
+    "block_unsupported",
+    "element_dropped",
+];
 
 /// What a re-run compares of a conversion: the codes it reported, each once (what it
 /// could not carry over exactly), and whether its tree holds a layout or a spacer.
@@ -64,6 +77,21 @@ pub fn earlier_codes(
         codes.insert("layout_flattened");
     }
     codes
+}
+
+/// The codes converter `version` reported that this one (`now`) reports under another
+/// code, for the same loss: their absence now is not this converter doing better, so a
+/// re-run does not convert an entry again for it. Before version 2 a form's pieces were
+/// reported under [`FORM_CODES_BEFORE_2`]; a body where this converter finds a form
+/// (`form_found`) may lose those codes without carrying anything more over. (Version 2
+/// changed only how forms are converted, so on an unchanged body no other piece can
+/// have stopped reporting one of them.)
+pub fn renamed_codes(version: u64, now: &Summary) -> BTreeSet<&'static str> {
+    if version < 2 && now.codes.contains(crate::report::FORM_FOUND) {
+        FORM_CODES_BEFORE_2.into_iter().collect()
+    } else {
+        BTreeSet::new()
+    }
 }
 
 /// Whether a tree holds a layout or a spacer anywhere: what only version 1 makes.
