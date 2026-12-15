@@ -6,6 +6,7 @@ use super::*;
 use crate::media::AttachmentFiles;
 use crate::wxr::{self, Export};
 
+mod buttons;
 mod embeds;
 mod forms;
 mod layout;

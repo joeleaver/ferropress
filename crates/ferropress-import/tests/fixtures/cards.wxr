@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- A synthetic WordPress export (WXR 1.2) for the importer's buttons, text alignment and
+     card styles, written for these tests: an invented site at cards.example.org whose
+     front page is a row of three cards (a centred heading, an image, a justified
+     paragraph and a button each, on a white, padded, rounded, shadowed column), then a
+     group of two buttons; a classic post with inline text alignment and a lone button
+     from before buttons came in groups; and the picture the cards show. -->
+<rss version="2.0"
+	xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:wp="http://wordpress.org/export/1.2/"
+>
+<channel>
+	<title>Cards Example</title>
+	<link>https://cards.example.org</link>
+	<description>An invented site with cards and buttons</description>
+	<pubDate>Tue, 15 Dec 2026 12:00:00 +0000</pubDate>
+	<language>en-US</language>
+	<wp:wxr_version>1.2</wp:wxr_version>
+	<wp:base_site_url>https://cards.example.org</wp:base_site_url>
+	<wp:base_blog_url>https://cards.example.org</wp:base_blog_url>
+
+	<wp:author><wp:author_id>1</wp:author_id><wp:author_login><![CDATA[ada]]></wp:author_login><wp:author_email><![CDATA[ada@cards.example.org]]></wp:author_email><wp:author_display_name><![CDATA[Ada Example]]></wp:author_display_name><wp:author_first_name><![CDATA[Ada]]></wp:author_first_name><wp:author_last_name><![CDATA[Example]]></wp:author_last_name></wp:author>
+
+	<item>
+		<title><![CDATA[Welcome]]></title>
+		<link>https://cards.example.org/</link>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://cards.example.org/?page_id=201</guid>
+		<content:encoded><![CDATA[<!-- wp:columns {"style":{"spacing":{"blockGap":{"left":"2rem"}}}} -->
+<div class="wp-block-columns"><!-- wp:column {"backgroundColor":"white","style":{"spacing":{"padding":{"top":"2rem","right":"2rem","bottom":"2rem","left":"2rem"}},"border":{"radius":"8px"},"shadow":"var:preset|shadow|natural"}} -->
+<div class="wp-block-column has-white-background-color has-background" style="border-radius:8px;padding-top:2rem;padding-right:2rem;padding-bottom:2rem;padding-left:2rem;box-shadow:var(--wp--preset--shadow--natural)"><!-- wp:heading {"textAlign":"center","level":3} -->
+<h3 class="wp-block-heading has-text-align-center">Plan</h3>
+<!-- /wp:heading -->
+
+<!-- wp:image {"id":210,"sizeSlug":"large"} -->
+<figure class="wp-block-image size-large"><img src="https://cards.example.org/wp-content/uploads/2026/12/hills.png" alt="Green hills" class="wp-image-210"/></figure>
+<!-- /wp:image -->
+
+<!-- wp:paragraph {"align":"justify"} -->
+<p class="has-text-align-justify">Every trip starts with a map and a list. We sit down with you, work out where you want to go and how long you have, and draw up a route that leaves room to wander.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:buttons {"layout":{"type":"flex","justifyContent":"center"}} -->
+<div class="wp-block-buttons"><!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://cards.example.org/plan/">Start planning</a></div>
+<!-- /wp:button --></div>
+<!-- /wp:buttons --></div>
+<!-- /wp:column -->
+
+<!-- wp:column {"backgroundColor":"white","style":{"spacing":{"padding":{"top":"2rem","right":"2rem","bottom":"2rem","left":"2rem"}},"border":{"radius":"8px"},"shadow":"var:preset|shadow|natural"}} -->
+<div class="wp-block-column has-white-background-color has-background" style="border-radius:8px;padding-top:2rem;padding-right:2rem;padding-bottom:2rem;padding-left:2rem;box-shadow:var(--wp--preset--shadow--natural)"><!-- wp:heading {"textAlign":"center","level":3} -->
+<h3 class="wp-block-heading has-text-align-center">Pack</h3>
+<!-- /wp:heading -->
+
+<!-- wp:image {"id":210,"sizeSlug":"large"} -->
+<figure class="wp-block-image size-large"><img src="https://cards.example.org/wp-content/uploads/2026/12/hills.png" alt="Green hills" class="wp-image-210"/></figure>
+<!-- /wp:image -->
+
+<!-- wp:paragraph {"style":{"typography":{"textAlign":"justify"}}} -->
+<p class="has-text-align-justify">Light bags travel further. Our packing lists are short on purpose: what you need for the weather and the walking, and nothing you will carry home unused.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:buttons {"layout":{"type":"flex","justifyContent":"center"}} -->
+<div class="wp-block-buttons"><!-- wp:button {"backgroundColor":"vivid-red","className":"is-style-outline"} -->
+<div class="wp-block-button is-style-outline"><a class="wp-block-button__link has-vivid-red-background-color has-background wp-element-button" href="/packing/">See the list</a></div>
+<!-- /wp:button --></div>
+<!-- /wp:buttons --></div>
+<!-- /wp:column -->
+
+<!-- wp:column {"backgroundColor":"white","style":{"spacing":{"padding":{"top":"2rem","right":"2rem","bottom":"2rem","left":"2rem"}},"border":{"radius":"8px"},"shadow":"var:preset|shadow|natural"}} -->
+<div class="wp-block-column has-white-background-color has-background" style="border-radius:8px;padding-top:2rem;padding-right:2rem;padding-bottom:2rem;padding-left:2rem;box-shadow:var(--wp--preset--shadow--natural)"><!-- wp:heading {"textAlign":"center","level":3} -->
+<h3 class="wp-block-heading has-text-align-center">Go</h3>
+<!-- /wp:heading -->
+
+<!-- wp:image {"id":210,"sizeSlug":"large"} -->
+<figure class="wp-block-image size-large"><img src="https://cards.example.org/wp-content/uploads/2026/12/hills.png" alt="Green hills" class="wp-image-210"/></figure>
+<!-- /wp:image -->
+
+<!-- wp:paragraph {"align":"justify"} -->
+<p class="has-text-align-justify">On the road we are a message away. If a train is late or a path is closed, write to us and we will find you another way, day or night.</p>
+<!-- /wp:paragraph -->
+
+<!-- wp:buttons {"layout":{"type":"flex","justifyContent":"center"}} -->
+<div class="wp-block-buttons"><!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="mailto:hello@cards.example.org">Write to us</a></div>
+<!-- /wp:button --></div>
+<!-- /wp:buttons --></div>
+<!-- /wp:column --></div>
+<!-- /wp:columns -->
+
+<!-- wp:heading {"textAlign":"right"} -->
+<h2 class="wp-block-heading has-text-align-right">Ready when you are</h2>
+<!-- /wp:heading -->
+
+<!-- wp:buttons {"layout":{"type":"flex","justifyContent":"right"}} -->
+<div class="wp-block-buttons"><!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="/plan/">Book a call</a></div>
+<!-- /wp:button -->
+
+<!-- wp:button -->
+<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="https://maps.example.com/route" target="_blank" rel="noreferrer noopener">Open the map</a></div>
+<!-- /wp:button --></div>
+<!-- /wp:buttons -->]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>201</wp:post_id>
+		<wp:post_date><![CDATA[2026-12-01 09:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-12-01 09:00:00]]></wp:post_date_gmt>
+		<wp:comment_status><![CDATA[closed]]></wp:comment_status>
+		<wp:post_name><![CDATA[welcome]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[page]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+	</item>
+
+	<item>
+		<title><![CDATA[An older post]]></title>
+		<link>https://cards.example.org/2019/05/02/an-older-post/</link>
+		<pubDate>Thu, 02 May 2019 10:00:00 +0000</pubDate>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://cards.example.org/?p=202</guid>
+		<description></description>
+		<content:encoded><![CDATA[<p style="text-align: center;">A centred line from the classic editor.</p>
+<p style="text-align:justify">A justified paragraph written before blocks, with its alignment as an inline style the way the classic editor saved it.</p>
+<div class="wp-block-button aligncenter"><a class="wp-block-button__link" href="https://cards.example.org/plan/">Plan a trip</a></div>]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>202</wp:post_id>
+		<wp:post_date><![CDATA[2019-05-02 10:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2019-05-02 10:00:00]]></wp:post_date_gmt>
+		<wp:comment_status><![CDATA[open]]></wp:comment_status>
+		<wp:post_name><![CDATA[an-older-post]]></wp:post_name>
+		<wp:status><![CDATA[publish]]></wp:status>
+		<wp:post_parent>0</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[post]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+	</item>
+
+	<item>
+		<title><![CDATA[hills]]></title>
+		<link>https://cards.example.org/welcome/hills/</link>
+		<dc:creator><![CDATA[ada]]></dc:creator>
+		<guid isPermaLink="false">https://cards.example.org/wp-content/uploads/2026/12/hills.png</guid>
+		<content:encoded><![CDATA[]]></content:encoded>
+		<excerpt:encoded><![CDATA[]]></excerpt:encoded>
+		<wp:post_id>210</wp:post_id>
+		<wp:post_date><![CDATA[2026-12-01 08:00:00]]></wp:post_date>
+		<wp:post_date_gmt><![CDATA[2026-12-01 08:00:00]]></wp:post_date_gmt>
+		<wp:post_name><![CDATA[hills]]></wp:post_name>
+		<wp:status><![CDATA[inherit]]></wp:status>
+		<wp:post_parent>201</wp:post_parent>
+		<wp:menu_order>0</wp:menu_order>
+		<wp:post_type><![CDATA[attachment]]></wp:post_type>
+		<wp:post_password><![CDATA[]]></wp:post_password>
+		<wp:is_sticky>0</wp:is_sticky>
+		<wp:attachment_url><![CDATA[https://cards.example.org/wp-content/uploads/2026/12/hills.png]]></wp:attachment_url>
+		<wp:postmeta><wp:meta_key><![CDATA[_wp_attached_file]]></wp:meta_key><wp:meta_value><![CDATA[2026/12/hills.png]]></wp:meta_value></wp:postmeta>
+		<wp:postmeta><wp:meta_key><![CDATA[_wp_attachment_image_alt]]></wp:meta_key><wp:meta_value><![CDATA[Green hills]]></wp:meta_value></wp:postmeta>
+	</item>
+</channel>
+</rss>

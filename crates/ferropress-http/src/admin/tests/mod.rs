@@ -210,6 +210,7 @@ mod import_cancel;
 /// A cancel as the last entry is written: reported in the step after the entries.
 mod import_cancel_last;
 /// Forms in an export: each reported as `form_found`, in dry and real runs.
+mod import_cards;
 mod import_forms;
 /// The importer's guards: deleted authors, refused media hosts.
 mod import_hardening;

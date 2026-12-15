@@ -18,6 +18,7 @@
 
 mod blocks;
 mod bound;
+mod buttons;
 mod embeds;
 mod figures;
 mod flat;
