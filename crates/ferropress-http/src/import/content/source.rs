@@ -35,7 +35,7 @@ impl Kind {
 }
 
 /// One post or page to import.
-pub(super) struct Entry<'e> {
+pub(in crate::import) struct Entry<'e> {
     pub item: &'e Item,
     pub kind: Kind,
     pub subject: Subject,

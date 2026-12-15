@@ -241,6 +241,7 @@ impl Converter<'_, '_> {
                 self.flush(f);
                 self.figure(el, f);
             }
+            "img" if self.tracking_pixel(el) => self.drop_tracking_pixel(el),
             "img" => {
                 self.flush(f);
                 self.loose_image(el, None, f);
@@ -364,12 +365,19 @@ impl Converter<'_, '_> {
             "a" => {
                 let href = el.value().attr("href").and_then(|h| self.link(h));
                 if let Some(img) = sole_image(el) {
-                    self.flush(f);
-                    self.loose_image(img, href, f);
+                    if self.tracking_pixel(img) {
+                        // A link around nothing but a tracking pixel shows nothing.
+                        self.drop_tracking_pixel(img);
+                    } else {
+                        self.flush(f);
+                        self.loose_image(img, href, f);
+                    }
                 } else {
                     self.inline_children(node, &style.with_href(href), f);
                 }
             }
+            // Left out of the running text, which stays one paragraph around it.
+            "img" if self.tracking_pixel(el) => self.drop_tracking_pixel(el),
             n if n == SHORTCODE_TAG || BREAKOUT.contains(&n) => {
                 // A block inside running text splits the text around it.
                 self.flush(f);

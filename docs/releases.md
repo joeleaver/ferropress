@@ -278,6 +278,11 @@ first start after the upgrade:
   until it adds `srcset="{{ post.featured_image_srcset }}"` and a `sizes`, as that section shows.
   Body images get theirs from core.
 
+**Fixed in 0.11.1:** 0.11.0 gave body images a `sizes` starting with `auto`, and browsers lay out
+such an image 150 px tall unless it has both `width` and `height`, so images in posts and pages
+showed squashed. 0.11.1 drops `auto`. Every page cached by 0.11.0 is rendered once more on its next
+request or regeneration. The store schema doesn't change, and nothing in a theme needs to change.
+
 ## Pointing the server at the archive's directories
 
 The defaults for these settings are paths inside a source checkout

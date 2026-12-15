@@ -158,7 +158,12 @@ resolve to), so it can compare. An entry whose source is unchanged is **converte
 again** when its last conversion reported a code this one no longer does for the same
 body: something the last converter lost that this one carries over. A code this converter
 reports under another name, for the same loss, does not count: converter 2
-reports forms as `form_found` ([Forms](#forms)). For a version-0
+reports forms as `form_found` ([Forms](#forms)). A code this converter reports for
+something it now carries over better does count, even where the old code is still
+reported for something else in the body: converter 4 removes tracking pixels
+(`tracking_pixel_dropped`), which converters before it made links and reported as
+`external_image`, so an entry with one is converted again (`reported external_image
+(for a tracking pixel)`). For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -220,7 +225,7 @@ command line:
 ferropress-server import wordpress export.xml --as admin \
     [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
     [--author-role author] [--posts-page blog] [--dry-run] [--overwrite] [--reconvert] \
-    [--data-dir … | --store remote …] [--blob-dir …]
+    [--fetch-external-images] [--data-dir … | --store remote …] [--blob-dir …]
 ```
 
 - `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
@@ -370,7 +375,8 @@ Administrator (see *Who may import*). An export of up to 64 MiB is uploaded once
 then), and held in memory for its owner for an hour after its last use; a new upload replaces
 theirs. Each run of it (`POST /admin/api/import/jobs`: a dry run, the import, a re-run) is a
 **job** in the background. Its job body takes `dry_run`, `overwrite`, `reconvert`
-(*Re-running after an upgrade* above), `author_role` and
+(*Re-running after an upgrade* above), `fetch_external_images` (*Images from other
+sites* below; the admin's *Download images from other sites*), `author_role` and
 `posts_page` (*The posts page* above). Its progress is the step it is on (of seven: authors, terms, media,
 entries, comments, menus, redirects; the posts page is set at the end of entries) and how many of that step's objects are done. When it finishes it holds
 the outcome: the tally and the findings (paged, or by level). Every Administrator sees every
@@ -423,7 +429,39 @@ failed one is `media_failed` with the reason, and the import goes on.
 
 The admin screen and the MCP tool always refuse non-public hosts. The command line
 does too unless `--allow-private-hosts` is given, for an old site on the operator's
-own network; `--uploads-dir` reads files from disk and fetches nothing.
+own network; `--uploads-dir` reads attachments from disk and fetches none of them
+(images from other sites, below, still come from the web).
+
+### Images from other sites
+
+An image a post or page shows from another site (a CDN, an image host, anything that is
+not the old site's own) is by default a link to it (`external_image`): Ferropress shows
+only its own media. Asked to (`--fetch-external-images`, a job body's or MCP's
+`fetch_external_images`, the admin's *Download images from other sites*), the import
+downloads each such image into the media library before the posts and pages are
+converted, and shows it from there, as an image (`external_image_fetched`, a Note naming
+its source). The source is an `<img>` `src` that is `http`, `https` or `//` (taken as
+`https`), at most 2048 characters; a tracking pixel is removed rather than fetched
+(`tracking_pixel_dropped`).
+
+- A download is a media download as above: the same host policy (public addresses only,
+  unless the CLI's `--allow-private-hosts`), redirect, time and 25 MiB limits; the bytes
+  are stored only if the media upload recognises them as an image. One that fails, or
+  is not an image, stays a link and is reported (`external_image_not_fetched`, a
+  Warning with the reason); the next run that asks tries it again.
+- Each image is fetched once per import, however many posts show it, and kept in the
+  import's records by its URL (`media`, `url:<URL>`). A re-run finds it there and
+  fetches nothing again, with the option or without it: what was fetched stays shown
+  from the media library. The same picture at another URL is another image.
+- One deleted here since is not fetched again: a run without the option shows the link
+  and says nothing more; one with it reports it (`deleted_locally`) and shows the link;
+  with `--overwrite` too, it is fetched again (`--overwrite` alone does not fetch it).
+- The images are fetched for every post and page in the export, before each is planned:
+  a post edited here since, which the run then leaves alone (`edited_locally`), still has
+  its images fetched, ready for a run with `--overwrite`.
+- A dry run with the option predicts each download (`external_image_fetched`) and makes
+  none, so it cannot tell which would fail.
+- Only post and page bodies: an image in a comment stays a link.
 
 ### What the apply layer reports
 
@@ -435,7 +473,8 @@ object not imported; the rest were imported with what is said changed or left ou
 | `import_cancelled` | Warning | the run was cancelled (by whom, in which step) → what came before stays; running it again finishes it |
 | `edited_locally` | Warning | the source changed (or its links did, or `--reconvert` asked) but the Ferropress copy was edited since the import → left alone (`--overwrite` replaces it) |
 | `reconverted` | Note | an unchanged entry converted again (or, in a dry run, that would be): `reconvert` asked for it, or its last conversion reported codes this converter no longer does → written with this conversion; the message says why |
-| `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again) |
+| `deleted_locally` | Warning | the object was deleted in Ferropress since the import → not brought back (`--overwrite` imports it again); an image fetched from another site is a link again (reported only when the run asks to fetch images) |
+| `external_image_not_fetched` | Warning | an image from another site the import was asked to fetch could not be (the host refused or failed, it was too large, it is not an image) → it stays a link to it; the reason in the message ([Images from other sites](#images-from-other-sites)) |
 | `author_renamed` | Warning | a login Ferropress does not accept as a username → its slug form |
 | `author_matched_by_login` | Warning | an account matched by its username alone, whose email differs from the export's |
 | `author_email_missing` | Warning | an author with no usable email → `<username>@import.invalid` |
@@ -504,6 +543,25 @@ URL) and handles blocks with no HTML.
 - An image, embed, table or list met inside a paragraph splits the paragraph
   around it.
 
+### Embeds
+
+An embed keeps its provider and the URL of the embedded page, and the site shows it
+as a link to that page (`<div class="fp-embed">`, [docs/themes.md](themes.md#the-bodys-markup)).
+A YouTube or Vimeo player frame becomes the video's own page.
+
+A **Kindle Instant Preview** card (an `<iframe>` of `https://read.amazon.com/kp/card?…`,
+which Amazon's *Embed* button gives a book's page, often pasted into a Custom HTML
+block) becomes a `kindle` embed, and the site shows it as the card's frame: 336×550,
+never wider than its column, sandboxed `allow-scripts allow-same-origin allow-popups`.
+Only that host and path count (a look-alike host stays an ordinary embed), and only
+the card's `asin` and `preview` (`inline` or `newtab`) are kept; every other parameter
+(an affiliate `tag`, `linkCode`, `ref_`) is dropped. The renderer applies the same
+check to whatever an embed holds, so a card imported by an older Ferropress, under the
+provider `read.amazon.com` with its whole URL, shows as the same frame without
+importing again. Such an entry keeps that whole URL (an affiliate `tag` included) in
+its stored body, where the editor shows it, until it is converted again
+(`--reconvert`); the page never shows it.
+
 ### Columns, rows and spacers
 
 These become Ferropress [layouts](themes.md#layouts) (a layout holds cells, each
@@ -562,9 +620,11 @@ could not be imported).
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
 | `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
-| `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL) |
+| `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |
 | `non_image_media` | Warning | `<video>`, `<audio>`, `[audio]`, `[video]` → a link to the file; `[playlist]` → removed |
-| `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media) |
+| `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media; `--fetch-external-images` fetches it instead: [Images from other sites](#images-from-other-sites)) |
+| `external_image_fetched` | Note | an image hosted elsewhere, fetched into the media library (or, in a dry run, that would be) → an image shown from there; its source in the report |
+| `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `unsafe_link_dropped` | Warning | a `javascript:` (or other unsafe) link → its text kept, the link removed |

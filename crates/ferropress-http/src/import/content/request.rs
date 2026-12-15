@@ -26,6 +26,7 @@ pub(super) fn main_fingerprint(
     entry: &Entry<'_>,
     request: &Request,
     media: &BTreeMap<u64, Option<String>>,
+    external: &BTreeMap<String, Option<String>>,
 ) -> String {
     let mut h = Hasher::new("entry");
     h.str(&entry.fingerprint)
@@ -37,6 +38,19 @@ pub(super) fn main_fingerprint(
         h.u64(*t);
     }
     answers(&mut h, media);
+    // Only the images from other sites that are shown from a fetched media item, and only
+    // when there are any: an entry fingerprinted before images were fetched keeps its
+    // fingerprint, and one whose images are fetched now is written again with them.
+    let fetched: Vec<(&String, &String)> = external
+        .iter()
+        .filter_map(|(url, token)| token.as_ref().map(|t| (url, t)))
+        .collect();
+    if !fetched.is_empty() {
+        h.str("external").u64(fetched.len() as u64);
+        for (url, token) in fetched {
+            h.str(url).str(token);
+        }
+    }
     // Hashed only when the theme offers it, so an entry with no template (every entry
     // fingerprinted before templates were imported) keeps its fingerprint, and declaring a
     // template WordPress named rewrites the pages that use it on the next run.

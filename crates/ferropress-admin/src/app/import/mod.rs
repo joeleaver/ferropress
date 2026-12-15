@@ -59,6 +59,8 @@ pub(super) struct ImportScreen {
     overwrite: Signal<bool>,
     /// Convert every unchanged post and page again.
     reconvert: Signal<bool>,
+    /// Download the images posts show from other sites into the media library.
+    fetch_external: Signal<bool>,
     author_role: Signal<String>,
     /// The page that listed the posts on the old site, by its path there; blank for none.
     posts_page: Signal<String>,
@@ -95,6 +97,7 @@ impl ImportScreen {
             cancelling: Signal::new(false),
             overwrite: Signal::new(false),
             reconvert: Signal::new(false),
+            fetch_external: Signal::new(false),
             author_role: Signal::new(model::DEFAULT_ROLE.to_owned()),
             posts_page: Signal::new(String::new()),
             level: Signal::new("warning".to_owned()),
@@ -279,6 +282,7 @@ impl ImportScreen {
             dry_run,
             overwrite: self.overwrite.get(),
             reconvert: self.reconvert.get(),
+            fetch_external_images: self.fetch_external.get(),
             author_role: self.author_role.get(),
             posts_page: Some(self.posts_page.get().trim().to_owned()).filter(|p| !p.is_empty()),
         };

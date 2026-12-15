@@ -14,6 +14,7 @@ mod authors;
 mod comment_records;
 mod comments;
 mod content;
+mod external;
 mod fetch;
 mod importer;
 pub mod jobs;
@@ -69,6 +70,11 @@ pub struct Options {
     /// the posts page (`reading.page_for_posts`) once the pages are imported. `None`
     /// sets nothing ([`normalize_posts_page`] gives the form it is kept in).
     pub posts_page: Option<String>,
+    /// Download each image a post or page shows from another site into the media
+    /// library, and show it from there (`docs/import.md`, *Images from other sites*).
+    /// Without it such an image is a link to where it is; one an earlier run fetched is
+    /// shown from its media item either way.
+    pub fetch_external_images: bool,
     /// Where the run reports how far it has got, if anyone watches.
     pub progress: Option<Arc<Progress>>,
     /// Set to cancel the run: it stops before its next object ([`Stop`]).
@@ -83,6 +89,7 @@ impl Default for Options {
             overwrite: false,
             reconvert: false,
             posts_page: None,
+            fetch_external_images: false,
             progress: None,
             stop: None,
         }
@@ -95,6 +102,14 @@ pub trait MediaSource {
     /// The bytes of `file` (its path under the uploads folder, `2024/03/cat.jpg`) of the
     /// attachment at `url`, at most `limit` bytes. The error is shown in the report.
     async fn fetch(&self, file: &str, url: &str, limit: usize) -> Result<Vec<u8>, String>;
+
+    /// The bytes of the image at `url` on another site, at most `limit` bytes
+    /// ([`Options::fetch_external_images`]): always from the web, under the same host
+    /// policy as [`Self::fetch`]'s downloads. The default asks [`Self::fetch`] with no
+    /// uploads file, which is right for a source that always downloads.
+    async fn fetch_external(&self, url: &str, limit: usize) -> Result<Vec<u8>, String> {
+        self.fetch("", url, limit).await
+    }
 }
 
 /// What an import did: the findings, and per kind of object what happened to each.
@@ -183,6 +198,8 @@ struct Run<'a> {
     pub terms: HashMap<(&'static str, String), u64>,
     /// Attachment id → the media item made of it.
     pub media: HashMap<u64, media::MediaRef>,
+    /// The URL of an image from another site → the media item fetched from it.
+    pub external: HashMap<String, media::MediaRef>,
     /// Post or page id → what it became.
     pub items: HashMap<u64, content::Placed>,
     /// Placeholder ids a dry run hands out for objects it would create.
@@ -270,6 +287,7 @@ pub async fn apply<M: MediaSource>(
         deleted_authors: HashSet::new(),
         terms: HashMap::new(),
         media: HashMap::new(),
+        external: HashMap::new(),
         items: HashMap::new(),
         next_placeholder: u64::MAX,
         halted: std::sync::atomic::AtomicBool::new(false),
@@ -303,7 +321,7 @@ pub async fn apply<M: MediaSource>(
             break 'steps;
         }
         step(now, sizes.entries);
-        content::run(&mut run).await?;
+        content::run(&mut run, source).await?;
         if !run.halted.load(Relaxed) {
             posts_page::run(&mut run).await?;
         }

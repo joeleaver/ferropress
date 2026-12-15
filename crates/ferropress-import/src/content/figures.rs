@@ -48,6 +48,28 @@ impl ImageOutcome {
 
 const NO_CASE: CaseSensitivity = CaseSensitivity::AsciiCaseInsensitive;
 
+/// The longest image URL the import fetches from (and keys a media item by).
+pub const MAX_EXTERNAL_URL: usize = 2048;
+
+/// `src` as the URL of an image on another site that an import may fetch: `http(s)`
+/// or protocol-relative (taken as `https`), not on the old site, safe as a link, and
+/// at most [`MAX_EXTERNAL_URL`] long. `None` for anything else.
+pub(crate) fn external_url(src: &str, urls: &crate::urls::UrlIndex) -> Option<String> {
+    let src = src.trim();
+    let lower = src.to_ascii_lowercase();
+    let url = if lower.starts_with("https://") || lower.starts_with("http://") {
+        src.to_owned()
+    } else if src.starts_with("//") {
+        format!("https:{src}")
+    } else {
+        return None;
+    };
+    (url.len() <= MAX_EXTERNAL_URL
+        && ferropress_core::is_safe_href(&url)
+        && urls.site().local(&url).is_none())
+    .then_some(url)
+}
+
 impl Converter<'_, '_> {
     /// An `<img>` outside a figure (with the link around it, if any).
     pub(crate) fn loose_image(&mut self, img: ElementRef, link: Option<String>, f: &mut Flow) {
@@ -60,8 +82,57 @@ impl Converter<'_, '_> {
         f.out.extend(outcome.into_blocks());
     }
 
+    /// Whether an `<img>` is a tracking pixel: hosted on another site (`http(s)` or
+    /// protocol-relative, not the old site's) and declared 1×1 or 0×0 by its `width`
+    /// and `height` attributes. Such an image is there to be fetched, not seen. One that
+    /// names an attachment (a `wp-image-N` class, a `data-id`) is never one: it is kept
+    /// for the converter to resolve as that attachment's image.
+    pub(crate) fn tracking_pixel(&self, img: ElementRef) -> bool {
+        let el = img.value();
+        let src = el.attr("src").unwrap_or_default().trim();
+        let lower = src.to_ascii_lowercase();
+        let web = lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || lower.starts_with("//");
+        let size = |attr: &str| {
+            el.attr(attr)
+                .map(|v| v.trim().trim_end_matches("px").trim())
+                .and_then(|v| v.parse::<u32>().ok())
+        };
+        let tiny =
+            matches!((size("width"), size("height")), (Some(w), Some(h)) if w == h && w <= 1);
+        // One that names an attachment is that attachment's image, whatever its size.
+        let names_attachment =
+            attachment_id_from_classes(img).is_some() || el.attr("data-id").is_some();
+        web && tiny && !names_attachment && self.ctx.urls.site().local(src).is_none()
+    }
+
+    /// Remove a tracking pixel ([`Self::tracking_pixel`]), saying so. Nothing stands in
+    /// for it, and the text around it stays one paragraph.
+    pub(crate) fn drop_tracking_pixel(&mut self, img: ElementRef) {
+        let src = img.value().attr("src").unwrap_or_default().trim();
+        self.issue(
+            Issue::new(
+                Level::Note,
+                crate::report::TRACKING_PIXEL_DROPPED,
+                "an external 1×1 image (a tracking pixel) was removed",
+            )
+            .with_detail(src),
+        );
+    }
+
     /// Build an image from an `<img>` and what is known about it.
     pub(crate) fn image(&mut self, img: ElementRef, hint: ImageHint) -> ImageOutcome {
+        if hint.id.is_none() && self.tracking_pixel(img) {
+            // Met in a figure, a gallery or an image block: only its caption is kept.
+            self.drop_tracking_pixel(img);
+            let caption = if hint.caption.is_empty() {
+                Vec::new()
+            } else {
+                vec![block(BlockKind::Paragraph { runs: hint.caption })]
+            };
+            return ImageOutcome::Fallback(caption);
+        }
         let el = img.value();
         let src = el.attr("src").unwrap_or_default().trim().to_owned();
         let target = (!src.is_empty())
@@ -82,6 +153,32 @@ impl Converter<'_, '_> {
                 Some(LinkTarget::Upload { file }) => self.ctx.resolve.upload(file),
                 _ => None,
             });
+        // An image from another site is the media item fetched from it, when the
+        // import fetched one.
+        let external = (token.is_none() && target.is_none())
+            .then(|| external_url(&src, self.ctx.urls))
+            .flatten();
+        let token = match (token, &external) {
+            (Some(t), _) => Some(t),
+            (None, Some(url)) => {
+                if !self.external_images.contains(url) {
+                    self.external_images.push(url.clone());
+                }
+                let fetched = self.ctx.resolve.external(url);
+                if fetched.is_some() {
+                    self.issue(
+                        Issue::new(
+                            Level::Note,
+                            crate::report::EXTERNAL_IMAGE_FETCHED,
+                            "an image from another site is shown from the media item fetched from it",
+                        )
+                        .with_detail(url),
+                    );
+                }
+                fetched
+            }
+            (None, None) => None,
+        };
         let alt = el.attr("alt").unwrap_or_default().trim().to_owned();
         let Some(media) = token else {
             return ImageOutcome::Fallback(self.image_fallback(
@@ -345,11 +442,17 @@ impl Converter<'_, '_> {
             .push(block_with(BlockKind::Gallery { columns }, images));
     }
 
-    /// An embed block for a URL.
+    /// An embed block for a URL. A Kindle Instant Preview card is the `kindle` embed
+    /// of its card URL, whichever way it came (a frame, an embed block).
     pub(crate) fn embed(&mut self, provider: &str, url: &str, f: &mut Flow) {
         let url = url.trim();
         let web = url.starts_with("https://") || url.starts_with("http://");
-        if web && ferropress_core::is_safe_href(url) {
+        if let Some(card) = ferropress_core::embed::kindle_card(url) {
+            f.out.push(block(BlockKind::Embed {
+                provider: ferropress_core::embed::KINDLE_PROVIDER.to_owned(),
+                url: card,
+            }));
+        } else if web && ferropress_core::is_safe_href(url) {
             f.out.push(block(BlockKind::Embed {
                 provider: provider.to_owned(),
                 url: url.to_owned(),
@@ -437,14 +540,12 @@ impl Converter<'_, '_> {
             .to_owned();
         if name == "iframe" && !src.is_empty() {
             let (provider, url) = embeds::from_iframe(&src);
-            self.issue(
-                Issue::new(
-                    Level::Note,
-                    "embed_from_iframe",
-                    "an inline frame became an embed (shown as a link until a theme renders it)",
-                )
-                .with_detail(&src),
-            );
+            let message = if provider == ferropress_core::embed::KINDLE_PROVIDER {
+                "a Kindle Instant Preview frame became a Kindle card embed (shown as its frame)"
+            } else {
+                "an inline frame became an embed (shown as a link until a theme renders it)"
+            };
+            self.issue(Issue::new(Level::Note, "embed_from_iframe", message).with_detail(&src));
             self.embed(&provider, &url, f);
             return;
         }

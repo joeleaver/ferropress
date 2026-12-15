@@ -78,6 +78,13 @@ pub struct WordpressArgs {
     #[arg(long)]
     pub reconvert: bool,
 
+    /// Download the images posts show from other sites (a CDN, an image host) into the
+    /// media library, so they stay images; without it they become links to where they
+    /// were. Under the same host rules as other downloads (--allow-private-hosts), and
+    /// from the web even with --uploads-dir. A re-run reuses what it downloaded.
+    #[arg(long)]
+    pub fetch_external_images: bool,
+
     /// The page that listed the posts on the old site, by its path there (`blog`, or
     /// `news/blog` for a page under another): made the posts page
     /// (`reading.page_for_posts`) once the pages are imported. WordPress exports don't
@@ -140,6 +147,7 @@ async fn wordpress(args: WordpressArgs) -> Result<()> {
         dry_run: args.dry_run,
         overwrite: args.overwrite,
         reconvert: args.reconvert,
+        fetch_external_images: args.fetch_external_images,
         posts_page: args.posts_page.clone(),
         progress: None,
         stop: Some(stop),
@@ -228,7 +236,8 @@ async fn app_state(store: &Arc<dyn RhypeStore>, blob_dir: &Path) -> Result<AppSt
 }
 
 /// Where an attachment's file comes from: the uploads folder when one was given, else
-/// the attachment's URL.
+/// the attachment's URL. An image from another site is never in the uploads folder, so
+/// it always comes from the web.
 struct Files {
     uploads_dir: Option<PathBuf>,
     web: WebFetch,
@@ -240,6 +249,10 @@ impl MediaSource for Files {
             Some(dir) => read_upload(dir, file, limit),
             None => self.web.fetch(file, url, limit).await,
         }
+    }
+
+    async fn fetch_external(&self, url: &str, limit: usize) -> Result<Vec<u8>, String> {
+        self.web.fetch("", url, limit).await
     }
 }
 

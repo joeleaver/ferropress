@@ -6,9 +6,12 @@ use super::*;
 use crate::media::AttachmentFiles;
 use crate::wxr::{self, Export};
 
+mod embeds;
+mod external;
 mod forms;
 mod layout;
 mod nesting;
+mod pixels;
 mod version;
 
 const SAMPLE: &str = include_str!("../../tests/fixtures/sample.wxr");

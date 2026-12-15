@@ -32,7 +32,15 @@ use super::Converted;
 /// - **2**: each form (a form plugin's block or shortcode, a `<form>`) is removed whole
 ///   and reported once, as `form_found`, where version 1 reported its pieces under other
 ///   codes ([`FORM_CODES_BEFORE_2`]) and kept a bare `[contact-form]` as text.
-pub const CONVERTER_VERSION: u64 = 2;
+/// - **3**: a Kindle Instant Preview card is the `kindle` embed of its card URL, only
+///   its `asin` and `preview` kept, where version 2 kept the frame's whole URL under
+///   the provider `read.amazon.com`. Both report `embed_from_iframe`, so no code tells
+///   them apart and an unchanged entry is not converted again for it: the renderer
+///   shows a card stored either way as the same frame (`ferropress_core::embed`).
+/// - **4**: an external image declared 1×1 or 0×0 (a tracking pixel) is removed and
+///   reported `tracking_pixel_dropped`, where version 3 made it a link to its URL and
+///   reported `external_image` ([`superseded`]).
+pub const CONVERTER_VERSION: u64 = 4;
 
 /// The codes a converter before version 2 reported a form's pieces under, which this
 /// one reports as `form_found`: the same loss, named differently.
@@ -92,6 +100,20 @@ pub fn renamed_codes(version: u64, now: &Summary) -> BTreeSet<&'static str> {
     } else {
         BTreeSet::new()
     }
+}
+
+/// What converter `version` reported, for something in a body this converter (`now`)
+/// carries over better and reports under a code of its own, each as the old code with
+/// what it was for after a space (`external_image (for a tracking pixel)`). The old
+/// code may still be reported for something else in the body, so its absence cannot
+/// tell; the new code does, and a re-run converts the entry again for it. Before
+/// version 4 a tracking pixel was an `external_image`.
+pub fn superseded(version: u64, now: &Summary) -> BTreeSet<&'static str> {
+    let mut out = BTreeSet::new();
+    if version < 4 && now.codes.contains(crate::report::TRACKING_PIXEL_DROPPED) {
+        out.insert("external_image (for a tracking pixel)");
+    }
+    out
 }
 
 /// Whether a tree holds a layout or a spacer anywhere: what only version 1 makes.
