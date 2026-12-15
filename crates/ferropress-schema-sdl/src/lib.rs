@@ -106,8 +106,9 @@
 //! version was checked on save to fit the fixed intake budget, 1 MiB and 1,112 keys,
 //! `ferropress_core::FORM_BODY_MAX` and `FORM_KEYS_MAX`, which never go down),
 //! `FormSubmission`, `FormDelivery` and `FormUsage` (the form usage index, which mirrors
-//! `MediaUsage`: deleting a form a post, page or widget embeds is refused). No form type is
-//! vectorized, and none reaches the change-feed hook bridge. A form's body may hold images,
+//! `MediaUsage`: deleting a form a post, page or widget embeds is refused; `Form.usages`,
+//! `@inverse(FormUsage.forms)`, reads it from the form's side, so saving a form finds the
+//! pages that embed it with one indexed traversal). No form type is vectorized, and none reaches the change-feed hook bridge. A form's body may hold images,
 //! so `MediaUsage` gains a sixth relation, `form: Form @on_delete(cascade)`: a form is a
 //! media holder like a post. The embedded store's open-time reconcile adds them; a remote
 //! server needs all five types and the new `MediaUsage.form` added before this build
@@ -537,6 +538,7 @@ type Form {
 
     definitions: [FormDefinition] @inverse(FormDefinition.form)
     submissions: [FormSubmission] @inverse(FormSubmission.form)
+    usages: [FormUsage] @inverse(FormUsage.forms)
 }
 
 type FormDefinition {

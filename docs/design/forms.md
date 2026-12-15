@@ -484,6 +484,7 @@ type Form {
 
     definitions: [FormDefinition] @inverse(FormDefinition.form)
     submissions: [FormSubmission] @inverse(FormSubmission.form)
+    usages: [FormUsage] @inverse(FormUsage.forms)
 }
 
 type FormDefinition {

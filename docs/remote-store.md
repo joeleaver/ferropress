@@ -121,7 +121,8 @@ refuses to connect and prints the diff. The module docs of
   `block_tree: Json`, `settings: Json`, `actions: Json`, `definition_version: u32`,
   `rev: u64`, `created_at: DateTime @indexed`, `updated_at: DateTime`,
   `trashed_at: DateTime`, `meta: Json`, and the back-relations
-  `definitions: [FormDefinition] @inverse(FormDefinition.form)` and
+  `definitions: [FormDefinition] @inverse(FormDefinition.form)`,
+  `usages: [FormUsage] @inverse(FormUsage.forms)` and
   `submissions: [FormSubmission] @inverse(FormSubmission.form)`).
   `FormDefinition` (`key: String @unique`, `version: u32`, `fields: Json`,
   `created_at: DateTime`, `form: Form @on_delete(cascade)`): each version of a form's

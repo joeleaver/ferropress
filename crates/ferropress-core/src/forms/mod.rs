@@ -14,7 +14,9 @@
 //! - its settings ([`FormSettings`]), validated on every save;
 //! - its actions and their deliveries ([`FormAction`], [`DeliveryState`],
 //!   [`initial_deliveries`]): what the delivery worker in `ferropress-serve` runs after
-//!   a submission is stored.
+//!   a submission is stored;
+//! - what a rendered form posts and where ([`form_endpoint`], [`honeypot_name`], the
+//!   reserved `fp_*` keys), shared by the renderer and intake.
 //!
 //! The body's own rules, the size budget included, are [`BlockTree::validate_form_body`]'s.
 //! The writes (create, save, trash, restore, delete) are the form service's, in
@@ -22,6 +24,7 @@
 
 mod actions;
 mod settings;
+mod wire;
 
 pub use actions::{
     ActionKind, DeliveryState, FormAction, PLUGIN_KIND_PREFIX, Verdict, WEBHOOK_KIND,
@@ -32,6 +35,10 @@ pub use settings::{
     Antispam, CLOSED_MESSAGE_DEFAULT, EntityLink, FORM_MESSAGE_MAX, FormSettings, LinkKind,
     MIN_SECONDS_DEFAULT, MIN_SECONDS_MAX, RETENTION_DAYS_DEFAULT, RETENTION_DAYS_RANGE,
     RateOverrides, Retention, SUCCESS_MESSAGE_DEFAULT,
+};
+pub use wire::{
+    FORM_ENDPOINT_PREFIX, FORMS_SCRIPT_PATH, FROM_KEY, FROM_MAX, HONEYPOT_MAX_LEN, HONEYPOT_PREFIX,
+    TICKET_KEY, VERSION_KEY, form_endpoint, honeypot_name, safe_from_path,
 };
 
 use crate::block::{Block, BlockKind, BlockTree, FieldControl};
