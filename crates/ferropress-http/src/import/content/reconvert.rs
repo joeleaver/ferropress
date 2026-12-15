@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use ferropress_core::import_records::ImportRecord;
 use ferropress_import::content::CONVERTER_VERSION;
-use ferropress_import::content::version::{Summary, earlier_codes, renamed_codes};
+use ferropress_import::content::version::{Summary, earlier_codes, renamed_codes, superseded};
 use ferropress_import::report::Level;
 
 use super::source::Entry;
@@ -63,7 +63,8 @@ impl Why {
 /// The codes `record`'s conversion reported that this one (`now`) does not, as far as can
 /// be told without reading the stored body: version 0 recorded none, so the most it can
 /// have lost is assumed. A code this converter reports under another name for the same
-/// loss ([`renamed_codes`]) is not gone.
+/// loss ([`renamed_codes`]) is not gone; one it reported for something this converter
+/// carries over better under a code of its own ([`superseded`]) is.
 fn gone_at_most(record: &ImportRecord, now: &Summary) -> BTreeSet<String> {
     if record.converter == 0 {
         return gone(0, earlier_codes(0, now, None), now);
@@ -74,16 +75,22 @@ fn gone_at_most(record: &ImportRecord, now: &Summary) -> BTreeSet<String> {
         .iter()
         .filter(|c| !now.codes.contains(c.as_str()) && !renamed.contains(c.as_str()))
         .cloned()
+        .chain(
+            superseded(record.converter, now)
+                .into_iter()
+                .map(str::to_owned),
+        )
         .collect()
 }
 
 /// The codes of `earlier`, reported by converter `version`, that `now` does not report
-/// (renamed ones aside).
+/// (renamed ones aside), and those it [`superseded`].
 fn gone(version: u64, earlier: BTreeSet<&'static str>, now: &Summary) -> BTreeSet<String> {
     let renamed = renamed_codes(version, now);
     earlier
         .difference(&now.codes)
         .filter(|c| !renamed.contains(*c))
+        .chain(superseded(version, now).iter())
         .map(|c| (*c).to_owned())
         .collect()
 }

@@ -428,3 +428,76 @@ async fn reconvert_leaves_a_trashed_entry_in_the_trash() {
     );
     assert_eq!(snapshot(&store, POST_TYPE).await, posts);
 }
+
+/// The sample with a tracking pixel inside a sentence of the About page, and an image
+/// from another site after it.
+fn with_pixel() -> Export {
+    let about = "<p>Who we are.</p>\n<!-- /wp:paragraph -->";
+    let extra = "\n<!-- wp:paragraph -->\n<p>Buy it <a href=\"https://shop.example.net/b\">here</a>\
+        <img src=\"https://ads.example.net/e/ir?t=x-20&amp;o=1\" width=\"1\" height=\"1\" border=\"0\" alt=\"\"> today.</p>\
+        \n<!-- /wp:paragraph -->\n<!-- wp:paragraph -->\n<p><img src=\"https://cdn.example.net/cover.jpg\" width=\"300\" height=\"450\" alt=\"Cover\"></p>\n<!-- /wp:paragraph -->";
+    let text = SAMPLE.replacen(about, &format!("{about}{extra}"), 1);
+    assert_ne!(text, SAMPLE, "the sample has the About page");
+    wxr::parse(&text).expect("parses")
+}
+
+#[tokio::test]
+async fn a_page_with_a_tracking_pixel_made_by_converter_3_is_converted_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let o = apply(&state, &who, &with_pixel(), &Options::default()).await;
+    let dropped = findings(&o, "tracking_pixel_dropped");
+    assert_eq!(dropped.len(), 1, "{:?}", o.report.findings);
+    assert_eq!(dropped[0].subject.wp_id, Some(11));
+    // The sentence stays one paragraph, with no link to the pixel and nothing empty.
+    let r = record(&store, "page", 11).await;
+    let tree = field(&store, PAGE_TYPE, r.target_id, "block_tree")
+        .await
+        .unwrap();
+    let Value::Json(tree) = tree else {
+        panic!("a tree: {tree:?}")
+    };
+    let body = tree.to_string();
+    assert!(!body.contains("ads.example.net"), "{body}");
+    assert!(body.contains("\"text\":\" today.\""), "{body}");
+    assert!(!body.contains("\"runs\":[]"), "{body}");
+    // The other external image is still reported: its code alone cannot tell a re-run
+    // that converter 3 made the pixel a link.
+    assert!(r.lossy_codes.contains(&"external_image".to_owned()));
+
+    // As if converter 3 had imported it: the pixel was an `external_image` then.
+    let mut patch = FieldMap::new();
+    patch.insert("converter".to_owned(), Value::U64(3));
+    let v3: Vec<String> = r
+        .lossy_codes
+        .iter()
+        .filter(|c| *c != "tracking_pixel_dropped")
+        .cloned()
+        .collect();
+    patch.insert("lossy_codes".to_owned(), Value::String(v3.join(",")));
+    store
+        .update(&TypeName::from(IMPORT_RECORD_TYPE), r.id.unwrap(), patch)
+        .await
+        .unwrap();
+    let o = apply(&state, &who, &with_pixel(), &Options::default()).await;
+    let found = findings(&o, "reconverted");
+    assert_eq!(found.len(), 1, "{:?}", o.report.findings);
+    assert_eq!(found[0].subject.wp_id, Some(11));
+    assert!(
+        found[0]
+            .message
+            .contains("by converter 3, reported external_image (for a tracking pixel)"),
+        "{}",
+        found[0].message
+    );
+    let r = record(&store, "page", 11).await;
+    assert_eq!(r.converter, CONVERTER_VERSION);
+    assert!(r.lossy_codes.contains(&"tracking_pixel_dropped".to_owned()));
+    // Converted by this converter, the next run finds nothing to do.
+    let o = apply(&state, &who, &with_pixel(), &Options::default()).await;
+    assert!(
+        findings(&o, "reconverted").is_empty(),
+        "{:?}",
+        o.report.findings
+    );
+}

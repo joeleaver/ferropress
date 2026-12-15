@@ -60,8 +60,51 @@ impl Converter<'_, '_> {
         f.out.extend(outcome.into_blocks());
     }
 
+    /// Whether an `<img>` is a tracking pixel: hosted on another site (`http(s)` or
+    /// protocol-relative, not the old site's) and declared 1×1 or 0×0 by its `width`
+    /// and `height` attributes. Such an image is there to be fetched, not seen.
+    pub(crate) fn tracking_pixel(&self, img: ElementRef) -> bool {
+        let el = img.value();
+        let src = el.attr("src").unwrap_or_default().trim();
+        let lower = src.to_ascii_lowercase();
+        let web = lower.starts_with("https://")
+            || lower.starts_with("http://")
+            || lower.starts_with("//");
+        let tiny = |attr: &str| {
+            el.attr(attr)
+                .map(|v| v.trim().trim_end_matches("px").trim())
+                .and_then(|v| v.parse::<u32>().ok())
+                .is_some_and(|n| n <= 1)
+        };
+        web && self.ctx.urls.site().local(src).is_none() && tiny("width") && tiny("height")
+    }
+
+    /// Remove a tracking pixel ([`Self::tracking_pixel`]), saying so. Nothing stands in
+    /// for it, and the text around it stays one paragraph.
+    pub(crate) fn drop_tracking_pixel(&mut self, img: ElementRef) {
+        let src = img.value().attr("src").unwrap_or_default().trim();
+        self.issue(
+            Issue::new(
+                Level::Note,
+                crate::report::TRACKING_PIXEL_DROPPED,
+                "an external 1×1 image (a tracking pixel) was removed",
+            )
+            .with_detail(src),
+        );
+    }
+
     /// Build an image from an `<img>` and what is known about it.
     pub(crate) fn image(&mut self, img: ElementRef, hint: ImageHint) -> ImageOutcome {
+        if self.tracking_pixel(img) {
+            // Met in a figure, a gallery or an image block: only its caption is kept.
+            self.drop_tracking_pixel(img);
+            let caption = if hint.caption.is_empty() {
+                Vec::new()
+            } else {
+                vec![block(BlockKind::Paragraph { runs: hint.caption })]
+            };
+            return ImageOutcome::Fallback(caption);
+        }
         let el = img.value();
         let src = el.attr("src").unwrap_or_default().trim().to_owned();
         let target = (!src.is_empty())

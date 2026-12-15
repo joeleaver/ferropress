@@ -197,6 +197,9 @@ impl Report {
 /// The code of a form the import found and did not bring over (`crate::forms`).
 pub const FORM_FOUND: &str = "form_found";
 
+/// The code of an external 1×1 (or 0×0) image the converter removed: a tracking pixel.
+pub const TRACKING_PIXEL_DROPPED: &str = "tracking_pixel_dropped";
+
 /// The text report's heading for [`FORM_FOUND`] findings.
 const FORMS_HEADING: &str = "Forms to rebuild (not imported)";
 

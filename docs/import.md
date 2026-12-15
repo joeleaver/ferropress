@@ -158,7 +158,12 @@ resolve to), so it can compare. An entry whose source is unchanged is **converte
 again** when its last conversion reported a code this one no longer does for the same
 body: something the last converter lost that this one carries over. A code this converter
 reports under another name, for the same loss, does not count: converter 2
-reports forms as `form_found` ([Forms](#forms)). For a version-0
+reports forms as `form_found` ([Forms](#forms)). A code this converter reports for
+something it now carries over better does count, even where the old code is still
+reported for something else in the body: converter 4 removes tracking pixels
+(`tracking_pixel_dropped`), which converters before it made links and reported as
+`external_image`, so an entry with one is converted again (`reported external_image
+(for a tracking pixel)`). For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -584,6 +589,7 @@ could not be imported).
 | `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |
 | `non_image_media` | Warning | `<video>`, `<audio>`, `[audio]`, `[video]` → a link to the file; `[playlist]` → removed |
 | `external_image` | Warning | an image hosted elsewhere → a link to it (Ferropress shows only its own media) |
+| `tracking_pixel_dropped` | Note | an image hosted elsewhere declared 1×1 or 0×0 by its `width` and `height` (an affiliate or analytics tracking pixel) → removed, with any link around only it; the text around it stays one paragraph; its source in the report |
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `unsafe_link_dropped` | Warning | a `javascript:` (or other unsafe) link → its text kept, the link removed |
