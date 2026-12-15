@@ -1,4 +1,6 @@
-//! Public media serving — `GET /media/{id}` streams a `Media` original's bytes.
+//! Public media serving — `GET /media/{token}` streams a `Media` original's bytes, and
+//! `GET /media/{token}.{width}w` one of its downscaled variants
+//! ([`ferropress_core::media_variants`], made by [`variants`]).
 //!
 //! This is the read counterpart of the admin upload endpoint ([`admin::media`]) and
 //! of the serve-layer `data-media-id` → `src` rewrite: the rewrite turns an image
@@ -13,6 +15,15 @@
 //!
 //! Bytes are read through the [`BlobStore`](ferropress_core::ports::BlobStore) port —
 //! the single source of content bytes — never `ServeDir`.
+//!
+//! ## Variants
+//!
+//! A stored variant is served straight from the blob store (one read, no store query).
+//! One not stored yet is made on the spot ([`MediaVariants::ensure`]) and then served, so a
+//! page listing variants never shows a broken image while they are being filled in. A
+//! variant URL of an item that has no such variant (one marked as yielding none, or a
+//! width its original turned out too narrow for) is answered with the original, under a
+//! short cache rather than the year-long one: that answer is a fallback, not the variant.
 //!
 //! ## Access model (conscious MVP decision — a documented limitation, not an oversight)
 //!
@@ -36,32 +47,53 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-use ferropress_core::MEDIA_TYPE;
 use ferropress_core::error::CoreError;
-use ferropress_core::is_media_token;
 use ferropress_core::ports::BlobKey;
-use ferropress_core::query::{Compare, FilterSpec};
-use ferropress_core::value::{TypeName, Value};
+use ferropress_core::value::Value;
+use ferropress_core::{media_variant_key, parse_media_variant};
 
 use crate::AppState;
 
-/// `GET /media/{token}` — the media original's bytes with its stored `Content-Type`.
+pub mod sweep;
+pub mod variants;
+
+pub use sweep::SweepReport;
+pub use variants::{Ensured, MediaVariants};
+
+/// The cache policy of bytes a media URL will always answer with: a media uuid's original
+/// never changes (a new upload is a new uuid), and neither does a width's variant of it.
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+/// The cache policy of a variant URL answered with the original instead: right for now,
+/// but not the variant's own bytes, so not cached as if it were.
+const FALLBACK: &str = "public, max-age=3600";
+
+/// Bytes to answer a media URL with.
+struct Served {
+    bytes: Vec<u8>,
+    mime: String,
+    cache: &'static str,
+}
+
+/// `GET /media/{segment}` — a media original (`{token}`) or one of its variants
+/// (`{token}.{width}w`), with its `Content-Type`.
 ///
 /// `token` is the `Media.uuid` (unguessable, so URLs aren't enumerable). A malformed
-/// token, a missing `Media` row, a row without a `blob_key`, or missing blob bytes all
-/// map to 404 (a token that resolves to nothing is "not found", not an error). A
-/// genuine backend fault is logged and returned as a generic 500. Each media reference
-/// is immutable (a new upload is a new uuid), so bytes carry a long `immutable` cache.
-pub async fn serve(State(state): State<AppState>, Path(token): Path<String>) -> Response {
-    match load(&state, &token).await {
-        Ok(Some((bytes, mime))) => (
+/// segment, a missing `Media` row, a row without a `blob_key`, or missing blob bytes all
+/// map to 404 (a URL that resolves to nothing is "not found", not an error). A genuine
+/// backend fault is logged and returned as a generic 500.
+pub async fn serve(State(state): State<AppState>, Path(segment): Path<String>) -> Response {
+    let served = match parse_media_variant(&segment) {
+        None => Ok(None),
+        Some((token, None)) => original(&state, token, IMMUTABLE).await,
+        Some((token, Some(width))) => variant(&state, token, width).await,
+    };
+    match served {
+        Ok(Some(Served { bytes, mime, cache })) => (
             StatusCode::OK,
             [
                 (header::CONTENT_TYPE, mime),
-                (
-                    header::CACHE_CONTROL,
-                    "public, max-age=31536000, immutable".to_owned(),
-                ),
+                (header::CACHE_CONTROL, cache.to_owned()),
             ],
             bytes,
         )
@@ -71,43 +103,27 @@ pub async fn serve(State(state): State<AppState>, Path(token): Path<String>) -> 
         Ok(None) => {
             crate::error_pages::page_not_found(
                 &state,
-                &format!("{}{token}", ferropress_core::MEDIA_URL_PREFIX),
+                &format!("{}{segment}", ferropress_core::MEDIA_URL_PREFIX),
             )
             .await
         }
         Err(e) => {
             // Log the real cause; return a generic body so internals never leak.
-            tracing::error!(media_token = %token, error = %e, "media serve failed");
+            tracing::error!(media = %segment, error = %e, "media serve failed");
             crate::error_pages::page_server_error(&state)
         }
     }
 }
 
-/// Resolve a media reference token (a `Media.uuid`) to `(bytes, mime_type)`, or `None`
-/// if it names nothing.
-async fn load(state: &AppState, token: &str) -> Result<Option<(Vec<u8>, String)>, CoreError> {
-    // A token failing the charset check can't be any real uuid → 404 without a query.
-    if !is_media_token(token) {
+/// The original of the media item `token`, or `None` if it names nothing.
+async fn original(
+    state: &AppState,
+    token: &str,
+    cache: &'static str,
+) -> Result<Option<Served>, CoreError> {
+    let Some(obj) = state.media_variants.find(token).await? else {
         return Ok(None);
-    }
-
-    // `Media.uuid` is `@unique @indexed`; the single-predicate filter is the engine's
-    // fast path. (There is no by-uuid `get`; identity `get` is by object id.)
-    let hits = state
-        .store
-        .filter(FilterSpec {
-            type_name: TypeName::from(MEDIA_TYPE),
-            field: "uuid".to_owned(),
-            op: Compare::Eq,
-            value: Value::String(token.to_owned()),
-            limit: Some(1),
-        })
-        .await?;
-    let obj = match hits.into_iter().next() {
-        Some(obj) => obj,
-        None => return Ok(None),
     };
-
     let blob_key = match obj.get("blob_key") {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
         // A media row with no usable blob key is unserveable → 404, not a 500.
@@ -117,12 +133,62 @@ async fn load(state: &AppState, token: &str) -> Result<Option<(Vec<u8>, String)>
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
         _ => "application/octet-stream".to_owned(),
     };
-
     match state.blobs.get(&BlobKey(blob_key)).await {
-        Ok(bytes) => Ok(Some((bytes, mime))),
+        Ok(bytes) => Ok(Some(Served { bytes, mime, cache })),
         // The row references bytes that aren't in the blob store (evicted / never
         // written) → nothing to serve.
         Err(CoreError::NotFound { .. }) => Ok(None),
         Err(e) => Err(e),
+    }
+}
+
+/// The `width` px variant of the media item `token`: stored, made now, or (when the item
+/// has no such variant) its original under the [`FALLBACK`] cache. `None` if the token
+/// names nothing.
+async fn variant(state: &AppState, token: &str, width: u32) -> Result<Option<Served>, CoreError> {
+    if let Some(served) = stored_variant(state, token, width).await? {
+        return Ok(Some(served));
+    }
+    match state.media_variants.ensure(token).await? {
+        Ensured::Missing => Ok(None),
+        Ensured::Stored(widths) if widths.contains(&width) => {
+            match stored_variant(state, token, width).await? {
+                Some(served) => Ok(Some(served)),
+                // Removed between the run and this read (the item was deleted meanwhile).
+                None => original(state, token, FALLBACK).await,
+            }
+        }
+        Ensured::Stored(_) | Ensured::None => original(state, token, FALLBACK).await,
+    }
+}
+
+/// The stored `width` px variant of `token`, if there is one.
+async fn stored_variant(
+    state: &AppState,
+    token: &str,
+    width: u32,
+) -> Result<Option<Served>, CoreError> {
+    match state
+        .blobs
+        .get(&BlobKey(media_variant_key(token, width)))
+        .await
+    {
+        Ok(bytes) => Ok(Some(Served {
+            mime: variant_mime(&bytes).to_owned(),
+            bytes,
+            cache: IMMUTABLE,
+        })),
+        Err(CoreError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The media type of a stored variant, read from its bytes (the pipeline writes JPEG or
+/// WebP; the key doesn't say which).
+fn variant_mime(bytes: &[u8]) -> &'static str {
+    match imagesize::image_type(bytes) {
+        Ok(imagesize::ImageType::Jpeg) => "image/jpeg",
+        Ok(imagesize::ImageType::Webp) => "image/webp",
+        _ => "application/octet-stream",
     }
 }

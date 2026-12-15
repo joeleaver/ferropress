@@ -100,9 +100,14 @@ pub async fn upload(
     // upload cleanly. A clash that lands in between is caught by the write below.
     let alias_set = aliases::check_paths(state, None, &aliases, &HashMap::new()).await?;
 
+    // The size the image is SHOWN at: a photo stored sideways with an EXIF "rotate" tag
+    // is recorded upright, as browsers display it (and as its `srcset` widths are measured).
+    // A format the image pipeline doesn't read (GIF) has no orientation: its stored size.
     // Safe casts: both are now ≤ MAX_IMAGE_DIMENSION, well within u32.
-    let width = dims.width as u32;
-    let height = dims.height as u32;
+    let (width, height) = match ferropress_imaging::probe(&bytes) {
+        Ok(upright) => (upright.width, upright.height),
+        Err(_) => (dims.width as u32, dims.height as u32),
+    };
     let byte_size = bytes.len() as u64;
 
     // `uuid` and `blob_key` are both `@unique`; deriving the key from the fresh uuid
@@ -188,6 +193,10 @@ pub async fn upload(
         }
         return Err(e);
     }
+
+    // Its responsive variants, in the background: the upload answers now, and a page that
+    // asks for a variant before the run finishes has it made on the spot.
+    state.media_variants.ensure_in_background(uuid.clone());
 
     Ok(UploadResponse {
         id: id.0,
@@ -308,7 +317,7 @@ pub async fn set_aliases(
     detail(state, who, &obj).await
 }
 
-/// `DELETE /admin/api/media/{id}` — delete the row, then its bytes. 409 (with every
+/// `DELETE /admin/api/media/{id}` — delete the row, then its bytes and its variants. 409 (with every
 /// use named) while anything still uses it. Its old URL paths go with it (the alias rows'
 /// `media` relation cascades), so they answer the not-found page again.
 ///
@@ -354,6 +363,9 @@ pub async fn delete(state: &AppState, who: &AuthedUser, id: u64) -> Result<(), A
         && let Err(e) = state.blobs.delete(&BlobKey(key.clone())).await
     {
         tracing::error!(error = %e, blob_key = key, "media row deleted but its bytes were not");
+    }
+    if let Err(e) = state.media_variants.remove(&uuid).await {
+        tracing::error!(error = %e, media_token = uuid, "media row deleted but its variants were not");
     }
     Ok(())
 }
