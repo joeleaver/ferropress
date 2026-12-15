@@ -34,6 +34,7 @@ mod comment_fields;
 mod error_pages;
 pub mod feed;
 mod fields;
+mod forms_script;
 mod health;
 pub mod import;
 pub mod island;
