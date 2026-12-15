@@ -367,3 +367,63 @@ async fn reconvert_converts_every_unchanged_entry_and_spares_local_edits_unless_
         CONVERTER_VERSION
     );
 }
+
+#[tokio::test]
+async fn a_recorded_code_this_converter_no_longer_reports_converts_the_entry_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &with_columns(), &Options::default()).await;
+    // As if converter 1 had reported a block it could not import, which this one now can.
+    let r = record(&store, "page", 11).await;
+    assert_eq!(r.converter, CONVERTER_VERSION);
+    let mut patch = FieldMap::new();
+    patch.insert(
+        "lossy_codes".to_owned(),
+        Value::String("block_unsupported".to_owned()),
+    );
+    store
+        .update(&TypeName::from(IMPORT_RECORD_TYPE), r.id.unwrap(), patch)
+        .await
+        .unwrap();
+    let o = apply(&state, &who, &with_columns(), &Options::default()).await;
+    let found = findings(&o, "reconverted");
+    assert_eq!(found.len(), 1, "{:?}", o.report.findings);
+    assert!(
+        found[0]
+            .message
+            .contains("by converter 1, reported block_unsupported"),
+        "{}",
+        found[0].message
+    );
+    assert!(record(&store, "page", 11).await.lossy_codes.is_empty());
+}
+
+#[tokio::test]
+async fn reconvert_leaves_a_trashed_entry_in_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &with_columns(), &Options::default()).await;
+    let posts = snapshot(&store, POST_TYPE).await;
+    let o = apply(
+        &state,
+        &who,
+        &with_columns(),
+        &Options {
+            reconvert: true,
+            dry_run: true,
+            ..Options::default()
+        },
+    )
+    .await;
+    // "Old news" (52) was in the WordPress trash, and so is in Ferropress's.
+    let trashed = findings(&o, "trashed_not_updated");
+    assert_eq!(trashed.len(), 1, "{:?}", o.report.findings);
+    assert_eq!(trashed[0].subject.wp_id, Some(52));
+    assert!(trashed[0].message.starts_with("reconvert was asked for"));
+    assert!(
+        findings(&o, "reconverted")
+            .iter()
+            .all(|f| f.subject.wp_id != Some(52))
+    );
+    assert_eq!(snapshot(&store, POST_TYPE).await, posts);
+}

@@ -161,9 +161,6 @@ pub(super) async fn settle_kept(
         return unchanged(run, d, Did::Conflict);
     }
     if edited && !run.ledger.overwrite() {
-        if !links_changed && !asked {
-            return unchanged(run, d, Did::Unchanged);
-        }
         run.push(
             Level::Warning,
             "edited_locally",
