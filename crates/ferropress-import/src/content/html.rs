@@ -273,14 +273,9 @@ impl Converter<'_, '_> {
             }
             n if DROPPED.contains(&n) => self.dropped(el),
             n if is_inline(n) => self.inline_node(node, &Style::default(), f),
-            _ if has_class(el, "wp-block-buttons") => {
-                self.flush(f);
-                self.buttons_element(el, f);
-            }
-            _ if has_class(el, "wp-block-button") => {
-                self.flush(f);
-                self.button_element(el, None, f);
-            }
+            // Kept to one call: this walk recurses once per level of nesting, and
+            // its frame is what bounds how deep it can go (`bound`).
+            _ if self.buttons_markup(el, f) => {}
             _ => {
                 // A wrapper (`div`, `section`, an unknown element): its content, as
                 // blocks of their own.
@@ -582,12 +577,6 @@ impl Converter<'_, '_> {
         };
         self.issue(Issue::new(level, code, message).with_detail(href));
     }
-}
-
-/// Whether `el` has the class `class` (block-editor class names, any case).
-fn has_class(el: ElementRef, class: &str) -> bool {
-    el.value()
-        .has_class(class, scraper::CaseSensitivity::AsciiCaseInsensitive)
 }
 
 /// Whether an element is inline (its text flows in the surrounding block).

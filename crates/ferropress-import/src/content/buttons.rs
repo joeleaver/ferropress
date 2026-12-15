@@ -161,6 +161,24 @@ impl Converter<'_, '_> {
         }
     }
 
+    /// Convert `el` if it is block-editor button markup (`div.wp-block-buttons`, or a
+    /// `div.wp-block-button` on its own) and say whether it was. Never inlined: the
+    /// HTML walk calls it at every level of nesting, and its frame stays out of the
+    /// walk's.
+    #[inline(never)]
+    pub(super) fn buttons_markup(&mut self, el: ElementRef, f: &mut Flow) -> bool {
+        if has(el, "wp-block-buttons") {
+            self.flush(f);
+            self.buttons_element(el, f);
+        } else if has(el, "wp-block-button") {
+            self.flush(f);
+            self.button_element(el, None, f);
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// `div.wp-block-buttons` met in HTML: the buttons it holds, lined up as its
     /// classes say.
     pub(crate) fn buttons_element(&mut self, el: ElementRef, f: &mut Flow) {
