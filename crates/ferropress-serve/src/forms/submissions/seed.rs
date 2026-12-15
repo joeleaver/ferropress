@@ -90,5 +90,5 @@ pub async fn seed_submission(
         txn.link(FORM_DELIVERY_TYPE, delivery, "submission", row);
     }
     store.transaction(txn).await?;
-    Ok(super::get_submission(store, &uuid).await?.0)
+    Ok(super::get_submission(store, &uuid).await?.record)
 }

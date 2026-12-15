@@ -20,6 +20,7 @@
 //! Nothing here writes a submission: intake does. Capabilities (`ManageForms`) are the
 //! admin and MCP layers' to check.
 
+mod deliveries;
 mod export;
 mod query;
 mod record;
@@ -28,11 +29,12 @@ mod seed;
 #[cfg(test)]
 mod tests;
 
+pub use deliveries::DeliveryRecord;
 pub use export::{ExportFormat, ExportPage, export_submissions};
 pub use query::{
-    Column, SubmissionCounts, SubmissionFilter, SubmissionPage, SubmissionQuery, delete_matching,
-    delete_submissions, form_columns, get_submission, list_submissions, mark_submissions,
-    submission_counts,
+    Column, SubmissionCounts, SubmissionDetail, SubmissionFilter, SubmissionPage, SubmissionQuery,
+    delete_matching, delete_submissions, form_columns, get_submission, list_submissions,
+    mark_submissions, submission_counts,
 };
 pub use record::{Mark, SubmissionRecord, Verdict};
 #[cfg(any(test, feature = "test-support"))]

@@ -12,6 +12,7 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::txn::{Guard, GuardValue, Transaction};
 use ferropress_core::value::{FieldMap, Object, ObjectId, TypeName, Value};
 
+use super::deliveries::{DeliveryRecord, deliveries_of};
 use super::record::Row;
 use super::{
     Mark, SEARCH_MAX, SUBMISSIONS_BATCH_MAX, SUBMISSIONS_PAGE_MAX, SubmissionRecord, Verdict,
@@ -299,20 +300,30 @@ async fn find_row(store: &dyn RhypeStore, uuid: &str) -> Result<Object> {
         .ok_or_else(|| FormError::NotFound(format!("submission {uuid}")))
 }
 
-/// Submission `uuid`, with the definition it was validated against (its labels as the
-/// visitor saw them).
-pub async fn get_submission(
-    store: &dyn RhypeStore,
-    uuid: &str,
-) -> Result<(SubmissionRecord, StoredDefinition)> {
+/// One submission as the inbox opens it: with the definition it was validated against
+/// (its labels as the visitor saw them) and its deliveries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubmissionDetail {
+    pub record: SubmissionRecord,
+    pub definition: StoredDefinition,
+    pub deliveries: Vec<DeliveryRecord>,
+}
+
+/// Submission `uuid`, with its own definition and its deliveries.
+pub async fn get_submission(store: &dyn RhypeStore, uuid: &str) -> Result<SubmissionDetail> {
     let row = Row::from_object(&find_row(store, uuid).await?)?;
+    let deliveries = deliveries_of(store, row.id).await?;
     let record = resolve(store, vec![row])
         .await?
         .pop()
         .ok_or_else(|| FormError::NotFound(format!("submission {uuid}")))?;
     let definition =
         crate::forms::definition(store, &record.form_uuid, record.definition_version).await?;
-    Ok((record, definition))
+    Ok(SubmissionDetail {
+        record,
+        definition,
+        deliveries,
+    })
 }
 
 /// The rows `uuids` name, each once; refused (naming it) when one names nothing, or

@@ -195,7 +195,9 @@ async fn a_submission_reads_with_its_own_definition_and_columns_keep_earlier_fie
         .await
         .unwrap();
 
-    let (record, definition) = get_submission(store.as_ref(), &old.uuid).await.unwrap();
+    let SubmissionDetail {
+        record, definition, ..
+    } = get_submission(store.as_ref(), &old.uuid).await.unwrap();
     assert_eq!(record.definition_version, 1);
     assert_eq!(definition.fields[0].label, "Your email");
 
@@ -246,7 +248,7 @@ async fn marks_read_and_spam_and_not_spam_releases_held_deliveries() {
         get_submission(store.as_ref(), &s.uuid)
             .await
             .unwrap()
-            .0
+            .record
             .read
     );
     mark_submissions(store.as_ref(), &ids, Mark::Spam, 30)
@@ -256,7 +258,7 @@ async fn marks_read_and_spam_and_not_spam_releases_held_deliveries() {
         get_submission(store.as_ref(), &s.uuid)
             .await
             .unwrap()
-            .0
+            .record
             .verdict,
         Verdict::Spam
     );
@@ -267,7 +269,7 @@ async fn marks_read_and_spam_and_not_spam_releases_held_deliveries() {
         get_submission(store.as_ref(), &s.uuid)
             .await
             .unwrap()
-            .0
+            .record
             .verdict,
         Verdict::Ok
     );
@@ -276,6 +278,13 @@ async fn marks_read_and_spam_and_not_spam_releases_held_deliveries() {
         .await
         .unwrap();
     assert_eq!(deliveries.len(), 2);
+    let shown = get_submission(store.as_ref(), &s.uuid)
+        .await
+        .unwrap()
+        .deliveries;
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0].key, format!("{}:a1", s.uuid));
+    assert_eq!(shown[0].state, "pending");
     for d in &deliveries {
         assert_eq!(d.get("state"), Some(&Value::String("pending".to_owned())));
         assert_eq!(d.get("next_attempt_at"), Some(&Value::DateTime(40)));
@@ -290,7 +299,7 @@ async fn marks_read_and_spam_and_not_spam_releases_held_deliveries() {
         get_submission(store.as_ref(), &s.uuid)
             .await
             .unwrap()
-            .0
+            .record
             .read
     );
 }
