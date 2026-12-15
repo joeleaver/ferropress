@@ -268,7 +268,7 @@ fn a_figure_the_store_doesnt_hold_refuses_the_save_rather_than_dropping_it() {
 }
 
 #[test]
-fn only_images_and_galleries_are_held() {
+fn only_figures_are_held() {
     let mut figures = Figures::new();
     assert!(figures.hold(blk(BlockKind::Separator {}, vec![])).is_none());
     assert!(figures.is_empty());
@@ -309,4 +309,79 @@ fn an_inline_image_keeps_its_width_and_a_rule_is_a_separator() {
         }
     );
     assert_eq!(tree.blocks[1].kind, BlockKind::Separator {});
+}
+
+fn form_blocks() -> Vec<Block> {
+    use ferropress_core::block::{ChoiceDisplay, ChoiceOption, FieldControl};
+    vec![
+        blk(
+            BlockKind::FormField {
+                name: "topic".to_owned(),
+                label: "Topic".to_owned(),
+                label_hidden: false,
+                help: "Pick one".to_owned(),
+                required: true,
+                control: FieldControl::Choice {
+                    options: vec![ChoiceOption {
+                        value: "sales".to_owned(),
+                        label: "Sales".to_owned(),
+                    }],
+                    display: ChoiceDisplay::Radios,
+                    multiple: false,
+                    min_choices: None,
+                    max_choices: None,
+                },
+            },
+            vec![],
+        ),
+        blk(
+            BlockKind::FormSubmit {
+                label: "Send".to_owned(),
+            },
+            vec![],
+        ),
+        blk(
+            BlockKind::FormEmbed {
+                form: "0190c0de-0000-7000-8000-000000000001".to_owned(),
+            },
+            vec![],
+        ),
+    ]
+}
+
+#[test]
+fn form_blocks_are_figures_that_survive_the_editor_exactly() {
+    let tree = BlockTree::from_blocks(form_blocks());
+    let mut figures = Figures::new();
+    let doc = block_tree_to_editor_doc(&tree, &mut figures);
+    let kinds: Vec<_> = doc
+        .content
+        .iter()
+        .map(|n| (n.node_type.as_str(), n.attrs.get(FIGURE_KIND_ATTR).cloned()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("embed", Some(JsonAttr::Str("form_field".to_owned()))),
+            ("embed", Some(JsonAttr::Str("form_submit".to_owned()))),
+            ("embed", Some(JsonAttr::Str("form_embed".to_owned()))),
+        ]
+    );
+    assert_eq!(
+        no_uids(&through_the_editor(&tree).blocks),
+        no_uids(&tree.blocks)
+    );
+}
+
+#[test]
+fn form_blocks_without_a_figure_store_are_parked_whole() {
+    // The Markdown path has no store: each form block is its parked sentinel, read back
+    // as the same block.
+    let tree = BlockTree::from_blocks(form_blocks());
+    let doc = crate::block_tree_to_doc(&tree);
+    assert!(doc.content.iter().all(|n| n.node_type == "code_block"));
+    assert_eq!(
+        no_uids(&crate::doc_to_block_tree(&doc).blocks),
+        no_uids(&tree.blocks)
+    );
 }

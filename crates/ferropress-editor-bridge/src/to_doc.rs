@@ -156,8 +156,8 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
             &serde_json::json!({ "plugin": plugin, "name": name, "data": data }),
         ),
 
-        // Parked whole, so a post's form embed survives the editor; a form body's own
-        // fields have no editor node here (the form editor maps them itself).
+        // The Markdown path (a figure store took them above): parked whole, so a form
+        // block survives a Markdown round trip.
         BlockKind::FormEmbed { .. }
         | BlockKind::FormField { .. }
         | BlockKind::FormSubmit { .. } => sentinel(
