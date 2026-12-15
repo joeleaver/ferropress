@@ -591,7 +591,8 @@ their own, *Forms to rebuild*, after the errors. What counts as a form:
   `wpforms/form-selector`, `gravityforms/form`, `ninja-forms/form`,
   `formidable/simple-form`, `mailchimp-for-wp/form`, and any other block whose name
   after the namespace is the word `form` or `forms`, alone or first in a dashed or
-  underscored name (`acme/form`, `acme/form-builder`; not `acme/formatted-text`). The
+  underscored name (`acme/form`, `acme/form-builder`, WordPress's own `core/form`; not
+  `acme/formatted-text`). The
   block and every block inside it (a Jetpack form's fields) leave nothing behind; its
   id (`id`, `formId`, `formID`, `form_id`) and title (`title`, `formTitle`) are
   named when its attributes hold them.
@@ -609,7 +610,11 @@ Converter 2 is the first to report forms this way; converter 1 reported a form's
 pieces as `shortcode_dropped`, `shortcode_kept_as_text`, `block_from_html`,
 `block_unsupported` or `element_dropped`. That is the same loss named differently,
 so a re-run does not convert an entry again because one of those codes is gone from a
-body where it now finds a form (see *Re-running after an upgrade*).
+body where it now finds a form (see *Re-running after an upgrade*). Such an entry stays as
+converter 1 wrote it (a bare `[contact-form]` kept as text, say), and as for any entry
+left unchanged its findings are not repeated: `--reconvert` converts it again and lists
+its forms. In a comment, a form plugin's shortcode is text a visitor wrote, not a form:
+it is treated as any other shortcode.
 
 Shortcodes understood: `[caption]` / `[wp_caption]` (image with caption, alignment,
 width, link), `[gallery]` (ids / include / exclude, or the post's attached images

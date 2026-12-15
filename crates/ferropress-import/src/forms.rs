@@ -45,7 +45,7 @@ const MC4WP: &str = "Mailchimp for WordPress";
 /// Besides the blocks listed by name, any block whose name after the namespace is
 /// the word `form` or `forms`, alone or first in a dashed or underscored name
 /// (`acme/form`, `acme/form-selector`), is a form: its plugin is named by the
-/// namespace. A word that merely starts with those letters (`acme/formatted-text`)
+/// namespace (WordPress itself for `core/`). A word that merely starts with those letters (`acme/formatted-text`)
 /// is not.
 pub fn block_plugin(name: &str) -> Option<String> {
     if let Some((_, plugin)) = FORM_BLOCKS.iter().find(|(n, _)| *n == name) {
@@ -53,8 +53,15 @@ pub fn block_plugin(name: &str) -> Option<String> {
     }
     let (namespace, local) = name.split_once('/')?;
     let first = local.split(['-', '_']).next().unwrap_or_default();
-    (!namespace.is_empty() && matches!(first, "form" | "forms"))
-        .then(|| format!("the {namespace} plugin"))
+    if namespace.is_empty() || !matches!(first, "form" | "forms") {
+        return None;
+    }
+    // WordPress's own (experimental) form blocks are `core/form…`.
+    Some(if namespace == "core" {
+        "WordPress".to_owned()
+    } else {
+        format!("the {namespace} plugin")
+    })
 }
 
 /// The plugin a shortcode (its name, any case) belongs to, when it is a form's.
@@ -109,6 +116,7 @@ mod tests {
             block_plugin("acme/forms").as_deref(),
             Some("the acme plugin")
         );
+        assert_eq!(block_plugin("core/form").as_deref(), Some("WordPress"));
         for not_a_form in [
             "acme/formatted-text",
             "core/footnotes",

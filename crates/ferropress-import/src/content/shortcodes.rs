@@ -16,7 +16,8 @@
 //!   `shortcode_dropped`).
 //! - A form plugin's shortcode (`[contact-form-7]`, Jetpack's `[contact-form]`…,
 //!   [`crate::forms`]) is removed with whatever it encloses, however it is written,
-//!   and reported once (Warning `form_found`).
+//!   and reported once (Warning `form_found`); in a comment it is any other
+//!   shortcode.
 //! - A bare `[word]` may be a plugin's shortcode or just text in brackets: it is
 //!   kept as text (Note `shortcode_kept_as_text`).
 //! - `[[name]]` is WordPress's escape for showing a shortcode as text: it becomes
@@ -271,7 +272,9 @@ impl Converter<'_, '_> {
             })
             .filter(|_| raw.ends_with(&format!("[/{}]", tag.name)));
         let name = tag.name.to_ascii_lowercase();
-        if let Some(plugin) = crate::forms::shortcode_plugin(&name) {
+        if let Some(plugin) = crate::forms::shortcode_plugin(&name)
+            && self.form_shortcodes
+        {
             // A form (an enclosing one's content is its fields): one finding, and
             // nothing left behind, however it is written (a bare `[contact-form]`
             // shows Jetpack's default form).

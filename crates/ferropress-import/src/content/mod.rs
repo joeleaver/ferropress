@@ -117,8 +117,13 @@ pub fn convert(content: &str, ctx: &Context) -> Converted {
 }
 
 /// Convert HTML the way WordPress shows a comment: classic, with line breaks.
+///
+/// A form plugin's shortcode in a comment is not a form (a visitor's comment shows
+/// shortcodes as written), so it is treated as any other shortcode, not reported as
+/// `form_found` and removed.
 pub fn convert_classic(content: &str, ctx: &Context) -> Converted {
     let mut conv = Converter::new(ctx);
+    conv.form_shortcodes = false;
     let blocks = conv.classic(content);
     conv.finish(blocks)
 }
@@ -146,6 +151,8 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) layouts: usize,
     /// How many forms the body has shown so far (each is reported, numbered).
     pub(crate) forms: usize,
+    /// Whether a form plugin's shortcode is a form (in a post body; not in a comment).
+    pub(crate) form_shortcodes: bool,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -159,6 +166,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             too_deep_reported: None,
             layouts: 0,
             forms: 0,
+            form_shortcodes: true,
         }
     }
 

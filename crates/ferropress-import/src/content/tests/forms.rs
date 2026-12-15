@@ -138,3 +138,22 @@ fn older_converters_reported_forms_under_other_codes() {
     let plain = Summary::of(&Fixture::new().convert_str("[foo bar=1]", 1));
     assert!(renamed_codes(1, &plain).is_empty());
 }
+
+#[test]
+fn a_form_shortcode_in_a_comment_is_only_text() {
+    let fx = Fixture::new();
+    let ctx = Context {
+        urls: &fx.urls,
+        resolve: &Fake,
+        attachments: &fx.attachments,
+        reusable: &fx.reusable,
+        item: 10,
+        footnotes: None,
+    };
+    let out = convert_classic("I tried [contact-form] but nothing shows.", &ctx);
+    assert_eq!(codes(&out), ["shortcode_kept_as_text"]);
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        panic!("a paragraph")
+    };
+    assert_eq!(text(runs), "I tried [contact-form] but nothing shows.");
+}
