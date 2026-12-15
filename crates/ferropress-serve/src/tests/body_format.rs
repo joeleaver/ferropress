@@ -65,21 +65,36 @@ async fn serve_with_cached_format(format: Option<serde_json::Value>) -> String {
 #[tokio::test]
 async fn an_envelope_without_a_body_format_is_rendered_again() {
     let html = serve_with_cached_format(None).await;
-    assert!(!html.contains(STALE_BODY), "the 0.11.0 body must not be served:\n{html}");
-    assert!(html.contains(PARAGRAPH_TEXT), "the post is rendered again:\n{html}");
+    assert!(
+        !html.contains(STALE_BODY),
+        "the 0.11.0 body must not be served:\n{html}"
+    );
+    assert!(
+        html.contains(PARAGRAPH_TEXT),
+        "the post is rendered again:\n{html}"
+    );
 }
 
 #[tokio::test]
 async fn an_envelope_with_another_body_format_is_rendered_again() {
     let other = serde_json::json!(crate::content::BODY_FORMAT + 1);
     let html = serve_with_cached_format(Some(other)).await;
-    assert!(!html.contains(STALE_BODY), "a body of another format must not be served:\n{html}");
-    assert!(html.contains(PARAGRAPH_TEXT), "the post is rendered again:\n{html}");
+    assert!(
+        !html.contains(STALE_BODY),
+        "a body of another format must not be served:\n{html}"
+    );
+    assert!(
+        html.contains(PARAGRAPH_TEXT),
+        "the post is rendered again:\n{html}"
+    );
 }
 
 #[tokio::test]
 async fn an_envelope_with_the_current_body_format_is_served() {
     let current = serde_json::json!(crate::content::BODY_FORMAT);
     let html = serve_with_cached_format(Some(current)).await;
-    assert!(html.contains(STALE_BODY), "a current envelope is a hit:\n{html}");
+    assert!(
+        html.contains(STALE_BODY),
+        "a current envelope is a hit:\n{html}"
+    );
 }
