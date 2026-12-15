@@ -461,10 +461,25 @@ const READ_TYPES: &[&str] = &[
     "wp_font_face",
 ];
 
+/// A form plugin's definitions (`wpcf7_contact_form`, `mc4wp-form`) are reported one by
+/// one, as forms (`form_found`); the other types once each, with a count.
 fn report_skipped_types(run: &mut Run<'_>) {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for item in &run.export.items {
-        if !READ_TYPES.contains(&item.post_type.as_str()) {
+        if READ_TYPES.contains(&item.post_type.as_str()) {
+            continue;
+        }
+        if let Some(plugin) = ferropress_import::forms::post_type_plugin(&item.post_type) {
+            run.report.push(
+                Level::Warning,
+                ferropress_import::report::FORM_FOUND,
+                subject(item),
+                format!(
+                    "a form made by {plugin} was not imported: rebuild it as a Ferropress form"
+                ),
+            );
+            run.ledger.count("other", ledger::Did::Skipped);
+        } else {
             *counts.entry(item.post_type.as_str()).or_default() += 1;
         }
     }
