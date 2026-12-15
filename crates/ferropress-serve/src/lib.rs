@@ -95,7 +95,9 @@ pub use scheduled::{Fired, Recovery, ScheduledPublisher};
 pub use settings::{
     SettingsHandle, load_site_settings, load_theme_values, load_values, overlay_settings,
 };
-pub use site_files::{SiteFileEntry, SiteFileHandle, SiteFileMap, load_site_files};
+pub use site_files::{
+    SiteFileEntry, SiteFileHandle, SiteFileMap, load_site_file_at, load_site_files,
+};
 pub use sitemap::{SITEMAP_CONTENT_TYPE, SitemapDoc, serve_sitemap, sitemap_part_path};
 pub use taxonomies::{TaxonomyHandle, TaxonomyInfo, TaxonomySet, TermEntry, load_taxonomies};
 pub use themes::{ThemeHandle, ThemeRegistry};

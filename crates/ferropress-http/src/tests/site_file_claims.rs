@@ -7,8 +7,8 @@
 use serde_json::json;
 
 use super::live_site::boot_live;
-use super::media_serving::fetch;
 use super::redirect_admin::until_answers;
+use super::site_files::until_served;
 use super::*;
 use crate::mcp::tests::{call, ok, token_for};
 
@@ -148,10 +148,89 @@ async fn nothing_else_can_take_a_files_path() {
     .await;
     assert_eq!(kind, "conflict");
 
-    // The file still serves.
-    let (status, _, body) = fetch(&site.state, "/tool.html").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, b"<p>tool</p>");
+    // The file still serves (waited for: the follower applies the upload a moment later).
+    until_served(&site, "/tool.html", b"<p>tool</p>").await;
+}
+
+#[tokio::test]
+async fn a_term_archive_and_a_file_never_share_a_path() {
+    // No feed follower runs here, so the live taxonomy table never learns of a new term:
+    // the state a busy feed leaves for a moment. The file's claim must not rely on it.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = crate::mcp::tests::boot(tmp.path());
+    crate::mcp::tests::seed_taxonomy(&store, "category", true, true).await;
+    let token = token_for(&store, "root", "administrator").await;
+
+    // A term first: its archive path is taken, though the live table doesn't know it yet.
+    let made = ok(
+        &state,
+        &token,
+        "create_term",
+        json!({ "taxonomy": "category", "name": "Tool", "slug": "tool.html" }),
+    )
+    .await;
+    assert_eq!(made["slug"], "tool.html", "the slug is kept as given");
+    assert!(!state.taxonomies.term_path_owns("category/tool.html"));
+    let kind = refusal(
+        &state,
+        &token,
+        "upload_site_file",
+        json!({ "path": "/category/tool.html", "text": "<p>tool</p>" }),
+    )
+    .await;
+    assert_eq!(kind, "conflict", "the path is the term's archive");
+
+    // A file first: no term can take its path.
+    ok(
+        &state,
+        &token,
+        "upload_site_file",
+        json!({ "path": "/category/other.html", "text": "<p>tool</p>" }),
+    )
+    .await;
+    let kind = refusal(
+        &state,
+        &token,
+        "create_term",
+        json!({ "taxonomy": "category", "name": "Other", "slug": "other.html" }),
+    )
+    .await;
+    assert_eq!(kind, "conflict");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_move_cant_put_a_descendant_on_a_files_path() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let site = boot_live(tmp.path()).await;
+    let token = token_for(&site.store, "root", "administrator").await;
+    ok(
+        &site.state,
+        &token,
+        "upload_site_file",
+        json!({ "path": "/docs/tool.html", "text": "<p>tool</p>" }),
+    )
+    .await;
+    let page = |slug: &str, parent: Option<u64>| json!({ "title": slug, "slug": slug, "status": "published", "markdown": "Hi.", "parent": parent });
+    let guides = ok(&site.state, &token, "create_page", page("guides", None)).await;
+    let guides_id = guides["id"].as_u64().expect("an id");
+    ok(
+        &site.state,
+        &token,
+        "create_page",
+        page("tool.html", Some(guides_id)),
+    )
+    .await;
+
+    // Renaming `guides` to `docs` moves its child to /docs/tool.html, the file's path.
+    let kind = refusal(
+        &site.state,
+        &token,
+        "update_page",
+        json!({ "id": guides_id, "slug": "docs" }),
+    )
+    .await;
+    assert_eq!(kind, "conflict", "the child would land on the file");
+    until_served(&site, "/docs/tool.html", b"<p>tool</p>").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

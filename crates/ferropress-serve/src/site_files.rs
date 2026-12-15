@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use ferropress_core::SITE_FILE_TYPE;
 use ferropress_core::error::Result;
-use ferropress_core::query::FeedEvent;
+use ferropress_core::query::{Compare, FeedEvent, FilterSpec};
 use ferropress_core::site_files::kind_of;
 use ferropress_core::store::RhypeStore;
 use ferropress_core::value::{Object, ObjectId, TypeName, Value};
@@ -105,6 +105,28 @@ pub async fn load_site_files(store: &Arc<dyn RhypeStore>) -> Result<SiteFileMap>
         }
     }
     Ok(map)
+}
+
+/// Read the site file at `path` straight from the store, past the live table: the HTTP path
+/// asks when the table names bytes that are gone, which happens only while the table trails
+/// a replace (the replace deletes the old bytes once the row points at the new ones).
+pub async fn load_site_file_at(
+    store: &Arc<dyn RhypeStore>,
+    path: &str,
+) -> Result<Option<SiteFileEntry>> {
+    let rows = store
+        .filter(FilterSpec {
+            type_name: TypeName::from(SITE_FILE_TYPE),
+            field: "path".to_owned(),
+            op: Compare::Eq,
+            value: Value::String(path.to_owned()),
+            limit: Some(1),
+        })
+        .await?;
+    Ok(rows
+        .first()
+        .and_then(SiteFileMap::entry_of)
+        .map(|(_, entry)| entry))
 }
 
 /// A cheaply cloneable handle to the current [`SiteFileMap`], shared by the HTTP read path

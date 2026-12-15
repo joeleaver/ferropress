@@ -78,7 +78,7 @@ pub(super) async fn admin_upload(
 }
 
 /// Wait until `path` serves `body` (the follower applies a write a moment after it lands).
-async fn until_served(site: &LiveSite, path: &str, body: &[u8]) -> HeaderMap {
+pub(super) async fn until_served(site: &LiveSite, path: &str, body: &[u8]) -> HeaderMap {
     let mut last = None;
     for _ in 0..4000 {
         let (status, headers, got) = fetch(&site.state, path).await;
@@ -355,4 +355,93 @@ async fn the_limits_hold_and_only_administrators_manage_files() {
         2,
         "nothing refused was stored"
     );
+}
+
+/// A `method` request for `path`, with `If-None-Match: etag` when given.
+async fn send(
+    state: &AppState,
+    method: &str,
+    path: &str,
+    etag: Option<&str>,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let mut request = Request::builder().method(method).uri(path);
+    if let Some(etag) = etag {
+        request = request.header(header::IF_NONE_MATCH, etag);
+    }
+    let response = router(state.clone())
+        .oneshot(request.body(Body::empty()).expect("request builds"))
+        .await
+        .expect("router is infallible");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("response body collects");
+    (status, headers, bytes.to_vec())
+}
+
+#[tokio::test]
+async fn a_live_table_that_trails_a_replace_serves_the_new_file_not_a_404() {
+    // No feed follower runs here: the live table keeps whatever it was last given, as it
+    // does on any instance between a replace and its reload.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, state) = crate::mcp::tests::boot(tmp.path());
+    let token = token_for(&store, "root", "administrator").await;
+    let upload = |text: &str, replace: bool| json!({ "path": "/tool.html", "text": text, "replace": replace });
+    ok(
+        &state,
+        &token,
+        "upload_site_file",
+        upload("<p>one</p>", false),
+    )
+    .await;
+    state.site_files.set(
+        ferropress_serve::load_site_files(&store)
+            .await
+            .expect("load site files"),
+    );
+    let (status, headers, body) = send(&state, "GET", "/tool.html", None).await;
+    assert_eq!(
+        (status, body.as_slice()),
+        (StatusCode::OK, &b"<p>one</p>"[..])
+    );
+    let old_etag = header(&headers, header::ETAG).expect("an ETag").to_owned();
+
+    // Replaced: the old bytes are gone, the table still names them.
+    ok(
+        &state,
+        &token,
+        "upload_site_file",
+        upload("<p>two!</p>", true),
+    )
+    .await;
+    let (status, headers, body) = send(&state, "GET", "/tool.html", None).await;
+    assert_eq!(
+        (status, body.as_slice()),
+        (StatusCode::OK, &b"<p>two!</p>"[..])
+    );
+    let new_etag = header(&headers, header::ETAG).expect("an ETag").to_owned();
+    assert_ne!(new_etag, old_etag, "the new file's ETag");
+    // A cache holding the old file is sent the new one, not told its copy is current.
+    let (status, _, body) = send(&state, "GET", "/tool.html", Some(&old_etag)).await;
+    assert_eq!(
+        (status, body.as_slice()),
+        (StatusCode::OK, &b"<p>two!</p>"[..])
+    );
+    let (status, _, _) = send(&state, "GET", "/tool.html", Some(&new_etag)).await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    // A HEAD gives the new file's length.
+    let (status, headers, body) = send(&state, "HEAD", "/tool.html", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.is_empty());
+    assert_eq!(header(&headers, header::CONTENT_LENGTH), Some("11"));
+    assert_eq!(header(&headers, header::ETAG), Some(new_etag.as_str()));
+
+    // Deleted: the table still names it, and the path answers "not found".
+    let id = ok(&state, &token, "list_site_files", json!({})).await["files"][0]["id"].clone();
+    ok(&state, &token, "delete_site_file", json!({ "id": id })).await;
+    let (status, _, _) = send(&state, "GET", "/tool.html", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = send(&state, "HEAD", "/tool.html", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

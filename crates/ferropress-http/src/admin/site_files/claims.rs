@@ -100,7 +100,14 @@ pub(super) async fn check_free(state: &AppState, path: &str) -> Result<(), Admin
         ))
         .on_field(PATH_FIELD);
     }
-    if crate::path_is_front_or_archive_owned(&state.taxonomies, path)
+    // Term archives are read from the store, not the live taxonomy table, which only the
+    // feed updates: a term created a moment ago must already hold its path. (Under the
+    // `redirect_lock` a term write takes too, so the two can't race.) A file's path always
+    // ends in a file extension, so it can never be an archive's `/feed/` or `/page/{n}`.
+    let key = path.trim_start_matches('/');
+    if crate::admin::terms::all_term_archive_paths(state)
+        .await?
+        .contains(key)
         || crate::posts_listing_owns(state, path)
     {
         return Err(AdminError::Conflict(

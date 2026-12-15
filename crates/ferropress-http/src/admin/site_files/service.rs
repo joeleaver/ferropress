@@ -119,14 +119,17 @@ pub async fn upload(
     fields.insert("updated_at".to_owned(), Value::DateTime(now));
 
     let written = match &existing {
-        Some(before) => replace(state, before, fields).await,
+        Some(before) => replace(state, before, fields).await.map_err(Failed::undone),
         None => create(state, &path, fields, now).await,
     };
     let id = match written {
         Ok(id) => id,
-        Err(e) => {
-            discard_blob(state, &blob_key, "after a failed site-file write").await;
-            return Err(e);
+        Err(Failed { error, row_kept }) => {
+            // A row left in place still names the new bytes: keep them, so it serves.
+            if !row_kept {
+                discard_blob(state, &blob_key, "after a failed site-file write").await;
+            }
+            return Err(error);
         }
     };
     if let Some(before) = &existing
@@ -140,6 +143,22 @@ pub async fn upload(
     ))
 }
 
+/// A failed row write, and whether a row naming the new bytes was left in the store anyway
+/// (a create whose undo failed too): then the bytes must stay.
+struct Failed {
+    error: AdminError,
+    row_kept: bool,
+}
+
+impl Failed {
+    fn undone(error: AdminError) -> Self {
+        Self {
+            error,
+            row_kept: false,
+        }
+    }
+}
+
 /// Create the row for a new file at `path`, then settle the claims a write can only settle
 /// after it lands: content written outside the admin meanwhile undoes it, and an automatic
 /// redirect from the path is retired. Answers the new id.
@@ -148,7 +167,7 @@ async fn create(
     path: &str,
     mut fields: FieldMap,
     now: i64,
-) -> Result<ObjectId, AdminError> {
+) -> Result<ObjectId, Failed> {
     fields.insert("path".to_owned(), Value::String(path.to_owned()));
     fields.insert("created_at".to_owned(), Value::DateTime(now));
     let id = state
@@ -161,14 +180,21 @@ async fn create(
             )
             .on_field(PATH_FIELD),
             other => other.into(),
-        })?;
+        })
+        .map_err(Failed::undone)?;
     let settled = match claims::check_no_content_at(state, path).await {
         Ok(()) => claims::settle_redirects(state, path).await,
         Err(clash) => Err(clash),
     };
-    if let Err(e) = settled {
-        delete_retiring_id(state.store.as_ref(), &site_file_type(), id).await?;
-        return Err(e);
+    if let Err(error) = settled {
+        if let Err(undo) = delete_retiring_id(state.store.as_ref(), &site_file_type(), id).await {
+            tracing::error!(%path, error = %undo, "a refused site file's row couldn't be removed");
+            return Err(Failed {
+                error: undo.into(),
+                row_kept: true,
+            });
+        }
+        return Err(Failed::undone(error));
     }
     Ok(id)
 }

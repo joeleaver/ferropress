@@ -35,6 +35,12 @@ use crate::AppState;
 const CACHE_CONTROL: &str = "public, no-cache";
 
 /// Answer a `GET` or `HEAD` for the site file `file`, served at `path`.
+///
+/// `file` comes from the live table, which trails the store by a feed reload. A replace
+/// deletes the old bytes as soon as the row points at the new ones, so in that window the
+/// table names bytes that are gone: then the row is read again from the store and the
+/// current file is served. The URL answers with the old file until the replace commits and
+/// the new one after, never "not found".
 pub(crate) async fn serve(
     state: &AppState,
     method: &Method,
@@ -42,44 +48,79 @@ pub(crate) async fn serve(
     path: &str,
     file: SiteFileEntry,
 ) -> Response {
-    let etag = file.etag();
-    let mut response = if crate::theme_assets::if_none_match(headers, &etag) {
+    let mut file = file;
+    let mut reread = false;
+    loop {
+        let etag = file.etag();
+        let not_modified = crate::theme_assets::if_none_match(headers, &etag);
+        match read(state, method, not_modified, &file).await {
+            Ok(Some(bytes)) => return respond(method, not_modified, &file, &etag, bytes),
+            Ok(None) if !reread => {
+                reread = true;
+                match ferropress_serve::load_site_file_at(&state.store, path).await {
+                    Ok(Some(current)) if current.blob_key != file.blob_key => file = current,
+                    // Deleted, or the same bytes and they are gone: nothing to serve.
+                    Ok(_) => return crate::error_pages::page_not_found(state, path).await,
+                    Err(e) => return server_error(state, path, &e),
+                }
+            }
+            Ok(None) => return crate::error_pages::page_not_found(state, path).await,
+            Err(e) => return server_error(state, path, &e),
+        }
+    }
+}
+
+/// The bytes of `file`, or `None` when the blob store no longer holds them. A `HEAD` or a
+/// `304` sends no body, so for those only the bytes' presence is checked (an empty body).
+async fn read(
+    state: &AppState,
+    method: &Method,
+    not_modified: bool,
+    file: &SiteFileEntry,
+) -> Result<Option<Vec<u8>>, CoreError> {
+    let key = BlobKey(file.blob_key.clone());
+    if not_modified || *method == Method::HEAD {
+        return Ok(state.blobs.exists(&key).await?.then(Vec::new));
+    }
+    match state.blobs.get(&key).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(CoreError::NotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn server_error(state: &AppState, path: &str, e: &CoreError) -> Response {
+    tracing::error!(%path, error = %e, "site file serve failed");
+    crate::error_pages::page_server_error(state)
+}
+
+/// The response for `file`, whose bytes are `bytes` (empty for a `HEAD` or a `304`).
+fn respond(
+    method: &Method,
+    not_modified: bool,
+    file: &SiteFileEntry,
+    etag: &str,
+    bytes: Vec<u8>,
+) -> Response {
+    let mut response = if not_modified {
         StatusCode::NOT_MODIFIED.into_response()
     } else {
-        // A HEAD reads nothing: its headers come from the table.
-        let bytes = if *method == Method::HEAD {
-            Ok(Vec::new())
-        } else {
-            state.blobs.get(&BlobKey(file.blob_key.clone())).await
-        };
-        match bytes {
-            Ok(bytes) => {
-                let mut response = Response::new(Body::from(bytes));
-                let out = response.headers_mut();
-                out.insert(
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static(file.content_type),
-                );
-                if *method == Method::HEAD {
-                    out.insert(header::CONTENT_LENGTH, HeaderValue::from(file.byte_size));
-                }
-                response
-            }
-            // The row names bytes the blob store doesn't hold (deleted between the table's
-            // reload and this read): nothing to serve.
-            Err(CoreError::NotFound { .. }) => {
-                return crate::error_pages::page_not_found(state, path).await;
-            }
-            Err(e) => {
-                tracing::error!(%path, error = %e, "site file serve failed");
-                return crate::error_pages::page_server_error(state);
-            }
+        let mut response = Response::new(Body::from(bytes));
+        let out = response.headers_mut();
+        out.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static(file.content_type),
+        );
+        // A HEAD reads no bytes: its length comes from the row.
+        if *method == Method::HEAD {
+            out.insert(header::CONTENT_LENGTH, HeaderValue::from(file.byte_size));
         }
+        response
     };
     let out = response.headers_mut();
     out.insert(
         header::ETAG,
-        HeaderValue::from_str(&etag).expect("an ETag is quoted hex"),
+        HeaderValue::from_str(etag).expect("an ETag is quoted hex"),
     );
     out.insert(
         header::CACHE_CONTROL,
