@@ -156,4 +156,14 @@ fn a_form_shortcode_in_a_comment_is_only_text() {
         panic!("a paragraph")
     };
     assert_eq!(text(runs), "I tried [contact-form] but nothing shows.");
+    // With attributes or enclosing: dropped as any plugin shortcode, its content kept.
+    let out = convert_classic(
+        "See [contact-form-7 id=\"1\"] and [contact-form]inner words[/contact-form].",
+        &ctx,
+    );
+    assert_eq!(codes(&out), ["shortcode_dropped", "shortcode_dropped"]);
+    let BlockKind::Paragraph { runs } = &out.tree.blocks[0].kind else {
+        panic!("a paragraph")
+    };
+    assert_eq!(text(runs), "See and inner words.");
 }
