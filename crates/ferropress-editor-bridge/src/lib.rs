@@ -117,6 +117,9 @@ use to_doc::{block_to_doc, branch};
 /// Reserved `code_block` `language` values that mark a parked non-prose block.
 const SENTINEL_EMBED: &str = "fp:embed";
 const SENTINEL_CUSTOM: &str = "fp:custom";
+/// Parks a form block (`form_embed`, or a form body's `form_field` / `form_submit`): its
+/// payload is the block's kind as JSON (`{"type": "form_embed", "form": "…"}`).
+const SENTINEL_FORM: &str = "fp:form";
 
 // ── Public API ───────────────────────────────────────────────────────────────────
 

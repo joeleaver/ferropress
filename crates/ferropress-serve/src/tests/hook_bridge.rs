@@ -127,6 +127,35 @@ async fn dispatch_change_is_gated_by_has_hooks() {
     assert_eq!(payload["kind"], "create");
 }
 
+#[tokio::test]
+async fn form_types_never_reach_action_hooks() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (store, _blobs, _theme) = boot(tmp.path());
+    // A plugin registering every form action still gets none of them: submissions carry
+    // visitors' personal data, and actions need no capability (docs/design/forms.md, 4.3).
+    let names: Vec<String> = ferropress_core::forms::FORM_TYPES
+        .iter()
+        .flat_map(|t| {
+            let t = t.to_ascii_lowercase();
+            ["created", "updated", "deleted"].map(|v| format!("{t}.{v}"))
+        })
+        .collect();
+    let rec = Arc::new(RecordingDispatcher {
+        allow: names.iter().cloned().collect(),
+        seen: Mutex::new(Vec::new()),
+    });
+    let bridge = HookBridge::new(store, rec.clone());
+    for (i, type_name) in ferropress_core::forms::FORM_TYPES.iter().enumerate() {
+        for kind in [ChangeKind::Create, ChangeKind::Update, ChangeKind::Delete] {
+            bridge
+                .dispatch_change(&change_of(kind, type_name, i as u64 + 1, 1))
+                .await;
+        }
+    }
+    assert!(rec.events().is_empty(), "{:?}", rec.events());
+    assert_eq!(names.len(), 15, "every form type, every verb");
+}
+
 /// Re-run `probe` until it yields `Some` (the bridge dispatches asynchronously),
 /// panicking with `what` after 5s.
 async fn wait_for<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) -> T {

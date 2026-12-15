@@ -39,9 +39,17 @@ impl BlockTree {
     ///   `align` is one of [`LAYOUT_ALIGN`];
     /// - a `spacer`'s `height` parses as [`SizeUse::Height`], and it has no children;
     /// - no two blocks anywhere in the tree share a `uid`.
+    /// - a `form_field` or `form_submit` is refused: they belong only in a form's body,
+    ///   which [`Self::validate_form_body`] checks; a `form_embed` names a form by a
+    ///   uuid-shaped token (whether that form exists is the save service's check).
     pub fn validate(&self) -> Result<()> {
+        self.validate_within(Within::default())
+    }
+
+    /// [`Self::validate`]'s walk, starting from `within`.
+    pub(super) fn validate_within(&self, within: Within) -> Result<()> {
         for (i, block) in self.blocks.iter().enumerate() {
-            block.validate(&format!("blocks[{i}]"), Within::default())?;
+            block.validate(&format!("blocks[{i}]"), within)?;
         }
         let mut seen = HashMap::new();
         for (i, block) in self.blocks.iter().enumerate() {
@@ -51,21 +59,29 @@ impl BlockTree {
     }
 }
 
-fn invalid(path: &str, what: &str, detail: String) -> CoreError {
+pub(super) fn invalid(path: &str, what: &str, detail: String) -> CoreError {
     CoreError::Validation(format!("{path} ({what}): {detail}"))
 }
 
 /// Where a block sits, for the rules that depend on its parent.
 #[derive(Debug, Clone, Copy, Default)]
-struct Within {
+pub(super) struct Within {
     /// Its parent is a `layout`.
-    layout: bool,
+    pub(super) layout: bool,
     /// How many layouts enclose it.
-    layouts: usize,
+    pub(super) layouts: usize,
+    /// It is in a form's body ([`BlockTree::validate_form_body`]), at any depth.
+    pub(super) in_form: bool,
 }
 
 /// Refuse `value` unless it is one of `allowed`.
-fn one_of(path: &str, what: &str, field: &str, value: &str, allowed: &[&str]) -> Result<()> {
+pub(super) fn one_of(
+    path: &str,
+    what: &str,
+    field: &str,
+    value: &str,
+    allowed: &[&str],
+) -> Result<()> {
     if allowed.contains(&value) {
         return Ok(());
     }
@@ -96,6 +112,7 @@ impl Block {
             };
             return Err(invalid(path, self.kind.type_name(), detail));
         }
+        self.validate_form_block(path, within)?;
         match &self.kind {
             BlockKind::Image {
                 align, href, width, ..
@@ -237,6 +254,7 @@ impl Block {
                         Within {
                             layout: true,
                             layouts: within.layouts + 1,
+                            in_form: within.in_form,
                         },
                     )?;
                 }
@@ -278,11 +296,15 @@ impl Block {
             | BlockKind::List { .. }
             | BlockKind::Code { .. }
             | BlockKind::Embed { .. }
-            | BlockKind::Custom { .. } => {}
+            | BlockKind::Custom { .. }
+            // Checked by `validate_form_block` above.
+            | BlockKind::FormField { .. }
+            | BlockKind::FormSubmit { .. }
+            | BlockKind::FormEmbed { .. } => {}
         }
         let within = Within {
             layout: false,
-            layouts: within.layouts,
+            ..within
         };
         for (i, child) in self.children.iter().enumerate() {
             child.validate(&format!("{path}.children[{i}]"), within)?;
@@ -362,6 +384,9 @@ impl BlockKind {
             BlockKind::Code { .. } => "code",
             BlockKind::Embed { .. } => "embed",
             BlockKind::Custom { .. } => "custom",
+            BlockKind::FormField { .. } => "form_field",
+            BlockKind::FormSubmit { .. } => "form_submit",
+            BlockKind::FormEmbed { .. } => "form_embed",
         }
     }
 }

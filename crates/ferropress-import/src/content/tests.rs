@@ -126,6 +126,9 @@ fn kinds(blocks: &[Block]) -> Vec<&'static str> {
             BlockKind::Code { .. } => "code",
             BlockKind::Embed { .. } => "embed",
             BlockKind::Custom { .. } => "custom",
+            BlockKind::FormField { .. } => "form_field",
+            BlockKind::FormSubmit { .. } => "form_submit",
+            BlockKind::FormEmbed { .. } => "form_embed",
         })
         .collect()
 }

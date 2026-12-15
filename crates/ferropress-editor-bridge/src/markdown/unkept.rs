@@ -3,7 +3,7 @@
 
 use rinch_editor_core::serialize::{DocNode, JsonAttr};
 
-use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+use crate::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
 
 /// `doc` with what doesn't change its meaning taken out: a numbered list's
 /// `start` of 1, which the reader writes and the bridge leaves to its default, and
@@ -42,6 +42,7 @@ fn sentinel(node: &DocNode) -> Option<&'static str> {
     match node.attrs.get("language") {
         Some(JsonAttr::Str(l)) if l == SENTINEL_EMBED => Some(SENTINEL_EMBED),
         Some(JsonAttr::Str(l)) if l == SENTINEL_CUSTOM => Some(SENTINEL_CUSTOM),
+        Some(JsonAttr::Str(l)) if l == SENTINEL_FORM => Some(SENTINEL_FORM),
         _ => None,
     }
 }
@@ -54,6 +55,7 @@ pub(super) fn unrevived(read: &DocNode) -> Option<(String, String)> {
             let source = crate::from_doc::code_text(&node.content);
             let revived = match sentinel(node) {
                 Some(SENTINEL_EMBED) => crate::from_doc::revive_embed(&source),
+                Some(SENTINEL_FORM) => crate::from_doc::revive_form(&source),
                 _ => crate::from_doc::revive_custom(&source),
             };
             return revived
@@ -172,6 +174,8 @@ fn describe(node: &DocNode, kept: Option<&DocNode>) -> String {
     if let Some(tag) = sentinel(node) {
         let shape = if tag == SENTINEL_EMBED {
             "{\"provider\": \"…\", \"url\": \"…\"}: two strings"
+        } else if tag == SENTINEL_FORM {
+            "{\"type\": \"form_embed\", \"form\": \"…\"}: a form's uuid"
         } else {
             "{\"plugin\": \"…\", \"name\": \"…\", \"data\": …}: two strings and any JSON"
         };

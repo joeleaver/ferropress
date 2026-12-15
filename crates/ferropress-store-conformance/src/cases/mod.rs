@@ -6,6 +6,7 @@ pub mod bootstrap;
 pub mod crud;
 pub mod feed;
 pub mod filter;
+pub mod form_usage;
 pub mod links;
 pub mod media_usage;
 pub mod origin;

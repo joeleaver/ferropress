@@ -34,6 +34,7 @@ use super::{
 };
 use crate::AppState;
 use crate::fields::{json_field, str_field};
+use ferropress_core::media_usage::HolderKind;
 
 /// The Posts service's view of the trash ([`trash`](super::super::trash)).
 const KIND: Kind = Kind {
@@ -311,7 +312,7 @@ pub async fn save(
         "block_tree".to_owned(),
         Value::Json(body.block_tree.clone()),
     );
-    check_added_content(state, &current.fields, &after).await?;
+    check_added_content(state, HolderKind::Post, &current.fields, &after).await?;
     let relation_work: Result<(), AdminError> = async {
         if let Some(action) = terms_plan {
             apply_terms(state, ObjectId(id), action).await?;

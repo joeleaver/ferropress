@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ferropress_core::block::{Block, BlockKind, InlineRun};
 use rinch_editor_core::serialize::{DocMark, DocNode, JsonAttr};
 
-use super::{SENTINEL_CUSTOM, SENTINEL_EMBED};
+use super::{SENTINEL_CUSTOM, SENTINEL_EMBED, SENTINEL_FORM};
 use crate::figures::Figures;
 
 // ── DocNode constructors ──────────────────────────────────────────────────────────
@@ -154,6 +154,15 @@ pub(crate) fn block_to_doc(block: &Block, mut figures: Option<&mut Figures>) -> 
         BlockKind::Custom { plugin, name, data } => sentinel(
             SENTINEL_CUSTOM,
             &serde_json::json!({ "plugin": plugin, "name": name, "data": data }),
+        ),
+
+        // Parked whole, so a post's form embed survives the editor; a form body's own
+        // fields have no editor node here (the form editor maps them itself).
+        BlockKind::FormEmbed { .. }
+        | BlockKind::FormField { .. }
+        | BlockKind::FormSubmit { .. } => sentinel(
+            SENTINEL_FORM,
+            &serde_json::to_value(&block.kind).unwrap_or(serde_json::Value::Null),
         ),
     };
     vec![node]

@@ -49,6 +49,9 @@ serde_json = { workspace = true }
 # Best-effort cache + regen log their swallowed faults (never fail the request /
 # tear down the loop).
 tracing = { workspace = true }
+# The form service (`forms`): new forms get a v7 uuid, and its errors are typed.
+uuid = { workspace = true }
+thiserror = { workspace = true }
 # The live SiteSettings snapshot is swapped under a short write lock when the
 # regen loop sees a Setting change; the read path clones the current Arc.
 parking_lot = { workspace = true }

@@ -293,6 +293,9 @@ fn peek(block: &Block) -> PeekLine {
         BlockKind::Embed { provider, .. } => ("\u{2197}".to_owned(), format!("Embed, {provider}")),
         BlockKind::Custom { .. } => ("\u{2726}".to_owned(), "Plugin block".to_owned()),
         BlockKind::Cell { .. } => ("".to_owned(), "Cell".to_owned()),
+        BlockKind::FormEmbed { .. } => ("\u{2709}".to_owned(), "Form".to_owned()),
+        BlockKind::FormField { label, .. } => ("\u{2709}".to_owned(), format!("Field, {label}")),
+        BlockKind::FormSubmit { label } => ("\u{2709}".to_owned(), format!("Button, {label}")),
     };
     PeekLine {
         heading: matches!(block.kind, BlockKind::Heading { .. }),

@@ -18,8 +18,8 @@ use ferropress_core::store::RhypeStore;
 use ferropress_core::value::TypeName;
 use ferropress_core::{PAGE_TYPE, POST_TYPE};
 use ferropress_store_conformance::cases::{
-    bootstrap, crud, feed, filter, links, media_usage, origin, ports, publish, redirects, seed,
-    txn, txn_links, vector,
+    bootstrap, crud, feed, filter, form_usage, links, media_usage, origin, ports, publish,
+    redirects, seed, txn, txn_links, vector,
 };
 use ferropress_store_conformance::server::RhypedbServer;
 use ferropress_store_conformance::{fields, next_event, s};
@@ -93,6 +93,9 @@ shared_cases!(
     media_usage::reconcile_backfills_and_settles,
     media_usage::a_save_and_a_delete_never_both_win,
     media_usage::a_delete_between_resolve_and_commit_fails_the_save,
+    form_usage::an_embedded_form_is_kept_and_its_rows_cascade,
+    form_usage::a_new_embed_needs_an_available_form,
+    form_usage::form_reconcile_settles_a_pending_set,
 );
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1980,6 +1980,7 @@ dependencies = [
  "sha2 0.10.9",
  "similar",
  "tempfile",
+ "thiserror 2.0.18",
  "time",
  "time-tz",
  "tokio",
@@ -1987,6 +1988,7 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.22.27",
  "tracing",
+ "uuid",
  "zip",
 ]
 

@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 
 use crate::error::{CoreError, Result};
+use crate::form_usage::{self, FormRefs};
+use crate::forms::FORM_TYPE;
 use crate::query::{Compare, FilterSpec};
 use crate::store::RhypeStore;
 use crate::txn::{Conflict, Guard, GuardValue, RowRef, Transaction};
@@ -22,6 +24,9 @@ pub enum UsageError {
     /// The write adds references to media that does not exist (deleted, perhaps, while
     /// the write was being made). Nothing was written.
     Missing(MediaRefs),
+    /// The write adds embeds of forms that do not exist or are in the trash (uuids).
+    /// Nothing was written.
+    MissingForms(FormRefs),
     /// The store failed, or the write kept losing races ([`CoreError::Conflict`]).
     Store(CoreError),
 }
@@ -80,11 +85,11 @@ pub fn stage_replace(
 
 /// Whether a transaction that staged a usage replacement lost a race and should be built
 /// again from fresh reads: a guard or `@unique` conflict (another write replaced the set,
-/// or created it first), or a link to media deleted since it was resolved.
+/// or created it first), or a link to media (or a form) deleted since it was resolved.
 pub fn lost_race(e: &CoreError) -> bool {
     match e {
         CoreError::Conflict(_) => true,
-        CoreError::NotFound { type_name, .. } => type_name == MEDIA_TYPE,
+        CoreError::NotFound { type_name, .. } => type_name == MEDIA_TYPE || type_name == FORM_TYPE,
         _ => false,
     }
 }
@@ -123,9 +128,17 @@ pub async fn update_holder(
             }
             _ => current_set(store, &row_key(kind, id)).await?,
         };
+        // A write that can't change the forms the row embeds leaves its form set alone.
+        let forms_set = if form_usage::holds_forms(kind) && form_usage::patch_touches(kind, &patch)
+        {
+            Some(form_usage::current_set(store, &row_key(kind, id)).await?)
+        } else {
+            None
+        };
         let row = store.get(&type_name, id).await?;
         let key = key_of(kind, id, &row.fields);
         let before = refs_of(&row.fields);
+        let forms_before = form_usage::refs_of(kind, &row.fields);
         let mut after_fields = row.fields;
         after_fields.extend(patch.clone());
         let resolved = resolve(store, &refs_of(&after_fields)).await?;
@@ -144,6 +157,26 @@ pub async fn update_holder(
             current,
             &resolved.media,
         );
+        if let Some(forms_current) = forms_set {
+            let forms_after = form_usage::refs_of(kind, &after_fields);
+            let forms = form_usage::resolve(store, &forms_after).await?;
+            let added: FormRefs = forms
+                .unavailable
+                .difference(&forms_before)
+                .cloned()
+                .collect();
+            if !added.is_empty() {
+                return Err(UsageError::MissingForms(added));
+            }
+            form_usage::stage_replace(
+                &mut txn,
+                kind,
+                &row_key(kind, id),
+                RowRef::Existing(id),
+                forms_current,
+                &forms.forms,
+            );
+        }
         match store.transaction(txn).await {
             Ok(_) => return Ok(()),
             Err(e) if lost_race(&e) => last = Some(e),
@@ -167,13 +200,18 @@ pub async fn create_holder(
 ) -> std::result::Result<ObjectId, UsageError> {
     let type_name = TypeName::from(kind.type_name());
     let refs = refs_of(&fields);
+    let form_refs = form_usage::refs_of(kind, &fields);
     let mut last = None;
     for _ in 0..WRITE_ATTEMPTS {
         let resolved = resolve(store, &refs).await?;
         if !resolved.missing.is_empty() {
             return Err(UsageError::Missing(resolved.missing));
         }
-        if resolved.media.is_empty() && kind != HolderKind::Setting {
+        let forms = form_usage::resolve(store, &form_refs).await?;
+        if !forms.unavailable.is_empty() {
+            return Err(UsageError::MissingForms(forms.unavailable));
+        }
+        if resolved.media.is_empty() && forms.forms.is_empty() && kind != HolderKind::Setting {
             // Nothing to protect, and a holder with no usage set uses nothing.
             return Ok(store.create(&type_name, fields).await?);
         }
@@ -192,11 +230,33 @@ pub async fn create_holder(
         let mut txn = Transaction::new();
         let holder = txn.create_row(kind.type_name(), fields.clone());
         stage_replace(&mut txn, kind, &key, holder, current, &resolved.media);
+        // A new holder has no form set yet; one it needs starts pending like its media
+        // set (a setting never embeds forms, so this key is always a pending one).
+        let forms_key = format!("{PENDING_PREFIX}{}", uuid::Uuid::new_v4());
+        let forms_staged = form_usage::holds_forms(kind)
+            && form_usage::stage_replace(&mut txn, kind, &forms_key, holder, None, &forms.forms);
         match store.transaction(txn).await {
             Ok(done) => {
                 let id = done.created[0];
                 if pending {
-                    finish_pending(store, done.created[1], &key, &row_key(kind, id)).await;
+                    finish_pending(
+                        store,
+                        MEDIA_USAGE_TYPE,
+                        done.created[1],
+                        &key,
+                        &row_key(kind, id),
+                    )
+                    .await;
+                }
+                if forms_staged {
+                    finish_pending(
+                        store,
+                        form_usage::FORM_USAGE_TYPE,
+                        done.created[2],
+                        &forms_key,
+                        &row_key(kind, id),
+                    )
+                    .await;
                 }
                 return Ok(id);
             }
@@ -209,14 +269,16 @@ pub async fn create_holder(
     ))
 }
 
-/// Give the usage set `set`, created under the pending key `pending`, its holder's key
+/// Give the usage set `set` (a `usage_type` row: a media or a form set), created under the
+/// pending key `pending`, its holder's key
 /// `key`. If another write already created a set under `key` (it learnt the new id and
 /// saved the holder first, from the holder as it now is), that set is the current one and
 /// this one is deleted. A failure is logged, not answered: the holder was written and its
 /// media is protected either way, and [`super::reconcile_all`] settles the set at the next
 /// boot.
-pub(super) async fn finish_pending(
+pub async fn finish_pending(
     store: &dyn RhypeStore,
+    usage_type: &str,
     set: ObjectId,
     pending: &str,
     key: &str,
@@ -224,7 +286,7 @@ pub(super) async fn finish_pending(
     let still_pending = || Guard::field_eq("holder", GuardValue::String(pending.to_owned()));
     let mut rename = Transaction::new();
     rename.update_if(
-        MEDIA_USAGE_TYPE,
+        usage_type,
         set,
         FieldMap::from([("holder".to_owned(), Value::String(key.to_owned()))]),
         still_pending(),
@@ -232,7 +294,7 @@ pub(super) async fn finish_pending(
     let outcome = match store.transaction(rename).await {
         Err(CoreError::Conflict(Conflict::Unique { .. })) => {
             let mut drop = Transaction::new();
-            drop.delete_if(MEDIA_USAGE_TYPE, set, still_pending());
+            drop.delete_if(usage_type, set, still_pending());
             store.transaction(drop).await.map(|_| ())
         }
         other => other.map(|_| ()),
@@ -244,7 +306,8 @@ pub(super) async fn finish_pending(
             error = %e,
             set = set.0,
             key,
-            "a new holder's media usage set kept its pending key; the next boot settles it"
+            usage_type,
+            "a new holder's usage set kept its pending key; the next boot settles it"
         ),
     }
 }

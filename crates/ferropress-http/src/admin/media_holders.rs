@@ -20,6 +20,7 @@ use serde_json::Value as JsonValue;
 
 use ferropress_core::entity::plugin_setting_key;
 use ferropress_core::error::CoreError;
+use ferropress_core::form_usage;
 use ferropress_core::media_usage::{self, HolderKind, MediaRefs, UsageError};
 use ferropress_core::value::{FieldMap, ObjectId, Value};
 use ferropress_render_form::{ControlKind, Field, schema_for_settings};
@@ -87,7 +88,7 @@ impl MediaFields {
     /// The media references a holder row of `kind` with these fields holds.
     pub(crate) fn refs(&self, kind: HolderKind, fields: &FieldMap) -> MediaRefs {
         match kind {
-            HolderKind::Post | HolderKind::Page => MediaRefs::of_content(fields),
+            HolderKind::Post | HolderKind::Page | HolderKind::Form => MediaRefs::of_content(fields),
             HolderKind::Widget => self.widget_refs(fields),
             HolderKind::Setting => self.setting_refs(fields),
         }
@@ -125,8 +126,9 @@ impl MediaFields {
 }
 
 /// The admin answer to a failed holder write: references to media that does not exist
-/// are a 400 on `field_of` the missing references, a write that kept losing races a 409,
-/// and anything else the store's own error.
+/// are a 400 on `field_of` the missing references, a new embed of a form that does not
+/// exist or is in the trash a 400 on `block_tree` (the only field that embeds forms), a
+/// write that kept losing races a 409, and anything else the store's own error.
 pub(crate) fn usage_error(
     e: UsageError,
     field_of: impl Fn(&MediaRefs) -> &'static str,
@@ -136,6 +138,11 @@ pub(crate) fn usage_error(
             AdminError::BadRequest(format!("no such media: {}", refs.describe()))
                 .on_field(field_of(&refs))
         }
+        UsageError::MissingForms(uuids) => AdminError::BadRequest(format!(
+            "no such form, or it is in the trash: {}",
+            uuids.into_iter().collect::<Vec<_>>().join(", ")
+        ))
+        .on_field("block_tree"),
         UsageError::Store(e) => store_error(e),
     }
 }
@@ -204,11 +211,13 @@ pub(crate) async fn create_content(
 }
 
 /// Refuse, before anything is written, a save of a post or page whose fields go from
-/// `before` to `after` and add a reference to media that does not exist. The write itself
-/// checks again ([`update_content`]); this is for a save that writes other things (its
-/// terms, its featured image) before its fields.
+/// `before` to `after` and add a reference to media that does not exist, or an embed of a
+/// form that does not exist or is in the trash. The write itself checks both again
+/// ([`update_content`]); this is for a save that writes other things (its terms, its
+/// featured image) before its fields, so a refused embed doesn't leave them half saved.
 pub(crate) async fn check_added_content(
     state: &AppState,
+    kind: HolderKind,
     before: &FieldMap,
     after: &FieldMap,
 ) -> Result<(), AdminError> {
@@ -216,10 +225,24 @@ pub(crate) async fn check_added_content(
     let missing = media_usage::resolve(state.store.as_ref(), &added)
         .await?
         .missing;
-    if missing.is_empty() {
+    if !missing.is_empty() {
+        return Err(usage_error(UsageError::Missing(missing), content_field));
+    }
+    let before_forms = form_usage::refs_of(kind, before);
+    let added_forms: form_usage::FormRefs = form_usage::refs_of(kind, after)
+        .difference(&before_forms)
+        .cloned()
+        .collect();
+    let unavailable = form_usage::resolve(state.store.as_ref(), &added_forms)
+        .await?
+        .unavailable;
+    if unavailable.is_empty() {
         Ok(())
     } else {
-        Err(usage_error(UsageError::Missing(missing), content_field))
+        Err(usage_error(
+            UsageError::MissingForms(unavailable),
+            content_field,
+        ))
     }
 }
 
