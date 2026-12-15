@@ -166,32 +166,60 @@ impl Report {
         self.findings.iter().filter(|f| f.level == level).count()
     }
 
-    /// The report for people: errors first, then warnings, then notes; within each,
-    /// grouped by code, every finding on its own line with its detail beneath.
+    /// The report for people: errors first, then the forms to rebuild, then warnings,
+    /// then notes; within each, grouped by code, every finding on its own line with its
+    /// detail beneath. Forms (`form_found`, Warnings) are a group of their own, so an
+    /// author sees at a glance which posts need one rebuilt; they are not listed again
+    /// among the warnings.
     pub fn render_text(&self) -> String {
         let mut out = String::new();
-        for level in [Level::Error, Level::Warning, Level::Note] {
-            let mut by_code: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
-            for f in self.findings.iter().filter(|f| f.level == level) {
-                by_code.entry(f.code).or_default().push(f);
-            }
-            if by_code.is_empty() {
-                continue;
-            }
-            let _ = writeln!(out, "\n{} — {}", level.heading(), self.count(level));
-            for (code, findings) in by_code {
-                let _ = writeln!(out, "  [{code}] ×{}", findings.len());
-                for f in findings {
-                    let _ = writeln!(out, "    {}: {}", f.subject, f.message);
-                    if let Some(detail) = &f.detail {
-                        for line in detail.lines() {
-                            let _ = writeln!(out, "      | {line}");
-                        }
-                    }
+        let is_form = |f: &&Finding| f.code == FORM_FOUND;
+        let errors: Vec<&Finding> = self.at(Level::Error).collect();
+        let forms: Vec<&Finding> = self.findings.iter().filter(is_form).collect();
+        let warnings: Vec<&Finding> = self.at(Level::Warning).filter(|f| !is_form(f)).collect();
+        let notes: Vec<&Finding> = self.at(Level::Note).collect();
+        for (heading, group) in [
+            (Level::Error.heading(), errors),
+            (FORMS_HEADING, forms),
+            (Level::Warning.heading(), warnings),
+            (Level::Note.heading(), notes),
+        ] {
+            render_group(&mut out, heading, &group);
+        }
+        out
+    }
+
+    fn at(&self, level: Level) -> impl Iterator<Item = &Finding> {
+        self.findings.iter().filter(move |f| f.level == level)
+    }
+}
+
+/// The code of a form the import found and did not bring over (`crate::forms`).
+pub const FORM_FOUND: &str = "form_found";
+
+/// The text report's heading for [`FORM_FOUND`] findings.
+const FORMS_HEADING: &str = "Forms to rebuild (not imported)";
+
+/// One group of the text report: its heading and count, then its findings by code.
+fn render_group(out: &mut String, heading: &str, findings: &[&Finding]) {
+    if findings.is_empty() {
+        return;
+    }
+    let mut by_code: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
+    for f in findings {
+        by_code.entry(f.code).or_default().push(f);
+    }
+    let _ = writeln!(out, "\n{heading} — {}", findings.len());
+    for (code, findings) in by_code {
+        let _ = writeln!(out, "  [{code}] ×{}", findings.len());
+        for f in findings {
+            let _ = writeln!(out, "    {}: {}", f.subject, f.message);
+            if let Some(detail) = &f.detail {
+                for line in detail.lines() {
+                    let _ = writeln!(out, "      | {line}");
                 }
             }
         }
-        out
     }
 }
 
@@ -224,6 +252,34 @@ mod tests {
         assert!(e < w && w < n, "{text}");
         assert!(text.contains("post #7 \"Hello\": removed [foo]"), "{text}");
         assert!(text.contains("      | [foo bar=1]"), "{text}");
+    }
+
+    #[test]
+    fn forms_are_a_group_of_their_own() {
+        let mut r = Report::default();
+        let post = Subject::new("post", Some(7), "Contact");
+        r.extend_issues(
+            &post,
+            [
+                Issue::new(Level::Warning, FORM_FOUND, "a Jetpack form")
+                    .with_detail("[contact-form]"),
+                Issue::new(Level::Warning, "shortcode_dropped", "removed [foo]"),
+            ],
+        );
+        let text = r.render_text();
+        let forms = text
+            .find("Forms to rebuild (not imported) — 1")
+            .expect(&text);
+        let warnings = text
+            .find("Warnings (changed or lost in the import) — 1")
+            .expect(&text);
+        assert!(forms < warnings, "{text}");
+        assert_eq!(text.matches("[form_found]").count(), 1, "{text}");
+        assert!(
+            text.contains("post #7 \"Contact\": a Jetpack form"),
+            "{text}"
+        );
+        assert_eq!(r.count(Level::Warning), 2);
     }
 
     #[test]

@@ -57,6 +57,10 @@ impl Converter<'_, '_> {
     /// Map one block (and what it holds) onto `out`.
     pub(crate) fn map_block(&mut self, b: &GBlock, out: &mut Vec<Block>) {
         let name = b.name.as_str();
+        if let Some(plugin) = crate::forms::block_plugin(name) {
+            // The form and its field blocks: one finding, nothing imported.
+            return self.form_block(b, &plugin);
+        }
         match name {
             "core/freeform" | "core/shortcode" => out.extend(self.classic(&b.html())),
             "core/html" => {

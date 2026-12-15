@@ -21,6 +21,7 @@ mod bound;
 mod embeds;
 mod figures;
 mod flat;
+mod forms;
 mod gutenberg;
 mod html;
 mod inline;
@@ -143,6 +144,8 @@ pub(crate) struct Converter<'c, 'a> {
     /// How many layouts (`core/columns`, rows) the walk is inside, against
     /// [`ferropress_core::LAYOUT_DEPTH_MAX`].
     pub(crate) layouts: usize,
+    /// How many forms the body has shown so far (each is reported, numbered).
+    pub(crate) forms: usize,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -155,6 +158,7 @@ impl<'c, 'a> Converter<'c, 'a> {
             depth: 0,
             too_deep_reported: None,
             layouts: 0,
+            forms: 0,
         }
     }
 

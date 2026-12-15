@@ -474,8 +474,11 @@ impl Converter<'_, '_> {
     /// Report an element whose content does not reach Ferropress.
     pub(crate) fn dropped(&mut self, el: ElementRef) {
         let name = el.value().name();
+        if name == "form" {
+            return self.form_element(el);
+        }
         let why = match name {
-            "form" | "input" | "button" | "select" | "textarea" => {
+            "input" | "button" | "select" | "textarea" => {
                 "Ferropress content has no forms".to_owned()
             }
             "script" | "noscript" | "style" | "template" => {
