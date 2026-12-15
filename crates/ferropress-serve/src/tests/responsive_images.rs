@@ -78,7 +78,7 @@ async fn a_photo_is_offered_at_its_variant_widths_on_the_permalink_and_the_listi
     );
     assert!(page.contains(&hero), "featured srcset missing:\n{page}");
     // The body image: core writes `srcset` and `sizes` (capped at the original's width).
-    let body = format!("srcset=\"{srcset}\" sizes=\"auto, (max-width: 3000px) 100vw, 3000px\"");
+    let body = format!("srcset=\"{srcset}\" sizes=\"(max-width: 3000px) 100vw, 3000px\"");
     assert!(page.contains(&body), "body srcset missing:\n{page}");
 
     let home = render(&store, &blobs, &theme, &settings, "/").await;

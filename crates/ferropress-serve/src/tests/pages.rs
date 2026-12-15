@@ -483,7 +483,8 @@ fn legacy_envelope_without_template_deserializes_to_none() {
         "is_post": false,
         "summary": "",
         "seo": null,
-        "body": "<p>x</p>"
+        "body": "<p>x</p>",
+        "body_format": crate::content::BODY_FORMAT
     });
     let page: crate::content::CachedPage =
         serde_json::from_value(json).expect("a pre-template envelope must still deserialize");
@@ -517,7 +518,8 @@ fn a_pre_responsive_image_envelope_is_rejected_so_it_rebuilds() {
             "url": "/media/00000000-0000-4000-8000-000000000000", "width": 800, "height": 600,
             "srcset": "/media/00000000-0000-4000-8000-000000000000.320w 320w"
         },
-        "is_post": true, "summary": "", "seo": null, "body": "<p>x</p>"
+        "is_post": true, "summary": "", "seo": null, "body": "<p>x</p>",
+        "body_format": crate::content::BODY_FORMAT
     });
     let page: crate::content::CachedPage =
         serde_json::from_value(current).expect("the current envelope deserializes");

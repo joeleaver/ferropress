@@ -2,6 +2,28 @@
 
 use super::*;
 
+/// The format of the body markup baked into [`CachedPage::body`] and
+/// [`CachedHomePost::body`]. Bump it whenever what the body bakes changes in a way a
+/// cached page must not keep (an attribute the renderer or [`super::body`] writes, say):
+/// an envelope carrying any other value, or none, fails to deserialize and is rebuilt on
+/// first access, like any other shape drift (see [`CachedPage`]).
+///
+/// * 1 (0.11.1): image `sizes` no longer starts with `auto`. 0.11.0's bodies did, and
+///   browsers laid those images out 150 px tall. Its envelopes have no `body_format`.
+pub(crate) const BODY_FORMAT: u32 = 1;
+
+/// Deserialize a `body_format`, refusing any value but [`BODY_FORMAT`].
+fn current_body_format<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let found = u32::deserialize(d)?;
+    if found == BODY_FORMAT {
+        Ok(found)
+    } else {
+        Err(serde::de::Error::custom(format_args!(
+            "body format {found}, expected {BODY_FORMAT}"
+        )))
+    }
+}
+
 /// The cached, per-object render of a page: the expensive block-tree -> HTML body
 /// (with media `src`s already rewritten) plus the object's own metadata. This is
 /// what the prerender cache stores (serialized as JSON). The chrome is NOT baked
@@ -76,6 +98,9 @@ pub(crate) struct CachedPage {
     pub seo: Option<Seo>,
     /// The rendered, media-rewritten block body (emitted `| safe`).
     pub body: String,
+    /// [`BODY_FORMAT`] when [`Self::body`] was baked; any other value, or none, is a miss.
+    #[serde(deserialize_with = "current_body_format")]
+    pub body_format: u32,
 }
 
 /// The cached front page: either a configured static [`Page`](CachedFront::Static) or the
@@ -145,6 +170,9 @@ pub(crate) struct CachedHomePost {
     /// existed fails to deserialize and is rebuilt on first access, rather than serving rows
     /// with an empty body.
     pub body: String,
+    /// [`BODY_FORMAT`] when [`Self::body`] was baked; any other value, or none, is a miss.
+    #[serde(deserialize_with = "current_body_format")]
+    pub body_format: u32,
     /// Publish instant (epoch millis, UTC) for the live-formatted dateline.
     pub published_at: Option<i64>,
     /// The author's `User` id; the byline NAME is resolved live from the author directory.
