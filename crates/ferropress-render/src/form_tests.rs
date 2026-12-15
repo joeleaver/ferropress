@@ -126,11 +126,6 @@ fn an_embedded_form_renders_the_documented_markup() {
              data-fp-form=\"{UUID}\" data-fp-form-v=\"3\">\
              <input type=\"hidden\" name=\"fp_from\" value=\"/about\">\
              <input type=\"hidden\" name=\"fp_v\" value=\"3\">\
-             <div class=\"fp-form__hp\" aria-hidden=\"true\" style=\"position:absolute;\
-             left:-10000px;top:auto;width:1px;height:1px;overflow:hidden\">\
-             <label for=\"f-e1-{hp}\">Leave this box empty</label>\
-             <input type=\"text\" id=\"f-e1-{hp}\" name=\"{hp}\" value=\"\" tabindex=\"-1\" \
-             autocomplete=\"off\" maxlength=\"1000\"></div>\
              <div class=\"fp-field fp-field--email\" data-fp-field=\"email\">\
              <label class=\"fp-field__label\" for=\"f-e1-email\">Your email\
              <span class=\"fp-field__required\" aria-hidden=\"true\">*</span></label>\
@@ -141,6 +136,11 @@ fn an_embedded_form_renders_the_documented_markup() {
              <p class=\"fp-field__error\" id=\"f-e1-email-err\" data-fp-field-error hidden></p>\
              </div>\
              <button class=\"fp-form__submit\" type=\"submit\">Subscribe</button>\
+             <div class=\"fp-form__hp\" aria-hidden=\"true\" style=\"position:absolute;\
+             left:-10000px;top:auto;width:1px;height:1px;overflow:hidden\">\
+             <label for=\"f-e1-{hp}\">Leave this box empty</label>\
+             <input type=\"text\" id=\"f-e1-{hp}\" name=\"{hp}\" value=\"\" tabindex=\"-1\" \
+             autocomplete=\"off\" maxlength=\"1000\"></div>\
              <div class=\"fp-form__status\" data-fp-form-status role=\"status\" \
              aria-live=\"polite\"></div></form>\
              <script type=\"module\" src=\"/_fp/forms.js\"></script>"

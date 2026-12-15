@@ -5,9 +5,9 @@
 //! <form class="fp-form" method="post" action="/_fp/forms/0193…" data-fp-form="0193…" data-fp-form-v="3">
 //!   <input type="hidden" name="fp_from" value="/about">
 //!   <input type="hidden" name="fp_v" value="3">
-//!   <div class="fp-form__hp" aria-hidden="true" style="…">…the honeypot…</div>
 //!   … the form body's blocks, each field a `div.fp-field` (see `form_fields`) …
 //!   <button class="fp-form__submit" type="submit">Subscribe</button>
+//!   <div class="fp-form__hp" aria-hidden="true" style="…">…the honeypot…</div>
 //!   <div class="fp-form__status" data-fp-form-status role="status" aria-live="polite"></div>
 //! </form>
 //! <script type="module" src="/_fp/forms.js"></script>
@@ -98,7 +98,9 @@ impl FormScope<'_> {
     /// The id of field `name`'s control (`f-<key>-<name>`); `suffix` names a part of it
     /// (`-help`, `-err`, `-2` for an option).
     pub(crate) fn id(&self, name: &str, suffix: &str) -> String {
-        format!("f-{}-{name}{suffix}", self.key)
+        // A saved field name is already `[a-z0-9_]`; filtering again keeps a row written some
+        // other way from breaking out of the attribute.
+        format!("f-{}-{}{suffix}", self.key, id_safe(name))
     }
 
     /// What was posted for field `name`, when the form is shown again.
@@ -168,7 +170,6 @@ fn form_html(form: &EmbeddedForm, key: &str, ctx: Ctx<'_>, fill: Option<&FormFil
             out,
             "<input type=\"hidden\" name=\"{VERSION_KEY}\" value=\"{version}\">"
         );
-        out.push_str(&honeypot(&form.uuid, &scope));
     } else {
         let _ = write!(
             out,
@@ -181,6 +182,10 @@ fn form_html(form: &EmbeddedForm, key: &str, ctx: Ctx<'_>, fill: Option<&FormFil
         ..ctx
     };
     out.push_str(&render_blocks(&form.body.blocks, inner));
+    if form.open {
+        // After the fields, as the design places it.
+        out.push_str(&honeypot(&form.uuid, &scope));
+    }
     let status = if form.open {
         fill.and_then(|f| f.status.as_deref()).unwrap_or("")
     } else {
