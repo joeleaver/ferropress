@@ -107,6 +107,7 @@ fn convert_entry(run: &Run<'_>, entry: &Entry<'_>, paths: &HashMap<u64, String>)
         reusable: &run.reusable,
         item: entry.item.id,
         footnotes: entry.item.meta("footnotes"),
+        styles: &run.styles,
     };
     let converted = convert::convert(&entry.item.content, &ctx);
     Conversion {

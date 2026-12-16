@@ -67,6 +67,7 @@ fn images(run: &Run<'_>, entries: &[Entry<'_>]) -> Vec<(String, Subject)> {
             reusable: &run.reusable,
             item: entry.item.id,
             footnotes: entry.item.meta("footnotes"),
+            styles: &run.styles,
         };
         for url in convert::convert(&entry.item.content, &ctx).external_images {
             if !out.iter().any(|(u, _)| *u == url) {

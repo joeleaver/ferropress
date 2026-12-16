@@ -105,10 +105,12 @@ async fn the_cards_buttons_are_imported_as_buttons() {
         button(&row.children[1].children[0]),
         ("Open the map", "https://maps.example.com/route", None, true)
     );
-    // The outlined red button's own look is the theme's now, and said so.
+    // The built-in theme declares no block styles: each card's look and the outlined red
+    // button's (its colour, its block style) are the theme's now, and said so
+    // (`import_styles` imports them under a theme that has the styles).
     let dropped = findings(&o, "style_dropped");
-    assert_eq!(dropped.len(), 1, "{}", o.report.render_text());
-    assert_eq!(dropped[0].subject.wp_id, Some(201));
+    assert_eq!(dropped.len(), 5, "{}", o.report.render_text());
+    assert!(dropped.iter().all(|f| f.subject.wp_id == Some(201)));
 
     let older = tree(&store, POST_TYPE, "an-older-post").await;
     assert_eq!(kinds(&older.blocks), ["paragraph", "paragraph", "button"]);

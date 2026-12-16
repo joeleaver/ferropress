@@ -75,8 +75,16 @@ impl Converter<'_, '_> {
                 self.html_into_aligned(&b.html(), text_align::of_block(b), out)
             }
             n if HTML_BLOCKS.contains(&n) => self.html_into(&b.html(), out),
-            "core/image" => out.extend(self.image_block(b)),
-            "core/gallery" => self.gallery_block(b, out),
+            "core/image" => {
+                let at = out.len();
+                out.extend(self.image_block(b));
+                self.style_made(b, "image", &mut out[at..]);
+            }
+            "core/gallery" => {
+                let at = out.len();
+                self.gallery_block(b, out);
+                self.style_made(b, "gallery", &mut out[at..]);
+            }
             "core/embed" => self.embed_block(b, out),
             n if n.starts_with("core-embed/") => self.embed_block(b, out),
             "core/video" | "core/audio" => {
@@ -109,8 +117,17 @@ impl Converter<'_, '_> {
             )),
             "core/spacer" => out.extend(self.spacer_block(b)),
             "core/buttons" => self.buttons_block(b, out),
-            "core/columns" => self.columns_block(b, out),
-            "core/group" | "core/row" if is_row(b) => self.row_block(b, out),
+            "core/columns" => {
+                let at = out.len();
+                self.columns_block(b, out);
+                self.style_made(b, "layout", &mut out[at..]);
+            }
+            "core/group" | "core/row" if is_row(b) => {
+                let at = out.len();
+                self.row_block(b, out);
+                self.style_made(b, "layout", &mut out[at..]);
+            }
+            "core/group" if self.styled_group(b, out) => {}
             "core/block" => {
                 let id = b.attr_u64("ref").unwrap_or(0);
                 if !self.reusable(id, out) {
@@ -133,6 +150,8 @@ impl Converter<'_, '_> {
                     )
                     .with_detail(b.opener()),
                 );
+                // Its look goes with its layout: nothing is left to wear it.
+                self.style_made(b, "layout", &mut []);
                 self.walk_pieces(b, out);
             }
             _ => self.other_block(b, out),

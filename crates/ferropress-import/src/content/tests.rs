@@ -13,6 +13,7 @@ mod forms;
 mod layout;
 mod nesting;
 mod pixels;
+mod styles;
 mod text_align;
 mod version;
 
@@ -93,6 +94,11 @@ impl Fixture {
     }
 
     fn convert_str(&self, content: &str, item: u64) -> Converted {
+        self.convert_styled(content, item, &super::NoStyles)
+    }
+
+    /// [`Self::convert_str`] under a theme that declares `styles`.
+    fn convert_styled(&self, content: &str, item: u64, styles: &dyn super::Styles) -> Converted {
         let ctx = Context {
             urls: &self.urls,
             resolve: &Fake,
@@ -100,6 +106,7 @@ impl Fixture {
             reusable: &self.reusable,
             item,
             footnotes: None,
+            styles,
         };
         let out = convert(content, &ctx);
         out.tree.validate().expect("a converted tree is valid");
@@ -568,6 +575,7 @@ fn footnotes_become_a_list() {
         reusable: &fx.reusable,
         item: 1,
         footnotes: Some(r#"[{"content":"A <em>note</em>.","id":"n1"}]"#),
+        styles: &super::NoStyles,
     };
     let out = convert(
         "<!-- wp:paragraph --><p>Text</p><!-- /wp:paragraph --><!-- wp:footnotes /-->",
@@ -608,6 +616,7 @@ fn comments_convert_as_classic_text() {
         reusable: &fx.reusable,
         item: 10,
         footnotes: None,
+        styles: &super::NoStyles,
     };
     let out = convert_classic(
         "Lovely trip.\n\nTwo paragraphs, <em>with</em> a line\nbreak.",

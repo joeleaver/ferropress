@@ -34,15 +34,17 @@ fn write_styled(themes: &Path) {
     }
 }
 
-/// Boot an admin app whose live theme is the on-disk `styled`.
-pub(crate) fn boot_with_styled(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+/// A theme handle whose live theme is `styled`, written under `dir`.
+pub(crate) fn styled_theme(dir: &Path) -> ferropress_serve::ThemeHandle {
     let themes = dir.join("themes");
     write_styled(&themes);
-    let theme = ferropress_serve::ThemeHandle::new(
-        ferropress_serve::ThemeRegistry::load_dir(&themes),
-        "styled",
-    )
-    .expect("theme handle");
+    ferropress_serve::ThemeHandle::new(ferropress_serve::ThemeRegistry::load_dir(&themes), "styled")
+        .expect("theme handle")
+}
+
+/// Boot an admin app whose live theme is the on-disk `styled`.
+pub(crate) fn boot_with_styled(dir: &Path) -> (Arc<dyn RhypeStore>, AppState) {
+    let theme = styled_theme(dir);
     let (store, state) = boot(dir);
     (store, AppState { theme, ..state })
 }

@@ -46,7 +46,18 @@ use super::Converted;
 /// - **6**: a paragraph's or heading's alignment (the `has-text-align-*` class, the
 ///   `textAlign` attribute, an inline `text-align`, `align="…"`, `<center>`) is kept,
 ///   where version 5 dropped it without a word (see [`TEXT_ALIGN_DROPPED`]).
-pub const CONVERTER_VERSION: u64 = 6;
+/// - **7**: a block's look maps to a block style the active theme declares (a
+///   decorated column, row, columns block or group becomes a `card`; `is-style-<name>`
+///   becomes `<name>`), where version 6 dropped a container's look without a word and
+///   reported a button's or an image's (see [`STYLE_LOST`]).
+pub const CONVERTER_VERSION: u64 = 7;
+
+/// What a converter before version 7 lost of a look this converter keeps as a block
+/// style. It never reported a container's (and reported a button's as `style_dropped`,
+/// which this converter still reports for what else a body loses, so that code can't
+/// tell); [`earlier_codes`] assumes this one for a body this converter gives a style,
+/// so a re-run converts that entry again.
+pub const STYLE_LOST: &str = "style_lost";
 
 /// What a converter before version 5 lost when it turned a button into a link in a
 /// paragraph. It never reported it; [`earlier_codes`] assumes it for a body this
@@ -78,6 +89,8 @@ pub struct Summary {
     pub holds_button: bool,
     /// A paragraph or heading with an alignment.
     pub holds_text_align: bool,
+    /// A block wearing a theme style.
+    pub holds_style: bool,
 }
 
 impl Summary {
@@ -95,6 +108,7 @@ impl Summary {
                         | BlockKind::Heading { align: Some(_), .. }
                 )
             }),
+            holds_style: holds_styled(&converted.tree.blocks),
         }
     }
 }
@@ -102,7 +116,7 @@ impl Summary {
 /// What the converter of `version` reported for a body this converter converts as
 /// `now`, as far as is known from what each version changed, together with the losses
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
-/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`]). `stored` is the tree that
+/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`]). `stored` is the tree that
 /// conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
 /// converter. `None` predicts the most an older converter can have lost.
@@ -121,6 +135,9 @@ pub fn earlier_codes(
     }
     if version < 6 && now.holds_text_align {
         codes.insert(TEXT_ALIGN_DROPPED);
+    }
+    if version < 7 && now.holds_style {
+        codes.insert(STYLE_LOST);
     }
     codes
 }
@@ -159,6 +176,13 @@ pub fn holds_layout(tree: &BlockTree) -> bool {
     holds(&tree.blocks, &|k| {
         matches!(k, BlockKind::Layout { .. } | BlockKind::Spacer { .. })
     })
+}
+
+/// Whether `blocks`, or any block inside them, wears a style.
+fn holds_styled(blocks: &[Block]) -> bool {
+    blocks
+        .iter()
+        .any(|b| b.style.is_some() || holds_styled(&b.children))
 }
 
 /// Whether `blocks`, or any block inside them, is of a kind `is` picks.

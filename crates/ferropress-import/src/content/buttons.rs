@@ -6,8 +6,10 @@
 //! kept. A group's justification becomes a lone button's alignment, or, for several
 //! buttons side by side, a layout of `auto`-sized cells (one button each) that
 //! wraps, never stacks, and spreads its cells as the group did. A vertical group is
-//! its buttons one above another, each aligned as the group was. What the theme
-//! draws (a button's colours, width, outline style) is not kept, and reported
+//! its buttons one above another, each aligned as the group was. A button's block
+//! style (`is-style-outline`) becomes the theme's style of that name when the theme
+//! declares one for buttons ([`super::styles`]); what the theme draws otherwise (a
+//! button's colours and width, a block style it lacks) is not kept, and reported
 //! (`style_dropped`); a button with no usable link becomes its label as text
 //! (`button_unlinked`).
 //!
@@ -135,7 +137,9 @@ impl Converter<'_, '_> {
         for inner in b.blocks() {
             if inner.name == "core/button" {
                 self.button_style(inner);
+                let at = buttons.len();
                 self.html_into(&inner.html(), &mut buttons);
+                self.style_made(inner, "button", &mut buttons[at..]);
             } else {
                 self.map_block(inner, &mut buttons);
             }
@@ -143,19 +147,18 @@ impl Converter<'_, '_> {
         out.extend(self.line_up(buttons, group));
     }
 
-    /// A `core/button` block's own look, which the theme now decides.
+    /// A `core/button` block's own colours and width, which the theme now decides. (Its
+    /// block style, `is-style-<name>`, maps to a theme style: [`Self::style_made`].)
     fn button_style(&mut self, b: &GBlock) {
         let styled = ["backgroundColor", "textColor", "gradient", "style", "width"]
             .iter()
-            .any(|k| b.attrs.get(*k).is_some_and(|v| !v.is_null()))
-            || b.attr_str("className")
-                .is_some_and(|c| c.split_whitespace().any(|c| c.starts_with("is-style-")));
+            .any(|k| b.attrs.get(*k).is_some_and(|v| !v.is_null()));
         if styled {
             self.issue(
                 Issue::new(
                     Level::Note,
                     STYLE_DROPPED,
-                    "a button's own colours, width or style were not kept; the theme draws every button",
+                    "a button's own colours or width were not kept; the theme draws every button",
                 )
                 .with_detail(b.opener()),
             );

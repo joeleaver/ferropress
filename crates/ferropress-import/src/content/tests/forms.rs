@@ -149,6 +149,7 @@ fn a_form_shortcode_in_a_comment_is_only_text() {
         reusable: &fx.reusable,
         item: 10,
         footnotes: None,
+        styles: &crate::content::NoStyles,
     };
     let out = convert_classic("I tried [contact-form] but nothing shows.", &ctx);
     assert_eq!(codes(&out), ["shortcode_kept_as_text"]);

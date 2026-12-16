@@ -80,7 +80,9 @@ impl Converter<'_, '_> {
                 conv.walk_pieces(column, &mut content);
                 content
             });
-            cells.push(cell(size, align, content));
+            let mut cell = cell(size, align, content);
+            cell.style = self.block_style(column, "cell");
+            cells.push(cell);
         }
         out.push(block_with(settings.into_kind(), cells));
     }
@@ -143,6 +145,32 @@ impl Converter<'_, '_> {
         if !cells.is_empty() {
             out.push(block_with(settings.into_kind(), cells));
         }
+    }
+
+    /// A stacked group whose look maps to a style the theme declares for a layout (a
+    /// card, say): a layout of one cell holding the group's blocks, wearing the style.
+    /// `false`, and nothing done, when its look maps to none (or it can't be a layout
+    /// here): the group then flattens as any container does.
+    pub(crate) fn styled_group(&mut self, b: &GBlock, out: &mut Vec<Block>) -> bool {
+        let signals = super::Signals::of_block(b);
+        let Some(style) = super::container_style(self.ctx.styles, "layout", &signals) else {
+            return false;
+        };
+        if self.cannot_lay_out(1, "blocks").is_some() {
+            return false;
+        }
+        let content = self.inside("a group", |conv| {
+            let mut content = Vec::new();
+            conv.walk_pieces(b, &mut content);
+            content
+        });
+        let mut layout = block_with(
+            Settings::default().into_kind(),
+            vec![cell(None, None, content)],
+        );
+        layout.style = Some(style);
+        out.push(layout);
+        true
     }
 
     /// `core/spacer`: empty space of the height it saved (WordPress's 100px when it

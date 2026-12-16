@@ -230,6 +230,7 @@ mod import_reconvert;
 mod import_services;
 /// Comment ids shared by two comments of one source: rebuilt sites, moved comments.
 mod import_shared_ids;
+mod import_styles;
 
 /// Booting the app and driving its router.
 mod harness;

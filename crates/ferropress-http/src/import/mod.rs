@@ -177,6 +177,15 @@ pub fn source_key(export: &Export) -> String {
     }
 }
 
+/// The active theme's block styles, as the converter asks about them.
+pub(crate) struct ThemeStyles(pub Vec<ferropress_serve::block_styles::BlockStyleOption>);
+
+impl ferropress_import::content::Styles for ThemeStyles {
+    fn declares(&self, name: &str, kind: &str) -> bool {
+        ferropress_serve::block_styles::declared_for(&self.0, name, kind).is_some()
+    }
+}
+
 /// Everything the steps share: the run's context and the ids each step made.
 struct Run<'a> {
     pub state: &'a AppState,
@@ -189,6 +198,9 @@ struct Run<'a> {
     pub attachments: Vec<AttachmentFiles>,
     pub attachment_info: HashMap<u64, AttachmentInfo>,
     pub reusable: HashMap<u64, String>,
+    /// The block styles the active theme declared when the run began, which a block's
+    /// look maps to (`docs/import.md`, *Block styles*).
+    pub styles: ThemeStyles,
     /// Export author login → user id.
     pub authors: HashMap<String, ferropress_core::value::ObjectId>,
     /// Logins of authors whose account was deleted here since the import: their
@@ -283,6 +295,7 @@ pub async fn apply<M: MediaSource>(
             .map(|i| (i.id, i.content.clone()))
             .collect(),
         attachments,
+        styles: ThemeStyles(state.theme.block_styles()),
         authors: HashMap::new(),
         deleted_authors: HashSet::new(),
         terms: HashMap::new(),
