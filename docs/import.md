@@ -171,7 +171,9 @@ converter 5 and older dropped: an entry they made whose body now holds an aligne
 counts as having reported `text_align_dropped`. Converter 7 gives a block the
 [block style](#block-styles) the active theme declares for its look, which converter 6 and
 older dropped: an entry they made whose body now holds a style counts as having reported
-`style_lost`. For a version-0
+`style_lost`. Converter 8 reads a [Divi Builder](#divi-builder) body as its layout, where
+converter 7 and older removed each of the builder's shortcodes and kept only their text: an
+entry they made whose body is Divi content counts as having reported `divi_flattened`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -686,6 +688,70 @@ blocks carry their own). A heading's `align` (`wide`, `full`) is its width, not 
 and inside an aligned block they leave the alignment inherited. A caption keeps no
 alignment. Nothing is reported: the alignment arrives as it was.
 
+### Divi Builder
+
+A page built with the Divi 4 Builder is stored as nested shortcodes: sections hold rows,
+rows hold columns, columns hold modules. A body is read as Divi content when it opens an
+`[et_pb_section]` shortcode (written as it is, not escaped as `[[et_pb_section]]`), in a
+classic body or in the block editor's Divi placeholder block (`divi/placeholder`). Only
+then are `[et_pb_…]` shortcodes the builder's: in any other body, a lone `[et_pb_text]` is
+a plugin's shortcode like any other (`shortcode_dropped`, its content kept). Text outside
+the builder's shortcodes converts as classic content, and so does every other shortcode
+inside a module's text. A comment is never read as Divi content. As in WordPress, an
+unescaped `[et_pb_section]` anywhere in a classic body counts, even one written as an
+example inside `<code>`: escape it as `[[et_pb_section]]` to keep it text.
+
+- **A section** is a band of rows, which follow one another. A *specialty* section, whose
+  columns sit side by side with rows inside them, becomes a layout as a row does; a
+  *fullwidth* section's modules follow one another.
+- **A row** (`et_pb_row`, and a specialty column's `et_pb_row_inner`) → a
+  [layout](themes.md#layouts) with a cell per column. The row's `column_structure`
+  (`1_3,1_3,1_3`, `1_2,1_4,1_4`…), or each column's own `type`, sizes the cells: equal
+  columns take equal shares, others a share in `fr` (`1_2,1_4,1_4` → `2fr`, `1fr`, `1fr`).
+  The cells stretch to one height when the row says *equal column heights* (`make_equal`),
+  and are each as tall as their content otherwise (`align: start`). A row of one column is
+  its content, with no layout around it, unless its look becomes a style. A row a layout
+  can't hold flattens, its content in order (`layout_flattened`): more than 12 columns,
+  layouts nested more than 4 deep (Divi inside block-editor columns, say), or modules
+  outside the row's columns.
+- **A boxed row or column** (a background colour or gradient, a border, a radius or a
+  shadow) → the theme's `card` style, when it declares one for layouts (a row) or cells (a
+  column), as a boxed `core/column` does ([Block styles](#block-styles)). Otherwise its look
+  is reported (`style_dropped`), naming what was lost.
+- **Text** (`et_pb_text`) → its HTML, converted as classic content (`wpautop`'s
+  paragraphs). Its `text_orientation` (left, center, right, justified) is the
+  [alignment](#text-alignment) of its paragraphs and headings, unless their own markup sets
+  one.
+- **Image** (`et_pb_image`, `et_pb_fullwidth_image`) → an image, its `src` resolved as any
+  upload's (to the imported media item, or a link to where it was: `media_unresolved`,
+  `external_image`), with its `alt`, its link (`url`) and `align="center"`.
+- **Button** (`et_pb_button`) → a [button](#buttons): `button_text` is its label,
+  `button_url` its link, `url_new_window` opens it in a new window, `button_alignment` its
+  alignment. One with no usable link is its label as text (`button_unlinked`); one with no
+  label is removed (`element_dropped`), as is an image module with no `src`.
+- **Divider** (`et_pb_divider`) → a separator; with *Show divider* off (space only), a
+  spacer of its `height` (removed, with a `layout_setting_dropped` note, when it has none
+  in the size grammar).
+- **Code** (`et_pb_code`, `et_pb_fullwidth_code`) → its HTML, converted to blocks as a
+  Custom HTML block's is (`custom_html_converted`); scripts in it are removed
+  (`element_dropped`).
+- **Blurb** (`et_pb_blurb`) → its image (none when it shows an icon), its title as a heading
+  (`header_level`, `h4` by default, linked to the blurb's `url`), then its text, aligned
+  as a text module's.
+- **Contact form, email opt-in** (`et_pb_contact_form`, `et_pb_signup`) → a form, reported
+  `form_found` as any form plugin's ([Forms](#forms)).
+- **Any other module** (slider, tabs, toggle, testimonial, counter, map, blog feed…) →
+  reported by name (`divi_module_dropped`). The modules inside it are converted; a module
+  with none keeps its text, and its own settings (titles, links, images) are lost.
+- **A module hidden on every device** (`disabled_on="on|on|on"`, or disabled) was not shown
+  on the old site, so it is removed (`divi_hidden_dropped`). One hidden on some devices
+  only is kept, shown everywhere.
+- **Design settings**: everything a module sets that is neither its content nor the
+  builder's bookkeeping (colours, fonts, sizes, spacing, widths, animation, custom CSS, a
+  section's background, a button's own look, an icon) is the theme's to draw. It is dropped
+  and reported once per body (`divi_design_dropped`), the names of the settings in the
+  report, rather than once per setting.
+
 ### What has no Ferropress counterpart
 
 Each case below is decided, and every one reports what it did. Codes are stable;
@@ -697,14 +763,18 @@ could not be imported).
 | `form_found` | Warning | a form: a form plugin's block or shortcode, or a literal `<form>` (see [Forms](#forms)) → not imported, nothing of it left in the body; which plugin made it, its id or title when the source names them, and which form of the body it is (`form 2 of this body`), the source in the report |
 | `block_from_html` | Warning | a plugin or unknown block with saved HTML → converted from that HTML |
 | `block_unsupported` | Warning | a dynamic block (latest posts, archives, a query loop…) or a reusable block missing from the export → nothing; its opening comment is in the report |
-| `layout_flattened` | Note | a group that isn't a row, cover / media-text, a row of buttons a layout can't hold, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
+| `layout_flattened` | Note | a group that isn't a row, cover / media-text, a row of buttons a layout can't hold, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>`, a [Divi](#divi-builder) row a layout can't hold → the content in order, without the layout |
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
 | `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
 | `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
-| `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |
+| `divi_module_dropped` | Warning | a [Divi Builder](#divi-builder) module with no Ferropress counterpart (named in the message) → the modules inside it converted, or else its text kept; its own settings lost |
+| `divi_design_dropped` | Note | a Divi body's design settings (colours, fonts, spacing and the like) → dropped, the theme draws the page; reported once per body, the settings' names in the report |
+| `divi_hidden_dropped` | Note | a Divi module hidden on every device → removed (the old site did not show it) |
+| `divi_flattened` | Note | never reported by this converter: what converter 7 and older did with a Divi Builder body (removed its shortcodes, kept their text), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
+| `custom_html_converted` | Note | a Custom HTML block or a Divi Code module → converted to blocks (content holds no raw HTML) |
 | `table_flattened` | Warning | a table → one paragraph per row, cells separated by ` \| `, header cells bold |
 | `embed_from_iframe` | Note | an `<iframe>` → an Embed (YouTube / Vimeo players become the video's page URL; a Kindle Instant Preview card becomes a `kindle` embed, shown as its frame: [Embeds](#embeds)) |
 | `non_image_media` | Warning | `<video>`, `<audio>`, `[audio]`, `[video]` → a link to the file; `[playlist]` → removed |
@@ -714,7 +784,7 @@ could not be imported).
 | `media_unresolved` | Warning | an upload or attachment that was not imported → a link to where it was |
 | `link_not_rewritten` | Note | a link to an old-site page that was not imported → left pointing at the old site |
 | `unsafe_link_dropped` | Warning | a `javascript:` (or other unsafe) link → its text kept, the link removed |
-| `element_dropped` | Warning | scripts, styles, form controls outside a `<form>`, `<svg>` and the like, an embed with no URL, a gallery with no imported image → removed, the markup in the report |
+| `element_dropped` | Warning | scripts, styles, form controls outside a `<form>`, `<svg>` and the like, an embed with no URL, a gallery with no imported image, a Divi button with no label or image with no picture → removed, the markup in the report |
 | `shortcode_dropped` | Warning | a plugin shortcode other than a form's (has `name=value` attributes, a closing tag or `/]`) → removed; an enclosing one keeps its content |
 | `shortcode_kept_as_text` | Note | a bare `[word]` (could be a shortcode or just brackets) → kept as text |
 | `gallery_order_fixed` | Note | a `[gallery]` with a random or other order → the listed order |

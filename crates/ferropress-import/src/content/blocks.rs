@@ -63,7 +63,11 @@ impl Converter<'_, '_> {
             return self.form_block(b, &plugin);
         }
         match name {
-            "core/freeform" | "core/shortcode" => out.extend(self.classic(&b.html())),
+            // Divi wraps its builder's shortcodes in a placeholder block when the block
+            // editor is on.
+            "core/freeform" | "core/shortcode" | "divi/placeholder" => {
+                out.extend(self.classic(&b.html()))
+            }
             "core/html" => {
                 self.issue(Issue::new(
                     Level::Note,

@@ -5,6 +5,9 @@
 //! WordPress shows through `wpautop` (blank lines are paragraph breaks, single
 //! newlines line breaks) and shortcode expansion ([`shortcodes`]).
 //!
+//! A classic body built with the Divi Builder (`[et_pb_section]` shortcodes) is read
+//! as the builder's sections, rows, columns and modules ([`divi`]).
+//!
 //! Both end in the same HTML → blocks walker ([`html`]), so a block that is only
 //! its saved HTML (a list, a quote, a plugin's block) and a classic post convert
 //! alike; the block layer adds what only the block's attributes say (an image's
@@ -19,6 +22,7 @@
 mod blocks;
 mod bound;
 mod buttons;
+mod divi;
 mod embeds;
 mod figures;
 mod flat;
@@ -115,6 +119,8 @@ pub struct Converted {
     /// pixel aside), in order, once each: what an import that fetches them fetches.
     /// Each is listed whether or not [`Resolve::external`] knew it.
     pub external_images: Vec<String>,
+    /// Whether the body was (or held) Divi Builder content.
+    pub divi: bool,
 }
 
 /// How deep reusable blocks may nest in one another (one showing itself, directly
@@ -139,10 +145,11 @@ pub fn convert(content: &str, ctx: &Context) -> Converted {
 ///
 /// A form plugin's shortcode in a comment is not a form (a visitor's comment shows
 /// shortcodes as written), so it is treated as any other shortcode, not reported as
-/// `form_found` and removed.
+/// `form_found` and removed; nor are a page builder's shortcodes its layout.
 pub fn convert_classic(content: &str, ctx: &Context) -> Converted {
     let mut conv = Converter::new(ctx);
     conv.form_shortcodes = false;
+    conv.builder_shortcodes = false;
     let blocks = conv.classic(content);
     conv.finish(blocks)
 }
@@ -173,6 +180,11 @@ pub(crate) struct Converter<'c, 'a> {
     pub(crate) forms: usize,
     /// Whether a form plugin's shortcode is a form (in a post body; not in a comment).
     pub(crate) form_shortcodes: bool,
+    /// Whether a page builder's shortcodes are its layout (in a post body; not in a
+    /// comment).
+    pub(crate) builder_shortcodes: bool,
+    /// What the body held of Divi content.
+    pub(crate) divi: divi::State,
 }
 
 impl<'c, 'a> Converter<'c, 'a> {
@@ -188,11 +200,15 @@ impl<'c, 'a> Converter<'c, 'a> {
             layouts: 0,
             forms: 0,
             form_shortcodes: true,
+            builder_shortcodes: true,
+            divi: divi::State::default(),
         }
     }
 
-    fn finish(self, blocks: Vec<Block>) -> Converted {
+    fn finish(mut self, blocks: Vec<Block>) -> Converted {
+        self.divi_report();
         Converted {
+            divi: self.divi.seen,
             tree: BlockTree::from_blocks(blocks),
             issues: self.issues,
             uploads: self.uploads,
@@ -218,8 +234,18 @@ impl<'c, 'a> Converter<'c, 'a> {
         }
     }
 
-    /// Classic HTML: shortcodes, then WordPress's paragraph rules.
+    /// Classic HTML: a Divi Builder body ([`divi`]), or shortcodes, then WordPress's
+    /// paragraph rules.
     pub(crate) fn classic(&mut self, content: &str) -> Vec<Block> {
+        if self.builder_shortcodes && divi::is_divi(content) {
+            return self.divi_body(content);
+        }
+        self.plain_classic(content)
+    }
+
+    /// Classic HTML that is not a page builder's: shortcodes, then WordPress's
+    /// paragraph rules.
+    pub(crate) fn plain_classic(&mut self, content: &str) -> Vec<Block> {
         let (html, codes) = self.expand_shortcodes(content);
         self.html_blocks(&html, html::Mode::Autop, &codes)
     }

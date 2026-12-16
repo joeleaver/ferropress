@@ -50,7 +50,18 @@ use super::Converted;
 ///   decorated column, row, columns block or group becomes a `card`; `is-style-<name>`
 ///   becomes `<name>`), where version 6 dropped a container's or an image's look without a
 ///   word and reported a button's (see [`STYLE_LOST`]).
-pub const CONVERTER_VERSION: u64 = 7;
+/// - **8**: a Divi Builder body (`[et_pb_section]`…) becomes layouts, cells and blocks
+///   (`super::divi`), where version 7 removed each of the builder's shortcodes, keeping
+///   only their text, and reported each `shortcode_dropped` (see [`DIVI_FLATTENED`]).
+pub const CONVERTER_VERSION: u64 = 8;
+
+/// What a converter before version 8 lost of a Divi Builder body: its sections, rows,
+/// columns and modules, each removed (`shortcode_dropped`) and only their text kept. It
+/// reported `shortcode_dropped`, which this converter still reports for another plugin's
+/// shortcode in the same body, so that code can't tell; [`earlier_codes`] assumes this
+/// one for a body this converter reads as Divi content, so a re-run converts that entry
+/// again.
+pub const DIVI_FLATTENED: &str = "divi_flattened";
 
 /// What a converter before version 7 lost of a look this converter keeps as a block
 /// style. It never reported a container's (and reported a button's as `style_dropped`,
@@ -91,6 +102,8 @@ pub struct Summary {
     pub holds_text_align: bool,
     /// A block wearing a theme style.
     pub holds_style: bool,
+    /// Divi Builder content, read as the builder's layout.
+    pub holds_divi: bool,
 }
 
 impl Summary {
@@ -109,6 +122,7 @@ impl Summary {
                 )
             }),
             holds_style: holds_styled(&converted.tree.blocks),
+            holds_divi: converted.divi,
         }
     }
 }
@@ -116,7 +130,7 @@ impl Summary {
 /// What the converter of `version` reported for a body this converter converts as
 /// `now`, as far as is known from what each version changed, together with the losses
 /// it never reported (a re-run reads those as reported, beside a record's own codes:
-/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`]). `stored` is the tree that
+/// [`BUTTON_FLATTENED`], [`TEXT_ALIGN_DROPPED`], [`STYLE_LOST`], [`DIVI_FLATTENED`]). `stored` is the tree that
 /// conversion wrote, when it is still as written (the record's stamp matches): it tells
 /// a version-0 record made by 0.9.0 (already holding layouts) from one made by an older
 /// converter. `None` predicts the most an older converter can have lost.
@@ -138,6 +152,9 @@ pub fn earlier_codes(
     }
     if version < 7 && now.holds_style {
         codes.insert(STYLE_LOST);
+    }
+    if version < 8 && now.holds_divi {
+        codes.insert(DIVI_FLATTENED);
     }
     codes
 }

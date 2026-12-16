@@ -213,6 +213,8 @@ mod import_cancel;
 mod import_cancel_last;
 /// The cards fixture end to end: cards with buttons, button groups, and a re-run.
 mod import_cards;
+/// The Divi fixture end to end: Divi Builder pages as layouts, a dry run, and a re-run.
+mod import_divi;
 /// Images from other sites, fetched into the media library on request.
 mod import_external;
 /// Forms in an export: each reported as `form_found`, in dry and real runs.

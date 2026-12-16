@@ -255,6 +255,7 @@ mod tests {
             holds_button: false,
             holds_text_align: false,
             holds_style: false,
+            holds_divi: false,
         }
     }
 
