@@ -116,7 +116,7 @@ refuses to connect and prints the diff. The module docs of
   converts again what a newer converter carries over better (`docs/import.md`,
   *Re-running after an upgrade*). A record written before them reads as the oldest
   converter.
-- **The release after 0.11.0:** forms (`docs/design/forms.md`), five new types.
+- **0.12.0:** forms (`docs/design/forms.md`), five new types.
   `Form` (`uuid: String @unique`, `title: String`, `status: String @indexed`,
   `block_tree: Json`, `settings: Json`, `actions: Json`, `definition_version: u32`,
   `rev: u64`, `created_at: DateTime @indexed`, `updated_at: DateTime`,
@@ -151,7 +151,7 @@ refuses to connect and prints the diff. The module docs of
   `updated_at: DateTime`): secrets an owner enters in the admin (a plugin's `secret`
   settings), sealed under a key derived from the server secret. Every instance sharing
   the store needs the same server secret (`FERROPRESS_ADMIN_SECRET`) to open them.
-- **The release after 0.11.1:** site files (`docs/site-files.md`), one new type.
+- **0.12.0:** site files (`docs/site-files.md`), one new type.
   `SiteFile` (`path: String @unique`, `blob_key: String @unique`,
   `content_type: String`, `byte_size: u64`, `sha256: String`,
   `created_at: DateTime @indexed`, `updated_at: DateTime`): a file the site owner

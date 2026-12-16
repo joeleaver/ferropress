@@ -10,7 +10,7 @@ use super::*;
 ///
 /// * 1 (0.11.1): image `sizes` no longer starts with `auto`. 0.11.0's bodies did, and
 ///   browsers laid those images out 150 px tall. Its envelopes have no `body_format`.
-/// * 2 (the release after 0.11.1): a Kindle Instant Preview card's embed is its frame,
+/// * 2 (0.12.0): a Kindle Instant Preview card's embed is its frame,
 ///   where it was a link to the card's URL.
 pub(crate) const BODY_FORMAT: u32 = 2;
 

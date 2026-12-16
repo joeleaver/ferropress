@@ -99,7 +99,7 @@
 //! its open-time reconcile adds `MediaUsage`; a remote server needs both before this build
 //! connects. The index is filled in for existing content at the server's next boot.
 //!
-//! Forms (`docs/design/forms.md`, 3.1) are new in the release after 0.11.0, the same
+//! Forms (`docs/design/forms.md`, 3.1) are new in 0.12.0, the same
 //! additive way: five new types, `Form` (a form: its body, settings, actions and status;
 //! `rev` is the save counter its optimistic-concurrency check guards on), `FormDefinition`
 //! (one immutable version of a form's field list, keyed `"<form uuid>:<version>"`: every
@@ -122,7 +122,7 @@
 //! needs it added before this build connects.
 //!
 //! `SiteFile` (a file the site owner publishes at a path of their own, such as `/tool.html`,
-//! `ferropress_core::site_files`) is new in the release after 0.11.1, the same additive
+//! `ferropress_core::site_files`) is new in 0.12.0, the same additive
 //! way: one row per file (`path: String @unique`, `blob_key: String @unique`,
 //! `content_type: String`, `byte_size: u64`, `sha256: String`,
 //! `created_at: DateTime @indexed`, `updated_at: DateTime`), its bytes in the blob store
