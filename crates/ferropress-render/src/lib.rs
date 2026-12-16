@@ -21,6 +21,9 @@
 
 pub mod blocks;
 mod layout;
+pub mod texturize;
+
+pub use texturize::Typography;
 
 use ferropress_core::BlockTree;
 
@@ -107,9 +110,21 @@ pub fn render(tree: &BlockTree, mode: RenderMode) -> Html {
 /// single [`blocks::render_block`] match (which recurses into children), and
 /// concatenates the fragments. Returns ready-to-embed [`Html`].
 pub fn render_with(tree: &BlockTree, mode: RenderMode, custom: &dyn CustomBlockRenderer) -> Html {
+    render_shown(tree, mode, custom, Typography::AsTyped)
+}
+
+/// [`render_with`], showing the author's text as `typography` says: as typed, or
+/// curled as WordPress shows it ([`texturize`]). Only the text of blocks an author
+/// writes in is affected (see [`blocks::render_block`]); the stored tree never is.
+pub fn render_shown(
+    tree: &BlockTree,
+    mode: RenderMode,
+    custom: &dyn CustomBlockRenderer,
+    typography: Typography,
+) -> Html {
     let mut out = String::new();
     for block in &tree.blocks {
-        out.push_str(blocks::render_block(block, mode, custom).as_str());
+        out.push_str(blocks::render_block(block, mode, custom, typography).as_str());
     }
     Html(out)
 }
