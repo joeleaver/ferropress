@@ -639,9 +639,12 @@ WordPress wrote it: the block editor's `has-text-align-*` class, the `textAlign`
 (and a paragraph's older `align`, or `style.typography.textAlign`, where the markup has no
 class), and in classic content an inline `text-align`, an `align="…"` attribute or
 `<center>`. Text inherits the alignment of the block it sits in, as in a browser: a centred
-`<div>` or list centres the paragraphs and items inside it, unless one sets its own. A
-heading's `align` (`wide`, `full`) is its width, not its text's, and `start`, `end` and other
-values leave the theme's default. Nothing is reported: the alignment arrives as it was.
+`<div>` or list centres the paragraphs and items inside it, unless one sets its own
+left, center, right or justify (a block editor group or column passes nothing down: its
+blocks carry their own). A heading's `align` (`wide`, `full`) is its width, not its text's.
+`start`, `end` and other values are not kept: on their own they leave the theme's default,
+and inside an aligned block they leave the alignment inherited. A caption keeps no
+alignment. Nothing is reported: the alignment arrives as it was.
 
 ### What has no Ferropress counterpart
 
