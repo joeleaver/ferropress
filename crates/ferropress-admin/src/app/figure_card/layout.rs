@@ -139,7 +139,7 @@ pub(super) fn layout_card(ctx: NodeViewCtx, nesting: Nesting) -> NodeHandle {
                 }
             }
             if settings.get() {
-                {options_panel(__scope, read_only, lv, options_edit.clone())}
+                {options_panel(__scope, read_only, lv, options_edit.clone(), nesting.cells.styles)}
             }
             if !error.get().is_empty() {
                 p { class: "figcard__error", role: "alert", {move || error.get()} }

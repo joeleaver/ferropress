@@ -8,6 +8,7 @@ use rinch::prelude::*;
 use rinch_web::NodeViewCtx;
 
 use super::model::{ALIGNMENTS, ImageEdit, ImageView, edit_image, image_view};
+use super::style_menu::{BlockStyles, card_style};
 use super::{apply, current};
 use crate::app::media_picker::{Chosen, Picker};
 
@@ -28,7 +29,7 @@ fn card_class(align: Option<&str>) -> String {
 }
 
 #[component]
-pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker) -> NodeHandle {
+pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker, styles: BlockStyles) -> NodeHandle {
     let error = Signal::new(String::new());
     let edit = {
         let ctx = ctx.clone();
@@ -91,6 +92,7 @@ pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker) -> NodeHandle {
         })
         .collect();
 
+    let style_menu = card_style(__scope, &ctx, "image", styles, error);
     rsx! {
         figure {
             class: {move || card_class(view(&c1).align.as_deref())},
@@ -118,6 +120,7 @@ pub(super) fn image_card(ctx: NodeViewCtx, picker: Picker) -> NodeHandle {
             div { class: "figcard__bar",
                 span { "Align" }
                 div { class: "figcard__group", role: "group", aria-label: "Alignment", {alignments} }
+                {style_menu}
                 span { class: "figcard__spacer" }
                 button { class: "figcard__link", r#type: "button", disabled: {move || read_only.get() || !picker.can_upload()}, onclick: replace, "Replace" }
                 button { class: "figcard__link figcard__link--danger", r#type: "button", disabled: {move || read_only.get()}, onclick: remove, "Remove" }

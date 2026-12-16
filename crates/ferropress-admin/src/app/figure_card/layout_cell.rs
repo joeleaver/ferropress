@@ -21,6 +21,7 @@ use super::layout_model::{
     CELL_ALIGN_CHOICES, CellView, LayoutView, SIZE_PICKS, cell_ends, cell_label,
 };
 use super::layout_options::{SizeField, size_field};
+use super::style_menu::{Placing, SetStyle, style_menu};
 use crate::app::cell_editor::CellRequest;
 
 /// The panel for the cell `uid` of the layout `lv` shows. `selected_cell` is the
@@ -78,6 +79,11 @@ pub(super) fn cell_panel(
                 selected_cell.set(left.get(at.min(left.len().saturating_sub(1))).cloned());
             }
         }
+    };
+    let theme_style = Memo::new(move || cell.get().and_then(|c| c.theme_style));
+    let set_style: SetStyle = {
+        let (send, uid) = (send.clone(), uid.clone());
+        Rc::new(move |style| send(LayoutEdit::CellStyle(uid.clone(), style)))
     };
     let set_align = {
         let (send, uid) = (send.clone(), uid.clone());
@@ -181,6 +187,7 @@ pub(super) fn cell_panel(
                         {align_options}
                     }
                 }
+                {style_menu(__scope, Placing::Field, "cell", nesting.cells.styles, read_only, theme_style, set_style)}
             }
             if !error.get().is_empty() {
                 p { class: "figcard__error", role: "alert", {move || error.get()} }

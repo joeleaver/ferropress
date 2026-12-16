@@ -34,6 +34,7 @@ use rinch_web::{Editor, EditorHandle, TabBehavior, create_editor};
 use wasm_bindgen_futures::spawn_local;
 
 use super::editor_screen::{BlockHover, block_handles};
+use super::figure_card::style_menu::BlockStyles;
 use super::figure_card::{self, Nesting};
 use super::figure_store::{self, Nested};
 use super::media_picker::Picker;
@@ -79,16 +80,20 @@ pub(super) struct CellEditor {
     next_id: Signal<u64>,
     picker: Picker,
     auth: AuthCtx,
+    /// The active theme's block styles, for the cards' Style menus in every editor
+    /// of the view (the post's own and each cell's).
+    pub(super) styles: BlockStyles,
 }
 
 impl CellEditor {
     /// No cell editor open yet. Created by the editor view, so they close with it.
-    pub(super) fn new(picker: Picker, auth: AuthCtx) -> Self {
+    pub(super) fn new(picker: Picker, auth: AuthCtx, styles: BlockStyles) -> Self {
         CellEditor {
             sessions: Signal::new(Vec::new()),
             next_id: Signal::new(1),
             picker,
             auth,
+            styles,
         }
     }
 
