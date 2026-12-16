@@ -297,6 +297,7 @@ async fn serve_page_resolves_byline_live_from_the_author_directory() {
     );
 }
 
+mod analytics;
 mod archives;
 mod comment_moderation;
 mod date_archives;

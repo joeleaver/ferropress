@@ -25,6 +25,7 @@ use ferropress_render_form::{FormSchema, SettingRefs};
 use super::{AdminError, AdminJson, AuthedUser};
 use crate::AppState;
 
+mod analytics;
 mod reading;
 pub mod service;
 

@@ -20,7 +20,7 @@ use super::super::setting_refs::build_settings_dto;
 use super::super::setting_store::save_settings;
 use super::super::{AdminError, AuthedUser};
 use super::SettingsDto;
-use super::reading;
+use super::{analytics, reading};
 use crate::AppState;
 
 /// The settings schema + current values.
@@ -48,7 +48,7 @@ pub async fn put(
     let schema = schema_for_settings(&state.theme.choices());
     // Validate + normalize against the schema. Unknown keys dropped; a type
     // mismatch / unsafe URL / out-of-vocabulary choice is a 400 (never persisted).
-    let clean = schema.coerce_values(values).map_err(|errs| {
+    let mut clean = schema.coerce_values(values).map_err(|errs| {
         let detail = errs
             .iter()
             .map(|e| format!("{}: {}", e.key, e.message))
@@ -59,7 +59,10 @@ pub async fn put(
 
     // The rules that need the store (the posts page must be a published page, and not the
     // homepage too), checked against what is stored now.
-    reading::check(state, &read_values(state).await?, &clean).await?;
+    let current = read_values(state).await?;
+    reading::check(state, &current, &clean).await?;
+    // The analytics id must be in the chosen provider's format (and is saved canonical).
+    analytics::check(&current, &mut clean)?;
 
     let entries: Vec<(String, JsonValue)> = clean.into_iter().collect();
     save_settings(state, &entries, str::to_owned).await?;
