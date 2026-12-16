@@ -320,7 +320,9 @@ fn typography_field() -> Field {
         key: TEXTURIZE_SETTING_KEY.to_owned(),
         label: "Typography".to_owned(),
         help: Some(
-            "Shows \"quotes\", apostrophes and -- dashes as \u{201c}curly quotes\u{201d},              apostrophes and \u{2014} dashes, the way WordPress does. Only how pages look              changes: what you write is kept as you typed it, and code is never changed."
+            "Shows \"quotes\", apostrophes and -- dashes as \u{201c}curly quotes\u{201d}, \
+             apostrophes and \u{2014} dashes, the way WordPress does. Only how pages look \
+             changes: what you write is kept as you typed it, and code is never changed."
                 .to_owned(),
         ),
         default: Value::Bool(false),
