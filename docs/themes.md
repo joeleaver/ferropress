@@ -70,6 +70,10 @@ chapter = "Chapter"
 [listing]                            # optional, see "Listing excerpts"
 excerpt_chars = 270
 
+[block_styles.card]                  # optional, see "Block styles"
+label = "Card"
+blocks = ["cell", "layout"]
+
 [settings.home_full_posts]           # optional, see "Theme options"
 type = "integer"
 label = "Posts shown in full"
@@ -87,6 +91,7 @@ max = 10
 | `[page_templates]` | The theme's own page templates, as `name = "Label"`, each rendered from `page-<name>.html`. See [Page templates](#page-templates). |
 | `[settings.<key>]` | An option the site owner can set in the admin, read by templates as `theme_settings.<key>`. See [Theme options](#theme-options). |
 | `[listing]` | How listings present their rows. `excerpt_chars` is the length of a row's derived excerpt. See [Listing excerpts](#listing-excerpts). |
+| `[block_styles.<name>]` | A named look an author can give a block, drawn by the theme's CSS. See [Block styles](#block-styles). |
 
 ### Listing excerpts
 
@@ -500,6 +505,7 @@ custom menu link (`nav.<location>[].href`) is sent as the author wrote it.
 | Button | `<div class="fp-button-wrap fp-button-center"><a class="fp-button" href="/contact">Book a call</a></div>`: a link drawn as a button. `fp-button-*` is one of `left`, `center`, `right`, or absent for the theme's default (the start of the line). A button that opens a new window adds `target="_blank" rel="noopener"` to its `<a>`. Buttons side by side are a layout of `auto` cells, one button each. |
 | Text alignment | `<p class="fp-text-center">`, `<h3 class="fp-text-justify">`: a paragraph or heading the author aligned. `fp-text-*` is one of `left`, `center`, `right`, `justify`; with no class, the theme decides. (`fp-text-*`, not `fp-align-*`, which places images.) |
 | Line break | `<br>` inside a paragraph, heading, quote or caption. |
+| Block style | `<div class="fp-cell fp-style-card">`, `<div class="fp-button-wrap fp-style-outline">`: a layout, cell, image, gallery or button the author gave a [block style](#block-styles). The class is on the block's outermost element. |
 | Embed | `<div class="fp-embed" data-provider="youtube">` holding a link to the embedded page (`<a href rel="noopener">`, its URL as the text). A Kindle Instant Preview card is its frame instead: `<div class="fp-embed fp-embed-frame" data-provider="kindle">` holding an `<iframe width="336" height="550" style="max-width:100%;border:0" sandbox="allow-scripts allow-same-origin allow-popups" loading="lazy" title="Kindle Instant Preview">` of `https://read.amazon.com/kp/card?asin=…`. Any embed whose URL is such a card shows this way, whatever provider it was saved with (`data-provider` is then `kindle`). |
 
 The example theme's `assets/css/site.css` styles all of them: floats for `left`/`right`, a full-width
@@ -533,6 +539,69 @@ Text alignment needs a rule for each value, which the example theme has:
 
 The contract check doesn't require them either: in a theme without them, aligned text shows at
 the theme's own alignment.
+
+### Block styles
+
+A block style is a named look, such as a card, that the theme declares and draws. The author
+picks one for a block in the editor's **Style** menu (or over MCP), and the content stores only
+its name. The look is entirely the theme's CSS, so a body is the same under every theme, and a
+theme restyles every card on the site without touching a post.
+
+Declare each style in `theme.toml`:
+
+```toml
+[block_styles.card]
+label = "Card"                 # what the editor's Style menu shows; defaults to the name
+blocks = ["cell", "layout"]    # the kinds of block it is offered for
+
+[block_styles.outline]
+label = "Outline"
+blocks = ["button"]
+```
+
+- A name is lowercase ASCII letters and digits in runs joined by single hyphens (`card`,
+  `soft-card`), at most 40 bytes.
+- `blocks` lists one or more of `layout`, `cell`, `image`, `gallery` and `button`. These are
+  the only kinds that take a style.
+- A theme declares at most 32 styles. A bad name, an unknown kind, an empty `blocks` or any
+  other key stops the theme from loading, with an error naming it.
+
+A block wearing a style renders with `fp-style-<name>` on its outermost element:
+
+```html
+<div class="fp-cell fp-style-card" style="…">…</div>
+<figure class="fp-image fp-style-rounded">…</figure>
+<div class="fp-button-wrap fp-button-center fp-style-outline"><a class="fp-button" …>…</a></div>
+```
+
+The example theme's rules:
+
+```css
+.fp-style-card {
+  background: #fffdf8; border: 1px solid var(--rule); border-radius: 0.5rem;
+  padding: 1.25rem; box-shadow: 0 1px 2px rgb(29 35 39 / 0.08);
+}
+.fp-layout.fp-style-card { padding: 1.5rem; }
+.body .fp-style-outline .fp-button {
+  background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent);
+}
+```
+
+A block keeps its style when the site switches to a theme that doesn't declare it. Its class
+is still rendered, so with no rule for it nothing shows, and the editor lists it as
+"card (not in this theme)" so the author can see it and clear it. Switching back restores
+the look.
+
+Name a style for what it looks like or what it's for (`card`, `outline`, `callout`), not for
+the page it was made for. An import maps a WordPress block's look to the active theme's
+styles by name, and treats `card` as the name for a boxed column or group: see
+[docs/import.md](import.md#block-styles).
+
+The [contract check](#checking-a-theme-against-the-contract) runs one step for them,
+`block-styles`: each declared style needs a rule naming `.fp-style-<name>` in the theme's
+stylesheets or `<style>` elements, since a style the editor offers and nothing draws does
+nothing. A theme that declares no styles skips the step, so themes written before block styles
+pass unchanged.
 
 ### Responsive images
 
@@ -966,8 +1035,8 @@ archive hooks, that terms, archive fields and every declared widget area reach t
 mounted when `features.search` is false, that a listing row's body shown as markup is not
 escaped, that every page shape renders (every declared [page template](#page-templates)
 included, with a body of several `<h2>` sections), that every literal `asset_url` reference
-resolves, and that a [layout](#layouts) and a spacer reach the page and the theme's
-stylesheets use their hooks.
+resolves, that a [layout](#layouts) and a spacer reach the page and the theme's
+stylesheets use their hooks, and that every declared [block style](#block-styles) has a rule.
 It asserts nothing about your copy, class names or styling.
 
 The values it injects have the same shape as the real context, so a theme may branch or

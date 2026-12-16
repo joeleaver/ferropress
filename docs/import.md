@@ -168,7 +168,10 @@ converter 4 left their links in a paragraph: an entry converter 4 or older made 
 body now holds a button counts as having reported `button_flattened`, so it is converted
 again. Converter 6 keeps the [alignment](#text-alignment) of paragraphs and headings that
 converter 5 and older dropped: an entry they made whose body now holds an aligned one
-counts as having reported `text_align_dropped`. For a version-0
+counts as having reported `text_align_dropped`. Converter 7 gives a block the
+[block style](#block-styles) the active theme declares for its look, which converter 6 and
+older dropped: an entry they made whose body now holds a style counts as having reported
+`style_lost`. For a version-0
 record, which kept no codes, what it reported is worked out from what each version
 changed: a body that now holds a layout or a spacer was flattened
 (`layout_flattened`), unless its stored body already holds one (it was imported by
@@ -230,8 +233,14 @@ command line:
 ferropress-server import wordpress export.xml --as admin \
     [--uploads-dir /path/to/wp-content/uploads] [--allow-private-hosts] \
     [--author-role author] [--posts-page blog] [--dry-run] [--overwrite] [--reconvert] \
-    [--fetch-external-images] [--data-dir … | --store remote …] [--blob-dir …]
+    [--fetch-external-images] [--data-dir … | --store remote …] [--blob-dir …] \
+    [--themes-dir …]
 ```
+
+- `--themes-dir` is the server's themes dir (`FERROPRESS_THEMES_DIR`, as for `serve`). The
+  import converts for the site's active theme, found there or in its stored live revision
+  as the server finds it: the theme's [block styles](#block-styles) are what a block's look
+  maps to.
 
 - `--blob-dir` is where the server keeps media files (`FERROPRESS_BLOB_DIR`, as for
   `serve`): the imported images are written there.
@@ -629,8 +638,39 @@ a `div.wp-block-buttons` holding `div.wp-block-button`s, each with its `<a>`.
 - **A button with no usable link** (none, empty, or `javascript:` and other unsafe
   schemes) → its label as a paragraph (`button_unlinked`). A button's link follows the
   same rewriting as any other: one to an imported page becomes its new path.
-- **A button's own look** (its colours, gradient, border, width, or a block style like
-  *Outline*) → dropped, the button kept (`style_dropped`): the theme draws buttons.
+- **A button's own look** (its colours, gradient, border or width) → dropped, the button
+  kept (`style_dropped`): the theme draws buttons. A block style like *Outline* becomes the
+  theme's style of that name when it declares one for buttons ([Block styles](#block-styles)).
+
+### Block styles
+
+A block's look becomes a [block style](themes.md#block-styles) the site's **active theme**
+declares, by name. A theme draws its styles, so the content keeps only the name:
+
+- **A WordPress block style** (`is-style-<name>` in the block's `className`, the editor's
+  *Styles* panel: *Outline* on a button, *Rounded* on an image) → the theme's style `<name>`,
+  when it declares one for that kind of block. `is-style-default` is no style. This applies to
+  buttons, images, galleries, columns (cells) and columns blocks (layouts).
+- **A boxed container**: a `core/column`, `core/columns` or row with a background colour or
+  gradient, a border, a radius or a shadow → the theme's `card` style, when it declares one
+  for cells (a column) or layouts (the rest). A block style it names comes first, and `card`
+  is the fallback.
+- **A boxed group** (a stacked `core/group` with that look or a block style the theme
+  declares for layouts) → a layout of one cell holding the group's blocks, wearing the style,
+  rather than flattened. Without a style to wear, it flattens as any group does.
+
+What maps to no declared style is dropped and reported `style_dropped`, naming what was lost
+(`its block style "rounded"`, `its background, radius`) and why: the active theme declares
+no matching style for that kind of block, or the block did not become one that takes a
+style (a group that flattened). Only the look is dropped: the block and its content are kept.
+
+The mapping follows the theme active **when the import runs**. Switching theme later
+changes no imported body: the content keeps the names it was given, and a theme that doesn't
+declare one draws nothing for it. To map an export again for the new theme, add the styles
+to it and run the import again. A plain re-run converts an entry again when its last
+conversion reported `style_dropped` and this one reports none (the theme now declares every
+style it needs). One that still drops some look, such as a button's colours, is converted
+again only with `--reconvert`.
 
 ### Text alignment
 
@@ -660,7 +700,8 @@ could not be imported).
 | `layout_flattened` | Note | a group that isn't a row, cover / media-text, a row of buttons a layout can't hold, a column outside a columns block, columns or a row a layout can't hold (more than 12, nested more than 4 deep), a horizontal spacer outside a row, a definition list, `<details>` → the content in order, without the layout |
 | `layout_setting_dropped` | Note | a column width, block size, gap or spacer height outside the size grammar (`calc()`, a theme spacing preset) → that setting dropped (the cell takes an equal share, the theme's gap is used; a spacer is removed), the layout kept |
 | `button_unlinked` | Warning | a button with no usable link (none, or an unsafe one) → its label as a paragraph |
-| `style_dropped` | Note | a button's own colours, gradient, border, width or block style → dropped, the button kept and drawn by the theme |
+| `style_dropped` | Note | a button's own colours, gradient, border or width → dropped, the button kept and drawn by the theme; a block's style or boxed look that maps to no style the active theme declares ([Block styles](#block-styles)) → dropped, the block kept |
+| `style_lost` | Note | never reported by this converter: what converter 6 and older did with a look the active theme now has a style for (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `button_flattened` | Note | never reported by this converter: what converter 4 and older did with a button (its link in a paragraph), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `text_align_dropped` | Note | never reported by this converter: what converter 5 and older did with a paragraph's or heading's alignment (dropped it), named so a re-run converts those entries again ([Re-running after an upgrade](#re-running-after-an-upgrade)) |
 | `custom_html_converted` | Note | a Custom HTML block → converted to blocks (content holds no raw HTML) |

@@ -146,6 +146,13 @@ What Markdown has no words for goes through `block_tree` (a read's `markdown_omi
   a `paragraph` or `heading` block (`{"type": "heading", "level": 3, "runs": […], "align":
   "center"}`). Left out, the theme decides. In Markdown the text reads as it is, without its
   alignment.
+- **A block style**: `"style": "card"` beside a block's `uid` and `kind`, on a `layout`, `cell`,
+  `image`, `gallery` or `button` (no other kind takes one). It names a look the theme draws
+  ([Block styles](themes.md#block-styles)): `list_block_styles` answers the active theme's, as
+  `{"styles": [{"name": "card", "label": "Card", "blocks": ["layout", "cell"]}]}`. A name is
+  lowercase letters and digits joined by single hyphens, at most 40 bytes. One the active theme
+  doesn't declare is kept, and draws nothing until a theme that declares it is active. Left out,
+  the block wears none. In Markdown the block reads as it is, without its style.
 
 A line break inside a paragraph, heading, quote or caption is a `\n` in a run's `text` (`\` at the
 end of a line in Markdown). A tree that breaks a block's rules (an alignment not in the list, an
@@ -240,7 +247,7 @@ since you read it.
 | Menus | `list_menus`, `get_menu`, `create_menu`, `update_menu`, `delete_menu`, `add_menu_item`, `replace_menu_items`, `list_menu_link_candidates`, `list_menu_locations`, `assign_menu_location` |
 | Settings | `get_settings`, `update_settings` |
 | Categories and tags | `list_taxonomies`, `list_terms`, `get_term`, `create_term`, `update_term`, `delete_term` |
-| Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default) |
+| Appearance | `get_theme_settings`, `update_theme_settings` (a theme's own options; `saved` says which values were saved rather than defaulted, `reset` restores a default), `list_block_styles` (the active theme's [block styles](#content)) |
 | Preview | `preview_post`, `preview_page`: a draft (or any status) rendered as the admin's Preview shows it, answered as its HTML |
 | Plugins | `list_plugins`, `get_plugin_settings`, `update_plugin_settings` (administrators) |
 | Comments | `list_comments`, `comment_counts`, `moderate_comment` (approve, unapprove, spam, trash, restore), `delete_comment` (only from the trash) |
