@@ -9,7 +9,7 @@ use ferropress_form_view::{FieldAside, OnFormChange, SchemaForm};
 use super::super::session::is_admin;
 use super::super::themes::ThemeRoute;
 use super::super::{Load, View};
-use super::{SettingsScreen, SettingsTarget, theme_line};
+use super::{SettingsScreen, SettingsTarget, field_error, theme_line};
 
 /// Open the theme editor's list, by its address.
 fn open_theme_editor() {
@@ -116,11 +116,12 @@ pub(in super::super) fn settings_view(screen: SettingsScreen) -> NodeHandle {
                         // Every field write re-reads whether there is anything to save.
                         notify: OnFormChange::new(move || screen.edited.update(|n| *n += 1)),
                         // The theme's options get their saved-or-default line and Reset;
-                        // the site and plugin forms get nothing under their fields.
-                        aside: if matches!(settings_target.get(), SettingsTarget::Theme { .. }) {
-                            theme_line::theme_aside(screen)
-                        } else {
-                            FieldAside::default()
+                        // the site settings get the reason a Save was refused under the
+                        // field it names; plugin forms get nothing under their fields.
+                        aside: match settings_target.get() {
+                            SettingsTarget::Theme { .. } => theme_line::theme_aside(screen),
+                            SettingsTarget::Site => field_error::error_aside(screen.field_error),
+                            SettingsTarget::Plugin { .. } => FieldAside::default(),
                         },
                     },
                     _ => span {},
