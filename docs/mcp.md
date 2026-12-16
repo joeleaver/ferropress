@@ -276,6 +276,12 @@ posts page, so trashing it would leave the list of posts without an address.
 case; a bad or missing id is refused (`invalid_input` on `analytics.id`), and `"none"` turns it
 off. See [analytics.md](analytics.md) for what is added to the public pages.
 
+`update_settings` turns curly quotes on or off as **Settings › Formatting › Typography** does:
+`formatting.texturize` `true` shows quotes, apostrophes and dashes curled the way WordPress
+does, `false` shows text as typed. It changes how pages look, never what is stored, and every
+cached page is rebuilt when it changes. A site imported from WordPress has it on unless
+someone turned it off (see [Curly quotes](themes.md#curly-quotes)).
+
 A post or page's `excerpt` is plain text of at most 1,000 characters: listings, feeds and the
 page's meta description use it, and fall back to the start of the body when it is empty. Leave it
 out of `update_*` to keep it; `""` clears it. `get_post` and `get_page` also answer the entry's

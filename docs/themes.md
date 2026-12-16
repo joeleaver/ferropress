@@ -540,6 +540,32 @@ Text alignment needs a rule for each value, which the example theme has:
 The contract check doesn't require them either: in a theme without them, aligned text shows at
 the theme's own alignment.
 
+### Curly quotes
+
+When the site's **Typography** setting is on (`formatting.texturize`, Settings › Formatting;
+off on a new site, on for a site imported from WordPress, see
+[import.md](import.md#curly-quotes)), the text a page shows is curled the way WordPress's
+`wptexturize` curls it: `"quotes"` and `'quotes'` become “quotes” and ‘quotes’, apostrophes
+become ’ (it’s, ’90s, rock ’n’ roll), `--` and `---` become – or — as WordPress decides,
+`...` becomes …, and a few more of its rules (primes after digits, `(tm)`, `×` between
+digits) apply where WordPress applies them. The characters are written as themselves, not as
+entities. Stored content is never changed: the editor and the API show what was typed.
+
+Curled, when it is on:
+
+- `body` and `posts[].body`: the text of paragraphs, headings, quotes, captions and buttons;
+- `title` and `posts[].title`, the posts page's `posts_page.title`, and the entry's part of
+  `page_title` (the document `<title>`);
+- `posts[].excerpt`, after it is cut to the theme's length;
+- feed entries: their title, summary and body.
+
+Never curled: anything inside `<pre>`, `<code>`, `<kbd>`, `<samp>`, `<script>`, `<style>` or
+`<tt>` (so a code block and inline code stay exactly as typed; WordPress curls `<samp>`, this
+leaves it alone); tag attributes and HTML comments; embeds; a plugin block's output; and every
+value a theme puts in an attribute, such as `meta.title` and `page_description` in the
+`<meta>` tags. The site's title and tagline, menus, widgets, comments and term names are shown
+as typed. A theme's own template text is never touched.
+
 ### Block styles
 
 A block style is a named look, such as a card, that the theme declares and draws. The author

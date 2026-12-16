@@ -382,6 +382,21 @@ address the posts are listed at, and adds that it takes effect only while the ho
 a static page (`reading.show_on_front` = `page`) when the site's homepage shows the latest posts.
 A re-run sets it again, to the same page.
 
+### Curly quotes
+
+WordPress shows `"quotes"`, apostrophes and `--` dashes curled (its `wptexturize`), so a
+WordPress site's pages read “quotes”, it’s and —. Ferropress does the same, at display time,
+when the site's **Typography** setting is on (`formatting.texturize`, Settings › Formatting);
+what the import stores stays exactly as the export had it, so the editor shows what was
+typed. See [Curly quotes](themes.md#curly-quotes) for what is curled and what is not.
+
+The setting is off on a new site. An import turns it on when it has never been stored: once
+the run is over (a cancelled one too), if the site holds an import record from WordPress and
+no `formatting.texturize` row exists, `true` is saved and `typography_curled` (a Note) says
+so. A dry run saves nothing and says it would. Once the setting is stored, by an import or by
+the owner, no import changes it: an owner who turns it off keeps it off. A site imported
+before the setting existed is turned on the same way when the server starts.
+
 ### In the admin and over MCP
 
 Tools › Import in the admin, and MCP's `import_wordpress` ([docs/mcp.md](mcp.md#wordpress-import)),
@@ -515,6 +530,7 @@ object not imported; the rest were imported with what is said changed or left ou
 | `posts_page_set` | Note | the page at the `posts_page` path is (or, in a dry run, would be) the posts page, with a caveat when the homepage doesn't display a static page |
 | `posts_page_not_found` | Error | no page of the export has the `posts_page` path → the posts page is not set |
 | `posts_page_not_set` | Error | the page at the `posts_page` path wasn't imported, or the Settings service refused it (not published, or the homepage) → the posts page is not set |
+| `typography_curled` | Note | the typography setting had never been stored → it is (or, in a dry run, would be) turned on, so quotes and dashes show curled as WordPress showed them ([Curly quotes](#curly-quotes)) |
 | `not_trashed` | Warning | a trashed item was imported but could not be moved to the trash |
 | `trashed_not_updated` | Warning | the source changed but the Ferropress copy is in the trash → left alone |
 | `links_not_updated` | Warning | a post linking to an item whose path changed could not be saved again → its links point at the predicted path |
