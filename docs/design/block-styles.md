@@ -23,7 +23,7 @@ cards loses its cards. WordPress *block styles* (`is-style-outline` on a button,
 
 | Question | Decision |
 | --- | --- |
-| Where a style lives in content | One optional `style` on the **block** (`Block { uid, kind, style, children }`), not one per kind: a style is the same idea on every kind it applies to. In JSON it sits beside `type`: `{"type": "cell", "style": "card", …}`. |
+| Where a style lives in content | One optional `style` on the **block** (`Block { uid, kind, style, children }`), not one per kind: a style is the same idea on every kind it applies to. In JSON it is a field of the block, beside `uid` and `kind`: `{"uid": "…", "style": "card", "kind": {"type": "cell", …}, "children": […]}`. |
 | What a style name is | Lowercase ASCII letters and digits in runs joined by single hyphens (`card`, `soft-card`), at most 40 bytes, like a page template name. Core validates only that grammar. Whether a theme declares the name is the theme's business, so content stays valid under any theme. |
 | Which blocks take a style | `layout`, `cell`, `image`, `gallery`, `button`: the containers the issue is about, plus the blocks WordPress's own block styles cover and that have a card in the editor. Any other kind with a `style` is refused at validation. The list can grow, kind by kind, when a kind gains a style picker. |
 | How it renders | One class on the block's outermost element: `fp-style-<name>` (`<div class="fp-cell fp-style-card" …>`, `<figure class="fp-image fp-style-rounded">`, `<div class="fp-button-wrap fp-style-outline">`). The renderer never looks at the theme: a body is the same under every theme. |

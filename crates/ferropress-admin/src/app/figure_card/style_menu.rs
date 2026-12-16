@@ -2,7 +2,8 @@
 //! (`design/revamp/figure.css`, `.figcard__style`): the block styles the active theme
 //! declares for the block's kind, by label, and None. A block that wears a style the
 //! theme doesn't declare (one from a theme since switched away from) keeps it, and the
-//! menu lists it as "<name> (not in this theme)", marked: the page shows the block
+//! menu lists it as "<name> (not in this theme)" (or "(not for this block in this
+//! theme)" when the theme declares it for other kinds), marked: the page shows the block
 //! without it until a theme that has it is active again. The menu shows only when
 //! there is something to choose or something to see: the theme declares a style for
 //! the kind, or the block already wears one.
@@ -72,9 +73,15 @@ pub(super) fn style_choices(
         },
     }));
     if let Some(name) = current.filter(|c| !declared.iter().any(|s| s.name == *c)) {
+        // A style the theme declares for other kinds of block, but not this one.
+        let elsewhere = styles.iter().any(|s| s.name == name);
         out.push(StyleChoice {
             value: name.to_owned(),
-            label: format!("{name} (not in this theme)"),
+            label: if elsewhere {
+                format!("{name} (not for this block in this theme)")
+            } else {
+                format!("{name} (not in this theme)")
+            },
         });
     }
     out
@@ -241,7 +248,7 @@ mod tests {
         assert!(style_missing(&theme(), "image", Some("card")));
         assert_eq!(
             labels(&style_choices(&theme(), "image", Some("card"))),
-            ["None", "card (not in this theme)"]
+            ["None", "card (not for this block in this theme)"]
         );
     }
 }

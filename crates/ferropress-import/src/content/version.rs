@@ -48,8 +48,8 @@ use super::Converted;
 ///   where version 5 dropped it without a word (see [`TEXT_ALIGN_DROPPED`]).
 /// - **7**: a block's look maps to a block style the active theme declares (a
 ///   decorated column, row, columns block or group becomes a `card`; `is-style-<name>`
-///   becomes `<name>`), where version 6 dropped a container's look without a word and
-///   reported a button's or an image's (see [`STYLE_LOST`]).
+///   becomes `<name>`), where version 6 dropped a container's or an image's look without a
+///   word and reported a button's (see [`STYLE_LOST`]).
 pub const CONVERTER_VERSION: u64 = 7;
 
 /// What a converter before version 7 lost of a look this converter keeps as a block

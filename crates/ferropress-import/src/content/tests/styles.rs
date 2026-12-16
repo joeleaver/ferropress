@@ -34,12 +34,70 @@ const COLUMNS: &str = r##"<!-- wp:columns {"backgroundColor":"pale","className":
 fn a_decorated_column_and_layout_become_cards_when_the_theme_has_them() {
     let fx = Fixture::new();
     let out = fx.convert_styled(COLUMNS, 1, &Theme);
-    assert!(out.issues.is_empty(), "{:#?}", out.issues);
     let layout = &out.tree.blocks[0];
-    // `band` isn't declared, so the decorated layout falls back to `card`.
+    // `band` isn't declared, so the decorated layout falls back to `card`, and the
+    // `band` it named is reported lost.
     assert_eq!(layout.style.as_deref(), Some(CARD));
     assert_eq!(layout.children[0].style.as_deref(), Some(CARD));
     assert_eq!(layout.children[1].style, None);
+    assert_eq!(codes(&out), ["style_dropped"]);
+    assert!(
+        out.issues[0].message.starts_with(
+            "a columns block's look (its block style \"band\") was not kept: the active \
+             theme declares no matching block style for a layout"
+        ),
+        "{}",
+        out.issues[0].message
+    );
+}
+
+#[test]
+fn a_flattened_columns_block_reports_its_columns_looks() {
+    let fx = Fixture::new();
+    // A paragraph among the columns: the columns block can't be a layout.
+    let body = COLUMNS.replacen(
+        "<!-- wp:column -->",
+        "<!-- wp:paragraph -->\n<p>Stray</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:column -->",
+        1,
+    );
+    let out = fx.convert_styled(&body, 1, &Theme);
+    assert!(out.tree.blocks.iter().all(|b| b.style.is_none()));
+    assert_eq!(kinds(&out.tree.blocks), ["p", "p", "p"]);
+    assert_eq!(
+        codes(&out),
+        ["layout_flattened", "style_dropped", "style_dropped"]
+    );
+    assert!(
+        out.issues[1].message.contains("did not become a layout"),
+        "{}",
+        out.issues[1].message
+    );
+    assert!(
+        out.issues[2].message.starts_with(
+            "a column block's look (its radius, shadow) was not kept: it did not become a cell"
+        ),
+        "{}",
+        out.issues[2].message
+    );
+}
+
+#[test]
+fn an_image_in_a_gallery_wears_its_block_style() {
+    let fx = Fixture::new();
+    let body = r#"<!-- wp:gallery {"linkTo":"none"} -->
+<figure class="wp-block-gallery has-nested-images columns-default is-cropped"><!-- wp:image {"id":20,"className":"is-style-rounded"} -->
+<figure class="wp-block-image is-style-rounded"><img src="https://www.example.org/wp-content/uploads/2024/03/cat.jpg" alt="A" class="wp-image-20"/></figure>
+<!-- /wp:image --></figure>
+<!-- /wp:gallery -->"#;
+    let out = fx.convert_styled(body, 1, &Theme);
+    let gallery = &out.tree.blocks[0];
+    assert_eq!(kinds(&out.tree.blocks), ["gallery"], "{:#?}", out.issues);
+    assert_eq!(gallery.children[0].style.as_deref(), Some("rounded"));
+    assert!(!codes(&out).contains(&"style_dropped"), "{:#?}", out.issues);
+
+    let out = fx.convert_str(body, 1);
+    assert_eq!(out.tree.blocks[0].children[0].style, None);
+    assert_eq!(codes(&out), ["style_dropped"], "{:#?}", out.issues);
 }
 
 #[test]

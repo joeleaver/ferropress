@@ -105,6 +105,15 @@ pub fn container_style(styles: &dyn Styles, kind: &str, signals: &Signals) -> Op
     named.or(card).map(str::to_owned)
 }
 
+/// `a` or `an`, for `word`.
+fn article(word: &str) -> &'static str {
+    if word.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    }
+}
+
 impl Converter<'_, '_> {
     /// The style `b` (converted as a block of kind `kind`) wears under the active theme,
     /// or a `style_dropped` note naming the look that has no style here.
@@ -112,53 +121,61 @@ impl Converter<'_, '_> {
         self.look_of(b, kind, true)
     }
 
+    /// The report of `b`'s look when nothing of kind `kind` was made of it that could
+    /// wear a style (a layout flattened, say).
+    pub(crate) fn look_not_kept(&mut self, b: &GBlock, kind: &str) {
+        self.look_of(b, kind, false);
+    }
+
     /// [`Self::block_style`], or with `mappable` false (`b` did not become one block of
-    /// its kind, so nothing can wear the style) only the report of what was lost.
+    /// its kind, so nothing can wear the style) only the report of what was lost. What
+    /// the style kept is not reported; anything else of the look is (a named block style
+    /// the theme lacks, when the decorations became a `card`).
     fn look_of(&mut self, b: &GBlock, kind: &str, mappable: bool) -> Option<String> {
         let signals = Signals::of_block(b);
         if signals.is_empty() {
             return None;
         }
+        let kept = mappable
+            .then(|| container_style(self.ctx.styles, kind, &signals))
+            .flatten();
         // Only a container's decorations name a style; an image's or a button's are
         // the theme's to draw, and reported where they are read.
         let container = matches!(kind, "layout" | "cell");
-        if mappable && let Some(style) = container_style(self.ctx.styles, kind, &signals) {
-            return Some(style);
-        }
         let mut lost = Vec::new();
-        if let Some(name) = &signals.named {
+        if let Some(name) = signals.named.as_ref().filter(|n| kept.as_ref() != Some(*n)) {
             lost.push(format!("its block style {name:?}"));
         }
-        if container && !signals.decorations.is_empty() {
+        if container && kept.is_none() && !signals.decorations.is_empty() {
             lost.push(format!("its {}", signals.decorations.join(", ")));
         }
-        if lost.is_empty() {
-            return None;
-        }
-        let what = b.name.trim_start_matches("core/");
-        let a = if what.starts_with(['a', 'e', 'i', 'o', 'u']) {
-            "an"
-        } else {
-            "a"
-        };
-        self.issue(
-            Issue::new(
-                Level::Note,
-                STYLE_DROPPED,
+        if !lost.is_empty() {
+            let what = b.name.trim_start_matches("core/");
+            let why = if mappable {
                 format!(
-                    "{a} {what} block's look ({}) was not kept: {}",
-                    lost.join("; "),
-                    if mappable {
-                        let an = if kind.starts_with('i') { "an" } else { "a" };
-                        format!("the active theme declares no matching block style for {an} {kind}")
-                    } else {
-                        format!("it did not become a {kind} that could wear a style")
-                    },
-                ),
-            )
-            .with_detail(b.opener()),
-        );
-        None
+                    "the active theme declares no matching block style for {} {kind}",
+                    article(kind)
+                )
+            } else {
+                format!(
+                    "it did not become {} {kind} that could wear a style",
+                    article(kind)
+                )
+            };
+            self.issue(
+                Issue::new(
+                    Level::Note,
+                    STYLE_DROPPED,
+                    format!(
+                        "{} {what} block's look ({}) was not kept: {why}",
+                        article(what),
+                        lost.join("; ")
+                    ),
+                )
+                .with_detail(b.opener()),
+            );
+        }
+        kept
     }
 
     /// Give the block `b` became its style: the one block in `made` of kind `kind`, when

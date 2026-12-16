@@ -84,7 +84,9 @@ impl Converter<'_, '_> {
             cell.style = self.block_style(column, "cell");
             cells.push(cell);
         }
-        out.push(block_with(settings.into_kind(), cells));
+        let mut layout = block_with(settings.into_kind(), cells);
+        layout.style = self.block_style(b, "layout");
+        out.push(layout);
     }
 
     /// A group with a horizontal flex layout (the editor's Row): a layout with a
@@ -142,8 +144,12 @@ impl Converter<'_, '_> {
                 cells.push(cell(Some(size), None, content));
             }
         }
-        if !cells.is_empty() {
-            out.push(block_with(settings.into_kind(), cells));
+        if cells.is_empty() {
+            self.look_not_kept(b, "layout");
+        } else {
+            let mut layout = block_with(settings.into_kind(), cells);
+            layout.style = self.block_style(b, "layout");
+            out.push(layout);
         }
     }
 
@@ -233,11 +239,14 @@ impl Converter<'_, '_> {
             )
             .with_detail(b.opener()),
         );
+        // Its look goes with its layout: nothing is left to wear it.
+        self.look_not_kept(b, "layout");
         // A flattened columns block's columns are part of what this note says:
-        // their content follows without a note each.
+        // their content follows without a note each, but a column's look is lost.
         for piece in &b.inner {
             match piece {
                 Inner::Block(column) if column.name == "core/column" => {
+                    self.look_not_kept(column, "cell");
                     self.walk_pieces(column, out)
                 }
                 Inner::Block(other) => self.map_block(other, out),
