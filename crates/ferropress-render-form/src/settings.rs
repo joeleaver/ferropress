@@ -8,6 +8,7 @@
 
 use crate::analytics::{AnalyticsProvider, ID_KEY, PROVIDER_KEY, PROVIDER_NONE};
 use crate::schema::{Choice, Condition, ControlKind, Field, FormSchema, FormSection, TextFormat};
+use ferropress_core::typography::TEXTURIZE_SETTING_KEY;
 use serde_json::Value;
 
 fn text(key: &str, label: &str, help: &str, format: TextFormat) -> Field {
@@ -303,10 +304,30 @@ pub fn schema_for_settings(themes: &[Choice]) -> FormSchema {
                             equals: Value::String("custom".to_owned()),
                         }),
                     },
+                    typography_field(),
                 ],
             },
             analytics_section(),
         ],
+    }
+}
+
+/// The typography toggle: quotes, apostrophes and dashes shown curled, as WordPress's
+/// `wptexturize` shows them. Off by default; a site imported from WordPress is switched on
+/// once, when it has never been stored (`ferropress_core::typography`).
+fn typography_field() -> Field {
+    Field {
+        key: TEXTURIZE_SETTING_KEY.to_owned(),
+        label: "Typography".to_owned(),
+        help: Some(
+            "Shows \"quotes\", apostrophes and -- dashes as \u{201c}curly quotes\u{201d},              apostrophes and \u{2014} dashes, the way WordPress does. Only how pages look              changes: what you write is kept as you typed it, and code is never changed."
+                .to_owned(),
+        ),
+        default: Value::Bool(false),
+        widget: ControlKind::Toggle {
+            text: Some("Curl quotes and dashes".to_owned()),
+        },
+        visible_when: None,
     }
 }
 
