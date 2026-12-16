@@ -289,11 +289,12 @@ so this upgrade, like every one, can't be rolled back.
 - **New types.** Forms (`Form`, `FormDefinition`, `FormSubmission` and their delivery records)
   and `StoredSecret`, plus `SiteFile`. The embedded store adds them when it opens. A remote
   server needs them added before this build connects. The forms internals are there to store and
-  deliver submissions, but no part of the admin or a theme shows forms yet.
+  deliver submissions, but no part of the admin or a theme shows forms yet. Upgrade every
+  instance sharing a remote store before using forms ([`docs/remote-store.md`](remote-store.md)).
 - **The server secret now seals secrets.** A secret an owner enters in the admin (a plugin's
-  `secret` setting, and once forms ship, a form webhook's signing secret) is sealed under a key derived from
-  `FERROPRESS_ADMIN_SECRET`. Every instance sharing the store needs the same one, and changing it
-  makes the sealed secrets unreadable until they are entered again.
+  `secret` setting, and once forms ship, a form webhook's signing secret) is sealed under a key
+  derived from `FERROPRESS_ADMIN_SECRET`. Every instance sharing the store needs the same one,
+  and changing it makes the sealed secrets unreadable until they are entered again.
 - **Site files** ([`docs/site-files.md`](site-files.md)): an Administrator can publish a file
   at a path of its own, such as `/tool.html`. It is served exactly as uploaded, on the site's
   own origin. An older instance still running during a rolling upgrade doesn't serve site files
