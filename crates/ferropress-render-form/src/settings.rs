@@ -6,6 +6,7 @@
 //! wasm admin renders the very same schema. Adding a setting is a data edit here,
 //! not new UI code.
 
+use crate::analytics::{AnalyticsProvider, ID_KEY, PROVIDER_KEY, PROVIDER_NONE};
 use crate::schema::{Choice, Condition, ControlKind, Field, FormSchema, FormSection, TextFormat};
 use serde_json::Value;
 
@@ -303,6 +304,59 @@ pub fn schema_for_settings(themes: &[Choice]) -> FormSchema {
                         }),
                     },
                 ],
+            },
+            analytics_section(),
+        ],
+    }
+}
+
+/// The Analytics section: the provider (none by default) and its id, shown once GA4 is
+/// chosen. The id's format is checked against the provider by the settings API, since it
+/// depends on the other field (`ferropress_render_form::analytics`).
+fn analytics_section() -> FormSection {
+    let mut providers = vec![choice(PROVIDER_NONE, "None")];
+    providers.extend(
+        AnalyticsProvider::ALL
+            .iter()
+            .map(|p| choice(p.as_str(), p.label())),
+    );
+    FormSection {
+        id: "analytics".to_owned(),
+        title: "Analytics".to_owned(),
+        help: Some(
+            "Ferropress measures nothing unless you choose a provider here. Asking visitors \
+             for consent, where the law requires it, is up to your site."
+                .to_owned(),
+        ),
+        fields: vec![
+            Field {
+                key: PROVIDER_KEY.to_owned(),
+                label: "Provider".to_owned(),
+                help: Some(
+                    "Adds the provider's script to the head of every public page. The admin \
+                     and previews never load it."
+                        .to_owned(),
+                ),
+                default: Value::String(PROVIDER_NONE.to_owned()),
+                widget: ControlKind::Select { options: providers },
+                visible_when: None,
+            },
+            Field {
+                key: ID_KEY.to_owned(),
+                label: "Measurement ID".to_owned(),
+                help: Some(
+                    "From Google Analytics: Admin \u{203a} Data streams \u{203a} your web \
+                     stream. It looks like G-ABC123XYZ9."
+                        .to_owned(),
+                ),
+                default: Value::String(String::new()),
+                widget: ControlKind::Text {
+                    format: TextFormat::Plain,
+                },
+                visible_when: Some(Condition {
+                    key: PROVIDER_KEY.to_owned(),
+                    equals: Value::String(AnalyticsProvider::Ga4.as_str().to_owned()),
+                }),
             },
         ],
     }

@@ -32,6 +32,7 @@ use ferropress_core::{
 };
 use ferropress_render::CustomBlockRenderer;
 
+pub mod analytics;
 pub mod authors;
 pub mod block_styles;
 mod cache;

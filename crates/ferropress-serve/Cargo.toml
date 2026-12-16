@@ -113,3 +113,5 @@ roxmltree = { workspace = true }
 # a self-signed certificate.
 hyper = { workspace = true, features = ["server"] }
 rcgen = { workspace = true }
+# The analytics test checks the CSP hash `docs/analytics.md` quotes (`analytics`).
+base64 = { workspace = true }
