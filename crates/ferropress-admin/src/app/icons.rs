@@ -36,6 +36,10 @@ pub(super) enum Icon {
     Panel,
     Close,
     Link,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignJustify,
     BulletList,
     NumberedList,
     Quote,
@@ -102,6 +106,10 @@ impl Icon {
             Icon::Link => {
                 "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"
             }
+            Icon::AlignLeft => "M4 6h16 M4 12h10 M4 18h13",
+            Icon::AlignCenter => "M4 6h16 M7 12h10 M5.5 18h13",
+            Icon::AlignRight => "M4 6h16 M10 12h10 M7 18h13",
+            Icon::AlignJustify => "M4 6h16 M4 12h16 M4 18h16",
             Icon::BulletList => "M9 6h11M9 12h11M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01",
             Icon::NumberedList => {
                 "M10 6h10M10 12h10M10 18h10 M4 5h1.5v3 M4 11.5h2l-2 2.5h2 M4 17h2v3H4"

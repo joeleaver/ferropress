@@ -5,7 +5,8 @@
 //! button, and a picture pasted or dropped) go through [`super::image_insert`].
 //!
 //! The row reads: the block type (Paragraph, a heading, code), the marks, the link;
-//! then the lists, quote, code block and image; undo and redo at the right.
+//! the alignment of paragraphs and headings ([`text_align`]); then the lists, quote,
+//! code block and image; undo and redo at the right.
 //!
 //! Buttons show their on-state (`is-on` + `aria-pressed`) for the selection: a
 //! counter bumped by the editor's selection and document change callbacks is read by
@@ -19,6 +20,16 @@ use super::image_insert::image_insert;
 use super::link_popover::link_popover;
 use super::media_picker::Picker;
 use super::{AuthCtx, Icon, icon};
+
+mod text_align;
+
+/// The alignment buttons: the alignment each sets, its label, and its icon.
+const ALIGNMENTS: [(&str, &str, Icon); 4] = [
+    ("left", "Align left", Icon::AlignLeft),
+    ("center", "Align centre", Icon::AlignCenter),
+    ("right", "Align right", Icon::AlignRight),
+    ("justify", "Justify", Icon::AlignJustify),
+];
 
 /// `base`, plus `is-on` when `on`.
 fn tool_class(base: &'static str, on: bool) -> String {
@@ -122,6 +133,24 @@ pub(super) fn editor_toolbar(
         tick.get();
         editor.get().can_run(command)
     };
+    let aligned = move |align: &'static str| {
+        tick.get();
+        let handle = editor.get();
+        text_align::is_aligned(&handle.doc(), &handle.selection(), align)
+    };
+    let can_align = move || {
+        tick.get();
+        let handle = editor.get();
+        text_align::can_align(&handle.doc(), &handle.selection())
+    };
+    // Set (or, when already on, take off) an alignment as one undoable step, and
+    // hand the keyboard back to the text.
+    let press_align = move |align: &'static str| {
+        let handle = editor.get();
+        handle.update(|state| text_align::align(state, align));
+        tick.update(|t| *t += 1);
+        handle.focus();
+    };
 
     rsx! {
         div { class: "tb", role: "toolbar", aria-label: "Formatting",
@@ -179,6 +208,21 @@ pub(super) fn editor_toolbar(
                     {icon(__scope, Icon::Code)}
                 }
                 {link_popover(__scope, editor, notice, tick)}
+                span { class: "tb__sep" }
+                // The theme's own alignment shows none pressed; pressing the one that
+                // is on goes back to it. Disabled where nothing takes an alignment
+                // (a quote, a code block).
+                for (align, label, which) in ALIGNMENTS {
+                    button {
+                        key: align,
+                        class: {move || tool_class("tool", aligned(align))},
+                        aria-pressed: {move || pressed(aligned(align))},
+                        disabled: {move || !can_align()},
+                        title: label, aria-label: label,
+                        onclick: move || press_align(align),
+                        {icon(__scope, which)}
+                    }
+                }
                 span { class: "tb__sep" }
                 button {
                     class: {move || tool_class("tool", block_on("bullet_list"))},
