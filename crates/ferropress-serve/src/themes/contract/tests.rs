@@ -292,6 +292,7 @@ fn bare_theme_declaring(page_wide: &str, declared: &[(&str, &str)]) -> ThemeUnde
             .iter()
             .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
             .collect(),
+        block_styles: Vec::new(),
         templates: Vec::new(),
         asset_paths: BTreeSet::new(),
         stylesheets: Vec::new(),
@@ -556,4 +557,48 @@ fn the_builtin_theme_shows_and_styles_layouts() {
         .expect("the built-in theme");
     let report = check_only(&theme, &[Check::LayoutBlocks]);
     assert!(report.passed(), "{report}");
+}
+
+#[test]
+fn the_example_theme_draws_each_block_style_it_declares() {
+    let theme = minimal();
+    let names: Vec<&str> = theme.block_styles.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["card", "outline"]);
+    let report = check_only(&theme, &[Check::BlockStyles]);
+    assert!(report.passed(), "{report}");
+}
+
+#[test]
+fn a_declared_block_style_no_rule_names_fails_naming_it() {
+    let theme = minimal_with_edits(
+        "assets/css/site.css",
+        &[
+            (
+                ".body .fp-style-outline .fp-button {",
+                ".body .outline .fp-button {",
+            ),
+            // A class that only starts with the style's isn't its rule.
+            (
+                ".fp-layout.fp-style-card {",
+                ".fp-layout.fp-style-outlined {",
+            ),
+        ],
+    );
+    let findings = failing(&theme, Check::BlockStyles);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].subject, "outline");
+    assert!(
+        findings[0]
+            .message
+            .contains("no stylesheet has a rule for .fp-style-outline;"),
+        "{}",
+        findings[0].message
+    );
+}
+
+#[test]
+fn a_theme_that_declares_no_block_styles_passes() {
+    let theme = ThemeUnderCheck::from_registry(&ThemeRegistry::builtin(), DEFAULT_THEME)
+        .expect("the built-in theme");
+    assert!(check_only(&theme, &[Check::BlockStyles]).passed());
 }

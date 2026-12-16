@@ -51,6 +51,7 @@ use self::assets::ThemeAssets;
 use self::files::{MANIFEST, ThemeFiles};
 use self::listing::ListingOptions;
 use self::settings::{THEME_SETTINGS_GLOBAL, ThemeSettings};
+use crate::block_styles::{self, BlockStyleOption};
 use crate::page_templates::{self, PageTemplateOption};
 use crate::templates::{
     BASE_SRC, BASE_TEMPLATE, HOME_SRC, HOME_TEMPLATE, NOT_FOUND_SRC, NOT_FOUND_TEMPLATE,
@@ -84,6 +85,8 @@ struct ThemeSources {
     page_wide: String,
     /// The page templates the theme declares (`[page_templates]`), in name order.
     page_templates: Vec<PageTemplateSource>,
+    /// The block styles the theme declares (`[block_styles]`), in name order.
+    block_styles: Vec<BlockStyleOption>,
     /// The OPTIONAL not-found template (`404.html`). `None` when a disk theme ships none; the
     /// 404 path then serves core's minimal fallback page instead of erroring.
     not_found: Option<String>,
@@ -191,6 +194,9 @@ struct ThemeManifest {
     /// `name = "Human Label"`; each needs its file `page-<name>.html` (see
     /// [`crate::page_templates`]). Absent → only the built-in Default and Full width.
     page_templates: Option<BTreeMap<String, String>>,
+    /// The block styles the theme declares, as `[block_styles.<name>]` tables (see
+    /// [`crate::block_styles`]). Absent → none.
+    block_styles: Option<BTreeMap<String, block_styles::RawBlockStyle>>,
     /// How the theme's listings present their rows, as a `[listing]` table (see [`listing`]).
     /// Absent → the defaults.
     listing: Option<listing::RawListing>,
@@ -208,6 +214,8 @@ fn builtin_sources() -> ThemeSources {
         page_wide: PAGE_WIDE_SRC.to_owned(),
         // The built-in offers only the Default and Full width every theme has.
         page_templates: Vec::new(),
+        // The built-in's stylesheet draws no block styles.
+        block_styles: Vec::new(),
         not_found: Some(NOT_FOUND_SRC.to_owned()),
         // The built-in renders a masthead (`primary`) + a colophon footer (`footer`).
         locations: vec![
@@ -481,6 +489,12 @@ impl ThemeRegistry {
     /// like [`locations`](Self::locations), so the choices match the theme actually rendered.
     pub fn page_templates(&self, id: &str) -> Vec<PageTemplateOption> {
         page_templates::offered(&self.resolve(id).1.declared_page_templates())
+    }
+
+    /// The block styles the theme `id` declares, resolved like
+    /// [`locations`](Self::locations).
+    pub fn block_styles(&self, id: &str) -> Vec<BlockStyleOption> {
+        self.resolve(id).1.block_styles.clone()
     }
 
     /// The sources for `id`, falling back to the always-seeded built-in default for an
