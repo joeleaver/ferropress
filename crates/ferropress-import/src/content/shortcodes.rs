@@ -78,16 +78,16 @@ impl Shortcode {
 }
 
 /// An opening tag found at some `[`.
-struct Tag<'s> {
-    name: &'s str,
-    attr_text: &'s str,
-    self_closing: bool,
+pub(crate) struct Tag<'s> {
+    pub(crate) name: &'s str,
+    pub(crate) attr_text: &'s str,
+    pub(crate) self_closing: bool,
     /// Just after the opener's `]`.
-    after_open: usize,
+    pub(crate) after_open: usize,
 }
 
 /// Parse the opening tag at `start` (the `[`).
-fn open_tag(s: &str, start: usize) -> Option<Tag<'_>> {
+pub(crate) fn open_tag(s: &str, start: usize) -> Option<Tag<'_>> {
     let rest = &s[start + 1..];
     let name_len = rest
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
@@ -122,7 +122,7 @@ fn open_tag(s: &str, start: usize) -> Option<Tag<'_>> {
 }
 
 /// `shortcode_parse_atts`: `a="x" b='y' c=z "pos" pos`.
-fn parse_attrs(text: &str) -> (Vec<(String, String)>, Vec<String>) {
+pub(crate) fn parse_attrs(text: &str) -> (Vec<(String, String)>, Vec<String>) {
     // WordPress reads non-breaking spaces and zero-width spaces as spaces here.
     let text = text.replace(['\u{a0}', '\u{200b}'], " ");
     let mut attrs = Vec::new();
@@ -169,7 +169,7 @@ fn value(s: &str) -> (String, &str) {
 /// Where each shortcode name's next closing tag is, so that many openers of one
 /// name search the text once, not once each.
 #[derive(Default)]
-struct Closers(HashMap<String, Option<usize>>);
+pub(crate) struct Closers(HashMap<String, Option<usize>>);
 
 impl Closers {
     /// The first `[/name]` at or after `from` (positions only grow within one
@@ -190,7 +190,7 @@ impl Closers {
 
 /// The opening tag at `start` and where the whole shortcode ends: after its
 /// closing tag when it has one, else after the opener. `None`: not a shortcode.
-fn whole_shortcode<'s>(
+pub(crate) fn whole_shortcode<'s>(
     s: &'s str,
     start: usize,
     closers: &mut Closers,

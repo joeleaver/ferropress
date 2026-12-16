@@ -7,6 +7,7 @@ use crate::media::AttachmentFiles;
 use crate::wxr::{self, Export};
 
 mod buttons;
+mod divi;
 mod embeds;
 mod external;
 mod forms;
@@ -48,7 +49,12 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let export = wxr::parse(SAMPLE).unwrap();
+        Self::from_wxr(SAMPLE)
+    }
+
+    /// The fixture of another export.
+    fn from_wxr(src: &str) -> Self {
+        let export = wxr::parse(src).unwrap();
         let files: Vec<_> = export
             .items
             .iter()

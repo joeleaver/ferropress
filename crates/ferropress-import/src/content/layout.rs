@@ -258,7 +258,11 @@ impl Converter<'_, '_> {
 
     /// Run `f` one layout deeper, adding `place` to the issues it raises (those
     /// a deeper layout hasn't already placed).
-    fn inside(&mut self, place: &str, f: impl FnOnce(&mut Self) -> Vec<Block>) -> Vec<Block> {
+    pub(super) fn inside(
+        &mut self,
+        place: &str,
+        f: impl FnOnce(&mut Self) -> Vec<Block>,
+    ) -> Vec<Block> {
         let from = self.issues.len();
         self.layouts += 1;
         let content = f(self);
@@ -392,7 +396,11 @@ impl Converter<'_, '_> {
 }
 
 /// A cell holding `content`.
-fn cell(size: Option<String>, align: Option<&'static str>, content: Vec<Block>) -> Block {
+pub(super) fn cell(
+    size: Option<String>,
+    align: Option<&'static str>,
+    content: Vec<Block>,
+) -> Block {
     block_with(
         BlockKind::Cell {
             size,
