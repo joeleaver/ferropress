@@ -17,11 +17,12 @@ pub(crate) use crate::admin::tests::{boot, seed_taxonomy, seed_user};
 use crate::{AppState, router};
 
 mod appearance;
+/// WordPress import over MCP: jobs, uploads by id, refusals.
+mod block_styles;
 mod blocks;
 mod buttons;
 mod comments;
 mod content;
-/// WordPress import over MCP: jobs, uploads by id, refusals.
 mod import;
 /// Import control over MCP: the busy answer, cancel_import_job.
 mod import_control;

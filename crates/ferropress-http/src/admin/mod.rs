@@ -38,6 +38,7 @@ use ferropress_serve::themes::gate::Issue;
 pub mod api_tokens;
 pub mod auth;
 pub(crate) mod authorship;
+pub mod block_styles;
 pub mod comments;
 mod content_ops;
 pub mod import;

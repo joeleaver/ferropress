@@ -143,6 +143,11 @@ pub const ADMIN_PARITY: &[Entry] = &[
         "/admin/api/templates",
         Tools(&["list_page_templates"]),
     ),
+    e(
+        "GET",
+        "/admin/api/block-styles",
+        Tools(&["list_block_styles"]),
+    ),
     e("GET", "/admin/api/menus", Tools(&["list_menus"])),
     e("POST", "/admin/api/menus", Tools(&["create_menu"])),
     e(
