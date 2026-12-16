@@ -394,7 +394,9 @@ The setting is off on a new site. An import turns it on when it has never been s
 the run is over (a cancelled one too), if the site holds an import record from WordPress and
 no `formatting.texturize` row exists, `true` is saved and `typography_curled` (a Note) says
 so. A dry run saves nothing and says it would. Once the setting is stored, by an import or by
-the owner, no import changes it: an owner who turns it off keeps it off. A site imported
+the owner, no import changes it: an owner who turns it off keeps it off. (Saving Settings
+while the switch is still off on a new site stores nothing for it: a default is not a choice,
+so a later import still turns it on.) A site imported
 before the setting existed is turned on the same way when the server starts.
 
 ### In the admin and over MCP

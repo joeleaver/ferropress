@@ -58,15 +58,36 @@ async fn an_import_turns_curling_on_once_and_says_so() {
 async fn an_import_leaves_a_stored_choice_alone() {
     let dir = tempfile::tempdir().unwrap();
     let (store, state, who) = site(dir.path()).await;
+    apply(&state, &who, &sample(), &Options::default()).await;
     let mut values = serde_json::Map::new();
     values.insert(TEXTURIZE_SETTING_KEY.to_owned(), json!(false));
     settings::put(&state, &who, &values)
         .await
         .expect("the owner turns it off");
+    assert_eq!(stored(&store).await, Some(false));
 
     let out = apply(&state, &who, &sample(), &Options::default()).await;
     assert!(curled(&out).is_empty());
     assert_eq!(stored(&store).await, Some(false));
+}
+
+/// The admin's Settings form sends every field. Saved before an import, its Typography
+/// field holds the default (off), which the owner never chose: it stays unset, so the
+/// import still turns curling on.
+#[tokio::test]
+async fn a_settings_save_before_an_import_does_not_keep_curling_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, state, who) = site(dir.path()).await;
+    let mut form = settings::get(&state, &who).await.expect("the form").values;
+    form.insert("site.title".to_owned(), json!("Moved from WordPress"));
+    settings::put(&state, &who, &form)
+        .await
+        .expect("the whole form saves");
+    assert_eq!(stored(&store).await, None, "a default is not a choice");
+
+    let out = apply(&state, &who, &sample(), &Options::default()).await;
+    assert_eq!(curled(&out).len(), 1, "{:?}", out.report.findings);
+    assert_eq!(stored(&store).await, Some(true));
 }
 
 #[tokio::test]

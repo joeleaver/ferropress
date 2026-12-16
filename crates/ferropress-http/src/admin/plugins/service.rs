@@ -71,7 +71,12 @@ pub async fn put(
         .into_iter()
         .map(|(bare, value)| (plugin_setting_key(id, &bare), value))
         .collect();
-    save_settings(state, &entries, |key| {
+    let defaults = schema
+        .defaults()
+        .into_iter()
+        .map(|(bare, value)| (plugin_setting_key(id, &bare), value))
+        .collect();
+    save_settings(state, &entries, &defaults, |key| {
         key.strip_prefix(&prefix).unwrap_or(key).to_owned()
     })
     .await?;

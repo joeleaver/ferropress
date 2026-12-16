@@ -119,8 +119,12 @@ fn stage_setting(
 const SAVE_ATTEMPTS: usize = 8;
 
 /// Store `entries` (validated `(key, value)` pairs, keys as stored) in one transaction: a
-/// key whose stored value already equals its new one is left alone; any other is updated
-/// or created. A setting that holds a media id replaces its media usage set in the same
+/// key whose stored value already equals its new one is left alone, and so is a key with
+/// no row whose new value is its default in `defaults` (keys as stored): a form sends
+/// every field, and a field left at its default was not chosen, so it stays unset
+/// (readers fall back to the default either way, and a default applied later, such as
+/// Typography turned on for a site imported from WordPress, still applies). Any other is
+/// updated or created. A setting that holds a media id replaces its media usage set in the same
 /// transaction (`media_holders`), and a value naming media that does not exist (but did
 /// not already) is refused with `400` on `request_field(key)`. A theme made the site's is
 /// guarded against being deleted meanwhile, and refused with `400` on `appearance.theme`
@@ -129,6 +133,7 @@ const SAVE_ATTEMPTS: usize = 8;
 pub(crate) async fn save_settings(
     state: &AppState,
     entries: &[(String, JsonValue)],
+    defaults: &serde_json::Map<String, JsonValue>,
     request_field: impl Fn(&str) -> String,
 ) -> Result<(), AdminError> {
     let store = state.store.as_ref();
@@ -154,7 +159,11 @@ pub(crate) async fn save_settings(
         let mut txn = Transaction::new();
         for (key, value) in entries {
             let row = rows.get(key);
-            if row.and_then(stored_value).as_ref() == Some(value) {
+            let unchanged = match row {
+                Some(row) => stored_value(row).as_ref() == Some(value),
+                None => defaults.get(key) == Some(value),
+            };
+            if unchanged {
                 continue;
             }
             let (holder, fields) = stage_setting(&mut txn, row, key, value)?;

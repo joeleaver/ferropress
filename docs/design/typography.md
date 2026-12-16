@@ -41,6 +41,13 @@ been stored and an import record from a `wp:` source exists. Two callers:
 The schema default stays `false` and the row is written only when absent, so an owner who
 turns it off keeps it off: no later import or start changes a stored value.
 
+A settings save must not store the default on its own account: the admin's Settings form
+sends every field, so saving the site title before an import would otherwise store `false`
+and keep the import from turning curling on. So a save never creates a row for a key whose
+value is its schema default (site and plugin settings alike). Readers fall back to the
+default anyway, so nothing they see changes, and only a value the owner actually chose,
+or a change to a row that exists, is written.
+
 ## The cache
 
 A body baked as typed must not be served once the setting is on, or the reverse. Two guards:
